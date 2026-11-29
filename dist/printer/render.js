@@ -900,6 +900,79 @@ function renderTokenList(tokens, reducer) {
     return result;
 }
 /**
+ * true if a token is rendered as a fraction (`10/3`): a fraction token, or a number whose value is a fraction
+ * @param arena
+ * @param token
+ */
+function isFractionToken(arena, token) {
+    return arena.dataTypes[token] === EnumToken.FractionTokenType || arena.hasFraction(token);
+}
+/**
+ * the math functions that are not a calculation context: their arguments are not calculations (`minmax(NaN*1px, 1fr)`
+ * is invalid)
+ */
+const notCalculationFunctions = new Set(["minmax", "repeat", "fit-content"]);
+/**
+ * where a token is rendered, see {@link renderNonFinite}
+ */
+var CalculationContext;
+(function (CalculationContext) {
+    /**
+     * not in a calculation: `calc()` is added
+     */
+    CalculationContext[CalculationContext["None"] = 0] = "None";
+    /**
+     * an argument of a math function: `calc(NaN*1px)`, `min(1px, NaN*1px)`
+     */
+    CalculationContext[CalculationContext["Argument"] = 1] = "Argument";
+    /**
+     * an operand of an operator: `calc(2 / (NaN*1px))`
+     */
+    CalculationContext[CalculationContext["Operand"] = 2] = "Operand";
+})(CalculationContext || (CalculationContext = {}));
+/**
+ * the calculation context of a token: the math function or the operator that contains it
+ * @param arena
+ * @param token
+ */
+function calculationContext(arena, token) {
+    for (let parent = arena.getParent(token); parent !== 0; parent = arena.getParent(parent)) {
+        switch (arena.dataTypes[parent]) {
+            case EnumToken.ListTokenType:
+                continue;
+            case EnumToken.BinaryExpressionTokenType:
+                return 2 /* CalculationContext.Operand */;
+            case EnumToken.MathFunctionTokenType:
+                return notCalculationFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase())
+                    ? 0 /* CalculationContext.None */
+                    : 1 /* CalculationContext.Argument */;
+            default:
+                return 0 /* CalculationContext.None */;
+        }
+    }
+    return 0 /* CalculationContext.None */;
+}
+/**
+ * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
+ * `calc()` outside of a math function. `NaNpx` and `NaN` are identifiers, not numbers
+ * @param arena
+ * @param token
+ * @param unit the unit, an empty string for a number
+ */
+function renderNonFinite(arena, token, unit) {
+    const value = arena.numericValue[token];
+    const number = Number.isNaN(value) ? "NaN" : value > 0 ? "1/0" : "-1/0";
+    const result = unit === "" ? number : number + "*1" + unit;
+    switch (calculationContext(arena, token)) {
+        case 1 /* CalculationContext.Argument */:
+            return result;
+        case 2 /* CalculationContext.Operand */:
+            return unit === "" && number === "NaN" ? result : "(" + result + ")";
+        default:
+            return "calc(" + result + ")";
+    }
+}
+/**
  * render a declaration without memoization: `name:value`, without the semicolon
  * @param arena
  * @param node declaration
@@ -1156,7 +1229,8 @@ function nodeSize(arena, data, options, reducer, cache, level) {
 /**
  * render the value tokens of a declaration with the reducer. with minifyValues, the whitespace that is not needed is
  * skipped like {@link filterValues} does, without copying the tokens into an array: the whitespace before
- * `!important` (the token that follows `!important` is not checked) and the whitespace after a function
+ * `!important` (the token that follows `!important` is not checked), the whitespace after a function and the
+ * whitespace around a `/` separator (not in the value of a custom property)
  * @param arena
  * @param node declaration
  * @param minifyValues
@@ -1176,13 +1250,52 @@ function renderDeclarationValue(arena, node, minifyValues, reducer) {
     let pending = 0;
     let check = true;
     let dropWhitespace = false;
+    const name = arena.resolveString(arena.name[node]);
+    // the value of a custom property is kept as it is written
+    const custom = name.startsWith("--");
+    // a ratio whose denominator is 1 is a number: `aspect-ratio: 3/1` is `aspect-ratio: 3`
+    const ratio = name.toLowerCase() === "aspect-ratio";
+    // the denominator that is skipped, see ratio
+    let skipUntil = 0;
     for (; token !== 0; token = arena.nextSibling[token]) {
         const type = dataTypes[token];
+        if (skipUntil !== 0) {
+            if (token === skipUntil) {
+                skipUntil = 0;
+            }
+            continue;
+        }
         if (dropWhitespace) {
             dropWhitespace = false;
             if (type === EnumToken.WhitespaceTokenType) {
                 continue;
             }
+        }
+        // the whitespace around a `/` separator is dropped: `aspect-ratio: 16/9`, `font: 12px/1.5 serif`
+        if (!custom && isSlash(arena, token)) {
+            if (pending !== 0 && dataTypes[pending] === EnumToken.WhitespaceTokenType) {
+                pending = 0;
+            }
+            if (ratio) {
+                let denominator = arena.nextSibling[token];
+                while (denominator !== 0 && dataTypes[denominator] === EnumToken.WhitespaceTokenType) {
+                    denominator = arena.nextSibling[denominator];
+                }
+                // `3/1` is `3`: the separator and the denominator are skipped
+                if (denominator !== 0 &&
+                    dataTypes[denominator] === EnumToken.NumberTokenType &&
+                    !arena.hasFraction(denominator) &&
+                    arena.numericValue[denominator] === 1) {
+                    skipUntil = denominator;
+                    continue;
+                }
+            }
+            if (pending !== 0) {
+                rendered = reducer(rendered, pending);
+            }
+            pending = token;
+            dropWhitespace = true;
+            continue;
         }
         if (!check) {
             check = true;
@@ -1289,6 +1402,74 @@ function renderList(arena, first, options, cache, reducer, errors) {
 function renderField(arena, token, field, options, cache, reducer, errors) {
     const list = arena.getChildAt(token, field);
     return list == null ? "" : renderList(arena, arena.firstToken[list], options, cache, reducer);
+}
+/**
+ * the media features whose value is a ratio
+ */
+const ratioFeatures = new Set([
+    "aspect-ratio",
+    "min-aspect-ratio",
+    "max-aspect-ratio",
+    "device-aspect-ratio",
+    "min-device-aspect-ratio",
+    "max-device-aspect-ratio",
+]);
+/**
+ * true if a token is a media feature whose value is a ratio (`aspect-ratio`, `device-aspect-ratio`)
+ * @param arena
+ * @param token
+ */
+function isRatioFeature(arena, token) {
+    return (token !== 0 &&
+        (arena.dataTypes[token] === EnumToken.MediaFeatureTokenType ||
+            arena.dataTypes[token] === EnumToken.IdenTokenType) &&
+        ratioFeatures.has(arena.resolveString(arena.stringValue[token]).toLowerCase()));
+}
+/**
+ * the tokens of a ratio without the denominators that are 1: `3/1` is `3`, `3 / 1` is `3`
+ * @param arena
+ * @param tokens
+ */
+function withoutUnitDenominator(arena, tokens) {
+    const result = [];
+    for (let i = 0; i < tokens.length; i++) {
+        if (arena.dataTypes[tokens[i]] === EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[tokens[i]]) === "/") {
+            let next = i + 1;
+            while (next < tokens.length && arena.dataTypes[tokens[next]] === EnumToken.WhitespaceTokenType) {
+                next++;
+            }
+            let previous = result.length - 1;
+            while (previous >= 0 && arena.dataTypes[result[previous]] === EnumToken.WhitespaceTokenType) {
+                previous--;
+            }
+            if (next < tokens.length &&
+                previous >= 0 &&
+                arena.dataTypes[result[previous]] === EnumToken.NumberTokenType &&
+                arena.dataTypes[tokens[next]] === EnumToken.NumberTokenType &&
+                !arena.hasFraction(tokens[next]) &&
+                arena.numericValue[tokens[next]] === 1) {
+                // the whitespace before the separator, the separator and the denominator are dropped
+                result.length = previous + 1;
+                i = next;
+                continue;
+            }
+        }
+        result.push(tokens[i]);
+    }
+    return result;
+}
+/**
+ * render a field that is a ratio, without its denominator when it is 1, see {@link withoutUnitDenominator}
+ * @param arena
+ * @param token
+ * @param field
+ * @param options
+ * @param cache
+ * @param reducer
+ * @param errors
+ */
+function renderRatioField(arena, token, field, options, cache, reducer, errors) {
+    return renderTokenList(withoutUnitDenominator(arena, arena.fieldTokens(token, field)), reducer ?? createReducer(arena, options, cache));
 }
 /**
  * render a color token
@@ -1447,8 +1628,13 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                     result = renderValue(arena, l, options, cache);
                 }
                 result += op === EnumToken.Mul ? "*" : "/";
-                if (arena.dataTypes[r] === EnumToken.BinaryExpressionTokenType &&
-                    (arena.numericValue[r] === EnumToken.Add || arena.numericValue[r] === EnumToken.Sub)) {
+                // the right operand is in parentheses when it is a sum, or a product or a fraction divided:
+                // `a / (b * c)`, `a / (10 / 3)`
+                if ((arena.dataTypes[r] === EnumToken.BinaryExpressionTokenType &&
+                    (arena.numericValue[r] === EnumToken.Add ||
+                        arena.numericValue[r] === EnumToken.Sub ||
+                        op === EnumToken.Div)) ||
+                    (op === EnumToken.Div && isFractionToken(arena, r))) {
                     result += "(" + renderValue(arena, r, options, cache) + ")";
                 }
                 else {
@@ -1456,9 +1642,14 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 }
                 return result;
             }
+            // a sum subtracted is in parentheses: `a - (b + c)`
             return (renderValue(arena, l, options, cache) +
                 (op === EnumToken.Add ? " + " : " - ") +
-                renderValue(arena, r, options, cache));
+                (op === EnumToken.Sub &&
+                    arena.dataTypes[r] === EnumToken.BinaryExpressionTokenType &&
+                    (arena.numericValue[r] === EnumToken.Add || arena.numericValue[r] === EnumToken.Sub)
+                    ? "(" + renderValue(arena, r, options, cache) + ")"
+                    : renderValue(arena, r, options, cache)));
         }
         case EnumToken.FractionTokenType: {
             // inlined: arena.numerator(token)
@@ -1983,6 +2174,13 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                         ")");
                 }
             }
+            // a media range of a ratio: `(1/1 < aspect-ratio < 3/1)` is `(1 < aspect-ratio < 3)`
+            if (arena.dataTypes[token] === EnumToken.ParensTokenType &&
+                arena.tokens(token).some((child) => isRatioFeature(arena, child))) {
+                return ("(" +
+                    renderTokenList(withoutUnitDenominator(arena, arena.tokens(token)), reducer ?? createReducer(arena, options, cache)) +
+                    ")");
+            }
             return ((arena.resolveString(arena.stringValue[token]) ?? "") +
                 "(" +
                 renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
@@ -2054,6 +2252,9 @@ function renderToken(arena, token, options, cache, reducer, errors) {
         case EnumToken.FrequencyTokenType:
         case EnumToken.ResolutionTokenType:
         case EnumToken.UserDefinedDimensionTokenType:
+            if (!arena.hasFraction(token) && !Number.isFinite(arena.numericValue[token])) {
+                return renderNonFinite(arena, token, arena.resolveString(arena.unit[token]));
+            }
             let val = arena.hasFraction(token)
                 ? renderValue(arena, arena.getFraction(token), options, cache)
                 : minifyNumber(arena.numericValue[token]);
@@ -2133,6 +2334,9 @@ function renderToken(arena, token, options, cache, reducer, errors) {
         case EnumToken.FlexTokenType:
         case EnumToken.PercentageTokenType:
             const uni = arena.dataTypes[token] === EnumToken.PercentageTokenType ? "%" : "fr";
+            if (!arena.hasFraction(token) && !Number.isFinite(arena.numericValue[token])) {
+                return renderNonFinite(arena, token, uni);
+            }
             const perc = arena.hasFraction(token)
                 ? renderValue(arena, arena.getFraction(token), options, cache)
                 : minifyNumber(arena.numericValue[token]);
@@ -2142,6 +2346,9 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                     ? perc.replace("/", uni + "/")
                     : perc + uni;
         case EnumToken.NumberTokenType:
+            if (!arena.hasFraction(token) && !Number.isFinite(arena.numericValue[token])) {
+                return renderNonFinite(arena, token, "");
+            }
             return arena.hasFraction(token)
                 ? renderValue(arena, arena.getFraction(token), options, cache)
                 : minifyNumber(arena.numericValue[token]);
@@ -2222,18 +2429,28 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 opType === EnumToken.GteTokenType
                 ? ""
                 : " ";
+            // a ratio whose denominator is 1 is a number: `(aspect-ratio: 3/1)` is `(aspect-ratio:3)`
+            const ratio = isRatioFeature(arena, arena.field(token, TokenField.L));
             return (renderField(arena, token, TokenField.L, options, cache, reducer) +
                 indent +
                 renderValue(arena, op, options, cache, reducer) +
                 indent +
-                renderField(arena, token, TokenField.R, options, cache, reducer));
+                (ratio
+                    ? renderRatioField(arena, token, TokenField.R, options, cache, reducer)
+                    : renderField(arena, token, TokenField.R, options, cache, reducer)));
         }
-        case EnumToken.MediaRangeQueryTokenType:
-            return (renderField(arena, token, TokenField.L, options, cache, reducer) +
+        case EnumToken.MediaRangeQueryTokenType: {
+            // a ratio whose denominator is 1 is a number: `(1/1<aspect-ratio<3/1)` is `(1<aspect-ratio<3)`
+            const ratio = isRatioFeature(arena, arena.field(token, TokenField.Val));
+            const bound = (field) => ratio
+                ? renderRatioField(arena, token, field, options, cache, reducer)
+                : renderField(arena, token, field, options, cache, reducer);
+            return (bound(TokenField.L) +
                 renderValue(arena, arena.field(token, TokenField.Op), options, cache, reducer) +
                 renderField(arena, token, TokenField.Val, options, cache, reducer) +
                 renderValue(arena, arena.field(token, TokenField.Op2), options, cache, reducer) +
-                renderField(arena, token, TokenField.R, options, cache, reducer));
+                bound(TokenField.R));
+        }
         case EnumToken.MediaFeatureTokenType:
             return arena.resolveString(arena.stringValue[token]);
         case EnumToken.NotTokenType:
@@ -2259,6 +2476,14 @@ function renderToken(arena, token, options, cache, reducer, errors) {
     // return "";
 }
 /**
+ * true if a token is the `/` separator: `16 / 9`, `12px / 1.5`, `rgb(0 0 0 / 50%)`
+ * @param arena
+ * @param token
+ */
+function isSlash(arena, token) {
+    return (arena.dataTypes[token] === EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[token]) === "/");
+}
+/**
  * Remove whitespace tokens that are not needed
  * @param arena
  * @param values
@@ -2268,6 +2493,17 @@ function renderToken(arena, token, options, cache, reducer, errors) {
 function filterValues(arena, values) {
     let i = 0;
     for (; i < values.length; i++) {
+        // the whitespace around a `/` separator is dropped
+        if (isSlash(arena, values[i])) {
+            if (i > 0 && arena.dataTypes[values[i - 1]] === EnumToken.WhitespaceTokenType) {
+                values.splice(i - 1, 1);
+                i--;
+            }
+            if (arena.dataTypes[values[i + 1]] === EnumToken.WhitespaceTokenType) {
+                values.splice(i + 1, 1);
+            }
+            continue;
+        }
         if (arena.dataTypes[values[i]] === EnumToken.ImportantTokenType &&
             arena.dataTypes[values[i - 1]] === EnumToken.WhitespaceTokenType) {
             values.splice(i - 1, 1);

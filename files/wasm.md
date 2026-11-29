@@ -14,7 +14,7 @@ It is faster than the TypeScript library and slower than the [native build](./na
 
 | Package | Runs in | Speed |
 |---------|---------|-------|
-| [`@tbela99/rust-css-parser-napi`](./native.md) | Node.js on macOS and Linux | the fastest |
+| [`@tbela99/rust-css-parser-napi`](./native.md) | Node.js on macOS, Linux and Windows | the fastest |
 | `@tbela99/rust-css-parser-wasm` | Node.js, the browsers | faster than TypeScript, slower than N-API |
 
 The source code is in the [rust-css-parser](https://github.com/tbela99/rust-css-parser) repository.

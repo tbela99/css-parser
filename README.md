@@ -33,7 +33,7 @@ faster:
 
 | Package | Runs in | Speed |
 |---------|---------|-------|
-| [`@tbela99/rust-css-parser-napi`](https://tbela99.github.io/css-parser/docs/documents/Guide.Native_build_%28N-API%29.html) | Node.js on macOS and Linux | up to 2.1x faster than TypeScript |
+| [`@tbela99/rust-css-parser-napi`](https://tbela99.github.io/css-parser/docs/documents/Guide.Native_build_%28N-API%29.html) | Node.js on macOS, Linux and Windows | up to 2.1x faster than TypeScript |
 | [`@tbela99/rust-css-parser-wasm`](https://tbela99.github.io/css-parser/docs/documents/Guide.WebAssembly_build.html) | Node.js and the browsers | up to 1.9x faster than TypeScript |
 
 The WebAssembly build is **only 2.5 MB (865 KB gzipped)**, with no native dependency: it runs anywhere WebAssembly
@@ -338,11 +338,13 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] animation
 - [x] background
 - [x] border
+- [ ] border-block
 - [ ] border-block-end
 - [ ] border-block-start
 - [x] border-bottom
 - [x] border-color
 - [ ] border-image
+- [ ] border-inline
 - [ ] border-inline-end
 - [ ] border-inline-start
 - [x] border-left
@@ -367,26 +369,40 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] grid-row
 - [x] grid-template
 - [x] inset
+- [x] inset-block
+- [x] inset-inline
 - [x] list-style
 - [x] margin
 - [x] margin-block
 - [x] margin-inline
 - [ ] mask
+- [ ] mask-border
 - [ ] offset
 - [x] outline
 - [x] overflow
+- [ ] overscroll-behavior
 - [x] padding
 - [x] padding-block
 - [x] padding-inline
 - [ ] place-content
 - [ ] place-items
 - [ ] place-self
+- [ ] position-try
 - [x] scroll-margin
+- [x] scroll-margin-block
+- [x] scroll-margin-inline
 - [x] scroll-padding
+- [x] scroll-paddng-block
+- [x] scroll-paddng-inline
 - [x] scroll-timeline
+- [ ] text-box
 - [x] text-decoration
 - [x] text-emphasis
 - [x] transition
+- [ ] view-timeline
+- [ ] -webkit-text-stroke
+- [ ] -webkit-border-before
+- [ ] -webkit-mask-box-image
 
 ## Performance
 

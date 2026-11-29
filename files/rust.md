@@ -13,7 +13,7 @@ from. It parses, validates, minifies and renders CSS with the same options and t
 
 | Package | Used from | Registry |
 |---------|-----------|----------|
-| [`@tbela99/rust-css-parser-napi`](./native.md) | Node.js on macOS and Linux | npm, JSR |
+| [`@tbela99/rust-css-parser-napi`](./native.md) | Node.js on macOS, Linux and Windows | npm, JSR |
 | [`@tbela99/rust-css-parser-wasm`](./wasm.md) | Node.js, the browsers | npm, JSR |
 | `rust-css-parser` | Rust | crates.io |
 

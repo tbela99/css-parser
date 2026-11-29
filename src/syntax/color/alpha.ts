@@ -81,6 +81,23 @@ export function alpha(arena: AstArena, color: Token, alpha: Token): Token | null
         }
     }
 
+    // a calculation that is NaN is 0, the infinities are clamped to the range of the alpha channel (0 to 1)
+    if (
+        (arena.dataTypes[alpha] === EnumToken.NumberTokenType ||
+            arena.dataTypes[alpha] === EnumToken.PercentageTokenType) &&
+        !arena.hasFraction(alpha) &&
+        !Number.isFinite(arena.numericValue[alpha])
+    ) {
+        const value: number = arena.numericValue[alpha];
+        const clamped: number = Number.isNaN(value) || value < 0 ? 0 : 1;
+
+        arena.resetToken(
+            alpha,
+            arena.dataTypes[alpha],
+            arena.dataTypes[alpha] === EnumToken.PercentageTokenType ? clamped * 100 : clamped,
+        );
+    }
+
     if (arena.colorType[color] === ColorType.COLOR_MIX || arena.resolveString(arena.unit[color]) === "rel") {
         const converted: Token | null = convertColor(arena, color, getColorType(arena, color) as ColorType);
 

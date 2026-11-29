@@ -3128,7 +3128,7 @@
    "syntax": "<mf-name> [ '<' | '>' ]? '='? <mf-value>\n| <mf-value> [ '<' | '>' ]? '='? <mf-name>\n| <mf-value> '<' '='? <mf-name> '<' '='? <mf-value>\n| <mf-value> '>' '='? <mf-name> '>' '='? <mf-value>"
   },
   "mf-value": {
-   "syntax": "<number> | <dimension> | <ident> | <ratio>"
+   "syntax": "<ratio> | <number> | <dimension> | <ident>"
   },
   "min()": {
    "syntax": "min( <calc-sum># )"

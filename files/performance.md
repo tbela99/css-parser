@@ -9,7 +9,7 @@ category: Guides
 CSS-Parser is available in three builds with the same API and the same output:
 
 - `@tbela99/css-parser`: the TypeScript library
-- [`@tbela99/rust-css-parser-napi`](./native.md): the Rust port, a native addon for Node.js (macOS and Linux)
+- [`@tbela99/rust-css-parser-napi`](./native.md): the Rust port, a native addon for Node.js (macOS, Linux and Windows)
 - [`@tbela99/rust-css-parser-wasm`](./wasm.md): the Rust port compiled to WebAssembly, for Node.js and the browsers
 
 This page compares their speed, and compares them with [lightningcss](https://lightningcss.dev/) and

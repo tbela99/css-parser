@@ -5866,7 +5866,7 @@ var types = {
 		syntax: "<mf-name> <mf-comparison> <mf-value> | <mf-value> <mf-comparison> <mf-name> | <mf-value> <mf-lt> <mf-name> <mf-lt> <mf-value> | <mf-value> <mf-gt> <mf-name> <mf-gt> <mf-value>"
 	},
 	"mf-value": {
-		syntax: "<number> | <dimension> | <ident> | <ratio>"
+		syntax: "<ratio> | <number> | <dimension> | <ident>"
 	},
 	"modern-device-cmyk-syntax": {
 		syntax: "device-cmyk( <cmyk-component>{4} [ / [ <alpha-value> | none ] ]? )"

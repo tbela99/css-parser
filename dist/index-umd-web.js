@@ -7897,7 +7897,7 @@
     		syntax: "<mf-name> <mf-comparison> <mf-value> | <mf-value> <mf-comparison> <mf-name> | <mf-value> <mf-lt> <mf-name> <mf-lt> <mf-value> | <mf-value> <mf-gt> <mf-name> <mf-gt> <mf-value>"
     	},
     	"mf-value": {
-    		syntax: "<number> | <dimension> | <ident> | <ratio>"
+    		syntax: "<ratio> | <number> | <dimension> | <ident>"
     	},
     	"modern-device-cmyk-syntax": {
     		syntax: "device-cmyk( <cmyk-component>{4} [ / [ <alpha-value> | none ] ]? )"
@@ -11762,6 +11762,22 @@
      * @param op
      */
     function compute$1(a, b, op) {
+        // NaN and the infinities are not fractions
+        if ((typeof a === "number" && !Number.isFinite(a)) ||
+            (typeof b === "number" && !Number.isFinite(b))) {
+            const x = typeof a === "number" ? a : a[0] / a[1];
+            const y = typeof b === "number" ? b : b[0] / b[1];
+            switch (op) {
+                case exports.EnumToken.Add:
+                    return x + y;
+                case exports.EnumToken.Sub:
+                    return x - y;
+                case exports.EnumToken.Mul:
+                    return x * y;
+                case exports.EnumToken.Div:
+                    return x / y;
+            }
+        }
         if (typeof a === "number" && typeof b === "number") {
             switch (op) {
                 case exports.EnumToken.Add:
@@ -11959,25 +11975,55 @@
                 map.get(typ).push(token);
             }
         }
-        const result = [];
+        // the terms of the result: a token, and whether it is subtracted
+        const terms = [];
         for (const [key, values] of map) {
+            // the subtracted terms that are not computed (`- var(--a)`) carry their sign: they are not added together
+            if (key === exports.EnumToken.ListToken) {
+                for (const value of values) {
+                    terms.push([true, arena.tokens(value)[1]]);
+                }
+                continue;
+            }
             const token = values.reduce((acc, curr) => doEvaluate(arena, acc, curr, exports.EnumToken.Add));
-            if (arena.dataTypes[token] !== exports.EnumToken.BinaryExpressionTokenType) {
-                // inlined: arena.isNumeric(token)
-                if (numericTokenTypes.has(arena.dataTypes[token]) && arena.numericValue[token] < 0) {
-                    arena.numericValue[token] = -arena.numericValue[token];
-                    result.push(tokenAt(arena, exports.EnumToken.Sub, token), token);
-                    continue;
-                }
+            // inlined: arena.isNumeric(token)
+            if (arena.dataTypes[token] !== exports.EnumToken.BinaryExpressionTokenType &&
+                numericTokenTypes.has(arena.dataTypes[token]) &&
+                arena.numericValue[token] < 0) {
+                arena.numericValue[token] = -arena.numericValue[token];
+                terms.push([true, token]);
+                continue;
             }
-            if (result.length > 0 && key !== exports.EnumToken.ListToken) {
-                // inlined: arena.isNumeric(token)
-                if (numericTokenTypes.has(arena.dataTypes[token]) && arena.numericValue[token] === 0) {
-                    continue;
-                }
-                result.push(tokenAt(arena, exports.EnumToken.Add, token));
+            terms.push([false, token]);
+        }
+        // a computed term that is 0 is dropped when there are other terms: `1px - (var(--a) + 1px)` is `-1*var(--a)`.
+        // `0` would be a number, not a length
+        const kept = terms.filter(([, token]) => terms.length === 1 ||
+            !(arena.dataTypes[token] !== exports.EnumToken.BinaryExpressionTokenType &&
+                numericTokenTypes.has(arena.dataTypes[token]) &&
+                arena.numericValue[token] === 0));
+        const result = [];
+        for (let i = 0; i < kept.length; i++) {
+            const [negative, token] = kept[i];
+            if (i > 0) {
+                result.push(tokenAt(arena, negative ? exports.EnumToken.Sub : exports.EnumToken.Add, token));
+                result.push(token);
+                continue;
             }
-            result.push(token);
+            if (!negative) {
+                result.push(token);
+            }
+            else if (numericTokenTypes.has(arena.dataTypes[token])) {
+                // the first term keeps its sign: `-1px - var(--a)`
+                arena.numericValue[token] = -arena.numericValue[token];
+                result.push(token);
+            }
+            else {
+                // a subtracted term that is not computed is multiplied by -1: `calc(-1*var(--a))`
+                const product = arena.createBinaryExpression(exports.EnumToken.Mul, tokenAt(arena, exports.EnumToken.NumberTokenType, token, -1), token);
+                arena.copyLocation(product, token);
+                result.push(product);
+            }
         }
         return result;
     }
@@ -11998,7 +12044,12 @@
         let rType = arena.dataTypes[r];
         if (!isScalarToken(arena, l) ||
             !isScalarToken(arena, r) ||
-            (lType === rType && arena.unit[l] !== 0 && arena.unit[r] !== 0 && arena.unit[l] !== arena.unit[r])) {
+            // the units of a quotient are converted, see ratio()
+            (op !== exports.EnumToken.Div &&
+                lType === rType &&
+                arena.unit[l] !== 0 &&
+                arena.unit[r] !== 0 &&
+                arena.unit[l] !== arena.unit[r])) {
             return defaultReturn();
         }
         if (lType === exports.EnumToken.IdenTokenType) {
@@ -12020,6 +12071,9 @@
             }
             else if (equalsIgnoreCase(val, "-Infinity")) {
                 arena.dataTypes[r] = rType = exports.EnumToken.NegativeInfinityTokenType;
+            }
+            else if (equalsIgnoreCase(val, "NaN")) {
+                arena.dataTypes[r] = rType = exports.EnumToken.NaNTokenType;
             }
         }
         // https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/calc-keyword#notes
@@ -12070,6 +12124,21 @@
                 : lType === exports.EnumToken.PercentageTokenType
                     ? rType
                     : lType;
+        // a product of dimensions is unchanged: `1px * 2px` is a length². a percentage is multiplied (`2px * 50%` is 1px)
+        if (op === exports.EnumToken.Mul &&
+            isDimensionType(lType) &&
+            isDimensionType(rType) &&
+            lType !== exports.EnumToken.PercentageTokenType &&
+            rType !== exports.EnumToken.PercentageTokenType) {
+            return defaultReturn();
+        }
+        // a quotient of dimensions: a number when the units are compatible (`10px / 2px` is 5, `1s / 500ms` is 2),
+        // unchanged otherwise (`1px / 1em`, `10 / 3px`)
+        if (op === exports.EnumToken.Div && (isDimensionType(lType) || isDimensionType(rType))) {
+            if (isDimensionType(rType)) {
+                return ratio(arena, l, r) ?? defaultReturn();
+            }
+        }
         let v1 = numericValue(arena, l);
         let v2 = numericValue(arena, r);
         if (op === exports.EnumToken.Mul) {
@@ -12082,15 +12151,16 @@
                 }
             }
         }
+        // division by zero: NaN or an infinity, with the unit of the dividend (`calc(1px / 0)` is `calc(1/0*1px)`)
         if (op === exports.EnumToken.Div && v2 == 0) {
-            if (v1 == 0) {
-                arena.resetToken(l, exports.EnumToken.IdenTokenType, "NaN");
-                return l;
-            }
-            let sign = Math.sign(v1) * Math.sign(v2);
-            sign = Object.is(sign, -0) ? -1 : 1;
-            arena.resetToken(l, lType === exports.EnumToken.IdenTokenType ? exports.EnumToken.NumberTokenType : lType, sign);
-            return defaultReturn();
+            const dividend = typeof v1 === "number" ? v1 : v1[0] / v1[1];
+            // the sign of the zero is the sign of the infinity: 1 / -0 is -Infinity
+            const result = dividend === 0 || Number.isNaN(dividend) ? NaN : dividend / v2;
+            const token = arena.createToken(lType === exports.EnumToken.IdenTokenType ? exports.EnumToken.NumberTokenType : lType);
+            arena.unit[token] = arena.unit[l];
+            setNumericValue(arena, token, result);
+            arena.spanLocation(token, l, r);
+            return token;
         }
         // @ts-ignore
         const val = compute$1(v1, v2, op);
@@ -12278,6 +12348,133 @@
      * @param arena
      * @param token
      */
+    /**
+     * the value of a dimension in the canonical unit of its type (px, deg, ms, Hz, dppx), null when the unit cannot be
+     * converted (the relative lengths, the flexible lengths, the unknown units)
+     * @param type
+     * @param unit lowercase
+     * @param value
+     */
+    function canonicalValue(type, unit, value) {
+        switch (type) {
+            case exports.EnumToken.LengthTokenType:
+                switch (unit) {
+                    case "px":
+                        return value;
+                    case "cm":
+                        return (value * 96) / 2.54;
+                    case "mm":
+                        return (value * 96) / 25.4;
+                    case "q":
+                        return (value * 96) / 101.6;
+                    case "in":
+                        return value * 96;
+                    case "pc":
+                        return value * 16;
+                    case "pt":
+                        return (value * 4) / 3;
+                }
+                return null;
+            case exports.EnumToken.AngleTokenType:
+                switch (unit) {
+                    case "deg":
+                        return value;
+                    case "rad":
+                        return (value * 180) / Math.PI;
+                    case "grad":
+                        return (value * 9) / 10;
+                    case "turn":
+                        return value * 360;
+                }
+                return null;
+            case exports.EnumToken.TimeTokenType:
+                return unit === "ms" ? value : unit === "s" ? value * 1000 : null;
+            case exports.EnumToken.FrequencyTokenType:
+                return unit === "hz" ? value : unit === "khz" ? value * 1000 : null;
+            case exports.EnumToken.ResolutionTokenType:
+                switch (unit) {
+                    case "dppx":
+                    case "x":
+                        return value;
+                    case "dpi":
+                        return value / 96;
+                    case "dpcm":
+                        return (value * 2.54) / 96;
+                }
+                return null;
+        }
+        return null;
+    }
+    /**
+     * the quotient of two dimensions: a number when the units are compatible (the same unit, or units of the same type
+     * that are converted: `1in / 1px` is 96), null otherwise
+     * @param arena
+     * @param l
+     * @param r
+     */
+    function ratio(arena, l, r) {
+        const lType = arena.dataTypes[l];
+        if (lType !== arena.dataTypes[r]) {
+            return null;
+        }
+        const v1 = numericValue(arena, l);
+        const v2 = numericValue(arena, r);
+        if (v1 == null || v2 == null) {
+            return null;
+        }
+        const lUnit = arena.resolveString(arena.unit[l]).toLowerCase();
+        const rUnit = arena.resolveString(arena.unit[r]).toLowerCase();
+        let val;
+        if (lUnit === rUnit) {
+            // the same unit: the fraction is kept when it is shorter (`10px / 3px` is 10/3)
+            const a = typeof v1 === "number" ? v1 : v1[0] / v1[1];
+            const b = typeof v2 === "number" ? v2 : v2[0] / v2[1];
+            val = b === 0 ? a / b : compute$1(v1, v2, exports.EnumToken.Div);
+        }
+        else {
+            const a = canonicalValue(lType, lUnit, typeof v1 === "number" ? v1 : v1[0] / v1[1]);
+            const b = canonicalValue(lType, rUnit, typeof v2 === "number" ? v2 : v2[0] / v2[1]);
+            if (a === null || b === null) {
+                return null;
+            }
+            val = a / b;
+        }
+        const token = arena.createToken(exports.EnumToken.NumberTokenType);
+        setNumericValue(arena, token, val);
+        arena.spanLocation(token, l, r);
+        return token;
+    }
+    /**
+     * the trigonometric functions: their arguments are numbers or angles, not percentages
+     */
+    const trigonometricFunctions = new Set(["sin", "cos", "tan", "asin", "acos", "atan", "atan2"]);
+    /**
+     * true if tokens contain a percentage: the tokens, their children and the operands of the binary expressions
+     * @param arena
+     * @param tokens
+     */
+    function containsPercentage(arena, tokens) {
+        for (const token of tokens) {
+            if (arena.dataTypes[token] === exports.EnumToken.PercentageTokenType) {
+                return true;
+            }
+            if (arena.dataTypes[token] === exports.EnumToken.BinaryExpressionTokenType &&
+                containsPercentage(arena, [arena.field(token, exports.TokenField.L), arena.field(token, exports.TokenField.R)])) {
+                return true;
+            }
+            if (arena.firstToken[token] !== 0 && containsPercentage(arena, arena.tokens(token))) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * true if a token type is a percentage or a dimension: not a number (`sqrt(10%)`, `pow(2px, 2)` are not computed)
+     * @param type
+     */
+    function isDimensionType(type) {
+        return type !== exports.EnumToken.NumberTokenType && numericTokenTypes.has(type);
+    }
     function evaluateFunc(arena, token) {
         const values = arena.tokens(token);
         const name = arena.resolveString(arena.stringValue[token]);
@@ -12285,9 +12482,6 @@
             case "sin":
             case "cos":
             case "tan":
-                for (let i = 0; i < values.length; i++) {
-                    toRadians(arena, values[i]);
-                }
             case "asin":
             case "acos":
             case "atan":
@@ -12295,7 +12489,31 @@
             case "sign":
             case "sqrt":
             case "exp": {
-                const value = evaluateTokens(arena, values);
+                // the trigonometric functions do not accept percentages: sin(10%), sin(10% + 1deg) are not computed
+                if (trigonometricFunctions.has(name) && containsPercentage(arena, values)) {
+                    return null;
+                }
+                // the argument is evaluated on a copy: the function is returned unchanged when it cannot be computed
+                const args = values.map((value) => arena.clone(value, true));
+                const value = evaluateTokens(arena, args);
+                // the argument of sin(), cos() and tan() is a number of radians or an angle, converted to radians once it
+                // is computed: the numbers of the expression are not angles (`sin(pi / 4)`)
+                if ((name === "sin" || name === "cos" || name === "tan") && value.length === 1) {
+                    if (arena.dataTypes[value[0]] === exports.EnumToken.AngleTokenType) {
+                        toRadians(arena, value[0]);
+                    }
+                }
+                const valueType = arena.dataTypes[value[0]];
+                // the type of the argument: sin(), cos() and tan() accept a number or an angle, the inverse functions,
+                // sqrt() and exp() a number (or a constant: e, pi, ...). a percentage or a dimension is not computed
+                if (value.length !== 1 ||
+                    ((name === "sin" || name === "cos" || name === "tan") &&
+                        isDimensionType(valueType) &&
+                        valueType !== exports.EnumToken.AngleTokenType) ||
+                    ((name === "asin" || name === "acos" || name === "atan" || name === "sqrt" || name === "exp") &&
+                        isDimensionType(valueType))) {
+                    return null;
+                }
                 let val = arena.dataTypes[value[0]] === exports.EnumToken.NumberTokenType ||
                     arena.dataTypes[value[0]] === exports.EnumToken.AngleTokenType ||
                     arena.dataTypes[value[0]] === exports.EnumToken.PercentageTokenType
@@ -12341,6 +12559,11 @@
                         if (arena.dataTypes[t] !== typ) {
                             return null;
                         }
+                    }
+                    // pow() accepts numbers. the trigonometric functions do not accept percentages
+                    if ((name === "pow" && isDimensionType(typ)) ||
+                        (name === "atan2" && containsPercentage(arena, values))) {
+                        return null;
                     }
                 }
                 const chi = values.filter((t) => ![exports.EnumToken.WhitespaceTokenType, exports.EnumToken.CommentTokenType].includes(arena.dataTypes[t]));
@@ -12402,10 +12625,15 @@
                 if (valuesMap.size === 1) {
                     const values = valuesMap.values().next().value;
                     if (name === "log") {
+                        // log() accepts numbers
+                        if (isDimensionType(arena.dataTypes[values[0]])) {
+                            return null;
+                        }
                         const val1 = getValue$1(arena, values[0]);
                         const val2 = values.length === 2 ? getValue$1(arena, values[1]) : null;
                         const result = arena.clone(values[0], true);
-                        setNumericValue(arena, result, Math.log(val1) / Math.log(val2));
+                        // the natural logarithm without a base
+                        setNumericValue(arena, result, val2 === null ? Math.log(val1) : Math.log(val1) / Math.log(val2));
                         arena.copyLocation(result, token);
                         return [result];
                     }
@@ -12456,28 +12684,37 @@
      * @param token
      */
     function inlineExpression$1(arena, token) {
+        const terms = [];
+        collectTerms(arena, token, false, terms);
+        // the first term is preceded by `-` when it is subtracted
         const result = [];
-        if (arena.dataTypes[token] === exports.EnumToken.BinaryExpressionTokenType) {
-            const op = arena.numericValue[token];
-            if (op === exports.EnumToken.Mul || op === exports.EnumToken.Div) {
-                result.push(token);
+        for (let i = 0; i < terms.length; i++) {
+            const [negative, term] = terms[i];
+            if (i > 0 || negative) {
+                result.push(tokenAt(arena, negative ? exports.EnumToken.Sub : exports.EnumToken.Add, term));
             }
-            else {
-                const l = arena.field(token, exports.TokenField.L);
-                const r = arena.field(token, exports.TokenField.R);
-                for (const child of inlineExpression$1(arena, l)) {
-                    result.push(child);
-                }
-                result.push(tokenAt(arena, op, token));
-                for (const child of inlineExpression$1(arena, r)) {
-                    result.push(child);
-                }
-            }
-        }
-        else {
-            result.push(token);
+            result.push(term);
         }
         return result;
+    }
+    /**
+     * the terms of a sum, with their sign: the sign of a subtracted sum is distributed to its terms, `a - (b + c)` is
+     * `a - b - c`, `a - (b - c)` is `a - b + c`. the products and the quotients are terms
+     * @param arena
+     * @param token
+     * @param negative the term is subtracted
+     * @param terms
+     */
+    function collectTerms(arena, token, negative, terms) {
+        if (arena.dataTypes[token] === exports.EnumToken.BinaryExpressionTokenType) {
+            const op = arena.numericValue[token];
+            if (op === exports.EnumToken.Add || op === exports.EnumToken.Sub) {
+                collectTerms(arena, arena.field(token, exports.TokenField.L), negative, terms);
+                collectTerms(arena, arena.field(token, exports.TokenField.R), op === exports.EnumToken.Sub ? !negative : negative, terms);
+                return;
+            }
+        }
+        terms.push([negative, token]);
     }
     /**
      * evaluate expression
@@ -12913,6 +13150,559 @@
             chi.push(arena.createToken(exports.EnumToken.PercentageTokenType, values[index] * 100));
         }
         return arena.createColor("device-cmyk", exports.ColorType.DEVICE_CMYK, chi);
+    }
+
+    /**
+     * The type of a math function (CSS Values 4, "Type Checking"): the type of its result, a length, an angle, a number,
+     * ..., checked against the type expected by the syntax. `width: atan2(1px, 2px)` is invalid: an angle is not a
+     * length. `rotate: calc(10% + 1deg)` is invalid: the syntax of `rotate` does not accept percentages. the trigonometric
+     * functions (`sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()`, `atan2()`) accept numbers and angles, not
+     * percentages: `width: calc(sin(10%) * 1px)` is invalid.
+     *
+     * A type is the exponents of the base types (a length times a length is a length², divided by a length it is a
+     * length). A percentage is a base type until it is added to another type: `10% + 1px` is a length (the percentage
+     * is resolved against a length). The values that cannot be typed (`var()`, `env()`, an unknown function or unit) are
+     * not checked.
+     *
+     * @module
+     * @internal
+     */
+    /**
+     * index of a base type in a {@link CalcType}
+     */
+    var Base;
+    (function (Base) {
+        Base[Base["Length"] = 0] = "Length";
+        Base[Base["Angle"] = 1] = "Angle";
+        Base[Base["Time"] = 2] = "Time";
+        Base[Base["Frequency"] = 3] = "Frequency";
+        Base[Base["Resolution"] = 4] = "Resolution";
+        Base[Base["Flex"] = 5] = "Flex";
+        Base[Base["Percent"] = 6] = "Percent";
+        Base[Base["Count"] = 7] = "Count";
+    })(Base || (Base = {}));
+    /**
+     * the value cannot be typed: it is not checked
+     */
+    const UNKNOWN = "unknown";
+    /**
+     * the base type of the numeric token types
+     */
+    const baseTypes = new Map([
+        [exports.EnumToken.LengthTokenType, 0 /* Base.Length */],
+        [exports.EnumToken.AngleTokenType, 1 /* Base.Angle */],
+        [exports.EnumToken.TimeTokenType, 2 /* Base.Time */],
+        [exports.EnumToken.FrequencyTokenType, 3 /* Base.Frequency */],
+        [exports.EnumToken.ResolutionTokenType, 4 /* Base.Resolution */],
+        [exports.EnumToken.FlexTokenType, 5 /* Base.Flex */],
+        [exports.EnumToken.PercentageTokenType, 6 /* Base.Percent */],
+    ]);
+    /**
+     * the keywords that are numbers in a calculation
+     */
+    const numberKeywords = new Set(["e", "pi", "infinity", "-infinity", "nan"]);
+    /**
+     * the math functions that are not calculations: their arguments are not checked
+     */
+    const notCalculations = new Set(["minmax", "repeat", "fit-content"]);
+    /**
+     * the type of a number
+     */
+    function numberType(percent = false) {
+        return { type: new Array(7 /* Base.Count */).fill(0), percent };
+    }
+    /**
+     * the type of a dimension or a percentage
+     * @param base
+     */
+    function baseType(base) {
+        const typed = numberType(base === 6 /* Base.Percent */);
+        typed.type[base] = 1;
+        return typed;
+    }
+    /**
+     * true if two types are equal
+     * @param a
+     * @param b
+     */
+    function equals(a, b) {
+        for (let i = 0; i < 7 /* Base.Count */; i++) {
+            if (a[i] !== b[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * the base type of a type that is a single base type with the exponent 1, -1 otherwise
+     * @param type
+     */
+    function single(type) {
+        let base = -1;
+        for (let i = 0; i < 7 /* Base.Count */; i++) {
+            if (type[i] === 0) {
+                continue;
+            }
+            if (type[i] !== 1 || base !== -1) {
+                return -1;
+            }
+            base = i;
+        }
+        return base;
+    }
+    /**
+     * add two types (`+`, `-`, the arguments of `min()`, `max()`, `clamp()`, ...): the types are the same, or one is a
+     * percentage and the other is a base type (the percentage is resolved against it)
+     * @param a
+     * @param b
+     */
+    function add(a, b) {
+        if (a === null || b === null) {
+            return null;
+        }
+        if (a === UNKNOWN || b === UNKNOWN) {
+            return UNKNOWN;
+        }
+        const percent = a.percent || b.percent;
+        if (equals(a.type, b.type)) {
+            return { type: a.type, percent };
+        }
+        const left = single(a.type);
+        const right = single(b.type);
+        if (left === 6 /* Base.Percent */ && right !== -1) {
+            return { type: b.type, percent };
+        }
+        if (right === 6 /* Base.Percent */ && left !== -1) {
+            return { type: a.type, percent };
+        }
+        return null;
+    }
+    /**
+     * multiply (`*`) or divide (`/`) two types: the exponents are added or subtracted
+     * @param a
+     * @param b
+     * @param sign 1 to multiply, -1 to divide
+     */
+    function multiply(a, b, sign) {
+        if (a === null || b === null) {
+            return null;
+        }
+        if (a === UNKNOWN || b === UNKNOWN) {
+            return UNKNOWN;
+        }
+        const type = a.type.slice();
+        for (let i = 0; i < 7 /* Base.Count */; i++) {
+            type[i] += sign * b.type[i];
+        }
+        return { type, percent: a.percent || b.percent };
+    }
+    /**
+     * the arguments of a function: the tokens between the commas, without the whitespace and the comments
+     * @param arena
+     * @param token
+     */
+    function argumentsOf(arena, token) {
+        const args = [[]];
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            const type = arena.dataTypes[child];
+            if (type === exports.EnumToken.CommaTokenType) {
+                args.push([]);
+            }
+            else if (type !== exports.EnumToken.WhitespaceTokenType && type !== exports.EnumToken.CommentTokenType) {
+                args[args.length - 1].push(child);
+            }
+        }
+        return args;
+    }
+    /**
+     * an argument of a function: a single value. a sequence of tokens is not typed
+     * @param arena
+     * @param tokens
+     */
+    function argumentOf(arena, tokens) {
+        if (tokens.length !== 1) {
+            return { typed: UNKNOWN, ident: null };
+        }
+        return {
+            typed: tokenType$1(arena, tokens[0]),
+            ident: arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType
+                ? arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase()
+                : null,
+        };
+    }
+    /**
+     * the type of the arguments of a function, added (`min()`, `max()`, `clamp()`, `hypot()`, `mod()`, `atan2()`, ...)
+     * @param args
+     */
+    function sameType(args) {
+        if (args.length === 0) {
+            return UNKNOWN;
+        }
+        let result = args[0].typed;
+        for (let i = 1; i < args.length; i++) {
+            result = add(result, args[i].typed);
+        }
+        return result;
+    }
+    /**
+     * true if a type is a number (`sin()` accepts a number or an angle)
+     * @param typed
+     * @param angle accept an angle
+     */
+    function isNumber(typed, angle = false) {
+        if (typed === UNKNOWN) {
+            return true;
+        }
+        if (typed === null) {
+            return false;
+        }
+        const base = single(typed.type);
+        return base === -1 ? typed.type.every((exponent) => exponent === 0) : angle && base === 1 /* Base.Angle */;
+    }
+    /**
+     * the type of a math function
+     * @param name the name of the function, lowercase
+     * @param args the arguments
+     */
+    function functionType(name, args) {
+        switch (name) {
+            case "calc":
+            case "abs":
+                return args.length === 1 ? args[0].typed : UNKNOWN;
+            case "min":
+            case "max":
+            case "hypot":
+            case "mod":
+            case "rem":
+                return sameType(args);
+            case "clamp":
+                // `none` is an argument of clamp()
+                return sameType(args.filter((arg) => arg.ident !== "none"));
+            case "round":
+                // the rounding strategy: nearest, up, down, to-zero
+                return sameType(args.length > 0 && args[0].ident !== null && !numberKeywords.has(args[0].ident)
+                    ? args.slice(1)
+                    : args);
+            case "sign": {
+                const typed = args.length === 1 ? args[0].typed : UNKNOWN;
+                return typed === null || typed === UNKNOWN ? typed : numberType(typed.percent);
+            }
+            case "sin":
+            case "cos":
+            case "tan":
+            case "asin":
+            case "acos":
+            case "atan": {
+                const typed = args.length === 1 ? args[0].typed : UNKNOWN;
+                const trigonometric = name === "sin" || name === "cos" || name === "tan";
+                // sin(), cos() and tan() accept a number or an angle, the inverse functions a number. a percentage is not
+                // accepted: sin(10%), sin(10% + 1deg), sin(10% / 10%)
+                if (!isNumber(typed, trigonometric) || (typed !== UNKNOWN && typed.percent)) {
+                    return null;
+                }
+                if (typed === UNKNOWN) {
+                    return UNKNOWN;
+                }
+                const result = trigonometric ? numberType() : baseType(1 /* Base.Angle */);
+                result.percent = typed.percent;
+                return result;
+            }
+            case "atan2": {
+                // the arguments have the same type: the angle of the vector (x, y). a percentage is not accepted
+                const typed = sameType(args);
+                if (typed === null || typed === UNKNOWN) {
+                    return typed;
+                }
+                if (typed.percent) {
+                    return null;
+                }
+                const result = baseType(1 /* Base.Angle */);
+                result.percent = typed.percent;
+                return result;
+            }
+            case "pow":
+            case "sqrt":
+            case "log":
+            case "exp": {
+                let percent = false;
+                for (const arg of args) {
+                    if (!isNumber(arg.typed)) {
+                        return null;
+                    }
+                    if (arg.typed === UNKNOWN) {
+                        return UNKNOWN;
+                    }
+                    percent ||= arg.typed.percent;
+                }
+                return numberType(percent);
+            }
+        }
+        return UNKNOWN;
+    }
+    /**
+     * the type of a parsed math function token
+     * @param arena
+     * @param token
+     */
+    function treeFunctionType(arena, token) {
+        const name = arena.resolveString(arena.stringValue[token]).toLowerCase();
+        if (notCalculations.has(name)) {
+            return UNKNOWN;
+        }
+        return functionType(name, argumentsOf(arena, token).map((tokens) => argumentOf(arena, tokens)));
+    }
+    /**
+     * the type of a math function that is a range of tokens: the function, its arguments and the closing parenthesis
+     * (`atan2(` `10%` `,` `20%` `)`), the operators are tokens (`+`, `-`, `*`, `/`)
+     */
+    class RangeParser {
+        arena;
+        tokens;
+        index = 0;
+        constructor(arena, tokens) {
+            this.arena = arena;
+            this.tokens = tokens;
+        }
+        /**
+         * the type of the range, {@link UNKNOWN} when it is not a single math function
+         */
+        parse() {
+            const result = this.primary();
+            this.skip();
+            return this.index === this.tokens.length ? result.typed : UNKNOWN;
+        }
+        /**
+         * the type of the token at the current position, skipping the whitespace and the comments
+         */
+        peek() {
+            this.skip();
+            return this.index < this.tokens.length ? this.arena.dataTypes[this.tokens[this.index]] : null;
+        }
+        skip() {
+            while (this.index < this.tokens.length &&
+                (this.arena.dataTypes[this.tokens[this.index]] === exports.EnumToken.WhitespaceTokenType ||
+                    this.arena.dataTypes[this.tokens[this.index]] === exports.EnumToken.CommentTokenType)) {
+                this.index++;
+            }
+        }
+        /**
+         * the operator at the current position: `+`, `-`, `*`, `/`, null otherwise
+         */
+        operator() {
+            const type = this.peek();
+            switch (type) {
+                case exports.EnumToken.Plus:
+                case exports.EnumToken.Add:
+                    return "+";
+                case exports.EnumToken.Sub:
+                    return "-";
+                case exports.EnumToken.Star:
+                case exports.EnumToken.Mul:
+                    return "*";
+                case exports.EnumToken.Div:
+                    return "/";
+                case exports.EnumToken.LiteralTokenType:
+                case exports.EnumToken.DelimTokenType: {
+                    const value = this.arena.resolveString(this.arena.stringValue[this.tokens[this.index]]);
+                    return value === "+" || value === "-" || value === "*" || value === "/" ? value : null;
+                }
+            }
+            return null;
+        }
+        /**
+         * a sum: products separated by `+` and `-`
+         */
+        sum() {
+            let result = this.product();
+            for (let op = this.operator(); op === "+" || op === "-"; op = this.operator()) {
+                this.index++;
+                result = { typed: add(result.typed, this.product().typed), ident: null };
+            }
+            return result;
+        }
+        /**
+         * a product: values separated by `*` and `/`
+         */
+        product() {
+            let result = this.primary();
+            for (let op = this.operator(); op === "*" || op === "/"; op = this.operator()) {
+                this.index++;
+                result = { typed: multiply(result.typed, this.primary().typed, op === "*" ? 1 : -1), ident: null };
+            }
+            return result;
+        }
+        /**
+         * a value: a number, a dimension, a keyword, a parenthesized sum or a function
+         */
+        primary() {
+            const type = this.peek();
+            if (type === null) {
+                return { typed: UNKNOWN, ident: null };
+            }
+            const token = this.tokens[this.index];
+            if (type === exports.EnumToken.StartParensTokenType) {
+                this.index++;
+                const result = this.sum();
+                if (this.peek() === exports.EnumToken.EndParensTokenType) {
+                    this.index++;
+                }
+                return { typed: result.typed, ident: null };
+            }
+            if (type === exports.EnumToken.MathFunctionTokenDefType) {
+                this.index++;
+                const name = this.arena.resolveString(this.arena.stringValue[token]).toLowerCase();
+                const args = [];
+                while (this.peek() !== null && this.peek() !== EndParens) {
+                    args.push(this.sum());
+                    if (this.peek() === exports.EnumToken.CommaTokenType) {
+                        this.index++;
+                    }
+                    else if (this.peek() !== EndParens) {
+                        // not a calculation: the rest of the function is skipped
+                        this.close(1);
+                        return { typed: UNKNOWN, ident: null };
+                    }
+                }
+                this.index++;
+                return { typed: notCalculations.has(name) ? UNKNOWN : functionType(name, args), ident: null };
+            }
+            this.index++;
+            // a function that is not a math function (var(), env(), ...): not typed
+            if (type === exports.EnumToken.FunctionTokenDefType || isOpening(type)) {
+                this.close(1);
+                return { typed: UNKNOWN, ident: null };
+            }
+            return {
+                typed: tokenType$1(this.arena, token),
+                ident: type === exports.EnumToken.IdenTokenType
+                    ? this.arena.resolveString(this.arena.stringValue[token]).toLowerCase()
+                    : null,
+            };
+        }
+        /**
+         * skip the tokens up to the parenthesis that closes the current function
+         * @param depth the number of open parentheses
+         */
+        close(depth) {
+            while (this.index < this.tokens.length && depth > 0) {
+                const type = this.arena.dataTypes[this.tokens[this.index++]];
+                if (type === exports.EnumToken.EndParensTokenType) {
+                    depth--;
+                }
+                else if (type === exports.EnumToken.StartParensTokenType || isOpening(type)) {
+                    depth++;
+                }
+            }
+        }
+    }
+    /**
+     * the closing parenthesis
+     */
+    const EndParens = exports.EnumToken.EndParensTokenType;
+    /**
+     * true if a token opens a function that is a range of tokens (`var(`, `env(`, `min(`, ...)
+     * @param type
+     */
+    function isOpening(type) {
+        return exports.EnumToken[type]?.endsWith("DefType") ?? false;
+    }
+    /**
+     * the type of a token of a calculation
+     * @param arena
+     * @param token
+     */
+    function tokenType$1(arena, token) {
+        const type = arena.dataTypes[token];
+        switch (type) {
+            case exports.EnumToken.NumberTokenType:
+            case exports.EnumToken.FractionTokenType:
+            case exports.EnumToken.InfinityTokenType:
+            case exports.EnumToken.NegativeInfinityTokenType:
+            case exports.EnumToken.NaNTokenType:
+                return numberType();
+            case exports.EnumToken.IdenTokenType:
+                return numberKeywords.has(arena.resolveString(arena.stringValue[token]).toLowerCase())
+                    ? numberType()
+                    : UNKNOWN;
+            case exports.EnumToken.BinaryExpressionTokenType: {
+                const l = tokenType$1(arena, arena.field(token, exports.TokenField.L));
+                const r = tokenType$1(arena, arena.field(token, exports.TokenField.R));
+                switch (arena.numericValue[token]) {
+                    case exports.EnumToken.Add:
+                    case exports.EnumToken.Sub:
+                        return add(l, r);
+                    case exports.EnumToken.Mul:
+                        return multiply(l, r, 1);
+                    case exports.EnumToken.Div:
+                        return multiply(l, r, -1);
+                }
+                return UNKNOWN;
+            }
+            case exports.EnumToken.ListTokenType:
+            case exports.EnumToken.ParensTokenType: {
+                const args = argumentsOf(arena, token);
+                return args.length === 1 ? argumentOf(arena, args[0]).typed : UNKNOWN;
+            }
+            case exports.EnumToken.MathFunctionTokenType:
+                return treeFunctionType(arena, token);
+        }
+        const base = baseTypes.get(type);
+        return base === undefined ? UNKNOWN : baseType(base);
+    }
+    /**
+     * the base types and the percentage types: `<length>` is a length, `<length-percentage>` a length or a percentage
+     */
+    const expected = new Map([
+        ["number", { base: null, percent: false }],
+        ["integer", { base: null, percent: false }],
+        ["zero", { base: null, percent: false }],
+        ["percentage", { base: 6 /* Base.Percent */, percent: true }],
+        ["length", { base: 0 /* Base.Length */, percent: false }],
+        ["length-percentage", { base: 0 /* Base.Length */, percent: true }],
+        ["angle", { base: 1 /* Base.Angle */, percent: false }],
+        ["angle-percentage", { base: 1 /* Base.Angle */, percent: true }],
+        ["time", { base: 2 /* Base.Time */, percent: false }],
+        ["time-percentage", { base: 2 /* Base.Time */, percent: true }],
+        ["frequency", { base: 3 /* Base.Frequency */, percent: false }],
+        ["frequency-percentage", { base: 3 /* Base.Frequency */, percent: true }],
+        ["resolution", { base: 4 /* Base.Resolution */, percent: false }],
+        ["flex", { base: 5 /* Base.Flex */, percent: false }],
+    ]);
+    /**
+     * true if the type of a math function is the type of the syntax (`<angle>`, `<length-percentage>`, ...). the types
+     * that are not checked (`<calc-sum>`, `<dimension>`, ...) and the values that cannot be typed are accepted
+     * @param arena
+     * @param token the math function: a parsed function, or a range of tokens (the function, its arguments and the
+     * closing parenthesis)
+     * @param syntax the type of the syntax: `angle`, `length-percentage`, ...
+     */
+    function matchesCalcType(arena, token, syntax) {
+        const target = expected.get(syntax);
+        if (target === undefined) {
+            return true;
+        }
+        // a parsed math function, or a range of tokens
+        const typed = Array.isArray(token)
+            ? new RangeParser(arena, token).parse()
+            : arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenType
+                ? tokenType$1(arena, token)
+                : UNKNOWN;
+        if (typed === UNKNOWN) {
+            return true;
+        }
+        if (typed === null) {
+            return false;
+        }
+        // a percentage of a type that does not accept percentages is not resolved: `rotate: atan2(10%, 20%)`
+        if (typed.percent && !target.percent) {
+            return false;
+        }
+        if (target.base === null) {
+            return typed.type.every((exponent) => exponent === 0);
+        }
+        const base = single(typed.type);
+        // a percentage type is a percentage, or the type the percentage is resolved against
+        return base === target.base || (target.percent && base === 6 /* Base.Percent */);
     }
 
     /**
@@ -16082,7 +16872,7 @@
         /* 1412 types/mf-name */ () => seq([leaf("ident")], [0]),
         /* 1413 types/mf-plain */ () => seq([leaf("mf-name"), colon, ref(1415)], [0, 0, 0]),
         /* 1414 types/mf-range */ () => seq([alt([seq([leaf("mf-name"), ref(1408), ref(1415)], [0, 0, 0]), seq([ref(1415), ref(1408), leaf("mf-name")], [0, 0, 0]), seq([ref(1415), ref(1411), leaf("mf-name"), ref(1411), ref(1415)], [0, 0, 0, 0, 0]), seq([ref(1415), ref(1410), leaf("mf-name"), ref(1410), ref(1415)], [0, 0, 0, 0, 0])])], [0]),
-        /* 1415 types/mf-value */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("dimension")], [0]), seq([leaf("ident")], [0]), seq([ref(1490)], [0])])], [0]),
+        /* 1415 types/mf-value */ () => seq([alt([seq([ref(1490)], [0]), seq([leaf("number")], [0]), seq([leaf("dimension")], [0]), seq([leaf("ident")], [0])])], [0]),
         /* 1416 types/modern-device-cmyk-syntax */ () => seq([fn("device-cmyk", seq([occ(seq([ref(1224)], [0]), 4, 4), opt(seq([slash, seq([alt([seq([ref(1169)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 1]))], [0]),
         /* 1417 types/modern-hsl-syntax */ () => seq([fn("hsl", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([ref(1334)], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1169)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
         /* 1418 types/modern-hsla-syntax */ () => seq([fn("hsla", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([ref(1334)], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1169)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
@@ -17068,6 +17858,16 @@
     const funcTypes = Array.from(tokensfuncDefMap.values());
     funcTypes.push(exports.EnumToken.FunctionTokenType, exports.EnumToken.PseudoClassFuncTokenType);
     /**
+     * the arguments of a function without the whitespace around the commas: `min(1px, 2px)` is `min(1px,2px)`
+     * @param arena
+     * @param tokens
+     */
+    function withoutCommaWhitespace(arena, tokens) {
+        return tokens.filter((token, index) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType ||
+            (arena.dataTypes[tokens[index - 1]] !== exports.EnumToken.CommaTokenType &&
+                arena.dataTypes[tokens[index + 1]] !== exports.EnumToken.CommaTokenType));
+    }
+    /**
      * trim leading and trailing whitespace
      * @param arena
      * @param tokens
@@ -17166,6 +17966,17 @@
      * - valid: boolean. true the media feaure is known or is a custom property. false otherwise
      * - success: boolean. validation result
      */
+    /**
+     * the type of the math functions that are the value of a media feature, by type of media feature
+     */
+    const mediaFeatureCalcTypes = new Map([
+        [MediaFeatureType.LengthType, "length"],
+        [MediaFeatureType.IntergerType, "integer"],
+        [MediaFeatureType.NumberType, "number"],
+        [MediaFeatureType.ResolutionType, "resolution"],
+        [MediaFeatureType.RatioType, "number"],
+        [MediaFeatureType.BooleanType, "integer"],
+    ]);
     function isMFValue(arena, featureName, tokens, isMFRange) {
         // mf-value: <number> | <dimension> | <ident> | <ratio>
         tokens = tokens.filter((token) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType &&
@@ -17185,6 +17996,11 @@
         }
         // @ts-expect-error
         const mediaFeature = config$3.mediaFeatures[featureName];
+        // a math function: its type is the type of the feature (`(width >= min(1px, 2px))`, `(aspect-ratio >= calc(1/2))`)
+        if (tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.MathFunctionTokenType) {
+            const syntax = mediaFeatureCalcTypes.get(mediaFeature.type);
+            return { valid: true, success: syntax !== undefined && matchesCalcType(arena, tokens[0], syntax) };
+        }
         switch (mediaFeature.type) {
             case MediaFeatureType.BooleanType:
                 return {
@@ -19350,6 +20166,54 @@
         return tokens;
     }
     /**
+     * the numeric types that accept a math function (calc(), min(), atan2(), ...)
+     */
+    const calcTypes = new Set([
+        "number",
+        "zero",
+        "integer",
+        "percentage",
+        "dimension",
+        "length",
+        "length-percentage",
+        "angle",
+        "angle-percentage",
+        "time",
+        "time-percentage",
+        "frequency",
+        "frequency-percentage",
+        "resolution",
+        "flex",
+        "calc-sum",
+        "calc-product",
+    ]);
+    /**
+     * the math functions that are not calculations: `minmax()`, `repeat()`, `fit-content()`
+     */
+    const notCalculationFunctions$1 = new Set(["minmax", "repeat", "fit-content"]);
+    /**
+     * true if the operands of a binary expression are calculations: an operand that is a binary expression is matched
+     * the same way (`calc((100px + 1px) * 2)`), the other operands are matched with `<calc-sum>`
+     * @param arena
+     * @param token the binary expression
+     * @param options
+     */
+    function matchCalcOperands(arena, token, options) {
+        for (const field of [exports.TokenField.L, exports.TokenField.R]) {
+            const operand = arena.field(token, field);
+            if (arena.dataTypes[operand] === exports.EnumToken.BinaryExpressionTokenType) {
+                if (!matchCalcOperands(arena, operand, options)) {
+                    return false;
+                }
+                continue;
+            }
+            if (!matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [operand]), options).success) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
      * matches a property
      * @param arena
      * @param property
@@ -19362,28 +20226,17 @@
         const token = context.peek();
         // inlined: arena.typeOf(token)
         let t = (token == null ? null : arena.dataTypes[token]);
+        // a math function (calc(), min(), atan2(), ...) of a numeric type: its arguments are matched, then its type is
+        // checked (see matchesCalcType()). minmax(), repeat() and fit-content() are not calculations
         let checkCalc = (t === exports.EnumToken.MathFunctionTokenDefType || t === exports.EnumToken.MathFunctionTokenType) &&
-            [
-                "number",
-                "zero",
-                "integer",
-                "percentage",
-                "dimension",
-                "length-percentage",
-                "length",
-                "time",
-                "calc-sum",
-                "calc-product",
-            ].includes(property.val);
-        if (checkCalc && !["number", "zero", "integer", "percentage", "length-percentage"].includes(property.val)) {
-            checkCalc = arena.resolveString(arena.stringValue[token]) === "calc";
-        }
+            calcTypes.has(property.val) &&
+            !notCalculationFunctions$1.has(arena.resolveString(arena.stringValue[token]).toLowerCase());
         if (checkCalc) {
             let result;
             const syntax = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[token]) + "()")?.[0]?.chi;
             if (t === exports.EnumToken.MathFunctionTokenType) {
                 result = matchSyntax(arena, syntax, createValidationContext(arena, arena.tokens(token)), options);
-                if (result.success && result.context.done()) {
+                if (result.success && result.context.done() && matchesCalcType(arena, token, property.val)) {
                     context.next();
                     return {
                         success: true,
@@ -19398,7 +20251,7 @@
             else {
                 const range = context.peekRange();
                 result = matchSyntax(arena, syntax, createValidationContext(arena, range, 1, range.length - 1), options);
-                if (result.success) {
+                if (result.success && matchesCalcType(arena, range, property.val)) {
                     context.update(range.at(-1));
                     return {
                         success: true,
@@ -19476,11 +20329,7 @@
                 const token = context.peek();
                 // inlined: arena.typeOf(token)
                 if (arena.dataTypes[token] === exports.EnumToken.BinaryExpressionTokenType) {
-                    let result = matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [arena.field(token, exports.TokenField.L)]), options);
-                    if (result.success) {
-                        result = matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [arena.field(token, exports.TokenField.R)]), options);
-                    }
-                    success = result.success;
+                    success = matchCalcOperands(arena, token, options);
                     break;
                 }
                 const result = matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), context.slice(), options);
@@ -19939,15 +20788,18 @@
             case "size-feature": {
                 // <mf-name> | <mf-name> : <mf-value> | <mf-range>. the feature is validated by the at-rule parser
                 const filteredRange = peekFeatureTokens(arena, context);
+                // the value before the operator may have several tokens: `(1/1 < aspect-ratio)`, `(calc(1px) <= width)`
                 success =
                     filteredRange.length === 1
                         ? arena.dataTypes[filteredRange[0]] === exports.EnumToken.IdenTokenType ||
                             arena.dataTypes[filteredRange[0]] === exports.EnumToken.DashedIdenTokenType
                         : filteredRange.length > 2 &&
-                            (mFLT.has(arena.dataTypes[filteredRange[1]]) ||
-                                mFGT.has(arena.dataTypes[filteredRange[1]]) ||
-                                arena.dataTypes[filteredRange[1]] === exports.EnumToken.ColonTokenType ||
-                                arena.dataTypes[filteredRange[1]] === exports.EnumToken.DelimTokenType);
+                            filteredRange.some((token, index) => index > 0 &&
+                                index < filteredRange.length - 1 &&
+                                (mFLT.has(arena.dataTypes[token]) ||
+                                    mFGT.has(arena.dataTypes[token]) ||
+                                    arena.dataTypes[token] === exports.EnumToken.ColonTokenType ||
+                                    arena.dataTypes[token] === exports.EnumToken.DelimTokenType));
                 if (success) {
                     context.update(filteredRange.at(-1));
                 }
@@ -19963,14 +20815,17 @@
             case "style-feature": {
                 // <style-feature-plain> | <style-feature-boolean> | <style-range>
                 const filteredRange = peekFeatureTokens(arena, context);
+                // the value before the operator may have several tokens
                 success =
                     filteredRange.length === 1
                         ? arena.dataTypes[filteredRange[0]] === exports.EnumToken.IdenTokenType ||
                             arena.dataTypes[filteredRange[0]] === exports.EnumToken.DashedIdenTokenType
                         : filteredRange.length > 2 &&
-                            (mFLT.has(arena.dataTypes[filteredRange[1]]) ||
-                                mFGT.has(arena.dataTypes[filteredRange[1]]) ||
-                                arena.dataTypes[filteredRange[1]] === exports.EnumToken.ColonTokenType);
+                            filteredRange.some((token, index) => index > 0 &&
+                                index < filteredRange.length - 1 &&
+                                (mFLT.has(arena.dataTypes[token]) ||
+                                    mFGT.has(arena.dataTypes[token]) ||
+                                    arena.dataTypes[token] === exports.EnumToken.ColonTokenType));
                 if (success) {
                     context.update(filteredRange.at(-1));
                 }
@@ -20343,6 +21198,15 @@
                 equalsIgnoreCase(arena.resolveString(arena.stringValue[alpha]), "-Infinity")) {
                 return null;
             }
+        }
+        // a calculation that is NaN is 0, the infinities are clamped to the range of the alpha channel (0 to 1)
+        if ((arena.dataTypes[alpha] === exports.EnumToken.NumberTokenType ||
+            arena.dataTypes[alpha] === exports.EnumToken.PercentageTokenType) &&
+            !arena.hasFraction(alpha) &&
+            !Number.isFinite(arena.numericValue[alpha])) {
+            const value = arena.numericValue[alpha];
+            const clamped = Number.isNaN(value) || value < 0 ? 0 : 1;
+            arena.resetToken(alpha, arena.dataTypes[alpha], arena.dataTypes[alpha] === exports.EnumToken.PercentageTokenType ? clamped * 100 : clamped);
         }
         if (arena.colorType[color] === exports.ColorType.COLOR_MIX || arena.resolveString(arena.unit[color]) === "rel") {
             const converted = convertColor(arena, color, getColorType(arena, color));
@@ -23277,6 +24141,79 @@
         return result;
     }
     /**
+     * true if a token is rendered as a fraction (`10/3`): a fraction token, or a number whose value is a fraction
+     * @param arena
+     * @param token
+     */
+    function isFractionToken(arena, token) {
+        return arena.dataTypes[token] === exports.EnumToken.FractionTokenType || arena.hasFraction(token);
+    }
+    /**
+     * the math functions that are not a calculation context: their arguments are not calculations (`minmax(NaN*1px, 1fr)`
+     * is invalid)
+     */
+    const notCalculationFunctions = new Set(["minmax", "repeat", "fit-content"]);
+    /**
+     * where a token is rendered, see {@link renderNonFinite}
+     */
+    var CalculationContext;
+    (function (CalculationContext) {
+        /**
+         * not in a calculation: `calc()` is added
+         */
+        CalculationContext[CalculationContext["None"] = 0] = "None";
+        /**
+         * an argument of a math function: `calc(NaN*1px)`, `min(1px, NaN*1px)`
+         */
+        CalculationContext[CalculationContext["Argument"] = 1] = "Argument";
+        /**
+         * an operand of an operator: `calc(2 / (NaN*1px))`
+         */
+        CalculationContext[CalculationContext["Operand"] = 2] = "Operand";
+    })(CalculationContext || (CalculationContext = {}));
+    /**
+     * the calculation context of a token: the math function or the operator that contains it
+     * @param arena
+     * @param token
+     */
+    function calculationContext(arena, token) {
+        for (let parent = arena.getParent(token); parent !== 0; parent = arena.getParent(parent)) {
+            switch (arena.dataTypes[parent]) {
+                case exports.EnumToken.ListTokenType:
+                    continue;
+                case exports.EnumToken.BinaryExpressionTokenType:
+                    return 2 /* CalculationContext.Operand */;
+                case exports.EnumToken.MathFunctionTokenType:
+                    return notCalculationFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase())
+                        ? 0 /* CalculationContext.None */
+                        : 1 /* CalculationContext.Argument */;
+                default:
+                    return 0 /* CalculationContext.None */;
+            }
+        }
+        return 0 /* CalculationContext.None */;
+    }
+    /**
+     * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
+     * `calc()` outside of a math function. `NaNpx` and `NaN` are identifiers, not numbers
+     * @param arena
+     * @param token
+     * @param unit the unit, an empty string for a number
+     */
+    function renderNonFinite(arena, token, unit) {
+        const value = arena.numericValue[token];
+        const number = Number.isNaN(value) ? "NaN" : value > 0 ? "1/0" : "-1/0";
+        const result = unit === "" ? number : number + "*1" + unit;
+        switch (calculationContext(arena, token)) {
+            case 1 /* CalculationContext.Argument */:
+                return result;
+            case 2 /* CalculationContext.Operand */:
+                return unit === "" && number === "NaN" ? result : "(" + result + ")";
+            default:
+                return "calc(" + result + ")";
+        }
+    }
+    /**
      * render a declaration without memoization: `name:value`, without the semicolon
      * @param arena
      * @param node declaration
@@ -23533,7 +24470,8 @@
     /**
      * render the value tokens of a declaration with the reducer. with minifyValues, the whitespace that is not needed is
      * skipped like {@link filterValues} does, without copying the tokens into an array: the whitespace before
-     * `!important` (the token that follows `!important` is not checked) and the whitespace after a function
+     * `!important` (the token that follows `!important` is not checked), the whitespace after a function and the
+     * whitespace around a `/` separator (not in the value of a custom property)
      * @param arena
      * @param node declaration
      * @param minifyValues
@@ -23553,13 +24491,52 @@
         let pending = 0;
         let check = true;
         let dropWhitespace = false;
+        const name = arena.resolveString(arena.name[node]);
+        // the value of a custom property is kept as it is written
+        const custom = name.startsWith("--");
+        // a ratio whose denominator is 1 is a number: `aspect-ratio: 3/1` is `aspect-ratio: 3`
+        const ratio = name.toLowerCase() === "aspect-ratio";
+        // the denominator that is skipped, see ratio
+        let skipUntil = 0;
         for (; token !== 0; token = arena.nextSibling[token]) {
             const type = dataTypes[token];
+            if (skipUntil !== 0) {
+                if (token === skipUntil) {
+                    skipUntil = 0;
+                }
+                continue;
+            }
             if (dropWhitespace) {
                 dropWhitespace = false;
                 if (type === exports.EnumToken.WhitespaceTokenType) {
                     continue;
                 }
+            }
+            // the whitespace around a `/` separator is dropped: `aspect-ratio: 16/9`, `font: 12px/1.5 serif`
+            if (!custom && isSlash(arena, token)) {
+                if (pending !== 0 && dataTypes[pending] === exports.EnumToken.WhitespaceTokenType) {
+                    pending = 0;
+                }
+                if (ratio) {
+                    let denominator = arena.nextSibling[token];
+                    while (denominator !== 0 && dataTypes[denominator] === exports.EnumToken.WhitespaceTokenType) {
+                        denominator = arena.nextSibling[denominator];
+                    }
+                    // `3/1` is `3`: the separator and the denominator are skipped
+                    if (denominator !== 0 &&
+                        dataTypes[denominator] === exports.EnumToken.NumberTokenType &&
+                        !arena.hasFraction(denominator) &&
+                        arena.numericValue[denominator] === 1) {
+                        skipUntil = denominator;
+                        continue;
+                    }
+                }
+                if (pending !== 0) {
+                    rendered = reducer(rendered, pending);
+                }
+                pending = token;
+                dropWhitespace = true;
+                continue;
             }
             if (!check) {
                 check = true;
@@ -23666,6 +24643,74 @@
     function renderField(arena, token, field, options, cache, reducer, errors) {
         const list = arena.getChildAt(token, field);
         return list == null ? "" : renderList(arena, arena.firstToken[list], options, cache, reducer);
+    }
+    /**
+     * the media features whose value is a ratio
+     */
+    const ratioFeatures = new Set([
+        "aspect-ratio",
+        "min-aspect-ratio",
+        "max-aspect-ratio",
+        "device-aspect-ratio",
+        "min-device-aspect-ratio",
+        "max-device-aspect-ratio",
+    ]);
+    /**
+     * true if a token is a media feature whose value is a ratio (`aspect-ratio`, `device-aspect-ratio`)
+     * @param arena
+     * @param token
+     */
+    function isRatioFeature(arena, token) {
+        return (token !== 0 &&
+            (arena.dataTypes[token] === exports.EnumToken.MediaFeatureTokenType ||
+                arena.dataTypes[token] === exports.EnumToken.IdenTokenType) &&
+            ratioFeatures.has(arena.resolveString(arena.stringValue[token]).toLowerCase()));
+    }
+    /**
+     * the tokens of a ratio without the denominators that are 1: `3/1` is `3`, `3 / 1` is `3`
+     * @param arena
+     * @param tokens
+     */
+    function withoutUnitDenominator(arena, tokens) {
+        const result = [];
+        for (let i = 0; i < tokens.length; i++) {
+            if (arena.dataTypes[tokens[i]] === exports.EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[tokens[i]]) === "/") {
+                let next = i + 1;
+                while (next < tokens.length && arena.dataTypes[tokens[next]] === exports.EnumToken.WhitespaceTokenType) {
+                    next++;
+                }
+                let previous = result.length - 1;
+                while (previous >= 0 && arena.dataTypes[result[previous]] === exports.EnumToken.WhitespaceTokenType) {
+                    previous--;
+                }
+                if (next < tokens.length &&
+                    previous >= 0 &&
+                    arena.dataTypes[result[previous]] === exports.EnumToken.NumberTokenType &&
+                    arena.dataTypes[tokens[next]] === exports.EnumToken.NumberTokenType &&
+                    !arena.hasFraction(tokens[next]) &&
+                    arena.numericValue[tokens[next]] === 1) {
+                    // the whitespace before the separator, the separator and the denominator are dropped
+                    result.length = previous + 1;
+                    i = next;
+                    continue;
+                }
+            }
+            result.push(tokens[i]);
+        }
+        return result;
+    }
+    /**
+     * render a field that is a ratio, without its denominator when it is 1, see {@link withoutUnitDenominator}
+     * @param arena
+     * @param token
+     * @param field
+     * @param options
+     * @param cache
+     * @param reducer
+     * @param errors
+     */
+    function renderRatioField(arena, token, field, options, cache, reducer, errors) {
+        return renderTokenList(withoutUnitDenominator(arena, arena.fieldTokens(token, field)), reducer ?? createReducer(arena, options, cache));
     }
     /**
      * render a color token
@@ -23824,8 +24869,13 @@
                         result = renderValue(arena, l, options, cache);
                     }
                     result += op === exports.EnumToken.Mul ? "*" : "/";
-                    if (arena.dataTypes[r] === exports.EnumToken.BinaryExpressionTokenType &&
-                        (arena.numericValue[r] === exports.EnumToken.Add || arena.numericValue[r] === exports.EnumToken.Sub)) {
+                    // the right operand is in parentheses when it is a sum, or a product or a fraction divided:
+                    // `a / (b * c)`, `a / (10 / 3)`
+                    if ((arena.dataTypes[r] === exports.EnumToken.BinaryExpressionTokenType &&
+                        (arena.numericValue[r] === exports.EnumToken.Add ||
+                            arena.numericValue[r] === exports.EnumToken.Sub ||
+                            op === exports.EnumToken.Div)) ||
+                        (op === exports.EnumToken.Div && isFractionToken(arena, r))) {
                         result += "(" + renderValue(arena, r, options, cache) + ")";
                     }
                     else {
@@ -23833,9 +24883,14 @@
                     }
                     return result;
                 }
+                // a sum subtracted is in parentheses: `a - (b + c)`
                 return (renderValue(arena, l, options, cache) +
                     (op === exports.EnumToken.Add ? " + " : " - ") +
-                    renderValue(arena, r, options, cache));
+                    (op === exports.EnumToken.Sub &&
+                        arena.dataTypes[r] === exports.EnumToken.BinaryExpressionTokenType &&
+                        (arena.numericValue[r] === exports.EnumToken.Add || arena.numericValue[r] === exports.EnumToken.Sub)
+                        ? "(" + renderValue(arena, r, options, cache) + ")"
+                        : renderValue(arena, r, options, cache)));
             }
             case exports.EnumToken.FractionTokenType: {
                 // inlined: arena.numerator(token)
@@ -24360,6 +25415,13 @@
                             ")");
                     }
                 }
+                // a media range of a ratio: `(1/1 < aspect-ratio < 3/1)` is `(1 < aspect-ratio < 3)`
+                if (arena.dataTypes[token] === exports.EnumToken.ParensTokenType &&
+                    arena.tokens(token).some((child) => isRatioFeature(arena, child))) {
+                    return ("(" +
+                        renderTokenList(withoutUnitDenominator(arena, arena.tokens(token)), reducer ?? createReducer(arena, options, cache)) +
+                        ")");
+                }
                 return ((arena.resolveString(arena.stringValue[token]) ?? "") +
                     "(" +
                     renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
@@ -24431,6 +25493,9 @@
             case exports.EnumToken.FrequencyTokenType:
             case exports.EnumToken.ResolutionTokenType:
             case exports.EnumToken.UserDefinedDimensionTokenType:
+                if (!arena.hasFraction(token) && !Number.isFinite(arena.numericValue[token])) {
+                    return renderNonFinite(arena, token, arena.resolveString(arena.unit[token]));
+                }
                 let val = arena.hasFraction(token)
                     ? renderValue(arena, arena.getFraction(token), options, cache)
                     : minifyNumber(arena.numericValue[token]);
@@ -24510,6 +25575,9 @@
             case exports.EnumToken.FlexTokenType:
             case exports.EnumToken.PercentageTokenType:
                 const uni = arena.dataTypes[token] === exports.EnumToken.PercentageTokenType ? "%" : "fr";
+                if (!arena.hasFraction(token) && !Number.isFinite(arena.numericValue[token])) {
+                    return renderNonFinite(arena, token, uni);
+                }
                 const perc = arena.hasFraction(token)
                     ? renderValue(arena, arena.getFraction(token), options, cache)
                     : minifyNumber(arena.numericValue[token]);
@@ -24519,6 +25587,9 @@
                         ? perc.replace("/", uni + "/")
                         : perc + uni;
             case exports.EnumToken.NumberTokenType:
+                if (!arena.hasFraction(token) && !Number.isFinite(arena.numericValue[token])) {
+                    return renderNonFinite(arena, token, "");
+                }
                 return arena.hasFraction(token)
                     ? renderValue(arena, arena.getFraction(token), options, cache)
                     : minifyNumber(arena.numericValue[token]);
@@ -24599,18 +25670,28 @@
                     opType === exports.EnumToken.GteTokenType
                     ? ""
                     : " ";
+                // a ratio whose denominator is 1 is a number: `(aspect-ratio: 3/1)` is `(aspect-ratio:3)`
+                const ratio = isRatioFeature(arena, arena.field(token, exports.TokenField.L));
                 return (renderField(arena, token, exports.TokenField.L, options, cache, reducer) +
                     indent +
                     renderValue(arena, op, options, cache, reducer) +
                     indent +
-                    renderField(arena, token, exports.TokenField.R, options, cache, reducer));
+                    (ratio
+                        ? renderRatioField(arena, token, exports.TokenField.R, options, cache, reducer)
+                        : renderField(arena, token, exports.TokenField.R, options, cache, reducer)));
             }
-            case exports.EnumToken.MediaRangeQueryTokenType:
-                return (renderField(arena, token, exports.TokenField.L, options, cache, reducer) +
+            case exports.EnumToken.MediaRangeQueryTokenType: {
+                // a ratio whose denominator is 1 is a number: `(1/1<aspect-ratio<3/1)` is `(1<aspect-ratio<3)`
+                const ratio = isRatioFeature(arena, arena.field(token, exports.TokenField.Val));
+                const bound = (field) => ratio
+                    ? renderRatioField(arena, token, field, options, cache, reducer)
+                    : renderField(arena, token, field, options, cache, reducer);
+                return (bound(exports.TokenField.L) +
                     renderValue(arena, arena.field(token, exports.TokenField.Op), options, cache, reducer) +
                     renderField(arena, token, exports.TokenField.Val, options, cache, reducer) +
                     renderValue(arena, arena.field(token, exports.TokenField.Op2), options, cache, reducer) +
-                    renderField(arena, token, exports.TokenField.R, options, cache, reducer));
+                    bound(exports.TokenField.R));
+            }
             case exports.EnumToken.MediaFeatureTokenType:
                 return arena.resolveString(arena.stringValue[token]);
             case exports.EnumToken.NotTokenType:
@@ -24636,6 +25717,14 @@
         // return "";
     }
     /**
+     * true if a token is the `/` separator: `16 / 9`, `12px / 1.5`, `rgb(0 0 0 / 50%)`
+     * @param arena
+     * @param token
+     */
+    function isSlash(arena, token) {
+        return (arena.dataTypes[token] === exports.EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[token]) === "/");
+    }
+    /**
      * Remove whitespace tokens that are not needed
      * @param arena
      * @param values
@@ -24645,6 +25734,17 @@
     function filterValues(arena, values) {
         let i = 0;
         for (; i < values.length; i++) {
+            // the whitespace around a `/` separator is dropped
+            if (isSlash(arena, values[i])) {
+                if (i > 0 && arena.dataTypes[values[i - 1]] === exports.EnumToken.WhitespaceTokenType) {
+                    values.splice(i - 1, 1);
+                    i--;
+                }
+                if (arena.dataTypes[values[i + 1]] === exports.EnumToken.WhitespaceTokenType) {
+                    values.splice(i + 1, 1);
+                }
+                continue;
+            }
             if (arena.dataTypes[values[i]] === exports.EnumToken.ImportantTokenType &&
                 arena.dataTypes[values[i - 1]] === exports.EnumToken.WhitespaceTokenType) {
                 values.splice(i - 1, 1);
@@ -43944,7 +45044,8 @@
                                 }
                             }
                         }
-                        break;
+                        // `<` is an operator, like `>`: `(width < 400px)`
+                        return this.makeToken(parseInfo, exports.EnumToken.LtTokenType);
                     case 35 /* TokenMap.HASH */:
                         if (parseInfo.position < parseInfo.currentPosition) {
                             return this.makeToken(parseInfo);
@@ -45649,6 +46750,16 @@
                         stack.push(stream[i]);
                         continue;
                     }
+                    // `<` and `>` are the operators of a range: `(width < 400px)`, `(400px > width)`
+                    if (arena.dataTypes[stream[i]] === exports.EnumToken.LiteralTokenType) {
+                        const value = arena.resolveString(arena.stringValue[stream[i]]);
+                        if (value === "<") {
+                            arena.dataTypes[stream[i]] = exports.EnumToken.LtTokenType;
+                        }
+                        else if (value === ">") {
+                            arena.dataTypes[stream[i]] = exports.EnumToken.GtTokenType;
+                        }
+                    }
                     switch (arena.dataTypes[stream[i]]) {
                         case exports.EnumToken.ColonTokenType:
                         case exports.EnumToken.LtTokenType:
@@ -45704,8 +46815,16 @@
                                 const index = tokens.indexOf(stack[stack.length - 1]);
                                 arena.spanLocation(tokens[index], tokens[index], stream[i]);
                                 arena.dataTypes[tokens[index]] = tokensfuncDefMap.get(arena.dataTypes[tokens[index]]);
-                                arena.setTokenList(tokens[index], trimArray(arena, tokens.slice(index + 1, tokens.length - 1)));
+                                arena.setTokenList(tokens[index], withoutCommaWhitespace(arena, trimArray(arena, tokens.slice(index + 1, tokens.length - 1))));
                                 tokens.length = index + 1;
+                                // the arguments of calc() are an expression, like in a declaration
+                                if (arena.dataTypes[tokens[index]] === exports.EnumToken.MathFunctionTokenType &&
+                                    equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]])) &&
+                                    arena.tokenCount(tokens[index]) > 0) {
+                                    arena.setTokenList(tokens[index], [
+                                        buildExpression(arena, arena.tokens(tokens[index])),
+                                    ]);
+                                }
                                 const result = matchAllSyntaxes(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
                                 stack.pop();
                                 scopes.pop();
@@ -45747,7 +46866,10 @@
                                                     if (arena.dataTypes[val[l]] === exports.EnumToken.MathFunctionTokenType &&
                                                         arena.resolveString(arena.stringValue[val[l]]) === "calc") {
                                                         const value = evaluate$1(arena, [val[l]]);
-                                                        if (value.length === 1) {
+                                                        // a calculation that is not computed (`calc(var(--a) * 4)`) keeps its calc()
+                                                        if (value.length === 1 &&
+                                                            arena.dataTypes[value[0]] !==
+                                                                exports.EnumToken.BinaryExpressionTokenType) {
                                                             arena.copyLocation(value[0], val[l]);
                                                             val[l] = value[0];
                                                         }
@@ -45804,6 +46926,37 @@
                                 const index3 = tokens.indexOf(stack.at(-2));
                                 let names = trimArray(arena, tokens.slice(index3 + 1, index2));
                                 let values = trimArray(arena, tokens.slice(index2 + 1, tokens.length - 1));
+                                // the value is before the name: `(400px <= width)` is `(width >= 400px)`. the operands are
+                                // swapped and the operator is reversed
+                                if (arena.dataTypes[stack[stack.length - 1]] !== exports.EnumToken.ColonTokenType) {
+                                    const first = (list) => list.find((n) => arena.dataTypes[n] !== exports.EnumToken.WhitespaceTokenType &&
+                                        arena.dataTypes[n] !== exports.EnumToken.CommentTokenType);
+                                    const left = first(names);
+                                    const right = first(values);
+                                    if (left !== undefined &&
+                                        right !== undefined &&
+                                        arena.dataTypes[left] !== exports.EnumToken.IdenTokenType &&
+                                        arena.dataTypes[left] !== exports.EnumToken.MediaFeatureTokenType &&
+                                        (arena.dataTypes[right] === exports.EnumToken.IdenTokenType ||
+                                            arena.dataTypes[right] === exports.EnumToken.MediaFeatureTokenType)) {
+                                        [names, values] = [values, names];
+                                        const op = stack[stack.length - 1];
+                                        switch (arena.dataTypes[op]) {
+                                            case exports.EnumToken.LtTokenType:
+                                                arena.dataTypes[op] = exports.EnumToken.GtTokenType;
+                                                break;
+                                            case exports.EnumToken.LteTokenType:
+                                                arena.dataTypes[op] = exports.EnumToken.GteTokenType;
+                                                break;
+                                            case exports.EnumToken.GtTokenType:
+                                                arena.dataTypes[op] = exports.EnumToken.LtTokenType;
+                                                break;
+                                            case exports.EnumToken.GteTokenType:
+                                                arena.dataTypes[op] = exports.EnumToken.LteTokenType;
+                                                break;
+                                        }
+                                    }
+                                }
                                 const filteredNames = (names).filter((n) => arena.dataTypes[n] !== exports.EnumToken.WhitespaceTokenType &&
                                     arena.dataTypes[n] !== exports.EnumToken.CommentTokenType);
                                 const name = arena.resolveString(arena.stringValue[filteredNames[0]]);
@@ -45817,7 +46970,9 @@
                                             if (arena.dataTypes[val[l]] === exports.EnumToken.MathFunctionTokenType &&
                                                 arena.resolveString(arena.stringValue[val[l]]) === "calc") {
                                                 const value = evaluate$1(arena, [val[l]]);
-                                                if (value.length === 1) {
+                                                // a calculation that is not computed (`calc(var(--a) * 4)`) keeps its calc()
+                                                if (value.length === 1 &&
+                                                    arena.dataTypes[value[0]] !== exports.EnumToken.BinaryExpressionTokenType) {
                                                     arena.copyLocation(value[0], val[l]);
                                                     val[l] = value[0];
                                                 }
@@ -46743,7 +47898,32 @@
                             }
                             break;
                         case exports.EnumToken.EndParensTokenType:
-                            if (stack.length > 0 &&
+                            // a range with two operators: `(400px < width < 700px)`
+                            if (stack.length > 2 &&
+                                (mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
+                                    mFLT.has(arena.dataTypes[stack[stack.length - 1]])) &&
+                                (mFGT.has(arena.dataTypes[stack[stack.length - 2]]) ||
+                                    mFLT.has(arena.dataTypes[stack[stack.length - 2]]))) {
+                                const op2 = stack.pop();
+                                const op = stack.pop();
+                                const index0 = tokens.indexOf(stack[stack.length - 1]);
+                                const index1 = tokens.indexOf(op);
+                                const index2 = tokens.indexOf(op2);
+                                const left = trimArray(arena, tokens.slice(index0 + 1, index1));
+                                const names = trimArray(arena, tokens.slice(index1 + 1, index2));
+                                const right = trimArray(arena, tokens.slice(index2 + 1, tokens.length - 1));
+                                const rangeQuery = arena.createToken(exports.EnumToken.MediaRangeQueryTokenType);
+                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.L), left);
+                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.Op), [op]);
+                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.Val), names);
+                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.Op2), [op2]);
+                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.R), right);
+                                if (left.length > 0 && right.length > 0) {
+                                    arena.spanLocation(rangeQuery, left[0], right[right.length - 1]);
+                                }
+                                tokens.splice(index0 + 1, tokens.length - index0 - 2, rangeQuery);
+                            }
+                            else if (stack.length > 0 &&
                                 (mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
                                     mFLT.has(arena.dataTypes[stack[stack.length - 1]]) ||
                                     arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.DelimTokenType ||
@@ -46753,6 +47933,50 @@
                                 let names = trimArray(arena, tokens.slice(index3 + 1, index2));
                                 let values = trimArray(arena, tokens.slice(index2 + 1, tokens.length - 1));
                                 const op = stack.pop();
+                                // the value is before the name: `(400px <= width)` is `(width >= 400px)`. the operands
+                                // are swapped and the operator is reversed
+                                if (arena.dataTypes[op] !== exports.EnumToken.ColonTokenType) {
+                                    const first = (list) => list.find((n) => arena.dataTypes[n] !== exports.EnumToken.WhitespaceTokenType &&
+                                        arena.dataTypes[n] !== exports.EnumToken.CommentTokenType);
+                                    const left = first(names);
+                                    const right = first(values);
+                                    if (left !== undefined &&
+                                        right !== undefined &&
+                                        arena.dataTypes[left] !== exports.EnumToken.IdenTokenType &&
+                                        arena.dataTypes[right] === exports.EnumToken.IdenTokenType) {
+                                        [names, values] = [values, names];
+                                        switch (arena.dataTypes[op]) {
+                                            case exports.EnumToken.LtTokenType:
+                                                arena.dataTypes[op] = exports.EnumToken.GtTokenType;
+                                                break;
+                                            case exports.EnumToken.LteTokenType:
+                                                arena.dataTypes[op] = exports.EnumToken.GteTokenType;
+                                                break;
+                                            case exports.EnumToken.GtTokenType:
+                                                arena.dataTypes[op] = exports.EnumToken.LtTokenType;
+                                                break;
+                                            case exports.EnumToken.GteTokenType:
+                                                arena.dataTypes[op] = exports.EnumToken.LteTokenType;
+                                                break;
+                                        }
+                                    }
+                                }
+                                // calc() is computed, like in a media query: `(width >= calc(100px * 4))` is
+                                // `(width>=400px)`
+                                if (options.computeCalcExpression) {
+                                    for (let l = 0; l < values.length; l++) {
+                                        if (arena.dataTypes[values[l]] === exports.EnumToken.MathFunctionTokenType &&
+                                            equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[values[l]]))) {
+                                            const value = evaluate$1(arena, [values[l]]);
+                                            // a calculation that is not computed (`calc(var(--a) * 4)`) keeps its calc()
+                                            if (value.length === 1 &&
+                                                arena.dataTypes[value[0]] !== exports.EnumToken.BinaryExpressionTokenType) {
+                                                arena.copyLocation(value[0], values[l]);
+                                                values[l] = value[0];
+                                            }
+                                        }
+                                    }
+                                }
                                 const token = arena.createToken(exports.EnumToken.MediaQueryConditionTokenType);
                                 // inlined: arena.setField(token, TokenField.L, ...names)
                                 arena.setTokenList(arena.fieldList(token, exports.TokenField.L), names);
@@ -46785,8 +48009,16 @@
                             if (stack.length > 0 && isFunctionDefType(arena.dataTypes[stack[stack.length - 1]])) {
                                 const index = tokens.indexOf(stack[stack.length - 1]);
                                 arena.dataTypes[tokens[index]] = tokensfuncDefMap.get(arena.dataTypes[tokens[index]]);
-                                arena.setTokenList(tokens[index], trimArray(arena, tokens.slice(index + 1, tokens.length - 1)));
+                                arena.setTokenList(tokens[index], withoutCommaWhitespace(arena, trimArray(arena, tokens.slice(index + 1, tokens.length - 1))));
                                 arena.spanLocation(tokens[index], tokens[index], stream[i]);
+                                // the arguments of calc() are an expression, like in a declaration
+                                if (arena.dataTypes[tokens[index]] === exports.EnumToken.MathFunctionTokenType &&
+                                    equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]])) &&
+                                    arena.tokenCount(tokens[index]) > 0) {
+                                    arena.setTokenList(tokens[index], [
+                                        buildExpression(arena, arena.tokens(tokens[index])),
+                                    ]);
+                                }
                                 if (arena
                                     .tokens(tokens[index])
                                     .every((t) => arena.dataTypes[t] === exports.EnumToken.WhitespaceTokenType ||

@@ -278,7 +278,7 @@ composes: button cell title from "${url.pathname.replace(root.pathname, "")}";  
  background-color: #ff0;
  border-radius: 50%;
  height: 100vh;
- aspect-ratio: 1 / 1;
+ aspect-ratio: 1;
  animation: 4s linear infinite alternate rise_jsw5l,4s linear 0s infinite alternate bounce_gvz8o
 }
 @keyframes rise_jsw5l {

@@ -14,7 +14,7 @@ Two Rust builds are available:
 
 | Package | Runs in | Speed |
 |---------|---------|-------|
-| `@tbela99/rust-css-parser-napi` | Node.js on macOS and Linux | the fastest |
+| `@tbela99/rust-css-parser-napi` | Node.js on macOS, Linux and Windows | the fastest |
 | [`@tbela99/rust-css-parser-wasm`](./wasm.md) | Node.js, the browsers | faster than TypeScript, slower than N-API |
 
 The source code is in the [rust-css-parser](https://github.com/tbela99/rust-css-parser) repository.
@@ -34,7 +34,9 @@ $ npm install @tbela99/rust-css-parser-napi
 
 The package does not contain a binary: the addon is built from the Rust sources of the package when it is installed.
 
-- Requirements: macOS or Linux, Node.js 22 or later and the [Rust toolchain](https://rustup.rs) (`cargo`).
+- Requirements: Node.js 22 or later and the [Rust toolchain](https://rustup.rs) (`cargo`), on macOS, Linux or Windows.
+  On Windows, the Rust toolchain uses the linker of the Visual Studio Build Tools ("Desktop development with C++"):
+  `rustup` offers to install them.
 - The build takes about a minute. The build directory is removed afterwards.
 - npm versions that block install scripts need an approval first:
 
@@ -63,7 +65,7 @@ JSR does not run install scripts: the second command builds the addon (same requ
 later, `npx jsr add` needs `npm_config_allow_remote=all`: npm refuses the JSR tarballs, served from another host, by
 default.
 
-On Windows, or without a Rust toolchain, use the [WebAssembly build](./wasm.md).
+Without a Rust toolchain, use the [WebAssembly build](./wasm.md).
 
 ## Usage
 
@@ -91,7 +93,7 @@ The package has one entry point, for Node.js: `@tbela99/rust-css-parser-napi` (o
 - `result.write` is a view of memory owned by the addon: it cannot be transferred to a worker thread (`postMessage()`
   throws a `DataCloneError`). Transfer `result.write.slice()` instead, see
   [Zero copy between threads](./usage.md#zero-copy-between-threads).
-- macOS and Linux only, and the addon is built on install (see above).
+- The addon is built on install (see above).
 - The AST lives in Rust memory: the nodes are views of the arena columns, read when their properties are accessed (see
   [Arena Memory](./arena.md)).
 - Do not mix the builds: an AST parsed by `@tbela99/rust-css-parser-napi` must be rendered and transformed by

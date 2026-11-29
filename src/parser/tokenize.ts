@@ -2597,7 +2597,8 @@ export class Tokenizer {
                         }
                     }
 
-                    break;
+                    // `<` is an operator, like `>`: `(width < 400px)`
+                    return this.makeToken(parseInfo, EnumToken.LtTokenType);
 
                 case TokenMap.HASH:
                     if (parseInfo.position < parseInfo.currentPosition) {

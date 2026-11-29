@@ -1,11 +1,18 @@
 import type { ErrorDescription, ParserOptions, Token } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
 import { EnumToken } from "../../ast/types.ts";
-import { evaluate } from "../../ast/math/expression.ts";
+import { buildExpression, evaluate } from "../../ast/math/expression.ts";
 import { gcd } from "../../ast/math/math.ts";
 import { mediaTypes, mFGT, mFLT, tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
 
-import { createValidationContext, getMFInfo, isMFValue, matchAllSyntaxes, trimArray } from "../../validation/match.ts";
+import {
+    createValidationContext,
+    getMFInfo,
+    isMFValue,
+    matchAllSyntaxes,
+    trimArray,
+    withoutCommaWhitespace,
+} from "../../validation/match.ts";
 import { MediaFeatureType, ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationFunctionToken } from "../../validation/parser/types.d.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
@@ -181,6 +188,17 @@ export function parseMediaqueryList(
                     continue;
                 }
 
+                // `<` and `>` are the operators of a range: `(width < 400px)`, `(400px > width)`
+                if (arena.dataTypes[stream[i]] === EnumToken.LiteralTokenType) {
+                    const value: string = arena.resolveString(arena.stringValue[stream[i]]);
+
+                    if (value === "<") {
+                        arena.dataTypes[stream[i]] = EnumToken.LtTokenType;
+                    } else if (value === ">") {
+                        arena.dataTypes[stream[i]] = EnumToken.GtTokenType;
+                    }
+                }
+
                 switch (arena.dataTypes[stream[i]]) {
                     case EnumToken.ColonTokenType:
                     case EnumToken.LtTokenType:
@@ -251,10 +269,22 @@ export function parseMediaqueryList(
                             ) as EnumToken;
                             arena.setTokenList(
                                 tokens[index],
-                                trimArray(arena, tokens.slice(index + 1, tokens.length - 1)),
+                                withoutCommaWhitespace(arena, trimArray(arena, tokens.slice(index + 1, tokens.length - 1))),
                             );
 
                             tokens.length = index + 1;
+
+                            // the arguments of calc() are an expression, like in a declaration
+                            if (
+                                arena.dataTypes[tokens[index]] === EnumToken.MathFunctionTokenType &&
+                                equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]])) &&
+                                arena.tokenCount(tokens[index]) > 0
+                            ) {
+                                arena.setTokenList(tokens[index], [
+                                    buildExpression(arena, arena.tokens(tokens[index])),
+                                ]);
+                            }
+
                             const result: ValidationMatch = matchAllSyntaxes(
                                 arena,
                                 (
@@ -326,7 +356,12 @@ export function parseMediaqueryList(
                                                 ) {
                                                     const value = evaluate(arena, [val[l]]);
 
-                                                    if (value.length === 1) {
+                                                    // a calculation that is not computed (`calc(var(--a) * 4)`) keeps its calc()
+                                                    if (
+                                                        value.length === 1 &&
+                                                        arena.dataTypes[value[0]] !==
+                                                            EnumToken.BinaryExpressionTokenType
+                                                    ) {
                                                         arena.copyLocation(value[0], val[l]);
                                                         val[l] = value[0];
                                                     }
@@ -404,6 +439,47 @@ export function parseMediaqueryList(
                             let values: Token[] = trimArray(arena, tokens.slice(index2 + 1, tokens.length - 1));
                             let swapped: boolean = false;
 
+                            // the value is before the name: `(400px <= width)` is `(width >= 400px)`. the operands are
+                            // swapped and the operator is reversed
+                            if (arena.dataTypes[stack[stack.length - 1]] !== EnumToken.ColonTokenType) {
+                                const first = (list: Token[]): Token | undefined =>
+                                    list.find(
+                                        (n) =>
+                                            arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
+                                            arena.dataTypes[n] !== EnumToken.CommentTokenType,
+                                    );
+                                const left: Token | undefined = first(names);
+                                const right: Token | undefined = first(values);
+
+                                if (
+                                    left !== undefined &&
+                                    right !== undefined &&
+                                    arena.dataTypes[left] !== EnumToken.IdenTokenType &&
+                                    arena.dataTypes[left] !== EnumToken.MediaFeatureTokenType &&
+                                    (arena.dataTypes[right] === EnumToken.IdenTokenType ||
+                                        arena.dataTypes[right] === EnumToken.MediaFeatureTokenType)
+                                ) {
+                                    [names, values] = [values, names];
+
+                                    const op: Token = stack[stack.length - 1];
+
+                                    switch (arena.dataTypes[op]) {
+                                        case EnumToken.LtTokenType:
+                                            arena.dataTypes[op] = EnumToken.GtTokenType;
+                                            break;
+                                        case EnumToken.LteTokenType:
+                                            arena.dataTypes[op] = EnumToken.GteTokenType;
+                                            break;
+                                        case EnumToken.GtTokenType:
+                                            arena.dataTypes[op] = EnumToken.LtTokenType;
+                                            break;
+                                        case EnumToken.GteTokenType:
+                                            arena.dataTypes[op] = EnumToken.LteTokenType;
+                                            break;
+                                    }
+                                }
+                            }
+
                             const filteredNames = (swapped ? values : names).filter(
                                 (n) =>
                                     arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
@@ -428,7 +504,11 @@ export function parseMediaqueryList(
                                         ) {
                                             const value = evaluate(arena, [val[l]]);
 
-                                            if (value.length === 1) {
+                                            // a calculation that is not computed (`calc(var(--a) * 4)`) keeps its calc()
+                                            if (
+                                                value.length === 1 &&
+                                                arena.dataTypes[value[0]] !== EnumToken.BinaryExpressionTokenType
+                                            ) {
                                                 arena.copyLocation(value[0], val[l]);
                                                 val[l] = value[0];
                                             }
