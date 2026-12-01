@@ -4,8 +4,11 @@
 
 ## Fix
 
-- [x] math: NaN and the infinities with a unit are rendered as calculations: `NaN*1px`, `1/0*1rad`, `-1/0*1%` in a math function, in `calc()` elsewhere (`rotate: asin(2)` was rendered `NaNrad`, an identifier, `atan2(asin(2), 1)` was rendered `atan2(NaNrad,1)`). a NaN or infinite number outside of a math function is rendered in `calc()` (`sqrt(-1)` was rendered `NaN`)
-- [x] math: the division of a dimension by zero keeps the unit: `calc(1px / 0)` is `calc(1/0*1px)` (was `calc(1/0)`), `calc(0px / 0)` is `calc(NaN*1px)` (was `calc(NaN)`)
+- [x] math: NaN and the infinities with a unit are rendered as calculations: `NaN*1px`, `1/0*1rad`, `-1/0*1%` in a math function, in `calc()` elsewhere (`rotate: calc(acos(2) + 1deg)` was rendered `NaNrad`, an identifier). a NaN or infinite number outside of a math function is rendered in `calc()`
+- [x] math: the division of a dimension by zero keeps the unit: `calc(1px / 0 + 0px)` is `calc(1/0*1px)` (was `calc(1/0)`)
+- [x] math: a math function is kept when its computed value is longer: `calc(asin(2) * 1px)` is kept (was `calc((NaN*1rad)*1px)`), `calc(1px / 0)` is kept, `calc(infinity * 1px)` is `calc(1/0*1px)`
+- [x] math: the operands of a sum with compatible units are converted to the unit of either operand, the shorter result is kept: `calc(1dppx + 1x)` is `2x`, `calc(96dpi + 1x)` is `2x`, `calc(1in + 1px)` is `97px`, `calc(1cm + 1mm)` is `11mm` (were unchanged)
+- [x] math: zero keeps its unit and its sign in a calculation: `calc(0px / 0)` was rendered `calc(0/0)`, `calc(1px / -0)` was rendered `calc(1px/0)`
 - [x] math: `NaN` as the right operand of an operation threw an error (`calc(1px * NaN)`)
 - [x] media queries: a range with the value before the name was dropped (`expected <mf-value>`): `@media (400px <= width)` is `@media (width>=400px)`, `@media (1/1 <= aspect-ratio)` is `@media (aspect-ratio>=1)`. the operands are swapped and the operator is reversed, in the media queries and the container queries
 - [x] media queries, container queries: `<` is tokenized like `>`: `@container (width < 400px)` was dropped (`could not match syntax`), `@media (width < 400px)` was not parsed. `@container (400px < width < 700px)` was dropped

@@ -3174,6 +3174,11 @@ function renderToken(
             }
 
             if (val === "0") {
+                // in a calculation, the unit and the sign of zero are significant: `calc(0px / 0)`, `calc(1px / -0)`
+                if (calculationContext(arena, token) !== CalculationContext.None) {
+                    return (Object.is(arena.numericValue[token], -0) ? "-0" : "0") + unit;
+                }
+
                 if (arena.dataTypes[token] === EnumToken.TimeTokenType) {
                     return "0s";
                 }
@@ -3223,6 +3228,10 @@ function renderToken(
                 ? renderValue(arena, arena.getFraction(token), options, cache)
                 : minifyNumber(arena.numericValue[token]);
 
+            if (perc === "0" && calculationContext(arena, token) !== CalculationContext.None) {
+                return (Object.is(arena.numericValue[token], -0) ? "-0" : "0") + uni;
+            }
+
             return options.minifyValues && perc === "0"
                 ? "0"
                 : perc.includes("/")
@@ -3232,6 +3241,10 @@ function renderToken(
         case EnumToken.NumberTokenType:
             if (!arena.hasFraction(token) && !Number.isFinite(arena.numericValue[token])) {
                 return renderNonFinite(arena, token, "");
+            }
+
+            if (Object.is(arena.numericValue[token], -0) && !arena.hasFraction(token)) {
+                return calculationContext(arena, token) === CalculationContext.None ? "0" : "-0";
             }
 
             return arena.hasFraction(token)

@@ -10,6 +10,7 @@ import { equalsIgnoreCase } from '../../parser/utils/text.js';
 import { mathFuncs } from '../../syntax/constants.js';
 import { EnumToken } from '../types.js';
 import { rem, compute } from './math.js';
+import { renderValue } from '../../printer/render.js';
 
 const numbers = new Set(["sin", "cos", "asin", "acos", "sign", "tan"]);
 /**
@@ -214,14 +215,29 @@ function doEvaluate(arena, l, r, op) {
     };
     let lType = arena.dataTypes[l];
     let rType = arena.dataTypes[r];
-    if (!isScalarToken(arena, l) ||
-        !isScalarToken(arena, r) ||
-        // the units of a quotient are converted, see ratio()
-        (op !== EnumToken.Div &&
-            lType === rType &&
-            arena.unit[l] !== 0 &&
-            arena.unit[r] !== 0 &&
-            arena.unit[l] !== arena.unit[r])) {
+    if (!isScalarToken(arena, l) || !isScalarToken(arena, r)) {
+        return defaultReturn();
+    }
+    // the units of a quotient are converted, see ratio()
+    if (op !== EnumToken.Div &&
+        lType === rType &&
+        arena.unit[l] !== 0 &&
+        arena.unit[r] !== 0 &&
+        arena.unit[l] !== arena.unit[r]) {
+        // the operands of a sum are converted to the unit of either operand, the shorter result is kept:
+        // `1dppx + 1x` is 2x, `1in + 1px` is 97px, `1cm + 1mm` is 11mm
+        if (op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) {
+            const right = convertUnit(arena, r, l);
+            const left = right === null ? null : convertUnit(arena, l, r);
+            if (right !== null && left !== null) {
+                const a = doEvaluate(arena, l, right, op);
+                const b = doEvaluate(arena, left, r, op);
+                return renderValue(arena, b, minifyOptions, Object.create(null)).length <
+                    renderValue(arena, a, minifyOptions, Object.create(null)).length
+                    ? b
+                    : a;
+            }
+        }
         return defaultReturn();
     }
     if (lType === EnumToken.IdenTokenType) {
@@ -576,6 +592,28 @@ function canonicalValue(type, unit, value) {
             return null;
     }
     return null;
+}
+/**
+ * the results of a sum are compared in their minified form
+ */
+const minifyOptions = { minify: true };
+/**
+ * a dimension converted to the unit of another dimension of the same type, null when the units cannot be converted
+ * (`1em` to px)
+ * @param arena
+ * @param token
+ * @param target the dimension that has the unit
+ */
+function convertUnit(arena, token, target) {
+    const typ = arena.dataTypes[token];
+    const value = numericValue(arena, token);
+    if (value === null) {
+        return null;
+    }
+    const unit = arena.resolveString(arena.unit[target]);
+    const a = canonicalValue(typ, arena.resolveString(arena.unit[token]).toLowerCase(), typeof value === "number" ? value : value[0] / value[1]);
+    const b = canonicalValue(typ, unit.toLowerCase(), 1);
+    return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
 }
 /**
  * the quotient of two dimensions: a number when the units are compatible (the same unit, or units of the same type

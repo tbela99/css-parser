@@ -774,19 +774,23 @@ p {
         // outside of a math function
         it("NaN and infinity with a unit #44", function () {
             const cases = [
-                [".a{rotate:atan2(asin(2), 1)}", ".a{rotate:atan2(NaN*1rad,1)}"],
-                [".a{rotate:asin(2)}", ".a{rotate:calc(NaN*1rad)}"],
+                [".a{rotate:atan2(asin(2), 1)}", ".a{rotate:atan2(asin(2),1)}"],
+                [".a{rotate:asin(2)}", ".a{rotate:asin(2)}"],
                 [".a{rotate:calc(acos(2) + 1deg)}", ".a{rotate:calc(NaN*1rad)}"],
-                [".a{width:calc(0px / 0)}", ".a{width:calc(NaN*1px)}"],
-                [".a{width:sqrt(-1)}", ".a{width:calc(NaN)}"],
-                [".a{width:calc(1px / 0)}", ".a{width:calc(1/0*1px)}"],
-                [".a{width:calc(-1px / 0)}", ".a{width:calc(-1/0*1px)}"],
-                [".a{width:calc(1px / -0)}", ".a{width:calc(-1/0*1px)}"],
+                [".a{width:calc(0px / 0)}", ".a{width:calc(0px/0)}"],
+                [".a{width:sqrt(-1)}", ".a{width:sqrt(-1)}"],
+                [".a{width:calc(1px / 0)}", ".a{width:calc(1px/0)}"],
+                [".a{width:calc(-1px / 0)}", ".a{width:calc(-1px/0)}"],
+                [".a{width:calc(1px / -0)}", ".a{width:calc(1px/-0)}"],
                 [".a{width:calc(1px * exp(1000))}", ".a{width:calc(1/0*1px)}"],
+                // the computed value is longer than the expression: the expression is kept
+                [".a{width:calc(asin(2) * 1px)}", ".a{width:calc(asin(2)*1px)}"],
+                [".a{width:calc(infinity * 1px)}", ".a{width:calc(1/0*1px)}"],
+                [".a{width:calc(1px / 0 + 0px)}", ".a{width:calc(1/0*1px)}"],
                 [".a{width:max(1px, NaN * 1px)}", ".a{width:max(1px,NaN*1px)}"],
                 [".a{width:min(1px, 1px / 0)}", ".a{width:1px}"],
-                [".a{transform:rotate(calc(1deg / 0))}", ".a{transform:rotate(calc(1/0*1deg))}"],
-                [".a{grid-template-columns:minmax(calc(1px / 0), 1fr)}", ".a{grid-template-columns:minmax(calc(1/0*1px),1fr)}"],
+                [".a{transform:rotate(calc(1deg / 0))}", ".a{transform:rotate(calc(1deg/0))}"],
+                [".a{grid-template-columns:minmax(calc(1px / 0), 1fr)}", ".a{grid-template-columns:minmax(calc(1px/0),1fr)}"],
             ];
 
             for (const [input, output] of cases) {
@@ -1088,10 +1092,76 @@ p {
             expect(transformSync("@media (width >= calc(1deg)){.a{color:red}}").code).equals("");
         });
 
+        // the operands of a sum are converted to the same unit, the shorter result is kept
+        it("sum of compatible units #58", function () {
+            const cases = [
+                ["@media (min-resolution: calc(1dppx + 1x)){.a{color:red}}", "@media (resolution>=2x){.a{color:red}}"],
+                ["@media (min-resolution: calc(96dpi + 1x)){.a{color:red}}", "@media (resolution>=2x){.a{color:red}}"],
+                ["@media (max-resolution: calc(2x - 1dppx)){.a{color:red}}", "@media (resolution<=1x){.a{color:red}}"],
+                [".a{image-resolution:calc(1dppx + 1x)}", ".a{image-resolution:2x}"],
+                [".a{width:calc(1in + 1px)}", ".a{width:97px}"],
+                [".a{width:calc(1cm + 1mm)}", ".a{width:11mm}"],
+                [".a{width:calc(1px + 1in + 1em)}", ".a{width:calc(97px + 1em)}"],
+                [".a{width:calc(1px + 1em)}", ".a{width:calc(1px + 1em)}"],
+                [".a{rotate:calc(1turn - 90deg)}", ".a{rotate:270deg}"],
+                [".a{transition-duration:calc(1s + 500ms)}", ".a{transition-duration:1.5s}"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(input).code, input).equals(output);
+            }
+        });
+
         it("NaN and infinite alpha #46", function () {
             expect(transformSync(".a{color:alpha(from red/calc(0/0))}").code).equals(".a{color:#f000}");
             expect(transformSync(".a{color:alpha(from red/calc(pi/0))}").code).equals(".a{color:red}");
             expect(transformSync(".a{color:alpha(from red/calc(-1/0))}").code).equals(".a{color:#f000}");
+        });
+
+        it("calc() media query #47", function () {
+            expect(transformSync({input:`
+                
+    @media (resolution: calc(2 * 1x)) {
+
+@media (min-resolution: calc(1dppx + 1x)) {
+
+@media (resolution: 2x) {
+
+:root {
+--color: green;
+}
+._19_u :focus {
+    color:  hsl(from var(--color) calc(h * 2) s l);
+}
+:root {
+--preferred-width: 20px;
+}
+.foo-bar {
+    width: calc(calc(var(--preferred-width) + 1px) / 3 + 5px);
+    height: calc(100% / 4);
+    transform: scaleX(1.5)  scaleY(2);
+}}
+                `,
+            beautify: true}).code).equals(`@media (resolution:2x) {
+ @media (resolution>=2x) {
+  @media (resolution:2x) {
+   :root {
+    --color: green
+   }
+   ._19_u :focus {
+    color: hsl(from var(--color) calc(h*2) s l)
+   }
+   :root {
+    --preferred-width: 20px
+   }
+   .foo-bar {
+    width: calc((var(--preferred-width) + 1px)/3 + 5px);
+    height: 25%;
+    transform: scale(1.5,2)
+   }
+  }
+ }
+}`);
         });
     });
 }

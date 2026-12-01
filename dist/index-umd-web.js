@@ -12042,14 +12042,29 @@
         };
         let lType = arena.dataTypes[l];
         let rType = arena.dataTypes[r];
-        if (!isScalarToken(arena, l) ||
-            !isScalarToken(arena, r) ||
-            // the units of a quotient are converted, see ratio()
-            (op !== exports.EnumToken.Div &&
-                lType === rType &&
-                arena.unit[l] !== 0 &&
-                arena.unit[r] !== 0 &&
-                arena.unit[l] !== arena.unit[r])) {
+        if (!isScalarToken(arena, l) || !isScalarToken(arena, r)) {
+            return defaultReturn();
+        }
+        // the units of a quotient are converted, see ratio()
+        if (op !== exports.EnumToken.Div &&
+            lType === rType &&
+            arena.unit[l] !== 0 &&
+            arena.unit[r] !== 0 &&
+            arena.unit[l] !== arena.unit[r]) {
+            // the operands of a sum are converted to the unit of either operand, the shorter result is kept:
+            // `1dppx + 1x` is 2x, `1in + 1px` is 97px, `1cm + 1mm` is 11mm
+            if (op === exports.EnumToken.Add || op === exports.EnumToken.Plus || op === exports.EnumToken.Sub) {
+                const right = convertUnit(arena, r, l);
+                const left = right === null ? null : convertUnit(arena, l, r);
+                if (right !== null && left !== null) {
+                    const a = doEvaluate(arena, l, right, op);
+                    const b = doEvaluate(arena, left, r, op);
+                    return renderValue(arena, b, minifyOptions, Object.create(null)).length <
+                        renderValue(arena, a, minifyOptions, Object.create(null)).length
+                        ? b
+                        : a;
+                }
+            }
             return defaultReturn();
         }
         if (lType === exports.EnumToken.IdenTokenType) {
@@ -12404,6 +12419,28 @@
                 return null;
         }
         return null;
+    }
+    /**
+     * the results of a sum are compared in their minified form
+     */
+    const minifyOptions = { minify: true };
+    /**
+     * a dimension converted to the unit of another dimension of the same type, null when the units cannot be converted
+     * (`1em` to px)
+     * @param arena
+     * @param token
+     * @param target the dimension that has the unit
+     */
+    function convertUnit(arena, token, target) {
+        const typ = arena.dataTypes[token];
+        const value = numericValue(arena, token);
+        if (value === null) {
+            return null;
+        }
+        const unit = arena.resolveString(arena.unit[target]);
+        const a = canonicalValue(typ, arena.resolveString(arena.unit[token]).toLowerCase(), typeof value === "number" ? value : value[0] / value[1]);
+        const b = canonicalValue(typ, unit.toLowerCase(), 1);
+        return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
     }
     /**
      * the quotient of two dimensions: a number when the units are compatible (the same unit, or units of the same type
@@ -25545,6 +25582,10 @@
                     }
                 }
                 if (val === "0") {
+                    // in a calculation, the unit and the sign of zero are significant: `calc(0px / 0)`, `calc(1px / -0)`
+                    if (calculationContext(arena, token) !== 0 /* CalculationContext.None */) {
+                        return (Object.is(arena.numericValue[token], -0) ? "-0" : "0") + unit;
+                    }
                     if (arena.dataTypes[token] === exports.EnumToken.TimeTokenType) {
                         return "0s";
                     }
@@ -25581,6 +25622,9 @@
                 const perc = arena.hasFraction(token)
                     ? renderValue(arena, arena.getFraction(token), options, cache)
                     : minifyNumber(arena.numericValue[token]);
+                if (perc === "0" && calculationContext(arena, token) !== 0 /* CalculationContext.None */) {
+                    return (Object.is(arena.numericValue[token], -0) ? "-0" : "0") + uni;
+                }
                 return options.minifyValues && perc === "0"
                     ? "0"
                     : perc.includes("/")
@@ -25589,6 +25633,9 @@
             case exports.EnumToken.NumberTokenType:
                 if (!arena.hasFraction(token) && !Number.isFinite(arena.numericValue[token])) {
                     return renderNonFinite(arena, token, "");
+                }
+                if (Object.is(arena.numericValue[token], -0) && !arena.hasFraction(token)) {
+                    return calculationContext(arena, token) === 0 /* CalculationContext.None */ ? "0" : "-0";
                 }
                 return arena.hasFraction(token)
                     ? renderValue(arena, arena.getFraction(token), options, cache)
@@ -26541,7 +26588,7 @@
     /**
      * render options of the tokens: the values are parsed again, the colors are not converted
      */
-    const renderOptions = { convertColor: false };
+    const renderOptions$1 = { convertColor: false };
     /**
      * returned by {@link VariableScope.lookup} when the variable is a private variable that is not visible (or not
      * defined):
@@ -26689,7 +26736,7 @@
     function render$1(arena, tokens) {
         let result = "";
         for (const token of tokens) {
-            result += renderValue(arena, token, renderOptions);
+            result += renderValue(arena, token, renderOptions$1);
         }
         return result;
     }
@@ -32088,6 +32135,17 @@
         }
     }
 
+    // the computed value is compared with the original one in its minified form
+    const renderOptions = { minify: true };
+    /**
+     * minified length of a token
+     * @param arena
+     * @param token
+     */
+    function renderedLength$1(arena, token) {
+        // a fresh cache: the render memo would return a stale string once the token is updated
+        return renderValue(arena, token, renderOptions, Object.create(null)).length;
+    }
     class ComputeCalcExpressionFeature {
         accept = new Set([exports.EnumToken.RuleNodeType, exports.EnumToken.AtRuleNodeType]);
         get ordering() {
@@ -32130,9 +32188,11 @@
                     }
                     const typ = arena.dataTypes[value];
                     if (typ === exports.EnumToken.BinaryExpressionTokenType) {
+                        const length = renderedLength$1(arena, value);
                         const result = evaluate$1(arena, [value]);
                         try {
-                            if (result.length > 0) {
+                            if (result.length > 0 &&
+                                result.reduce((acc, curr) => acc + renderedLength$1(arena, curr), 0) <= length) {
                                 arena.replaceToken(value, ...result);
                             }
                         }
@@ -32148,6 +32208,8 @@
                                 const shouldEvaluate = typ === exports.EnumToken.MathFunctionTokenType ||
                                     (typ === exports.EnumToken.FunctionTokenType && mathFuncs.includes(name));
                                 if (shouldEvaluate) {
+                                    // the value is kept if the computed value is longer: calc(asin(2) * 1px)
+                                    const length = renderedLength$1(arena, value);
                                     const cp = name !== "calc" ? [value] : arena.tokens(value);
                                     const values = evaluate$1(arena, cp);
                                     // fix a + -b into a - b
@@ -32180,10 +32242,10 @@
                                             !(arena.dataTypes[values[0]] === exports.EnumToken.MathFunctionTokenType ||
                                                 (arena.dataTypes[values[0]] === exports.EnumToken.FunctionTokenType &&
                                                     mathFuncs.includes(arena.resolveString(arena.stringValue[values[0]]))));
-                                        arena.replaceToken(value, wrap ? createCalc(arena, value, values) : values[0]);
+                                        replaceIfShorter(arena, value, wrap ? createCalc(arena, value, values) : values[0], length);
                                     }
                                     else {
-                                        arena.replaceToken(value, createCalc(arena, value, values));
+                                        replaceIfShorter(arena, value, createCalc(arena, value, values), length);
                                     }
                                 }
                             }
@@ -32192,6 +32254,18 @@
                 }
             }
             return null;
+        }
+    }
+    /**
+     * replace the value by the computed token unless it is longer than the value
+     * @param arena
+     * @param value
+     * @param computed
+     * @param length minified length of the value
+     */
+    function replaceIfShorter(arena, value, computed, length) {
+        if (renderedLength$1(arena, computed) <= length) {
+            arena.replaceToken(value, computed);
         }
     }
     /**

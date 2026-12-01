@@ -5,6 +5,7 @@ import { mathFuncs } from "../../syntax/constants.ts";
 import { EnumToken } from "../types.ts";
 import { type AstArena, TokenField } from "../arena.ts";
 import { compute, type Fraction, rem } from "./math.ts";
+import { renderValue } from "../../printer/render.ts";
 
 const numbers = new Set(["sin", "cos", "asin", "acos", "sign", "tan"]);
 
@@ -282,16 +283,35 @@ function doEvaluate(arena: AstArena, l: Token, r: Token, op: ArithmeticOperator)
     let lType: EnumToken = arena.dataTypes[l];
     let rType: EnumToken = arena.dataTypes[r];
 
+    if (!isScalarToken(arena, l) || !isScalarToken(arena, r)) {
+        return defaultReturn();
+    }
+
+    // the units of a quotient are converted, see ratio()
     if (
-        !isScalarToken(arena, l) ||
-        !isScalarToken(arena, r) ||
-        // the units of a quotient are converted, see ratio()
-        (op !== EnumToken.Div &&
-            lType === rType &&
-            arena.unit[l] !== 0 &&
-            arena.unit[r] !== 0 &&
-            arena.unit[l] !== arena.unit[r])
+        op !== EnumToken.Div &&
+        lType === rType &&
+        arena.unit[l] !== 0 &&
+        arena.unit[r] !== 0 &&
+        arena.unit[l] !== arena.unit[r]
     ) {
+        // the operands of a sum are converted to the unit of either operand, the shorter result is kept:
+        // `1dppx + 1x` is 2x, `1in + 1px` is 97px, `1cm + 1mm` is 11mm
+        if (op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) {
+            const right: Token | null = convertUnit(arena, r, l);
+            const left: Token | null = right === null ? null : convertUnit(arena, l, r);
+
+            if (right !== null && left !== null) {
+                const a: Token = doEvaluate(arena, l, right, op);
+                const b: Token = doEvaluate(arena, left, r, op);
+
+                return renderValue(arena, b, minifyOptions, Object.create(null)).length <
+                    renderValue(arena, a, minifyOptions, Object.create(null)).length
+                    ? b
+                    : a;
+            }
+        }
+
         return defaultReturn();
     }
 
@@ -733,6 +753,37 @@ function canonicalValue(type: EnumToken, unit: string, value: number): number | 
     }
 
     return null;
+}
+
+/**
+ * the results of a sum are compared in their minified form
+ */
+const minifyOptions = { minify: true };
+
+/**
+ * a dimension converted to the unit of another dimension of the same type, null when the units cannot be converted
+ * (`1em` to px)
+ * @param arena
+ * @param token
+ * @param target the dimension that has the unit
+ */
+function convertUnit(arena: AstArena, token: Token, target: Token): Token | null {
+    const typ: EnumToken = arena.dataTypes[token];
+    const value: number | Fraction | null = numericValue(arena, token);
+
+    if (value === null) {
+        return null;
+    }
+
+    const unit: string = arena.resolveString(arena.unit[target]);
+    const a: number | null = canonicalValue(
+        typ,
+        arena.resolveString(arena.unit[token]).toLowerCase(),
+        typeof value === "number" ? value : value[0] / value[1],
+    );
+    const b: number | null = canonicalValue(typ, unit.toLowerCase(), 1);
+
+    return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
 }
 
 /**

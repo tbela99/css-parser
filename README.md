@@ -4,7 +4,7 @@
 
 # css-parser
 
-A zero-allocation, high-performance CSS processing engine for Node.js and the browser, combining parsing, validation, transformation, minification, and AST-based tooling in a single solution.
+A zero-allocation, high-performance CSS processing engine for Node.js, Bun and the browser, combining parsing, validation, transformation, minification, and AST-based tooling in a single solution.
 
 Every stylesheet is fully parsed into a structured AST, with token values represented as typed data. This provides a reliable semantic foundation for custom transformations, plugin development, and advanced stylesheet analysis without relying on raw string manipulation.
  
