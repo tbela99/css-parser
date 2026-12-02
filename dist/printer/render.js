@@ -953,6 +953,28 @@ function calculationContext(arena, token) {
     return 0 /* CalculationContext.None */;
 }
 /**
+ * true if a zero length or percentage is the basis of `flex` and keeps its unit: a unitless zero that is not preceded
+ * by two flex factors is a flex factor (`flex: 1 0%` is not `flex: 1 0`, which sets `flex-shrink: 0`), a percentage
+ * is not a length (`flex: 1 1 0%` is not `flex: 1 1 0`)
+ * @param arena
+ * @param token
+ * @param percentage
+ */
+function isFlexBasis(arena, token, percentage) {
+    const parent = arena.getParent(token);
+    if (arena.dataTypes[parent] !== EnumToken.DeclarationNodeType ||
+        arena.resolveString(arena.name[parent]).toLowerCase() !== "flex") {
+        return false;
+    }
+    let numbers = 0;
+    for (let t = arena.firstToken[parent]; t !== 0 && t !== token; t = arena.nextSibling[t]) {
+        if (arena.dataTypes[t] === EnumToken.NumberTokenType) {
+            numbers++;
+        }
+    }
+    return percentage || numbers < 2;
+}
+/**
  * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
  * `calc()` outside of a math function. `NaNpx` and `NaN` are identifiers, not numbers
  * @param arena
@@ -1250,6 +1272,9 @@ function renderDeclarationValue(arena, node, minifyValues, reducer) {
     let pending = 0;
     let check = true;
     let dropWhitespace = false;
+    // the pending token is a function followed by a whitespace: the whitespace is dropped when the function is rendered
+    // with its parentheses. `rgb(255 0 0) solid` is `red solid`, `url(a.png) no-repeat` is `url(a.png)no-repeat`
+    let afterFunction = false;
     const name = arena.resolveString(arena.name[node]);
     // the value of a custom property is kept as it is written
     const custom = name.startsWith("--");
@@ -1268,6 +1293,16 @@ function renderDeclarationValue(arena, node, minifyValues, reducer) {
         if (dropWhitespace) {
             dropWhitespace = false;
             if (type === EnumToken.WhitespaceTokenType) {
+                continue;
+            }
+        }
+        if (afterFunction) {
+            afterFunction = false;
+            // the function is rendered before the whitespace is dropped: a color function may be rendered as a name or
+            // a hex color, a math function as a number
+            rendered = reducer(rendered, pending);
+            pending = 0;
+            if (rendered.endsWith(")")) {
                 continue;
             }
         }
@@ -1312,7 +1347,7 @@ function renderDeclarationValue(arena, node, minifyValues, reducer) {
             type !== EnumToken.WildCardFunctionTokenType &&
             arena.nextSibling[token] !== 0 &&
             dataTypes[arena.nextSibling[token]] === EnumToken.WhitespaceTokenType) {
-            dropWhitespace = true;
+            afterFunction = true;
         }
         if (pending !== 0) {
             rendered = reducer(rendered, pending);
@@ -2318,7 +2353,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 if (arena.dataTypes[token] === EnumToken.ResolutionTokenType) {
                     return "0x";
                 }
-                return options.minifyValues ? "0" : "0" + unit;
+                return options.minifyValues && !isFlexBasis(arena, token, false) ? "0" : "0" + unit;
             }
             if (arena.dataTypes[token] === EnumToken.TimeTokenType) {
                 if (unit === "ms") {
@@ -2347,7 +2382,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             if (perc === "0" && calculationContext(arena, token) !== 0 /* CalculationContext.None */) {
                 return (Object.is(arena.numericValue[token], -0) ? "-0" : "0") + uni;
             }
-            return options.minifyValues && perc === "0"
+            return options.minifyValues && perc === "0" && !isFlexBasis(arena, token, true)
                 ? "0"
                 : perc.includes("/")
                     ? perc.replace("/", uni + "/")
@@ -2423,7 +2458,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
         case EnumToken.DeclarationNodeType:
             return (arena.resolveString(arena.name[token]) +
                 ":" +
-                renderTokenList(options.minifyValues ? filterValues(arena, arena.tokens(token)) : arena.tokens(token), (acc, curr) => acc + renderValue(arena, curr, options, cache, reducer)));
+                renderDeclarationValue(arena, token, options.minifyValues, (acc, curr) => acc + renderValue(arena, curr, options, cache, reducer)));
         case EnumToken.MediaQueryUnaryFeatureTokenType:
             return (renderValue(arena, arena.field(token, TokenField.L), options, cache, reducer) +
                 " " +

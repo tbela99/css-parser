@@ -28,6 +28,7 @@ export * as malformed from './malformed.js';
 export * as nesting from './nesting.js';
 export * as prefix from './prefix.js';
 export * as shorthand from './shorthand.js';
+export * as cascade from './cascade.js';
 export * as sourceMap from './sourcemaps.js';
 export * as vars from './vars.js';
 export * as visitors from './visitors.js';

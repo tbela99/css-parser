@@ -12075,6 +12075,11 @@
             !(arena.dataTypes[token] !== exports.EnumToken.BinaryExpressionTokenType &&
                 numericTokenTypes.has(arena.dataTypes[token]) &&
                 arena.numericValue[token] === 0));
+        // every term is 0: a term that is not a percentage is kept, `0%` does not change a sum. `calc(0% + 0px)` is `0px`
+        if (kept.length === 0) {
+            kept.push(terms.find(([, token]) => arena.dataTypes[token] !== exports.EnumToken.PercentageTokenType) ??
+                terms[0]);
+        }
         const result = [];
         for (let i = 0; i < kept.length; i++) {
             const [negative, token] = kept[i];
@@ -12117,6 +12122,21 @@
         let rType = arena.dataTypes[r];
         if (!isScalarToken(arena, l) || !isScalarToken(arena, r)) {
             return defaultReturn();
+        }
+        // a zero percentage does not change a sum: `0% + 1px` is `1px`, `1px - 0%` is `1px`
+        if (op === exports.EnumToken.Add || op === exports.EnumToken.Plus || op === exports.EnumToken.Sub) {
+            if (lType !== rType && rType === exports.EnumToken.PercentageTokenType && arena.numericValue[r] === 0) {
+                return l;
+            }
+            if (lType !== rType && lType === exports.EnumToken.PercentageTokenType && arena.numericValue[l] === 0) {
+                if (op !== exports.EnumToken.Sub) {
+                    return r;
+                }
+                // `0% - 1px` is `0px - 1px`
+                const zero = arena.clone(r, true);
+                setNumericValue(arena, zero, 0);
+                return doEvaluate(arena, zero, r, op);
+            }
         }
         // the units of a quotient are converted, see ratio()
         if (op !== exports.EnumToken.Div &&
@@ -15382,7 +15402,7 @@
     /**
      * the css wide keywords, accepted by every syntax
      */
-    const cssWideKeywords = getSyntaxConfig().declarations.all.syntax.split(/[\s|]+/g);
+    const cssWideKeywords$1 = getSyntaxConfig().declarations.all.syntax.split(/[\s|]+/g);
     /**
      * the token may match a syntax that does not accept its type (`var()`, `env()`, `attr()`, the custom function calls,
      * the math functions, the css wide keywords, ...): the first token sets do not apply
@@ -15402,8 +15422,8 @@
                 return true;
             case exports.EnumToken.IdenTokenType: {
                 const value = arena.resolveString(arena.stringValue[token]);
-                for (let i = 0; i < cssWideKeywords.length; i++) {
-                    if (equalsIgnoreCase(cssWideKeywords[i], value)) {
+                for (let i = 0; i < cssWideKeywords$1.length; i++) {
+                    if (equalsIgnoreCase(cssWideKeywords$1[i], value)) {
                         return true;
                     }
                 }
@@ -17886,7 +17906,7 @@
         // a css wide keyword (see matchSyntax())
         if (toks.length === 1 &&
             arena.dataTypes[toks[0]] === exports.EnumToken.IdenTokenType &&
-            isCssWideKeyword(arena.resolveString(arena.stringValue[toks[0]]))) {
+            isCssWideKeyword$1(arena.resolveString(arena.stringValue[toks[0]]))) {
             return true;
         }
         const c = { arena, toks, len: toks.length, options, depth: 0, leaf: null, leafLen: -1 };
@@ -17908,7 +17928,7 @@
      * true if the value is a css wide keyword (`inherit`, `initial`, ...), ignoring the case
      * @param value
      */
-    function isCssWideKeyword(value) {
+    function isCssWideKeyword$1(value) {
         for (let i = 0; i < allValues.length; i++) {
             if (equalsIgnoreCase(allValues[i], value)) {
                 return true;
@@ -19656,7 +19676,7 @@
         let isOptional;
         if (context.tokens.length === 1 &&
             arena.dataTypes[context.tokens[0]] === exports.EnumToken.IdenTokenType &&
-            isCssWideKeyword(arena.resolveString(arena.stringValue[context.tokens[0]]))) {
+            isCssWideKeyword$1(arena.resolveString(arena.stringValue[context.tokens[0]]))) {
             context.end();
             return setMatch(out, true, true, context.peek(), context, null, noErrors);
         }
@@ -21275,7 +21295,7 @@
      * @param alpha
      * @returns
      */
-    function alpha(arena, color, alpha) {
+    function alpha$1(arena, color, alpha) {
         if (alpha == null) {
             return color;
         }
@@ -21392,7 +21412,7 @@
                 args.splice(args.length - 2, 1);
             }
             let values = trimArray(arena, args.slice(1));
-            const result = alpha(arena, values[0], values[1]);
+            const result = alpha$1(arena, values[0], values[1]);
             if (result == null) {
                 return null;
             }
@@ -24323,6 +24343,28 @@
         return 0 /* CalculationContext.None */;
     }
     /**
+     * true if a zero length or percentage is the basis of `flex` and keeps its unit: a unitless zero that is not preceded
+     * by two flex factors is a flex factor (`flex: 1 0%` is not `flex: 1 0`, which sets `flex-shrink: 0`), a percentage
+     * is not a length (`flex: 1 1 0%` is not `flex: 1 1 0`)
+     * @param arena
+     * @param token
+     * @param percentage
+     */
+    function isFlexBasis(arena, token, percentage) {
+        const parent = arena.getParent(token);
+        if (arena.dataTypes[parent] !== exports.EnumToken.DeclarationNodeType ||
+            arena.resolveString(arena.name[parent]).toLowerCase() !== "flex") {
+            return false;
+        }
+        let numbers = 0;
+        for (let t = arena.firstToken[parent]; t !== 0 && t !== token; t = arena.nextSibling[t]) {
+            if (arena.dataTypes[t] === exports.EnumToken.NumberTokenType) {
+                numbers++;
+            }
+        }
+        return percentage || numbers < 2;
+    }
+    /**
      * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
      * `calc()` outside of a math function. `NaNpx` and `NaN` are identifiers, not numbers
      * @param arena
@@ -24620,6 +24662,9 @@
         let pending = 0;
         let check = true;
         let dropWhitespace = false;
+        // the pending token is a function followed by a whitespace: the whitespace is dropped when the function is rendered
+        // with its parentheses. `rgb(255 0 0) solid` is `red solid`, `url(a.png) no-repeat` is `url(a.png)no-repeat`
+        let afterFunction = false;
         const name = arena.resolveString(arena.name[node]);
         // the value of a custom property is kept as it is written
         const custom = name.startsWith("--");
@@ -24638,6 +24683,16 @@
             if (dropWhitespace) {
                 dropWhitespace = false;
                 if (type === exports.EnumToken.WhitespaceTokenType) {
+                    continue;
+                }
+            }
+            if (afterFunction) {
+                afterFunction = false;
+                // the function is rendered before the whitespace is dropped: a color function may be rendered as a name or
+                // a hex color, a math function as a number
+                rendered = reducer(rendered, pending);
+                pending = 0;
+                if (rendered.endsWith(")")) {
                     continue;
                 }
             }
@@ -24682,7 +24737,7 @@
                 type !== exports.EnumToken.WildCardFunctionTokenType &&
                 arena.nextSibling[token] !== 0 &&
                 dataTypes[arena.nextSibling[token]] === exports.EnumToken.WhitespaceTokenType) {
-                dropWhitespace = true;
+                afterFunction = true;
             }
             if (pending !== 0) {
                 rendered = reducer(rendered, pending);
@@ -25688,7 +25743,7 @@
                     if (arena.dataTypes[token] === exports.EnumToken.ResolutionTokenType) {
                         return "0x";
                     }
-                    return options.minifyValues ? "0" : "0" + unit;
+                    return options.minifyValues && !isFlexBasis(arena, token, false) ? "0" : "0" + unit;
                 }
                 if (arena.dataTypes[token] === exports.EnumToken.TimeTokenType) {
                     if (unit === "ms") {
@@ -25717,7 +25772,7 @@
                 if (perc === "0" && calculationContext(arena, token) !== 0 /* CalculationContext.None */) {
                     return (Object.is(arena.numericValue[token], -0) ? "-0" : "0") + uni;
                 }
-                return options.minifyValues && perc === "0"
+                return options.minifyValues && perc === "0" && !isFlexBasis(arena, token, true)
                     ? "0"
                     : perc.includes("/")
                         ? perc.replace("/", uni + "/")
@@ -25793,7 +25848,7 @@
             case exports.EnumToken.DeclarationNodeType:
                 return (arena.resolveString(arena.name[token]) +
                     ":" +
-                    renderTokenList(options.minifyValues ? filterValues(arena, arena.tokens(token)) : arena.tokens(token), (acc, curr) => acc + renderValue(arena, curr, options, cache, reducer)));
+                    renderDeclarationValue(arena, token, options.minifyValues, (acc, curr) => acc + renderValue(arena, curr, options, cache, reducer)));
             case exports.EnumToken.MediaQueryUnaryFeatureTokenType:
                 return (renderValue(arena, arena.field(token, exports.TokenField.L), options, cache, reducer) +
                     " " +
@@ -28619,6 +28674,84 @@
         }
     }
 
+    /**
+     * Calculate the distance between two okLab colors.
+     *
+     * @private
+     * {@link https://drafts.csswg.org/css-color-4/#comparing-color-values}
+     * @param arena
+     * @param color1
+     * @param color2
+     */
+    function okLabDistance(arena, color1, color2) {
+        const c1 = convertColor(arena, color1, exports.ColorType.OKLAB);
+        const c2 = convertColor(arena, color2, exports.ColorType.OKLAB);
+        if (c1 == null || c2 == null) {
+            return null;
+        }
+        const okLab1 = getOKLABComponents(arena, c1);
+        const okLab2 = getOKLABComponents(arena, c2);
+        if (okLab1 == null || okLab2 == null) {
+            return null;
+        }
+        const diff = [okLab1[0] - okLab2[0], okLab1[1] - okLab2[1], okLab1[2] - okLab2[2]];
+        // include alpha
+        if (okLab1[3] != null || okLab2[3] != null) {
+            diff.push((okLab1[3] ?? 1) - (okLab2[3] ?? 1));
+        }
+        return toPrecisionValue(Math.hypot(diff[0], diff[1], diff[2], diff[3] ?? 0));
+    }
+    /**
+     * Check if two colors are close in okLab space.
+     * @param arena
+     * @param color1
+     * @param color2
+     * @param threshold
+     *
+     * @private
+     */
+    function isOkLabClose(arena, color1, color2, threshold = colorDistancePrecision) {
+        const c1 = convertColor(arena, color1, exports.ColorType.OKLAB);
+        const c2 = convertColor(arena, color2, exports.ColorType.OKLAB);
+        if (c1 == null || c2 == null) {
+            return false;
+        }
+        const okLab1 = getOKLABComponents(arena, c1);
+        const okLab2 = getOKLABComponents(arena, c2);
+        if (okLab1 == null || okLab2 == null) {
+            return false;
+        }
+        for (let i = 0; i < 3; i++) {
+            if (Math.abs(okLab1[i] - okLab2[i]) > threshold) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * the alpha of a color
+     * @param arena
+     * @param color
+     */
+    function alpha(arena, color) {
+        const oklab = convertColor(arena, color, exports.ColorType.OKLAB);
+        return (oklab == null ? null : getOKLABComponents(arena, oklab)?.[3]) ?? 1;
+    }
+    /**
+     * true if two values are equal: the same token, or two colors with the same value and the same alpha (`#00f` and
+     * `blue`, `isOkLabClose()` does not compare the alpha)
+     * @param arena
+     * @param a
+     * @param b
+     */
+    function eqValue(arena, a, b) {
+        return (eqToken(arena, a, b) ||
+            (arena.dataTypes[a] === exports.EnumToken.ColorTokenType &&
+                arena.dataTypes[b] === exports.EnumToken.ColorTokenType &&
+                isOkLabClose(arena, a, b) &&
+                alpha(arena, a) === alpha(arena, b)));
+    }
     function dedup(arena, values) {
         for (const value of values) {
             let i = value.length;
@@ -28642,7 +28775,7 @@
                         continue;
                     }
                 }
-                if (eqToken(arena, t, k)) {
+                if (eqValue(arena, t, k)) {
                     value.splice(i, 1);
                     continue;
                 }
@@ -28701,6 +28834,8 @@
                                     current++;
                                 }
                                 tokens[current].push(token);
+                                // the keyword is a value: `margin-inline: auto` is expanded
+                                continue;
                             }
                             if (typ === exports.EnumToken.LiteralTokenType &&
                                 arena.resolveString(arena.stringValue[token]) === this.config.separator?.val) {
@@ -28758,6 +28893,11 @@
                 [...declarations.values()].some((declaration) => arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration)) {
                 return [...declarations.values()][Symbol.iterator]();
             }
+            // the shorthand is not expanded (a value is not a length, a percentage or a keyword): the declarations are
+            // rendered as they are written
+            if (declarations.has(this.config.shorthand) && declarations.size > 1) {
+                return [...declarations.values()][Symbol.iterator]();
+            }
             if (declarations.size < this.config.properties.length) {
                 const values = [...declarations.values()];
                 if (this.isShortHand()) {
@@ -28768,6 +28908,11 @@
                         }
                         return acc;
                     }, []);
+                    // the values that can be computed from the previous ones are omitted: `margin: 1px 1px` is `margin: 1px`,
+                    // `border-color: red #f00` is `border-color: red`
+                    if (this.config.separator == null) {
+                        dedup(arena, [val]);
+                    }
                     // inlined: arena.setTokens(values[0], ...val.reduce((acc: Token[], curr: Token) => { if (acc.length > 0) { acc.push(arena.createToken(EnumToken.WhitespaceTokenType)); } acc.push(curr); return acc; }, <Token[]>[]))
                     arena.setTokenList(values[0], val.reduce((acc, curr) => {
                         if (acc.length > 0) {
@@ -28905,6 +29050,30 @@
     	},
     	"margin-left": {
     		shorthand: "margin"
+    	},
+    	overflow: {
+    		shorthand: "overflow",
+    		properties: [
+    			"overflow-x",
+    			"overflow-y"
+    		],
+    		types: [
+    		],
+    		multiple: false,
+    		separator: null,
+    		keywords: [
+    			"auto",
+    			"visible",
+    			"hidden",
+    			"clip",
+    			"scroll"
+    		]
+    	},
+    	"overflow-x": {
+    		shorthand: "overflow"
+    	},
+    	"overflow-y": {
+    		shorthand: "overflow"
     	},
     	"margin-inline": {
     		shorthand: "margin-inline",
@@ -29220,6 +29389,91 @@
     	"border-left-color": {
     		map: "border",
     		shorthand: "border-color"
+    	},
+    	"border-block-width": {
+    		shorthand: "border-block-width",
+    		map: "border-block",
+    		properties: [
+    			"border-block-start-width",
+    			"border-block-end-width"
+    		],
+    		types: [
+    			"Length",
+    			"Perc"
+    		],
+    		"default": [
+    			"medium"
+    		],
+    		keywords: [
+    			"thin",
+    			"medium",
+    			"thick"
+    		]
+    	},
+    	"border-block-start-width": {
+    		map: "border-block",
+    		shorthand: "border-block-width"
+    	},
+    	"border-block-end-width": {
+    		map: "border-block",
+    		shorthand: "border-block-width"
+    	},
+    	"border-block-style": {
+    		shorthand: "border-block-style",
+    		map: "border-block",
+    		properties: [
+    			"border-block-start-style",
+    			"border-block-end-style"
+    		],
+    		types: [
+    		],
+    		"default": [
+    			"none"
+    		],
+    		keywords: [
+    			"none",
+    			"hidden",
+    			"dotted",
+    			"dashed",
+    			"solid",
+    			"double",
+    			"groove",
+    			"ridge",
+    			"inset",
+    			"outset"
+    		]
+    	},
+    	"border-block-start-style": {
+    		map: "border-block",
+    		shorthand: "border-block-style"
+    	},
+    	"border-block-end-style": {
+    		map: "border-block",
+    		shorthand: "border-block-style"
+    	},
+    	"border-block-color": {
+    		shorthand: "border-block-color",
+    		map: "border-block",
+    		properties: [
+    			"border-block-start-color",
+    			"border-block-end-color"
+    		],
+    		types: [
+    			"Color"
+    		],
+    		"default": [
+    			"currentcolor"
+    		],
+    		keywords: [
+    		]
+    	},
+    	"border-block-start-color": {
+    		map: "border-block",
+    		shorthand: "border-block-color"
+    	},
+    	"border-block-end-color": {
+    		map: "border-block",
+    		shorthand: "border-block-color"
     	}
     };
     var map = {
@@ -29261,9 +29515,11 @@
     		}
     	},
     	"flex-direction": {
+    		map: "flex-flow",
     		shorthand: "flex-flow"
     	},
     	"flex-wrap": {
+    		map: "flex-flow",
     		shorthand: "flex-flow"
     	},
     	"scroll-timeline": {
@@ -29308,9 +29564,11 @@
     		}
     	},
     	"scroll-timeline-name": {
+    		map: "scroll-timeline",
     		shorthand: "scroll-timeline"
     	},
     	"scroll-timeline-axis": {
+    		map: "scroll-timeline",
     		shorthand: "scroll-timeline"
     	},
     	container: {
@@ -29355,9 +29613,11 @@
     		}
     	},
     	"container-name": {
+    		map: "container",
     		shorthand: "container"
     	},
     	"container-type": {
+    		map: "container",
     		shorthand: "container"
     	},
     	flex: {
@@ -29406,6 +29666,7 @@
     				],
     				"default": [
     				],
+    				required: true,
     				types: [
     					"Length",
     					"Perc"
@@ -29414,12 +29675,15 @@
     		}
     	},
     	"flex-grow": {
+    		map: "flex",
     		shorthand: "flex"
     	},
     	"flex-shrink": {
+    		map: "flex",
     		shorthand: "flex"
     	},
     	"flex-basis": {
+    		map: "flex",
     		shorthand: "flex"
     	},
     	columns: {
@@ -29458,9 +29722,11 @@
     		}
     	},
     	"column-count": {
+    		map: "columns",
     		shorthand: "columns"
     	},
     	"column-width": {
+    		map: "columns",
     		shorthand: "columns"
     	},
     	transition: {
@@ -29562,18 +29828,23 @@
     		}
     	},
     	"transition-property": {
+    		map: "transition",
     		shorthand: "transition"
     	},
     	"transition-duration": {
+    		map: "transition",
     		shorthand: "transition"
     	},
     	"transition-timing-function": {
+    		map: "transition",
     		shorthand: "transition"
     	},
     	"transition-delay": {
+    		map: "transition",
     		shorthand: "transition"
     	},
     	"transition-behavior": {
+    		map: "transition",
     		shorthand: "transition"
     	},
     	animation: {
@@ -29719,30 +29990,39 @@
     		}
     	},
     	"animation-name": {
+    		map: "animation",
     		shorthand: "animation"
     	},
     	"animation-duration": {
+    		map: "animation",
     		shorthand: "animation"
     	},
     	"animation-timing-function": {
+    		map: "animation",
     		shorthand: "animation"
     	},
     	"animation-delay": {
+    		map: "animation",
     		shorthand: "animation"
     	},
     	"animation-iteration-count": {
+    		map: "animation",
     		shorthand: "animation"
     	},
     	"animation-direction": {
+    		map: "animation",
     		shorthand: "animation"
     	},
     	"animation-fill-mode": {
+    		map: "animation",
     		shorthand: "animation"
     	},
     	"animation-play-state": {
+    		map: "animation",
     		shorthand: "animation"
     	},
     	"animation-timeline": {
+    		map: "animation",
     		shorthand: "animation"
     	},
     	"text-emphasis": {
@@ -29784,9 +30064,11 @@
     		}
     	},
     	"text-emphasis-style": {
+    		map: "text-emphasis",
     		shorthand: "text-emphasis"
     	},
     	"text-emphasis-color": {
+    		map: "text-emphasis",
     		shorthand: "text-emphasis"
     	},
     	border: {
@@ -29846,13 +30128,206 @@
     		}
     	},
     	"border-color": {
+    		map: "border",
     		shorthand: "border"
     	},
     	"border-style": {
+    		map: "border",
     		shorthand: "border"
     	},
     	"border-width": {
+    		map: "border",
     		shorthand: "border"
+    	},
+    	"border-block": {
+    		shorthand: "border-block",
+    		pattern: "border-block-color border-block-style border-block-width",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"0",
+    			"none"
+    		],
+    		properties: {
+    			"border-block-color": {
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"border-block-style": {
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"hidden",
+    					"dotted",
+    					"dashed",
+    					"solid",
+    					"double",
+    					"groove",
+    					"ridge",
+    					"inset",
+    					"outset"
+    				]
+    			},
+    			"border-block-width": {
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"medium"
+    				],
+    				keywords: [
+    					"thin",
+    					"medium",
+    					"thick"
+    				]
+    			},
+    			"border-block-start-color": {
+    				map: "border-block",
+    				shorthand: "border-block-start",
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"border-block-start-style": {
+    				map: "border-block",
+    				shorthand: "border-block-start",
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"hidden",
+    					"dotted",
+    					"dashed",
+    					"solid",
+    					"double",
+    					"groove",
+    					"ridge",
+    					"inset",
+    					"outset"
+    				]
+    			},
+    			"border-block-start-width": {
+    				map: "border-block",
+    				shorthand: "border-block-start",
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"medium"
+    				],
+    				keywords: [
+    					"thin",
+    					"medium",
+    					"thick"
+    				]
+    			},
+    			"border-block-end-color": {
+    				map: "border-block",
+    				shorthand: "border-block-end",
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"border-block-end-style": {
+    				map: "border-block",
+    				shorthand: "border-block-end",
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"hidden",
+    					"dotted",
+    					"dashed",
+    					"solid",
+    					"double",
+    					"groove",
+    					"ridge",
+    					"inset",
+    					"outset"
+    				]
+    			},
+    			"border-block-end-width": {
+    				map: "border-block",
+    				shorthand: "border-block-end",
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"medium"
+    				],
+    				keywords: [
+    					"thin",
+    					"medium",
+    					"thick"
+    				]
+    			}
+    		}
+    	},
+    	"border-block-color": {
+    		map: "border-block",
+    		shorthand: "border-block"
+    	},
+    	"border-block-style": {
+    		map: "border-block",
+    		shorthand: "border-block"
+    	},
+    	"border-block-width": {
+    		map: "border-block",
+    		shorthand: "border-block"
+    	},
+    	"border-block-start-color": {
+    		map: "border-block",
+    		shorthand: "border-block"
+    	},
+    	"border-block-start-style": {
+    		map: "border-block",
+    		shorthand: "border-block"
+    	},
+    	"border-block-start-width": {
+    		map: "border-block",
+    		shorthand: "border-block"
+    	},
+    	"border-block-end-color": {
+    		map: "border-block",
+    		shorthand: "border-block"
+    	},
+    	"border-block-end-style": {
+    		map: "border-block",
+    		shorthand: "border-block"
+    	},
+    	"border-block-end-width": {
+    		map: "border-block",
+    		shorthand: "border-block"
     	},
     	"list-style": {
     		shorthand: "list-style",
@@ -29915,66 +30390,16 @@
     		}
     	},
     	"list-style-position": {
+    		map: "list-style",
     		shorthand: "list-style"
     	},
     	"list-style-image": {
+    		map: "list-style",
     		shorthand: "list-style"
     	},
     	"list-style-type": {
+    		map: "list-style",
     		shorthand: "list-style"
-    	},
-    	overflow: {
-    		shorthand: "overflow",
-    		pattern: "overflow-x overflow-y",
-    		keywords: [
-    			"auto",
-    			"visible",
-    			"hidden",
-    			"clip",
-    			"scroll"
-    		],
-    		"default": [
-    		],
-    		mapping: {
-    			"visible visible": "visible",
-    			"auto auto": "auto",
-    			"hidden hidden": "hidden",
-    			"scroll scroll": "scroll"
-    		},
-    		properties: {
-    			"overflow-x": {
-    				"default": [
-    				],
-    				types: [
-    				],
-    				keywords: [
-    					"auto",
-    					"visible",
-    					"hidden",
-    					"clip",
-    					"scroll"
-    				]
-    			},
-    			"overflow-y": {
-    				"default": [
-    				],
-    				types: [
-    				],
-    				keywords: [
-    					"auto",
-    					"visible",
-    					"hidden",
-    					"clip",
-    					"scroll"
-    				]
-    			}
-    		}
-    	},
-    	"overflow-x": {
-    		shorthand: "overflow"
-    	},
-    	"overflow-y": {
-    		shorthand: "overflow"
     	},
     	outline: {
     		shorthand: "outline",
@@ -30035,12 +30460,15 @@
     		}
     	},
     	"outline-color": {
+    		map: "outline",
     		shorthand: "outline"
     	},
     	"outline-style": {
+    		map: "outline",
     		shorthand: "outline"
     	},
     	"outline-width": {
+    		map: "outline",
     		shorthand: "outline"
     	},
     	font: {
@@ -30270,24 +30698,31 @@
     		}
     	},
     	"font-weight": {
+    		map: "font",
     		shorthand: "font"
     	},
     	"font-style": {
+    		map: "font",
     		shorthand: "font"
     	},
     	"font-size": {
+    		map: "font",
     		shorthand: "font"
     	},
     	"line-height": {
+    		map: "font",
     		shorthand: "font"
     	},
     	"font-stretch": {
+    		map: "font",
     		shorthand: "font"
     	},
     	"font-variant": {
+    		map: "font",
     		shorthand: "font"
     	},
     	"font-family": {
+    		map: "font",
     		shorthand: "font"
     	},
     	background: {
@@ -30465,27 +30900,35 @@
     		}
     	},
     	"background-repeat": {
+    		map: "background",
     		shorthand: "background"
     	},
     	"background-color": {
+    		map: "background",
     		shorthand: "background"
     	},
     	"background-image": {
+    		map: "background",
     		shorthand: "background"
     	},
     	"background-attachment": {
+    		map: "background",
     		shorthand: "background"
     	},
     	"background-clip": {
+    		map: "background",
     		shorthand: "background"
     	},
     	"background-origin": {
+    		map: "background",
     		shorthand: "background"
     	},
     	"background-position": {
+    		map: "background",
     		shorthand: "background"
     	},
     	"background-size": {
+    		map: "background",
     		shorthand: "background"
     	},
     	"grid-area": {
@@ -30498,7 +30941,6 @@
     			"auto"
     		],
     		multiple: false,
-    		expandShorthands: true,
     		separator: {
     			typ: "Literal",
     			val: "/"
@@ -30507,16 +30949,6 @@
     			"auto/auto": "auto",
     			"auto/auto/auto": "auto",
     			"auto/auto/auto/auto": "auto"
-    		},
-    		expandedProperties: {
-    			"grid-row": [
-    				"grid-row-start",
-    				"grid-row-end"
-    			],
-    			"grid-column": [
-    				"grid-column-start",
-    				"grid-column-end"
-    			]
     		},
     		properties: {
     			"grid-row-start": {
@@ -30590,15 +31022,19 @@
     		}
     	},
     	"grid-row-start": {
+    		map: "grid-area",
     		shorthand: "grid-row"
     	},
     	"grid-column-start": {
+    		map: "grid-area",
     		shorthand: "grid-column"
     	},
     	"grid-row-end": {
+    		map: "grid-area",
     		shorthand: "grid-row"
     	},
     	"grid-column-end": {
+    		map: "grid-area",
     		shorthand: "grid-column"
     	},
     	"grid-row": {
@@ -30623,6 +31059,7 @@
     		properties: {
     			"grid-row-start": {
     				map: "grid-area",
+    				required: true,
     				types: [
     					"Iden",
     					"Number"
@@ -30637,6 +31074,7 @@
     			},
     			"grid-row-end": {
     				map: "grid-area",
+    				required: true,
     				types: [
     					"Iden",
     					"Number"
@@ -30676,6 +31114,7 @@
     		properties: {
     			"grid-column-start": {
     				map: "grid-area",
+    				required: true,
     				types: [
     					"Iden",
     					"Number"
@@ -30690,6 +31129,7 @@
     			},
     			"grid-column-end": {
     				map: "grid-area",
+    				required: true,
     				types: [
     					"Iden",
     					"Number"
@@ -30776,13 +31216,24 @@
     		}
     	},
     	"grid-template-areas": {
+    		map: "grid-template",
     		shorthand: "grid-template"
     	},
     	"grid-template-rows": {
+    		map: "grid-template",
     		shorthand: "grid-template"
     	},
     	"grid-template-columns": {
+    		map: "grid-template",
     		shorthand: "grid-template"
+    	},
+    	"border-block-start": {
+    		map: "border-block",
+    		shorthand: "border-block"
+    	},
+    	"border-block-end": {
+    		map: "border-block",
+    		shorthand: "border-block"
     	}
     };
     var property = {
@@ -30825,10 +31276,368 @@
     		}
     	}
     };
+    var overrides = {
+    	gap: [
+    		"all",
+    		"-moz-column-gap",
+    		"grid-column-gap",
+    		"grid-gap",
+    		"grid-row-gap"
+    	],
+    	inset: [
+    		"all",
+    		"inset-block",
+    		"inset-block-end",
+    		"inset-block-start",
+    		"inset-inline",
+    		"inset-inline-end",
+    		"inset-inline-start"
+    	],
+    	margin: [
+    		"all",
+    		"-moz-margin-end",
+    		"-moz-margin-start",
+    		"-webkit-margin-end",
+    		"-webkit-margin-start",
+    		"margin-block",
+    		"margin-block-end",
+    		"margin-block-start",
+    		"margin-inline",
+    		"margin-inline-end",
+    		"margin-inline-start"
+    	],
+    	overflow: [
+    		"all",
+    		"overflow-block",
+    		"overflow-inline"
+    	],
+    	"margin-inline": [
+    		"all",
+    		"-moz-margin-end",
+    		"-moz-margin-start",
+    		"-webkit-margin-end",
+    		"-webkit-margin-start",
+    		"margin",
+    		"margin-bottom",
+    		"margin-left",
+    		"margin-right",
+    		"margin-top"
+    	],
+    	"margin-block": [
+    		"all",
+    		"margin",
+    		"margin-bottom",
+    		"margin-left",
+    		"margin-right",
+    		"margin-top"
+    	],
+    	padding: [
+    		"all",
+    		"-moz-padding-end",
+    		"-moz-padding-start",
+    		"-webkit-padding-after",
+    		"-webkit-padding-before",
+    		"-webkit-padding-end",
+    		"-webkit-padding-start",
+    		"padding-block",
+    		"padding-block-end",
+    		"padding-block-start",
+    		"padding-inline",
+    		"padding-inline-end",
+    		"padding-inline-start"
+    	],
+    	"padding-inline": [
+    		"all",
+    		"-moz-padding-end",
+    		"-moz-padding-start",
+    		"-webkit-padding-end",
+    		"-webkit-padding-start",
+    		"padding",
+    		"padding-bottom",
+    		"padding-left",
+    		"padding-right",
+    		"padding-top"
+    	],
+    	"padding-block": [
+    		"all",
+    		"-webkit-padding-after",
+    		"-webkit-padding-before",
+    		"padding",
+    		"padding-bottom",
+    		"padding-left",
+    		"padding-right",
+    		"padding-top"
+    	],
+    	"scroll-margin": [
+    		"all",
+    		"scroll-margin-block",
+    		"scroll-margin-block-end",
+    		"scroll-margin-block-start",
+    		"scroll-margin-inline",
+    		"scroll-margin-inline-end",
+    		"scroll-margin-inline-start"
+    	],
+    	"scroll-padding": [
+    		"all",
+    		"scroll-padding-block",
+    		"scroll-padding-block-end",
+    		"scroll-padding-block-start",
+    		"scroll-padding-inline",
+    		"scroll-padding-inline-end",
+    		"scroll-padding-inline-start"
+    	],
+    	"border-radius": [
+    		"all",
+    		"-webkit-border-bottom-left-radius",
+    		"-webkit-border-bottom-right-radius",
+    		"-webkit-border-radius",
+    		"-webkit-border-top-left-radius",
+    		"-webkit-border-top-right-radius",
+    		"border-block-end-radius",
+    		"border-block-start-radius",
+    		"border-bottom-radius",
+    		"border-end-end-radius",
+    		"border-end-start-radius",
+    		"border-inline-end-radius",
+    		"border-inline-start-radius",
+    		"border-left-radius",
+    		"border-right-radius",
+    		"border-start-end-radius",
+    		"border-start-start-radius",
+    		"border-top-radius",
+    		"corner",
+    		"corner-block-end",
+    		"corner-block-start",
+    		"corner-bottom",
+    		"corner-bottom-left",
+    		"corner-bottom-right",
+    		"corner-end-end",
+    		"corner-end-start",
+    		"corner-inline-end",
+    		"corner-inline-start",
+    		"corner-left",
+    		"corner-right",
+    		"corner-start-end",
+    		"corner-start-start",
+    		"corner-top",
+    		"corner-top-left",
+    		"corner-top-right"
+    	],
+    	border: [
+    		"all",
+    		"-moz-border-end",
+    		"-moz-border-end-color",
+    		"-moz-border-end-style",
+    		"-moz-border-end-width",
+    		"-moz-border-image",
+    		"-moz-border-start",
+    		"-moz-border-start-color",
+    		"-moz-border-start-style",
+    		"-moz-border-start-width",
+    		"-webkit-border-after",
+    		"-webkit-border-after-color",
+    		"-webkit-border-after-style",
+    		"-webkit-border-after-width",
+    		"-webkit-border-before",
+    		"-webkit-border-before-color",
+    		"-webkit-border-before-style",
+    		"-webkit-border-before-width",
+    		"-webkit-border-end",
+    		"-webkit-border-end-color",
+    		"-webkit-border-end-style",
+    		"-webkit-border-end-width",
+    		"-webkit-border-start",
+    		"-webkit-border-start-color",
+    		"-webkit-border-start-style",
+    		"-webkit-border-start-width",
+    		"border-block",
+    		"border-block-color",
+    		"border-block-end",
+    		"border-block-end-color",
+    		"border-block-end-style",
+    		"border-block-end-width",
+    		"border-block-start",
+    		"border-block-start-color",
+    		"border-block-start-style",
+    		"border-block-start-width",
+    		"border-block-style",
+    		"border-block-width",
+    		"border-bottom",
+    		"border-image",
+    		"border-image-outset",
+    		"border-image-repeat",
+    		"border-image-slice",
+    		"border-image-source",
+    		"border-image-width",
+    		"border-inline",
+    		"border-inline-color",
+    		"border-inline-end",
+    		"border-inline-end-color",
+    		"border-inline-end-style",
+    		"border-inline-end-width",
+    		"border-inline-start",
+    		"border-inline-start-color",
+    		"border-inline-start-style",
+    		"border-inline-start-width",
+    		"border-inline-style",
+    		"border-inline-width",
+    		"border-left",
+    		"border-right",
+    		"border-top"
+    	],
+    	"border-block": [
+    		"all",
+    		"-webkit-border-after",
+    		"-webkit-border-after-color",
+    		"-webkit-border-after-style",
+    		"-webkit-border-after-width",
+    		"-webkit-border-before",
+    		"-webkit-border-before-color",
+    		"-webkit-border-before-style",
+    		"-webkit-border-before-width",
+    		"border",
+    		"border-bottom",
+    		"border-bottom-color",
+    		"border-bottom-style",
+    		"border-bottom-width",
+    		"border-color",
+    		"border-left",
+    		"border-left-color",
+    		"border-left-style",
+    		"border-left-width",
+    		"border-right",
+    		"border-right-color",
+    		"border-right-style",
+    		"border-right-width",
+    		"border-style",
+    		"border-top",
+    		"border-top-color",
+    		"border-top-style",
+    		"border-top-width",
+    		"border-width"
+    	],
+    	"flex-flow": [
+    		"all",
+    		"-webkit-box-direction",
+    		"-webkit-box-lines",
+    		"-webkit-flex-direction",
+    		"-webkit-flex-flow",
+    		"-webkit-flex-wrap"
+    	],
+    	"scroll-timeline": [
+    		"all"
+    	],
+    	container: [
+    		"all"
+    	],
+    	flex: [
+    		"all",
+    		"-webkit-flex",
+    		"-webkit-flex-basis",
+    		"-webkit-flex-grow",
+    		"-webkit-flex-shrink"
+    	],
+    	columns: [
+    		"all",
+    		"-moz-column-count",
+    		"-moz-column-width",
+    		"column-height"
+    	],
+    	transition: [
+    		"all",
+    		"-moz-transition",
+    		"-moz-transition-delay",
+    		"-moz-transition-duration",
+    		"-moz-transition-property",
+    		"-moz-transition-timing-function",
+    		"-webkit-transition",
+    		"-webkit-transition-delay",
+    		"-webkit-transition-duration",
+    		"-webkit-transition-property",
+    		"-webkit-transition-timing-function"
+    	],
+    	animation: [
+    		"all",
+    		"-webkit-animation",
+    		"-webkit-animation-delay",
+    		"-webkit-animation-direction",
+    		"-webkit-animation-duration",
+    		"-webkit-animation-fill-mode",
+    		"-webkit-animation-iteration-count",
+    		"-webkit-animation-name",
+    		"-webkit-animation-play-state",
+    		"-webkit-animation-timing-function",
+    		"animation-delay-end",
+    		"animation-delay-start",
+    		"animation-range",
+    		"animation-range-end",
+    		"animation-range-start",
+    		"animation-trigger"
+    	],
+    	"text-emphasis": [
+    		"all"
+    	],
+    	"list-style": [
+    		"all"
+    	],
+    	outline: [
+    		"all",
+    		"-moz-outline",
+    		"-moz-outline-color",
+    		"-moz-outline-style",
+    		"-moz-outline-width"
+    	],
+    	font: [
+    		"all",
+    		"-webkit-font-feature-settings",
+    		"font-feature-settings",
+    		"font-kerning",
+    		"font-language-override",
+    		"font-optical-sizing",
+    		"font-size-adjust",
+    		"font-variant-alternates",
+    		"font-variant-caps",
+    		"font-variant-east-asian",
+    		"font-variant-emoji",
+    		"font-variant-ligatures",
+    		"font-variant-numeric",
+    		"font-variant-position",
+    		"font-variation-settings",
+    		"font-width"
+    	],
+    	background: [
+    		"all",
+    		"-moz-background-clip",
+    		"-moz-background-origin",
+    		"-moz-background-size",
+    		"-webkit-background-clip",
+    		"-webkit-background-origin",
+    		"-webkit-background-size",
+    		"background-blend-mode",
+    		"background-position-block",
+    		"background-position-inline",
+    		"background-position-x",
+    		"background-position-y"
+    	],
+    	"grid-area": [
+    		"all",
+    		"-ms-grid-column",
+    		"-ms-grid-column-span",
+    		"-ms-grid-row",
+    		"-ms-grid-row-span"
+    	],
+    	"grid-template": [
+    		"all",
+    		"-ms-grid-columns",
+    		"-ms-grid-rows",
+    		"grid"
+    	]
+    };
     var config$1 = {
     	properties: properties,
     	map: map,
-    	property: property
+    	property: property,
+    	overrides: overrides
     };
 
     Object.freeze(config$1);
@@ -30936,6 +31745,33 @@
          */
         propertyNames = new Map();
         /**
+         * the last shorthand declaration, as it is written
+         */
+        shorthand = 0;
+        /**
+         * the properties set by the declarations that follow the shorthand
+         */
+        touched = null;
+        /**
+         * the declarations as they are written, since the last shorthand
+         */
+        originals = [];
+        /**
+         * a declaration is expanded into its longhands: the shorthand, or a side (`border-block-start`)
+         */
+        expanded = false;
+        /**
+         * another declaration sets the properties of the shorthand: a declaration that follows it, or an `!important`
+         * declaration. the value of the shorthand is not `0` when every value is the initial value (`border: none` is not
+         * `border: 0`, which sets `border-width: 0`)
+        public exact: boolean = false;
+
+        /**
+         * the shorthand is computed when every property is set: the omitted properties are set to their initial value,
+         * another declaration sets them (the shorthand is `!important`, or a declaration that precedes it sets them)
+         */
+        complete = false;
+        /**
          * results shared by the lists of a minification: the default values are parsed once
          */
         memo;
@@ -30946,14 +31782,41 @@
          */
         constructor(arena, config, memo = null) {
             this.memo = memo;
-            const values = Object.values(config.properties);
+            this.pattern = config.pattern.split(" ");
+            // the properties of the pattern: the properties of the longhands of the sides are not values of the shorthand
+            const values = this.pattern.map((property) => config.properties[property]);
             this.arena = arena;
             this.requiredCount =
                 values.reduce((acc, curr) => (curr.required ? ++acc : acc), 0) ||
                     values.length;
             this.config = config;
             this.declarations = new Map();
-            this.pattern = config.pattern.split(/\s/);
+        }
+        /**
+         * the shorthands of the properties that have the syntax of the shorthand, by configuration, see
+         * {@link PropertyMap.sides}
+         */
+        static cache = new WeakMap();
+        /**
+         * the shorthands of the properties of the shorthand that have no definition, with their longhands: they have the
+         * syntax of the shorthand. `border-block-start` is `border-block-start-color`, `border-block-start-style` and
+         * `border-block-start-width` in `border-block`. a shorthand with its own definition (`grid-row` in `grid-area`)
+         * is merged by its definition
+         */
+        sides() {
+            let sides = PropertyMap.cache.get(this.config);
+            if (sides === undefined) {
+                sides = new Map();
+                for (const [property, definition] of Object.entries(this.config.properties)) {
+                    const shorthand = definition.shorthand;
+                    // @ts-ignore
+                    if (shorthand != null && propertiesConfig.map[shorthand]?.pattern == null) {
+                        sides.set(shorthand, [...(sides.get(shorthand) ?? []), property]);
+                    }
+                }
+                PropertyMap.cache.set(this.config, sides);
+            }
+            return sides;
         }
         /**
          *
@@ -30962,12 +31825,67 @@
         add(declaration) {
             const arena = this.arena;
             const nam = arena.resolveString(arena.name[declaration]);
+            // a shorthand of the properties of this shorthand, with the syntax of this shorthand: border-block-start and
+            // border-block-end in border-block, see PropertyMap.sides()
+            const longhands = this.sides().get(nam);
+            if (longhands !== undefined) {
+                const count = this.originals.length;
+                // the values of the expanded shorthand are the values of its longhands, the omitted values are the
+                // initial values. `border-block-start: 1px` is `border-block-start-width: 1px; border-block-start-style:
+                // none; border-block-start-color: currentcolor`
+                this.matchTypes(declaration);
+                for (const longhand of longhands) {
+                    // the property of this shorthand that sets the longhand: `border-block-color`
+                    // @ts-ignore
+                    const property = propertiesConfig.properties[longhand]?.shorthand ?? longhand;
+                    const values = [];
+                    for (const token of arena.tokens(declaration)) {
+                        if (this.propertyNames.get(token) === property) {
+                            if (values.length > 0) {
+                                values.push(arena.createToken(exports.EnumToken.WhitespaceTokenType));
+                            }
+                            values.push(arena.clone(token, true));
+                        }
+                    }
+                    this.add(arena.createDeclaration(exports.EnumToken.DeclarationNodeType, longhand, values.length > 0
+                        ? values
+                        : this.memo == null
+                            ? parseString(arena, this.config.properties[property].default[0])
+                            : this.memo.parse(arena, this.config.properties[property].default[0]), null, null));
+                }
+                this.originals.length = count;
+                this.originals.push(declaration);
+                this.expanded = true;
+                return this;
+            }
+            // a shorthand merged into this shorthand, and its longhands: `grid-row` and `grid-row-start` in `grid-area`
+            // @ts-ignore
+            const parent = propertiesConfig.map[nam];
+            if (parent != null && parent.map === this.config.shorthand && parent.shorthand !== this.config.shorthand) {
+                if (!this.declarations.has(parent.shorthand)) {
+                    this.declarations.set(parent.shorthand, 
+                    // @ts-ignore
+                    new PropertyMap(arena, propertiesConfig.map[parent.shorthand], this.memo));
+                }
+                this.declarations.get(parent.shorthand).add(declaration);
+                this.originals.push(declaration);
+                return this;
+            }
             if (nam === this.config.shorthand) {
+                this.shorthand = declaration;
+                this.originals = [declaration];
+                this.expanded = true;
+                this.touched = null;
                 this.declarations.clear();
                 this.declarations.set(nam, declaration);
                 this.matchTypes(declaration);
             }
             else {
+                if (this.shorthand !== 0) {
+                    // @ts-ignore
+                    (this.touched ??= new Set()).add(propertiesConfig.properties[nam]?.shorthand ?? nam);
+                }
+                this.originals.push(declaration);
                 const separator = this.config.separator ?? null;
                 // expand shorthand
                 if (this.declarations.has(this.config.shorthand)) {
@@ -31096,9 +32014,138 @@
             return this;
         }
         [Symbol.iterator]() {
+            // the shorthands merged into this shorthand (`grid-row` in `grid-area`) follow the shorthand that sets their
+            // properties
+            for (const value of this.declarations.values()) {
+                if (value instanceof PropertyMap) {
+                    value.exact ||= this.exact;
+                    value.complete ||= this.complete || this.shorthand !== 0;
+                }
+            }
+            if (!this.expanded) {
+                return this.computed();
+            }
+            const arena = this.arena;
+            const iterator = this.computed();
+            let declarations = [];
+            for (let value = iterator.next(); !value.done; value = iterator.next()) {
+                declarations.push(value.value);
+            }
+            // the shorthand
+            if (declarations.length === 1 &&
+                typeof declarations[0] === "number" &&
+                arena.resolveString(arena.name[declarations[0]]) === this.config.shorthand) {
+                return declarations[Symbol.iterator]();
+            }
+            // a shorthand that is not computed from its expanded values is rendered as it is written, followed by the
+            // properties set after it: the omitted values of the shorthand are kept (`flex: 1` sets `flex-basis: 0%`,
+            // `border` resets `border-image`)
+            if (this.shorthand !== 0) {
+                declarations = [this.shorthand];
+                for (const [property, value] of this.declarations) {
+                    if (value instanceof PropertyMap) {
+                        // @ts-ignore
+                        declarations.push(...value);
+                    }
+                    else if (this.touched?.has(property)) {
+                        // @ts-ignore
+                        declarations.push(...(value instanceof PropertySet ? value : [value]));
+                    }
+                }
+            }
+            const length = (declarations) => declarations.reduce((acc, curr) => acc + renderValue(arena, curr, { minify: true }).length + 1, 0);
+            // the shorthands of the sides, when they are shorter: `border-block-start: blue solid 2px;
+            // border-block-end: solid 2px`
+            const sides = this.sides().size === 0 ? null : this.bySide(declarations);
+            if (sides !== null && length(sides) < length(declarations)) {
+                declarations = sides;
+            }
+            // the declarations as they are written, when they are not longer
+            return (length(this.originals) <= length(declarations) ? this.originals : declarations)[Symbol.iterator]();
+        }
+        /**
+         * the declarations of the properties of the shorthand rendered with the shorthands of the sides, see
+         * {@link PropertyMap.sides}: a side is rendered with its shorthand when every longhand is set, with its longhands
+         * otherwise
+         * @param declarations the declarations of the properties of the shorthand (`border-block-width: 1px 2px`) or of the
+         * longhands of the sides
+         * @returns null if a declaration is not a property of the shorthand
+         */
+        bySide(declarations) {
+            const arena = this.arena;
+            const values = new Map();
+            for (const declaration of declarations) {
+                const name = arena.resolveString(arena.name[declaration]);
+                const tokens = arena
+                    .tokens(declaration)
+                    .filter((token) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[token] !== exports.EnumToken.CommentTokenType);
+                // @ts-ignore
+                const longhands = propertiesConfig.properties[name]?.properties;
+                if (this.pattern.includes(name) && longhands != null && tokens.length <= longhands.length) {
+                    // a value by longhand, the first value sets the longhands that are omitted: `border-block-width: 1px`
+                    longhands.forEach((longhand, index) => {
+                        values.set(longhand, [tokens[index] ?? tokens[0]]);
+                    });
+                }
+                else if (name in this.config.properties && !this.pattern.includes(name)) {
+                    values.set(name, tokens);
+                }
+                else {
+                    return null;
+                }
+            }
+            const result = [];
+            for (const [side, longhands] of this.sides()) {
+                // a value that contains var(), env() or if() is not a value of the shorthand of the side
+                if (!longhands.every((longhand) => values.has(longhand) &&
+                    values.get(longhand).every((token) => arena.dataTypes[token] !== exports.EnumToken.WildCardFunctionTokenType &&
+                        arena.dataTypes[token] !== exports.EnumToken.WildCardFunctionTokenDefType))) {
+                    for (const longhand of longhands) {
+                        if (values.has(longhand)) {
+                            result.push(arena.createDeclaration(exports.EnumToken.DeclarationNodeType, longhand, values.get(longhand).map((token) => arena.take(token)), null, null));
+                        }
+                    }
+                    continue;
+                }
+                // the values that are not the initial value
+                const tokens = [];
+                for (const longhand of longhands) {
+                    const value = values.get(longhand);
+                    if (value.length === 1 &&
+                        this.config.properties[longhand].default.includes(renderValue(arena, value[0], { minify: true }).toLowerCase())) {
+                        continue;
+                    }
+                    for (const token of value) {
+                        if (tokens.length > 0) {
+                            tokens.push(arena.createToken(exports.EnumToken.WhitespaceTokenType));
+                        }
+                        tokens.push(arena.take(token));
+                    }
+                }
+                result.push(arena.createDeclaration(exports.EnumToken.DeclarationNodeType, side, 
+                // every value is the initial value: the exact initial values (`none`)
+                tokens.length > 0
+                    ? tokens
+                    : parseString(arena, this.config.default.find((value) => value !== "0") ?? "none"), null, null));
+            }
+            return result;
+        }
+        /**
+         * the value of the shorthand when every value is the initial value
+         */
+        initial() {
+            return this.exact
+                ? (this.config.default.find((value) => value !== "0") ?? "")
+                : this.config.default[0];
+        }
+        /**
+         * the declarations: the shorthand when the declarations are merged
+         */
+        computed() {
             const arena = this.arena;
             const propertiesMapping = { ...this.config.properties };
-            const patterns = this.config.pattern.split(" ");
+            const patterns = this.pattern;
             let hasMapping = false;
             let iterable;
             let requiredCount = 0;
@@ -31163,25 +32210,28 @@
                 }
             }
             for (property of Object.keys(propertiesMapping)) {
+                const val = (declarations.get(property));
+                // a set that does not set every property is not a value of the shorthand: `border-top-width: 1px` is not
+                // merged into `border`
+                if (val instanceof PropertySet && !val.isShortHand()) {
+                    isShorthand = false;
+                    break;
+                }
                 if (propertiesMapping[property].required) {
-                    if (!declarations.has(property)) {
+                    if (val === undefined) {
                         isShorthand = false;
                         break;
                     }
-                    else {
-                        const val = declarations.get(property);
-                        if (val instanceof PropertySet && !val.isShortHand()) {
-                            isShorthand = false;
-                            break;
-                        }
-                        else {
-                            requiredCount++;
-                        }
-                    }
+                    requiredCount++;
                 }
             }
             if (requiredCount === 0) {
                 requiredCount = declarations.size;
+            }
+            // the omitted properties of a shorthand are set to their initial value: the shorthand is not computed when
+            // another declaration sets them (an `!important` shorthand overrides the declarations that are not important)
+            if (this.complete && this.shorthand === 0 && !patterns.every((pattern) => declarations.has(pattern))) {
+                isShorthand = false;
             }
             if (!isShorthand || requiredCount < this.requiredCount) {
                 if (isShorthand && declarations.has(this.config.shorthand)) {
@@ -31263,24 +32313,35 @@
                     let dec;
                     const filtered = [];
                     for (const declaration of values) {
-                        dec = removeDefaults(declaration);
+                        // the initial values of the shorthand are removed, not the values of the declarations that follow
+                        // it. the initial values are kept when they are set exactly: `0` is not the initial value of
+                        // `border-width`
+                        dec =
+                            this.exact || arena.resolveString(arena.name[declaration]) !== this.config.shorthand
+                                ? declaration
+                                : // the declaration as it is written is kept when other declarations follow it, see
+                                    // [Symbol.iterator]()
+                                    removeDefaults(values.length === 1 ? declaration : arena.clone(declaration, true));
+                        let empty = true;
                         for (const t of arena.tokens(dec)) {
                             if (arena.dataTypes[t] === exports.EnumToken.ImportantTokenType) {
                                 isImportant = true;
                             }
-                            if (filtered.length === 0 &&
-                                arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
-                                arena.dataTypes[t] !== exports.EnumToken.ImportantTokenType) {
-                                filtered.push(dec);
+                            else if (arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType) {
+                                empty = false;
                             }
+                        }
+                        // every declaration that has a value: `grid-area: 1/2/3/4; grid-row-start: 5`
+                        if (!empty) {
+                            filtered.push(dec);
                         }
                     }
                     if (filtered.length === 0 && this.config.default.length > 0) {
                         filtered.push(arena.createDeclaration(exports.EnumToken.DeclarationNodeType, this.config.shorthand, 
-                        // inlined: this.parse(this.config.default[0])
+                        // inlined: this.parse(this.initial())
                         this.memo == null
-                            ? parseString(this.arena, this.config.default[0])
-                            : this.memo.parse(this.arena, this.config.default[0]), null, null));
+                            ? parseString(this.arena, this.initial())
+                            : this.memo.parse(this.arena, this.initial()), null, null));
                         if (isImportant) {
                             arena.appendToken(filtered[0], arena.createToken(exports.EnumToken.ImportantTokenType));
                         }
@@ -31357,7 +32418,13 @@
                             }
                             match = matchType(arena, val, curr[1]);
                             if (isShorthand) {
-                                isShorthand = match;
+                                // a property that is not multiple has a single value: the values by side of a set
+                                // (`border-width: 1px 2px`) are not a value of `border`
+                                isShorthand =
+                                    match &&
+                                        (props.multiple ||
+                                            !(properties instanceof PropertySet) ||
+                                            !(tokens[curr[0]]?.[current]?.length > 0));
                             }
                             if (this.propertyNames.get(val) === property || match) {
                                 if (!(curr[0] in tokens)) {
@@ -31567,10 +32634,10 @@
                         }
                         if (curr.length === 0 && this.config.default.length > 0) {
                             curr.push(
-                            // inlined: this.parse(this.config.default[0])
+                            // inlined: this.parse(this.initial())
                             ...(this.memo == null
-                                ? parseString(this.arena, this.config.default[0])
-                                : this.memo.parse(this.arena, this.config.default[0])).reduce((acc, curr) => {
+                                ? parseString(this.arena, this.initial())
+                                : this.memo.parse(this.arena, this.initial())).reduce((acc, curr) => {
                                 if (acc.length > 0) {
                                     acc.push(arena.createToken(exports.EnumToken.WhitespaceTokenType));
                                 }
@@ -31598,15 +32665,16 @@
                             this.config.mapping[val]));
                         }
                     }
-                    if (values.length === 1 &&
+                    if (!this.exact &&
+                        values.length === 1 &&
                         arena.stringValue[values[0]] !== 0 &&
                         this.config.default.includes(arena.resolveString(arena.stringValue[values[0]]).toLowerCase()) &&
-                        this.config.default[0] !== arena.resolveString(arena.stringValue[values[0]]).toLowerCase()) {
-                        // inlined: this.parse(this.config.default[0])
+                        this.initial() !== arena.resolveString(arena.stringValue[values[0]]).toLowerCase()) {
+                        // inlined: this.parse(this.initial())
                         values =
                             this.memo == null
-                                ? parseString(this.arena, this.config.default[0])
-                                : this.memo.parse(this.arena, this.config.default[0]);
+                                ? parseString(this.arena, this.initial())
+                                : this.memo.parse(this.arena, this.initial());
                     }
                     iterable = [
                         arena.createDeclaration(exports.EnumToken.DeclarationNodeType, this.config.shorthand, values, null, null),
@@ -31739,6 +32807,34 @@
 
     const config = getConfig();
     /**
+     * the groups of declarations closed by a property, by property name: the property sets or resets a longhand of the
+     * group, see {@link PropertyList.close}
+     */
+    const closedBy = new Map();
+    for (const [group, properties] of Object.entries(config.overrides)) {
+        for (const property of properties) {
+            closedBy.set(property, [...(closedBy.get(property) ?? []), group]);
+        }
+    }
+    /**
+     * CSS-wide keywords
+     */
+    const cssWideKeywords = new Set(["inherit", "initial", "unset", "revert", "revert-layer"]);
+    /**
+     * true if the value of a declaration is a CSS-wide keyword
+     * @param arena
+     * @param declaration
+     */
+    function isCssWideKeyword(arena, declaration) {
+        let token = arena.firstToken[declaration];
+        while (token !== 0 && arena.dataTypes[token] === exports.EnumToken.WhitespaceTokenType) {
+            token = arena.nextSibling[token];
+        }
+        return (token !== 0 &&
+            arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
+            arena.stringFlag(arena.stringValue[token], 3 /* StringFlag.CssWideKeyword */, (value) => cssWideKeywords.has(lowercase(value))));
+    }
+    /**
      * Results shared by the property lists of a minification, valid for the arena they were computed for:
      * - the keys of the declarations that are not merged by name (invalid declarations, custom properties, comments, ...):
      *   identical declarations have the same key
@@ -31818,6 +32914,23 @@
          */
         options = { removeDuplicateDeclarations: true, computeShorthand: true };
         /**
+         * the number of closed groups, by group key, see {@link PropertyList.close}
+         */
+        generations = null;
+        /**
+         * a group of `!important` declarations is created
+         */
+        hasImportant = false;
+        /**
+         * the groups whose properties are set by an `!important` declaration, see {@link PropertyMap.exact}
+         */
+        exact = null;
+        /**
+         * the positions of the closed groups and of the declarations that are not merged, by group key: they are
+         * overridden by the declarations of the group that follow them
+         */
+        previous = null;
+        /**
          * declarations, by property name
          * @ignore
          */
@@ -31866,6 +32979,20 @@
                 this.declarations.set(this.memo.key(arena, declaration), declaration);
                 return this;
             }
+            // the declaration sets or resets the longhands of groups: the declarations that follow it are not merged with
+            // the declarations that precede it. `border-block-end-color: red; border: 0; border-block-end-width: 1px`
+            const groups = closedBy.get(lowercase(name));
+            if (groups !== undefined) {
+                for (const group of groups) {
+                    this.close(group);
+                    if (this.hasImportant) {
+                        this.close("!" + group);
+                    }
+                    if (arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration) {
+                        this.setExact(group);
+                    }
+                }
+            }
             // @functiom / result
             if (arena.flags[declaration] & exports.EnumAstNodeStatus.Unknown && equalsIgnoreCase("result", name)) {
                 this.declarations.set(name, declaration);
@@ -31887,6 +33014,7 @@
                 return this;
             }
             if (!this.options.computeShorthand) {
+                this.declarations.delete(name);
                 this.declarations.set(name, declaration);
                 return this;
             }
@@ -31909,95 +33037,112 @@
             let propertyName = name;
             let shortHandType;
             let shorthand = null;
-            if (propertyName in config.properties) {
-                // @ts-ignore
-                if ("map" in config.properties[propertyName]) {
+            // the definition of the property in a set (`margin-top`, `border-top-width`), or in a map (`outline-color`)
+            const definition = config.properties[propertyName];
+            const mapping = definition === undefined
+                ? config.map[propertyName]
+                : undefined;
+            if (definition !== undefined) {
+                if ("map" in definition) {
                     shortHandType = "map";
-                    // @ts-ignore
-                    shorthand = config.properties[propertyName].map;
+                    shorthand = definition.map;
                 }
                 else {
                     shortHandType = "set";
-                    // @ts-ignore
-                    shorthand = config.properties[propertyName].shorthand;
+                    shorthand = definition.shorthand;
                 }
             }
-            else if (propertyName in config.map) {
+            else if (mapping !== undefined) {
                 shortHandType = "map";
-                // @ts-ignore
-                shorthand = config.map[propertyName].shorthand;
+                shorthand = mapping.shorthand;
             }
             else if (propertyName in config.property) {
                 shortHandType = "single";
                 // @ts-ignore
                 shorthand = config.property[propertyName];
             }
-            // the value of a shorthand that contains var(), env() or if() cannot be expanded: the longhands that follow
-            // it are not merged into it. `background: var(--bg); background-clip: text`
-            if (shorthand === name &&
-                (shortHandType === "map" || shortHandType === "set") &&
-                hasWildCardFunction(arena, declaration)) {
-                this.declarations.set(this.memo.key(arena, declaration), declaration);
-                return this;
-            }
-            if (this.declarations.has(shorthand)) {
-                let existing = this.declarations.get(shorthand);
-                if (existing instanceof PropertySet || existing instanceof PropertyMap) {
-                    existing = existing.declarations.get(name);
-                }
-                if (existing != null &&
-                    typeof existing === "number" &&
-                    arena.flags[existing] & exports.EnumAstNodeStatus.ImportantDeclaration &&
-                    (arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration) == 0) {
+            const important = (arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration) !== 0;
+            // the parent shorthand of a shorthand that is merged into another one: `grid-row` is merged into `grid-area`
+            const mapName = mapping?.map !== shorthand ? mapping?.map : undefined;
+            // the group of the declaration. the !important declarations are merged together
+            const group = typeof mapName === "string" ? mapName : shorthand;
+            const base = important ? "!" + group : group;
+            // the position of the open group
+            const key = this.position(base);
+            // a declaration that is not !important is overridden by an !important declaration with the same name
+            const importantGroup = important || !this.hasImportant ? undefined : this.declarations.get(this.position("!" + group));
+            if (importantGroup !== undefined && typeof importantGroup !== "number") {
+                if (typeof importantGroup.declarations.get(name) === "number") {
                     return this;
                 }
             }
-            // @ts-ignore
-            if (shortHandType === "map") {
-                let owner = this;
-                const mapName = 
-                // @ts-ignore
-                config.map[propertyName]?.map ?? config.map[shorthand]?.properties?.[propertyName]?.map;
-                if (typeof mapName === "string") {
-                    if (!this.declarations.has(mapName)) {
-                        this.declarations.set(mapName, 
-                        // @ts-ignore
-                        new PropertyMap(arena, config.map[mapName], this.memo));
-                    }
-                    owner = this.declarations.get(mapName);
-                }
-                else if (!this.declarations.has(shorthand)) {
-                    this.declarations.set(shorthand, 
-                    // @ts-ignore
-                    new PropertyMap(arena, config.map[shorthand], this.memo));
-                }
-                if (owner == this) {
-                    // @ts-ignore
-                    owner.declarations.get(shorthand).add(declaration);
+            // the declarations of the closed groups and the declarations that are not merged are overridden
+            this.override(base, name, name === group);
+            // a shorthand of the properties of the group, with the syntax of the shorthand of the group:
+            // `border-block-start` in `border-block`
+            const side = name !== group &&
+                mapping?.shorthand === group &&
+                !(name in (config.map[group]?.properties ?? {}));
+            // a CSS-wide keyword, or a shorthand that contains var(), env() or if(), is not merged: the declarations that
+            // follow it are not merged with the declarations that precede it.
+            // `background: var(--bg); background-clip: text`
+            if ((shortHandType === "map" || shortHandType === "set") &&
+                (((shorthand === name || side) && hasWildCardFunction(arena, declaration)) ||
+                    isCssWideKeyword(arena, declaration))) {
+                if (name === group) {
+                    // the shorthand overrides the declarations of the group
+                    this.declarations.delete(key);
                 }
                 else {
-                    if (!owner.declarations.has(shorthand)) {
-                        owner.declarations.set(shorthand, 
-                        // @ts-ignore
-                        new PropertyMap(arena, config.map[shorthand], this.memo));
-                    }
-                    // @ts-ignore
-                    owner.declarations.get(shorthand).add(declaration);
+                    this.close(base);
                 }
+                const memoKey = this.memo.key(arena, declaration);
+                this.declarations.delete(memoKey);
+                this.declarations.set(memoKey, declaration);
+                this.setPrevious(base, memoKey);
+                return this;
+            }
+            if (important && (shortHandType === "map" || shortHandType === "set")) {
+                this.hasImportant = true;
+                this.setExact(group);
+                // merged without !important, see [Symbol.iterator]()
+                const tokens = arena
+                    .tokens(declaration)
+                    .filter((token) => arena.dataTypes[token] !== exports.EnumToken.ImportantTokenType);
+                while (tokens.length > 0 && arena.dataTypes[tokens[tokens.length - 1]] === exports.EnumToken.WhitespaceTokenType) {
+                    tokens.pop();
+                }
+                arena.setTokenList(declaration, tokens);
+                arena.flags[declaration] &= ~exports.EnumAstNodeStatus.ImportantDeclaration;
+            }
+            // @ts-ignore
+            if (shortHandType === "map") {
+                if (!this.declarations.has(key)) {
+                    // @ts-ignore
+                    this.declarations.set(key, new PropertyMap(arena, config.map[group], this.memo));
+                }
+                // an !important declaration sets the properties of the group
+                if (!important && this.exact?.has(group)) {
+                    this.declarations.get(key).exact = true;
+                }
+                // the omitted properties of a shorthand are not set to their initial value: the group is !important, or a
+                // declaration that precedes the group sets its properties, a closed group or a declaration that is not
+                // merged (`flex: var(--x); flex-grow: 1; flex-basis: auto` is not `flex: 1 auto`)
+                if (important || this.previous?.has(base)) {
+                    this.declarations.get(key).complete = true;
+                }
+                // the shorthands merged into the group are added by the group: `grid-row` in `grid-area`
+                this.declarations.get(key).add(declaration);
             }
             // @ts-ignore
             else if (shortHandType === "set") {
-                // @ts-ignore
-                if (!this.declarations.has(shorthand)) {
-                    // @ts-ignore
-                    this.declarations.set(
-                    // @ts-ignore
-                    shorthand, 
+                if (!this.declarations.has(key)) {
+                    this.declarations.set(key, 
                     // @ts-ignore
                     new PropertySet(arena, config.properties[shorthand]));
                 }
                 // @ts-ignore
-                this.declarations.get(shorthand).add(declaration);
+                this.declarations.get(key).add(declaration);
             }
             else {
                 if (shorthand != null) {
@@ -32011,6 +33156,9 @@
                     (arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration) == 0) {
                     return this;
                 }
+                // the declaration that overrides a declaration with the same name takes its place:
+                // `color: red; all: unset; color: blue` the last `color` is not moved before `all`
+                this.declarations.delete(propertyName);
                 this.declarations.set(propertyName, declaration);
             }
             return this;
@@ -32086,30 +33234,127 @@
          * @returns
          */
         [Symbol.iterator]() {
-            let iterator = this.declarations.values();
+            const arena = this.arena;
+            const entries = this.declarations.entries();
             const iterators = [];
+            let iterator = null;
+            // the group of !important declarations: the declarations are rendered with !important
+            let important = false;
             // @ts-ignore
             return {
                 next() {
-                    let value = iterator.next();
-                    while ((value.done && iterators.length > 0) ||
-                        value.value instanceof PropertySet ||
-                        value.value instanceof PropertyMap) {
-                        if (value.value instanceof PropertySet || value.value instanceof PropertyMap) {
+                    while (true) {
+                        if (iterator === null) {
+                            const entry = entries.next();
+                            if (entry.done) {
+                                return { value: undefined, done: true };
+                            }
+                            if (typeof entry.value[1] === "number") {
+                                return { value: entry.value[1], done: false };
+                            }
+                            important = entry.value[0].includes("!");
+                            iterator = entry.value[1][Symbol.iterator]();
+                        }
+                        const value = iterator.next();
+                        if (value.done) {
+                            iterator = iterators.pop() ?? null;
+                        }
+                        else if (value.value instanceof PropertySet || value.value instanceof PropertyMap) {
                             // stack of the parent iterators
                             iterators.push(iterator);
-                            // @ts-ignore
                             iterator = value.value[Symbol.iterator]();
-                            value = iterator.next();
                         }
-                        if (value.done && iterators.length > 0) {
-                            iterator = iterators.pop();
-                            value = iterator.next();
+                        else {
+                            if (important && !(arena.flags[value.value] & exports.EnumAstNodeStatus.ImportantDeclaration)) {
+                                arena.appendToken(value.value, arena.createToken(exports.EnumToken.ImportantTokenType));
+                                arena.flags[value.value] |= exports.EnumAstNodeStatus.ImportantDeclaration;
+                            }
+                            return value;
                         }
                     }
-                    return value;
                 },
             };
+        }
+        /**
+         * an `!important` declaration sets the properties of a group: the group that is not `!important` sets the initial
+         * values exactly, see {@link PropertyMap.exact}
+         * @param group
+         */
+        setExact(group) {
+            (this.exact ??= new Set()).add(group);
+            const value = this.declarations.get(this.position(group));
+            if (value instanceof PropertyMap) {
+                value.exact = true;
+            }
+        }
+        /**
+         * close a group of declarations: the declarations that follow are not merged with the declarations that precede.
+         * the declarations of the closed group are still merged together, at their position
+         *
+         * `border-block-end-color: red; border: 0; border-block-end-width: 1px`: `border-block-end-width` is not moved
+         * before `border`, `border` would override it
+         * @param key
+         */
+        close(key) {
+            const position = this.position(key);
+            const group = this.declarations.get(position);
+            if (group === undefined) {
+                return;
+            }
+            if (group instanceof PropertyMap) {
+                group.exact = true;
+            }
+            // the group keeps its position, the declarations that follow are merged into a new group
+            (this.generations ??= new Map()).set(key, (this.generations.get(key) ?? 0) + 1);
+            this.setPrevious(key, position);
+        }
+        /**
+         * the position of the open group with a key: the key, followed by the number of closed groups with the key
+         * @param key
+         */
+        position(key) {
+            const generation = this.generations?.get(key);
+            return generation === undefined ? key : key + "\x01" + generation;
+        }
+        /**
+         * save the position of a closed group or of a declaration that is not merged
+         * @param key the key of the group
+         * @param position
+         */
+        setPrevious(key, position) {
+            this.previous ??= new Map();
+            if (!this.previous.has(key)) {
+                this.previous.set(key, []);
+            }
+            this.previous.get(key).push(position);
+        }
+        /**
+         * remove the declarations that are overridden by a declaration of a group: the declarations with the same name, or
+         * every declaration when the declaration is the shorthand of the group
+         * @param key the key of the group
+         * @param name the name of the declaration
+         * @param shorthand the declaration is the shorthand of the group
+         */
+        override(key, name, shorthand) {
+            const positions = this.previous?.get(key);
+            if (positions === undefined) {
+                return;
+            }
+            for (const position of positions) {
+                const value = this.declarations.get(position);
+                if (value === undefined) {
+                    continue;
+                }
+                if (shorthand || (typeof value === "number" && this.arena.resolveString(this.arena.name[value]) === name)) {
+                    this.declarations.delete(position);
+                }
+                else if (typeof value !== "number" && typeof value.declarations.get(name) === "number") {
+                    value.declarations.delete(name);
+                }
+            }
+            if (shorthand) {
+                this.previous.delete(key);
+            }
         }
     }
 
@@ -34820,6 +36065,10 @@
          * a rule selector that contains a vendor prefixed pseudo class (see `selectorPrefixes()`)
          */
         StringFlag[StringFlag["VendorPrefix"] = 2] = "VendorPrefix";
+        /**
+         * the string is a CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`), ignoring the case
+         */
+        StringFlag[StringFlag["CssWideKeyword"] = 3] = "CssWideKeyword";
     })(StringFlag || (StringFlag = {}));
     /**
      * values derived from the strings computed once per string id, see {@link StringTable.derived}
@@ -41553,61 +42802,6 @@
     }
 
     /**
-     * Calculate the distance between two okLab colors.
-     *
-     * @private
-     * {@link https://drafts.csswg.org/css-color-4/#comparing-color-values}
-     * @param arena
-     * @param color1
-     * @param color2
-     */
-    function okLabDistance(arena, color1, color2) {
-        const c1 = convertColor(arena, color1, exports.ColorType.OKLAB);
-        const c2 = convertColor(arena, color2, exports.ColorType.OKLAB);
-        if (c1 == null || c2 == null) {
-            return null;
-        }
-        const okLab1 = getOKLABComponents(arena, c1);
-        const okLab2 = getOKLABComponents(arena, c2);
-        if (okLab1 == null || okLab2 == null) {
-            return null;
-        }
-        const diff = [okLab1[0] - okLab2[0], okLab1[1] - okLab2[1], okLab1[2] - okLab2[2]];
-        // include alpha
-        if (okLab1[3] != null || okLab2[3] != null) {
-            diff.push((okLab1[3] ?? 1) - (okLab2[3] ?? 1));
-        }
-        return toPrecisionValue(Math.hypot(diff[0], diff[1], diff[2], diff[3] ?? 0));
-    }
-    /**
-     * Check if two colors are close in okLab space.
-     * @param arena
-     * @param color1
-     * @param color2
-     * @param threshold
-     *
-     * @private
-     */
-    function isOkLabClose(arena, color1, color2, threshold = colorDistancePrecision) {
-        const c1 = convertColor(arena, color1, exports.ColorType.OKLAB);
-        const c2 = convertColor(arena, color2, exports.ColorType.OKLAB);
-        if (c1 == null || c2 == null) {
-            return false;
-        }
-        const okLab1 = getOKLABComponents(arena, c1);
-        const okLab2 = getOKLABComponents(arena, c2);
-        if (okLab1 == null || okLab2 == null) {
-            return false;
-        }
-        for (let i = 0; i < 3; i++) {
-            if (Math.abs(okLab1[i] - okLab2[i]) > threshold) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
      * Return the color space of the color
      * @param arena
      * @param color
@@ -41763,8 +42957,8 @@
         "-webkit-font-feature-settings": "font-feature-settings",
         "-webkit-hyphenate-character": "hyphenate-character",
         "-webkit-initial-letter": "initial-letter",
-        "-webkit-margin-end": "margin-block-end",
-        "-webkit-margin-start": "margin-block-start",
+        "-webkit-margin-end": "margin-inline-end",
+        "-webkit-margin-start": "margin-inline-start",
         "-webkit-padding-after": "padding-block-end",
         "-webkit-padding-before": "padding-block-start",
         "-webkit-padding-end": "padding-inline-end",
@@ -41785,7 +42979,7 @@
         "-moz-border-end-color": "border-inline-end-color",
         "-moz-border-end-style": "border-inline-end-style",
         "-moz-border-end-width": "border-inline-end-width",
-        "-moz-border-image": "border-inline-end-width",
+        "-moz-border-image": "border-image",
         "-moz-border-start": "border-inline-start",
         "-moz-border-start-color": "border-inline-start-color",
         "-moz-border-start-style": "border-inline-start-style",

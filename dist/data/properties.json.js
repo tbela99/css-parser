@@ -88,6 +88,30 @@ var properties = {
 	"margin-left": {
 		shorthand: "margin"
 	},
+	overflow: {
+		shorthand: "overflow",
+		properties: [
+			"overflow-x",
+			"overflow-y"
+		],
+		types: [
+		],
+		multiple: false,
+		separator: null,
+		keywords: [
+			"auto",
+			"visible",
+			"hidden",
+			"clip",
+			"scroll"
+		]
+	},
+	"overflow-x": {
+		shorthand: "overflow"
+	},
+	"overflow-y": {
+		shorthand: "overflow"
+	},
 	"margin-inline": {
 		shorthand: "margin-inline",
 		properties: [
@@ -402,6 +426,91 @@ var properties = {
 	"border-left-color": {
 		map: "border",
 		shorthand: "border-color"
+	},
+	"border-block-width": {
+		shorthand: "border-block-width",
+		map: "border-block",
+		properties: [
+			"border-block-start-width",
+			"border-block-end-width"
+		],
+		types: [
+			"Length",
+			"Perc"
+		],
+		"default": [
+			"medium"
+		],
+		keywords: [
+			"thin",
+			"medium",
+			"thick"
+		]
+	},
+	"border-block-start-width": {
+		map: "border-block",
+		shorthand: "border-block-width"
+	},
+	"border-block-end-width": {
+		map: "border-block",
+		shorthand: "border-block-width"
+	},
+	"border-block-style": {
+		shorthand: "border-block-style",
+		map: "border-block",
+		properties: [
+			"border-block-start-style",
+			"border-block-end-style"
+		],
+		types: [
+		],
+		"default": [
+			"none"
+		],
+		keywords: [
+			"none",
+			"hidden",
+			"dotted",
+			"dashed",
+			"solid",
+			"double",
+			"groove",
+			"ridge",
+			"inset",
+			"outset"
+		]
+	},
+	"border-block-start-style": {
+		map: "border-block",
+		shorthand: "border-block-style"
+	},
+	"border-block-end-style": {
+		map: "border-block",
+		shorthand: "border-block-style"
+	},
+	"border-block-color": {
+		shorthand: "border-block-color",
+		map: "border-block",
+		properties: [
+			"border-block-start-color",
+			"border-block-end-color"
+		],
+		types: [
+			"Color"
+		],
+		"default": [
+			"currentcolor"
+		],
+		keywords: [
+		]
+	},
+	"border-block-start-color": {
+		map: "border-block",
+		shorthand: "border-block-color"
+	},
+	"border-block-end-color": {
+		map: "border-block",
+		shorthand: "border-block-color"
 	}
 };
 var map = {
@@ -443,9 +552,11 @@ var map = {
 		}
 	},
 	"flex-direction": {
+		map: "flex-flow",
 		shorthand: "flex-flow"
 	},
 	"flex-wrap": {
+		map: "flex-flow",
 		shorthand: "flex-flow"
 	},
 	"scroll-timeline": {
@@ -490,9 +601,11 @@ var map = {
 		}
 	},
 	"scroll-timeline-name": {
+		map: "scroll-timeline",
 		shorthand: "scroll-timeline"
 	},
 	"scroll-timeline-axis": {
+		map: "scroll-timeline",
 		shorthand: "scroll-timeline"
 	},
 	container: {
@@ -537,9 +650,11 @@ var map = {
 		}
 	},
 	"container-name": {
+		map: "container",
 		shorthand: "container"
 	},
 	"container-type": {
+		map: "container",
 		shorthand: "container"
 	},
 	flex: {
@@ -588,6 +703,7 @@ var map = {
 				],
 				"default": [
 				],
+				required: true,
 				types: [
 					"Length",
 					"Perc"
@@ -596,12 +712,15 @@ var map = {
 		}
 	},
 	"flex-grow": {
+		map: "flex",
 		shorthand: "flex"
 	},
 	"flex-shrink": {
+		map: "flex",
 		shorthand: "flex"
 	},
 	"flex-basis": {
+		map: "flex",
 		shorthand: "flex"
 	},
 	columns: {
@@ -640,9 +759,11 @@ var map = {
 		}
 	},
 	"column-count": {
+		map: "columns",
 		shorthand: "columns"
 	},
 	"column-width": {
+		map: "columns",
 		shorthand: "columns"
 	},
 	transition: {
@@ -744,18 +865,23 @@ var map = {
 		}
 	},
 	"transition-property": {
+		map: "transition",
 		shorthand: "transition"
 	},
 	"transition-duration": {
+		map: "transition",
 		shorthand: "transition"
 	},
 	"transition-timing-function": {
+		map: "transition",
 		shorthand: "transition"
 	},
 	"transition-delay": {
+		map: "transition",
 		shorthand: "transition"
 	},
 	"transition-behavior": {
+		map: "transition",
 		shorthand: "transition"
 	},
 	animation: {
@@ -901,30 +1027,39 @@ var map = {
 		}
 	},
 	"animation-name": {
+		map: "animation",
 		shorthand: "animation"
 	},
 	"animation-duration": {
+		map: "animation",
 		shorthand: "animation"
 	},
 	"animation-timing-function": {
+		map: "animation",
 		shorthand: "animation"
 	},
 	"animation-delay": {
+		map: "animation",
 		shorthand: "animation"
 	},
 	"animation-iteration-count": {
+		map: "animation",
 		shorthand: "animation"
 	},
 	"animation-direction": {
+		map: "animation",
 		shorthand: "animation"
 	},
 	"animation-fill-mode": {
+		map: "animation",
 		shorthand: "animation"
 	},
 	"animation-play-state": {
+		map: "animation",
 		shorthand: "animation"
 	},
 	"animation-timeline": {
+		map: "animation",
 		shorthand: "animation"
 	},
 	"text-emphasis": {
@@ -966,9 +1101,11 @@ var map = {
 		}
 	},
 	"text-emphasis-style": {
+		map: "text-emphasis",
 		shorthand: "text-emphasis"
 	},
 	"text-emphasis-color": {
+		map: "text-emphasis",
 		shorthand: "text-emphasis"
 	},
 	border: {
@@ -1028,13 +1165,206 @@ var map = {
 		}
 	},
 	"border-color": {
+		map: "border",
 		shorthand: "border"
 	},
 	"border-style": {
+		map: "border",
 		shorthand: "border"
 	},
 	"border-width": {
+		map: "border",
 		shorthand: "border"
+	},
+	"border-block": {
+		shorthand: "border-block",
+		pattern: "border-block-color border-block-style border-block-width",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"0",
+			"none"
+		],
+		properties: {
+			"border-block-color": {
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-block-style": {
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-block-width": {
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			},
+			"border-block-start-color": {
+				map: "border-block",
+				shorthand: "border-block-start",
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-block-start-style": {
+				map: "border-block",
+				shorthand: "border-block-start",
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-block-start-width": {
+				map: "border-block",
+				shorthand: "border-block-start",
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			},
+			"border-block-end-color": {
+				map: "border-block",
+				shorthand: "border-block-end",
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-block-end-style": {
+				map: "border-block",
+				shorthand: "border-block-end",
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-block-end-width": {
+				map: "border-block",
+				shorthand: "border-block-end",
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			}
+		}
+	},
+	"border-block-color": {
+		map: "border-block",
+		shorthand: "border-block"
+	},
+	"border-block-style": {
+		map: "border-block",
+		shorthand: "border-block"
+	},
+	"border-block-width": {
+		map: "border-block",
+		shorthand: "border-block"
+	},
+	"border-block-start-color": {
+		map: "border-block",
+		shorthand: "border-block"
+	},
+	"border-block-start-style": {
+		map: "border-block",
+		shorthand: "border-block"
+	},
+	"border-block-start-width": {
+		map: "border-block",
+		shorthand: "border-block"
+	},
+	"border-block-end-color": {
+		map: "border-block",
+		shorthand: "border-block"
+	},
+	"border-block-end-style": {
+		map: "border-block",
+		shorthand: "border-block"
+	},
+	"border-block-end-width": {
+		map: "border-block",
+		shorthand: "border-block"
 	},
 	"list-style": {
 		shorthand: "list-style",
@@ -1097,66 +1427,16 @@ var map = {
 		}
 	},
 	"list-style-position": {
+		map: "list-style",
 		shorthand: "list-style"
 	},
 	"list-style-image": {
+		map: "list-style",
 		shorthand: "list-style"
 	},
 	"list-style-type": {
+		map: "list-style",
 		shorthand: "list-style"
-	},
-	overflow: {
-		shorthand: "overflow",
-		pattern: "overflow-x overflow-y",
-		keywords: [
-			"auto",
-			"visible",
-			"hidden",
-			"clip",
-			"scroll"
-		],
-		"default": [
-		],
-		mapping: {
-			"visible visible": "visible",
-			"auto auto": "auto",
-			"hidden hidden": "hidden",
-			"scroll scroll": "scroll"
-		},
-		properties: {
-			"overflow-x": {
-				"default": [
-				],
-				types: [
-				],
-				keywords: [
-					"auto",
-					"visible",
-					"hidden",
-					"clip",
-					"scroll"
-				]
-			},
-			"overflow-y": {
-				"default": [
-				],
-				types: [
-				],
-				keywords: [
-					"auto",
-					"visible",
-					"hidden",
-					"clip",
-					"scroll"
-				]
-			}
-		}
-	},
-	"overflow-x": {
-		shorthand: "overflow"
-	},
-	"overflow-y": {
-		shorthand: "overflow"
 	},
 	outline: {
 		shorthand: "outline",
@@ -1217,12 +1497,15 @@ var map = {
 		}
 	},
 	"outline-color": {
+		map: "outline",
 		shorthand: "outline"
 	},
 	"outline-style": {
+		map: "outline",
 		shorthand: "outline"
 	},
 	"outline-width": {
+		map: "outline",
 		shorthand: "outline"
 	},
 	font: {
@@ -1452,24 +1735,31 @@ var map = {
 		}
 	},
 	"font-weight": {
+		map: "font",
 		shorthand: "font"
 	},
 	"font-style": {
+		map: "font",
 		shorthand: "font"
 	},
 	"font-size": {
+		map: "font",
 		shorthand: "font"
 	},
 	"line-height": {
+		map: "font",
 		shorthand: "font"
 	},
 	"font-stretch": {
+		map: "font",
 		shorthand: "font"
 	},
 	"font-variant": {
+		map: "font",
 		shorthand: "font"
 	},
 	"font-family": {
+		map: "font",
 		shorthand: "font"
 	},
 	background: {
@@ -1647,27 +1937,35 @@ var map = {
 		}
 	},
 	"background-repeat": {
+		map: "background",
 		shorthand: "background"
 	},
 	"background-color": {
+		map: "background",
 		shorthand: "background"
 	},
 	"background-image": {
+		map: "background",
 		shorthand: "background"
 	},
 	"background-attachment": {
+		map: "background",
 		shorthand: "background"
 	},
 	"background-clip": {
+		map: "background",
 		shorthand: "background"
 	},
 	"background-origin": {
+		map: "background",
 		shorthand: "background"
 	},
 	"background-position": {
+		map: "background",
 		shorthand: "background"
 	},
 	"background-size": {
+		map: "background",
 		shorthand: "background"
 	},
 	"grid-area": {
@@ -1680,7 +1978,6 @@ var map = {
 			"auto"
 		],
 		multiple: false,
-		expandShorthands: true,
 		separator: {
 			typ: "Literal",
 			val: "/"
@@ -1689,16 +1986,6 @@ var map = {
 			"auto/auto": "auto",
 			"auto/auto/auto": "auto",
 			"auto/auto/auto/auto": "auto"
-		},
-		expandedProperties: {
-			"grid-row": [
-				"grid-row-start",
-				"grid-row-end"
-			],
-			"grid-column": [
-				"grid-column-start",
-				"grid-column-end"
-			]
 		},
 		properties: {
 			"grid-row-start": {
@@ -1772,15 +2059,19 @@ var map = {
 		}
 	},
 	"grid-row-start": {
+		map: "grid-area",
 		shorthand: "grid-row"
 	},
 	"grid-column-start": {
+		map: "grid-area",
 		shorthand: "grid-column"
 	},
 	"grid-row-end": {
+		map: "grid-area",
 		shorthand: "grid-row"
 	},
 	"grid-column-end": {
+		map: "grid-area",
 		shorthand: "grid-column"
 	},
 	"grid-row": {
@@ -1805,6 +2096,7 @@ var map = {
 		properties: {
 			"grid-row-start": {
 				map: "grid-area",
+				required: true,
 				types: [
 					"Iden",
 					"Number"
@@ -1819,6 +2111,7 @@ var map = {
 			},
 			"grid-row-end": {
 				map: "grid-area",
+				required: true,
 				types: [
 					"Iden",
 					"Number"
@@ -1858,6 +2151,7 @@ var map = {
 		properties: {
 			"grid-column-start": {
 				map: "grid-area",
+				required: true,
 				types: [
 					"Iden",
 					"Number"
@@ -1872,6 +2166,7 @@ var map = {
 			},
 			"grid-column-end": {
 				map: "grid-area",
+				required: true,
 				types: [
 					"Iden",
 					"Number"
@@ -1958,13 +2253,24 @@ var map = {
 		}
 	},
 	"grid-template-areas": {
+		map: "grid-template",
 		shorthand: "grid-template"
 	},
 	"grid-template-rows": {
+		map: "grid-template",
 		shorthand: "grid-template"
 	},
 	"grid-template-columns": {
+		map: "grid-template",
 		shorthand: "grid-template"
+	},
+	"border-block-start": {
+		map: "border-block",
+		shorthand: "border-block"
+	},
+	"border-block-end": {
+		map: "border-block",
+		shorthand: "border-block"
 	}
 };
 var property = {
@@ -2007,10 +2313,368 @@ var property = {
 		}
 	}
 };
+var overrides = {
+	gap: [
+		"all",
+		"-moz-column-gap",
+		"grid-column-gap",
+		"grid-gap",
+		"grid-row-gap"
+	],
+	inset: [
+		"all",
+		"inset-block",
+		"inset-block-end",
+		"inset-block-start",
+		"inset-inline",
+		"inset-inline-end",
+		"inset-inline-start"
+	],
+	margin: [
+		"all",
+		"-moz-margin-end",
+		"-moz-margin-start",
+		"-webkit-margin-end",
+		"-webkit-margin-start",
+		"margin-block",
+		"margin-block-end",
+		"margin-block-start",
+		"margin-inline",
+		"margin-inline-end",
+		"margin-inline-start"
+	],
+	overflow: [
+		"all",
+		"overflow-block",
+		"overflow-inline"
+	],
+	"margin-inline": [
+		"all",
+		"-moz-margin-end",
+		"-moz-margin-start",
+		"-webkit-margin-end",
+		"-webkit-margin-start",
+		"margin",
+		"margin-bottom",
+		"margin-left",
+		"margin-right",
+		"margin-top"
+	],
+	"margin-block": [
+		"all",
+		"margin",
+		"margin-bottom",
+		"margin-left",
+		"margin-right",
+		"margin-top"
+	],
+	padding: [
+		"all",
+		"-moz-padding-end",
+		"-moz-padding-start",
+		"-webkit-padding-after",
+		"-webkit-padding-before",
+		"-webkit-padding-end",
+		"-webkit-padding-start",
+		"padding-block",
+		"padding-block-end",
+		"padding-block-start",
+		"padding-inline",
+		"padding-inline-end",
+		"padding-inline-start"
+	],
+	"padding-inline": [
+		"all",
+		"-moz-padding-end",
+		"-moz-padding-start",
+		"-webkit-padding-end",
+		"-webkit-padding-start",
+		"padding",
+		"padding-bottom",
+		"padding-left",
+		"padding-right",
+		"padding-top"
+	],
+	"padding-block": [
+		"all",
+		"-webkit-padding-after",
+		"-webkit-padding-before",
+		"padding",
+		"padding-bottom",
+		"padding-left",
+		"padding-right",
+		"padding-top"
+	],
+	"scroll-margin": [
+		"all",
+		"scroll-margin-block",
+		"scroll-margin-block-end",
+		"scroll-margin-block-start",
+		"scroll-margin-inline",
+		"scroll-margin-inline-end",
+		"scroll-margin-inline-start"
+	],
+	"scroll-padding": [
+		"all",
+		"scroll-padding-block",
+		"scroll-padding-block-end",
+		"scroll-padding-block-start",
+		"scroll-padding-inline",
+		"scroll-padding-inline-end",
+		"scroll-padding-inline-start"
+	],
+	"border-radius": [
+		"all",
+		"-webkit-border-bottom-left-radius",
+		"-webkit-border-bottom-right-radius",
+		"-webkit-border-radius",
+		"-webkit-border-top-left-radius",
+		"-webkit-border-top-right-radius",
+		"border-block-end-radius",
+		"border-block-start-radius",
+		"border-bottom-radius",
+		"border-end-end-radius",
+		"border-end-start-radius",
+		"border-inline-end-radius",
+		"border-inline-start-radius",
+		"border-left-radius",
+		"border-right-radius",
+		"border-start-end-radius",
+		"border-start-start-radius",
+		"border-top-radius",
+		"corner",
+		"corner-block-end",
+		"corner-block-start",
+		"corner-bottom",
+		"corner-bottom-left",
+		"corner-bottom-right",
+		"corner-end-end",
+		"corner-end-start",
+		"corner-inline-end",
+		"corner-inline-start",
+		"corner-left",
+		"corner-right",
+		"corner-start-end",
+		"corner-start-start",
+		"corner-top",
+		"corner-top-left",
+		"corner-top-right"
+	],
+	border: [
+		"all",
+		"-moz-border-end",
+		"-moz-border-end-color",
+		"-moz-border-end-style",
+		"-moz-border-end-width",
+		"-moz-border-image",
+		"-moz-border-start",
+		"-moz-border-start-color",
+		"-moz-border-start-style",
+		"-moz-border-start-width",
+		"-webkit-border-after",
+		"-webkit-border-after-color",
+		"-webkit-border-after-style",
+		"-webkit-border-after-width",
+		"-webkit-border-before",
+		"-webkit-border-before-color",
+		"-webkit-border-before-style",
+		"-webkit-border-before-width",
+		"-webkit-border-end",
+		"-webkit-border-end-color",
+		"-webkit-border-end-style",
+		"-webkit-border-end-width",
+		"-webkit-border-start",
+		"-webkit-border-start-color",
+		"-webkit-border-start-style",
+		"-webkit-border-start-width",
+		"border-block",
+		"border-block-color",
+		"border-block-end",
+		"border-block-end-color",
+		"border-block-end-style",
+		"border-block-end-width",
+		"border-block-start",
+		"border-block-start-color",
+		"border-block-start-style",
+		"border-block-start-width",
+		"border-block-style",
+		"border-block-width",
+		"border-bottom",
+		"border-image",
+		"border-image-outset",
+		"border-image-repeat",
+		"border-image-slice",
+		"border-image-source",
+		"border-image-width",
+		"border-inline",
+		"border-inline-color",
+		"border-inline-end",
+		"border-inline-end-color",
+		"border-inline-end-style",
+		"border-inline-end-width",
+		"border-inline-start",
+		"border-inline-start-color",
+		"border-inline-start-style",
+		"border-inline-start-width",
+		"border-inline-style",
+		"border-inline-width",
+		"border-left",
+		"border-right",
+		"border-top"
+	],
+	"border-block": [
+		"all",
+		"-webkit-border-after",
+		"-webkit-border-after-color",
+		"-webkit-border-after-style",
+		"-webkit-border-after-width",
+		"-webkit-border-before",
+		"-webkit-border-before-color",
+		"-webkit-border-before-style",
+		"-webkit-border-before-width",
+		"border",
+		"border-bottom",
+		"border-bottom-color",
+		"border-bottom-style",
+		"border-bottom-width",
+		"border-color",
+		"border-left",
+		"border-left-color",
+		"border-left-style",
+		"border-left-width",
+		"border-right",
+		"border-right-color",
+		"border-right-style",
+		"border-right-width",
+		"border-style",
+		"border-top",
+		"border-top-color",
+		"border-top-style",
+		"border-top-width",
+		"border-width"
+	],
+	"flex-flow": [
+		"all",
+		"-webkit-box-direction",
+		"-webkit-box-lines",
+		"-webkit-flex-direction",
+		"-webkit-flex-flow",
+		"-webkit-flex-wrap"
+	],
+	"scroll-timeline": [
+		"all"
+	],
+	container: [
+		"all"
+	],
+	flex: [
+		"all",
+		"-webkit-flex",
+		"-webkit-flex-basis",
+		"-webkit-flex-grow",
+		"-webkit-flex-shrink"
+	],
+	columns: [
+		"all",
+		"-moz-column-count",
+		"-moz-column-width",
+		"column-height"
+	],
+	transition: [
+		"all",
+		"-moz-transition",
+		"-moz-transition-delay",
+		"-moz-transition-duration",
+		"-moz-transition-property",
+		"-moz-transition-timing-function",
+		"-webkit-transition",
+		"-webkit-transition-delay",
+		"-webkit-transition-duration",
+		"-webkit-transition-property",
+		"-webkit-transition-timing-function"
+	],
+	animation: [
+		"all",
+		"-webkit-animation",
+		"-webkit-animation-delay",
+		"-webkit-animation-direction",
+		"-webkit-animation-duration",
+		"-webkit-animation-fill-mode",
+		"-webkit-animation-iteration-count",
+		"-webkit-animation-name",
+		"-webkit-animation-play-state",
+		"-webkit-animation-timing-function",
+		"animation-delay-end",
+		"animation-delay-start",
+		"animation-range",
+		"animation-range-end",
+		"animation-range-start",
+		"animation-trigger"
+	],
+	"text-emphasis": [
+		"all"
+	],
+	"list-style": [
+		"all"
+	],
+	outline: [
+		"all",
+		"-moz-outline",
+		"-moz-outline-color",
+		"-moz-outline-style",
+		"-moz-outline-width"
+	],
+	font: [
+		"all",
+		"-webkit-font-feature-settings",
+		"font-feature-settings",
+		"font-kerning",
+		"font-language-override",
+		"font-optical-sizing",
+		"font-size-adjust",
+		"font-variant-alternates",
+		"font-variant-caps",
+		"font-variant-east-asian",
+		"font-variant-emoji",
+		"font-variant-ligatures",
+		"font-variant-numeric",
+		"font-variant-position",
+		"font-variation-settings",
+		"font-width"
+	],
+	background: [
+		"all",
+		"-moz-background-clip",
+		"-moz-background-origin",
+		"-moz-background-size",
+		"-webkit-background-clip",
+		"-webkit-background-origin",
+		"-webkit-background-size",
+		"background-blend-mode",
+		"background-position-block",
+		"background-position-inline",
+		"background-position-x",
+		"background-position-y"
+	],
+	"grid-area": [
+		"all",
+		"-ms-grid-column",
+		"-ms-grid-column-span",
+		"-ms-grid-row",
+		"-ms-grid-row-span"
+	],
+	"grid-template": [
+		"all",
+		"-ms-grid-columns",
+		"-ms-grid-rows",
+		"grid"
+	]
+};
 var config = {
 	properties: properties,
 	map: map,
-	property: property
+	property: property,
+	overrides: overrides
 };
 
-export { config as default, map, properties, property };
+export { config as default, map, overrides, properties, property };

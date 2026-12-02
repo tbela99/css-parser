@@ -220,7 +220,7 @@ border: #333 solid 1px;
 
         }`,
                 options,
-            ).then((result) => expect(result.code).equals(".test input[type=text]{border:#333 solid 2px thin}"));
+            ).then((result) => expect(result.code).equals(".test input[type=text]{border:#333 solid 1px;border-width:2px thin}"));
         });
 
         it("border #16", function () {
@@ -236,7 +236,7 @@ border: #333 solid 1px;
 
         }`,
                 options,
-            ).then((result) => expect(result.code).equals(".test input[type=text]{border:#333 solid 2px medium}"));
+            ).then((result) => expect(result.code).equals(".test input[type=text]{border:#333 solid 1px;border-width:2px medium}"));
         });
 
         it("border #17", function () {
@@ -337,7 +337,6 @@ button.jetpack-instant-search__overlay-close {
  background-attachment: initial;
  background-origin: initial;
  background-clip: initial;
- background-color: #0000!important;
  border-top: none;
  border-right: none;
  border-left: none;
@@ -356,7 +355,8 @@ button.jetpack-instant-search__overlay-close {
  text-decoration: none;
  text-shadow: none;
  text-transform: none;
- width: 60px
+ width: 60px;
+ background-color: #0000!important
 }`),
             );
         });
@@ -705,13 +705,314 @@ padding-block-end: 1px;
             },
         ).then((result) =>
             expect(result.code).equals(`.a {
- margin-inline-start: 1px!important;
- margin-inline-end: 1px!important;
+ margin-inline: 1px!important;
  margin-block: var(--gap);
  margin-block-start: 1px;
  padding-inline-start: 1px;
  padding-block-end: 1px
 }`),
         );
+    });
+    it("border-block-start/border-block-end #39", function () {
+        return transform(
+            `
+.a {
+border-block-start-width: 1px;
+border-block-start-style: solid;
+border-block-start-color: red;
+border-block-end-color: blue;
+border-block-end-style: dashed;
+border-block-end-width: thick;
+}
+`,
+            {
+                beautify: true,
+            },
+        ).then((result) =>
+            expect(result.code).equals(`.a {
+ border-block-width: 1px thick;
+ border-block-style: solid dashed;
+ border-block-color: red blue
+}`),
+        );
+    });
+    it("border-block-start/border-block-end #40", function () {
+        return transform(
+            `
+.a {
+border-block-start: 1px solid red;
+border-block-start-color: blue;
+border-block-end: thick double #00f;
+border-block-end-style: dotted;
+}
+.b {
+border-block-end: medium none currentcolor;
+}
+.c {
+border-block-start-width: 1px;
+border-block-start-style: solid;
+}
+`,
+            {
+                beautify: true,
+            },
+        ).then((result) =>
+            expect(result.code).equals(`.a {
+ border-block-start: blue solid 1px;
+ border-block-end: blue dotted thick
+}
+.b {
+ border-block-end: none
+}
+.c {
+ border-block-start-width: 1px;
+ border-block-start-style: solid
+}`),
+        );
+    });
+    it("border-block-start/border-block-end overridden by border #41", function () {
+        return transform(
+            `
+.a {
+border-block-end-color: red;
+border: 1px solid;
+border-block-end-width: 2px;
+border-block-end-style: dashed;
+}
+.b {
+border-block-start-width: 2px;
+border-block-start-style: dashed;
+border-block-start-color: red;
+border-block: 1px solid;
+}
+`,
+            {
+                beautify: true,
+            },
+        ).then((result) =>
+            expect(result.code).equals(`.a {
+ border-block-end-color: red;
+ border: 1px solid;
+ border-block-end-width: 2px;
+ border-block-end-style: dashed
+}
+.b {
+ border-block: 1px solid
+}`),
+        );
+    });
+    it("border-block-start/border-block-end overridden by the physical sides #42", function () {
+        return Promise.all([
+            // border-bottom is border-block-end in the horizontal writing mode
+            transform(
+                `
+.a {
+border-block-end-color: red;
+border-bottom-color: blue;
+border-block-end-width: 2px;
+border-block-end-style: solid;
+}
+`,
+                {
+                    beautify: true,
+                },
+            ).then((result) =>
+                expect(result.code).equals(`.a {
+ border-block-end-color: red;
+ border-bottom-color: blue;
+ border-block-end-width: 2px;
+ border-block-end-style: solid
+}`),
+            ),
+            // border-inline never sets border-block-end
+            transform(
+                `
+.b {
+border-block-end-color: red;
+border-inline: 1px solid;
+border-block-end-width: 2px;
+border-block-end-style: solid;
+}
+`,
+                {
+                    beautify: true,
+                },
+            ).then((result) =>
+                expect(result.code).equals(`.b {
+ border-block-end-color: red;
+ border-block-end-width: 2px;
+ border-block-end-style: solid;
+ border-inline: 1px solid
+}`),
+            ),
+        ]);
+    });
+    it("border-block-start/border-block-end !important #43", function () {
+        return transform(
+            `
+.a {
+border-block-end-color: blue !important;
+border-block-end: 1px solid red;
+}
+.b {
+border-block-start: 1px solid red !important;
+border-block-start-color: blue !important;
+}
+.c {
+border-block-start-width: 1px !important;
+border-block-start-style: solid !important;
+border-block-start-color: red !important;
+}
+`,
+            {
+                beautify: true,
+            },
+        ).then((result) =>
+            expect(result.code).equals(`.a {
+ border-block-end-color: blue!important;
+ border-block-end: 1px solid red
+}
+.b {
+ border-block-start: blue solid 1px!important
+}
+.c {
+ border-block-start-width: 1px!important;
+ border-block-start-style: solid!important;
+ border-block-start-color: red!important
+}`),
+        );
+    });
+    it("border-block-start/border-block-end css-wide keywords #44", function () {
+        return transform(
+            `
+.a {
+border-block-end: inherit;
+border-block-end-color: red;
+}
+.b {
+border-block-start-color: red;
+border-block-start: unset;
+border-block-start-width: 2px;
+}
+.c {
+border-block-end-color: initial;
+border-block-end-style: solid;
+border-block-end-width: 1px;
+}
+`,
+            {
+                beautify: true,
+            },
+        ).then((result) =>
+            expect(result.code).equals(`.a {
+ border-block-end: inherit;
+ border-block-end-color: red
+}
+.b {
+ border-block-start-color: red;
+ border-block-start: unset;
+ border-block-start-width: 2px
+}
+.c {
+ border-block-end-color: initial;
+ border-block-end-style: solid;
+ border-block-end-width: 1px
+}`),
+        );
+    });
+    it("border-block-start/border-block-end var() #45", function () {
+        return transform(
+            `
+.a {
+border-block-end-color: red;
+border-block-end: var(--border);
+border-block-end-width: 2px;
+}
+.b {
+border-block-start-color: var(--color);
+border-block-start-style: solid;
+border-block-start-width: 1px;
+}
+`,
+            {
+                beautify: true,
+            },
+        ).then((result) =>
+            expect(result.code).equals(`.a {
+ border-block-end-color: red;
+ border-block-end: var(--border);
+ border-block-end-width: 2px
+}
+.b {
+ border-block-start-color: var(--color);
+ border-block-start-style: solid;
+ border-block-start-width: 1px
+}`),
+        );
+    });
+    describe("shorthand regressions", function () {
+        // [description, input, expected, options]
+        const cases = [
+            ["a color function rendered as a name keeps the whitespace", "a{box-shadow:rgb(255 0 0) 1px 1px}", "a{box-shadow:red 1px 1px}"],
+            ["a color function in a border keeps the whitespace", "a{border:rgb(255 0 0) solid 1px}", "a{border:red solid 1px}"],
+            ["the whitespace after a function is dropped", "a{background:url(a.png) no-repeat}", "a{background:url(a.png)no-repeat}"],
+            ["an !important longhand is not merged into a shorthand", "a{border-color:blue !important;border:1px solid red}", "a{border-color:blue!important;border:1px solid red}"],
+            ["!important declarations are merged together", "a{border:1px solid red !important;border-color:blue !important}", "a{border:blue solid 1px!important}"],
+            ["a shorthand does not override an !important longhand", "a{margin-top:1px !important;margin:0}", "a{margin-top:1px!important;margin:0}"],
+            ["!important longhands are merged", "a{margin-inline-start:1px !important;margin-inline-end:1px !important}", "a{margin-inline:1px!important}"],
+            ["a CSS-wide keyword is not merged", "a{border:inherit;border-color:red}", "a{border:inherit;border-color:red}"],
+            ["a CSS-wide keyword shorthand overrides the longhands", "a{margin-top:1px;margin:inherit}", "a{margin:inherit}"],
+            ["a shorthand overrides a CSS-wide keyword longhand", "a{padding-bottom:unset;position:relative;padding:16px}", "a{position:relative;padding:16px}"],
+            ["a longhand is not moved before a shorthand that overrides it", "a{margin-inline-start:1px;margin:0;margin-inline-end:2px}", "a{margin-inline-start:1px;margin:0;margin-inline-end:2px}"],
+            ["a declaration is not moved before `all`", "a{color:red;all:unset;color:blue}", "a{all:unset;color:blue}"],
+            ["the longhands of a side are not merged into `border`", "a{border-top-width:1px;border-top-style:solid;border-top-color:red}", "a{border-top-width:1px;border-top-style:solid;border-top-color:red}"],
+            ["`border` has a single width", "a{border:#333 solid 1px;border-width:2px thin}", "a{border:#333 solid 1px;border-width:2px thin}"],
+            ["`border` has a single color", "a{border-color:red blue;border-style:solid;border-width:1px}", "a{border-color:red blue;border-style:solid;border-width:1px}"],
+            ["`border` is computed", "a{border-width:1px;border-style:solid;border-color:red}", "a{border:red solid 1px}"],
+            ["border-block is computed", "a{border-block-width:1px;border-block-style:solid;border-block-color:red}", "a{border-block:red solid 1px}"],
+            ["border-block is merged with its longhands", "a{border-block:1px solid red;border-block-color:blue}", "a{border-block:blue solid 1px}"],
+            ["border-block has a single width", "a{border-block:1px solid red;border-block-end-width:2px}", "a{border-block:1px solid red;border-block-end-width:2px}"],
+            ["border-block has a single color", "a{border-block:1px solid red;border-block-end-color:blue}", "a{border-block:1px solid red;border-block-end-color:blue}"],
+            ["border-block longhands are not moved before border", "a{border-block-start-color:red;border:0;border-block-start-width:1px}", "a{border-block-start-color:red;border:0;border-block-start-width:1px}"],
+            ["`none` is not minified into `0` when the style is set after", "a{border-block:none;border-style:inherit}", "a{border-block:none;border-style:inherit}"],
+            ["a keyword of a shorthand is expanded", "a{margin-inline:auto;margin-inline-start:1px}", "a{margin-inline:1px auto}"],
+            ["overflow sets both axes", "a{overflow:auto;overflow-x:hidden}", "a{overflow:hidden auto}"],
+            ["flex is not computed without flex-basis", "a{flex-grow:1;flex-shrink:0}", "a{flex-grow:1;flex-shrink:0}"],
+            ["an !important flex-grow is not flex", "a{flex-grow:0 !important}", "a{flex-grow:0!important}"],
+            ["flex is merged with its longhands", "a{flex:auto;flex-grow:2}", "a{flex:2 auto}"],
+            ["flex is kept when its omitted values are not known", "a{flex:1;flex-grow:2}", "a{flex:1;flex-grow:2}"],
+            ["a longhand is not moved before an alias with another value", "a{flex-wrap:nowrap;-webkit-flex-direction:row;flex-direction:column}", "a{flex-wrap:nowrap;-webkit-flex-direction:row;flex-direction:column}"],
+            ["the sides of border-block are merged", "a{border-block-start:1px solid red;border-block-end:1px solid red}", "a{border-block:red solid 1px}"],
+            ["a side of border-block is merged with the longhands", "a{border-block-start-width:1px;border-block-start-style:solid;border-block-start-color:red;border-block-end:1px solid red}", "a{border-block:red solid 1px}"],
+            ["a side of border-block is merged with border-block", "a{border-block:1px solid red;border-block-end:1px solid red}", "a{border-block:red solid 1px}"],
+            ["the sides of border-block are kept when they are shorter", "a{border-block:1px solid red;border-block-end:2px solid red}", "a{border-block:1px solid red;border-block-end:2px solid red}"],
+            ["the sides of border-block are kept when they differ", "a{border-block-start:1px solid red;border-block-end:thick dotted red}", "a{border-block-start:1px solid red;border-block-end:thick dotted red}"],
+            ["a side of border-block with var() is not merged", "a{border-block-start:var(--b);border-block-end:1px solid}", "a{border-block-start:var(--b);border-block-end:1px solid}"],
+            ["a shorthand merged into grid-area is kept", "a{grid-area:1/2/3/4;grid-row-start:5}", "a{grid-area:1/2/3/4;grid-row-start:5}"],
+            ["grid-row is kept after grid-area", "a{grid-area:1/2/3/4;grid-row:5}", "a{grid-area:1/2/3/4;grid-row:5}"],
+            ["grid-row and grid-column are merged into grid-area", "a{grid-row:1/3;grid-column:2/4}", "a{grid-area:1/2/3/4}"],
+            ["a zero basis of flex keeps its unit", "a{flex:1 0%}", "a{flex:1 0%}"],
+            ["a zero basis of flex keeps its unit in a three values flex", "a{flex:1 1 0%}", "a{flex:1 1 0%}"],
+            ["the sides of border-block are merged with its sets", "a{border-block-start:1px solid blue;border-block-end:1px solid;border-block-width:2px}", "a{border-block-start:blue solid 2px;border-block-end:solid 2px}"],
+            ["a side of border-block is merged with its longhands", "a{border-block-start:1px solid red;border-block-start-color:blue}", "a{border-block-start:blue solid 1px}"],
+            ["a longhand of a side with var() is not merged into the side", "a{border-block-start:solid;border-block-start-style:var(--x)}", "a{border-block-start:solid;border-block-start-style:var(--x)}"],
+            ["the colors of the sides are compared", "a{border-block-start:thick double #00f;border-block-end:thick double blue}", "a{border-block:blue double thick}"],
+            ["the colors with another alpha are not equal", "a{border-block-start:thick double #00f;border-block-end:thick double #0000ff80}", "a{border-block-start:thick double blue;border-block-end:thick double #0000ff80}"],
+            ["the values of a set are deduplicated", "a{margin:1px 2px 1px 2px}", "a{margin:1px 2px}"],
+            ["the colors of a set are deduplicated", "a{border-color:red #f00}", "a{border-color:red}"],
+            ["a sum of zero is not empty", "a{width:calc(0% + 0px)}", "a{width:0}"],
+            ["a sum of zero keeps the unit in a calculation", "a{width:max(1px,calc(0% + 0px) * 2)}", "a{width:1px}"],
+            ["a longhand is not moved before an alias", "a{flex-wrap:nowrap;-webkit-flex-direction:column;flex-direction:column}", "a{flex-wrap:nowrap;-webkit-flex-direction:column;flex-direction:column}"],
+            ["a CSS-wide keyword is not merged into font", "a{font-family:inherit;font-size:100%;line-height:1.15}", "a{font-family:inherit;font-size:100%;line-height:1.15}"],
+            ["-webkit-margin-end is margin-inline-end", "a{-webkit-margin-end:1px}", "a{margin-inline-end:1px}", { removePrefix: true }],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
     });
 }

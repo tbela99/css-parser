@@ -16,6 +16,10 @@ export declare interface PropertiesConfig {
      * single property minification rules
      */
     property: Record<string, SinglePropertyTypeMapping>;
+    /**
+     * the properties that set or reset a longhand of a group of declarations, by group
+     */
+    overrides: Record<string, string[]>;
 }
 
 /**
