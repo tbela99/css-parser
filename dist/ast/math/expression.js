@@ -175,6 +175,11 @@ function evaluateTokens(arena, tokens) {
         !(arena.dataTypes[token] !== EnumToken.BinaryExpressionTokenType &&
             numericTokenTypes.has(arena.dataTypes[token]) &&
             arena.numericValue[token] === 0));
+    // every term is 0: a term that is not a percentage is kept, `0%` does not change a sum. `calc(0% + 0px)` is `0px`
+    if (kept.length === 0) {
+        kept.push(terms.find(([, token]) => arena.dataTypes[token] !== EnumToken.PercentageTokenType) ??
+            terms[0]);
+    }
     const result = [];
     for (let i = 0; i < kept.length; i++) {
         const [negative, token] = kept[i];
@@ -217,6 +222,21 @@ function doEvaluate(arena, l, r, op) {
     let rType = arena.dataTypes[r];
     if (!isScalarToken(arena, l) || !isScalarToken(arena, r)) {
         return defaultReturn();
+    }
+    // a zero percentage does not change a sum: `0% + 1px` is `1px`, `1px - 0%` is `1px`
+    if (op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) {
+        if (lType !== rType && rType === EnumToken.PercentageTokenType && arena.numericValue[r] === 0) {
+            return l;
+        }
+        if (lType !== rType && lType === EnumToken.PercentageTokenType && arena.numericValue[l] === 0) {
+            if (op !== EnumToken.Sub) {
+                return r;
+            }
+            // `0% - 1px` is `0px - 1px`
+            const zero = arena.clone(r, true);
+            setNumericValue(arena, zero, 0);
+            return doEvaluate(arena, zero, r, op);
+        }
     }
     // the units of a quotient are converted, see ratio()
     if (op !== EnumToken.Div &&

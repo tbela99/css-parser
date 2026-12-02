@@ -7,9 +7,35 @@
  */
 import { numericTokenTypes } from '../../ast/arena.js';
 import { eqToken } from '../utils/eq.js';
-import { EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
+import { EnumToken, EnumAstNodeStatus, ColorType } from '../../ast/types.js';
 import { isLength } from '../../syntax/syntax.js';
+import { isOkLabClose } from '../../syntax/color/utils/distance.js';
+import { convertColor } from '../../syntax/color/color.js';
+import { getOKLABComponents } from '../../syntax/color/oklab.js';
 
+/**
+ * the alpha of a color
+ * @param arena
+ * @param color
+ */
+function alpha(arena, color) {
+    const oklab = convertColor(arena, color, ColorType.OKLAB);
+    return (oklab == null ? null : getOKLABComponents(arena, oklab)?.[3]) ?? 1;
+}
+/**
+ * true if two values are equal: the same token, or two colors with the same value and the same alpha (`#00f` and
+ * `blue`, `isOkLabClose()` does not compare the alpha)
+ * @param arena
+ * @param a
+ * @param b
+ */
+function eqValue(arena, a, b) {
+    return (eqToken(arena, a, b) ||
+        (arena.dataTypes[a] === EnumToken.ColorTokenType &&
+            arena.dataTypes[b] === EnumToken.ColorTokenType &&
+            isOkLabClose(arena, a, b) &&
+            alpha(arena, a) === alpha(arena, b)));
+}
 function dedup(arena, values) {
     for (const value of values) {
         let i = value.length;
@@ -33,7 +59,7 @@ function dedup(arena, values) {
                     continue;
                 }
             }
-            if (eqToken(arena, t, k)) {
+            if (eqValue(arena, t, k)) {
                 value.splice(i, 1);
                 continue;
             }
@@ -92,6 +118,8 @@ class PropertySet {
                                 current++;
                             }
                             tokens[current].push(token);
+                            // the keyword is a value: `margin-inline: auto` is expanded
+                            continue;
                         }
                         if (typ === EnumToken.LiteralTokenType &&
                             arena.resolveString(arena.stringValue[token]) === this.config.separator?.val) {
@@ -149,6 +177,11 @@ class PropertySet {
             [...declarations.values()].some((declaration) => arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration)) {
             return [...declarations.values()][Symbol.iterator]();
         }
+        // the shorthand is not expanded (a value is not a length, a percentage or a keyword): the declarations are
+        // rendered as they are written
+        if (declarations.has(this.config.shorthand) && declarations.size > 1) {
+            return [...declarations.values()][Symbol.iterator]();
+        }
         if (declarations.size < this.config.properties.length) {
             const values = [...declarations.values()];
             if (this.isShortHand()) {
@@ -159,6 +192,11 @@ class PropertySet {
                     }
                     return acc;
                 }, []);
+                // the values that can be computed from the previous ones are omitted: `margin: 1px 1px` is `margin: 1px`,
+                // `border-color: red #f00` is `border-color: red`
+                if (this.config.separator == null) {
+                    dedup(arena, [val]);
+                }
                 // inlined: arena.setTokens(values[0], ...val.reduce((acc: Token[], curr: Token) => { if (acc.length > 0) { acc.push(arena.createToken(EnumToken.WhitespaceTokenType)); } acc.push(curr); return acc; }, <Token[]>[]))
                 arena.setTokenList(values[0], val.reduce((acc, curr) => {
                     if (acc.length > 0) {

@@ -66,6 +66,10 @@ var StringFlag;
      * a rule selector that contains a vendor prefixed pseudo class (see `selectorPrefixes()`)
      */
     StringFlag[StringFlag["VendorPrefix"] = 2] = "VendorPrefix";
+    /**
+     * the string is a CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`), ignoring the case
+     */
+    StringFlag[StringFlag["CssWideKeyword"] = 3] = "CssWideKeyword";
 })(StringFlag || (StringFlag = {}));
 /**
  * values derived from the strings computed once per string id, see {@link StringTable.derived}

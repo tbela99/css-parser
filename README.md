@@ -338,9 +338,12 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] animation
 - [x] background
 - [x] border
-- [ ] border-block
-- [ ] border-block-end
-- [ ] border-block-start
+- [x] border-block
+- [x] border-block-end
+- [x] border-block-start
+- [x] border-block-width
+- [x] border-block-style
+- [x] boder-block-color
 - [x] border-bottom
 - [x] border-color
 - [ ] border-image

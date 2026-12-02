@@ -58,6 +58,10 @@ export const enum StringFlag {
      * a rule selector that contains a vendor prefixed pseudo class (see `selectorPrefixes()`)
      */
     VendorPrefix = 2,
+    /**
+     * the string is a CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`), ignoring the case
+     */
+    CssWideKeyword = 3,
 }
 
 /**

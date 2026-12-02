@@ -1418,7 +1418,11 @@ declare const enum StringFlag {
     /**
      * a rule selector that contains a vendor prefixed pseudo class (see `selectorPrefixes()`)
      */
-    VendorPrefix = 2
+    VendorPrefix = 2,
+    /**
+     * the string is a CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`), ignoring the case
+     */
+    CssWideKeyword = 3
 }
 /**
  * values derived from the strings computed once per string id, see {@link StringTable.derived}
@@ -6697,6 +6701,7 @@ interface ShorthandMapType {
      * shorthand property sets
      */
     set?: Record<string, string[]>;
+
     /**
      * shorthand properties
      */
@@ -6712,6 +6717,10 @@ interface ShorthandMapType {
  * shorthand properties
  */
 interface ShorthandProperties {
+    /**
+     * parent shorthand: `grid-row-start` is merged into `grid-area`
+     */
+    map?: string;
     /**
      * property types
      */
@@ -6768,6 +6777,10 @@ interface ShorthandDef {
      * shorthand name
      */
     shorthand: string;
+    /**
+     * parent shorthand: `grid-row` is merged into `grid-area`
+     */
+    map?: string;
     /**
      * shorthand pattern
      */

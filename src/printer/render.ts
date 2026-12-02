@@ -1267,6 +1267,35 @@ function calculationContext(arena: AstArena, token: Token): CalculationContext {
 }
 
 /**
+ * true if a zero length or percentage is the basis of `flex` and keeps its unit: a unitless zero that is not preceded
+ * by two flex factors is a flex factor (`flex: 1 0%` is not `flex: 1 0`, which sets `flex-shrink: 0`), a percentage
+ * is not a length (`flex: 1 1 0%` is not `flex: 1 1 0`)
+ * @param arena
+ * @param token
+ * @param percentage
+ */
+function isFlexBasis(arena: AstArena, token: Token, percentage: boolean): boolean {
+    const parent: number = arena.getParent(token);
+
+    if (
+        arena.dataTypes[parent] !== EnumToken.DeclarationNodeType ||
+        arena.resolveString(arena.name[parent]).toLowerCase() !== "flex"
+    ) {
+        return false;
+    }
+
+    let numbers: number = 0;
+
+    for (let t: Token = arena.firstToken[parent]; t !== 0 && t !== token; t = arena.nextSibling[t]) {
+        if (arena.dataTypes[t] === EnumToken.NumberTokenType) {
+            numbers++;
+        }
+    }
+
+    return percentage || numbers < 2;
+}
+
+/**
  * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
  * `calc()` outside of a math function. `NaNpx` and `NaN` are identifiers, not numbers
  * @param arena
@@ -1668,6 +1697,9 @@ function renderDeclarationValue(
     let pending: Token = 0;
     let check: boolean = true;
     let dropWhitespace: boolean = false;
+    // the pending token is a function followed by a whitespace: the whitespace is dropped when the function is rendered
+    // with its parentheses. `rgb(255 0 0) solid` is `red solid`, `url(a.png) no-repeat` is `url(a.png)no-repeat`
+    let afterFunction: boolean = false;
     const name: string = arena.resolveString(arena.name[node]);
     // the value of a custom property is kept as it is written
     const custom: boolean = name.startsWith("--");
@@ -1691,6 +1723,19 @@ function renderDeclarationValue(
             dropWhitespace = false;
 
             if (type === EnumToken.WhitespaceTokenType) {
+                continue;
+            }
+        }
+
+        if (afterFunction) {
+            afterFunction = false;
+
+            // the function is rendered before the whitespace is dropped: a color function may be rendered as a name or
+            // a hex color, a math function as a number
+            rendered = reducer(rendered, pending);
+            pending = 0;
+
+            if (rendered.endsWith(")")) {
                 continue;
             }
         }
@@ -1746,7 +1791,7 @@ function renderDeclarationValue(
             arena.nextSibling[token] !== 0 &&
             dataTypes[arena.nextSibling[token]] === EnumToken.WhitespaceTokenType
         ) {
-            dropWhitespace = true;
+            afterFunction = true;
         }
 
         if (pending !== 0) {
@@ -3192,7 +3237,7 @@ function renderToken(
                     return "0x";
                 }
 
-                return options.minifyValues ? "0" : "0" + unit;
+                return options.minifyValues && !isFlexBasis(arena, token, false) ? "0" : "0" + unit;
             }
 
             if (arena.dataTypes[token] === EnumToken.TimeTokenType) {
@@ -3232,7 +3277,7 @@ function renderToken(
                 return (Object.is(arena.numericValue[token], -0) ? "-0" : "0") + uni;
             }
 
-            return options.minifyValues && perc === "0"
+            return options.minifyValues && perc === "0" && !isFlexBasis(arena, token, true)
                 ? "0"
                 : perc.includes("/")
                   ? perc.replace("/", uni + "/")
@@ -3335,8 +3380,10 @@ function renderToken(
             return (
                 arena.resolveString(arena.name[token]) +
                 ":" +
-                renderTokenList(
-                    options.minifyValues ? filterValues(arena, arena.tokens(token)) : arena.tokens(token),
+                renderDeclarationValue(
+                    arena,
+                    token,
+                    options.minifyValues as boolean,
                     (acc: string, curr: Token): string =>
                         acc + renderValue(arena, curr, options, cache, reducer, errors),
                 )
