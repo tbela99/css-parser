@@ -32386,6 +32386,11 @@
     		"cue-after",
     		"cue-before"
     	],
+    	environment: [
+    		"environment-intensity",
+    		"environment-map",
+    		"environment-rotate"
+    	],
     	flex: [
     		"flex-basis",
     		"flex-grow",
@@ -32465,9 +32470,21 @@
     		"inset-block-end",
     		"inset-block-start"
     	],
+    	"inset-bottom": [
+    		"top"
+    	],
     	"inset-inline": [
     		"inset-inline-end",
     		"inset-inline-start"
+    	],
+    	"inset-left": [
+    		"top"
+    	],
+    	"inset-right": [
+    		"top"
+    	],
+    	"inset-top": [
+    		"top"
     	],
     	"interest-delay": [
     		"interest-delay-end",
@@ -32659,7 +32676,9 @@
     	],
     	"rule-inset-cap": [
     		"column-rule-inset-cap-end",
-    		"column-rule-inset-cap-start"
+    		"column-rule-inset-cap-start",
+    		"row-rule-inset-cap-end",
+    		"row-rule-inset-cap-start"
     	],
     	"rule-inset-end": [
     		"column-rule-inset-cap-end",
@@ -32669,7 +32688,9 @@
     	],
     	"rule-inset-junction": [
     		"column-rule-inset-junction-end",
-    		"column-rule-inset-junction-start"
+    		"column-rule-inset-junction-start",
+    		"row-rule-inset-junction-end",
+    		"row-rule-inset-junction-start"
     	],
     	"rule-inset-start": [
     		"column-rule-inset-cap-start",
@@ -32682,7 +32703,8 @@
     		"row-rule-style"
     	],
     	"rule-visibility-items": [
-    		"column-rule-visibility-items"
+    		"column-rule-visibility-items",
+    		"row-rule-visibility-items"
     	],
     	"rule-width": [
     		"column-rule-width",
@@ -32765,6 +32787,12 @@
     		"timeline-trigger-activation-range-start"
     	],
     	"timeline-trigger-active-range": [
+    		"timeline-trigger-active-range-end",
+    		"timeline-trigger-active-range-start"
+    	],
+    	"timeline-trigger-range": [
+    		"timeline-trigger-activation-range-end",
+    		"timeline-trigger-activation-range-start",
     		"timeline-trigger-active-range-end",
     		"timeline-trigger-active-range-start"
     	],
