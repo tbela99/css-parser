@@ -33102,8 +33102,11 @@
             let shortHandType;
             let shorthand = null;
             // the definition of the property in a set (`margin-top`, `border-top-width`), or in a map (`outline-color`)
-            const definition = config.properties[propertyName];
+            const definition = 
+            // @ts-ignore
+            config.properties[propertyName];
             const mapping = definition === undefined
+                // @ts-ignore
                 ? config.map[propertyName]
                 : undefined;
             if (definition !== undefined) {
@@ -33146,6 +33149,7 @@
             // `border-block-start` in `border-block`
             const side = name !== group &&
                 mapping?.shorthand === group &&
+                // @ts-ignore
                 !(name in (config.map[group]?.properties ?? {}));
             // a CSS-wide keyword, or a shorthand that contains var(), env() or if(), is not merged: the declarations that
             // follow it are not merged with the declarations that precede it.

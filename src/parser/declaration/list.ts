@@ -370,10 +370,12 @@ export class PropertyList {
 
         // the definition of the property in a set (`margin-top`, `border-top-width`), or in a map (`outline-color`)
         const definition: ShorthandPropertyType | undefined = (
+            // @ts-ignore
             config.properties as Record<string, ShorthandPropertyType | undefined>
         )[propertyName];
         const mapping: { map?: string; shorthand: string } | undefined =
             definition === undefined
+            // @ts-ignore
                 ? (config.map as Record<string, { map?: string; shorthand: string } | undefined>)[propertyName]
                 : undefined;
 
@@ -421,6 +423,7 @@ export class PropertyList {
         const side: boolean =
             name !== group &&
             mapping?.shorthand === group &&
+            // @ts-ignore
             !(name in ((config.map as Record<string, ShorthandMapType | undefined>)[group]?.properties ?? {}));
 
         // a CSS-wide keyword, or a shorthand that contains var(), env() or if(), is not merged: the declarations that
