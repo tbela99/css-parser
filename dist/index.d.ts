@@ -8457,7 +8457,7 @@ declare function parseSyntax(syntax: string): ValidationToken[];
 /**
  * Version number
  */
-declare const version = "2.3.3";
+declare const version = "2.4.0";
 
 /**
  * Load file or url
