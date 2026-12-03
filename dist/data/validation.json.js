@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.3.2
+	Version: 2.4.0
 	License: MIT
  */
 var atRules = {
@@ -86,6 +86,13 @@ var atRules = {
 	},
 	"@else": {
 		syntax: " @else <when-condition>? {\n <group-rule-body>\n}"
+	},
+	"@environment-map": {
+		syntax: "@environment-map { <declaration-list> }",
+		descriptors: {
+			format: "equirectangular | cube",
+			src: "<image>{1,6}"
+		}
 	},
 	"@font-face": {
 		syntax: "@font-face { <declaration-list> }",
@@ -880,10 +887,10 @@ var declarations = {
 		syntax: "normal | <baseline-position> | <content-distribution> | <overflow-position>? <content-position>"
 	},
 	"align-items": {
-		syntax: "normal | stretch | <baseline-position> | <overflow-position>? <self-position>"
+		syntax: "normal | stretch | <baseline-position> | <overflow-position>? <self-position> | anchor-origin"
 	},
 	"align-self": {
-		syntax: "auto | <overflow-position>? [ normal | <self-position> ]| stretch | <baseline-position> | anchor-center"
+		syntax: "auto | <overflow-position>? [ normal | <self-position> ]| stretch | <baseline-position> | anchor-origin | anchor-center"
 	},
 	"align-tracks": {
 		syntax: "[ normal | <baseline-position> | <content-distribution> | <overflow-position>? <content-position> ]#"
@@ -1674,6 +1681,18 @@ var declarations = {
 	"empty-cells": {
 		syntax: "show | hide"
 	},
+	environment: {
+		syntax: "[ [ auto | none | <dashed-ident> ] || <number [0,∞]> || <angle> ]#"
+	},
+	"environment-intensity": {
+		syntax: "<number [0,∞]>#"
+	},
+	"environment-map": {
+		syntax: "[ auto | none | <dashed-ident> ]#"
+	},
+	"environment-rotate": {
+		syntax: "<angle>#"
+	},
 	"event-trigger": {
 		syntax: "none | [ <'event-trigger-name'> <'event-trigger-source'> ]#"
 	},
@@ -1863,6 +1882,9 @@ var declarations = {
 	"frame-sizing": {
 		syntax: "auto | content-width | content-height | content-block-size | content-inline-size"
 	},
+	"front-limit": {
+		syntax: "<length [0,∞]> | max"
+	},
 	gap: {
 		syntax: "<'row-gap'> <'column-gap'>?"
 	},
@@ -1975,7 +1997,10 @@ var declarations = {
 		syntax: "auto | none"
 	},
 	inset: {
-		syntax: "<'top'>{1,4}"
+		syntax: "<'top'>{1,4} | <'top'>{1,4} / <'inset-back'> <'inset-front'>?"
+	},
+	"inset-back": {
+		syntax: "<'top'>"
 	},
 	"inset-block": {
 		syntax: "<'top'>{1,2}"
@@ -1986,6 +2011,12 @@ var declarations = {
 	"inset-block-start": {
 		syntax: "auto | <length-percentage>"
 	},
+	"inset-bottom": {
+		syntax: "<'top'>"
+	},
+	"inset-front": {
+		syntax: "<'top'>"
+	},
 	"inset-inline": {
 		syntax: "<'top'>{1,2}"
 	},
@@ -1994,6 +2025,15 @@ var declarations = {
 	},
 	"inset-inline-start": {
 		syntax: "auto | <length-percentage>"
+	},
+	"inset-left": {
+		syntax: "<'top'>"
+	},
+	"inset-right": {
+		syntax: "<'top'>"
+	},
+	"inset-top": {
+		syntax: "<'top'>"
 	},
 	interactivity: {
 		syntax: "auto | inert"
@@ -2017,10 +2057,10 @@ var declarations = {
 		syntax: "normal | <content-distribution> | <overflow-position>? [ <content-position> | left | right ]"
 	},
 	"justify-items": {
-		syntax: "normal | stretch | <baseline-position> | <overflow-position>? [ <self-position> | left | right ] | legacy | legacy && [ left | right | center ]"
+		syntax: "normal | stretch | <baseline-position> | <overflow-position>? [ <self-position> | left | right ] | legacy | legacy && [ left | right | center ] | anchor-origin"
 	},
 	"justify-self": {
-		syntax: "auto | <overflow-position>? [ normal | <self-position> | left | right ] | stretch | <baseline-position> | anchor-center"
+		syntax: "auto | <overflow-position>? [ normal | <self-position> | left | right ] | stretch | <baseline-position> | anchor-origin | anchor-center"
 	},
 	"justify-tracks": {
 		syntax: "[ normal | <content-distribution> | <overflow-position>? [ <content-position> | left | right ] ]#"
@@ -2370,6 +2410,9 @@ var declarations = {
 	"overscroll-behavior-y": {
 		syntax: "contain | none | auto | chain"
 	},
+	"overscroll-container-type": {
+		syntax: "auto | push | overlay | none"
+	},
 	padding: {
 		syntax: "<'padding-top'>{1,4}"
 	},
@@ -2440,10 +2483,10 @@ var declarations = {
 		syntax: "<'align-content'> <'justify-content'>?"
 	},
 	"place-items": {
-		syntax: "<'align-items'> <'justify-items'>?"
+		syntax: "<'align-items'> <'justify-items'>? | <'align-items'> <'justify-items'>? / <'z-align-items'>"
 	},
 	"place-self": {
-		syntax: "<'align-self'> <'justify-self'>?"
+		syntax: "<'align-self'> <'justify-self'>? | <'align-self'> <'justify-self'>? / <'z-align-self'>"
 	},
 	"pointer-events": {
 		syntax: "auto | bounding-box | visiblePainted | visibleFill | visibleStroke | visible | painted | fill | stroke | all | none"
@@ -2457,14 +2500,26 @@ var declarations = {
 	"pointer-timeline-name": {
 		syntax: "[ none | <dashed-ident> ]#"
 	},
+	"portal-action": {
+		syntax: "none | orbit || resize || [ pan | pan-inline || pan-block || pan-x || pan-y || pan-z ]"
+	},
+	"portal-stage": {
+		syntax: "[ auto | <length> ]{1,4} [ / [ auto | <length> ]{1,2} ]?"
+	},
+	"portal-transform": {
+		syntax: "none | auto | auto? <transform-list> | <transform-list> auto <transform-list>?"
+	},
 	position: {
-		syntax: "static | relative | absolute | sticky | fixed | <running()> | -webkit-sticky"
+		syntax: "static | relative | absolute | sticky | fixed | spatial-absolute | <running()> | -webkit-sticky"
 	},
 	"position-anchor": {
 		syntax: "normal | none | auto | <anchor-name> | match-parent"
 	},
 	"position-area": {
-		syntax: "none | <position-area>"
+		syntax: "none | <position-area> | [ front | center | back | span-front | span-back | span-all ]? | origin"
+	},
+	"position-context": {
+		syntax: "container | anchor"
 	},
 	"position-try": {
 		syntax: "<'position-try-order'>? <'position-try-fallbacks'>"
@@ -2771,6 +2826,9 @@ var declarations = {
 	},
 	"slider-orientation": {
 		syntax: "auto | left-to-right | right-to-left | top-to-bottom | bottom-to-top"
+	},
+	spatial: {
+		syntax: "none | page | portal"
 	},
 	"spatial-navigation-action": {
 		syntax: "auto | focus | scroll"
@@ -3185,6 +3243,12 @@ var declarations = {
 	},
 	y: {
 		syntax: "<length-percentage>"
+	},
+	"z-align-items": {
+		syntax: "<overflow-position>? [ normal | front | center | back ] | anchor-origin"
+	},
+	"z-align-self": {
+		syntax: "auto | <overflow-position>? [ normal | front | center | back ] | anchor-origin"
 	},
 	"z-index": {
 		syntax: "auto | <integer> | inherit"
@@ -3935,6 +3999,9 @@ var selectors = {
 	"::marker": {
 		syntax: "::marker"
 	},
+	"::overscroll-backdrop": {
+		syntax: "::overscroll-backdrop"
+	},
 	"::part()": {
 		syntax: "::part( <ident>+ )"
 	},
@@ -4228,6 +4295,12 @@ var selectors = {
 	},
 	":out-of-range": {
 		syntax: ":out-of-range"
+	},
+	":overscroll-closed": {
+		syntax: ":overscroll-closed"
+	},
+	":overscroll-open": {
+		syntax: ":overscroll-open"
 	},
 	":past": {
 		syntax: ":past"
@@ -5866,7 +5939,7 @@ var types = {
 		syntax: "<mf-name> <mf-comparison> <mf-value> | <mf-value> <mf-comparison> <mf-name> | <mf-value> <mf-lt> <mf-name> <mf-lt> <mf-value> | <mf-value> <mf-gt> <mf-name> <mf-gt> <mf-value>"
 	},
 	"mf-value": {
-		syntax: "<number> | <dimension> | <ident> | <ratio>"
+		syntax: "<ratio> | <number> | <dimension> | <ident>"
 	},
 	"modern-device-cmyk-syntax": {
 		syntax: "device-cmyk( <cmyk-component>{4} [ / [ <alpha-value> | none ] ]? )"
@@ -6232,13 +6305,13 @@ var types = {
 		syntax: "smooth [ [ to <position> [ with <control-point> ]? ] | [ by <coordinate-pair> [ with <relative-control-point> ]? ] ]"
 	},
 	"source-size": {
-		syntax: "<media-condition> <source-size-value> | auto"
+		syntax: "<media-condition> <source-size-value>"
 	},
 	"source-size-list": {
-		syntax: "<source-size>#? , <source-size-value>"
+		syntax: "auto | [ auto , ]? [ <source-size># , ]? <source-size-value>"
 	},
 	"source-size-value": {
-		syntax: "<length> | auto"
+		syntax: "<length>"
 	},
 	"spacing-trim": {
 		syntax: "[ trim-start | space-start | space-first ] || [ trim-adjacent | space-adjacent ] || [ trim-end | space-end | allow-end ] | trim-both | space-all | trim-all"

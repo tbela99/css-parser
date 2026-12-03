@@ -1719,7 +1719,7 @@ p {
 
             // the call of the declaration that is not valid is not evaluated: the function is kept
             expect(evaluated.code).equals(
-                "@function --max-plus-x(--list,--x){result:calc(max(var(--list)) + var(--x))}div{width:10px;margin:3px 3px}p{width:--max-plus-x(1px)red}",
+                "@function --max-plus-x(--list,--x){result:calc(max(var(--list)) + var(--x))}div{width:10px;margin:3px}p{width:--max-plus-x(1px)red}",
             );
             expect(evaluated.errors.map((error) => error.message)).deep.equals(["unexpected token"]);
         });

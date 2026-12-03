@@ -7,6 +7,20 @@ import { FeatureWalkMode } from "./type.ts";
 import { mathFuncs, isFunctionType } from "../../syntax/constants.ts";
 import { ValueWalker } from "../walk.ts";
 import { isInTemplate } from "../mixins/utils.ts";
+import { renderValue } from "../../printer/render.ts";
+
+// the computed value is compared with the original one in its minified form
+const renderOptions = { minify: true };
+
+/**
+ * minified length of a token
+ * @param arena
+ * @param token
+ */
+function renderedLength(arena: AstArena, token: Token): number {
+    // a fresh cache: the render memo would return a stale string once the token is updated
+    return renderValue(arena, token, renderOptions, Object.create(null)).length;
+}
 
 export class ComputeCalcExpressionFeature {
     public accept: Set<EnumToken> = new Set([EnumToken.RuleNodeType, EnumToken.AtRuleNodeType]);
@@ -61,10 +75,14 @@ export class ComputeCalcExpressionFeature {
                 const typ: EnumToken = arena.dataTypes[value];
 
                 if (typ === EnumToken.BinaryExpressionTokenType) {
+                    const length: number = renderedLength(arena, value);
                     const result: Token[] = evaluate(arena, [value]);
 
                     try {
-                        if (result.length > 0) {
+                        if (
+                            result.length > 0 &&
+                            result.reduce((acc: number, curr: Token) => acc + renderedLength(arena, curr), 0) <= length
+                        ) {
                             arena.replaceToken(value, ...result);
                         }
                     } catch (e) {}
@@ -84,6 +102,8 @@ export class ComputeCalcExpressionFeature {
                                 (typ === EnumToken.FunctionTokenType && mathFuncs.includes(name));
 
                             if (shouldEvaluate) {
+                                // the value is kept if the computed value is longer: calc(asin(2) * 1px)
+                                const length: number = renderedLength(arena, value);
                                 const cp: Token[] = name !== "calc" ? [value] : arena.tokens(value);
                                 const values: Token[] = evaluate(arena, cp);
 
@@ -131,9 +151,14 @@ export class ComputeCalcExpressionFeature {
                                                 mathFuncs.includes(arena.resolveString(arena.stringValue[values[0]])))
                                         );
 
-                                    arena.replaceToken(value, wrap ? createCalc(arena, value, values) : values[0]);
+                                    replaceIfShorter(
+                                        arena,
+                                        value,
+                                        wrap ? createCalc(arena, value, values) : values[0],
+                                        length,
+                                    );
                                 } else {
-                                    arena.replaceToken(value, createCalc(arena, value, values));
+                                    replaceIfShorter(arena, value, createCalc(arena, value, values), length);
                                 }
                             }
                         }
@@ -143,6 +168,19 @@ export class ComputeCalcExpressionFeature {
         }
 
         return null;
+    }
+}
+
+/**
+ * replace the value by the computed token unless it is longer than the value
+ * @param arena
+ * @param value
+ * @param computed
+ * @param length minified length of the value
+ */
+function replaceIfShorter(arena: AstArena, value: Token, computed: Token, length: number): void {
+    if (renderedLength(arena, computed) <= length) {
+        arena.replaceToken(value, computed);
     }
 }
 

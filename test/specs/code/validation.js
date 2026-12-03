@@ -845,8 +845,8 @@ html, body, div, span, applet, object, iframe,
             ).then((result) =>
                 expect(result.code).equals(`@supports 1 {
  .foo {
-  height: auto;
-  height: 'new'
+  height: 'new';
+  height: auto
  }
 }`),
             );

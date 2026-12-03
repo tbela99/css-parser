@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.3.2
+	Version: 2.4.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
@@ -378,7 +378,8 @@ function parseSelector(arena, tokens, context, options, errors) {
                 continue;
             }
         }
-        if (arena.dataTypes[token] === EnumToken.ColorTokenType) {
+        // an id selector is a hash that is an identifier: `#0af` and `#1abc` are not id selectors
+        if (arena.dataTypes[token] === EnumToken.ColorTokenType || arena.dataTypes[token] === EnumToken.HashTokenType) {
             if (isHash(arena.resolveString(arena.stringValue[token]))) {
                 arena.dataTypes[token] = EnumToken.HashTokenType;
                 all[write++] = token;

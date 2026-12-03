@@ -13,8 +13,8 @@
       "syntax": "@starting-style {\n  <declaration-list> | <group-rule-body>\n}"
     },
     "@charset": {
-    "syntax": "@charset \"<charset>\";"
-  },
+      "syntax": "@charset \"<charset>\";"
+    },
     "@font-feature-values": {
       "syntax": " @font-feature-values <family-name># { <@historical-forms> | <@styleset> | <@character-variant> | <@swash> | <@ornaments> | <@annotation> } ",
       "comment": "replace @font-feature-values syntax",
@@ -664,6 +664,10 @@
     "composite-style": {
       "comment": "legacy compositing operators of -webkit-mask-composite (mdn-data)",
       "syntax": "clear | copy | source-over | source-in | source-out | source-atop | destination-over | destination-in | destination-out | destination-atop | xor"
+    },
+    "mf-value": {
+      "comment": "<ratio> first: the alternatives are not backtracked, <number> would match the numerator of a ratio before the operator of a range (`(1/1 < aspect-ratio)`)",
+      "syntax": "<ratio> | <number> | <dimension> | <ident>"
     }
   },
   "mediaFeatures": {

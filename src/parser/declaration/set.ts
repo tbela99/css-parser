@@ -4,6 +4,38 @@ import { eqToken } from "../utils/eq.ts";
 import { EnumAstNodeStatus, EnumToken } from "../../ast/types.ts";
 import { isLength } from "../../syntax/syntax.ts";
 import type { AstArena } from "../../ast/arena.ts";
+import { isOkLabClose } from "../../syntax/color/utils/distance.ts";
+import { convertColor } from "../../syntax/color/color.ts";
+import { getOKLABComponents } from "../../syntax/color/oklab.ts";
+import { ColorType } from "../../ast/types.ts";
+
+/**
+ * the alpha of a color
+ * @param arena
+ * @param color
+ */
+function alpha(arena: AstArena, color: Token): number {
+    const oklab: Token | null = convertColor(arena, color, ColorType.OKLAB);
+
+    return (oklab == null ? null : getOKLABComponents(arena, oklab)?.[3]) ?? 1;
+}
+
+/**
+ * true if two values are equal: the same token, or two colors with the same value and the same alpha (`#00f` and
+ * `blue`, `isOkLabClose()` does not compare the alpha)
+ * @param arena
+ * @param a
+ * @param b
+ */
+function eqValue(arena: AstArena, a: Token, b: Token): boolean {
+    return (
+        eqToken(arena, a, b) ||
+        (arena.dataTypes[a] === EnumToken.ColorTokenType &&
+            arena.dataTypes[b] === EnumToken.ColorTokenType &&
+            isOkLabClose(arena, a, b) &&
+            alpha(arena, a) === alpha(arena, b))
+    );
+}
 
 function dedup(arena: AstArena, values: Token[][]): Token[][] {
     for (const value of values) {
@@ -34,7 +66,7 @@ function dedup(arena: AstArena, values: Token[][]): Token[][] {
                 }
             }
 
-            if (eqToken(arena, t, k)) {
+            if (eqValue(arena, t, k)) {
                 value.splice(i, 1);
                 continue;
             }
@@ -106,6 +138,8 @@ export class PropertySet {
                             }
 
                             tokens[current].push(token);
+                            // the keyword is a value: `margin-inline: auto` is expanded
+                            continue;
                         }
 
                         if (
@@ -186,6 +220,12 @@ export class PropertySet {
             return [...declarations.values()][Symbol.iterator]();
         }
 
+        // the shorthand is not expanded (a value is not a length, a percentage or a keyword): the declarations are
+        // rendered as they are written
+        if (declarations.has(this.config.shorthand) && declarations.size > 1) {
+            return [...declarations.values()][Symbol.iterator]();
+        }
+
         if (declarations.size < this.config.properties.length) {
             const values = [...declarations.values()];
 
@@ -203,6 +243,12 @@ export class PropertySet {
                     },
                     <Token[]>[],
                 );
+
+                // the values that can be computed from the previous ones are omitted: `margin: 1px 1px` is `margin: 1px`,
+                // `border-color: red #f00` is `border-color: red`
+                if (this.config.separator == null) {
+                    dedup(arena, [val]);
+                }
 
                 // inlined: arena.setTokens(values[0], ...val.reduce((acc: Token[], curr: Token) => { if (acc.length > 0) { acc.push(arena.createToken(EnumToken.WhitespaceTokenType)); } acc.push(curr); return acc; }, <Token[]>[]))
                 arena.setTokenList(

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.3.2
+	Version: 2.4.0
 	License: MIT
  */
 import { DeclarationMemo, PropertyList } from '../../parser/declaration/list.js';
@@ -11,7 +11,21 @@ import { FeatureWalkMode } from './type.js';
 import { moveResult } from '../mixins/utils.js';
 import { getSyntaxRule } from '../../validation/config.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
+import { lowercase } from '../../parser/utils/text.js';
 
+/**
+ * the at-rules whose declarations are the properties of the style rule that contains them: `a { @media print { ... } }`
+ */
+const styleAtRules = new Set([
+    "media",
+    "supports",
+    "container",
+    "layer",
+    "scope",
+    "starting-style",
+    "when",
+    "else",
+]);
 class ComputeShorthandFeature {
     accept = new Set([
         EnumToken.RuleNodeType,
@@ -49,6 +63,13 @@ class ComputeShorthandFeature {
         // not validated by the parser
         let descriptors = null;
         let isFunction = false;
+        // the declarations of a style rule: `all` discards the declarations that precede it, an `!important`
+        // declaration discards the declarations that follow it and set the same properties. the declarations of the
+        // other at-rules are descriptors (`@font-face`, `@page`). the keyframes are not changed: the `!important`
+        // declarations are ignored, `animation-timing-function` has a special meaning in a keyframe
+        const styleDeclarations = arena.dataTypes[ast] === EnumToken.RuleNodeType ||
+            (arena.dataTypes[ast] === EnumToken.AtRuleNodeType &&
+                styleAtRules.has(lowercase(arena.resolveString(arena.name[ast]))));
         if (arena.dataTypes[ast] === EnumToken.AtRuleNodeType) {
             switch (arena.resolveString(arena.name[ast])) {
                 case "function":
@@ -66,7 +87,7 @@ class ComputeShorthandFeature {
         // at its position, the declarations are not moved across it
         let child = arena.firstChild[ast];
         while (child !== 0) {
-            const list = new PropertyList(arena, options, memo, descriptors);
+            const list = new PropertyList(arena, options, memo, descriptors, styleDeclarations);
             let hasDeclarations = false;
             // first node of the segment that is not moved into the property list
             let first = 0;

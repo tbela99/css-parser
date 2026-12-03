@@ -40,6 +40,26 @@ export function compute(
     b: number | Fraction,
     op: EnumToken.Add | EnumToken.Sub | EnumToken.Mul | EnumToken.Div,
 ): number | Fraction {
+    // NaN and the infinities are not fractions
+    if (
+        (typeof a === "number" && !Number.isFinite(a)) ||
+        (typeof b === "number" && !Number.isFinite(b))
+    ) {
+        const x: number = typeof a === "number" ? a : a[0] / a[1];
+        const y: number = typeof b === "number" ? b : b[0] / b[1];
+
+        switch (op) {
+            case EnumToken.Add:
+                return x + y;
+            case EnumToken.Sub:
+                return x - y;
+            case EnumToken.Mul:
+                return x * y;
+            case EnumToken.Div:
+                return x / y;
+        }
+    }
+
     if (typeof a === "number" && typeof b === "number") {
         switch (op) {
             case EnumToken.Add:

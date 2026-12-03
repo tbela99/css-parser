@@ -380,7 +380,7 @@ width: calc(-2px *sign(-1);}
                 { inlineCssVariables: true, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
- width: calc(59px/6)
+ width: calc(22px/3 + 5/2px)
 }`),
             );
         });
@@ -416,7 +416,7 @@ width: calc(-2px *sign(-1);}
                 { inlineCssVariables: true, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
- width: 6.6px
+ width: calc(22px/(10/3px))
 }`),
             );
         });
@@ -434,7 +434,7 @@ width: calc(-2px *sign(-1);}
                 { inlineCssVariables: true, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
- width: 200px
+ width: max(22px/(10/3px),200px)
 }`),
             );
         });
@@ -452,7 +452,7 @@ width: calc(-2px *sign(-1);}
                 { inlineCssVariables: true, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
- width: 200px
+ width: max(22px/(10/3px),200px)
 }`),
             );
         });
@@ -470,7 +470,7 @@ width: calc(-2px *sign(-1);}
                 { inlineCssVariables: true, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
- width: 201.6px
+ width: max(672px/(10/3px),200px)
 }`),
             );
         });
@@ -767,6 +767,400 @@ p {
                 }).code,
             ).equals(`.a {
  margin-top: 5px!important
+}`);
+        });
+
+        // `NaNpx`, `NaN` and `Infinitypx` are identifiers: NaN and the infinities are calculations, `NaN*1px`, in calc()
+        // outside of a math function
+        it("NaN and infinity with a unit #44", function () {
+            const cases = [
+                [".a{rotate:atan2(asin(2), 1)}", ".a{rotate:atan2(asin(2),1)}"],
+                [".a{rotate:asin(2)}", ".a{rotate:asin(2)}"],
+                [".a{rotate:calc(acos(2) + 1deg)}", ".a{rotate:calc(NaN*1rad)}"],
+                [".a{width:calc(0px / 0)}", ".a{width:calc(0px/0)}"],
+                [".a{width:sqrt(-1)}", ".a{width:sqrt(-1)}"],
+                [".a{width:calc(1px / 0)}", ".a{width:calc(1px/0)}"],
+                [".a{width:calc(-1px / 0)}", ".a{width:calc(-1px/0)}"],
+                [".a{width:calc(1px / -0)}", ".a{width:calc(1px/-0)}"],
+                [".a{width:calc(1px * exp(1000))}", ".a{width:calc(1/0*1px)}"],
+                // the computed value is longer than the expression: the expression is kept
+                [".a{width:calc(asin(2) * 1px)}", ".a{width:calc(asin(2)*1px)}"],
+                [".a{width:calc(infinity * 1px)}", ".a{width:calc(1/0*1px)}"],
+                [".a{width:calc(1px / 0 + 0px)}", ".a{width:calc(1/0*1px)}"],
+                [".a{width:max(1px, NaN * 1px)}", ".a{width:max(1px,NaN*1px)}"],
+                [".a{width:min(1px, 1px / 0)}", ".a{width:1px}"],
+                [".a{transform:rotate(calc(1deg / 0))}", ".a{transform:rotate(calc(1deg/0))}"],
+                [".a{grid-template-columns:minmax(calc(1px / 0), 1fr)}", ".a{grid-template-columns:minmax(calc(1px/0),1fr)}"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(input).code, input).equals(output);
+            }
+        });
+
+        it("NaN as the right operand #45", function () {
+            expect(transformSync(".a{width:calc(1px * NaN)}").code).equals(".a{width:calc(1px*NaN)}");
+            expect(transformSync(".a{width:calc(1px + 1px * NaN)}").code).equals(".a{width:calc(1px + 1px*NaN)}");
+        });
+
+        // the type of a math function is checked: `rotate: atan2(10%, 20%)` is invalid, the percentages of rotate are
+        // not resolved
+        it("type of the math functions #47", function () {
+            const valid = [
+                ".a{rotate:atan2(10px, 20px)}",
+                ".a{rotate:atan2(1, 2)}",
+                ".a{rotate:atan2(1deg, 2deg)}",
+                ".a{rotate:calc(1deg)}",
+                ".a{rotate:x calc(1deg)}",
+                ".a{rotate:calc(min(1deg, 2deg) / -2 + 1deg)}",
+                ".a{rotate:calc(1px * 1deg / 1px)}",
+                ".a{width:calc(10% + 1px)}",
+                ".a{width:clamp(1px, 50%, none)}",
+                ".a{width:round(up, 10.5px, 1px)}",
+                ".a{width:calc(var(--x) * 1deg)}",
+                ".a{border-width:min(1px, 2px)}",
+                ".a{opacity:calc(50%)}",
+                ".a{opacity:sin(1)}",
+                ".a{opacity:sin(1deg)}",
+                ".a{opacity:cos(pi)}",
+                ".a{width:calc(sin(1deg + 1rad) * 1px)}",
+                ".a{transform:rotate(atan2(1px, 2px))}",
+                ".a{font-style:oblique calc(10deg)}",
+            ];
+            const invalid = [
+                ".a{rotate:atan2(10%, 20%)}",
+                ".a{rotate:atan2(10%, 20px)}",
+                ".a{width:atan2(10%, 20%)}",
+                ".a{width:calc(1deg)}",
+                ".a{width:calc(1px * 2px)}",
+                ".a{border-width:calc(10% + 1px)}",
+                ".a{transform:rotate(atan2(10%, 20%))}",
+                // the trigonometric functions do not accept percentages
+                ".a{width:calc(atan2(10%, 20%) / 1deg * 1px)}",
+                ".a{width:calc(sin(10%) * 1px)}",
+                ".a{width:calc(sin(10% + 1deg) * 1px)}",
+                ".a{width:calc(cos(10% * 2) * 1px)}",
+                ".a{width:calc(tan(1deg + 10%) * 1px)}",
+                ".a{width:calc(sin(10% / 10%) * 1px)}",
+                ".a{width:calc(asin(10%) * 1px)}",
+                ".a{opacity:sin(10%)}",
+            ];
+
+            for (const css of valid) {
+                expect(transformSync(css, { validation: true }).errors.length, css).equals(0);
+            }
+
+            for (const css of invalid) {
+                expect(transformSync(css, { validation: true }).errors.length, css).greaterThan(0);
+            }
+        });
+
+        // a function is computed when the type of its arguments is valid: the percentages are not converted to an angle
+        it("math functions of percentages #48", function () {
+            const cases = [
+                ["atan2(10%, 20%)", "atan2(10%,20%)"],
+                ["atan2(10px, 20px)", ".074turn"],
+                ["atan(10%)", "atan(10%)"],
+                ["calc(sin(10%) * 1px)", "calc(sin(10%)*1px)"],
+                ["calc(sin(10% + 1deg) * 1px)", "calc(sin(10% + 1deg)*1px)"],
+                ["calc(cos(10% * 2) * 1px)", "calc(cos(10%*2)*1px)"],
+                ["calc(sin(10% / 10%) * 1px)", "calc(sin(10%/10%)*1px)"],
+                ["calc(sin(90deg) * 1px)", "1px"],
+                ["calc(cos(pi) * 1px)", "-1px"],
+                ["sin(10%)", "sin(10%)"],
+                ["sqrt(10%)", "sqrt(10%)"],
+                ["exp(10%)", "exp(10%)"],
+                ["log(10%)", "log(10%)"],
+                ["pow(10%, 2)", "pow(10%,2)"],
+                ["pow(e, pi)", "23.140693"],
+                ["log(e)", "1"],
+                ["log(8, 2)", "3"],
+                ["sqrt(16)", "4"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{width:${input}}`).code, input).equals(`.a{width:${output}}`);
+            }
+        });
+
+        // a quotient of dimensions is a number when the units are compatible, it is unchanged otherwise
+        it("quotient of dimensions #49", function () {
+            const cases = [
+                ["calc(10px / 2px)", "5"],
+                ["calc(1s / 500ms)", "2"],
+                ["calc(90deg / 1turn)", ".25"],
+                ["calc(1in / 1px)", "96"],
+                ["calc(1em / 2em)", ".5"],
+                ["calc(10% / 20%)", ".5"],
+                ["calc(1kHz / 500Hz)", "2"],
+                ["calc(1x / 96dpi)", "1"],
+                ["calc(45deg / 1deg * 1px)", "45px"],
+                ["calc(atan2(1px, 1px) / 1deg * 1px)", "45px"],
+                ["calc(10px / 2)", "5px"],
+                ["calc(1px / 1em)", "calc(1px/1em)"],
+                ["calc(1px / 1deg)", "calc(1px/1deg)"],
+                ["calc(10% / 2px)", "calc(10%/2px)"],
+                ["calc(10 / 3px)", "calc(10/3px)"],
+                // a product of dimensions is unchanged
+                ["calc(1px * 2px)", "calc(1px*2px)"],
+                ["calc(2deg * 3deg)", "calc(2deg*3deg)"],
+                ["calc(1px * 2px / 1px)", "calc(1px*2px/1px)"],
+                ["calc(2 * 3px)", "6px"],
+                ["calc(3px * 2)", "6px"],
+                ["calc(2px * 50%)", "1px"],
+                ["calc(100px * sin(pi / 4))", "70.710678px"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{width:${input}}`).code, input).equals(`.a{width:${output}}`);
+            }
+        });
+
+        // the right operand of a division, a product or a fraction, and the right operand of a subtraction, a sum, are
+        // in parentheses
+        it("parentheses of the right operand #50", function () {
+            const cases = [
+                ["calc(10px / (2 * var(--a)))", "calc(10px/(2*var(--a)))"],
+                ["calc(var(--a) / (10 / 3))", "calc(var(--a)/(10/3))"],
+                ["calc(var(--a) / (3px / var(--b)))", "calc(var(--a)/(3px/var(--b)))"],
+                ["calc(22px / (10/3px))", "calc(22px/(10/3px))"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{width:${input}}`).code, input).equals(`.a{width:${output}}`);
+            }
+        });
+
+        // the sign of a subtracted sum is distributed to its terms: `a - (b + c)` is `a - b - c`
+        it("subtraction of a sum #51", function () {
+            const cases = [
+                ["calc(1px - (var(--a) + 1px))", "calc(-1*var(--a))"],
+                ["calc(0px - var(--a))", "calc(-1*var(--a))"],
+                ["calc(var(--a) - (var(--b) + var(--c)))", "calc(var(--a) - var(--b) - var(--c))"],
+                ["calc(var(--a) - var(--b) - var(--c))", "calc(var(--a) - var(--b) - var(--c))"],
+                ["calc(1px - var(--b) - var(--c))", "calc(1px - var(--b) - var(--c))"],
+                ["calc(var(--a) - (var(--b) - var(--c)))", "calc(var(--a) + var(--c) - var(--b))"],
+                ["calc(10px - (2px - 1px))", "9px"],
+                ["calc(10px - (2px + 1px))", "7px"],
+                ["calc(10px - (var(--a) - 1px))", "calc(11px - var(--a))"],
+                ["calc(var(--a) - (2 * var(--b) + 1px))", "calc(var(--a) - 2*var(--b) - 1px)"],
+                ["calc(1px - (var(--a) * 2 - 3px))", "calc(4px - var(--a)*2)"],
+                ["calc(-1px - var(--a))", "calc(-1px - var(--a))"],
+                ["calc(1px - 3px)", "-2px"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{width:${input}}`).code, input).equals(`.a{width:${output}}`);
+            }
+        });
+
+        // the argument of sin(), cos() and tan() is computed, then converted to radians: `sin(pi*1rad / 4)` is
+        // `sin(pi / 4)`
+        it("trigonometric functions of an angle #52", function () {
+            const cases = [
+                ["sin(pi*1rad / 4)", ".707107"],
+                ["sin(pi / 4)", ".707107"],
+                ["sin(1rad * pi / 4)", ".707107"],
+                ["sin(180deg / 4)", ".707107"],
+                ["cos(pi*1rad / 3)", ".5"],
+                ["tan(pi*1rad / 4)", "1"],
+                ["calc(100px * sin(pi*1rad / 4))", "70.710678px"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{opacity:${input}}`).code, input).equals(`.a{opacity:${output}}`);
+            }
+        });
+
+        // the whitespace around `*` and `/` is dropped: in a calculation, and around a `/` separator. the value of a
+        // custom property and the fallback of var() are kept as they are written
+        it("whitespace around * and / #53", function () {
+            const cases = [
+                ["width:calc(1px * 2px)", "width:calc(1px*2px)"],
+                ["width:calc(var(--a) / 2)", "width:calc(var(--a)/2)"],
+                ["aspect-ratio:16 / 9", "aspect-ratio:16/9"],
+                ["grid-area:1 / 2 / 3", "grid-area:1/2/3"],
+                ["grid-row:span 2 / 3", "grid-row:span 2/3"],
+                ["font:12px / 1.5 serif", "font:12px/1.5 serif"],
+                ["border-radius:10px / 20px", "border-radius:10px/20px"],
+                ["grid-area:a / b !important", "grid-area:a/b!important"],
+                ["--x:a / b", "--x:a / b"],
+                ["width:var(--y, a / b)", "width:var(--y,a / b)"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{${input}}`).code, input).equals(`.a{${output}}`);
+                expect(transformSync(`.a{${input}}`, { minify: false }).code, input).equals(`.a {\n ${output.replace(":", ": ")}\n}`);
+            }
+        });
+
+        // a ratio whose denominator is 1 is a number
+        it("aspect-ratio with a denominator of 1 #54", function () {
+            const cases = [
+                ["aspect-ratio:3/1", "aspect-ratio:3"],
+                ["aspect-ratio:3 / 1", "aspect-ratio:3"],
+                ["aspect-ratio:1.5/1", "aspect-ratio:1.5"],
+                ["aspect-ratio:auto 3/1", "aspect-ratio:auto 3"],
+                ["aspect-ratio:3/1 auto", "aspect-ratio:3 auto"],
+                ["aspect-ratio:3/1 !important", "aspect-ratio:3!important"],
+                ["aspect-ratio:16 / 9", "aspect-ratio:16/9"],
+                ["aspect-ratio:1/2", "aspect-ratio:1/2"],
+                ["grid-area:3/1", "grid-area:3/1"],
+                ["font:12px/1 serif", "font:12px/1 serif"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{${input}}`).code, input).equals(`.a{${output}}`);
+            }
+        });
+
+        // the media features whose value is a ratio: a denominator of 1 is dropped
+        it("media ratio with a denominator of 1 #55", function () {
+            const cases = [
+                ["@media (aspect-ratio: 3/1)", "@media (aspect-ratio:3)"],
+                ["@media (aspect-ratio: 3 / 1)", "@media (aspect-ratio:3)"],
+                ["@media (min-aspect-ratio: 3/1)", "@media (aspect-ratio>=3)"],
+                ["@media (max-aspect-ratio: 3/1)", "@media (aspect-ratio<=3)"],
+                ["@media (device-aspect-ratio: 3/1)", "@media (device-aspect-ratio:3)"],
+                ["@media (1/1 < aspect-ratio < 3/1)", "@media (1<aspect-ratio<3)"],
+                ["@media not (aspect-ratio: 2/1)", "@media not (aspect-ratio:2)"],
+                ["@container (aspect-ratio > 3/1)", "@container (aspect-ratio>3)"],
+                ["@media (aspect-ratio: 16/9)", "@media (aspect-ratio:16/9)"],
+                ["@media (aspect-ratio: 1/2)", "@media (aspect-ratio:1/2)"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`${input}{.a{color:red}}`).code, input).equals(`${output}{.a{color:red}}`);
+            }
+        });
+
+        // a media range with the value before the name: the operands are swapped, the operator is reversed
+        it("media range with the value first #56", function () {
+            const cases = [
+                ["@media (400px <= width)", "@media (width>=400px)"],
+                ["@media (400px >= width)", "@media (width<=400px)"],
+                ["@media (400px > width)", "@media (width<400px)"],
+                ["@media (400px = width)", "@media (width=400px)"],
+                ["@media (1/1 <= aspect-ratio)", "@media (aspect-ratio>=1)"],
+                ["@media (3/1 <= aspect-ratio)", "@media (aspect-ratio>=3)"],
+                ["@media screen and (400px <= width) and (width <= 700px)", "@media screen and (width>=400px) and (width<=700px)"],
+                ["@media (400px <= width <= 700px)", "@media (400px<=width<=700px)"],
+                ["@media (400px < width)", "@media (width>400px)"],
+                ["@media (width < 400px)", "@media (width<400px)"],
+                ["@media (400px < width < 700px)", "@media (400px<width<700px)"],
+                ["@media (1/1 < aspect-ratio)", "@media (aspect-ratio>1)"],
+                ["@container (400px < width)", "@container (width>400px)"],
+                ["@container (width < 400px)", "@container (width<400px)"],
+                ["@container card (width < 400px)", "@container card (width<400px)"],
+                ["@container (400px < width < 700px)", "@container (400px<width<700px)"],
+                ["@container (1/1 < aspect-ratio < 3/1)", "@container (1<aspect-ratio<3)"],
+                ["@container (1/1 < aspect-ratio)", "@container (aspect-ratio>1)"],
+            ];
+
+            for (const [input, output] of cases) {
+                const result = transformSync(`${input}{.a{color:red}}`);
+
+                expect(result.code, input).equals(`${output}{.a{color:red}}`);
+                expect(result.errors.length, input).equals(0);
+            }
+        });
+
+        // a math function in a media query or a container query: calc() is computed, the type of the other functions
+        // is checked
+        it("math functions in media and container queries #57", function () {
+            const valid = [
+                ["@media (width >= calc(100px * 4))", "@media (width>=400px)"],
+                ["@media (calc(100px * 4) <= width)", "@media (width>=400px)"],
+                ["@media (min-width: calc(100px * 4))", "@media (width>=400px)"],
+                ["@media (width >= calc((100px + 1px) * 2))", "@media (width>=202px)"],
+                ["@media (aspect-ratio >= calc(1/2))", "@media (aspect-ratio>=.5)"],
+                ["@media (width >= min(1px, 2px))", "@media (width>=min(1px,2px))"],
+                ["@container (width >= calc(100px * 4))", "@container (width>=400px)"],
+                ["@container (calc(100px * 4) <= width)", "@container (width>=400px)"],
+                ["@container (width >= calc((100px + 1px) * 2))", "@container (width>=202px)"],
+                ["@container (width >= min(1px , 2px))", "@container (width>=min(1px,2px))"],
+            ];
+
+            for (const [input, output] of valid) {
+                const result = transformSync(`${input}{.a{color:red}}`);
+
+                expect(result.code, input).equals(`${output}{.a{color:red}}`);
+                expect(result.errors.length, input).equals(0);
+            }
+
+            // the type of the function is not the type of the feature
+            expect(transformSync("@media (width >= calc(1deg)){.a{color:red}}").code).equals("");
+        });
+
+        // the operands of a sum are converted to the same unit, the shorter result is kept
+        it("sum of compatible units #58", function () {
+            const cases = [
+                ["@media (min-resolution: calc(1dppx + 1x)){.a{color:red}}", "@media (resolution>=2x){.a{color:red}}"],
+                ["@media (min-resolution: calc(96dpi + 1x)){.a{color:red}}", "@media (resolution>=2x){.a{color:red}}"],
+                ["@media (max-resolution: calc(2x - 1dppx)){.a{color:red}}", "@media (resolution<=1x){.a{color:red}}"],
+                [".a{image-resolution:calc(1dppx + 1x)}", ".a{image-resolution:2x}"],
+                [".a{width:calc(1in + 1px)}", ".a{width:97px}"],
+                [".a{width:calc(1cm + 1mm)}", ".a{width:11mm}"],
+                [".a{width:calc(1px + 1in + 1em)}", ".a{width:calc(97px + 1em)}"],
+                [".a{width:calc(1px + 1em)}", ".a{width:calc(1px + 1em)}"],
+                [".a{rotate:calc(1turn - 90deg)}", ".a{rotate:270deg}"],
+                [".a{transition-duration:calc(1s + 500ms)}", ".a{transition-duration:1.5s}"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(input).code, input).equals(output);
+            }
+        });
+
+        it("NaN and infinite alpha #46", function () {
+            expect(transformSync(".a{color:alpha(from red/calc(0/0))}").code).equals(".a{color:#f000}");
+            expect(transformSync(".a{color:alpha(from red/calc(pi/0))}").code).equals(".a{color:red}");
+            expect(transformSync(".a{color:alpha(from red/calc(-1/0))}").code).equals(".a{color:#f000}");
+        });
+
+        it("calc() media query #47", function () {
+            expect(transformSync({input:`
+                
+    @media (resolution: calc(2 * 1x)) {
+
+@media (min-resolution: calc(1dppx + 1x)) {
+
+@media (resolution: 2x) {
+
+:root {
+--color: green;
+}
+._19_u :focus {
+    color:  hsl(from var(--color) calc(h * 2) s l);
+}
+:root {
+--preferred-width: 20px;
+}
+.foo-bar {
+    width: calc(calc(var(--preferred-width) + 1px) / 3 + 5px);
+    height: calc(100% / 4);
+    transform: scaleX(1.5)  scaleY(2);
+}}
+                `,
+            beautify: true}).code).equals(`@media (resolution:2x) {
+ @media (resolution>=2x) {
+  @media (resolution:2x) {
+   :root {
+    --color: green
+   }
+   ._19_u :focus {
+    color: hsl(from var(--color) calc(h*2) s l)
+   }
+   :root {
+    --preferred-width: 20px
+   }
+   .foo-bar {
+    width: calc((var(--preferred-width) + 1px)/3 + 5px);
+    height: 25%;
+    transform: scale(1.5,2)
+   }
+  }
+ }
 }`);
         });
     });

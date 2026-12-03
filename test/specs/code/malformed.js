@@ -1,3 +1,5 @@
+import { EnumToken } from "../../../dist/ast/types.js";
+
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile) {
 
@@ -388,4 +390,29 @@ color:
         
     });
 
+    // every token ends before `!`: `X!important` is tokenized like `X !important` (`#00f!important` was `#0!important`)
+    describe('tokens followed by !important', function () {
+        const values = ["0", "12", "1.5", ".5", "-1px", "+.5e-3em", "1e3", "100%", "1fr", "2dppx", "1n", "1px/2", "auto", "inherit",
+            "-webkit-box", "--foo", "\\31 a", "\"str\"", "'str'", "url(a.png)", "url('a.png')", "rgb(0 0 255)", "var(--x)",
+            "calc(1px + 2px)", "#00f", "#0af", "#f00", "#abcd", "#aabbcc", "#aabbccdd", "#123", "#1e3", "#00649f", "#0000ff80",
+            "#00fz", "#12345", "#0g", "#abcz", "U+0-7F", "u+26", "U+4??", "1px solid #00f", "a#00f"];
+
+        const tokens = (result) => {
+            const arena = result.arena;
+            const declaration = arena.firstChild[arena.firstChild[result.ast]];
+
+            return arena.tokens(declaration)
+                .filter(token => arena.getType(token) !== EnumToken.WhitespaceTokenType)
+                .map(token => [arena.getType(token), arena.str(token)]);
+        };
+
+        for (const value of values) {
+            it(`${value}!important`, function () {
+                return Promise.all([
+                    parse(`a{x-test:${value}!important}`, {minify: false, validation: false}),
+                    parse(`a{x-test:${value} !important}`, {minify: false, validation: false}),
+                ]).then(([result, expected]) => expect(tokens(result)).deep.equals(tokens(expected)));
+            });
+        }
+    });
 }
