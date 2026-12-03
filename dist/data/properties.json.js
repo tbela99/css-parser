@@ -112,6 +112,28 @@ var properties = {
 	"overflow-y": {
 		shorthand: "overflow"
 	},
+	"overscroll-behavior": {
+		shorthand: "overscroll-behavior",
+		properties: [
+			"overscroll-behavior-x",
+			"overscroll-behavior-y"
+		],
+		types: [
+		],
+		multiple: false,
+		separator: null,
+		keywords: [
+			"auto",
+			"contain",
+			"none"
+		]
+	},
+	"overscroll-behavior-x": {
+		shorthand: "overscroll-behavior"
+	},
+	"overscroll-behavior-y": {
+		shorthand: "overscroll-behavior"
+	},
 	"margin-inline": {
 		shorthand: "margin-inline",
 		properties: [
@@ -511,6 +533,91 @@ var properties = {
 	"border-block-end-color": {
 		map: "border-block",
 		shorthand: "border-block-color"
+	},
+	"border-inline-width": {
+		shorthand: "border-inline-width",
+		map: "border-inline",
+		properties: [
+			"border-inline-start-width",
+			"border-inline-end-width"
+		],
+		types: [
+			"Length",
+			"Perc"
+		],
+		"default": [
+			"medium"
+		],
+		keywords: [
+			"thin",
+			"medium",
+			"thick"
+		]
+	},
+	"border-inline-start-width": {
+		map: "border-inline",
+		shorthand: "border-inline-width"
+	},
+	"border-inline-end-width": {
+		map: "border-inline",
+		shorthand: "border-inline-width"
+	},
+	"border-inline-style": {
+		shorthand: "border-inline-style",
+		map: "border-inline",
+		properties: [
+			"border-inline-start-style",
+			"border-inline-end-style"
+		],
+		types: [
+		],
+		"default": [
+			"none"
+		],
+		keywords: [
+			"none",
+			"hidden",
+			"dotted",
+			"dashed",
+			"solid",
+			"double",
+			"groove",
+			"ridge",
+			"inset",
+			"outset"
+		]
+	},
+	"border-inline-start-style": {
+		map: "border-inline",
+		shorthand: "border-inline-style"
+	},
+	"border-inline-end-style": {
+		map: "border-inline",
+		shorthand: "border-inline-style"
+	},
+	"border-inline-color": {
+		shorthand: "border-inline-color",
+		map: "border-inline",
+		properties: [
+			"border-inline-start-color",
+			"border-inline-end-color"
+		],
+		types: [
+			"Color"
+		],
+		"default": [
+			"currentcolor"
+		],
+		keywords: [
+		]
+	},
+	"border-inline-start-color": {
+		map: "border-inline",
+		shorthand: "border-inline-color"
+	},
+	"border-inline-end-color": {
+		map: "border-inline",
+		shorthand: "border-inline-color"
 	}
 };
 var map = {
@@ -1365,6 +1472,196 @@ var map = {
 	"border-block-end-width": {
 		map: "border-block",
 		shorthand: "border-block"
+	},
+	"border-inline": {
+		shorthand: "border-inline",
+		pattern: "border-inline-color border-inline-style border-inline-width",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"0",
+			"none"
+		],
+		properties: {
+			"border-inline-color": {
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-inline-style": {
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-inline-width": {
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			},
+			"border-inline-start-color": {
+				map: "border-inline",
+				shorthand: "border-inline-start",
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-inline-start-style": {
+				map: "border-inline",
+				shorthand: "border-inline-start",
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-inline-start-width": {
+				map: "border-inline",
+				shorthand: "border-inline-start",
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			},
+			"border-inline-end-color": {
+				map: "border-inline",
+				shorthand: "border-inline-end",
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-inline-end-style": {
+				map: "border-inline",
+				shorthand: "border-inline-end",
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-inline-end-width": {
+				map: "border-inline",
+				shorthand: "border-inline-end",
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			}
+		}
+	},
+	"border-inline-color": {
+		map: "border-inline",
+		shorthand: "border-inline"
+	},
+	"border-inline-style": {
+		map: "border-inline",
+		shorthand: "border-inline"
+	},
+	"border-inline-width": {
+		map: "border-inline",
+		shorthand: "border-inline"
+	},
+	"border-inline-start-color": {
+		map: "border-inline",
+		shorthand: "border-inline"
+	},
+	"border-inline-start-style": {
+		map: "border-inline",
+		shorthand: "border-inline"
+	},
+	"border-inline-start-width": {
+		map: "border-inline",
+		shorthand: "border-inline"
+	},
+	"border-inline-end-color": {
+		map: "border-inline",
+		shorthand: "border-inline"
+	},
+	"border-inline-end-style": {
+		map: "border-inline",
+		shorthand: "border-inline"
+	},
+	"border-inline-end-width": {
+		map: "border-inline",
+		shorthand: "border-inline"
 	},
 	"list-style": {
 		shorthand: "list-style",
@@ -2271,6 +2568,14 @@ var map = {
 	"border-block-end": {
 		map: "border-block",
 		shorthand: "border-block"
+	},
+	"border-inline-start": {
+		map: "border-inline",
+		shorthand: "border-inline"
+	},
+	"border-inline-end": {
+		map: "border-inline",
+		shorthand: "border-inline"
 	}
 };
 var property = {
@@ -2351,6 +2656,11 @@ var overrides = {
 		"all",
 		"overflow-block",
 		"overflow-inline"
+	],
+	"overscroll-behavior": [
+		"all",
+		"overscroll-behavior-block",
+		"overscroll-behavior-inline"
 	],
 	"margin-inline": [
 		"all",
@@ -2557,6 +2867,45 @@ var overrides = {
 		"border-top-width",
 		"border-width"
 	],
+	"border-inline": [
+		"all",
+		"-moz-border-end",
+		"-moz-border-end-color",
+		"-moz-border-end-style",
+		"-moz-border-end-width",
+		"-moz-border-start",
+		"-moz-border-start-color",
+		"-moz-border-start-style",
+		"-moz-border-start-width",
+		"-webkit-border-end",
+		"-webkit-border-end-color",
+		"-webkit-border-end-style",
+		"-webkit-border-end-width",
+		"-webkit-border-start",
+		"-webkit-border-start-color",
+		"-webkit-border-start-style",
+		"-webkit-border-start-width",
+		"border",
+		"border-bottom",
+		"border-bottom-color",
+		"border-bottom-style",
+		"border-bottom-width",
+		"border-color",
+		"border-left",
+		"border-left-color",
+		"border-left-style",
+		"border-left-width",
+		"border-right",
+		"border-right-color",
+		"border-right-style",
+		"border-right-width",
+		"border-style",
+		"border-top",
+		"border-top-color",
+		"border-top-style",
+		"border-top-width",
+		"border-width"
+	],
 	"flex-flow": [
 		"all",
 		"-webkit-box-direction",
@@ -2674,11 +3023,1258 @@ var overrides = {
 		"grid"
 	]
 };
+var longhands = {
+	animation: [
+		"animation-delay-end",
+		"animation-delay-start",
+		"animation-direction",
+		"animation-duration",
+		"animation-fill-mode",
+		"animation-iteration-count",
+		"animation-name",
+		"animation-play-state",
+		"animation-timeline",
+		"animation-timing-function"
+	],
+	"animation-delay": [
+		"animation-delay-end",
+		"animation-delay-start"
+	],
+	"animation-range": [
+		"animation-range-end",
+		"animation-range-start"
+	],
+	background: [
+		"background-attachment",
+		"background-clip",
+		"background-color",
+		"background-image",
+		"background-origin",
+		"background-position-x",
+		"background-position-y",
+		"background-repeat",
+		"background-size"
+	],
+	"background-position": [
+		"background-position-x",
+		"background-position-y"
+	],
+	"block-step": [
+		"block-step-align",
+		"block-step-insert",
+		"block-step-round",
+		"block-step-size"
+	],
+	border: [
+		"border-bottom-color",
+		"border-bottom-style",
+		"border-bottom-width",
+		"border-left-color",
+		"border-left-style",
+		"border-left-width",
+		"border-right-color",
+		"border-right-style",
+		"border-right-width",
+		"border-top-color",
+		"border-top-style",
+		"border-top-width"
+	],
+	"border-block": [
+		"border-block-end-color",
+		"border-block-end-style",
+		"border-block-end-width",
+		"border-block-start-color",
+		"border-block-start-style",
+		"border-block-start-width"
+	],
+	"border-block-clip": [
+		"border-block-end-clip",
+		"border-block-start-clip"
+	],
+	"border-block-color": [
+		"border-block-end-color",
+		"border-block-start-color"
+	],
+	"border-block-end": [
+		"border-block-end-color",
+		"border-block-end-style",
+		"border-block-end-width"
+	],
+	"border-block-end-radius": [
+		"border-end-end-radius",
+		"border-end-start-radius"
+	],
+	"border-block-start": [
+		"border-block-start-color",
+		"border-block-start-style",
+		"border-block-start-width"
+	],
+	"border-block-start-radius": [
+		"border-start-end-radius",
+		"border-start-start-radius"
+	],
+	"border-block-style": [
+		"border-block-end-style",
+		"border-block-start-style"
+	],
+	"border-block-width": [
+		"border-block-end-width",
+		"border-block-start-width"
+	],
+	"border-bottom": [
+		"border-bottom-color",
+		"border-bottom-style",
+		"border-bottom-width"
+	],
+	"border-bottom-radius": [
+		"border-bottom-left-radius",
+		"border-bottom-right-radius"
+	],
+	"border-clip": [
+		"border-bottom-clip",
+		"border-left-clip",
+		"border-right-clip",
+		"border-top-clip"
+	],
+	"border-color": [
+		"border-bottom-color",
+		"border-left-color",
+		"border-right-color",
+		"border-top-color"
+	],
+	"border-image": [
+		"border-image-outset",
+		"border-image-repeat",
+		"border-image-slice",
+		"border-image-source",
+		"border-image-width"
+	],
+	"border-inline": [
+		"border-inline-end-color",
+		"border-inline-end-style",
+		"border-inline-end-width",
+		"border-inline-start-color",
+		"border-inline-start-style",
+		"border-inline-start-width"
+	],
+	"border-inline-clip": [
+		"border-inline-end-clip",
+		"border-inline-start-clip"
+	],
+	"border-inline-color": [
+		"border-inline-end-color",
+		"border-inline-start-color"
+	],
+	"border-inline-end": [
+		"border-inline-end-color",
+		"border-inline-end-style",
+		"border-inline-end-width"
+	],
+	"border-inline-end-radius": [
+		"border-end-end-radius",
+		"border-start-end-radius"
+	],
+	"border-inline-start": [
+		"border-inline-start-color",
+		"border-inline-start-style",
+		"border-inline-start-width"
+	],
+	"border-inline-start-radius": [
+		"border-end-start-radius",
+		"border-start-start-radius"
+	],
+	"border-inline-style": [
+		"border-inline-end-style",
+		"border-inline-start-style"
+	],
+	"border-inline-width": [
+		"border-inline-end-width",
+		"border-inline-start-width"
+	],
+	"border-left": [
+		"border-left-color",
+		"border-left-style",
+		"border-left-width"
+	],
+	"border-left-radius": [
+		"border-bottom-left-radius",
+		"border-top-left-radius"
+	],
+	"border-radius": [
+		"border-bottom-left-radius",
+		"border-bottom-right-radius",
+		"border-top-left-radius",
+		"border-top-right-radius"
+	],
+	"border-right": [
+		"border-right-color",
+		"border-right-style",
+		"border-right-width"
+	],
+	"border-right-radius": [
+		"border-bottom-right-radius",
+		"border-top-right-radius"
+	],
+	"border-style": [
+		"border-bottom-style",
+		"border-left-style",
+		"border-right-style",
+		"border-top-style"
+	],
+	"border-top": [
+		"border-top-color",
+		"border-top-style",
+		"border-top-width"
+	],
+	"border-top-radius": [
+		"border-top-left-radius",
+		"border-top-right-radius"
+	],
+	"border-width": [
+		"border-bottom-width",
+		"border-left-width",
+		"border-right-width",
+		"border-top-width"
+	],
+	"box-shadow": [
+		"box-shadow-blur",
+		"box-shadow-color",
+		"box-shadow-offset",
+		"box-shadow-position",
+		"box-shadow-spread"
+	],
+	caret: [
+		"caret-animation",
+		"caret-color",
+		"caret-shape"
+	],
+	"color-adjust": [
+		"print-color-adjust"
+	],
+	"column-rule": [
+		"column-rule-color",
+		"column-rule-style",
+		"column-rule-width"
+	],
+	"column-rule-inset": [
+		"column-rule-inset-cap-end",
+		"column-rule-inset-cap-start",
+		"column-rule-inset-junction-end",
+		"column-rule-inset-junction-start"
+	],
+	"column-rule-inset-cap": [
+		"column-rule-inset-cap-end",
+		"column-rule-inset-cap-start"
+	],
+	"column-rule-inset-end": [
+		"column-rule-inset-cap-end",
+		"column-rule-inset-junction-end"
+	],
+	"column-rule-inset-junction": [
+		"column-rule-inset-junction-end",
+		"column-rule-inset-junction-start"
+	],
+	"column-rule-inset-start": [
+		"column-rule-inset-cap-start",
+		"column-rule-inset-junction-start"
+	],
+	columns: [
+		"column-count",
+		"column-height",
+		"column-width"
+	],
+	"contain-intrinsic-size": [
+		"contain-intrinsic-height",
+		"contain-intrinsic-width"
+	],
+	container: [
+		"container-name",
+		"container-type"
+	],
+	corner: [
+		"border-bottom-left-radius",
+		"border-bottom-right-radius",
+		"border-top-left-radius",
+		"border-top-right-radius",
+		"corner-bottom-left-shape",
+		"corner-bottom-right-shape",
+		"corner-top-left-shape",
+		"corner-top-right-shape"
+	],
+	"corner-block-end": [
+		"border-end-end-radius",
+		"border-end-start-radius",
+		"corner-end-end-shape",
+		"corner-end-start-shape"
+	],
+	"corner-block-end-shape": [
+		"corner-end-end-shape",
+		"corner-end-start-shape"
+	],
+	"corner-block-start": [
+		"border-start-end-radius",
+		"border-start-start-radius",
+		"corner-start-end-shape",
+		"corner-start-start-shape"
+	],
+	"corner-block-start-shape": [
+		"corner-start-end-shape",
+		"corner-start-start-shape"
+	],
+	"corner-bottom": [
+		"border-bottom-left-radius",
+		"border-bottom-right-radius",
+		"corner-bottom-left-shape",
+		"corner-bottom-right-shape"
+	],
+	"corner-bottom-left": [
+		"border-bottom-left-radius",
+		"corner-bottom-left-shape"
+	],
+	"corner-bottom-right": [
+		"border-bottom-right-radius",
+		"corner-bottom-right-shape"
+	],
+	"corner-bottom-shape": [
+		"corner-bottom-left-shape",
+		"corner-bottom-right-shape"
+	],
+	"corner-end-end": [
+		"border-end-end-radius",
+		"corner-end-end-shape"
+	],
+	"corner-end-start": [
+		"border-end-start-radius",
+		"corner-end-start-shape"
+	],
+	"corner-inline-end": [
+		"border-end-end-radius",
+		"border-start-end-radius",
+		"corner-end-end-shape",
+		"corner-start-end-shape"
+	],
+	"corner-inline-end-shape": [
+		"corner-end-end-shape",
+		"corner-start-end-shape"
+	],
+	"corner-inline-start": [
+		"border-end-start-radius",
+		"border-start-start-radius",
+		"corner-end-start-shape",
+		"corner-start-start-shape"
+	],
+	"corner-inline-start-shape": [
+		"corner-end-start-shape",
+		"corner-start-start-shape"
+	],
+	"corner-left": [
+		"border-bottom-left-radius",
+		"border-top-left-radius",
+		"corner-bottom-left-shape",
+		"corner-top-left-shape"
+	],
+	"corner-left-shape": [
+		"corner-bottom-left-shape",
+		"corner-top-left-shape"
+	],
+	"corner-right": [
+		"border-bottom-right-radius",
+		"border-top-right-radius",
+		"corner-bottom-right-shape",
+		"corner-top-right-shape"
+	],
+	"corner-right-shape": [
+		"corner-bottom-right-shape",
+		"corner-top-right-shape"
+	],
+	"corner-shape": [
+		"corner-bottom-left-shape",
+		"corner-bottom-right-shape",
+		"corner-top-left-shape",
+		"corner-top-right-shape"
+	],
+	"corner-start-end": [
+		"border-start-end-radius",
+		"corner-start-end-shape"
+	],
+	"corner-start-start": [
+		"border-start-start-radius",
+		"corner-start-start-shape"
+	],
+	"corner-top": [
+		"border-top-left-radius",
+		"border-top-right-radius",
+		"corner-top-left-shape",
+		"corner-top-right-shape"
+	],
+	"corner-top-left": [
+		"border-top-left-radius",
+		"corner-top-left-shape"
+	],
+	"corner-top-right": [
+		"border-top-right-radius",
+		"corner-top-right-shape"
+	],
+	"corner-top-shape": [
+		"corner-top-left-shape",
+		"corner-top-right-shape"
+	],
+	cue: [
+		"cue-after",
+		"cue-before"
+	],
+	flex: [
+		"flex-basis",
+		"flex-grow",
+		"flex-shrink"
+	],
+	"flex-flow": [
+		"flex-direction",
+		"flex-wrap"
+	],
+	font: [
+		"font-family",
+		"font-size",
+		"font-stretch",
+		"font-style",
+		"font-variant-alternates",
+		"font-variant-caps",
+		"font-variant-east-asian",
+		"font-variant-emoji",
+		"font-variant-ligatures",
+		"font-variant-numeric",
+		"font-variant-position",
+		"font-weight",
+		"line-height"
+	],
+	"font-synthesis": [
+		"font-synthesis-small-caps",
+		"font-synthesis-style",
+		"font-synthesis-weight"
+	],
+	"font-variant": [
+		"font-variant-alternates",
+		"font-variant-caps",
+		"font-variant-east-asian",
+		"font-variant-emoji",
+		"font-variant-ligatures",
+		"font-variant-numeric",
+		"font-variant-position"
+	],
+	gap: [
+		"column-gap",
+		"row-gap"
+	],
+	grid: [
+		"grid-auto-columns",
+		"grid-auto-flow",
+		"grid-auto-rows",
+		"grid-template-areas",
+		"grid-template-columns",
+		"grid-template-rows"
+	],
+	"grid-area": [
+		"grid-column-end",
+		"grid-column-start",
+		"grid-row-end",
+		"grid-row-start"
+	],
+	"grid-column": [
+		"grid-column-end",
+		"grid-column-start"
+	],
+	"grid-row": [
+		"grid-row-end",
+		"grid-row-start"
+	],
+	"grid-template": [
+		"grid-template-areas",
+		"grid-template-columns",
+		"grid-template-rows"
+	],
+	inset: [
+		"bottom",
+		"left",
+		"right",
+		"top"
+	],
+	"inset-block": [
+		"inset-block-end",
+		"inset-block-start"
+	],
+	"inset-inline": [
+		"inset-inline-end",
+		"inset-inline-start"
+	],
+	"interest-delay": [
+		"interest-delay-end",
+		"interest-delay-start"
+	],
+	"line-clamp": [
+		"block-ellipsis",
+		"continue",
+		"max-lines"
+	],
+	"list-style": [
+		"list-style-image",
+		"list-style-position",
+		"list-style-type"
+	],
+	margin: [
+		"margin-bottom",
+		"margin-left",
+		"margin-right",
+		"margin-top"
+	],
+	"margin-block": [
+		"margin-block-end",
+		"margin-block-start"
+	],
+	"margin-inline": [
+		"margin-inline-end",
+		"margin-inline-start"
+	],
+	marker: [
+		"marker-end",
+		"marker-mid",
+		"marker-start"
+	],
+	mask: [
+		"mask-clip",
+		"mask-composite",
+		"mask-image",
+		"mask-mode",
+		"mask-origin",
+		"mask-position",
+		"mask-repeat",
+		"mask-size"
+	],
+	"mask-border": [
+		"mask-border-mode",
+		"mask-border-outset",
+		"mask-border-repeat",
+		"mask-border-slice",
+		"mask-border-source",
+		"mask-border-width"
+	],
+	"max-size": [
+		"max-height",
+		"max-width"
+	],
+	"min-size": [
+		"min-height",
+		"min-width"
+	],
+	offset: [
+		"offset-anchor",
+		"offset-distance",
+		"offset-path",
+		"offset-position",
+		"offset-rotate"
+	],
+	outline: [
+		"outline-color",
+		"outline-style",
+		"outline-width"
+	],
+	overflow: [
+		"overflow-x",
+		"overflow-y"
+	],
+	"overflow-clip-margin": [
+		"overflow-clip-margin-bottom",
+		"overflow-clip-margin-left",
+		"overflow-clip-margin-right",
+		"overflow-clip-margin-top"
+	],
+	"overflow-clip-margin-block": [
+		"overflow-clip-margin-block-end",
+		"overflow-clip-margin-block-start"
+	],
+	"overflow-clip-margin-inline": [
+		"overflow-clip-margin-inline-end",
+		"overflow-clip-margin-inline-start"
+	],
+	"overscroll-behavior": [
+		"overscroll-behavior-x",
+		"overscroll-behavior-y"
+	],
+	padding: [
+		"padding-bottom",
+		"padding-left",
+		"padding-right",
+		"padding-top"
+	],
+	"padding-block": [
+		"padding-block-end",
+		"padding-block-start"
+	],
+	"padding-inline": [
+		"padding-inline-end",
+		"padding-inline-start"
+	],
+	pause: [
+		"pause-after",
+		"pause-before"
+	],
+	"place-content": [
+		"align-content",
+		"justify-content"
+	],
+	"place-items": [
+		"align-items",
+		"justify-items"
+	],
+	"place-self": [
+		"align-self",
+		"justify-self"
+	],
+	"pointer-timeline": [
+		"pointer-timeline-axis",
+		"pointer-timeline-name"
+	],
+	"position-try": [
+		"position-try-fallbacks",
+		"position-try-order"
+	],
+	rest: [
+		"rest-after",
+		"rest-before"
+	],
+	"row-rule": [
+		"row-rule-color",
+		"row-rule-style",
+		"row-rule-width"
+	],
+	"row-rule-inset": [
+		"row-rule-inset-cap-end",
+		"row-rule-inset-cap-start",
+		"row-rule-inset-junction-end",
+		"row-rule-inset-junction-start"
+	],
+	"row-rule-inset-cap": [
+		"row-rule-inset-cap-end",
+		"row-rule-inset-cap-start"
+	],
+	"row-rule-inset-end": [
+		"row-rule-inset-cap-end",
+		"row-rule-inset-junction-end"
+	],
+	"row-rule-inset-junction": [
+		"row-rule-inset-junction-end",
+		"row-rule-inset-junction-start"
+	],
+	"row-rule-inset-start": [
+		"row-rule-inset-cap-start",
+		"row-rule-inset-junction-start"
+	],
+	rule: [
+		"column-rule-color",
+		"column-rule-style",
+		"column-rule-width",
+		"row-rule-color",
+		"row-rule-style",
+		"row-rule-width"
+	],
+	"rule-break": [
+		"column-rule-break",
+		"row-rule-break"
+	],
+	"rule-color": [
+		"column-rule-color",
+		"row-rule-color"
+	],
+	"rule-inset": [
+		"column-rule-inset-cap-end",
+		"column-rule-inset-cap-start",
+		"column-rule-inset-junction-end",
+		"column-rule-inset-junction-start",
+		"row-rule-inset-cap-end",
+		"row-rule-inset-cap-start",
+		"row-rule-inset-junction-end",
+		"row-rule-inset-junction-start"
+	],
+	"rule-inset-cap": [
+		"column-rule-inset-cap-end",
+		"column-rule-inset-cap-start"
+	],
+	"rule-inset-end": [
+		"column-rule-inset-cap-end",
+		"column-rule-inset-junction-end",
+		"row-rule-inset-cap-end",
+		"row-rule-inset-junction-end"
+	],
+	"rule-inset-junction": [
+		"column-rule-inset-junction-end",
+		"column-rule-inset-junction-start"
+	],
+	"rule-inset-start": [
+		"column-rule-inset-cap-start",
+		"column-rule-inset-junction-start",
+		"row-rule-inset-cap-start",
+		"row-rule-inset-junction-start"
+	],
+	"rule-style": [
+		"column-rule-style",
+		"row-rule-style"
+	],
+	"rule-visibility-items": [
+		"column-rule-visibility-items"
+	],
+	"rule-width": [
+		"column-rule-width",
+		"row-rule-width"
+	],
+	"scroll-margin": [
+		"scroll-margin-bottom",
+		"scroll-margin-left",
+		"scroll-margin-right",
+		"scroll-margin-top"
+	],
+	"scroll-margin-block": [
+		"scroll-margin-block-end",
+		"scroll-margin-block-start"
+	],
+	"scroll-margin-inline": [
+		"scroll-margin-inline-end",
+		"scroll-margin-inline-start"
+	],
+	"scroll-padding": [
+		"scroll-padding-bottom",
+		"scroll-padding-left",
+		"scroll-padding-right",
+		"scroll-padding-top"
+	],
+	"scroll-padding-block": [
+		"scroll-padding-block-end",
+		"scroll-padding-block-start"
+	],
+	"scroll-padding-inline": [
+		"scroll-padding-inline-end",
+		"scroll-padding-inline-start"
+	],
+	"scroll-timeline": [
+		"scroll-timeline-axis",
+		"scroll-timeline-name"
+	],
+	size: [
+		"height",
+		"width"
+	],
+	"text-align": [
+		"text-align-all",
+		"text-align-last"
+	],
+	"text-decoration": [
+		"text-decoration-color",
+		"text-decoration-line",
+		"text-decoration-style",
+		"text-decoration-thickness"
+	],
+	"text-decoration-skip": [
+		"text-decoration-skip-box",
+		"text-decoration-skip-ink",
+		"text-decoration-skip-self",
+		"text-decoration-skip-spaces"
+	],
+	"text-emphasis": [
+		"text-emphasis-color",
+		"text-emphasis-style"
+	],
+	"text-spacing": [
+		"text-autospace",
+		"text-spacing-trim"
+	],
+	"text-wrap": [
+		"text-wrap-mode",
+		"text-wrap-style"
+	],
+	"timeline-trigger": [
+		"timeline-trigger-activation-range-end",
+		"timeline-trigger-activation-range-start",
+		"timeline-trigger-active-range-end",
+		"timeline-trigger-active-range-start",
+		"timeline-trigger-name",
+		"timeline-trigger-source"
+	],
+	"timeline-trigger-activation-range": [
+		"timeline-trigger-activation-range-end",
+		"timeline-trigger-activation-range-start"
+	],
+	"timeline-trigger-active-range": [
+		"timeline-trigger-active-range-end",
+		"timeline-trigger-active-range-start"
+	],
+	transition: [
+		"transition-behavior",
+		"transition-delay",
+		"transition-duration",
+		"transition-property",
+		"transition-timing-function"
+	],
+	"vertical-align": [
+		"alignment-baseline",
+		"baseline-shift",
+		"baseline-source"
+	],
+	"view-timeline": [
+		"view-timeline-axis",
+		"view-timeline-name"
+	],
+	"white-space": [
+		"text-wrap-mode",
+		"white-space-collapse"
+	]
+};
+var zero = {
+	"-moz-border-end": [
+		"-moz-border-end",
+		"-moz-border-end-style",
+		"-webkit-border-end",
+		"-webkit-border-end-style",
+		"border",
+		"border-bottom",
+		"border-bottom-style",
+		"border-inline",
+		"border-inline-end",
+		"border-inline-end-style",
+		"border-inline-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"-moz-border-start": [
+		"-moz-border-start",
+		"-moz-border-start-style",
+		"-webkit-border-start",
+		"-webkit-border-start-style",
+		"border",
+		"border-bottom",
+		"border-bottom-style",
+		"border-inline",
+		"border-inline-start",
+		"border-inline-start-style",
+		"border-inline-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"-moz-column-rule": [
+		"-moz-column-rule",
+		"-moz-column-rule-style",
+		"column-rule",
+		"column-rule-style",
+		"rule",
+		"rule-style"
+	],
+	"-moz-outline": [
+		"-moz-outline",
+		"-moz-outline-style",
+		"outline",
+		"outline-style"
+	],
+	"-webkit-border-after": [
+		"-webkit-border-after",
+		"-webkit-border-after-style",
+		"border",
+		"border-block",
+		"border-block-end",
+		"border-block-end-style",
+		"border-block-style",
+		"border-bottom",
+		"border-bottom-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"-webkit-border-before": [
+		"-webkit-border-before",
+		"-webkit-border-before-style",
+		"border",
+		"border-block",
+		"border-block-start",
+		"border-block-start-style",
+		"border-block-style",
+		"border-bottom",
+		"border-bottom-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"-webkit-border-end": [
+		"-moz-border-end",
+		"-moz-border-end-style",
+		"-webkit-border-end",
+		"-webkit-border-end-style",
+		"border",
+		"border-bottom",
+		"border-bottom-style",
+		"border-inline",
+		"border-inline-end",
+		"border-inline-end-style",
+		"border-inline-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"-webkit-border-start": [
+		"-moz-border-start",
+		"-moz-border-start-style",
+		"-webkit-border-start",
+		"-webkit-border-start-style",
+		"border",
+		"border-bottom",
+		"border-bottom-style",
+		"border-inline",
+		"border-inline-start",
+		"border-inline-start-style",
+		"border-inline-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	border: [
+		"-moz-border-end",
+		"-moz-border-end-style",
+		"-moz-border-start",
+		"-moz-border-start-style",
+		"-webkit-border-after",
+		"-webkit-border-after-style",
+		"-webkit-border-before",
+		"-webkit-border-before-style",
+		"-webkit-border-end",
+		"-webkit-border-end-style",
+		"-webkit-border-start",
+		"-webkit-border-start-style",
+		"border",
+		"border-block",
+		"border-block-end",
+		"border-block-end-style",
+		"border-block-start",
+		"border-block-start-style",
+		"border-block-style",
+		"border-bottom",
+		"border-bottom-style",
+		"border-inline",
+		"border-inline-end",
+		"border-inline-end-style",
+		"border-inline-start",
+		"border-inline-start-style",
+		"border-inline-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"border-block": [
+		"-webkit-border-after",
+		"-webkit-border-after-style",
+		"-webkit-border-before",
+		"-webkit-border-before-style",
+		"border",
+		"border-block",
+		"border-block-end",
+		"border-block-end-style",
+		"border-block-start",
+		"border-block-start-style",
+		"border-block-style",
+		"border-bottom",
+		"border-bottom-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"border-block-end": [
+		"-webkit-border-after",
+		"-webkit-border-after-style",
+		"border",
+		"border-block",
+		"border-block-end",
+		"border-block-end-style",
+		"border-block-style",
+		"border-bottom",
+		"border-bottom-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"border-block-start": [
+		"-webkit-border-before",
+		"-webkit-border-before-style",
+		"border",
+		"border-block",
+		"border-block-start",
+		"border-block-start-style",
+		"border-block-style",
+		"border-bottom",
+		"border-bottom-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"border-bottom": [
+		"-moz-border-end",
+		"-moz-border-end-style",
+		"-moz-border-start",
+		"-moz-border-start-style",
+		"-webkit-border-after",
+		"-webkit-border-after-style",
+		"-webkit-border-before",
+		"-webkit-border-before-style",
+		"-webkit-border-end",
+		"-webkit-border-end-style",
+		"-webkit-border-start",
+		"-webkit-border-start-style",
+		"border",
+		"border-block",
+		"border-block-end",
+		"border-block-end-style",
+		"border-block-start",
+		"border-block-start-style",
+		"border-block-style",
+		"border-bottom",
+		"border-bottom-style",
+		"border-inline",
+		"border-inline-end",
+		"border-inline-end-style",
+		"border-inline-start",
+		"border-inline-start-style",
+		"border-inline-style",
+		"border-style"
+	],
+	"border-inline": [
+		"-moz-border-end",
+		"-moz-border-end-style",
+		"-moz-border-start",
+		"-moz-border-start-style",
+		"-webkit-border-end",
+		"-webkit-border-end-style",
+		"-webkit-border-start",
+		"-webkit-border-start-style",
+		"border",
+		"border-bottom",
+		"border-bottom-style",
+		"border-inline",
+		"border-inline-end",
+		"border-inline-end-style",
+		"border-inline-start",
+		"border-inline-start-style",
+		"border-inline-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"border-inline-end": [
+		"-moz-border-end",
+		"-moz-border-end-style",
+		"-webkit-border-end",
+		"-webkit-border-end-style",
+		"border",
+		"border-bottom",
+		"border-bottom-style",
+		"border-inline",
+		"border-inline-end",
+		"border-inline-end-style",
+		"border-inline-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"border-inline-start": [
+		"-moz-border-start",
+		"-moz-border-start-style",
+		"-webkit-border-start",
+		"-webkit-border-start-style",
+		"border",
+		"border-bottom",
+		"border-bottom-style",
+		"border-inline",
+		"border-inline-start",
+		"border-inline-start-style",
+		"border-inline-style",
+		"border-left",
+		"border-left-style",
+		"border-right",
+		"border-right-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"border-left": [
+		"-moz-border-end",
+		"-moz-border-end-style",
+		"-moz-border-start",
+		"-moz-border-start-style",
+		"-webkit-border-after",
+		"-webkit-border-after-style",
+		"-webkit-border-before",
+		"-webkit-border-before-style",
+		"-webkit-border-end",
+		"-webkit-border-end-style",
+		"-webkit-border-start",
+		"-webkit-border-start-style",
+		"border",
+		"border-block",
+		"border-block-end",
+		"border-block-end-style",
+		"border-block-start",
+		"border-block-start-style",
+		"border-block-style",
+		"border-inline",
+		"border-inline-end",
+		"border-inline-end-style",
+		"border-inline-start",
+		"border-inline-start-style",
+		"border-inline-style",
+		"border-left",
+		"border-left-style",
+		"border-style"
+	],
+	"border-right": [
+		"-moz-border-end",
+		"-moz-border-end-style",
+		"-moz-border-start",
+		"-moz-border-start-style",
+		"-webkit-border-after",
+		"-webkit-border-after-style",
+		"-webkit-border-before",
+		"-webkit-border-before-style",
+		"-webkit-border-end",
+		"-webkit-border-end-style",
+		"-webkit-border-start",
+		"-webkit-border-start-style",
+		"border",
+		"border-block",
+		"border-block-end",
+		"border-block-end-style",
+		"border-block-start",
+		"border-block-start-style",
+		"border-block-style",
+		"border-inline",
+		"border-inline-end",
+		"border-inline-end-style",
+		"border-inline-start",
+		"border-inline-start-style",
+		"border-inline-style",
+		"border-right",
+		"border-right-style",
+		"border-style"
+	],
+	"border-top": [
+		"-moz-border-end",
+		"-moz-border-end-style",
+		"-moz-border-start",
+		"-moz-border-start-style",
+		"-webkit-border-after",
+		"-webkit-border-after-style",
+		"-webkit-border-before",
+		"-webkit-border-before-style",
+		"-webkit-border-end",
+		"-webkit-border-end-style",
+		"-webkit-border-start",
+		"-webkit-border-start-style",
+		"border",
+		"border-block",
+		"border-block-end",
+		"border-block-end-style",
+		"border-block-start",
+		"border-block-start-style",
+		"border-block-style",
+		"border-inline",
+		"border-inline-end",
+		"border-inline-end-style",
+		"border-inline-start",
+		"border-inline-start-style",
+		"border-inline-style",
+		"border-style",
+		"border-top",
+		"border-top-style"
+	],
+	"column-rule": [
+		"-moz-column-rule",
+		"-moz-column-rule-style",
+		"column-rule",
+		"column-rule-style",
+		"rule",
+		"rule-style"
+	],
+	outline: [
+		"-moz-outline",
+		"-moz-outline-style",
+		"outline",
+		"outline-style"
+	],
+	"row-rule": [
+		"row-rule",
+		"row-rule-style",
+		"rule",
+		"rule-style"
+	],
+	rule: [
+		"-moz-column-rule",
+		"-moz-column-rule-style",
+		"column-rule",
+		"column-rule-style",
+		"row-rule",
+		"row-rule-style",
+		"rule",
+		"rule-style"
+	]
+};
 var config = {
 	properties: properties,
 	map: map,
 	property: property,
-	overrides: overrides
+	overrides: overrides,
+	longhands: longhands,
+	zero: zero
 };
 
-export { config as default, map, overrides, properties, property };
+export { config as default, longhands, map, overrides, properties, property, zero };

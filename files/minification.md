@@ -729,7 +729,7 @@ Output:
 
 Below is the list of computed shorthands properties. Minification is fully supported for the properties with a checkmark.
 
-- [ ] ~all~
+- [x] all
 - [x] animation
 - [x] background
 - [x] border
@@ -742,9 +742,12 @@ Below is the list of computed shorthands properties. Minification is fully suppo
 - [x] border-bottom
 - [x] border-color
 - [ ] border-image
-- [ ] border-inline
-- [ ] border-inline-end
-- [ ] border-inline-start
+- [x] border-inline
+- [x] border-inline-end
+- [x] border-inline-start
+- [x] border-inline-width
+- [x] border-inline-style
+- [x] border-inline-color
 - [x] border-left
 - [x] border-radius
 - [x] border-right
@@ -778,7 +781,7 @@ Below is the list of computed shorthands properties. Minification is fully suppo
 - [ ] offset
 - [x] outline
 - [x] overflow
-- [ ] overscroll-behavior
+- [x] overscroll-behavior
 - [x] padding
 - [x] padding-block
 - [x] padding-inline

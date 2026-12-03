@@ -1337,6 +1337,35 @@ export class Tokenizer {
             }
         }
 
+        return this.consumeName(parseInfo, position, offset);
+    }
+
+    /**
+     * consume the name of a hash token that is not an identifier, it starts with a digit: `#00fz`, `#1abc`. the hash
+     * is not a color, it is kept as it is written (it was tokenized as `#` and the dimension `00fz`, rendered `#0`)
+     * @param parseInfo the current position is the position of the name, after `#`
+     * @returns the length of the name, 0 if it is not a name
+     */
+    consumeHashName(parseInfo: ParseInfo): number {
+        const position: number = parseInfo.currentPosition - parseInfo.offset;
+
+        this.identNonAscii = false;
+
+        return isDigit(parseInfo.codes[position]) ? this.consumeName(parseInfo, position, position) : 0;
+    }
+
+    /**
+     * consume the code points of a name: the ident code points and the escapes. the name ends with the end of the
+     * stream, a whitespace, or a delimiter (`:`, `{`, `}`, `(`, `)`, `[`, `]`, `;`, `!`, `/`, `#`, `*`, `=`, `~`,
+     * `|`, `^`, `$`, `,`, `>`, `.`, `+`)
+     * @param parseInfo
+     * @param position the position of the first code point to consume
+     * @param offset the position of the start of the token
+     * @returns the length of the token, 0 if the name is not followed by a delimiter
+     */
+    private consumeName(parseInfo: ParseInfo, position: number, offset: number): number {
+        let codepoint: number;
+
         while ((codepoint = parseInfo.codes[position]) !== undefined) {
             if (codepoint === TokenMap.REVERSE_SOLIDUS) {
                 // eof
@@ -1445,13 +1474,17 @@ export class Tokenizer {
 
         codepoint = parseInfo.codes[position];
 
+        // `!` and `/`: a color followed by `!important` or by a comment, `#00f!important`, `#00f/**/`. a color that
+        // starts with a digit is not an identifier, it was tokenized as `#` and the dimension `00f`
         if (
             codepoint === undefined ||
             isWhiteSpace(codepoint) ||
             codepoint === TokenMap.RIGHT_PARENTHESIS ||
             codepoint === TokenMap.SEMICOLON ||
             codepoint === TokenMap.RIGHT_BRACE ||
-            codepoint === TokenMap.COMMA
+            codepoint === TokenMap.COMMA ||
+            codepoint === TokenMap.EXCLAMATION ||
+            codepoint === TokenMap.SLASH
         ) {
             return position - offset;
         }
@@ -2204,6 +2237,11 @@ export class Tokenizer {
                     this.skip(parseInfo, 1);
 
                     tokensCount = this.consumeIdentToken(parseInfo);
+
+                    // a name that is not an identifier: `#00fz` is an invalid color, kept as it is written
+                    if (tokensCount === 0) {
+                        tokensCount = this.consumeHashName(parseInfo);
+                    }
 
                     if (tokensCount > 0) {
                         this.skipIdent(parseInfo, tokensCount);

@@ -334,7 +334,7 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 
 ## Computed shorthands properties
 
-- [ ] ~all~
+- [x] all
 - [x] animation
 - [x] background
 - [x] border
@@ -347,9 +347,12 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] border-bottom
 - [x] border-color
 - [ ] border-image
-- [ ] border-inline
-- [ ] border-inline-end
-- [ ] border-inline-start
+- [x] border-inline
+- [x] border-inline-end
+- [x] border-inline-start
+- [x] border-inline-width
+- [x] border-inline-style
+- [x] border-inline-color
 - [x] border-left
 - [x] border-radius
 - [x] border-right
@@ -383,7 +386,7 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [ ] offset
 - [x] outline
 - [x] overflow
-- [ ] overscroll-behavior
+- [x] overscroll-behavior
 - [x] padding
 - [x] padding-block
 - [x] padding-inline

@@ -204,6 +204,29 @@ function hasWildCardFunction(arena: AstArena, declaration: AstNode): boolean {
 }
 
 /**
+ * the properties that are not reset by `all`: the custom properties, `direction` and `unicode-bidi`.
+ * `composes` is not a property, it is used by CSS modules
+ *
+ * https://drafts.csswg.org/css-cascade/#all-shorthand
+ */
+const notResetByAll: Set<string> = new Set(["direction", "unicode-bidi", "composes"]);
+
+/**
+ * the longhands set by a property: the longhands of a standard shorthand (see `longhands` in properties.json), or the
+ * property. the names are lowercased, except the names of the custom properties
+ * @param name
+ */
+function longhandsOf(name: string): string[] {
+    if (name.startsWith("--")) {
+        return [name];
+    }
+
+    const property: string = lowercase(name);
+
+    return config.longhands[property] ?? [property];
+}
+
+/**
  * Represents a list of property declarations, compute shorthand and remove duplicate declarations.
  */
 export class PropertyList {
@@ -234,6 +257,24 @@ export class PropertyList {
     protected previous: Map<string, string[]> | null = null;
 
     /**
+     * the declarations are the properties of a style rule: `all` resets the properties of the declarations that
+     * precede it (see {@link PropertyList.resetAll}), an `!important` declaration overrides the declarations that
+     * follow it and set the same properties (see {@link PropertyList.isOverriddenByImportant})
+     */
+    protected styleDeclarations: boolean;
+
+    /**
+     * an `!important` `all` declaration is added: it overrides the declarations that follow it and are not
+     * `!important`, see {@link PropertyList.isResetByAll}
+     */
+    protected importantAll: boolean = false;
+
+    /**
+     * the longhands set by the `!important` declarations, see {@link PropertyList.isOverriddenByImportant}
+     */
+    protected importantLonghands: Set<string> | null = null;
+
+    /**
      * declarations, by property name
      * @ignore
      */
@@ -261,18 +302,23 @@ export class PropertyList {
      * @param options
      * @param memo keys shared by the lists that use the same arena
      * @param descriptors syntaxes of the descriptors of the at-rule that contains the declarations
+     * @param styleDeclarations the declarations are the properties of a style rule: `all` discards the declarations
+     * that precede it, an `!important` declaration discards the declarations that follow it and set the same
+     * properties. false for the descriptors of an at-rule (`@font-face`, `@page`) and the keyframes
      */
     constructor(
         arena: AstArena,
         options: PropertyListOptions = {},
         memo: DeclarationMemo | null = null,
         descriptors: Record<string, ValidationToken[]> | null = null,
+        styleDeclarations: boolean = true,
     ) {
         this.arena = arena;
         this.options = options;
         this.declarations = new Map<string, AstNode | PropertySet | PropertyMap>();
         this.memo = memo ?? new DeclarationMemo();
         this.descriptors = descriptors;
+        this.styleDeclarations = styleDeclarations;
     }
 
     /**
@@ -281,7 +327,6 @@ export class PropertyList {
      */
     addDeclaration(declaration: AstNode): this {
         let name: string | null;
-        let syntaxRules: ValidationToken[] | null = null;
         const arena: AstArena = this.arena;
 
         name =
@@ -292,6 +337,17 @@ export class PropertyList {
         // do not compute shorthand for invalid declarations
         if (name == null) {
             this.declarations.set(this.memo.key(arena, declaration), declaration);
+            return this;
+        }
+
+        const important: boolean = (arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration) !== 0;
+        // the overridden declarations are removed: `removeDuplicateDeclarations: false` preserves every declaration
+        const removesOverridden: boolean = this.styleDeclarations && Boolean(this.options.removeDuplicateDeclarations);
+
+        // an `!important` `all` overrides the declarations that follow it and are not `!important`, the declarations
+        // preserved by the option `removeDuplicateDeclarations` included: `all: unset !important; color: red` is
+        // `all: unset!important`
+        if (removesOverridden && this.importantAll && !important && this.isResetByAll(declaration, name, true)) {
             return this;
         }
 
@@ -317,6 +373,21 @@ export class PropertyList {
         if (arena.flags[declaration] & EnumAstNodeStatus.Unknown && equalsIgnoreCase("result", name as string)) {
             this.declarations.set(name, declaration);
             return this;
+        }
+
+        // `all` resets every property, except the custom properties, `direction` and `unicode-bidi`: the declarations
+        // that precede it are discarded, the declarations preserved by the option `removeDuplicateDeclarations`
+        // included. `color: red; margin: 0; all: unset; width: 1px` is `all: unset; width: 1px`
+        if (
+            removesOverridden &&
+            equalsIgnoreCase("all", name) &&
+            !(
+                arena.flags[declaration] &
+                (EnumAstNodeStatus.Invalid | EnumAstNodeStatus.Unknown | EnumAstNodeStatus.ValidationFailed)
+            ) &&
+            this.validate(declaration, name)
+        ) {
+            this.resetAll(declaration);
         }
 
         if (
@@ -345,23 +416,22 @@ export class PropertyList {
             return this;
         }
 
-        if (arena.flags[declaration] & EnumAstNodeStatus.Unvalidated) {
-            syntaxRules =
-                this.descriptors?.[lowercase(name)] ??
-                getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(name));
-
-            if (syntaxRules != null) {
-                arena.flags[declaration] |=
-                    (isValidDeclarationValue(arena, syntaxRules, declaration, this.options)
-                        ? EnumAstNodeStatus.Validated
-                        : EnumAstNodeStatus.ValidationFailed) & ~EnumAstNodeStatus.Unvalidated;
-            }
-        }
-
         // do not compute shorthand for invalid declarations
-        if (!(arena.flags[declaration] & EnumAstNodeStatus.Validated)) {
+        if (!this.validate(declaration, name)) {
             this.declarations.set(this.memo.key(arena, declaration), declaration);
             return this;
+        }
+
+        // a declaration is overridden by the `!important` declarations that precede it when they set every property
+        // it sets: `margin: 0 !important; margin-top: 1px` is `margin: 0!important`
+        if (removesOverridden) {
+            if (important) {
+                for (const longhand of longhandsOf(name)) {
+                    (this.importantLonghands ??= new Set()).add(longhand);
+                }
+            } else if (this.isOverriddenByImportant(name)) {
+                return this;
+            }
         }
 
         let propertyName: string = name;
@@ -396,7 +466,6 @@ export class PropertyList {
             shorthand = <string>config.property[propertyName];
         }
 
-        const important: boolean = (arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration) !== 0;
         // the parent shorthand of a shorthand that is merged into another one: `grid-row` is merged into `grid-area`
         const mapName: string | undefined = mapping?.map !== shorthand ? mapping?.map : undefined;
         // the group of the declaration. the !important declarations are merged together
@@ -614,10 +683,103 @@ export class PropertyList {
     }
 
     /**
-     * iterate over the declarations, the shorthands are expanded into their declarations
+     * iterate over the declarations, the shorthands are expanded into their declarations. `none` is minified into
+     * `0` in the declarations of a style rule, see {@link PropertyList.minifyNone}
      * @returns
      */
     [Symbol.iterator](): IterableIterator<AstNode> {
+        if (!this.styleDeclarations) {
+            return this.values();
+        }
+
+        const iterator: IterableIterator<AstNode> = this.values();
+        const nodes: AstNode[] = [];
+
+        for (let result = iterator.next(); !result.done; result = iterator.next()) {
+            nodes.push(result.value);
+        }
+
+        this.minifyNone(nodes);
+        return nodes[Symbol.iterator]();
+    }
+
+    /**
+     * minify `none` into `0` in the shorthands of a width, a style and a color (`border-top: none` is
+     * `border-top: 0`): the shorthand accepts `none` and its width accepts `0`, a border, an outline or a column rule
+     * whose style is `none` is not drawn. `none` is kept when a declaration that sets the style overrides it: a
+     * declaration that follows it, or an `!important` declaration that precedes it when it is not `!important`. the
+     * width would be used: `border-style: solid !important; border: none` has a medium border, `border: 0` has none
+     * @param nodes the declarations, in their order
+     */
+    protected minifyNone(nodes: AstNode[]): void {
+        const arena: AstArena = this.arena;
+
+        for (let i = 0; i < nodes.length; i++) {
+            const node: AstNode = nodes[i];
+
+            if (arena.dataTypes[node] !== EnumToken.DeclarationNodeType) {
+                continue;
+            }
+
+            const setters: string[] | undefined = config.zero[lowercase(arena.resolveString(arena.name[node]))];
+
+            if (setters === undefined) {
+                continue;
+            }
+
+            // the value is `none`
+            let none: Token = 0;
+
+            for (const token of arena.tokens(node)) {
+                const type: EnumToken = arena.dataTypes[token];
+
+                if (type === EnumToken.WhitespaceTokenType || type === EnumToken.ImportantTokenType) {
+                    continue;
+                }
+
+                if (
+                    none !== 0 ||
+                    type !== EnumToken.IdenTokenType ||
+                    !equalsIgnoreCase("none", arena.resolveString(arena.stringValue[token]))
+                ) {
+                    none = 0;
+                    break;
+                }
+
+                none = token;
+            }
+
+            if (none === 0) {
+                continue;
+            }
+
+            const important: boolean = (arena.flags[node] & EnumAstNodeStatus.ImportantDeclaration) !== 0;
+            let overridden: boolean = false;
+
+            for (let j = 0; j < nodes.length && !overridden; j++) {
+                const other: AstNode = nodes[j];
+
+                overridden =
+                    j !== i &&
+                    arena.dataTypes[other] === EnumToken.DeclarationNodeType &&
+                    // a declaration that follows it, an !important declaration that precedes it
+                    (arena.flags[other] & EnumAstNodeStatus.ImportantDeclaration
+                        ? !important || j > i
+                        : !important && j > i) &&
+                    setters.includes(lowercase(arena.resolveString(arena.name[other])));
+            }
+
+            if (!overridden) {
+                arena.replaceToken(none, ...this.memo.parse(arena, "0"));
+            }
+        }
+    }
+
+    /**
+     * iterate over the declarations, the shorthands are expanded into their declarations
+     * @returns
+     */
+    protected values(): IterableIterator<AstNode> {
         const arena: AstArena = this.arena;
         const entries: IterableIterator<[string, AstNode | PropertySet | PropertyMap]> = this.declarations.entries();
         const iterators: Array<Iterator<AstNode | PropertySet | PropertyMap>> = [];
@@ -663,6 +825,102 @@ export class PropertyList {
                 }
             },
         };
+    }
+
+    /**
+     * true if a declaration is overridden by an `all` declaration: every declaration, except the custom properties,
+     * `direction`, `unicode-bidi`, and the `!important` declarations when `all` is not `!important`. the declarations
+     * preserved by the option `removeDuplicateDeclarations` are overridden
+     * @param declaration
+     * @param name the name of the declaration
+     * @param important the `all` declaration is `!important`
+     */
+    protected isResetByAll(declaration: AstNode, name: string, important: boolean): boolean {
+        if (!important && this.arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration) {
+            return false;
+        }
+
+        const property: string = lowercase(name);
+
+        return !property.startsWith("--") && !notResetByAll.has(property);
+    }
+
+    /**
+     * true if the `!important` declarations that precede a declaration set every property it sets, see
+     * {@link longhandsOf}: `margin: 0 !important; margin-top: 1px`, `border-block: 1px solid !important;
+     * border-block-color: red`
+     * @param name the name of the declaration
+     */
+    protected isOverriddenByImportant(name: string): boolean {
+        const importantLonghands: Set<string> | null = this.importantLonghands;
+
+        if (importantLonghands === null) {
+            return false;
+        }
+
+        for (const longhand of longhandsOf(name)) {
+            if (!importantLonghands.has(longhand)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * validate a declaration that is not validated by the parser, with the syntax of the property or of the
+     * descriptor. true if the declaration is valid
+     * @param declaration
+     * @param name the name of the declaration
+     */
+    protected validate(declaration: AstNode, name: string): boolean {
+        const arena: AstArena = this.arena;
+
+        if (arena.flags[declaration] & EnumAstNodeStatus.Unvalidated) {
+            const syntaxRules: ValidationToken[] | null =
+                this.descriptors?.[lowercase(name)] ??
+                getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(name));
+
+            if (syntaxRules != null) {
+                arena.flags[declaration] |=
+                    (isValidDeclarationValue(arena, syntaxRules, declaration, this.options)
+                        ? EnumAstNodeStatus.Validated
+                        : EnumAstNodeStatus.ValidationFailed) & ~EnumAstNodeStatus.Unvalidated;
+            }
+        }
+
+        return (arena.flags[declaration] & EnumAstNodeStatus.Validated) !== 0;
+    }
+
+    /**
+     * discard the declarations that are overridden by an `all` declaration, see {@link PropertyList.isResetByAll}.
+     * the comments are kept. the groups of declarations that are discarded keep their state: the declarations that
+     * follow `all` are merged as they are when the groups are closed by `all`
+     * @param declaration the `all` declaration
+     */
+    protected resetAll(declaration: AstNode): void {
+        const arena: AstArena = this.arena;
+        const important: boolean = (arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration) !== 0;
+
+        for (const [key, value] of this.declarations) {
+            if (typeof value === "number") {
+                if (
+                    arena.dataTypes[value] === EnumToken.DeclarationNodeType &&
+                    this.isResetByAll(value, arena.resolveString(arena.name[value]), important)
+                ) {
+                    this.declarations.delete(key);
+                }
+            }
+
+            // the keys of the groups of `!important` declarations start with `!`, see importantKey()
+            else if (important || !key.startsWith("!")) {
+                this.declarations.delete(key);
+            }
+        }
+
+        if (important) {
+            this.importantAll = true;
+        }
     }
 
     /**

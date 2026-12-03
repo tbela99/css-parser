@@ -337,9 +337,9 @@ button.jetpack-instant-search__overlay-close {
  background-attachment: initial;
  background-origin: initial;
  background-clip: initial;
- border-top: none;
- border-right: none;
- border-left: none;
+ border-top: 0;
+ border-right: 0;
+ border-left: 0;
  border-image: initial;
  border-bottom: 1px solid #e6f1f5;
  border-radius: 0;
@@ -762,7 +762,7 @@ border-block-start-style: solid;
  border-block-end: blue dotted thick
 }
 .b {
- border-block-end: none
+ border-block-end: 0
 }
 .c {
  border-block-start-width: 1px;
@@ -1005,6 +1005,227 @@ border-block-start-width: 1px;
             ["a longhand is not moved before an alias", "a{flex-wrap:nowrap;-webkit-flex-direction:column;flex-direction:column}", "a{flex-wrap:nowrap;-webkit-flex-direction:column;flex-direction:column}"],
             ["a CSS-wide keyword is not merged into font", "a{font-family:inherit;font-size:100%;line-height:1.15}", "a{font-family:inherit;font-size:100%;line-height:1.15}"],
             ["-webkit-margin-end is margin-inline-end", "a{-webkit-margin-end:1px}", "a{margin-inline-end:1px}", { removePrefix: true }],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+    describe("border-inline, border-inline-start, border-inline-end", function () {
+        // [description, input, expected, options]
+        const cases = [
+            ["border-inline is computed", "a{border-inline-width:1px;border-inline-style:solid;border-inline-color:red}", "a{border-inline:red solid 1px}"],
+            ["border-inline is merged with its longhands", "a{border-inline:1px solid red;border-inline-color:blue}", "a{border-inline:blue solid 1px}"],
+            ["border-inline has a single width", "a{border-inline:1px solid red;border-inline-end-width:2px}", "a{border-inline:1px solid red;border-inline-end-width:2px}"],
+            ["border-inline has a single color", "a{border-inline:1px solid red;border-inline-end-color:blue}", "a{border-inline:1px solid red;border-inline-end-color:blue}"],
+            ["the longhands of a side are not merged into border-inline", "a{border-inline-start-width:1px;border-inline-start-style:solid;border-inline-start-color:red}", "a{border-inline-start-width:1px;border-inline-start-style:solid;border-inline-start-color:red}"],
+            ["the sides of border-inline are merged", "a{border-inline-start:1px solid red;border-inline-end:1px solid red}", "a{border-inline:red solid 1px}"],
+            ["a side of border-inline is merged with the longhands", "a{border-inline-start-width:1px;border-inline-start-style:solid;border-inline-start-color:red;border-inline-end:1px solid red}", "a{border-inline:red solid 1px}"],
+            ["a side of border-inline is merged with border-inline", "a{border-inline:1px solid red;border-inline-end:1px solid red}", "a{border-inline:red solid 1px}"],
+            ["a side of border-inline is merged with its longhands", "a{border-inline-start:1px solid red;border-inline-start-color:blue}", "a{border-inline-start:blue solid 1px}"],
+            ["the sides of border-inline are kept when they are shorter", "a{border-inline:1px solid red;border-inline-end:2px solid red}", "a{border-inline:1px solid red;border-inline-end:2px solid red}"],
+            ["the sides of border-inline are kept when they differ", "a{border-inline-start:1px solid red;border-inline-end:thick dotted red}", "a{border-inline-start:1px solid red;border-inline-end:thick dotted red}"],
+            ["the sides of border-inline are merged with its sets", "a{border-inline-start:1px solid blue;border-inline-end:1px solid;border-inline-width:2px}", "a{border-inline-start:blue solid 2px;border-inline-end:solid 2px}"],
+            ["the colors of the sides of border-inline are compared", "a{border-inline-start:thick double #00f;border-inline-end:thick double blue}", "a{border-inline:blue double thick}"],
+            ["the longhands of border-inline-color are merged", "a{border-inline-start-color:var(--c);border-inline-end-color:var(--c)}", "a{border-inline-color:var(--c)}"],
+            ["a side of border-inline with var() is not merged", "a{border-inline-start:var(--b);border-inline-end:1px solid}", "a{border-inline-start:var(--b);border-inline-end:1px solid}"],
+            ["a longhand of a side with var() is not merged into the side", "a{border-inline-start:solid;border-inline-start-style:var(--x)}", "a{border-inline-start:solid;border-inline-start-style:var(--x)}"],
+            ["a CSS-wide keyword side of border-inline is not merged", "a{border-inline-end:inherit;border-inline-end-color:red}", "a{border-inline-end:inherit;border-inline-end-color:red}"],
+            ["!important border-inline declarations are merged together", "a{border-inline:1px solid red !important;border-inline-color:blue !important}", "a{border-inline:blue solid 1px!important}"],
+            ["an !important side of border-inline is not overridden", "a{border-inline-end-color:blue !important;border-inline-end:1px solid red}", "a{border-inline-end-color:blue!important;border-inline-end:1px solid red}"],
+            ["border-inline longhands are not moved before border", "a{border-inline-start-color:red;border:0;border-inline-start-width:1px}", "a{border-inline-start-color:red;border:0;border-inline-start-width:1px}"],
+            ["border-inline longhands are not moved before a physical side", "a{border-inline-end-color:red;border-right-color:blue;border-inline-end-width:2px;border-inline-end-style:solid}", "a{border-inline-end-color:red;border-right-color:blue;border-inline-end-width:2px;border-inline-end-style:solid}"],
+            ["border-block never sets border-inline", "a{border-inline-end-color:red;border-block:1px solid;border-inline-end-width:2px;border-inline-end-style:solid}", "a{border-inline-end-color:red;border-inline-end-width:2px;border-inline-end-style:solid;border-block:1px solid}"],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+    describe("overscroll-behavior", function () {
+        // [description, input, expected, options]
+        const cases = [
+            ["overscroll-behavior is computed", "a{overscroll-behavior-x:contain;overscroll-behavior-y:none}", "a{overscroll-behavior:contain none}"],
+            ["overscroll-behavior is computed with a single value", "a{overscroll-behavior-x:contain;overscroll-behavior-y:contain}", "a{overscroll-behavior:contain}"],
+            ["overscroll-behavior sets both axes", "a{overscroll-behavior:auto;overscroll-behavior-y:none}", "a{overscroll-behavior:auto none}"],
+            ["overscroll-behavior is merged with its longhands", "a{overscroll-behavior:none contain;overscroll-behavior-x:contain}", "a{overscroll-behavior:contain}"],
+            ["a single longhand is not computed", "a{overscroll-behavior-x:contain}", "a{overscroll-behavior-x:contain}"],
+            ["a longhand is not moved before a logical longhand", "a{overscroll-behavior-x:contain;overscroll-behavior-inline:none;overscroll-behavior-y:contain}", "a{overscroll-behavior-x:contain;overscroll-behavior-inline:none;overscroll-behavior-y:contain}"],
+            ["a CSS-wide keyword overscroll-behavior is not merged", "a{overscroll-behavior:inherit;overscroll-behavior-x:none}", "a{overscroll-behavior:inherit;overscroll-behavior-x:none}"],
+            ["overscroll-behavior does not override an !important longhand", "a{overscroll-behavior-x:none !important;overscroll-behavior:contain}", "a{overscroll-behavior-x:none!important;overscroll-behavior:contain}"],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+    describe("all", function () {
+        // [description, input, expected, options]
+        const cases = [
+            ["the declarations that precede `all` are discarded", "a{color:red;margin:0;all:unset;width:1px}", "a{all:unset;width:1px}"],
+            ["the shorthands that precede `all` are discarded", "a{border-block:1px solid red;all:unset;border-block-color:blue}", "a{all:unset;border-block-color:blue}"],
+            ["the declarations that follow `all` are merged", "a{margin-top:1px;all:unset;margin-bottom:1px;margin-left:0;margin-right:0;margin-top:1px}", "a{all:unset;margin:1px 0}"],
+            ["`all` does not reset the custom properties, direction and unicode-bidi", "a{--x:1;direction:rtl;unicode-bidi:embed;color:red;all:initial}", "a{--x:1;direction:rtl;unicode-bidi:embed;all:initial}"],
+            ["`all` does not override the !important declarations", "a{color:red !important;margin:0 !important;all:unset;color:blue}", "a{color:red!important;margin:0!important;all:unset}"],
+            ["an !important `all` overrides the !important declarations that precede it", "a{color:red !important;all:unset !important}", "a{all:unset!important}"],
+            ["an !important `all` overrides the declarations that follow it and are not !important", "a{all:unset !important;color:red;--y:2;direction:rtl;width:1px !important}", "a{all:unset!important;--y:2;direction:rtl;width:1px!important}"],
+            ["an !important `all` overrides the declarations that follow it in any order", "a{color:red;all:unset !important;color:blue;margin:0}", "a{all:unset!important}"],
+            ["an !important `all` overrides the invalid declarations that follow it", "a{all:unset !important;color:foo;border-inline-width-start:2px}", "a{all:unset!important}"],
+            ["the !important longhands that follow an !important `all` are merged into border-inline-width and border-inline-color", "a{border-inline-start:1px solid red;all:unset !important;border-inline-start-width:2px !important;border-inline-end-width:2px !important;border-inline-start-color:blue !important;border-inline-end-color:blue !important}", "a{all:unset!important;border-inline-width:2px!important;border-inline-color:blue!important}"],
+            ["the !important longhands that follow an !important `all` are merged into border-block-width and border-block-style", "a{border-block-start:1px solid red;all:unset !important;border-block-start-width:2px !important;border-block-end-width:2px !important;border-block-start-style:solid !important;border-block-end-style:solid !important}", "a{all:unset!important;border-block-width:2px!important;border-block-style:solid!important}"],
+            ["the !important longhands that follow an !important `all` are merged", "a{all:unset !important;border-block-start-color:blue !important;border-block-end-color:blue !important}", "a{all:unset!important;border-block-color:blue!important}"],
+            ["`all` overrides `all`", "a{color:red;all:initial;all:unset}", "a{all:unset}"],
+            ["`all` with var() discards the declarations that precede it", "a{color:red;all:var(--x)}", "a{all:var(--x)}"],
+            ["the name of `all` is case-insensitive", "a{color:red;ALL:inherit}", "a{ALL:inherit}"],
+            ["an invalid `all` does not discard the declarations", "a{color:red;all:foo}", "a{color:red;all:foo}"],
+            ["the comments that precede `all` are kept", "a{/* c */color:red;all:revert}", "a{/* c */all:revert}", { removeComments: false }],
+            ["`all` in a nested at-rule", "a{color:red;@media print{color:blue;all:unset;width:0}}", "a{color:red;@media print{all:unset;width:0}}"],
+            ["`all` with a nested rule", "a{color:red;.b{color:blue}all:unset}", "a{all:unset;.b{color:blue}}"],
+            ["the descriptors of @font-face are kept", "@font-face{font-family:x;src:url(a.woff);all:unset}", "@font-face{font-family:x;src:url(a.woff);all:unset}"],
+            ["the descriptors of @page are kept", "@page{margin:1cm;all:unset}", "@page{margin:1cm;all:unset}"],
+            ["the keyframes are not changed", "@keyframes k{from{color:red;all:unset}}", "@keyframes k{0%{color:red;all:unset}}"],
+            ["the declarations are kept with removeDuplicateDeclarations: false", "a{color:red;all:unset;width:1px}", "a{color:red;all:unset;width:1px}", { removeDuplicateDeclarations: false }],
+            ["`all` overrides the declarations preserved by removeDuplicateDeclarations", "a{color:red;color:blue;margin:0;all:unset;width:1px}", "a{all:unset;width:1px}", { removeDuplicateDeclarations: ["color"] }],
+            ["`all` overrides the declaration preserved by removeDuplicateDeclarations", "a{color:red;width:1px;all:unset !important}", "a{all:unset!important}", { removeDuplicateDeclarations: "color" }],
+            ["an !important `all` overrides the declarations preserved by removeDuplicateDeclarations that follow it", "a{all:unset !important;color:red;color:blue;width:1px}", "a{all:unset!important}", { removeDuplicateDeclarations: ["color"] }],
+            ["`all` in removeDuplicateDeclarations overrides the declarations", "a{color:red;all:unset;all:initial}", "a{all:initial}", { removeDuplicateDeclarations: ["all"] }],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+
+        it("an !important `all` discards the declarations that precede it and the declarations that follow it", function () {
+            return transform(
+                `
+.s {
+    border-inline-start: 1px solid blue;
+    border-inline-end: 1px solid;
+    border-inline-start-style: solid;
+    border-inline-end-style: dotted;
+    --not-yet-defined: var(--x) solid;
+    color: blue!important;
+    all: unset!important;
+    border-inline-start-width: 2px;
+    border-inline-end-width: 2px;
+    border-inline-start-color: #00f;
+    border-inline-end-color: #00f;
+}
+`,
+                {
+                    beautify: true,
+                },
+            ).then((result) =>
+                expect(result.code).equals(`.s {
+ --not-yet-defined: var(--x) solid;
+ all: unset!important
+}`),
+            );
+        });
+
+        it("the !important declarations that follow an !important `all` are computed", function () {
+            return transform(
+                `
+.s {
+    border-inline-start: 1px solid blue;
+    border-inline-end: 1px solid;
+    --not-yet-defined: var(--x) solid;
+    color: blue!important;
+    all: unset!important;
+    border-inline-start-width: 2px!important;
+    border-inline-end-width: 2px!important;
+    border-inline-start-color: #00f!important;
+    border-inline-end-color: #00f!important;
+    color: red;
+}
+`,
+                {
+                    beautify: true,
+                },
+            ).then((result) =>
+                expect(result.code).equals(`.s {
+ --not-yet-defined: var(--x) solid;
+ all: unset!important;
+ border-inline-width: 2px!important;
+ border-inline-color: blue!important
+}`),
+            );
+        });
+    });
+    describe("declarations overridden by a previous !important declaration", function () {
+        // [description, input, expected, options]
+        const cases = [
+            ["a longhand is overridden by an !important shorthand", "a{margin:0 !important;margin-top:1px}", "a{margin:0!important}"],
+            ["a set is overridden by an !important shorthand", "a{border-block:1px solid red !important;border-block-color:blue}", "a{border-block:1px solid red!important}"],
+            ["a side is overridden by an !important side", "a{border-block-start:1px solid red !important;border-block-start:none}", "a{border-block-start:1px solid red!important}"],
+            ["a side is overridden by an !important shorthand", "a{border-inline:1px solid red !important;border-inline-start:none;border-inline-end-width:2px}", "a{border-inline:1px solid red!important}"],
+            ["a longhand is overridden by !important longhands", "a{overscroll-behavior-x:none !important;overscroll-behavior-y:none !important;overscroll-behavior:auto}", "a{overscroll-behavior:none!important}"],
+            ["a longhand is overridden by an !important overscroll-behavior", "a{overscroll-behavior:none !important;overscroll-behavior-x:auto}", "a{overscroll-behavior:none!important}"],
+            ["a longhand is overridden by an !important background", "a{background:red !important;background-color:blue}", "a{background:red!important}"],
+            ["a shorthand is not overridden by an !important longhand", "a{margin-top:0 !important;margin:1px}", "a{margin-top:0!important;margin:1px}"],
+            ["a logical longhand is not overridden by an !important physical shorthand", "a{margin:0 !important;margin-block-start:1px}", "a{margin:0!important;margin-block-start:1px}"],
+            ["a longhand that is only reset by a shorthand is not overridden", "a{background:red !important;background-blend-mode:multiply}", "a{background:red!important;background-blend-mode:multiply}"],
+            ["a vendor prefixed alias is not overridden", "a{margin-inline-start:1px !important;-webkit-margin-start:2px}", "a{margin-inline-start:1px!important;-webkit-margin-start:2px}"],
+            ["an !important declaration is not overridden", "a{margin:0 !important;margin-top:1px !important}", "a{margin:1px 0 0!important}"],
+            ["a declaration that precedes an !important declaration is not removed", "a{border-block-start-style:solid !important;border-block:none}", "a{border-block-start-style:solid!important;border-block:none}"],
+            ["`none` is minified into `0`", "a{border-block:none}", "a{border-block:0}"],
+            ["the overridden declarations are kept with removeDuplicateDeclarations: false", "a{margin:0 !important;margin-top:1px}", "a{margin:0!important;margin-top:1px}", { removeDuplicateDeclarations: false }],
+            ["the declarations preserved by removeDuplicateDeclarations are kept", "a{margin:0 !important;margin-top:1px}", "a{margin:0!important;margin-top:1px}", { removeDuplicateDeclarations: ["margin-top"] }],
+            ["the !important declarations of the keyframes are ignored", "@keyframes k{from{margin:0 !important;margin-top:1px}}", "@keyframes k{0%{margin-top:1px}}"],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+    describe("`none` is minified into `0`", function () {
+        // [description, input, expected, options]
+        const cases = [
+            ["border", "a{border:none}", "a{border:0}"],
+            ["a physical side", "a{border-top:none;border-left:none}", "a{border-top:0;border-left:0}"],
+            ["a logical side", "a{border-block-start:none}", "a{border-block-start:0}"],
+            ["a side of border-inline", "a{border-inline-end:none}", "a{border-inline-end:0}"],
+            ["outline", "a{outline:none}", "a{outline:0}"],
+            ["column-rule", "a{column-rule:none}", "a{column-rule:0}"],
+            ["a vendor prefixed alias", "a{-webkit-border-before:none}", "a{-webkit-border-before:0}"],
+            ["an !important declaration", "a{border-top:none !important}", "a{border-top:0!important}"],
+            ["the name and the value are case-insensitive", "a{BORDER-TOP:NONE}", "a{BORDER-TOP:0}"],
+            ["a declaration that sets the color follows it", "a{border-top:none;border-top-color:red}", "a{border-top:0;border-top-color:red}"],
+            ["a declaration that sets the style of another side follows it", "a{border-top:none;border-bottom-style:solid}", "a{border-top:0;border-bottom-style:solid}"],
+            ["a declaration that sets the style precedes it", "a{border-top-style:solid;border-top:none}", "a{border-top-style:solid;border-top:0}"],
+            ["an !important declaration that sets the style follows an !important declaration", "a{border-top:none !important;border-top-style:solid}", "a{border-top:0!important}"],
+            ["`none` is kept when a declaration that sets the style follows it", "a{border-top:none;border-top-style:solid}", "a{border-top:none;border-top-style:solid}"],
+            ["`none` is kept when a logical declaration that sets the style follows it", "a{border-top:none;border-block-start-style:solid}", "a{border-top:none;border-block-start-style:solid}"],
+            ["`none` is kept when an !important declaration sets the style", "a{border-top-style:solid !important;border-top:none}", "a{border-top-style:solid!important;border-top:none}"],
+            ["`none` is kept when an !important declaration sets the style of border", "a{border-style:solid !important;border:none}", "a{border-style:solid!important;border:none}"],
+            ["`none` is kept when an !important declaration that sets the style follows it", "a{border-top:none !important;border-top-style:solid !important}", "a{border-top:none!important;border-top-style:solid!important}"],
+            ["outline is merged with its style", "a{outline:none;outline-style:solid}", "a{outline:solid}"],
+            ["`none` is kept when the column rule style is set", "a{column-rule:none;column-rule-style:solid}", "a{column-rule:none;column-rule-style:solid}"],
+            ["`flex: none` is not `flex: 0`", "a{flex:none}", "a{flex:none}"],
+            ["`grid-template: 0` is invalid", "a{grid-template:none}", "a{grid-template:none}"],
+            ["`list-style: 0` is invalid", "a{list-style:none}", "a{list-style:none}"],
+            ["`none` with other values is kept", "a{border-top:1px none red}", "a{border-top:1px none red}"],
+            ["the descriptors of @page are not changed", "@page{border-top:none}", "@page{border-top:none}"],
         ];
 
         for (const [description, input, expected, options] of cases) {

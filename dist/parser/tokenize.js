@@ -7,7 +7,7 @@
  */
 import { EnumToken, ColorType } from '../ast/types.js';
 import { validationUnits, pseudoElements, containerFunc, urlFunc, gridTemplateFunc, imageFunc, timelineFunc, supportFunc, timingFunc, colorsFunc, mathFuncs, transformFunctions, whenElseFunc, wildCardFuncs } from '../syntax/constants.js';
-import { isNewLine, isWhiteSpace, isLetter, isIdentStart, isIdentCodepoint, isNonPrintable, isDigit, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
+import { isNewLine, isWhiteSpace, isLetter, isIdentStart, isDigit, isIdentCodepoint, isNonPrintable, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
 import { SourceFile } from './source.js';
 import { getStreamSize, isCssInput, toCodeUnits } from './input.js';
 import { hashRangeLower, lowerAscii } from './utils/codes.js';
@@ -1112,6 +1112,30 @@ class Tokenizer {
                 return 0;
             }
         }
+        return this.consumeName(parseInfo, position, offset);
+    }
+    /**
+     * consume the name of a hash token that is not an identifier, it starts with a digit: `#00fz`, `#1abc`. the hash
+     * is not a color, it is kept as it is written (it was tokenized as `#` and the dimension `00fz`, rendered `#0`)
+     * @param parseInfo the current position is the position of the name, after `#`
+     * @returns the length of the name, 0 if it is not a name
+     */
+    consumeHashName(parseInfo) {
+        const position = parseInfo.currentPosition - parseInfo.offset;
+        this.identNonAscii = false;
+        return isDigit(parseInfo.codes[position]) ? this.consumeName(parseInfo, position, position) : 0;
+    }
+    /**
+     * consume the code points of a name: the ident code points and the escapes. the name ends with the end of the
+     * stream, a whitespace, or a delimiter (`:`, `{`, `}`, `(`, `)`, `[`, `]`, `;`, `!`, `/`, `#`, `*`, `=`, `~`,
+     * `|`, `^`, `$`, `,`, `>`, `.`, `+`)
+     * @param parseInfo
+     * @param position the position of the first code point to consume
+     * @param offset the position of the start of the token
+     * @returns the length of the token, 0 if the name is not followed by a delimiter
+     */
+    consumeName(parseInfo, position, offset) {
+        let codepoint;
         while ((codepoint = parseInfo.codes[position]) !== undefined) {
             if (codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */) {
                 // eof
@@ -1199,12 +1223,16 @@ class Tokenizer {
             return 0;
         }
         codepoint = parseInfo.codes[position];
+        // `!` and `/`: a color followed by `!important` or by a comment, `#00f!important`, `#00f/**/`. a color that
+        // starts with a digit is not an identifier, it was tokenized as `#` and the dimension `00f`
         if (codepoint === undefined ||
             isWhiteSpace(codepoint) ||
             codepoint === 41 /* TokenMap.RIGHT_PARENTHESIS */ ||
             codepoint === 59 /* TokenMap.SEMICOLON */ ||
             codepoint === 125 /* TokenMap.RIGHT_BRACE */ ||
-            codepoint === 44 /* TokenMap.COMMA */) {
+            codepoint === 44 /* TokenMap.COMMA */ ||
+            codepoint === 33 /* TokenMap.EXCLAMATION */ ||
+            codepoint === 47 /* TokenMap.SLASH */) {
             return position - offset;
         }
         return 0;
@@ -1814,6 +1842,10 @@ class Tokenizer {
                     }
                     this.skip(parseInfo, 1);
                     tokensCount = this.consumeIdentToken(parseInfo);
+                    // a name that is not an identifier: `#00fz` is an invalid color, kept as it is written
+                    if (tokensCount === 0) {
+                        tokensCount = this.consumeHashName(parseInfo);
+                    }
                     if (tokensCount > 0) {
                         this.skipIdent(parseInfo, tokensCount);
                         return this.makeToken(parseInfo, EnumToken.HashTokenType);

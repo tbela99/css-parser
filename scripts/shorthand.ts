@@ -562,6 +562,111 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     ],
     [
         {
+            shorthand: "border-inline",
+            pattern: "border-inline-color border-inline-style border-inline-width",
+            keywords: ["none"],
+            default: ["0", "none"],
+        },
+        [
+            {
+                shorthand: "border-inline-color",
+                properties: {},
+            },
+            {
+                shorthand: "border-inline-style",
+                properties: {},
+            },
+            {
+                shorthand: "border-inline-width",
+                properties: {},
+            },
+            // the longhands of the sides: border-inline-start and border-inline-end have the syntax of border-inline
+            {
+                shorthand: "border-inline-start-color",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-start",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-inline-start-style",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-start",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-inline-start-width",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-start",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+            {
+                shorthand: "border-inline-end-color",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-end",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-inline-end-style",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-end",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-inline-end-width",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-end",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+        ],
+    ],
+    [
+        {
             shorthand: "list-style",
             pattern: "list-style-type list-style-position list-style-image",
             keywords: ["none", "outside"],
@@ -1227,6 +1332,16 @@ export const properties: PropertySetType = [
         keywords: ["auto", "visible", "hidden", "clip", "scroll"],
     },
     {
+        // a value sets both properties: `overscroll-behavior: contain` is `overscroll-behavior-x: contain;
+        // overscroll-behavior-y: contain`
+        shorthand: "overscroll-behavior",
+        properties: ["overscroll-behavior-x", "overscroll-behavior-y"],
+        types: [],
+        multiple: false,
+        separator: null,
+        keywords: ["auto", "contain", "none"],
+    },
+    {
         shorthand: "margin-inline",
         properties: ["margin-inline-start", "margin-inline-end"],
         types: ["Length", "Perc"],
@@ -1349,6 +1464,30 @@ export const properties: PropertySetType = [
         shorthand: "border-block-color",
         map: "border-block",
         properties: ["border-block-start-color", "border-block-end-color"],
+        types: ["Color"],
+        default: ["currentcolor"],
+        keywords: [],
+    },
+    {
+        shorthand: "border-inline-width",
+        map: "border-inline",
+        properties: ["border-inline-start-width", "border-inline-end-width"],
+        types: ["Length", "Perc"],
+        default: ["medium"],
+        keywords: ["thin", "medium", "thick"],
+    },
+    {
+        shorthand: "border-inline-style",
+        map: "border-inline",
+        properties: ["border-inline-start-style", "border-inline-end-style"],
+        types: [],
+        default: ["none"],
+        keywords: ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"],
+    },
+    {
+        shorthand: "border-inline-color",
+        map: "border-inline",
+        properties: ["border-inline-start-color", "border-inline-end-color"],
         types: ["Color"],
         default: ["currentcolor"],
         keywords: [],
@@ -1540,7 +1679,77 @@ for (const [group, properties] of members) {
     ];
 }
 
-const result = JSON.stringify({ properties, map, property, overrides });
+/**
+ * the longhands set by a standard shorthand, expanded recursively: `border-block` sets `border-block-start-color`, ...
+ * a declaration that follows an `!important` declaration is overridden when the `!important` declaration sets every
+ * longhand it sets, see PropertyList.addDeclaration(). the longhands that are only reset (`resetLonghands`) are not
+ * included: some are defined by drafts that the browsers do not implement (`background` resets
+ * `background-blend-mode`). the legacy aliases and the vendor prefixed properties are not expanded: they are
+ * fallbacks. `all` is handled separately
+ */
+export const longhands: Record<string, string[]> = {};
+
+/**
+ * the longhands set by a property, expanded recursively, without the longhands that are only reset
+ * @param name
+ */
+function setLonghands(name: string): Set<string> {
+    const result: Set<string> = new Set();
+    const stack: string[] = [name];
+
+    while (stack.length > 0) {
+        const current: string = stack.pop() as string;
+        const values: string[] | undefined = definitions.get(current)?.longhands;
+
+        if (values == null || values.length === 0) {
+            result.add(current);
+        } else {
+            stack.push(...values);
+        }
+    }
+
+    return result;
+}
+
+for (const property of webref.properties) {
+    if (property.name !== "all" && property.legacyAliasOf == null && !property.name.startsWith("-")) {
+        const values: string[] = [...setLonghands(property.name)].sort();
+
+        if (values.length > 1 || values[0] !== property.name) {
+            longhands[property.name] = values;
+        }
+    }
+}
+
+/**
+ * the shorthands of a width, a style and a color (`border`, `border-top`, `border-block-start`, `outline`,
+ * `column-rule`), with the properties that set their style. `none` is minified into `0`: the shorthand accepts `none`
+ * and its width accepts `0`, a border, an outline or a column rule whose style is `none` is not drawn. `none` is
+ * kept when a declaration that sets the style overrides it, see PropertyList.minifyNone(): the width would be used,
+ * `border-style: solid !important; border: none` has a medium border, `border: 0` has no border
+ */
+export const zero: Record<string, string[]> = {};
+
+for (const name of names) {
+    const values: string[] = [...setLonghands(aliases.get(name) ?? name)];
+
+    if (
+        values.length > 1 &&
+        values.every((value: string): boolean => /-(width|style|color)$/.test(value)) &&
+        values.some((value: string): boolean => value.endsWith("-style")) &&
+        values.some((value: string): boolean => value.endsWith("-width"))
+    ) {
+        const styles: string[] = values.filter((value: string): boolean => value.endsWith("-style"));
+
+        zero[name] = names.filter((other: string): boolean =>
+            [...affected(other)].some((value: string): boolean =>
+                styles.some((style: string): boolean => overlap(value, style)),
+            ),
+        );
+    }
+}
+
+const result = JSON.stringify({ properties, map, property, overrides, longhands, zero });
 
 const outputDirectory = process.env.CSS_DATA_OUTPUT_DIR ?? import.meta.dirname + "/../src/data";
 await writeFile(outputDirectory + "/properties.json", result);

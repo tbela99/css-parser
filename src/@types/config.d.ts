@@ -20,6 +20,16 @@ export declare interface PropertiesConfig {
      * the properties that set or reset a longhand of a group of declarations, by group
      */
     overrides: Record<string, string[]>;
+    /**
+     * the longhands set by a standard shorthand, expanded recursively, by shorthand. the longhands that are only reset,
+     * the legacy aliases and the vendor prefixed properties are not included
+     */
+    longhands: Record<string, string[]>;
+    /**
+     * the shorthands of a width, a style and a color (`border-top`, `outline`), with the properties that set their
+     * style: `none` is minified into `0`
+     */
+    zero: Record<string, string[]>;
 }
 
 /**
