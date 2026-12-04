@@ -1,9 +1,10 @@
 import type { Token, ErrorDescription, ParserOptions } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
+import { buildExpression, evaluate } from "../../ast/math/expression.ts";
 import { EnumToken } from "../../ast/types.ts";
 import { mFGT, mFLT, tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
 
-import { createValidationContext, matchAllSyntaxes, trimArray } from "../../validation/match.ts";
+import { createValidationContext, matchAllSyntaxes, trimArray, withoutCommaWhitespace } from "../../validation/match.ts";
 import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationFunctionToken, ValidationToken } from "../../validation/parser/types.d.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
@@ -22,7 +23,10 @@ export function parseAtRuleContainerQueryList(
     let matchCount: number = 0;
     let hasErrors: boolean = false;
     const errors: ErrorDescription[] = [];
-    const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
+    const syntaxRules = getSyntaxRule(
+        ValidationSyntaxGroupEnum.AtRules,
+        "@" + arena.resolveString(arena.name[context]),
+    );
     const syntax: ValidationToken[] = syntaxRules?.getPreludeRules()?.slice?.(1) as ValidationToken[];
     const parts: Token[][] = [[]];
 
@@ -205,7 +209,36 @@ export function parseAtRuleContainerQueryList(
                         break;
 
                     case EnumToken.EndParensTokenType:
+                        // a range with two operators: `(400px < width < 700px)`
                         if (
+                            stack.length > 2 &&
+                            (mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
+                                mFLT.has(arena.dataTypes[stack[stack.length - 1]])) &&
+                            (mFGT.has(arena.dataTypes[stack[stack.length - 2]]) ||
+                                mFLT.has(arena.dataTypes[stack[stack.length - 2]]))
+                        ) {
+                            const op2: Token = stack.pop() as Token;
+                            const op: Token = stack.pop() as Token;
+                            const index0: number = tokens.indexOf(stack[stack.length - 1]);
+                            const index1: number = tokens.indexOf(op);
+                            const index2: number = tokens.indexOf(op2);
+                            const left: Token[] = trimArray(arena, tokens.slice(index0 + 1, index1));
+                            const names: Token[] = trimArray(arena, tokens.slice(index1 + 1, index2));
+                            const right: Token[] = trimArray(arena, tokens.slice(index2 + 1, tokens.length - 1));
+                            const rangeQuery: Token = arena.createToken(EnumToken.MediaRangeQueryTokenType);
+
+                            arena.setTokenList(arena.fieldList(rangeQuery, TokenField.L), left);
+                            arena.setTokenList(arena.fieldList(rangeQuery, TokenField.Op), [op]);
+                            arena.setTokenList(arena.fieldList(rangeQuery, TokenField.Val), names);
+                            arena.setTokenList(arena.fieldList(rangeQuery, TokenField.Op2), [op2]);
+                            arena.setTokenList(arena.fieldList(rangeQuery, TokenField.R), right);
+
+                            if (left.length > 0 && right.length > 0) {
+                                arena.spanLocation(rangeQuery, left[0], right[right.length - 1]);
+                            }
+
+                            tokens.splice(index0 + 1, tokens.length - index0 - 2, rangeQuery);
+                        } else if (
                             stack.length > 0 &&
                             (mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
                                 mFLT.has(arena.dataTypes[stack[stack.length - 1]]) ||
@@ -218,6 +251,65 @@ export function parseAtRuleContainerQueryList(
                             let names: Token[] = trimArray(arena, tokens.slice(index3 + 1, index2));
                             let values: Token[] = trimArray(arena, tokens.slice(index2 + 1, tokens.length - 1));
                             const op: Token = stack.pop() as Token;
+
+                            // the value is before the name: `(400px <= width)` is `(width >= 400px)`. the operands
+                            // are swapped and the operator is reversed
+                            if (arena.dataTypes[op] !== EnumToken.ColonTokenType) {
+                                const first = (list: Token[]): Token | undefined =>
+                                    list.find(
+                                        (n) =>
+                                            arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
+                                            arena.dataTypes[n] !== EnumToken.CommentTokenType,
+                                    );
+                                const left: Token | undefined = first(names);
+                                const right: Token | undefined = first(values);
+
+                                if (
+                                    left !== undefined &&
+                                    right !== undefined &&
+                                    arena.dataTypes[left] !== EnumToken.IdenTokenType &&
+                                    arena.dataTypes[right] === EnumToken.IdenTokenType
+                                ) {
+                                    [names, values] = [values, names];
+
+                                    switch (arena.dataTypes[op]) {
+                                        case EnumToken.LtTokenType:
+                                            arena.dataTypes[op] = EnumToken.GtTokenType;
+                                            break;
+                                        case EnumToken.LteTokenType:
+                                            arena.dataTypes[op] = EnumToken.GteTokenType;
+                                            break;
+                                        case EnumToken.GtTokenType:
+                                            arena.dataTypes[op] = EnumToken.LtTokenType;
+                                            break;
+                                        case EnumToken.GteTokenType:
+                                            arena.dataTypes[op] = EnumToken.LteTokenType;
+                                            break;
+                                    }
+                                }
+                            }
+                            // calc() is computed, like in a media query: `(width >= calc(100px * 4))` is
+                            // `(width>=400px)`
+                            if (options.computeCalcExpression) {
+                                for (let l = 0; l < values.length; l++) {
+                                    if (
+                                        arena.dataTypes[values[l]] === EnumToken.MathFunctionTokenType &&
+                                        equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[values[l]]))
+                                    ) {
+                                        const value: Token[] = evaluate(arena, [values[l]]);
+
+                                        // a calculation that is not computed (`calc(var(--a) * 4)`) keeps its calc()
+                                        if (
+                                            value.length === 1 &&
+                                            arena.dataTypes[value[0]] !== EnumToken.BinaryExpressionTokenType
+                                        ) {
+                                            arena.copyLocation(value[0], values[l]);
+                                            values[l] = value[0];
+                                        }
+                                    }
+                                }
+                            }
+
                             const token: Token = arena.createToken(EnumToken.MediaQueryConditionTokenType);
 
                             // inlined: arena.setField(token, TokenField.L, ...names)
@@ -264,9 +356,20 @@ export function parseAtRuleContainerQueryList(
                             ) as EnumToken;
                             arena.setTokenList(
                                 tokens[index],
-                                trimArray(arena, tokens.slice(index + 1, tokens.length - 1)),
+                                withoutCommaWhitespace(arena, trimArray(arena, tokens.slice(index + 1, tokens.length - 1))),
                             );
                             arena.spanLocation(tokens[index], tokens[index], stream[i]);
+
+                            // the arguments of calc() are an expression, like in a declaration
+                            if (
+                                arena.dataTypes[tokens[index]] === EnumToken.MathFunctionTokenType &&
+                                equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]])) &&
+                                arena.tokenCount(tokens[index]) > 0
+                            ) {
+                                arena.setTokenList(tokens[index], [
+                                    buildExpression(arena, arena.tokens(tokens[index])),
+                                ]);
+                            }
 
                             if (
                                 arena

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.3.2
+	Version: 2.4.0
 	License: MIT
  */
 import { TokenField, numericTokenTypes } from '../arena.js';
@@ -12,7 +12,19 @@ import { FeatureWalkMode } from './type.js';
 import { isFunctionType, mathFuncs } from '../../syntax/constants.js';
 import { ValueWalker } from '../walk.js';
 import { isInTemplate } from '../mixins/utils.js';
+import { renderValue } from '../../printer/render.js';
 
+// the computed value is compared with the original one in its minified form
+const renderOptions = { minify: true };
+/**
+ * minified length of a token
+ * @param arena
+ * @param token
+ */
+function renderedLength(arena, token) {
+    // a fresh cache: the render memo would return a stale string once the token is updated
+    return renderValue(arena, token, renderOptions, Object.create(null)).length;
+}
 class ComputeCalcExpressionFeature {
     accept = new Set([EnumToken.RuleNodeType, EnumToken.AtRuleNodeType]);
     get ordering() {
@@ -55,9 +67,11 @@ class ComputeCalcExpressionFeature {
                 }
                 const typ = arena.dataTypes[value];
                 if (typ === EnumToken.BinaryExpressionTokenType) {
+                    const length = renderedLength(arena, value);
                     const result = evaluate(arena, [value]);
                     try {
-                        if (result.length > 0) {
+                        if (result.length > 0 &&
+                            result.reduce((acc, curr) => acc + renderedLength(arena, curr), 0) <= length) {
                             arena.replaceToken(value, ...result);
                         }
                     }
@@ -73,6 +87,8 @@ class ComputeCalcExpressionFeature {
                             const shouldEvaluate = typ === EnumToken.MathFunctionTokenType ||
                                 (typ === EnumToken.FunctionTokenType && mathFuncs.includes(name));
                             if (shouldEvaluate) {
+                                // the value is kept if the computed value is longer: calc(asin(2) * 1px)
+                                const length = renderedLength(arena, value);
                                 const cp = name !== "calc" ? [value] : arena.tokens(value);
                                 const values = evaluate(arena, cp);
                                 // fix a + -b into a - b
@@ -105,10 +121,10 @@ class ComputeCalcExpressionFeature {
                                         !(arena.dataTypes[values[0]] === EnumToken.MathFunctionTokenType ||
                                             (arena.dataTypes[values[0]] === EnumToken.FunctionTokenType &&
                                                 mathFuncs.includes(arena.resolveString(arena.stringValue[values[0]]))));
-                                    arena.replaceToken(value, wrap ? createCalc(arena, value, values) : values[0]);
+                                    replaceIfShorter(arena, value, wrap ? createCalc(arena, value, values) : values[0], length);
                                 }
                                 else {
-                                    arena.replaceToken(value, createCalc(arena, value, values));
+                                    replaceIfShorter(arena, value, createCalc(arena, value, values), length);
                                 }
                             }
                         }
@@ -117,6 +133,18 @@ class ComputeCalcExpressionFeature {
             }
         }
         return null;
+    }
+}
+/**
+ * replace the value by the computed token unless it is longer than the value
+ * @param arena
+ * @param value
+ * @param computed
+ * @param length minified length of the value
+ */
+function replaceIfShorter(arena, value, computed, length) {
+    if (renderedLength(arena, computed) <= length) {
+        arena.replaceToken(value, computed);
     }
 }
 /**

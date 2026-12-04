@@ -1,7 +1,7 @@
 {
   "name": "@tbela99/css-parser",
   "description": "CSS parser, minifier and validator for node, deno, bun and the browser",
-  "version": "2.3.2",
+  "version": "2.4.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -79,7 +79,7 @@
     "@types/chai-as-promised": "^8.0.2",
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.11",
-    "@types/web": "^0.0.367",
+    "@types/web": "^0.0.368",
     "@typescript/typescript6": "^6.0.2",
     "@web/test-runner": "^1.0.1",
     "@web/test-runner-playwright": "^1.0.2",

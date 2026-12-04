@@ -218,6 +218,7 @@ export interface ShorthandMapType {
      * shorthand property sets
      */
     set?: Record<string, string[]>;
+
     /**
      * shorthand properties
      */
@@ -233,6 +234,10 @@ export interface ShorthandMapType {
  * shorthand properties
  */
 export interface ShorthandProperties {
+    /**
+     * parent shorthand: `grid-row-start` is merged into `grid-area`
+     */
+    map?: string;
     /**
      * property types
      */
@@ -289,6 +294,10 @@ export interface ShorthandDef {
      * shorthand name
      */
     shorthand: string;
+    /**
+     * parent shorthand: `grid-row` is merged into `grid-area`
+     */
+    map?: string;
     /**
      * shorthand pattern
      */

@@ -5,6 +5,7 @@ import { mathFuncs } from "../../syntax/constants.ts";
 import { EnumToken } from "../types.ts";
 import { type AstArena, TokenField } from "../arena.ts";
 import { compute, type Fraction, rem } from "./math.ts";
+import { renderValue } from "../../printer/render.ts";
 
 const numbers = new Set(["sin", "cos", "asin", "acos", "sign", "tan"]);
 
@@ -191,30 +192,82 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
         }
     }
 
-    const result: Token[] = [];
+    // the terms of the result: a token, and whether it is subtracted
+    const terms: Array<[boolean, Token]> = [];
 
     for (const [key, values] of map) {
+        // the subtracted terms that are not computed (`- var(--a)`) carry their sign: they are not added together
+        if (key === EnumToken.ListToken) {
+            for (const value of values) {
+                terms.push([true, arena.tokens(value)[1]]);
+            }
+
+            continue;
+        }
+
         const token: Token = values.reduce((acc: Token, curr: Token) => doEvaluate(arena, acc, curr, EnumToken.Add));
 
-        if (arena.dataTypes[token] !== EnumToken.BinaryExpressionTokenType) {
-            // inlined: arena.isNumeric(token)
-            if (numericTokenTypes.has(arena.dataTypes[token]) && arena.numericValue[token] < 0) {
-                arena.numericValue[token] = -arena.numericValue[token];
-                result.push(tokenAt(arena, EnumToken.Sub, token), token);
-                continue;
-            }
+        // inlined: arena.isNumeric(token)
+        if (
+            arena.dataTypes[token] !== EnumToken.BinaryExpressionTokenType &&
+            numericTokenTypes.has(arena.dataTypes[token]) &&
+            arena.numericValue[token] < 0
+        ) {
+            arena.numericValue[token] = -arena.numericValue[token];
+            terms.push([true, token]);
+            continue;
         }
 
-        if (result.length > 0 && key !== EnumToken.ListToken) {
-            // inlined: arena.isNumeric(token)
-            if (numericTokenTypes.has(arena.dataTypes[token]) && arena.numericValue[token] === 0) {
-                continue;
-            }
+        terms.push([false, token]);
+    }
 
-            result.push(tokenAt(arena, EnumToken.Add, token));
+    // a computed term that is 0 is dropped when there are other terms: `1px - (var(--a) + 1px)` is `-1*var(--a)`.
+    // `0` would be a number, not a length
+    const kept: Array<[boolean, Token]> = terms.filter(
+        ([, token]: [boolean, Token]) =>
+            terms.length === 1 ||
+            !(
+                arena.dataTypes[token] !== EnumToken.BinaryExpressionTokenType &&
+                numericTokenTypes.has(arena.dataTypes[token]) &&
+                arena.numericValue[token] === 0
+            ),
+    );
+
+    // every term is 0: a term that is not a percentage is kept, `0%` does not change a sum. `calc(0% + 0px)` is `0px`
+    if (kept.length === 0) {
+        kept.push(
+            terms.find(([, token]: [boolean, Token]) => arena.dataTypes[token] !== EnumToken.PercentageTokenType) ??
+                terms[0],
+        );
+    }
+    const result: Token[] = [];
+
+    for (let i = 0; i < kept.length; i++) {
+        const [negative, token] = kept[i];
+
+        if (i > 0) {
+            result.push(tokenAt(arena, negative ? EnumToken.Sub : EnumToken.Add, token));
+            result.push(token);
+            continue;
         }
 
-        result.push(token);
+        if (!negative) {
+            result.push(token);
+        } else if (numericTokenTypes.has(arena.dataTypes[token])) {
+            // the first term keeps its sign: `-1px - var(--a)`
+            arena.numericValue[token] = -arena.numericValue[token];
+            result.push(token);
+        } else {
+            // a subtracted term that is not computed is multiplied by -1: `calc(-1*var(--a))`
+            const product: Token = arena.createBinaryExpression(
+                EnumToken.Mul,
+                tokenAt(arena, EnumToken.NumberTokenType, token, -1),
+                token,
+            );
+
+            arena.copyLocation(product, token);
+            result.push(product);
+        }
     }
 
     return result;
@@ -238,11 +291,54 @@ function doEvaluate(arena: AstArena, l: Token, r: Token, op: ArithmeticOperator)
     let lType: EnumToken = arena.dataTypes[l];
     let rType: EnumToken = arena.dataTypes[r];
 
+    if (!isScalarToken(arena, l) || !isScalarToken(arena, r)) {
+        return defaultReturn();
+    }
+
+    // a zero percentage does not change a sum: `0% + 1px` is `1px`, `1px - 0%` is `1px`
+    if (op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) {
+        if (lType !== rType && rType === EnumToken.PercentageTokenType && arena.numericValue[r] === 0) {
+            return l;
+        }
+
+        if (lType !== rType && lType === EnumToken.PercentageTokenType && arena.numericValue[l] === 0) {
+            if (op !== EnumToken.Sub) {
+                return r;
+            }
+
+            // `0% - 1px` is `0px - 1px`
+            const zero: Token = arena.clone(r, true);
+
+            setNumericValue(arena, zero, 0);
+            return doEvaluate(arena, zero, r, op);
+        }
+    }
+
+    // the units of a quotient are converted, see ratio()
     if (
-        !isScalarToken(arena, l) ||
-        !isScalarToken(arena, r) ||
-        (lType === rType && arena.unit[l] !== 0 && arena.unit[r] !== 0 && arena.unit[l] !== arena.unit[r])
+        op !== EnumToken.Div &&
+        lType === rType &&
+        arena.unit[l] !== 0 &&
+        arena.unit[r] !== 0 &&
+        arena.unit[l] !== arena.unit[r]
     ) {
+        // the operands of a sum are converted to the unit of either operand, the shorter result is kept:
+        // `1dppx + 1x` is 2x, `1in + 1px` is 97px, `1cm + 1mm` is 11mm
+        if (op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) {
+            const right: Token | null = convertUnit(arena, r, l);
+            const left: Token | null = right === null ? null : convertUnit(arena, l, r);
+
+            if (right !== null && left !== null) {
+                const a: Token = doEvaluate(arena, l, right, op);
+                const b: Token = doEvaluate(arena, left, r, op);
+
+                return renderValue(arena, b, minifyOptions, Object.create(null)).length <
+                    renderValue(arena, a, minifyOptions, Object.create(null)).length
+                    ? b
+                    : a;
+            }
+        }
+
         return defaultReturn();
     }
 
@@ -265,6 +361,8 @@ function doEvaluate(arena: AstArena, l: Token, r: Token, op: ArithmeticOperator)
             arena.dataTypes[r] = rType = EnumToken.InfinityTokenType;
         } else if (equalsIgnoreCase(val, "-Infinity")) {
             arena.dataTypes[r] = rType = EnumToken.NegativeInfinityTokenType;
+        } else if (equalsIgnoreCase(val, "NaN")) {
+            arena.dataTypes[r] = rType = EnumToken.NaNTokenType;
         }
     }
 
@@ -333,6 +431,25 @@ function doEvaluate(arena: AstArena, l: Token, r: Token, op: ArithmeticOperator)
                 ? rType
                 : lType;
 
+    // a product of dimensions is unchanged: `1px * 2px` is a length². a percentage is multiplied (`2px * 50%` is 1px)
+    if (
+        op === EnumToken.Mul &&
+        isDimensionType(lType) &&
+        isDimensionType(rType) &&
+        lType !== EnumToken.PercentageTokenType &&
+        rType !== EnumToken.PercentageTokenType
+    ) {
+        return defaultReturn();
+    }
+
+    // a quotient of dimensions: a number when the units are compatible (`10px / 2px` is 5, `1s / 500ms` is 2),
+    // unchanged otherwise (`1px / 1em`, `10 / 3px`)
+    if (op === EnumToken.Div && (isDimensionType(lType) || isDimensionType(rType))) {
+        if (isDimensionType(rType)) {
+            return ratio(arena, l, r) ?? defaultReturn();
+        }
+    }
+
     let v1: number | Fraction | null = numericValue(arena, l);
     let v2: number | Fraction | null = numericValue(arena, r);
 
@@ -346,19 +463,20 @@ function doEvaluate(arena: AstArena, l: Token, r: Token, op: ArithmeticOperator)
         }
     }
 
+    // division by zero: NaN or an infinity, with the unit of the dividend (`calc(1px / 0)` is `calc(1/0*1px)`)
     if (op === EnumToken.Div && v2 == 0) {
-        if (v1 == 0) {
-            arena.resetToken(l, EnumToken.IdenTokenType, "NaN");
-            return l;
-        }
+        const dividend: number = typeof v1 === "number" ? v1 : (v1 as Fraction)[0] / (v1 as Fraction)[1];
+        // the sign of the zero is the sign of the infinity: 1 / -0 is -Infinity
+        const result: number = dividend === 0 || Number.isNaN(dividend) ? NaN : dividend / (v2 as number);
+        const token: Token = arena.createToken(
+            lType === EnumToken.IdenTokenType ? EnumToken.NumberTokenType : lType,
+        );
 
-        let sign = Math.sign(v1 as number) * Math.sign(v2 as number);
+        arena.unit[token] = arena.unit[l];
+        setNumericValue(arena, token, result);
+        arena.spanLocation(token, l, r);
 
-        sign = Object.is(sign, -0) ? -1 : 1;
-
-        arena.resetToken(l, lType === EnumToken.IdenTokenType ? EnumToken.NumberTokenType : lType, sign);
-
-        return defaultReturn();
+        return token;
     }
 
     // @ts-ignore
@@ -598,6 +716,192 @@ function toRadians(arena: AstArena, token: Token): Token {
  * @param arena
  * @param token
  */
+/**
+ * the value of a dimension in the canonical unit of its type (px, deg, ms, Hz, dppx), null when the unit cannot be
+ * converted (the relative lengths, the flexible lengths, the unknown units)
+ * @param type
+ * @param unit lowercase
+ * @param value
+ */
+function canonicalValue(type: EnumToken, unit: string, value: number): number | null {
+    switch (type) {
+        case EnumToken.LengthTokenType:
+            switch (unit) {
+                case "px":
+                    return value;
+                case "cm":
+                    return (value * 96) / 2.54;
+                case "mm":
+                    return (value * 96) / 25.4;
+                case "q":
+                    return (value * 96) / 101.6;
+                case "in":
+                    return value * 96;
+                case "pc":
+                    return value * 16;
+                case "pt":
+                    return (value * 4) / 3;
+            }
+
+            return null;
+
+        case EnumToken.AngleTokenType:
+            switch (unit) {
+                case "deg":
+                    return value;
+                case "rad":
+                    return (value * 180) / Math.PI;
+                case "grad":
+                    return (value * 9) / 10;
+                case "turn":
+                    return value * 360;
+            }
+
+            return null;
+
+        case EnumToken.TimeTokenType:
+            return unit === "ms" ? value : unit === "s" ? value * 1000 : null;
+
+        case EnumToken.FrequencyTokenType:
+            return unit === "hz" ? value : unit === "khz" ? value * 1000 : null;
+
+        case EnumToken.ResolutionTokenType:
+            switch (unit) {
+                case "dppx":
+                case "x":
+                    return value;
+                case "dpi":
+                    return value / 96;
+                case "dpcm":
+                    return (value * 2.54) / 96;
+            }
+
+            return null;
+    }
+
+    return null;
+}
+
+/**
+ * the results of a sum are compared in their minified form
+ */
+const minifyOptions = { minify: true };
+
+/**
+ * a dimension converted to the unit of another dimension of the same type, null when the units cannot be converted
+ * (`1em` to px)
+ * @param arena
+ * @param token
+ * @param target the dimension that has the unit
+ */
+function convertUnit(arena: AstArena, token: Token, target: Token): Token | null {
+    const typ: EnumToken = arena.dataTypes[token];
+    const value: number | Fraction | null = numericValue(arena, token);
+
+    if (value === null) {
+        return null;
+    }
+
+    const unit: string = arena.resolveString(arena.unit[target]);
+    const a: number | null = canonicalValue(
+        typ,
+        arena.resolveString(arena.unit[token]).toLowerCase(),
+        typeof value === "number" ? value : value[0] / value[1],
+    );
+    const b: number | null = canonicalValue(typ, unit.toLowerCase(), 1);
+
+    return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
+}
+
+/**
+ * the quotient of two dimensions: a number when the units are compatible (the same unit, or units of the same type
+ * that are converted: `1in / 1px` is 96), null otherwise
+ * @param arena
+ * @param l
+ * @param r
+ */
+function ratio(arena: AstArena, l: Token, r: Token): Token | null {
+    const lType: EnumToken = arena.dataTypes[l];
+
+    if (lType !== arena.dataTypes[r]) {
+        return null;
+    }
+
+    const v1: number | Fraction | null = numericValue(arena, l);
+    const v2: number | Fraction | null = numericValue(arena, r);
+
+    if (v1 == null || v2 == null) {
+        return null;
+    }
+
+    const lUnit: string = arena.resolveString(arena.unit[l]).toLowerCase();
+    const rUnit: string = arena.resolveString(arena.unit[r]).toLowerCase();
+    let val: number | Fraction;
+
+    if (lUnit === rUnit) {
+        // the same unit: the fraction is kept when it is shorter (`10px / 3px` is 10/3)
+        const a: number = typeof v1 === "number" ? v1 : v1[0] / v1[1];
+        const b: number = typeof v2 === "number" ? v2 : v2[0] / v2[1];
+
+        val = b === 0 ? a / b : compute(v1, v2, EnumToken.Div);
+    } else {
+        const a: number | null = canonicalValue(lType, lUnit, typeof v1 === "number" ? v1 : v1[0] / v1[1]);
+        const b: number | null = canonicalValue(lType, rUnit, typeof v2 === "number" ? v2 : v2[0] / v2[1]);
+
+        if (a === null || b === null) {
+            return null;
+        }
+
+        val = a / b;
+    }
+
+    const token: Token = arena.createToken(EnumToken.NumberTokenType);
+
+    setNumericValue(arena, token, val);
+    arena.spanLocation(token, l, r);
+
+    return token;
+}
+
+/**
+ * the trigonometric functions: their arguments are numbers or angles, not percentages
+ */
+const trigonometricFunctions: Set<string> = new Set(["sin", "cos", "tan", "asin", "acos", "atan", "atan2"]);
+
+/**
+ * true if tokens contain a percentage: the tokens, their children and the operands of the binary expressions
+ * @param arena
+ * @param tokens
+ */
+function containsPercentage(arena: AstArena, tokens: Token[]): boolean {
+    for (const token of tokens) {
+        if (arena.dataTypes[token] === EnumToken.PercentageTokenType) {
+            return true;
+        }
+
+        if (
+            arena.dataTypes[token] === EnumToken.BinaryExpressionTokenType &&
+            containsPercentage(arena, [arena.field(token, TokenField.L), arena.field(token, TokenField.R)])
+        ) {
+            return true;
+        }
+
+        if (arena.firstToken[token] !== 0 && containsPercentage(arena, arena.tokens(token))) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * true if a token type is a percentage or a dimension: not a number (`sqrt(10%)`, `pow(2px, 2)` are not computed)
+ * @param type
+ */
+function isDimensionType(type: EnumToken): boolean {
+    return type !== EnumToken.NumberTokenType && numericTokenTypes.has(type);
+}
+
 export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
     const values: Token[] = arena.tokens(token);
     const name: string = arena.resolveString(arena.stringValue[token]);
@@ -606,10 +910,6 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
         case "sin":
         case "cos":
         case "tan":
-            for (let i = 0; i < values.length; i++) {
-                toRadians(arena, values[i]);
-            }
-
         case "asin":
         case "acos":
         case "atan":
@@ -617,7 +917,37 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
         case "sign":
         case "sqrt":
         case "exp": {
-            const value: Token[] = evaluateTokens(arena, values);
+            // the trigonometric functions do not accept percentages: sin(10%), sin(10% + 1deg) are not computed
+            if (trigonometricFunctions.has(name) && containsPercentage(arena, values)) {
+                return null;
+            }
+
+            // the argument is evaluated on a copy: the function is returned unchanged when it cannot be computed
+            const args: Token[] = values.map((value: Token): Token => arena.clone(value, true));
+            const value: Token[] = evaluateTokens(arena, args);
+
+            // the argument of sin(), cos() and tan() is a number of radians or an angle, converted to radians once it
+            // is computed: the numbers of the expression are not angles (`sin(pi / 4)`)
+            if ((name === "sin" || name === "cos" || name === "tan") && value.length === 1) {
+                if (arena.dataTypes[value[0]] === EnumToken.AngleTokenType) {
+                    toRadians(arena, value[0]);
+                }
+            }
+
+            const valueType: EnumToken = arena.dataTypes[value[0]];
+
+            // the type of the argument: sin(), cos() and tan() accept a number or an angle, the inverse functions,
+            // sqrt() and exp() a number (or a constant: e, pi, ...). a percentage or a dimension is not computed
+            if (
+                value.length !== 1 ||
+                ((name === "sin" || name === "cos" || name === "tan") &&
+                    isDimensionType(valueType) &&
+                    valueType !== EnumToken.AngleTokenType) ||
+                ((name === "asin" || name === "acos" || name === "atan" || name === "sqrt" || name === "exp") &&
+                    isDimensionType(valueType))
+            ) {
+                return null;
+            }
 
             let val: number =
                 arena.dataTypes[value[0]] === EnumToken.NumberTokenType ||
@@ -686,6 +1016,14 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
                     if (arena.dataTypes[t] !== typ) {
                         return null;
                     }
+                }
+
+                // pow() accepts numbers. the trigonometric functions do not accept percentages
+                if (
+                    (name === "pow" && isDimensionType(typ)) ||
+                    (name === "atan2" && containsPercentage(arena, values))
+                ) {
+                    return null;
                 }
             }
             const chi = values.filter(
@@ -769,11 +1107,17 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
                 const values = valuesMap.values().next().value as Token[];
 
                 if (name === "log") {
+                    // log() accepts numbers
+                    if (isDimensionType(arena.dataTypes[values[0]])) {
+                        return null;
+                    }
+
                     const val1 = getValue(arena, values[0]) as number;
                     const val2 = values.length === 2 ? (getValue(arena, values[1]) as number) : null;
                     const result: Token = arena.clone(values[0], true);
 
-                    setNumericValue(arena, result, Math.log(val1) / Math.log(val2 as number));
+                    // the natural logarithm without a base
+                    setNumericValue(arena, result, val2 === null ? Math.log(val1) : Math.log(val1) / Math.log(val2));
                     arena.copyLocation(result, token);
                     return [result];
                 }
@@ -832,32 +1176,46 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
  * @param token
  */
 export function inlineExpression(arena: AstArena, token: Token): Token[] {
+    const terms: Array<[boolean, Token]> = [];
+
+    collectTerms(arena, token, false, terms);
+
+    // the first term is preceded by `-` when it is subtracted
     const result: Token[] = [];
 
-    if (arena.dataTypes[token] === EnumToken.BinaryExpressionTokenType) {
-        const op: EnumToken = arena.numericValue[token];
+    for (let i = 0; i < terms.length; i++) {
+        const [negative, term] = terms[i];
 
-        if (op === EnumToken.Mul || op === EnumToken.Div) {
-            result.push(token);
-        } else {
-            const l: Token = arena.field(token, TokenField.L);
-            const r: Token = arena.field(token, TokenField.R);
-
-            for (const child of inlineExpression(arena, l)) {
-                result.push(child);
-            }
-
-            result.push(tokenAt(arena, op, token));
-
-            for (const child of inlineExpression(arena, r)) {
-                result.push(child);
-            }
+        if (i > 0 || negative) {
+            result.push(tokenAt(arena, negative ? EnumToken.Sub : EnumToken.Add, term));
         }
-    } else {
-        result.push(token);
+
+        result.push(term);
     }
 
     return result;
+}
+
+/**
+ * the terms of a sum, with their sign: the sign of a subtracted sum is distributed to its terms, `a - (b + c)` is
+ * `a - b - c`, `a - (b - c)` is `a - b + c`. the products and the quotients are terms
+ * @param arena
+ * @param token
+ * @param negative the term is subtracted
+ * @param terms
+ */
+function collectTerms(arena: AstArena, token: Token, negative: boolean, terms: Array<[boolean, Token]>): void {
+    if (arena.dataTypes[token] === EnumToken.BinaryExpressionTokenType) {
+        const op: EnumToken = arena.numericValue[token];
+
+        if (op === EnumToken.Add || op === EnumToken.Sub) {
+            collectTerms(arena, arena.field(token, TokenField.L), negative, terms);
+            collectTerms(arena, arena.field(token, TokenField.R), op === EnumToken.Sub ? !negative : negative, terms);
+            return;
+        }
+    }
+
+    terms.push([negative, token]);
 }
 
 /**

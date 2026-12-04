@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.3.2
+	Version: 2.4.0
 	License: MIT
  */
 import { ColorType, EnumToken } from '../../ast/types.js';
@@ -73,6 +73,15 @@ function alpha(arena, color, alpha) {
             equalsIgnoreCase(arena.resolveString(arena.stringValue[alpha]), "-Infinity")) {
             return null;
         }
+    }
+    // a calculation that is NaN is 0, the infinities are clamped to the range of the alpha channel (0 to 1)
+    if ((arena.dataTypes[alpha] === EnumToken.NumberTokenType ||
+        arena.dataTypes[alpha] === EnumToken.PercentageTokenType) &&
+        !arena.hasFraction(alpha) &&
+        !Number.isFinite(arena.numericValue[alpha])) {
+        const value = arena.numericValue[alpha];
+        const clamped = Number.isNaN(value) || value < 0 ? 0 : 1;
+        arena.resetToken(alpha, arena.dataTypes[alpha], arena.dataTypes[alpha] === EnumToken.PercentageTokenType ? clamped * 100 : clamped);
     }
     if (arena.colorType[color] === ColorType.COLOR_MIX || arena.resolveString(arena.unit[color]) === "rel") {
         const converted = convertColor(arena, color, getColorType(arena, color));

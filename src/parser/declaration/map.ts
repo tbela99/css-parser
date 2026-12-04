@@ -18,6 +18,11 @@ import type { AstArena } from "../../ast/arena.ts";
 
 const propertiesConfig: PropertiesConfig = getConfig();
 
+/**
+ * the properties of the pattern and the number of required properties, by configuration: computed once
+ */
+const mapSettings: WeakMap<ShorthandMapType, { pattern: string[]; requiredCount: number }> = new WeakMap();
+
 interface TokenMap {
     t: Token[];
     value: string[];
@@ -82,6 +87,39 @@ export class PropertyMap {
     protected propertyNames: Map<Token, string> = new Map();
 
     /**
+     * the last shorthand declaration, as it is written
+     */
+    protected shorthand: AstDeclaration = 0;
+
+    /**
+     * the properties set by the declarations that follow the shorthand
+     */
+    protected touched: Set<string> | null = null;
+
+    /**
+     * the declarations as they are written, since the last shorthand
+     */
+    protected originals: AstDeclaration[] = [];
+
+    /**
+     * a declaration is expanded into its longhands: the shorthand, or a side (`border-block-start`)
+     */
+    protected expanded: boolean = false;
+
+    /**
+     * another declaration sets the properties of the shorthand: a declaration that follows it, or an `!important`
+     * declaration. the value of the shorthand is not `0` when every value is the initial value (`border: none` is not
+     * `border: 0`, which sets `border-width: 0`)
+     */
+    public exact: boolean = false;
+
+    /**
+     * the shorthand is computed when every property is set: the omitted properties are set to their initial value,
+     * another declaration sets them (the shorthand is `!important`, or a declaration that precedes it sets them)
+     */
+    public complete: boolean = false;
+
+    /**
      * results shared by the lists of a minification: the default values are parsed once
      */
     protected memo: DeclarationMemo | null;
@@ -93,14 +131,63 @@ export class PropertyMap {
      */
     constructor(arena: AstArena, config: ShorthandMapType, memo: DeclarationMemo | null = null) {
         this.memo = memo;
-        const values: PropertyMapType[] = Object.values(config.properties);
+
+        let settings: { pattern: string[]; requiredCount: number } | undefined = mapSettings.get(config);
+
+        if (settings === undefined) {
+            const pattern: string[] = config.pattern.split(" ");
+            // the properties of the pattern: the properties of the longhands of the sides are not values of the shorthand
+            const values: PropertyMapType[] = pattern.map((property: string) => config.properties[property]);
+
+            settings = {
+                pattern,
+                requiredCount:
+                    values.reduce((acc: number, curr: PropertyMapType): number => (curr.required ? ++acc : acc), 0) ||
+                    values.length,
+            };
+
+            mapSettings.set(config, settings);
+        }
+
+        // shared by the maps of the configuration: not modified
+        this.pattern = settings.pattern;
         this.arena = arena;
-        this.requiredCount =
-            values.reduce((acc: number, curr: PropertyMapType): number => (curr.required ? ++acc : acc), 0) ||
-            values.length;
+        this.requiredCount = settings.requiredCount;
         this.config = config;
         this.declarations = new Map<string, AstDeclaration>();
-        this.pattern = config.pattern.split(/\s/);
+    }
+
+    /**
+     * the shorthands of the properties that have the syntax of the shorthand, by configuration, see
+     * {@link PropertyMap.sides}
+     */
+    protected static cache: WeakMap<ShorthandMapType, Map<string, string[]>> = new WeakMap();
+
+    /**
+     * the shorthands of the properties of the shorthand that have no definition, with their longhands: they have the
+     * syntax of the shorthand. `border-block-start` is `border-block-start-color`, `border-block-start-style` and
+     * `border-block-start-width` in `border-block`. a shorthand with its own definition (`grid-row` in `grid-area`)
+     * is merged by its definition
+     */
+    protected sides(): Map<string, string[]> {
+        let sides: Map<string, string[]> | undefined = PropertyMap.cache.get(this.config);
+
+        if (sides === undefined) {
+            sides = new Map();
+
+            for (const [property, definition] of Object.entries(this.config.properties)) {
+                const shorthand: string | undefined = (definition as { shorthand?: string }).shorthand;
+
+                // @ts-ignore
+                if (shorthand != null && propertiesConfig.map[shorthand]?.pattern == null) {
+                    sides.set(shorthand, [...(sides.get(shorthand) ?? []), property]);
+                }
+            }
+
+            PropertyMap.cache.set(this.config, sides);
+        }
+
+        return sides;
     }
 
     /**
@@ -110,13 +197,89 @@ export class PropertyMap {
     add(declaration: AstDeclaration): this {
         const arena: AstArena = this.arena;
         const nam: string = arena.resolveString(arena.name[declaration]);
+        // a shorthand of the properties of this shorthand, with the syntax of this shorthand: border-block-start and
+        // border-block-end in border-block, see PropertyMap.sides()
+        const longhands: string[] | undefined = this.sides().get(nam);
+
+        if (longhands !== undefined) {
+            const count: number = this.originals.length;
+
+            // the values of the expanded shorthand are the values of its longhands, the omitted values are the
+            // initial values. `border-block-start: 1px` is `border-block-start-width: 1px; border-block-start-style:
+            // none; border-block-start-color: currentcolor`
+            this.matchTypes(declaration);
+
+            for (const longhand of longhands) {
+                // the property of this shorthand that sets the longhand: `border-block-color`
+                // @ts-ignore
+                const property: string = propertiesConfig.properties[longhand]?.shorthand ?? longhand;
+                const values: Token[] = [];
+
+                for (const token of arena.tokens(declaration)) {
+                    if (this.propertyNames.get(token) === property) {
+                        if (values.length > 0) {
+                            values.push(arena.createToken(EnumToken.WhitespaceTokenType));
+                        }
+
+                        values.push(arena.clone(token, true));
+                    }
+                }
+
+                this.add(
+                    arena.createDeclaration(
+                        EnumToken.DeclarationNodeType,
+                        longhand,
+                        values.length > 0
+                            ? values
+                            : this.memo == null
+                              ? parseString(arena, this.config.properties[property].default[0])
+                              : this.memo.parse(arena, this.config.properties[property].default[0]),
+                        null,
+                        null,
+                    ),
+                );
+            }
+
+            this.originals.length = count;
+            this.originals.push(declaration);
+            this.expanded = true;
+            return this;
+        }
+
+        // a shorthand merged into this shorthand, and its longhands: `grid-row` and `grid-row-start` in `grid-area`
+        // @ts-ignore
+        const parent: { map?: string; shorthand: string } | undefined = propertiesConfig.map[nam];
+
+        if (parent != null && parent.map === this.config.shorthand && parent.shorthand !== this.config.shorthand) {
+            if (!this.declarations.has(parent.shorthand)) {
+                this.declarations.set(
+                    parent.shorthand,
+                    // @ts-ignore
+                    new PropertyMap(arena, <ShorthandMapType>propertiesConfig.map[parent.shorthand], this.memo),
+                );
+            }
+
+            (this.declarations.get(parent.shorthand) as PropertyMap).add(declaration);
+            this.originals.push(declaration);
+            return this;
+        }
 
         if (nam === this.config.shorthand) {
+            this.shorthand = declaration;
+            this.originals = [declaration];
+            this.expanded = true;
+            this.touched = null;
             this.declarations.clear();
             this.declarations.set(nam, declaration);
 
             this.matchTypes(declaration);
         } else {
+            if (this.shorthand !== 0) {
+                // @ts-ignore
+                (this.touched ??= new Set()).add(<string>propertiesConfig.properties[nam]?.shorthand ?? nam);
+            }
+            this.originals.push(declaration);
+
             const separator: TokenConfig | null = (this.config.separator as TokenConfig | undefined) ?? null;
 
             // expand shorthand
@@ -295,9 +458,198 @@ export class PropertyMap {
     }
 
     [Symbol.iterator](): IterableIterator<AstDeclaration> {
+        // the shorthands merged into this shorthand (`grid-row` in `grid-area`) follow the shorthand that sets their
+        // properties
+        for (const value of this.declarations.values()) {
+            if (value instanceof PropertyMap) {
+                value.exact ||= this.exact;
+                value.complete ||= this.complete || this.shorthand !== 0;
+            }
+        }
+
+        if (!this.expanded) {
+            return this.computed();
+        }
+
         const arena: AstArena = this.arena;
-        const propertiesMapping = { ...this.config.properties };
-        const patterns = this.config.pattern.split(" ");
+        const iterator: IterableIterator<AstDeclaration> = this.computed();
+        let declarations: AstDeclaration[] = [];
+
+        for (let value = iterator.next(); !value.done; value = iterator.next()) {
+            declarations.push(value.value);
+        }
+
+        // the shorthand
+        if (
+            declarations.length === 1 &&
+            typeof declarations[0] === "number" &&
+            arena.resolveString(arena.name[declarations[0]]) === this.config.shorthand
+        ) {
+            return declarations[Symbol.iterator]();
+        }
+
+        // a shorthand that is not computed from its expanded values is rendered as it is written, followed by the
+        // properties set after it: the omitted values of the shorthand are kept (`flex: 1` sets `flex-basis: 0%`,
+        // `border` resets `border-image`)
+        if (this.shorthand !== 0) {
+            declarations = [this.shorthand];
+
+            for (const [property, value] of this.declarations) {
+                if (value instanceof PropertyMap) {
+                    // @ts-ignore
+                    declarations.push(...value);
+                } else if (this.touched?.has(property)) {
+                    // @ts-ignore
+                    declarations.push(...(value instanceof PropertySet ? value : [value]));
+                }
+            }
+        }
+
+        const length = (declarations: AstDeclaration[]): number =>
+            declarations.reduce(
+                (acc: number, curr: AstDeclaration): number =>
+                    acc + renderValue(arena, curr, { minify: true }).length + 1,
+                0,
+            );
+
+        // the shorthands of the sides, when they are shorter: `border-block-start: blue solid 2px;
+        // border-block-end: solid 2px`
+        const sides: AstDeclaration[] | null = this.sides().size === 0 ? null : this.bySide(declarations);
+
+        if (sides !== null && length(sides) < length(declarations)) {
+            declarations = sides;
+        }
+
+        // the declarations as they are written, when they are not longer
+        return (length(this.originals) <= length(declarations) ? this.originals : declarations)[Symbol.iterator]();
+    }
+
+    /**
+     * the declarations of the properties of the shorthand rendered with the shorthands of the sides, see
+     * {@link PropertyMap.sides}: a side is rendered with its shorthand when every longhand is set, with its longhands
+     * otherwise
+     * @param declarations the declarations of the properties of the shorthand (`border-block-width: 1px 2px`) or of the
+     * longhands of the sides
+     * @returns null if a declaration is not a property of the shorthand
+     */
+    protected bySide(declarations: AstDeclaration[]): AstDeclaration[] | null {
+        const arena: AstArena = this.arena;
+        const values: Map<string, Token[]> = new Map();
+
+        for (const declaration of declarations) {
+            const name: string = arena.resolveString(arena.name[declaration]);
+            const tokens: Token[] = arena
+                .tokens(declaration)
+                .filter(
+                    (token: Token): boolean =>
+                        arena.dataTypes[token] !== EnumToken.WhitespaceTokenType &&
+                        arena.dataTypes[token] !== EnumToken.CommentTokenType,
+                );
+            // @ts-ignore
+            const longhands: string[] | undefined = propertiesConfig.properties[name]?.properties;
+
+            if (this.pattern.includes(name) && longhands != null && tokens.length <= longhands.length) {
+                // a value by longhand, the first value sets the longhands that are omitted: `border-block-width: 1px`
+                longhands.forEach((longhand: string, index: number) => {
+                    values.set(longhand, [tokens[index] ?? tokens[0]]);
+                });
+            } else if (name in this.config.properties && !this.pattern.includes(name)) {
+                values.set(name, tokens);
+            } else {
+                return null;
+            }
+        }
+
+        const result: AstDeclaration[] = [];
+
+        for (const [side, longhands] of this.sides()) {
+            // a value that contains var(), env() or if() is not a value of the shorthand of the side
+            if (
+                !longhands.every(
+                    (longhand: string) =>
+                        values.has(longhand) &&
+                        (values.get(longhand) as Token[]).every(
+                            (token: Token) =>
+                                arena.dataTypes[token] !== EnumToken.WildCardFunctionTokenType &&
+                                arena.dataTypes[token] !== EnumToken.WildCardFunctionTokenDefType,
+                        ),
+                )
+            ) {
+                for (const longhand of longhands) {
+                    if (values.has(longhand)) {
+                        result.push(
+                            arena.createDeclaration(
+                                EnumToken.DeclarationNodeType,
+                                longhand,
+                                (values.get(longhand) as Token[]).map((token: Token) => arena.take(token)),
+                                null,
+                                null,
+                            ),
+                        );
+                    }
+                }
+
+                continue;
+            }
+
+            // the values that are not the initial value
+            const tokens: Token[] = [];
+
+            for (const longhand of longhands) {
+                const value: Token[] = values.get(longhand) as Token[];
+
+                if (
+                    value.length === 1 &&
+                    this.config.properties[longhand].default.includes(
+                        renderValue(arena, value[0], { minify: true }).toLowerCase(),
+                    )
+                ) {
+                    continue;
+                }
+
+                for (const token of value) {
+                    if (tokens.length > 0) {
+                        tokens.push(arena.createToken(EnumToken.WhitespaceTokenType));
+                    }
+
+                    tokens.push(arena.take(token));
+                }
+            }
+
+            result.push(
+                arena.createDeclaration(
+                    EnumToken.DeclarationNodeType,
+                    side,
+                    // every value is the initial value: the exact initial values (`none`)
+                    tokens.length > 0
+                        ? tokens
+                        : parseString(arena, this.config.default.find((value: string) => value !== "0") ?? "none"),
+                    null,
+                    null,
+                ),
+            );
+        }
+
+        return result;
+    }
+
+    /**
+     * the value of the shorthand when every value is the initial value
+     */
+    protected initial(): string {
+        return this.exact
+            ? (this.config.default.find((value: string): boolean => value !== "0") ?? "")
+            : this.config.default[0];
+    }
+
+    /**
+     * the declarations: the shorthand when the declarations are merged
+     */
+    protected computed(): IterableIterator<AstDeclaration> {
+        const arena: AstArena = this.arena;
+        // not modified
+        const propertiesMapping = this.config.properties;
+        const patterns: string[] = this.pattern;
 
         let hasMapping: boolean = false;
 
@@ -382,25 +734,35 @@ export class PropertyMap {
         }
 
         for (property of Object.keys(propertiesMapping)) {
+            const val: AstDeclaration | PropertySet | undefined = <AstDeclaration | PropertySet | undefined>(
+                declarations.get(property)
+            );
+
+            // a set that does not set every property is not a value of the shorthand: `border-top-width: 1px` is not
+            // merged into `border`
+            if (val instanceof PropertySet && !val.isShortHand()) {
+                isShorthand = false;
+                break;
+            }
+
             if (propertiesMapping[property].required) {
-                if (!declarations.has(property)) {
+                if (val === undefined) {
                     isShorthand = false;
                     break;
-                } else {
-                    const val: AstDeclaration | PropertySet = <AstDeclaration | PropertySet>declarations.get(property);
-
-                    if (val instanceof PropertySet && !val.isShortHand()) {
-                        isShorthand = false;
-                        break;
-                    } else {
-                        requiredCount++;
-                    }
                 }
+
+                requiredCount++;
             }
         }
 
         if (requiredCount === 0) {
             requiredCount = declarations.size;
+        }
+
+        // the omitted properties of a shorthand are set to their initial value: the shorthand is not computed when
+        // another declaration sets them (an `!important` shorthand overrides the declarations that are not important)
+        if (this.complete && this.shorthand === 0 && !patterns.every((pattern: string) => declarations.has(pattern))) {
+            isShorthand = false;
         }
 
         if (!isShorthand || requiredCount < this.requiredCount) {
@@ -520,20 +882,29 @@ export class PropertyMap {
                 const filtered: AstDeclaration[] = [];
 
                 for (const declaration of values) {
-                    dec = removeDefaults(declaration);
+                    // the initial values of the shorthand are removed, not the values of the declarations that follow
+                    // it. the initial values are kept when they are set exactly: `0` is not the initial value of
+                    // `border-width`
+                    dec =
+                        this.exact || arena.resolveString(arena.name[declaration]) !== this.config.shorthand
+                            ? declaration
+                            : // the declaration as it is written is kept when other declarations follow it, see
+                              // [Symbol.iterator]()
+                              removeDefaults(values.length === 1 ? declaration : arena.clone(declaration, true));
+
+                    let empty: boolean = true;
 
                     for (const t of arena.tokens(dec)) {
                         if (arena.dataTypes[t] === EnumToken.ImportantTokenType) {
                             isImportant = true;
+                        } else if (arena.dataTypes[t] !== EnumToken.WhitespaceTokenType) {
+                            empty = false;
                         }
+                    }
 
-                        if (
-                            filtered.length === 0 &&
-                            arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
-                            arena.dataTypes[t] !== EnumToken.ImportantTokenType
-                        ) {
-                            filtered.push(dec);
-                        }
+                    // every declaration that has a value: `grid-area: 1/2/3/4; grid-row-start: 5`
+                    if (!empty) {
+                        filtered.push(dec);
                     }
                 }
 
@@ -542,10 +913,10 @@ export class PropertyMap {
                         arena.createDeclaration(
                             EnumToken.DeclarationNodeType,
                             this.config.shorthand,
-                            // inlined: this.parse(this.config.default[0])
+                            // inlined: this.parse(this.initial())
                             this.memo == null
-                                ? parseString(this.arena, this.config.default[0])
-                                : this.memo.parse(this.arena, this.config.default[0]),
+                                ? parseString(this.arena, this.initial())
+                                : this.memo.parse(this.arena, this.initial()),
                             null,
                             null,
                         ),
@@ -575,9 +946,9 @@ export class PropertyMap {
 
                 // @ts-ignore
                 for (const [key, val] of Object.entries(config.mapping)) {
-                    // inlined: this.parse(key)
+                    // compared, not attached: the tokens are not cloned
                     const keys: Token[] =
-                        this.memo == null ? parseString(this.arena, key) : this.memo.parse(this.arena, key);
+                        this.memo == null ? parseString(this.arena, key) : this.memo.template(this.arena, key);
 
                     if (keys.length !== declarationValues.length) {
                         continue;
@@ -656,7 +1027,13 @@ export class PropertyMap {
                             match = matchType(arena, val, curr[1]);
 
                             if (isShorthand) {
-                                isShorthand = match;
+                                // a property that is not multiple has a single value: the values by side of a set
+                                // (`border-width: 1px 2px`) are not a value of `border`
+                                isShorthand =
+                                    match &&
+                                    (props.multiple ||
+                                        !(properties instanceof PropertySet) ||
+                                        !(tokens[curr[0]]?.[current]?.length > 0));
                             }
 
                             if (this.propertyNames.get(val) === property || match) {
@@ -968,10 +1345,10 @@ export class PropertyMap {
 
                         if (curr.length === 0 && this.config.default.length > 0) {
                             curr.push(
-                                // inlined: this.parse(this.config.default[0])
+                                // inlined: this.parse(this.initial())
                                 ...(this.memo == null
-                                    ? parseString(this.arena, this.config.default[0])
-                                    : this.memo.parse(this.arena, this.config.default[0])
+                                    ? parseString(this.arena, this.initial())
+                                    : this.memo.parse(this.arena, this.initial())
                                 ).reduce(
                                     (acc: Token[], curr: Token) => {
                                         if (acc.length > 0) {
@@ -1019,16 +1396,17 @@ export class PropertyMap {
                 }
 
                 if (
+                    !this.exact &&
                     values.length === 1 &&
                     arena.stringValue[values[0]] !== 0 &&
                     this.config.default.includes(arena.resolveString(arena.stringValue[values[0]]).toLowerCase()) &&
-                    this.config.default[0] !== arena.resolveString(arena.stringValue[values[0]]).toLowerCase()
+                    this.initial() !== arena.resolveString(arena.stringValue[values[0]]).toLowerCase()
                 ) {
-                    // inlined: this.parse(this.config.default[0])
+                    // inlined: this.parse(this.initial())
                     values =
                         this.memo == null
-                            ? parseString(this.arena, this.config.default[0])
-                            : this.memo.parse(this.arena, this.config.default[0]);
+                            ? parseString(this.arena, this.initial())
+                            : this.memo.parse(this.arena, this.initial());
                 }
 
                 iterable = [

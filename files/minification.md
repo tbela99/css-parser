@@ -729,17 +729,25 @@ Output:
 
 Below is the list of computed shorthands properties. Minification is fully supported for the properties with a checkmark.
 
-- [ ] ~all~
+- [x] all
 - [x] animation
 - [x] background
 - [x] border
-- [ ] border-block-end
-- [ ] border-block-start
+- [x] border-block
+- [x] border-block-end
+- [x] border-block-start
+- [x] border-block-width
+- [x] border-block-style
+- [x] boder-block-color
 - [x] border-bottom
 - [x] border-color
 - [ ] border-image
-- [ ] border-inline-end
-- [ ] border-inline-start
+- [x] border-inline
+- [x] border-inline-end
+- [x] border-inline-start
+- [x] border-inline-width
+- [x] border-inline-style
+- [x] border-inline-color
 - [x] border-left
 - [x] border-radius
 - [x] border-right
@@ -762,26 +770,40 @@ Below is the list of computed shorthands properties. Minification is fully suppo
 - [x] grid-row
 - [x] grid-template
 - [x] inset
+- [x] inset-block
+- [x] inset-inline
 - [x] list-style
 - [x] margin
 - [x] margin-block
 - [x] margin-inline
 - [ ] mask
+- [ ] mask-border
 - [ ] offset
 - [x] outline
 - [x] overflow
+- [x] overscroll-behavior
 - [x] padding
 - [x] padding-block
 - [x] padding-inline
 - [ ] place-content
 - [ ] place-items
 - [ ] place-self
+- [ ] position-try
 - [x] scroll-margin
+- [x] scroll-margin-block
+- [x] scroll-margin-inline
 - [x] scroll-padding
+- [x] scroll-paddng-block
+- [x] scroll-paddng-inline
 - [x] scroll-timeline
+- [ ] text-box
 - [x] text-decoration
 - [x] text-emphasis
 - [x] transition
+- [ ] view-timeline
+- [ ] -webkit-text-stroke
+- [ ] -webkit-border-before
+- [ ] -webkit-mask-box-image
 
 ### UTF-8 escape sequence
 

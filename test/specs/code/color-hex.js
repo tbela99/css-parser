@@ -201,4 +201,71 @@ export function run(describe, expect, it, transform, parse, render) {
             })).equals(true));
         });
     });
+
+    describe('hex color followed by !important or a comment', function () {
+        // [description, input, expected]
+        const cases = [
+            ['a color that starts with a digit followed by !important', 'a{background-color:#00f!important}', 'a{background-color:blue!important}'],
+            ['a six digits color followed by !important', 'a{color:#0000ff!important}', 'a{color:blue!important}'],
+            ['a color that is not a name followed by !important', 'a{color:#0af!important}', 'a{color:#0af!important}'],
+            ['a color followed by a comment', 'a{color:#00f/**/!important}', 'a{color:blue!important}'],
+            ['a color followed by a comment at the end of the value', 'a{color:#00f/**/}', 'a{color:blue}'],
+            ['a color in a shorthand followed by !important', 'a{border:1px solid #00f!important}', 'a{border:1px solid blue!important}'],
+            ['an id selector that starts with a digit is invalid', '#0af/**/{color:red}', ''],
+            ['a three digits color that is a number followed by !important', 'a{color:#1e3!important}', 'a{color:#1e3!important}'],
+            ['a six digits color that starts with two zeros followed by !important', 'a{color:#00649f!important}', 'a{color:#00649f!important}'],
+        ];
+
+        for (const [description, input, expected] of cases) {
+            it(description, function () {
+                return transform(input, {beautify: false}).then(result => expect(result.code).equals(expected));
+            });
+        }
+
+        it('a color that starts with a digit followed by !important is a color token', function () {
+            return parse('a{color:#00f!important}').then(result => {
+                const arena = result.arena;
+                const declaration = arena.firstChild[arena.firstChild[result.ast]];
+
+                expect(arena.tokens(declaration).map(token => arena.getType(token))).deep.equals([EnumToken.ColorTokenType, EnumToken.ImportantTokenType]);
+                expect(arena.str(arena.firstToken[declaration])).equals('#00f');
+            });
+        });
+    });
+
+    describe('invalid hex colors are kept as they are written', function () {
+        // [description, input, expected]
+        const cases = [
+            ['a hash that starts with a digit', 'a{color:#00fz}', 'a{color:#00fz}'],
+            ['a hash that starts with a digit followed by !important', 'a{color:#00fz!important}', 'a{color:#00fz!important}'],
+            ['a hash that starts with a digit followed by a whitespace and !important', 'a{color:#00fz !important}', 'a{color:#00fz!important}'],
+            ['a hash with a letter that is not a hex digit', 'a{color:#0g}', 'a{color:#0g}'],
+            ['a hash in a shorthand', 'a{background:#00fz url(a.png)}', 'a{background:#00fz url(a.png)}'],
+            ['a hash with five digits', 'a{color:#12345}', 'a{color:#12345}'],
+            ['a hash with one digit', 'a{color:#1}', 'a{color:#1}'],
+            ['a hash that starts with a letter', 'a{color:#abcz}', 'a{color:#abcz}'],
+            ['a valid color that follows an invalid hash is minified', 'a{background:#00fz;color:#00f}', 'a{background:#00fz;color:blue}'],
+            ['an id selector that starts with a digit is invalid', '#1abc{color:red}', ''],
+            ['a compound id selector that starts with a digit is invalid', 'a#0af{color:red}', ''],
+            ['a nested id selector that starts with a digit is invalid', '.a{&#0z{color:red}}', ''],
+            ['an escaped id selector is valid', '#\\31 abc{color:red}', '#\\31 abc{color:red}'],
+            ['an id selector that starts with a letter is valid', '#a1{color:red}', '#a1{color:red}'],
+        ];
+
+        for (const [description, input, expected] of cases) {
+            it(description, function () {
+                return transform(input, {beautify: false}).then(result => expect(result.code).equals(expected));
+            });
+        }
+
+        it('a hash that starts with a digit is a hash token', function () {
+            return parse('a{color:#00fz!important}').then(result => {
+                const arena = result.arena;
+                const declaration = arena.firstChild[arena.firstChild[result.ast]];
+
+                expect(arena.tokens(declaration).map(token => arena.getType(token))).deep.equals([EnumToken.HashTokenType, EnumToken.ImportantTokenType]);
+                expect(arena.str(arena.firstToken[declaration])).equals('#00fz');
+            });
+        });
+    });
 }

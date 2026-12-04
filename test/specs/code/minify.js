@@ -1054,10 +1054,10 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         it("an option given explicitly takes precedence over fastMode", function () {
             // the ast is minified, the rules are not merged (mergeRules of fastMode)
             expect(transformSync(css, { fastMode: true, minify: true }).code).equals(
-                ".a{color:red;width:1px}.b{width:1px;color:red}.c{margin:0 0 0 0;color:blue;.d{color:green}}.e{color:red;width:1px;height:2px}",
+                ".a{color:red;width:1px}.b{width:1px;color:red}.c{margin:0;color:blue;.d{color:green}}.e{color:red;width:1px;height:2px}",
             );
             expect(transformSync(css, { fastMode: true, minify: true, mergeRules: MergeRulesEnum.All }).code).equals(
-                ".a,.b{color:red;width:1px}.c{margin:0 0 0 0;color:blue;.d{color:green}}.e{color:red;width:1px;height:2px}",
+                ".a,.b{color:red;width:1px}.c{margin:0;color:blue;.d{color:green}}.e{color:red;width:1px;height:2px}",
             );
         });
 

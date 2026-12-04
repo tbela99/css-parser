@@ -5,7 +5,7 @@ import localPatch from "./local-patch.json" with { type: "json" };
 // (https://github.com/w3c/webref/tree/main/packages/css), pulled from the remote url. the definitions of the levels of a
 // spec and their extensions are merged (the latest level is used). a new version of the package may introduce breaking
 // changes: the version is updated manually
-const webrefUrl = "https://cdn.jsdelivr.net/npm/@webref/css@8.7.10/css.json";
+const webrefUrl = "https://cdn.jsdelivr.net/npm/@webref/css@8.8.1/css.json";
 // the renamed properties are renamed by the parser (renamedStandardProperties), they are updated manually
 const renamedPropertiesFile = import.meta.dirname! + "/../src/syntax/syntax.ts";
 // the csstree patch, written for mdn-data. the version is pinned: the generated syntax file must not change when a new

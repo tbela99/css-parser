@@ -2,15 +2,15 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.3.2
+	Version: 2.4.0
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
 import { EnumToken } from '../../ast/types.js';
-import { evaluate } from '../../ast/math/expression.js';
+import { buildExpression, evaluate } from '../../ast/math/expression.js';
 import { gcd } from '../../ast/math/math.js';
 import { isFunctionDefType, mediaTypes, tokensfuncDefMap, mFLT, mFGT } from '../../syntax/constants.js';
-import { trimArray, matchAllSyntaxes, createValidationContext, getMFInfo, isMFValue } from '../../validation/match.js';
+import { withoutCommaWhitespace, trimArray, matchAllSyntaxes, createValidationContext, getMFInfo, isMFValue } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum, MediaFeatureType } from '../../validation/parser/typedef.js';
 import { getParsedSyntax } from '../../validation/config.js';
 import { equalsIgnoreCase } from './text.js';
@@ -142,6 +142,16 @@ function parseMediaqueryList(arena, stream, options) {
                     stack.push(stream[i]);
                     continue;
                 }
+                // `<` and `>` are the operators of a range: `(width < 400px)`, `(400px > width)`
+                if (arena.dataTypes[stream[i]] === EnumToken.LiteralTokenType) {
+                    const value = arena.resolveString(arena.stringValue[stream[i]]);
+                    if (value === "<") {
+                        arena.dataTypes[stream[i]] = EnumToken.LtTokenType;
+                    }
+                    else if (value === ">") {
+                        arena.dataTypes[stream[i]] = EnumToken.GtTokenType;
+                    }
+                }
                 switch (arena.dataTypes[stream[i]]) {
                     case EnumToken.ColonTokenType:
                     case EnumToken.LtTokenType:
@@ -197,8 +207,16 @@ function parseMediaqueryList(arena, stream, options) {
                             const index = tokens.indexOf(stack[stack.length - 1]);
                             arena.spanLocation(tokens[index], tokens[index], stream[i]);
                             arena.dataTypes[tokens[index]] = tokensfuncDefMap.get(arena.dataTypes[tokens[index]]);
-                            arena.setTokenList(tokens[index], trimArray(arena, tokens.slice(index + 1, tokens.length - 1)));
+                            arena.setTokenList(tokens[index], withoutCommaWhitespace(arena, trimArray(arena, tokens.slice(index + 1, tokens.length - 1))));
                             tokens.length = index + 1;
+                            // the arguments of calc() are an expression, like in a declaration
+                            if (arena.dataTypes[tokens[index]] === EnumToken.MathFunctionTokenType &&
+                                equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]])) &&
+                                arena.tokenCount(tokens[index]) > 0) {
+                                arena.setTokenList(tokens[index], [
+                                    buildExpression(arena, arena.tokens(tokens[index])),
+                                ]);
+                            }
                             const result = matchAllSyntaxes(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
                             stack.pop();
                             scopes.pop();
@@ -240,7 +258,10 @@ function parseMediaqueryList(arena, stream, options) {
                                                 if (arena.dataTypes[val[l]] === EnumToken.MathFunctionTokenType &&
                                                     arena.resolveString(arena.stringValue[val[l]]) === "calc") {
                                                     const value = evaluate(arena, [val[l]]);
-                                                    if (value.length === 1) {
+                                                    // a calculation that is not computed (`calc(var(--a) * 4)`) keeps its calc()
+                                                    if (value.length === 1 &&
+                                                        arena.dataTypes[value[0]] !==
+                                                            EnumToken.BinaryExpressionTokenType) {
                                                         arena.copyLocation(value[0], val[l]);
                                                         val[l] = value[0];
                                                     }
@@ -297,6 +318,37 @@ function parseMediaqueryList(arena, stream, options) {
                             const index3 = tokens.indexOf(stack.at(-2));
                             let names = trimArray(arena, tokens.slice(index3 + 1, index2));
                             let values = trimArray(arena, tokens.slice(index2 + 1, tokens.length - 1));
+                            // the value is before the name: `(400px <= width)` is `(width >= 400px)`. the operands are
+                            // swapped and the operator is reversed
+                            if (arena.dataTypes[stack[stack.length - 1]] !== EnumToken.ColonTokenType) {
+                                const first = (list) => list.find((n) => arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
+                                    arena.dataTypes[n] !== EnumToken.CommentTokenType);
+                                const left = first(names);
+                                const right = first(values);
+                                if (left !== undefined &&
+                                    right !== undefined &&
+                                    arena.dataTypes[left] !== EnumToken.IdenTokenType &&
+                                    arena.dataTypes[left] !== EnumToken.MediaFeatureTokenType &&
+                                    (arena.dataTypes[right] === EnumToken.IdenTokenType ||
+                                        arena.dataTypes[right] === EnumToken.MediaFeatureTokenType)) {
+                                    [names, values] = [values, names];
+                                    const op = stack[stack.length - 1];
+                                    switch (arena.dataTypes[op]) {
+                                        case EnumToken.LtTokenType:
+                                            arena.dataTypes[op] = EnumToken.GtTokenType;
+                                            break;
+                                        case EnumToken.LteTokenType:
+                                            arena.dataTypes[op] = EnumToken.GteTokenType;
+                                            break;
+                                        case EnumToken.GtTokenType:
+                                            arena.dataTypes[op] = EnumToken.LtTokenType;
+                                            break;
+                                        case EnumToken.GteTokenType:
+                                            arena.dataTypes[op] = EnumToken.LteTokenType;
+                                            break;
+                                    }
+                                }
+                            }
                             const filteredNames = (names).filter((n) => arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
                                 arena.dataTypes[n] !== EnumToken.CommentTokenType);
                             const name = arena.resolveString(arena.stringValue[filteredNames[0]]);
@@ -310,7 +362,9 @@ function parseMediaqueryList(arena, stream, options) {
                                         if (arena.dataTypes[val[l]] === EnumToken.MathFunctionTokenType &&
                                             arena.resolveString(arena.stringValue[val[l]]) === "calc") {
                                             const value = evaluate(arena, [val[l]]);
-                                            if (value.length === 1) {
+                                            // a calculation that is not computed (`calc(var(--a) * 4)`) keeps its calc()
+                                            if (value.length === 1 &&
+                                                arena.dataTypes[value[0]] !== EnumToken.BinaryExpressionTokenType) {
                                                 arena.copyLocation(value[0], val[l]);
                                                 val[l] = value[0];
                                             }

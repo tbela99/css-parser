@@ -2,10 +2,11 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.3.2
+	Version: 2.4.0
 	License: MIT
  */
 import { TokenField } from '../ast/arena.js';
+import { matchesCalcType } from './calc-type.js';
 import { syntaxKey, getParsedSyntax, hasSyntax, getSyntax, getSyntaxConfig } from './config.js';
 import { EnumToken, ColorType } from '../ast/types.js';
 import { ValidationTokenEnum, ValidationSyntaxGroupEnum, MediaFeatureType } from './parser/typedef.js';
@@ -101,6 +102,16 @@ function copyMatch(out, from) {
  */
 const funcTypes = Array.from(tokensfuncDefMap.values());
 funcTypes.push(EnumToken.FunctionTokenType, EnumToken.PseudoClassFuncTokenType);
+/**
+ * the arguments of a function without the whitespace around the commas: `min(1px, 2px)` is `min(1px,2px)`
+ * @param arena
+ * @param tokens
+ */
+function withoutCommaWhitespace(arena, tokens) {
+    return tokens.filter((token, index) => arena.dataTypes[token] !== EnumToken.WhitespaceTokenType ||
+        (arena.dataTypes[tokens[index - 1]] !== EnumToken.CommaTokenType &&
+            arena.dataTypes[tokens[index + 1]] !== EnumToken.CommaTokenType));
+}
 /**
  * trim leading and trailing whitespace
  * @param arena
@@ -200,6 +211,17 @@ function getMFInfo(featureName) {
  * - valid: boolean. true the media feaure is known or is a custom property. false otherwise
  * - success: boolean. validation result
  */
+/**
+ * the type of the math functions that are the value of a media feature, by type of media feature
+ */
+const mediaFeatureCalcTypes = new Map([
+    [MediaFeatureType.LengthType, "length"],
+    [MediaFeatureType.IntergerType, "integer"],
+    [MediaFeatureType.NumberType, "number"],
+    [MediaFeatureType.ResolutionType, "resolution"],
+    [MediaFeatureType.RatioType, "number"],
+    [MediaFeatureType.BooleanType, "integer"],
+]);
 function isMFValue(arena, featureName, tokens, isMFRange) {
     // mf-value: <number> | <dimension> | <ident> | <ratio>
     tokens = tokens.filter((token) => arena.dataTypes[token] !== EnumToken.WhitespaceTokenType &&
@@ -219,6 +241,11 @@ function isMFValue(arena, featureName, tokens, isMFRange) {
     }
     // @ts-expect-error
     const mediaFeature = config.mediaFeatures[featureName];
+    // a math function: its type is the type of the feature (`(width >= min(1px, 2px))`, `(aspect-ratio >= calc(1/2))`)
+    if (tokens.length === 1 && arena.dataTypes[tokens[0]] === EnumToken.MathFunctionTokenType) {
+        const syntax = mediaFeatureCalcTypes.get(mediaFeature.type);
+        return { valid: true, success: syntax !== undefined && matchesCalcType(arena, tokens[0], syntax) };
+    }
     switch (mediaFeature.type) {
         case MediaFeatureType.BooleanType:
             return {
@@ -2384,6 +2411,54 @@ function peekFeatureTokens(arena, context) {
     return tokens;
 }
 /**
+ * the numeric types that accept a math function (calc(), min(), atan2(), ...)
+ */
+const calcTypes = new Set([
+    "number",
+    "zero",
+    "integer",
+    "percentage",
+    "dimension",
+    "length",
+    "length-percentage",
+    "angle",
+    "angle-percentage",
+    "time",
+    "time-percentage",
+    "frequency",
+    "frequency-percentage",
+    "resolution",
+    "flex",
+    "calc-sum",
+    "calc-product",
+]);
+/**
+ * the math functions that are not calculations: `minmax()`, `repeat()`, `fit-content()`
+ */
+const notCalculationFunctions = new Set(["minmax", "repeat", "fit-content"]);
+/**
+ * true if the operands of a binary expression are calculations: an operand that is a binary expression is matched
+ * the same way (`calc((100px + 1px) * 2)`), the other operands are matched with `<calc-sum>`
+ * @param arena
+ * @param token the binary expression
+ * @param options
+ */
+function matchCalcOperands(arena, token, options) {
+    for (const field of [TokenField.L, TokenField.R]) {
+        const operand = arena.field(token, field);
+        if (arena.dataTypes[operand] === EnumToken.BinaryExpressionTokenType) {
+            if (!matchCalcOperands(arena, operand, options)) {
+                return false;
+            }
+            continue;
+        }
+        if (!matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [operand]), options).success) {
+            return false;
+        }
+    }
+    return true;
+}
+/**
  * matches a property
  * @param arena
  * @param property
@@ -2396,28 +2471,17 @@ function matchProperty(arena, property, context, options) {
     const token = context.peek();
     // inlined: arena.typeOf(token)
     let t = (token == null ? null : arena.dataTypes[token]);
+    // a math function (calc(), min(), atan2(), ...) of a numeric type: its arguments are matched, then its type is
+    // checked (see matchesCalcType()). minmax(), repeat() and fit-content() are not calculations
     let checkCalc = (t === EnumToken.MathFunctionTokenDefType || t === EnumToken.MathFunctionTokenType) &&
-        [
-            "number",
-            "zero",
-            "integer",
-            "percentage",
-            "dimension",
-            "length-percentage",
-            "length",
-            "time",
-            "calc-sum",
-            "calc-product",
-        ].includes(property.val);
-    if (checkCalc && !["number", "zero", "integer", "percentage", "length-percentage"].includes(property.val)) {
-        checkCalc = arena.resolveString(arena.stringValue[token]) === "calc";
-    }
+        calcTypes.has(property.val) &&
+        !notCalculationFunctions.has(arena.resolveString(arena.stringValue[token]).toLowerCase());
     if (checkCalc) {
         let result;
         const syntax = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[token]) + "()")?.[0]?.chi;
         if (t === EnumToken.MathFunctionTokenType) {
             result = matchSyntax(arena, syntax, createValidationContext(arena, arena.tokens(token)), options);
-            if (result.success && result.context.done()) {
+            if (result.success && result.context.done() && matchesCalcType(arena, token, property.val)) {
                 context.next();
                 return {
                     success: true,
@@ -2432,7 +2496,7 @@ function matchProperty(arena, property, context, options) {
         else {
             const range = context.peekRange();
             result = matchSyntax(arena, syntax, createValidationContext(arena, range, 1, range.length - 1), options);
-            if (result.success) {
+            if (result.success && matchesCalcType(arena, range, property.val)) {
                 context.update(range.at(-1));
                 return {
                     success: true,
@@ -2510,11 +2574,7 @@ function matchProperty(arena, property, context, options) {
             const token = context.peek();
             // inlined: arena.typeOf(token)
             if (arena.dataTypes[token] === EnumToken.BinaryExpressionTokenType) {
-                let result = matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [arena.field(token, TokenField.L)]), options);
-                if (result.success) {
-                    result = matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [arena.field(token, TokenField.R)]), options);
-                }
-                success = result.success;
+                success = matchCalcOperands(arena, token, options);
                 break;
             }
             const result = matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), context.slice(), options);
@@ -2973,15 +3033,18 @@ function matchProperty(arena, property, context, options) {
         case "size-feature": {
             // <mf-name> | <mf-name> : <mf-value> | <mf-range>. the feature is validated by the at-rule parser
             const filteredRange = peekFeatureTokens(arena, context);
+            // the value before the operator may have several tokens: `(1/1 < aspect-ratio)`, `(calc(1px) <= width)`
             success =
                 filteredRange.length === 1
                     ? arena.dataTypes[filteredRange[0]] === EnumToken.IdenTokenType ||
                         arena.dataTypes[filteredRange[0]] === EnumToken.DashedIdenTokenType
                     : filteredRange.length > 2 &&
-                        (mFLT.has(arena.dataTypes[filteredRange[1]]) ||
-                            mFGT.has(arena.dataTypes[filteredRange[1]]) ||
-                            arena.dataTypes[filteredRange[1]] === EnumToken.ColonTokenType ||
-                            arena.dataTypes[filteredRange[1]] === EnumToken.DelimTokenType);
+                        filteredRange.some((token, index) => index > 0 &&
+                            index < filteredRange.length - 1 &&
+                            (mFLT.has(arena.dataTypes[token]) ||
+                                mFGT.has(arena.dataTypes[token]) ||
+                                arena.dataTypes[token] === EnumToken.ColonTokenType ||
+                                arena.dataTypes[token] === EnumToken.DelimTokenType));
             if (success) {
                 context.update(filteredRange.at(-1));
             }
@@ -2997,14 +3060,17 @@ function matchProperty(arena, property, context, options) {
         case "style-feature": {
             // <style-feature-plain> | <style-feature-boolean> | <style-range>
             const filteredRange = peekFeatureTokens(arena, context);
+            // the value before the operator may have several tokens
             success =
                 filteredRange.length === 1
                     ? arena.dataTypes[filteredRange[0]] === EnumToken.IdenTokenType ||
                         arena.dataTypes[filteredRange[0]] === EnumToken.DashedIdenTokenType
                     : filteredRange.length > 2 &&
-                        (mFLT.has(arena.dataTypes[filteredRange[1]]) ||
-                            mFGT.has(arena.dataTypes[filteredRange[1]]) ||
-                            arena.dataTypes[filteredRange[1]] === EnumToken.ColonTokenType);
+                        filteredRange.some((token, index) => index > 0 &&
+                            index < filteredRange.length - 1 &&
+                            (mFLT.has(arena.dataTypes[token]) ||
+                                mFGT.has(arena.dataTypes[token]) ||
+                                arena.dataTypes[token] === EnumToken.ColonTokenType));
             if (success) {
                 context.update(filteredRange.at(-1));
             }
@@ -3249,4 +3315,4 @@ function matchRepeatableSyntax(arena, syntax, context, options) {
     };
 }
 
-export { ValidationTokenContext, createValidationContext, funcTypes, getMFInfo, isCssWideKeyword, isMFValue, isValidDeclarationValue, matchAllSyntaxes, matchDeclarationSyntax, matchOccurenceSyntax, matchProperty, matchSelectorSyntax, matchSimpleSelector, selectorFunctionSyntax, trimArray };
+export { ValidationTokenContext, createValidationContext, funcTypes, getMFInfo, isCssWideKeyword, isMFValue, isValidDeclarationValue, matchAllSyntaxes, matchDeclarationSyntax, matchOccurenceSyntax, matchProperty, matchSelectorSyntax, matchSimpleSelector, selectorFunctionSyntax, trimArray, withoutCommaWhitespace };

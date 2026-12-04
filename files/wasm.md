@@ -14,7 +14,7 @@ It is faster than the TypeScript library and slower than the [native build](./na
 
 | Package | Runs in | Speed |
 |---------|---------|-------|
-| [`@tbela99/rust-css-parser-napi`](./native.md) | Node.js on macOS and Linux | the fastest |
+| [`@tbela99/rust-css-parser-napi`](./native.md) | Node.js on macOS, Linux and Windows | the fastest |
 | `@tbela99/rust-css-parser-wasm` | Node.js, the browsers | faster than TypeScript, slower than N-API |
 
 The source code is in the [rust-css-parser](https://github.com/tbela99/rust-css-parser) repository.
@@ -87,7 +87,11 @@ WebAssembly module is fetched when the import is evaluated, then `transformSync(
 <pre id="output"></pre>
 
 <script type="module">
+<<<<<<< HEAD
     import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/rust-css-parser-wasm@2.3.2/dist/web.js';
+=======
+    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/rust-css-parser-wasm@2.3.3/dist/web.js';
+>>>>>>> 131f3f039a42467cc8bbb3c85d404e1fdf7281a7
 
     const input = document.getElementById('input');
     const output = document.getElementById('output');
@@ -120,7 +124,11 @@ name of the package to its url: the modules import `@tbela99/rust-css-parser-was
 <script type="importmap">
     {
         "imports": {
+<<<<<<< HEAD
             "@tbela99/rust-css-parser-wasm": "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.3.2/dist/web.js"
+=======
+            "@tbela99/rust-css-parser-wasm": "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.3.3/dist/web.js"
+>>>>>>> 131f3f039a42467cc8bbb3c85d404e1fdf7281a7
         }
     }
 </script>

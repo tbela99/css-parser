@@ -1373,8 +1373,8 @@ color: blue;
  .s {
   top: calc(NaN*1px);
   line-height: calc(NaN);
-  color: alpha(from red/calc(NaN));
-  background: alpha(from red/calc(1/0));
+  color: #f000;
+  background: red;
   height: calc(1px*NaN);
   width: calc(NaN);
   margin-left: calc(1/0);

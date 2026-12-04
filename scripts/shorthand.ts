@@ -10,8 +10,17 @@ import type {
     ShorthandType,
     SinglePropertyTypeMapping,
 } from "../src/@types/index.d.ts";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import process from "node:process";
+// the modules of the library are loaded in the order of the entry point: syntax.ts has circular imports
+import "../src/node.ts";
+import { pseudoAliasMap } from "../src/syntax/syntax.ts";
+
+/**
+ * the css definitions of the W3C Webref repository, see scripts/webref.ts (same version): the shorthands, the
+ * properties they reset and the logical property groups. `CSS_WEBREF` is a local file or an url that replaces it
+ */
+const webrefUrl: string = process.env.CSS_WEBREF ?? "https://cdn.jsdelivr.net/npm/@webref/css@8.8.1/css.json";
 
 function createProperties(data: ShorthandPropertyType) {
     const map: string = <string>data.map;
@@ -40,6 +49,8 @@ function createMap(data: ShorthandDef, fields: Array<ShorthandType>) {
 
             return Object.assign(acc, {
                 [curr.shorthand]: {
+                    // the parent shorthand: `grid-row-start` is merged into `grid-area`, `outline-color` into `outline`
+                    map: (<ShorthandType>curr).properties.map ?? (<ShorthandDef>data).map ?? data.shorthand,
                     shorthand: data.shorthand,
                 },
             });
@@ -200,6 +211,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 properties: {
                     keywords: ["max-content", "min-content", "fit-content", "fit-content", "content", "auto"],
                     default: [],
+                    // `flex: 1` is `flex: 1 1 0%`, the initial value is `auto`: `flex-grow: 1` is not `flex: 1`
+                    required: true,
                     types: ["Length", "Perc"],
                 },
             },
@@ -444,6 +457,216 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     ],
     [
         {
+            shorthand: "border-block",
+            pattern: "border-block-color border-block-style border-block-width",
+            keywords: ["none"],
+            default: ["0", "none"],
+        },
+        [
+            {
+                shorthand: "border-block-color",
+                properties: {},
+            },
+            {
+                shorthand: "border-block-style",
+                properties: {},
+            },
+            {
+                shorthand: "border-block-width",
+                properties: {},
+            },
+            // the longhands of the sides: border-block-start and border-block-end have the syntax of border-block
+            {
+                shorthand: "border-block-start-color",
+                properties: {
+                    map: "border-block",
+                    shorthand: "border-block-start",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-block-start-style",
+                properties: {
+                    map: "border-block",
+                    shorthand: "border-block-start",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-block-start-width",
+                properties: {
+                    map: "border-block",
+                    shorthand: "border-block-start",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+            {
+                shorthand: "border-block-end-color",
+                properties: {
+                    map: "border-block",
+                    shorthand: "border-block-end",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-block-end-style",
+                properties: {
+                    map: "border-block",
+                    shorthand: "border-block-end",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-block-end-width",
+                properties: {
+                    map: "border-block",
+                    shorthand: "border-block-end",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            shorthand: "border-inline",
+            pattern: "border-inline-color border-inline-style border-inline-width",
+            keywords: ["none"],
+            default: ["0", "none"],
+        },
+        [
+            {
+                shorthand: "border-inline-color",
+                properties: {},
+            },
+            {
+                shorthand: "border-inline-style",
+                properties: {},
+            },
+            {
+                shorthand: "border-inline-width",
+                properties: {},
+            },
+            // the longhands of the sides: border-inline-start and border-inline-end have the syntax of border-inline
+            {
+                shorthand: "border-inline-start-color",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-start",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-inline-start-style",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-start",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-inline-start-width",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-start",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+            {
+                shorthand: "border-inline-end-color",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-end",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-inline-end-style",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-end",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-inline-end-width",
+                properties: {
+                    map: "border-inline",
+                    shorthand: "border-inline-end",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+        ],
+    ],
+    [
+        {
             shorthand: "list-style",
             pattern: "list-style-type list-style-position list-style-image",
             keywords: ["none", "outside"],
@@ -489,38 +712,6 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
         ],
     ],
 
-    [
-        {
-            shorthand: "overflow",
-            pattern: "overflow-x overflow-y",
-            keywords: ["auto", "visible", "hidden", "clip", "scroll"],
-            default: [],
-            mapping: {
-                "visible visible": "visible",
-                "auto auto": "auto",
-                "hidden hidden": "hidden",
-                "scroll scroll": "scroll",
-            },
-        },
-        [
-            {
-                shorthand: "overflow-x",
-                properties: {
-                    default: [],
-                    types: [],
-                    keywords: ["auto", "visible", "hidden", "clip", "scroll"],
-                },
-            },
-            {
-                shorthand: "overflow-y",
-                properties: {
-                    default: [],
-                    types: [],
-                    keywords: ["auto", "visible", "hidden", "clip", "scroll"],
-                },
-            },
-        ],
-    ],
     [
         {
             shorthand: "outline",
@@ -894,16 +1085,11 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             keywords: ["auto"],
             default: ["auto"],
             multiple: false,
-            expandShorthands: true,
             separator: { typ: "Literal", val: "/" },
             mapping: {
                 "auto/auto": "auto",
                 "auto/auto/auto": "auto",
                 "auto/auto/auto/auto": "auto",
-            },
-            expandedProperties: {
-                "grid-row": ["grid-row-start", "grid-row-end"],
-                "grid-column": ["grid-column-start", "grid-column-end"],
             },
         },
         [
@@ -971,6 +1157,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "grid-row-start",
                 properties: {
                     map: "grid-area",
+                    // both lines are set: `grid-row: auto/2` is not `grid-row: /2`
+                    required: true,
                     types: ["Iden", "Number"],
                     default: ["auto"],
                     multiple: true,
@@ -981,6 +1169,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "grid-row-end",
                 properties: {
                     map: "grid-area",
+                    // both lines are set: `grid-row: auto/2` is not `grid-row: /2`
+                    required: true,
                     types: ["Iden", "Number"],
                     default: ["auto"],
                     prefix: { typ: "Literal", val: "/" },
@@ -1008,6 +1198,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "grid-column-start",
                 properties: {
                     map: "grid-area",
+                    // both lines are set: `grid-row: auto/2` is not `grid-row: /2`
+                    required: true,
                     types: ["Iden", "Number"],
                     default: ["auto"],
                     multiple: true,
@@ -1018,6 +1210,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "grid-column-end",
                 properties: {
                     map: "grid-area",
+                    // both lines are set: `grid-row: auto/2` is not `grid-row: /2`
+                    required: true,
                     types: ["Iden", "Number"],
                     default: ["auto"],
                     multiple: true,
@@ -1079,6 +1273,20 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     <ShorthandMapType>{},
 );
 
+// the shorthands of the properties of a shorthand that have no definition are merged into the shorthand:
+// `border-block-start` into `border-block`. the shorthands with their own definition (`grid-row`) are merged by their
+// definition
+for (const definition of Object.values(map)) {
+    // @ts-ignore
+    for (const property of Object.values(definition.properties ?? {}) as PropertyMapType[]) {
+        // @ts-ignore
+        if (property.shorthand != null && map[property.shorthand] == null) {
+            // @ts-ignore
+            map[property.shorthand] = { map: definition.map ?? definition.shorthand, shorthand: definition.shorthand };
+        }
+    }
+}
+
 /*
 
 
@@ -1113,6 +1321,25 @@ export const properties: PropertySetType = [
         multiple: false,
         separator: null,
         keywords: ["auto"],
+    },
+    {
+        // a value sets both properties: `overflow: auto` is `overflow-x: auto; overflow-y: auto`
+        shorthand: "overflow",
+        properties: ["overflow-x", "overflow-y"],
+        types: [],
+        multiple: false,
+        separator: null,
+        keywords: ["auto", "visible", "hidden", "clip", "scroll"],
+    },
+    {
+        // a value sets both properties: `overscroll-behavior: contain` is `overscroll-behavior-x: contain;
+        // overscroll-behavior-y: contain`
+        shorthand: "overscroll-behavior",
+        properties: ["overscroll-behavior-x", "overscroll-behavior-y"],
+        types: [],
+        multiple: false,
+        separator: null,
+        keywords: ["auto", "contain", "none"],
     },
     {
         shorthand: "margin-inline",
@@ -1217,6 +1444,54 @@ export const properties: PropertySetType = [
         default: ["currentcolor"],
         keywords: [],
     },
+    {
+        shorthand: "border-block-width",
+        map: "border-block",
+        properties: ["border-block-start-width", "border-block-end-width"],
+        types: ["Length", "Perc"],
+        default: ["medium"],
+        keywords: ["thin", "medium", "thick"],
+    },
+    {
+        shorthand: "border-block-style",
+        map: "border-block",
+        properties: ["border-block-start-style", "border-block-end-style"],
+        types: [],
+        default: ["none"],
+        keywords: ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"],
+    },
+    {
+        shorthand: "border-block-color",
+        map: "border-block",
+        properties: ["border-block-start-color", "border-block-end-color"],
+        types: ["Color"],
+        default: ["currentcolor"],
+        keywords: [],
+    },
+    {
+        shorthand: "border-inline-width",
+        map: "border-inline",
+        properties: ["border-inline-start-width", "border-inline-end-width"],
+        types: ["Length", "Perc"],
+        default: ["medium"],
+        keywords: ["thin", "medium", "thick"],
+    },
+    {
+        shorthand: "border-inline-style",
+        map: "border-inline",
+        properties: ["border-inline-start-style", "border-inline-end-style"],
+        types: [],
+        default: ["none"],
+        keywords: ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"],
+    },
+    {
+        shorthand: "border-inline-color",
+        map: "border-inline",
+        properties: ["border-inline-start-color", "border-inline-end-color"],
+        types: ["Color"],
+        default: ["currentcolor"],
+        keywords: [],
+    },
 ].reduce(
     (acc: PropertySetType, data) => {
         if (data.map) {
@@ -1276,7 +1551,205 @@ export const property = {
     },
 } as Record<string, SinglePropertyTypeMapping>;
 
-const result = JSON.stringify({ properties, map, property });
+/**
+ * webref property definition
+ */
+interface WebrefProperty {
+    name: string;
+    longhands?: string[];
+    resetLonghands?: string[];
+    legacyAliasOf?: string;
+    logicalPropertyGroup?: string;
+}
+
+const webref: { properties: WebrefProperty[] } = JSON.parse(
+    /^https?:/.test(webrefUrl)
+        ? await fetch(webrefUrl).then((response: Response) => {
+              if (!response.ok) {
+                  throw new Error(`${webrefUrl}: ${response.status} ${response.statusText}`);
+              }
+
+              return response.text();
+          })
+        : await readFile(webrefUrl, { encoding: "utf-8" }),
+);
+
+const definitions: Map<string, WebrefProperty> = new Map(
+    webref.properties.map((property: WebrefProperty) => [property.name, property]),
+);
+
+// the vendor prefixed aliases: the webref legacy aliases, then the local aliases of the properties
+const aliases: Map<string, string> = new Map();
+
+for (const property of webref.properties) {
+    if (property.legacyAliasOf != null) {
+        aliases.set(property.name, property.legacyAliasOf);
+    }
+}
+
+for (const [alias, name] of Object.entries(pseudoAliasMap)) {
+    if (alias.startsWith("-") && !aliases.has(alias) && !definitions.has(alias) && definitions.has(name)) {
+        aliases.set(alias, name);
+    }
+}
+
+/**
+ * the longhands a property sets or resets, expanded recursively: `border` resets `border-image`
+ * @param name
+ */
+function affected(name: string): Set<string> {
+    const result: Set<string> = new Set();
+    const property: WebrefProperty | undefined = definitions.get(aliases.get(name) ?? name);
+    const stack: string[] = [aliases.get(name) ?? name, ...(property?.resetLonghands ?? [])];
+
+    while (stack.length > 0) {
+        const current: string = stack.pop() as string;
+        const longhands: string[] | undefined = definitions.get(current)?.longhands;
+
+        if (longhands == null || longhands.length === 0) {
+            result.add(current);
+        } else {
+            stack.push(...longhands);
+        }
+    }
+
+    return result;
+}
+
+/**
+ * true if two longhands may set the same value: the same property, or a flow-relative (logical) and a physical
+ * property of the same logical property group, depending on the writing mode (`margin-block-start` and `margin-top`)
+ * @param a
+ * @param b
+ */
+function overlap(a: string, b: string): boolean {
+    const logical = (name: string): boolean => /(^|-)(block|inline|start|end)(-|$)/.test(name);
+    const group: string | undefined = definitions.get(a)?.logicalPropertyGroup;
+
+    return a === b || (group != null && group === definitions.get(b)?.logicalPropertyGroup && logical(a) !== logical(b));
+}
+
+/**
+ * the key of the group of declarations a property is merged into: the parent shorthand (`map`), or the shorthand
+ * @param name
+ */
+function groupOf(name: string): string | null {
+    // @ts-ignore
+    const definition: { map?: string; shorthand: string } | undefined = properties[name] ?? map[name];
+
+    return definition == null ? null : (definition.map ?? definition.shorthand);
+}
+
+/**
+ * the properties that set or reset a longhand of a group of declarations and that are not in the group, by group: the
+ * longhands of the group that follow such a property are not merged with the longhands that precede it. `all`
+ * overrides every group
+ */
+export const overrides: Record<string, string[]> = {};
+
+const members: Map<string, Set<string>> = new Map();
+
+for (const name of new Set([...Object.keys(properties), ...Object.keys(map)])) {
+    const group: string | null = groupOf(name);
+
+    if (group != null) {
+        if (!members.has(group)) {
+            members.set(group, new Set());
+        }
+
+        members.get(group)!.add(name);
+    }
+}
+
+const names: string[] = [...new Set([...definitions.keys(), ...aliases.keys()])].sort();
+
+for (const [group, properties] of members) {
+    const longhands: string[] = [...properties].flatMap((property: string) => [...affected(property)]);
+
+    overrides[group] = [
+        "all",
+        ...names.filter(
+            (name: string) =>
+                name !== "all" &&
+                !properties.has(name) &&
+                [...affected(name)].some((value: string) =>
+                    longhands.some((longhand: string) => overlap(value, longhand)),
+                ),
+        ),
+    ];
+}
+
+/**
+ * the longhands set by a standard shorthand, expanded recursively: `border-block` sets `border-block-start-color`, ...
+ * a declaration that follows an `!important` declaration is overridden when the `!important` declaration sets every
+ * longhand it sets, see PropertyList.addDeclaration(). the longhands that are only reset (`resetLonghands`) are not
+ * included: some are defined by drafts that the browsers do not implement (`background` resets
+ * `background-blend-mode`). the legacy aliases and the vendor prefixed properties are not expanded: they are
+ * fallbacks. `all` is handled separately
+ */
+export const longhands: Record<string, string[]> = {};
+
+/**
+ * the longhands set by a property, expanded recursively, without the longhands that are only reset
+ * @param name
+ */
+function setLonghands(name: string): Set<string> {
+    const result: Set<string> = new Set();
+    const stack: string[] = [name];
+
+    while (stack.length > 0) {
+        const current: string = stack.pop() as string;
+        const values: string[] | undefined = definitions.get(current)?.longhands;
+
+        if (values == null || values.length === 0) {
+            result.add(current);
+        } else {
+            stack.push(...values);
+        }
+    }
+
+    return result;
+}
+
+for (const property of webref.properties) {
+    if (property.name !== "all" && property.legacyAliasOf == null && !property.name.startsWith("-")) {
+        const values: string[] = [...setLonghands(property.name)].sort();
+
+        if (values.length > 1 || values[0] !== property.name) {
+            longhands[property.name] = values;
+        }
+    }
+}
+
+/**
+ * the shorthands of a width, a style and a color (`border`, `border-top`, `border-block-start`, `outline`,
+ * `column-rule`), with the properties that set their style. `none` is minified into `0`: the shorthand accepts `none`
+ * and its width accepts `0`, a border, an outline or a column rule whose style is `none` is not drawn. `none` is
+ * kept when a declaration that sets the style overrides it, see PropertyList.minifyNone(): the width would be used,
+ * `border-style: solid !important; border: none` has a medium border, `border: 0` has no border
+ */
+export const zero: Record<string, string[]> = {};
+
+for (const name of names) {
+    const values: string[] = [...setLonghands(aliases.get(name) ?? name)];
+
+    if (
+        values.length > 1 &&
+        values.every((value: string): boolean => /-(width|style|color)$/.test(value)) &&
+        values.some((value: string): boolean => value.endsWith("-style")) &&
+        values.some((value: string): boolean => value.endsWith("-width"))
+    ) {
+        const styles: string[] = values.filter((value: string): boolean => value.endsWith("-style"));
+
+        zero[name] = names.filter((other: string): boolean =>
+            [...affected(other)].some((value: string): boolean =>
+                styles.some((style: string): boolean => overlap(value, style)),
+            ),
+        );
+    }
+}
+
+const result = JSON.stringify({ properties, map, property, overrides, longhands, zero });
 
 const outputDirectory = process.env.CSS_DATA_OUTPUT_DIR ?? import.meta.dirname + "/../src/data";
 await writeFile(outputDirectory + "/properties.json", result);

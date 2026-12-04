@@ -5,6 +5,8 @@
 /ROADMAP.draft.md
 /SYNTAX-CHANGELOG.md
 /src/data/validation.origins.json
+/src/data/syntax-report.json
+/benchmark/bun.lock
 /.idea
 /.DS_Store
 /ROADMAP.md
