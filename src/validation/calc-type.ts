@@ -647,6 +647,18 @@ function tokenType(arena: AstArena, token: Token): TypeResult {
 }
 
 /**
+ * true if two values of a calculation can be added (`+`, `-`): they have the same type, or one is a percentage and the
+ * other is a base type (`0% + 1px`, `0px + 1em`). `0px + 1s` and `0 + 1px` cannot be added. the values that cannot be
+ * typed (`var()`) can be added
+ * @param arena
+ * @param a
+ * @param b
+ */
+export function canAdd(arena: AstArena, a: Token, b: Token): boolean {
+    return add(tokenType(arena, a), tokenType(arena, b)) !== null;
+}
+
+/**
  * the base types and the percentage types: `<length>` is a length, `<length-percentage>` a length or a percentage
  */
 const expected: Map<string, { base: Base | null; percent: boolean }> = new Map([

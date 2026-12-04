@@ -167,7 +167,7 @@ content: '\\21 now\\21';
                 minify: true,
             }).then((result) =>
                 expect(result.code).equals(
-                    `@media (width<=575.98px) and (prefers-reduced-motion:reduce){.offcanvas-sm{transition:0s}}`,
+                    `@media (width<=575.98px) and (prefers-reduced-motion:reduce){.offcanvas-sm{transition:none}}`,
                 ),
             );
         });
@@ -639,7 +639,7 @@ content: '\\21 now\\21';
 }
 
 `;
-        return transform(file).then((result) => expect(result.code).equals(`.selector{background:0 0;transition:0s}`));
+        return transform(file).then((result) => expect(result.code).equals(`.selector{background:0 0;transition:none}`));
     });
 
     it("namespace selector attribute #24", function () {
@@ -651,7 +651,7 @@ content: '\\21 now\\21';
 }
 
 `;
-        return transform(file).then((result) => expect(result.code).equals(`.selector{background:red;transition:0s}`));
+        return transform(file).then((result) => expect(result.code).equals(`.selector{background:red;transition:none}`));
     });
 
     it("namespace selector attribute #25", function () {
@@ -664,7 +664,7 @@ content: '\\21 now\\21';
 
 `;
         return transform(file).then((result) =>
-            expect(result.code).equals(`.selector{background:padding-box red;transition:0s}`),
+            expect(result.code).equals(`.selector{background:padding-box red;transition:none}`),
         );
     });
 
@@ -678,7 +678,7 @@ content: '\\21 now\\21';
 
 `;
         return transform(file).then((result) =>
-            expect(result.code).equals(`.selector{background:border-box padding-box red;transition:0s}`),
+            expect(result.code).equals(`.selector{background:border-box padding-box red;transition:none}`),
         );
     });
 
@@ -692,7 +692,7 @@ content: '\\21 now\\21';
 
 `;
         return transform(file).then((result) =>
-            expect(result.code).equals(`.selector{background:border-box red;transition:0s}`),
+            expect(result.code).equals(`.selector{background:border-box red;transition:none}`),
         );
     });
 
@@ -1055,7 +1055,7 @@ content: '\\21 now\\21';
             beautify: true,
         }).then((result) =>
             expect(result.code).equals(`.markdown-body kbd {
- background: #fff url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3e%3cpath fill='%2328a745' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e")center right 1.75rem/calc(.75em + .375rem)calc(.75em + .375rem)calc(.75em + .375rem)no-repeat
+ background: #fff url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3e%3cpath fill='%2328a745' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e")center right 1.75rem/calc(.75em + .375rem)calc(.75em + .375rem)no-repeat
 }`),
         );
     });
@@ -1103,6 +1103,24 @@ div-2 {
  }
 }`),
         );
+    });
+
+    // a number of stroke-width is a length in px
+    it("stroke-width in px #47", function () {
+        const cases = [
+            ["stroke-width:2px", "stroke-width:2"],
+            ["stroke-width:1.5px", "stroke-width:1.5"],
+            ["stroke-width:.5PX", "stroke-width:.5"],
+            ["stroke-width:1px, 2px", "stroke-width:1,2"],
+            ["stroke-width:2px !important", "stroke-width:2!important"],
+            ["stroke-width:2em", "stroke-width:2em"],
+            ["stroke-width:10%", "stroke-width:10%"],
+            ["stroke-width:var(--a, 2px)", "stroke-width:var(--a,2px)"],
+        ];
+
+        for (const [input, output] of cases) {
+            expect(transformSync(`.a{${input}}`).code, input).equals(`.a{${output}}`);
+        }
     });
 
     it("transform-origin #47", function () {

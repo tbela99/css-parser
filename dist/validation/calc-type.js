@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { TokenField } from '../ast/arena.js';
@@ -506,6 +506,17 @@ function tokenType(arena, token) {
     return base === undefined ? UNKNOWN : baseType(base);
 }
 /**
+ * true if two values of a calculation can be added (`+`, `-`): they have the same type, or one is a percentage and the
+ * other is a base type (`0% + 1px`, `0px + 1em`). `0px + 1s` and `0 + 1px` cannot be added. the values that cannot be
+ * typed (`var()`) can be added
+ * @param arena
+ * @param a
+ * @param b
+ */
+function canAdd(arena, a, b) {
+    return add(tokenType(arena, a), tokenType(arena, b)) !== null;
+}
+/**
  * the base types and the percentage types: `<length>` is a length, `<length-percentage>` a length or a percentage
  */
 const expected = new Map([
@@ -561,4 +572,4 @@ function matchesCalcType(arena, token, syntax) {
     return base === target.base || (target.percent && base === 6 /* Base.Percent */);
 }
 
-export { matchesCalcType };
+export { canAdd, matchesCalcType };

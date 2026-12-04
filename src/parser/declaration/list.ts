@@ -11,6 +11,7 @@ import type { PropertiesConfig } from "../../@types/config.d.ts";
 import { PropertySet } from "./set.ts";
 import { getConfig } from "../utils/config.ts";
 import { PropertyMap } from "./map.ts";
+import { ModelMap, modelFor } from "./shorthands/index.ts";
 import { EnumAstNodeStatus, EnumToken } from "../../ast/types.ts";
 import { getParsedSyntax } from "../../validation/config.ts";
 import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
@@ -246,6 +247,11 @@ export class PropertyList {
     protected hasImportant: boolean = false;
 
     /**
+     * the groups whose shorthand resets a property set by a declaration, see {@link ModelMap.reset}
+     */
+    protected resets: Set<string> | null = null;
+
+    /**
      * the groups whose properties are set by an `!important` declaration, see {@link PropertyMap.exact}
      */
     protected exact: Set<string> | null = null;
@@ -357,6 +363,7 @@ export class PropertyList {
 
         if (groups !== undefined) {
             for (const group of groups) {
+                (this.resets ??= new Set()).add(group);
                 this.close(group);
 
                 if (this.hasImportant) {
@@ -539,7 +546,22 @@ export class PropertyList {
         if (shortHandType === "map") {
             if (!this.declarations.has(key)) {
                 // @ts-ignore
-                this.declarations.set(key, new PropertyMap(arena, <ShorthandMapType>config.map[group], this.memo));
+                const definition: ShorthandMapType = <ShorthandMapType>config.map[group];
+
+                // the shorthands whose values are lists or positional are computed with their grammar, see ModelMap
+                const model = modelFor(group);
+                const map: PropertyMap =
+                    model === undefined
+                        ? new PropertyMap(arena, definition, this.memo)
+                        : new ModelMap(arena, definition, this.memo, model);
+
+                // a declaration that precedes the group sets a property that the shorthand resets: `font-kerning:
+                // none; font-size: 12px; font-family: serif` is not `font-kerning: none; font: 12px serif`
+                if (map instanceof ModelMap && this.resets?.has(group)) {
+                    map.reset = true;
+                }
+
+                this.declarations.set(key, map);
             }
 
             // an !important declaration sets the properties of the group
@@ -669,10 +691,21 @@ export class PropertyList {
             if (arena.dataTypes[val] === EnumToken.IdenTokenType) {
                 name = arena.resolveString(arena.stringValue[val]).toLowerCase();
 
-                if (mapping.mapping[name] != null) {
+                if (mapping.mapping?.[name] != null) {
                     const typ: EnumToken = EnumToken[mapping.mapping[name].typ as keyof typeof EnumToken] as EnumToken;
 
                     arena.resetToken(val, typ, mapping.mapping[name].val);
+                }
+            } else if (arena.dataTypes[val] === EnumToken.LengthTokenType && mapping.units != null) {
+                // a length whose unit has the meaning of another type: `stroke-width: 2px` is `stroke-width: 2`
+                const unit: string = arena.resolveString(arena.unit[val]).toLowerCase();
+
+                if (mapping.units[unit] != null) {
+                    arena.resetToken(
+                        val,
+                        EnumToken[mapping.units[unit].typ as keyof typeof EnumToken] as EnumToken,
+                        arena.numericValue[val],
+                    );
                 }
             }
         }

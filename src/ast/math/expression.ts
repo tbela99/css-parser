@@ -6,6 +6,7 @@ import { EnumToken } from "../types.ts";
 import { type AstArena, TokenField } from "../arena.ts";
 import { compute, type Fraction, rem } from "./math.ts";
 import { renderValue } from "../../printer/render.ts";
+import { canAdd } from "../../validation/calc-type.ts";
 
 const numbers = new Set(["sin", "cos", "asin", "acos", "sign", "tan"]);
 
@@ -89,6 +90,7 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
             arena.dataTypes[tokens[0]] === EnumToken.FunctionTokenType) &&
         mathFuncs.includes(arena.resolveString(arena.stringValue[tokens[0]]))
     ) {
+        // the arguments, with their whitespace
         const chi: Token[][] = [];
 
         for (let t = arena.firstToken[tokens[0]]; t !== 0; t = arena.nextSibling[t]) {
@@ -98,7 +100,7 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
                 chi.push([]);
             }
 
-            if (typ === EnumToken.WhitespaceTokenType || typ === EnumToken.CommaTokenType) {
+            if (typ === EnumToken.CommaTokenType) {
                 continue;
             }
 
@@ -112,7 +114,54 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
                 children.push(arena.createToken(EnumToken.CommaTokenType));
             }
 
-            for (const token of evaluateTokens(arena, chi[i])) {
+            const values: Token[] = chi[i].filter(
+                (t: Token): boolean =>
+                    arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[t] !== EnumToken.CommentTokenType,
+            );
+
+            // an argument of several values is not a calculation: its values are kept, the math functions are
+            // computed. `repeat(2, 1fr 2fr)`, `repeat(2, [a] 1fr [b])`, `anchor(--a right)`, `repeat(2, calc(1px + 2px)
+            // 1fr)` is `repeat(2, 3px 1fr)`
+            if (!isCalculation(arena, values)) {
+                let start: number = 0;
+                let end: number = chi[i].length;
+
+                while (start < end && arena.dataTypes[chi[i][start]] === EnumToken.WhitespaceTokenType) {
+                    start++;
+                }
+
+                while (end > start && arena.dataTypes[chi[i][end - 1]] === EnumToken.WhitespaceTokenType) {
+                    end--;
+                }
+
+                for (let j = start; j < end; j++) {
+                    const token: Token = chi[i][j];
+                    const type: EnumToken = arena.dataTypes[token];
+
+                    if (
+                        type === EnumToken.MathFunctionTokenType ||
+                        (type === EnumToken.FunctionTokenType &&
+                            mathFuncs.includes(arena.resolveString(arena.stringValue[token])))
+                    ) {
+                        const result: Token[] = evaluateTokens(arena, [token]);
+
+                        // a value that is not computed keeps its function: `calc(1px + var(--a))`
+                        children.push(
+                            result.length === 1 && arena.dataTypes[result[0]] !== EnumToken.BinaryExpressionTokenType
+                                ? result[0]
+                                : token,
+                        );
+                        continue;
+                    }
+
+                    children.push(token);
+                }
+
+                continue;
+            }
+
+            for (const token of evaluateTokens(arena, values)) {
                 children.push(token);
             }
         }
@@ -194,6 +243,14 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
 
     // the terms of the result: a token, and whether it is subtracted
     const terms: Array<[boolean, Token]> = [];
+    // the terms of the sum, see doEvaluate()
+    const sumTerms: Token[] = [];
+
+    for (const values of map.values()) {
+        for (const value of values) {
+            sumTerms.push(value);
+        }
+    }
 
     for (const [key, values] of map) {
         // the subtracted terms that are not computed (`- var(--a)`) carry their sign: they are not added together
@@ -205,13 +262,15 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
             continue;
         }
 
-        const token: Token = values.reduce((acc: Token, curr: Token) => doEvaluate(arena, acc, curr, EnumToken.Add));
+        const token: Token = values.reduce((acc: Token, curr: Token) =>
+            doEvaluate(arena, acc, curr, EnumToken.Add, sumTerms),
+        );
 
-        // inlined: arena.isNumeric(token)
+        // inlined: arena.isNumeric(token). a subtracted zero is -0: `1px - 0` is not `1px + -0`
         if (
             arena.dataTypes[token] !== EnumToken.BinaryExpressionTokenType &&
             numericTokenTypes.has(arena.dataTypes[token]) &&
-            arena.numericValue[token] < 0
+            (arena.numericValue[token] < 0 || Object.is(arena.numericValue[token], -0))
         ) {
             arena.numericValue[token] = -arena.numericValue[token];
             terms.push([true, token]);
@@ -221,16 +280,14 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
         terms.push([false, token]);
     }
 
-    // a computed term that is 0 is dropped when there are other terms: `1px - (var(--a) + 1px)` is `-1*var(--a)`.
-    // `0` would be a number, not a length
+    // a computed term that is 0 is dropped when there are other terms it can be added to: `1px - (var(--a) + 1px)` is
+    // `-1*var(--a)`, `0` would be a number, not a length. a zero that cannot be added to another term is kept, the sum
+    // is invalid: `0px + 1s`, `0 + 1px`
     const kept: Array<[boolean, Token]> = terms.filter(
         ([, token]: [boolean, Token]) =>
             terms.length === 1 ||
-            !(
-                arena.dataTypes[token] !== EnumToken.BinaryExpressionTokenType &&
-                numericTokenTypes.has(arena.dataTypes[token]) &&
-                arena.numericValue[token] === 0
-            ),
+            !isZero(arena, token) ||
+            !terms.every(([, other]: [boolean, Token]) => other === token || canAdd(arena, token, other)),
     );
 
     // every term is 0: a term that is not a percentage is kept, `0%` does not change a sum. `calc(0% + 0px)` is `0px`
@@ -279,8 +336,9 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
  * @param l
  * @param r
  * @param op
+ * @param terms the terms of the sum that contains the operation: a zero is dropped when it can be added to every term
  */
-function doEvaluate(arena: AstArena, l: Token, r: Token, op: ArithmeticOperator): Token {
+function doEvaluate(arena: AstArena, l: Token, r: Token, op: ArithmeticOperator, terms: Token[] | null = null): Token {
     const defaultReturn = (): Token => {
         const token: Token = arena.createBinaryExpression(op, l, r);
 
@@ -295,22 +353,41 @@ function doEvaluate(arena: AstArena, l: Token, r: Token, op: ArithmeticOperator)
         return defaultReturn();
     }
 
-    // a zero percentage does not change a sum: `0% + 1px` is `1px`, `1px - 0%` is `1px`
-    if (op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) {
-        if (lType !== rType && rType === EnumToken.PercentageTokenType && arena.numericValue[r] === 0) {
-            return l;
-        }
+    // a zero does not change a sum when it can be added to the other terms: `0% + 1px` is `1px`, `1px - 0%` is `1px`,
+    // `0px + 1em` is `1em`, `1rem - 0%` is `1rem`. the terms that cannot be added are kept: `0px + 1s` and `0 + 1px`
+    // are invalid, `0s + 3% + 1px` is invalid (the percentage is a length). the operands of the same type and unit
+    // are computed
+    if (
+        (op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) &&
+        (lType !== rType || arena.unit[l] !== arena.unit[r])
+    ) {
+        const lZero: boolean = isZero(arena, l);
+        const rZero: boolean = isZero(arena, r);
+        // the zero that is dropped: a zero percentage is dropped before a zero that is not a percentage,
+        // `calc(0% + 0px)` is `0px`
+        const dropRight: boolean =
+            rZero && !(lZero && lType === EnumToken.PercentageTokenType && rType !== EnumToken.PercentageTokenType);
 
-        if (lType !== rType && lType === EnumToken.PercentageTokenType && arena.numericValue[l] === 0) {
+        if (
+            (lZero || rZero) &&
+            canAdd(arena, l, r) &&
+            (terms === null || fitsSum(arena, dropRight ? r : l, terms))
+        ) {
+            if (dropRight) {
+                return l;
+            }
+
             if (op !== EnumToken.Sub) {
                 return r;
             }
 
-            // `0% - 1px` is `0px - 1px`
-            const zero: Token = arena.clone(r, true);
+            // `0% - 1px` is `0px - 1px`, `0px - 1em` is `0em - 1em`
+            if (numericTokenTypes.has(rType)) {
+                const zero: Token = arena.clone(r, true);
 
-            setNumericValue(arena, zero, 0);
-            return doEvaluate(arena, zero, r, op);
+                setNumericValue(arena, zero, 0);
+                return doEvaluate(arena, zero, r, op);
+            }
         }
     }
 
@@ -1223,23 +1300,107 @@ function collectTerms(arena: AstArena, token: Token, negative: boolean, terms: A
  * @param arena
  * @param token
  */
-function evaluateExpression(arena: AstArena, token: Token): Token {
+function evaluateExpression(arena: AstArena, token: Token, terms: Token[] | null = null): Token {
     if (arena.dataTypes[token] !== EnumToken.BinaryExpressionTokenType) {
         return token;
+    }
+
+    const op: ArithmeticOperator = arena.numericValue[token] as ArithmeticOperator;
+    // the terms of the sum that contains the operation, see doEvaluate(). the operands of a product or a quotient are
+    // other sums
+    let sum: Token[] | null = null;
+
+    if (op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) {
+        if (terms === null) {
+            const collected: Array<[boolean, Token]> = [];
+
+            collectTerms(arena, token, false, collected);
+            terms = collected.map(([, term]: [boolean, Token]): Token => term);
+        }
+
+        sum = terms;
     }
 
     let l: Token = arena.field(token, TokenField.L);
     let r: Token = arena.field(token, TokenField.R);
 
     if (arena.dataTypes[r] === EnumToken.BinaryExpressionTokenType) {
-        r = evaluateExpression(arena, r);
+        r = evaluateExpression(arena, r, sum);
     }
 
     if (arena.dataTypes[l] === EnumToken.BinaryExpressionTokenType) {
-        l = evaluateExpression(arena, l);
+        l = evaluateExpression(arena, l, sum);
     }
 
-    return doEvaluate(arena, l, r, arena.numericValue[token] as ArithmeticOperator);
+    return doEvaluate(arena, l, r, op, sum);
+}
+
+/**
+ * the operators of a calculation
+ */
+const operators: Set<EnumToken> = new Set([
+    EnumToken.Add,
+    EnumToken.Plus,
+    EnumToken.Sub,
+    EnumToken.Mul,
+    EnumToken.Div,
+    EnumToken.Star,
+]);
+
+/**
+ * true if a token is an operator of a calculation: `+`, `-`, `*`, `/`
+ * @param arena
+ * @param token
+ */
+function isOperator(arena: AstArena, token: Token): boolean {
+    return (
+        operators.has(arena.dataTypes[token]) ||
+        (arena.dataTypes[token] === EnumToken.LiteralTokenType &&
+            ["+", "-", "*", "/"].includes(arena.resolveString(arena.stringValue[token])))
+    );
+}
+
+/**
+ * true if tokens are a calculation: a value, or values separated by operators (`1px + 2px`). several values separated
+ * by whitespace are not a calculation (`1fr 2fr`)
+ * @param arena
+ * @param tokens the tokens, without the whitespace and the comments
+ */
+function isCalculation(arena: AstArena, tokens: Token[]): boolean {
+    for (let i = 0; i < tokens.length; i++) {
+        if (isOperator(arena, tokens[i]) !== (i % 2 === 1)) {
+            return false;
+        }
+    }
+
+    return tokens.length % 2 === 1;
+}
+
+/**
+ * true if a token is a number, a percentage or a dimension whose value is 0
+ * @param arena
+ * @param token
+ */
+function isZero(arena: AstArena, token: Token): boolean {
+    return (
+        numericTokenTypes.has(arena.dataTypes[token]) && !arena.hasFraction(token) && arena.numericValue[token] === 0
+    );
+}
+
+/**
+ * true if a zero can be added to every term of a sum: it is dropped without changing the type of the sum
+ * @param arena
+ * @param zero
+ * @param terms the terms of the sum
+ */
+function fitsSum(arena: AstArena, zero: Token, terms: Token[]): boolean {
+    for (const term of terms) {
+        if (term !== zero && !canAdd(arena, zero, term)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 function isScalarToken(arena: AstArena, token: Token): boolean {

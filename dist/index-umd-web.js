@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 (function (global, factory) {
@@ -9097,7 +9097,6 @@
         exports.EnumToken.ColonTokenType,
         exports.EnumToken.CommaTokenType,
         exports.EnumToken.SemiColonTokenType,
-        exports.EnumToken.DashedIdenTokenType,
         exports.EnumToken.DeclarationNodeType,
         exports.EnumToken.SupportsQueryConditionTokenType,
         exports.EnumToken.SupportsQueryUnaryConditionTokenType,
@@ -11912,6 +11911,570 @@
         return g > 1 ? [a / g, b / g] : [a, b];
     }
 
+    /**
+     * The type of a math function (CSS Values 4, "Type Checking"): the type of its result, a length, an angle, a number,
+     * ..., checked against the type expected by the syntax. `width: atan2(1px, 2px)` is invalid: an angle is not a
+     * length. `rotate: calc(10% + 1deg)` is invalid: the syntax of `rotate` does not accept percentages. the trigonometric
+     * functions (`sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()`, `atan2()`) accept numbers and angles, not
+     * percentages: `width: calc(sin(10%) * 1px)` is invalid.
+     *
+     * A type is the exponents of the base types (a length times a length is a length², divided by a length it is a
+     * length). A percentage is a base type until it is added to another type: `10% + 1px` is a length (the percentage
+     * is resolved against a length). The values that cannot be typed (`var()`, `env()`, an unknown function or unit) are
+     * not checked.
+     *
+     * @module
+     * @internal
+     */
+    /**
+     * index of a base type in a {@link CalcType}
+     */
+    var Base;
+    (function (Base) {
+        Base[Base["Length"] = 0] = "Length";
+        Base[Base["Angle"] = 1] = "Angle";
+        Base[Base["Time"] = 2] = "Time";
+        Base[Base["Frequency"] = 3] = "Frequency";
+        Base[Base["Resolution"] = 4] = "Resolution";
+        Base[Base["Flex"] = 5] = "Flex";
+        Base[Base["Percent"] = 6] = "Percent";
+        Base[Base["Count"] = 7] = "Count";
+    })(Base || (Base = {}));
+    /**
+     * the value cannot be typed: it is not checked
+     */
+    const UNKNOWN = "unknown";
+    /**
+     * the base type of the numeric token types
+     */
+    const baseTypes = new Map([
+        [exports.EnumToken.LengthTokenType, 0 /* Base.Length */],
+        [exports.EnumToken.AngleTokenType, 1 /* Base.Angle */],
+        [exports.EnumToken.TimeTokenType, 2 /* Base.Time */],
+        [exports.EnumToken.FrequencyTokenType, 3 /* Base.Frequency */],
+        [exports.EnumToken.ResolutionTokenType, 4 /* Base.Resolution */],
+        [exports.EnumToken.FlexTokenType, 5 /* Base.Flex */],
+        [exports.EnumToken.PercentageTokenType, 6 /* Base.Percent */],
+    ]);
+    /**
+     * the keywords that are numbers in a calculation
+     */
+    const numberKeywords = new Set(["e", "pi", "infinity", "-infinity", "nan"]);
+    /**
+     * the math functions that are not calculations: their arguments are not checked
+     */
+    const notCalculations = new Set(["minmax", "repeat", "fit-content"]);
+    /**
+     * the type of a number
+     */
+    function numberType(percent = false) {
+        return { type: new Array(7 /* Base.Count */).fill(0), percent };
+    }
+    /**
+     * the type of a dimension or a percentage
+     * @param base
+     */
+    function baseType(base) {
+        const typed = numberType(base === 6 /* Base.Percent */);
+        typed.type[base] = 1;
+        return typed;
+    }
+    /**
+     * true if two types are equal
+     * @param a
+     * @param b
+     */
+    function equals(a, b) {
+        for (let i = 0; i < 7 /* Base.Count */; i++) {
+            if (a[i] !== b[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * the base type of a type that is a single base type with the exponent 1, -1 otherwise
+     * @param type
+     */
+    function single(type) {
+        let base = -1;
+        for (let i = 0; i < 7 /* Base.Count */; i++) {
+            if (type[i] === 0) {
+                continue;
+            }
+            if (type[i] !== 1 || base !== -1) {
+                return -1;
+            }
+            base = i;
+        }
+        return base;
+    }
+    /**
+     * add two types (`+`, `-`, the arguments of `min()`, `max()`, `clamp()`, ...): the types are the same, or one is a
+     * percentage and the other is a base type (the percentage is resolved against it)
+     * @param a
+     * @param b
+     */
+    function add(a, b) {
+        if (a === null || b === null) {
+            return null;
+        }
+        if (a === UNKNOWN || b === UNKNOWN) {
+            return UNKNOWN;
+        }
+        const percent = a.percent || b.percent;
+        if (equals(a.type, b.type)) {
+            return { type: a.type, percent };
+        }
+        const left = single(a.type);
+        const right = single(b.type);
+        if (left === 6 /* Base.Percent */ && right !== -1) {
+            return { type: b.type, percent };
+        }
+        if (right === 6 /* Base.Percent */ && left !== -1) {
+            return { type: a.type, percent };
+        }
+        return null;
+    }
+    /**
+     * multiply (`*`) or divide (`/`) two types: the exponents are added or subtracted
+     * @param a
+     * @param b
+     * @param sign 1 to multiply, -1 to divide
+     */
+    function multiply(a, b, sign) {
+        if (a === null || b === null) {
+            return null;
+        }
+        if (a === UNKNOWN || b === UNKNOWN) {
+            return UNKNOWN;
+        }
+        const type = a.type.slice();
+        for (let i = 0; i < 7 /* Base.Count */; i++) {
+            type[i] += sign * b.type[i];
+        }
+        return { type, percent: a.percent || b.percent };
+    }
+    /**
+     * the arguments of a function: the tokens between the commas, without the whitespace and the comments
+     * @param arena
+     * @param token
+     */
+    function argumentsOf(arena, token) {
+        const args = [[]];
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            const type = arena.dataTypes[child];
+            if (type === exports.EnumToken.CommaTokenType) {
+                args.push([]);
+            }
+            else if (type !== exports.EnumToken.WhitespaceTokenType && type !== exports.EnumToken.CommentTokenType) {
+                args[args.length - 1].push(child);
+            }
+        }
+        return args;
+    }
+    /**
+     * an argument of a function: a single value. a sequence of tokens is not typed
+     * @param arena
+     * @param tokens
+     */
+    function argumentOf(arena, tokens) {
+        if (tokens.length !== 1) {
+            return { typed: UNKNOWN, ident: null };
+        }
+        return {
+            typed: tokenType$1(arena, tokens[0]),
+            ident: arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType
+                ? arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase()
+                : null,
+        };
+    }
+    /**
+     * the type of the arguments of a function, added (`min()`, `max()`, `clamp()`, `hypot()`, `mod()`, `atan2()`, ...)
+     * @param args
+     */
+    function sameType(args) {
+        if (args.length === 0) {
+            return UNKNOWN;
+        }
+        let result = args[0].typed;
+        for (let i = 1; i < args.length; i++) {
+            result = add(result, args[i].typed);
+        }
+        return result;
+    }
+    /**
+     * true if a type is a number (`sin()` accepts a number or an angle)
+     * @param typed
+     * @param angle accept an angle
+     */
+    function isNumber(typed, angle = false) {
+        if (typed === UNKNOWN) {
+            return true;
+        }
+        if (typed === null) {
+            return false;
+        }
+        const base = single(typed.type);
+        return base === -1 ? typed.type.every((exponent) => exponent === 0) : angle && base === 1 /* Base.Angle */;
+    }
+    /**
+     * the type of a math function
+     * @param name the name of the function, lowercase
+     * @param args the arguments
+     */
+    function functionType(name, args) {
+        switch (name) {
+            case "calc":
+            case "abs":
+                return args.length === 1 ? args[0].typed : UNKNOWN;
+            case "min":
+            case "max":
+            case "hypot":
+            case "mod":
+            case "rem":
+                return sameType(args);
+            case "clamp":
+                // `none` is an argument of clamp()
+                return sameType(args.filter((arg) => arg.ident !== "none"));
+            case "round":
+                // the rounding strategy: nearest, up, down, to-zero
+                return sameType(args.length > 0 && args[0].ident !== null && !numberKeywords.has(args[0].ident)
+                    ? args.slice(1)
+                    : args);
+            case "sign": {
+                const typed = args.length === 1 ? args[0].typed : UNKNOWN;
+                return typed === null || typed === UNKNOWN ? typed : numberType(typed.percent);
+            }
+            case "sin":
+            case "cos":
+            case "tan":
+            case "asin":
+            case "acos":
+            case "atan": {
+                const typed = args.length === 1 ? args[0].typed : UNKNOWN;
+                const trigonometric = name === "sin" || name === "cos" || name === "tan";
+                // sin(), cos() and tan() accept a number or an angle, the inverse functions a number. a percentage is not
+                // accepted: sin(10%), sin(10% + 1deg), sin(10% / 10%)
+                if (!isNumber(typed, trigonometric) || (typed !== UNKNOWN && typed.percent)) {
+                    return null;
+                }
+                if (typed === UNKNOWN) {
+                    return UNKNOWN;
+                }
+                const result = trigonometric ? numberType() : baseType(1 /* Base.Angle */);
+                result.percent = typed.percent;
+                return result;
+            }
+            case "atan2": {
+                // the arguments have the same type: the angle of the vector (x, y). a percentage is not accepted
+                const typed = sameType(args);
+                if (typed === null || typed === UNKNOWN) {
+                    return typed;
+                }
+                if (typed.percent) {
+                    return null;
+                }
+                const result = baseType(1 /* Base.Angle */);
+                result.percent = typed.percent;
+                return result;
+            }
+            case "pow":
+            case "sqrt":
+            case "log":
+            case "exp": {
+                let percent = false;
+                for (const arg of args) {
+                    if (!isNumber(arg.typed)) {
+                        return null;
+                    }
+                    if (arg.typed === UNKNOWN) {
+                        return UNKNOWN;
+                    }
+                    percent ||= arg.typed.percent;
+                }
+                return numberType(percent);
+            }
+        }
+        return UNKNOWN;
+    }
+    /**
+     * the type of a parsed math function token
+     * @param arena
+     * @param token
+     */
+    function treeFunctionType(arena, token) {
+        const name = arena.resolveString(arena.stringValue[token]).toLowerCase();
+        if (notCalculations.has(name)) {
+            return UNKNOWN;
+        }
+        return functionType(name, argumentsOf(arena, token).map((tokens) => argumentOf(arena, tokens)));
+    }
+    /**
+     * the type of a math function that is a range of tokens: the function, its arguments and the closing parenthesis
+     * (`atan2(` `10%` `,` `20%` `)`), the operators are tokens (`+`, `-`, `*`, `/`)
+     */
+    class RangeParser {
+        arena;
+        tokens;
+        index = 0;
+        constructor(arena, tokens) {
+            this.arena = arena;
+            this.tokens = tokens;
+        }
+        /**
+         * the type of the range, {@link UNKNOWN} when it is not a single math function
+         */
+        parse() {
+            const result = this.primary();
+            this.skip();
+            return this.index === this.tokens.length ? result.typed : UNKNOWN;
+        }
+        /**
+         * the type of the token at the current position, skipping the whitespace and the comments
+         */
+        peek() {
+            this.skip();
+            return this.index < this.tokens.length ? this.arena.dataTypes[this.tokens[this.index]] : null;
+        }
+        skip() {
+            while (this.index < this.tokens.length &&
+                (this.arena.dataTypes[this.tokens[this.index]] === exports.EnumToken.WhitespaceTokenType ||
+                    this.arena.dataTypes[this.tokens[this.index]] === exports.EnumToken.CommentTokenType)) {
+                this.index++;
+            }
+        }
+        /**
+         * the operator at the current position: `+`, `-`, `*`, `/`, null otherwise
+         */
+        operator() {
+            const type = this.peek();
+            switch (type) {
+                case exports.EnumToken.Plus:
+                case exports.EnumToken.Add:
+                    return "+";
+                case exports.EnumToken.Sub:
+                    return "-";
+                case exports.EnumToken.Star:
+                case exports.EnumToken.Mul:
+                    return "*";
+                case exports.EnumToken.Div:
+                    return "/";
+                case exports.EnumToken.LiteralTokenType:
+                case exports.EnumToken.DelimTokenType: {
+                    const value = this.arena.resolveString(this.arena.stringValue[this.tokens[this.index]]);
+                    return value === "+" || value === "-" || value === "*" || value === "/" ? value : null;
+                }
+            }
+            return null;
+        }
+        /**
+         * a sum: products separated by `+` and `-`
+         */
+        sum() {
+            let result = this.product();
+            for (let op = this.operator(); op === "+" || op === "-"; op = this.operator()) {
+                this.index++;
+                result = { typed: add(result.typed, this.product().typed), ident: null };
+            }
+            return result;
+        }
+        /**
+         * a product: values separated by `*` and `/`
+         */
+        product() {
+            let result = this.primary();
+            for (let op = this.operator(); op === "*" || op === "/"; op = this.operator()) {
+                this.index++;
+                result = { typed: multiply(result.typed, this.primary().typed, op === "*" ? 1 : -1), ident: null };
+            }
+            return result;
+        }
+        /**
+         * a value: a number, a dimension, a keyword, a parenthesized sum or a function
+         */
+        primary() {
+            const type = this.peek();
+            if (type === null) {
+                return { typed: UNKNOWN, ident: null };
+            }
+            const token = this.tokens[this.index];
+            if (type === exports.EnumToken.StartParensTokenType) {
+                this.index++;
+                const result = this.sum();
+                if (this.peek() === exports.EnumToken.EndParensTokenType) {
+                    this.index++;
+                }
+                return { typed: result.typed, ident: null };
+            }
+            if (type === exports.EnumToken.MathFunctionTokenDefType) {
+                this.index++;
+                const name = this.arena.resolveString(this.arena.stringValue[token]).toLowerCase();
+                const args = [];
+                while (this.peek() !== null && this.peek() !== EndParens) {
+                    args.push(this.sum());
+                    if (this.peek() === exports.EnumToken.CommaTokenType) {
+                        this.index++;
+                    }
+                    else if (this.peek() !== EndParens) {
+                        // not a calculation: the rest of the function is skipped
+                        this.close(1);
+                        return { typed: UNKNOWN, ident: null };
+                    }
+                }
+                this.index++;
+                return { typed: notCalculations.has(name) ? UNKNOWN : functionType(name, args), ident: null };
+            }
+            this.index++;
+            // a function that is not a math function (var(), env(), ...): not typed
+            if (type === exports.EnumToken.FunctionTokenDefType || isOpening(type)) {
+                this.close(1);
+                return { typed: UNKNOWN, ident: null };
+            }
+            return {
+                typed: tokenType$1(this.arena, token),
+                ident: type === exports.EnumToken.IdenTokenType
+                    ? this.arena.resolveString(this.arena.stringValue[token]).toLowerCase()
+                    : null,
+            };
+        }
+        /**
+         * skip the tokens up to the parenthesis that closes the current function
+         * @param depth the number of open parentheses
+         */
+        close(depth) {
+            while (this.index < this.tokens.length && depth > 0) {
+                const type = this.arena.dataTypes[this.tokens[this.index++]];
+                if (type === exports.EnumToken.EndParensTokenType) {
+                    depth--;
+                }
+                else if (type === exports.EnumToken.StartParensTokenType || isOpening(type)) {
+                    depth++;
+                }
+            }
+        }
+    }
+    /**
+     * the closing parenthesis
+     */
+    const EndParens = exports.EnumToken.EndParensTokenType;
+    /**
+     * true if a token opens a function that is a range of tokens (`var(`, `env(`, `min(`, ...)
+     * @param type
+     */
+    function isOpening(type) {
+        return exports.EnumToken[type]?.endsWith("DefType") ?? false;
+    }
+    /**
+     * the type of a token of a calculation
+     * @param arena
+     * @param token
+     */
+    function tokenType$1(arena, token) {
+        const type = arena.dataTypes[token];
+        switch (type) {
+            case exports.EnumToken.NumberTokenType:
+            case exports.EnumToken.FractionTokenType:
+            case exports.EnumToken.InfinityTokenType:
+            case exports.EnumToken.NegativeInfinityTokenType:
+            case exports.EnumToken.NaNTokenType:
+                return numberType();
+            case exports.EnumToken.IdenTokenType:
+                return numberKeywords.has(arena.resolveString(arena.stringValue[token]).toLowerCase())
+                    ? numberType()
+                    : UNKNOWN;
+            case exports.EnumToken.BinaryExpressionTokenType: {
+                const l = tokenType$1(arena, arena.field(token, exports.TokenField.L));
+                const r = tokenType$1(arena, arena.field(token, exports.TokenField.R));
+                switch (arena.numericValue[token]) {
+                    case exports.EnumToken.Add:
+                    case exports.EnumToken.Sub:
+                        return add(l, r);
+                    case exports.EnumToken.Mul:
+                        return multiply(l, r, 1);
+                    case exports.EnumToken.Div:
+                        return multiply(l, r, -1);
+                }
+                return UNKNOWN;
+            }
+            case exports.EnumToken.ListTokenType:
+            case exports.EnumToken.ParensTokenType: {
+                const args = argumentsOf(arena, token);
+                return args.length === 1 ? argumentOf(arena, args[0]).typed : UNKNOWN;
+            }
+            case exports.EnumToken.MathFunctionTokenType:
+                return treeFunctionType(arena, token);
+        }
+        const base = baseTypes.get(type);
+        return base === undefined ? UNKNOWN : baseType(base);
+    }
+    /**
+     * true if two values of a calculation can be added (`+`, `-`): they have the same type, or one is a percentage and the
+     * other is a base type (`0% + 1px`, `0px + 1em`). `0px + 1s` and `0 + 1px` cannot be added. the values that cannot be
+     * typed (`var()`) can be added
+     * @param arena
+     * @param a
+     * @param b
+     */
+    function canAdd(arena, a, b) {
+        return add(tokenType$1(arena, a), tokenType$1(arena, b)) !== null;
+    }
+    /**
+     * the base types and the percentage types: `<length>` is a length, `<length-percentage>` a length or a percentage
+     */
+    const expected = new Map([
+        ["number", { base: null, percent: false }],
+        ["integer", { base: null, percent: false }],
+        ["zero", { base: null, percent: false }],
+        ["percentage", { base: 6 /* Base.Percent */, percent: true }],
+        ["length", { base: 0 /* Base.Length */, percent: false }],
+        ["length-percentage", { base: 0 /* Base.Length */, percent: true }],
+        ["angle", { base: 1 /* Base.Angle */, percent: false }],
+        ["angle-percentage", { base: 1 /* Base.Angle */, percent: true }],
+        ["time", { base: 2 /* Base.Time */, percent: false }],
+        ["time-percentage", { base: 2 /* Base.Time */, percent: true }],
+        ["frequency", { base: 3 /* Base.Frequency */, percent: false }],
+        ["frequency-percentage", { base: 3 /* Base.Frequency */, percent: true }],
+        ["resolution", { base: 4 /* Base.Resolution */, percent: false }],
+        ["flex", { base: 5 /* Base.Flex */, percent: false }],
+    ]);
+    /**
+     * true if the type of a math function is the type of the syntax (`<angle>`, `<length-percentage>`, ...). the types
+     * that are not checked (`<calc-sum>`, `<dimension>`, ...) and the values that cannot be typed are accepted
+     * @param arena
+     * @param token the math function: a parsed function, or a range of tokens (the function, its arguments and the
+     * closing parenthesis)
+     * @param syntax the type of the syntax: `angle`, `length-percentage`, ...
+     */
+    function matchesCalcType(arena, token, syntax) {
+        const target = expected.get(syntax);
+        if (target === undefined) {
+            return true;
+        }
+        // a parsed math function, or a range of tokens
+        const typed = Array.isArray(token)
+            ? new RangeParser(arena, token).parse()
+            : arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenType
+                ? tokenType$1(arena, token)
+                : UNKNOWN;
+        if (typed === UNKNOWN) {
+            return true;
+        }
+        if (typed === null) {
+            return false;
+        }
+        // a percentage of a type that does not accept percentages is not resolved: `rotate: atan2(10%, 20%)`
+        if (typed.percent && !target.percent) {
+            return false;
+        }
+        if (target.base === null) {
+            return typed.type.every((exponent) => exponent === 0);
+        }
+        const base = single(typed.type);
+        // a percentage type is a percentage, or the type the percentage is resolved against
+        return base === target.base || (target.percent && base === 6 /* Base.Percent */);
+    }
+
     const numbers = new Set(["sin", "cos", "asin", "acos", "sign", "tan"]);
     /**
      * numeric value of a token: a number or a fraction
@@ -11971,13 +12534,14 @@
             (arena.dataTypes[tokens[0]] === exports.EnumToken.MathFunctionTokenType ||
                 arena.dataTypes[tokens[0]] === exports.EnumToken.FunctionTokenType) &&
             mathFuncs.includes(arena.resolveString(arena.stringValue[tokens[0]]))) {
+            // the arguments, with their whitespace
             const chi = [];
             for (let t = arena.firstToken[tokens[0]]; t !== 0; t = arena.nextSibling[t]) {
                 const typ = arena.dataTypes[t];
                 if (chi.length === 0 || typ === exports.EnumToken.CommaTokenType) {
                     chi.push([]);
                 }
-                if (typ === exports.EnumToken.WhitespaceTokenType || typ === exports.EnumToken.CommaTokenType) {
+                if (typ === exports.EnumToken.CommaTokenType) {
                     continue;
                 }
                 chi[chi.length - 1].push(t);
@@ -11987,7 +12551,38 @@
                 if (children.length > 0) {
                     children.push(arena.createToken(exports.EnumToken.CommaTokenType));
                 }
-                for (const token of evaluateTokens(arena, chi[i])) {
+                const values = chi[i].filter((t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[t] !== exports.EnumToken.CommentTokenType);
+                // an argument of several values is not a calculation: its values are kept, the math functions are
+                // computed. `repeat(2, 1fr 2fr)`, `repeat(2, [a] 1fr [b])`, `anchor(--a right)`, `repeat(2, calc(1px + 2px)
+                // 1fr)` is `repeat(2, 3px 1fr)`
+                if (!isCalculation(arena, values)) {
+                    let start = 0;
+                    let end = chi[i].length;
+                    while (start < end && arena.dataTypes[chi[i][start]] === exports.EnumToken.WhitespaceTokenType) {
+                        start++;
+                    }
+                    while (end > start && arena.dataTypes[chi[i][end - 1]] === exports.EnumToken.WhitespaceTokenType) {
+                        end--;
+                    }
+                    for (let j = start; j < end; j++) {
+                        const token = chi[i][j];
+                        const type = arena.dataTypes[token];
+                        if (type === exports.EnumToken.MathFunctionTokenType ||
+                            (type === exports.EnumToken.FunctionTokenType &&
+                                mathFuncs.includes(arena.resolveString(arena.stringValue[token])))) {
+                            const result = evaluateTokens(arena, [token]);
+                            // a value that is not computed keeps its function: `calc(1px + var(--a))`
+                            children.push(result.length === 1 && arena.dataTypes[result[0]] !== exports.EnumToken.BinaryExpressionTokenType
+                                ? result[0]
+                                : token);
+                            continue;
+                        }
+                        children.push(token);
+                    }
+                    continue;
+                }
+                for (const token of evaluateTokens(arena, values)) {
                     children.push(token);
                 }
             }
@@ -12050,6 +12645,13 @@
         }
         // the terms of the result: a token, and whether it is subtracted
         const terms = [];
+        // the terms of the sum, see doEvaluate()
+        const sumTerms = [];
+        for (const values of map.values()) {
+            for (const value of values) {
+                sumTerms.push(value);
+            }
+        }
         for (const [key, values] of map) {
             // the subtracted terms that are not computed (`- var(--a)`) carry their sign: they are not added together
             if (key === exports.EnumToken.ListToken) {
@@ -12058,23 +12660,23 @@
                 }
                 continue;
             }
-            const token = values.reduce((acc, curr) => doEvaluate(arena, acc, curr, exports.EnumToken.Add));
-            // inlined: arena.isNumeric(token)
+            const token = values.reduce((acc, curr) => doEvaluate(arena, acc, curr, exports.EnumToken.Add, sumTerms));
+            // inlined: arena.isNumeric(token). a subtracted zero is -0: `1px - 0` is not `1px + -0`
             if (arena.dataTypes[token] !== exports.EnumToken.BinaryExpressionTokenType &&
                 numericTokenTypes.has(arena.dataTypes[token]) &&
-                arena.numericValue[token] < 0) {
+                (arena.numericValue[token] < 0 || Object.is(arena.numericValue[token], -0))) {
                 arena.numericValue[token] = -arena.numericValue[token];
                 terms.push([true, token]);
                 continue;
             }
             terms.push([false, token]);
         }
-        // a computed term that is 0 is dropped when there are other terms: `1px - (var(--a) + 1px)` is `-1*var(--a)`.
-        // `0` would be a number, not a length
+        // a computed term that is 0 is dropped when there are other terms it can be added to: `1px - (var(--a) + 1px)` is
+        // `-1*var(--a)`, `0` would be a number, not a length. a zero that cannot be added to another term is kept, the sum
+        // is invalid: `0px + 1s`, `0 + 1px`
         const kept = terms.filter(([, token]) => terms.length === 1 ||
-            !(arena.dataTypes[token] !== exports.EnumToken.BinaryExpressionTokenType &&
-                numericTokenTypes.has(arena.dataTypes[token]) &&
-                arena.numericValue[token] === 0));
+            !isZero(arena, token) ||
+            !terms.every(([, other]) => other === token || canAdd(arena, token, other)));
         // every term is 0: a term that is not a percentage is kept, `0%` does not change a sum. `calc(0% + 0px)` is `0px`
         if (kept.length === 0) {
             kept.push(terms.find(([, token]) => arena.dataTypes[token] !== exports.EnumToken.PercentageTokenType) ??
@@ -12111,8 +12713,9 @@
      * @param l
      * @param r
      * @param op
+     * @param terms the terms of the sum that contains the operation: a zero is dropped when it can be added to every term
      */
-    function doEvaluate(arena, l, r, op) {
+    function doEvaluate(arena, l, r, op, terms = null) {
         const defaultReturn = () => {
             const token = arena.createBinaryExpression(op, l, r);
             arena.spanLocation(token, l, r);
@@ -12123,19 +12726,32 @@
         if (!isScalarToken(arena, l) || !isScalarToken(arena, r)) {
             return defaultReturn();
         }
-        // a zero percentage does not change a sum: `0% + 1px` is `1px`, `1px - 0%` is `1px`
-        if (op === exports.EnumToken.Add || op === exports.EnumToken.Plus || op === exports.EnumToken.Sub) {
-            if (lType !== rType && rType === exports.EnumToken.PercentageTokenType && arena.numericValue[r] === 0) {
-                return l;
-            }
-            if (lType !== rType && lType === exports.EnumToken.PercentageTokenType && arena.numericValue[l] === 0) {
+        // a zero does not change a sum when it can be added to the other terms: `0% + 1px` is `1px`, `1px - 0%` is `1px`,
+        // `0px + 1em` is `1em`, `1rem - 0%` is `1rem`. the terms that cannot be added are kept: `0px + 1s` and `0 + 1px`
+        // are invalid, `0s + 3% + 1px` is invalid (the percentage is a length). the operands of the same type and unit
+        // are computed
+        if ((op === exports.EnumToken.Add || op === exports.EnumToken.Plus || op === exports.EnumToken.Sub) &&
+            (lType !== rType || arena.unit[l] !== arena.unit[r])) {
+            const lZero = isZero(arena, l);
+            const rZero = isZero(arena, r);
+            // the zero that is dropped: a zero percentage is dropped before a zero that is not a percentage,
+            // `calc(0% + 0px)` is `0px`
+            const dropRight = rZero && !(lZero && lType === exports.EnumToken.PercentageTokenType && rType !== exports.EnumToken.PercentageTokenType);
+            if ((lZero || rZero) &&
+                canAdd(arena, l, r) &&
+                (terms === null || fitsSum(arena, dropRight ? r : l, terms))) {
+                if (dropRight) {
+                    return l;
+                }
                 if (op !== exports.EnumToken.Sub) {
                     return r;
                 }
-                // `0% - 1px` is `0px - 1px`
-                const zero = arena.clone(r, true);
-                setNumericValue(arena, zero, 0);
-                return doEvaluate(arena, zero, r, op);
+                // `0% - 1px` is `0px - 1px`, `0px - 1em` is `0em - 1em`
+                if (numericTokenTypes.has(rType)) {
+                    const zero = arena.clone(r, true);
+                    setNumericValue(arena, zero, 0);
+                    return doEvaluate(arena, zero, r, op);
+                }
             }
         }
         // the units of a quotient are converted, see ratio()
@@ -12851,19 +13467,88 @@
      * @param arena
      * @param token
      */
-    function evaluateExpression(arena, token) {
+    function evaluateExpression(arena, token, terms = null) {
         if (arena.dataTypes[token] !== exports.EnumToken.BinaryExpressionTokenType) {
             return token;
+        }
+        const op = arena.numericValue[token];
+        // the terms of the sum that contains the operation, see doEvaluate(). the operands of a product or a quotient are
+        // other sums
+        let sum = null;
+        if (op === exports.EnumToken.Add || op === exports.EnumToken.Plus || op === exports.EnumToken.Sub) {
+            if (terms === null) {
+                const collected = [];
+                collectTerms(arena, token, false, collected);
+                terms = collected.map(([, term]) => term);
+            }
+            sum = terms;
         }
         let l = arena.field(token, exports.TokenField.L);
         let r = arena.field(token, exports.TokenField.R);
         if (arena.dataTypes[r] === exports.EnumToken.BinaryExpressionTokenType) {
-            r = evaluateExpression(arena, r);
+            r = evaluateExpression(arena, r, sum);
         }
         if (arena.dataTypes[l] === exports.EnumToken.BinaryExpressionTokenType) {
-            l = evaluateExpression(arena, l);
+            l = evaluateExpression(arena, l, sum);
         }
-        return doEvaluate(arena, l, r, arena.numericValue[token]);
+        return doEvaluate(arena, l, r, op, sum);
+    }
+    /**
+     * the operators of a calculation
+     */
+    const operators = new Set([
+        exports.EnumToken.Add,
+        exports.EnumToken.Plus,
+        exports.EnumToken.Sub,
+        exports.EnumToken.Mul,
+        exports.EnumToken.Div,
+        exports.EnumToken.Star,
+    ]);
+    /**
+     * true if a token is an operator of a calculation: `+`, `-`, `*`, `/`
+     * @param arena
+     * @param token
+     */
+    function isOperator(arena, token) {
+        return (operators.has(arena.dataTypes[token]) ||
+            (arena.dataTypes[token] === exports.EnumToken.LiteralTokenType &&
+                ["+", "-", "*", "/"].includes(arena.resolveString(arena.stringValue[token]))));
+    }
+    /**
+     * true if tokens are a calculation: a value, or values separated by operators (`1px + 2px`). several values separated
+     * by whitespace are not a calculation (`1fr 2fr`)
+     * @param arena
+     * @param tokens the tokens, without the whitespace and the comments
+     */
+    function isCalculation(arena, tokens) {
+        for (let i = 0; i < tokens.length; i++) {
+            if (isOperator(arena, tokens[i]) !== (i % 2 === 1)) {
+                return false;
+            }
+        }
+        return tokens.length % 2 === 1;
+    }
+    /**
+     * true if a token is a number, a percentage or a dimension whose value is 0
+     * @param arena
+     * @param token
+     */
+    function isZero(arena, token) {
+        return (numericTokenTypes.has(arena.dataTypes[token]) && !arena.hasFraction(token) && arena.numericValue[token] === 0);
+    }
+    /**
+     * true if a zero can be added to every term of a sum: it is dropped without changing the type of the sum
+     * @param arena
+     * @param zero
+     * @param terms the terms of the sum
+     */
+    function fitsSum(arena, zero, terms) {
+        for (const term of terms) {
+            if (term !== zero && !canAdd(arena, zero, term)) {
+                return false;
+            }
+        }
+        return true;
     }
     function isScalarToken(arena, token) {
         const typ = arena.dataTypes[token];
@@ -13280,559 +13965,6 @@
             chi.push(arena.createToken(exports.EnumToken.PercentageTokenType, values[index] * 100));
         }
         return arena.createColor("device-cmyk", exports.ColorType.DEVICE_CMYK, chi);
-    }
-
-    /**
-     * The type of a math function (CSS Values 4, "Type Checking"): the type of its result, a length, an angle, a number,
-     * ..., checked against the type expected by the syntax. `width: atan2(1px, 2px)` is invalid: an angle is not a
-     * length. `rotate: calc(10% + 1deg)` is invalid: the syntax of `rotate` does not accept percentages. the trigonometric
-     * functions (`sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()`, `atan2()`) accept numbers and angles, not
-     * percentages: `width: calc(sin(10%) * 1px)` is invalid.
-     *
-     * A type is the exponents of the base types (a length times a length is a length², divided by a length it is a
-     * length). A percentage is a base type until it is added to another type: `10% + 1px` is a length (the percentage
-     * is resolved against a length). The values that cannot be typed (`var()`, `env()`, an unknown function or unit) are
-     * not checked.
-     *
-     * @module
-     * @internal
-     */
-    /**
-     * index of a base type in a {@link CalcType}
-     */
-    var Base;
-    (function (Base) {
-        Base[Base["Length"] = 0] = "Length";
-        Base[Base["Angle"] = 1] = "Angle";
-        Base[Base["Time"] = 2] = "Time";
-        Base[Base["Frequency"] = 3] = "Frequency";
-        Base[Base["Resolution"] = 4] = "Resolution";
-        Base[Base["Flex"] = 5] = "Flex";
-        Base[Base["Percent"] = 6] = "Percent";
-        Base[Base["Count"] = 7] = "Count";
-    })(Base || (Base = {}));
-    /**
-     * the value cannot be typed: it is not checked
-     */
-    const UNKNOWN = "unknown";
-    /**
-     * the base type of the numeric token types
-     */
-    const baseTypes = new Map([
-        [exports.EnumToken.LengthTokenType, 0 /* Base.Length */],
-        [exports.EnumToken.AngleTokenType, 1 /* Base.Angle */],
-        [exports.EnumToken.TimeTokenType, 2 /* Base.Time */],
-        [exports.EnumToken.FrequencyTokenType, 3 /* Base.Frequency */],
-        [exports.EnumToken.ResolutionTokenType, 4 /* Base.Resolution */],
-        [exports.EnumToken.FlexTokenType, 5 /* Base.Flex */],
-        [exports.EnumToken.PercentageTokenType, 6 /* Base.Percent */],
-    ]);
-    /**
-     * the keywords that are numbers in a calculation
-     */
-    const numberKeywords = new Set(["e", "pi", "infinity", "-infinity", "nan"]);
-    /**
-     * the math functions that are not calculations: their arguments are not checked
-     */
-    const notCalculations = new Set(["minmax", "repeat", "fit-content"]);
-    /**
-     * the type of a number
-     */
-    function numberType(percent = false) {
-        return { type: new Array(7 /* Base.Count */).fill(0), percent };
-    }
-    /**
-     * the type of a dimension or a percentage
-     * @param base
-     */
-    function baseType(base) {
-        const typed = numberType(base === 6 /* Base.Percent */);
-        typed.type[base] = 1;
-        return typed;
-    }
-    /**
-     * true if two types are equal
-     * @param a
-     * @param b
-     */
-    function equals(a, b) {
-        for (let i = 0; i < 7 /* Base.Count */; i++) {
-            if (a[i] !== b[i]) {
-                return false;
-            }
-        }
-        return true;
-    }
-    /**
-     * the base type of a type that is a single base type with the exponent 1, -1 otherwise
-     * @param type
-     */
-    function single(type) {
-        let base = -1;
-        for (let i = 0; i < 7 /* Base.Count */; i++) {
-            if (type[i] === 0) {
-                continue;
-            }
-            if (type[i] !== 1 || base !== -1) {
-                return -1;
-            }
-            base = i;
-        }
-        return base;
-    }
-    /**
-     * add two types (`+`, `-`, the arguments of `min()`, `max()`, `clamp()`, ...): the types are the same, or one is a
-     * percentage and the other is a base type (the percentage is resolved against it)
-     * @param a
-     * @param b
-     */
-    function add(a, b) {
-        if (a === null || b === null) {
-            return null;
-        }
-        if (a === UNKNOWN || b === UNKNOWN) {
-            return UNKNOWN;
-        }
-        const percent = a.percent || b.percent;
-        if (equals(a.type, b.type)) {
-            return { type: a.type, percent };
-        }
-        const left = single(a.type);
-        const right = single(b.type);
-        if (left === 6 /* Base.Percent */ && right !== -1) {
-            return { type: b.type, percent };
-        }
-        if (right === 6 /* Base.Percent */ && left !== -1) {
-            return { type: a.type, percent };
-        }
-        return null;
-    }
-    /**
-     * multiply (`*`) or divide (`/`) two types: the exponents are added or subtracted
-     * @param a
-     * @param b
-     * @param sign 1 to multiply, -1 to divide
-     */
-    function multiply(a, b, sign) {
-        if (a === null || b === null) {
-            return null;
-        }
-        if (a === UNKNOWN || b === UNKNOWN) {
-            return UNKNOWN;
-        }
-        const type = a.type.slice();
-        for (let i = 0; i < 7 /* Base.Count */; i++) {
-            type[i] += sign * b.type[i];
-        }
-        return { type, percent: a.percent || b.percent };
-    }
-    /**
-     * the arguments of a function: the tokens between the commas, without the whitespace and the comments
-     * @param arena
-     * @param token
-     */
-    function argumentsOf(arena, token) {
-        const args = [[]];
-        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
-            const type = arena.dataTypes[child];
-            if (type === exports.EnumToken.CommaTokenType) {
-                args.push([]);
-            }
-            else if (type !== exports.EnumToken.WhitespaceTokenType && type !== exports.EnumToken.CommentTokenType) {
-                args[args.length - 1].push(child);
-            }
-        }
-        return args;
-    }
-    /**
-     * an argument of a function: a single value. a sequence of tokens is not typed
-     * @param arena
-     * @param tokens
-     */
-    function argumentOf(arena, tokens) {
-        if (tokens.length !== 1) {
-            return { typed: UNKNOWN, ident: null };
-        }
-        return {
-            typed: tokenType$1(arena, tokens[0]),
-            ident: arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType
-                ? arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase()
-                : null,
-        };
-    }
-    /**
-     * the type of the arguments of a function, added (`min()`, `max()`, `clamp()`, `hypot()`, `mod()`, `atan2()`, ...)
-     * @param args
-     */
-    function sameType(args) {
-        if (args.length === 0) {
-            return UNKNOWN;
-        }
-        let result = args[0].typed;
-        for (let i = 1; i < args.length; i++) {
-            result = add(result, args[i].typed);
-        }
-        return result;
-    }
-    /**
-     * true if a type is a number (`sin()` accepts a number or an angle)
-     * @param typed
-     * @param angle accept an angle
-     */
-    function isNumber(typed, angle = false) {
-        if (typed === UNKNOWN) {
-            return true;
-        }
-        if (typed === null) {
-            return false;
-        }
-        const base = single(typed.type);
-        return base === -1 ? typed.type.every((exponent) => exponent === 0) : angle && base === 1 /* Base.Angle */;
-    }
-    /**
-     * the type of a math function
-     * @param name the name of the function, lowercase
-     * @param args the arguments
-     */
-    function functionType(name, args) {
-        switch (name) {
-            case "calc":
-            case "abs":
-                return args.length === 1 ? args[0].typed : UNKNOWN;
-            case "min":
-            case "max":
-            case "hypot":
-            case "mod":
-            case "rem":
-                return sameType(args);
-            case "clamp":
-                // `none` is an argument of clamp()
-                return sameType(args.filter((arg) => arg.ident !== "none"));
-            case "round":
-                // the rounding strategy: nearest, up, down, to-zero
-                return sameType(args.length > 0 && args[0].ident !== null && !numberKeywords.has(args[0].ident)
-                    ? args.slice(1)
-                    : args);
-            case "sign": {
-                const typed = args.length === 1 ? args[0].typed : UNKNOWN;
-                return typed === null || typed === UNKNOWN ? typed : numberType(typed.percent);
-            }
-            case "sin":
-            case "cos":
-            case "tan":
-            case "asin":
-            case "acos":
-            case "atan": {
-                const typed = args.length === 1 ? args[0].typed : UNKNOWN;
-                const trigonometric = name === "sin" || name === "cos" || name === "tan";
-                // sin(), cos() and tan() accept a number or an angle, the inverse functions a number. a percentage is not
-                // accepted: sin(10%), sin(10% + 1deg), sin(10% / 10%)
-                if (!isNumber(typed, trigonometric) || (typed !== UNKNOWN && typed.percent)) {
-                    return null;
-                }
-                if (typed === UNKNOWN) {
-                    return UNKNOWN;
-                }
-                const result = trigonometric ? numberType() : baseType(1 /* Base.Angle */);
-                result.percent = typed.percent;
-                return result;
-            }
-            case "atan2": {
-                // the arguments have the same type: the angle of the vector (x, y). a percentage is not accepted
-                const typed = sameType(args);
-                if (typed === null || typed === UNKNOWN) {
-                    return typed;
-                }
-                if (typed.percent) {
-                    return null;
-                }
-                const result = baseType(1 /* Base.Angle */);
-                result.percent = typed.percent;
-                return result;
-            }
-            case "pow":
-            case "sqrt":
-            case "log":
-            case "exp": {
-                let percent = false;
-                for (const arg of args) {
-                    if (!isNumber(arg.typed)) {
-                        return null;
-                    }
-                    if (arg.typed === UNKNOWN) {
-                        return UNKNOWN;
-                    }
-                    percent ||= arg.typed.percent;
-                }
-                return numberType(percent);
-            }
-        }
-        return UNKNOWN;
-    }
-    /**
-     * the type of a parsed math function token
-     * @param arena
-     * @param token
-     */
-    function treeFunctionType(arena, token) {
-        const name = arena.resolveString(arena.stringValue[token]).toLowerCase();
-        if (notCalculations.has(name)) {
-            return UNKNOWN;
-        }
-        return functionType(name, argumentsOf(arena, token).map((tokens) => argumentOf(arena, tokens)));
-    }
-    /**
-     * the type of a math function that is a range of tokens: the function, its arguments and the closing parenthesis
-     * (`atan2(` `10%` `,` `20%` `)`), the operators are tokens (`+`, `-`, `*`, `/`)
-     */
-    class RangeParser {
-        arena;
-        tokens;
-        index = 0;
-        constructor(arena, tokens) {
-            this.arena = arena;
-            this.tokens = tokens;
-        }
-        /**
-         * the type of the range, {@link UNKNOWN} when it is not a single math function
-         */
-        parse() {
-            const result = this.primary();
-            this.skip();
-            return this.index === this.tokens.length ? result.typed : UNKNOWN;
-        }
-        /**
-         * the type of the token at the current position, skipping the whitespace and the comments
-         */
-        peek() {
-            this.skip();
-            return this.index < this.tokens.length ? this.arena.dataTypes[this.tokens[this.index]] : null;
-        }
-        skip() {
-            while (this.index < this.tokens.length &&
-                (this.arena.dataTypes[this.tokens[this.index]] === exports.EnumToken.WhitespaceTokenType ||
-                    this.arena.dataTypes[this.tokens[this.index]] === exports.EnumToken.CommentTokenType)) {
-                this.index++;
-            }
-        }
-        /**
-         * the operator at the current position: `+`, `-`, `*`, `/`, null otherwise
-         */
-        operator() {
-            const type = this.peek();
-            switch (type) {
-                case exports.EnumToken.Plus:
-                case exports.EnumToken.Add:
-                    return "+";
-                case exports.EnumToken.Sub:
-                    return "-";
-                case exports.EnumToken.Star:
-                case exports.EnumToken.Mul:
-                    return "*";
-                case exports.EnumToken.Div:
-                    return "/";
-                case exports.EnumToken.LiteralTokenType:
-                case exports.EnumToken.DelimTokenType: {
-                    const value = this.arena.resolveString(this.arena.stringValue[this.tokens[this.index]]);
-                    return value === "+" || value === "-" || value === "*" || value === "/" ? value : null;
-                }
-            }
-            return null;
-        }
-        /**
-         * a sum: products separated by `+` and `-`
-         */
-        sum() {
-            let result = this.product();
-            for (let op = this.operator(); op === "+" || op === "-"; op = this.operator()) {
-                this.index++;
-                result = { typed: add(result.typed, this.product().typed), ident: null };
-            }
-            return result;
-        }
-        /**
-         * a product: values separated by `*` and `/`
-         */
-        product() {
-            let result = this.primary();
-            for (let op = this.operator(); op === "*" || op === "/"; op = this.operator()) {
-                this.index++;
-                result = { typed: multiply(result.typed, this.primary().typed, op === "*" ? 1 : -1), ident: null };
-            }
-            return result;
-        }
-        /**
-         * a value: a number, a dimension, a keyword, a parenthesized sum or a function
-         */
-        primary() {
-            const type = this.peek();
-            if (type === null) {
-                return { typed: UNKNOWN, ident: null };
-            }
-            const token = this.tokens[this.index];
-            if (type === exports.EnumToken.StartParensTokenType) {
-                this.index++;
-                const result = this.sum();
-                if (this.peek() === exports.EnumToken.EndParensTokenType) {
-                    this.index++;
-                }
-                return { typed: result.typed, ident: null };
-            }
-            if (type === exports.EnumToken.MathFunctionTokenDefType) {
-                this.index++;
-                const name = this.arena.resolveString(this.arena.stringValue[token]).toLowerCase();
-                const args = [];
-                while (this.peek() !== null && this.peek() !== EndParens) {
-                    args.push(this.sum());
-                    if (this.peek() === exports.EnumToken.CommaTokenType) {
-                        this.index++;
-                    }
-                    else if (this.peek() !== EndParens) {
-                        // not a calculation: the rest of the function is skipped
-                        this.close(1);
-                        return { typed: UNKNOWN, ident: null };
-                    }
-                }
-                this.index++;
-                return { typed: notCalculations.has(name) ? UNKNOWN : functionType(name, args), ident: null };
-            }
-            this.index++;
-            // a function that is not a math function (var(), env(), ...): not typed
-            if (type === exports.EnumToken.FunctionTokenDefType || isOpening(type)) {
-                this.close(1);
-                return { typed: UNKNOWN, ident: null };
-            }
-            return {
-                typed: tokenType$1(this.arena, token),
-                ident: type === exports.EnumToken.IdenTokenType
-                    ? this.arena.resolveString(this.arena.stringValue[token]).toLowerCase()
-                    : null,
-            };
-        }
-        /**
-         * skip the tokens up to the parenthesis that closes the current function
-         * @param depth the number of open parentheses
-         */
-        close(depth) {
-            while (this.index < this.tokens.length && depth > 0) {
-                const type = this.arena.dataTypes[this.tokens[this.index++]];
-                if (type === exports.EnumToken.EndParensTokenType) {
-                    depth--;
-                }
-                else if (type === exports.EnumToken.StartParensTokenType || isOpening(type)) {
-                    depth++;
-                }
-            }
-        }
-    }
-    /**
-     * the closing parenthesis
-     */
-    const EndParens = exports.EnumToken.EndParensTokenType;
-    /**
-     * true if a token opens a function that is a range of tokens (`var(`, `env(`, `min(`, ...)
-     * @param type
-     */
-    function isOpening(type) {
-        return exports.EnumToken[type]?.endsWith("DefType") ?? false;
-    }
-    /**
-     * the type of a token of a calculation
-     * @param arena
-     * @param token
-     */
-    function tokenType$1(arena, token) {
-        const type = arena.dataTypes[token];
-        switch (type) {
-            case exports.EnumToken.NumberTokenType:
-            case exports.EnumToken.FractionTokenType:
-            case exports.EnumToken.InfinityTokenType:
-            case exports.EnumToken.NegativeInfinityTokenType:
-            case exports.EnumToken.NaNTokenType:
-                return numberType();
-            case exports.EnumToken.IdenTokenType:
-                return numberKeywords.has(arena.resolveString(arena.stringValue[token]).toLowerCase())
-                    ? numberType()
-                    : UNKNOWN;
-            case exports.EnumToken.BinaryExpressionTokenType: {
-                const l = tokenType$1(arena, arena.field(token, exports.TokenField.L));
-                const r = tokenType$1(arena, arena.field(token, exports.TokenField.R));
-                switch (arena.numericValue[token]) {
-                    case exports.EnumToken.Add:
-                    case exports.EnumToken.Sub:
-                        return add(l, r);
-                    case exports.EnumToken.Mul:
-                        return multiply(l, r, 1);
-                    case exports.EnumToken.Div:
-                        return multiply(l, r, -1);
-                }
-                return UNKNOWN;
-            }
-            case exports.EnumToken.ListTokenType:
-            case exports.EnumToken.ParensTokenType: {
-                const args = argumentsOf(arena, token);
-                return args.length === 1 ? argumentOf(arena, args[0]).typed : UNKNOWN;
-            }
-            case exports.EnumToken.MathFunctionTokenType:
-                return treeFunctionType(arena, token);
-        }
-        const base = baseTypes.get(type);
-        return base === undefined ? UNKNOWN : baseType(base);
-    }
-    /**
-     * the base types and the percentage types: `<length>` is a length, `<length-percentage>` a length or a percentage
-     */
-    const expected = new Map([
-        ["number", { base: null, percent: false }],
-        ["integer", { base: null, percent: false }],
-        ["zero", { base: null, percent: false }],
-        ["percentage", { base: 6 /* Base.Percent */, percent: true }],
-        ["length", { base: 0 /* Base.Length */, percent: false }],
-        ["length-percentage", { base: 0 /* Base.Length */, percent: true }],
-        ["angle", { base: 1 /* Base.Angle */, percent: false }],
-        ["angle-percentage", { base: 1 /* Base.Angle */, percent: true }],
-        ["time", { base: 2 /* Base.Time */, percent: false }],
-        ["time-percentage", { base: 2 /* Base.Time */, percent: true }],
-        ["frequency", { base: 3 /* Base.Frequency */, percent: false }],
-        ["frequency-percentage", { base: 3 /* Base.Frequency */, percent: true }],
-        ["resolution", { base: 4 /* Base.Resolution */, percent: false }],
-        ["flex", { base: 5 /* Base.Flex */, percent: false }],
-    ]);
-    /**
-     * true if the type of a math function is the type of the syntax (`<angle>`, `<length-percentage>`, ...). the types
-     * that are not checked (`<calc-sum>`, `<dimension>`, ...) and the values that cannot be typed are accepted
-     * @param arena
-     * @param token the math function: a parsed function, or a range of tokens (the function, its arguments and the
-     * closing parenthesis)
-     * @param syntax the type of the syntax: `angle`, `length-percentage`, ...
-     */
-    function matchesCalcType(arena, token, syntax) {
-        const target = expected.get(syntax);
-        if (target === undefined) {
-            return true;
-        }
-        // a parsed math function, or a range of tokens
-        const typed = Array.isArray(token)
-            ? new RangeParser(arena, token).parse()
-            : arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenType
-                ? tokenType$1(arena, token)
-                : UNKNOWN;
-        if (typed === UNKNOWN) {
-            return true;
-        }
-        if (typed === null) {
-            return false;
-        }
-        // a percentage of a type that does not accept percentages is not resolved: `rotate: atan2(10%, 20%)`
-        if (typed.percent && !target.percent) {
-            return false;
-        }
-        if (target.base === null) {
-            return typed.type.every((exponent) => exponent === 0);
-        }
-        const base = single(typed.type);
-        // a percentage type is a percentage, or the type the percentage is resolved against
-        return base === target.base || (target.percent && base === 6 /* Base.Percent */);
     }
 
     /**
@@ -20317,7 +20449,7 @@
     /**
      * the numeric types that accept a math function (calc(), min(), atan2(), ...)
      */
-    const calcTypes = new Set([
+    const calcTypes$1 = new Set([
         "number",
         "zero",
         "integer",
@@ -20378,7 +20510,7 @@
         // a math function (calc(), min(), atan2(), ...) of a numeric type: its arguments are matched, then its type is
         // checked (see matchesCalcType()). minmax(), repeat() and fit-content() are not calculations
         let checkCalc = (t === exports.EnumToken.MathFunctionTokenDefType || t === exports.EnumToken.MathFunctionTokenType) &&
-            calcTypes.has(property.val) &&
+            calcTypes$1.has(property.val) &&
             !notCalculationFunctions$1.has(arena.resolveString(arena.stringValue[token]).toLowerCase());
         if (checkCalc) {
             let result;
@@ -25106,12 +25238,32 @@
                 if (arena.colorType[token] === exports.ColorType.LIGHT_DARK ||
                     (arena.firstToken[token] !== 0 && options.convertColor === false && arena.tokenCount(token) === 2)) {
                     let result = "";
+                    // the rendered arguments
+                    const values = [];
+                    // the arguments are colors: `var()` is not known to be a color
+                    let colors = true;
                     for (let curr = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
                         if (arena.dataTypes[curr] === exports.EnumToken.IdenTokenType) {
                             // the token is updated in place
                             parseColor(arena, curr);
                         }
-                        result += renderValue(arena, curr, options, cache);
+                        const value = renderValue(arena, curr, options, cache);
+                        if (arena.dataTypes[curr] !== exports.EnumToken.CommaTokenType &&
+                            arena.dataTypes[curr] !== exports.EnumToken.WhitespaceTokenType &&
+                            arena.dataTypes[curr] !== exports.EnumToken.CommentTokenType) {
+                            values.push(value);
+                            colors &&= arena.dataTypes[curr] === exports.EnumToken.ColorTokenType;
+                        }
+                        result += value;
+                    }
+                    // the arguments of light-dark() are colors that resolve to the same value: light-dark() is its first
+                    // argument. `light-dark(red, #f00)` is `red`
+                    if (arena.colorType[token] === exports.ColorType.LIGHT_DARK &&
+                        options.convertColor !== false &&
+                        colors &&
+                        values.length === 2 &&
+                        values[0] === values[1]) {
+                        return values[0];
                     }
                     return arena.resolveString(arena.stringValue[token]) + "(" + result + ")";
                 }
@@ -26735,7 +26887,7 @@
     /**
      * render options of the tokens: the values are parsed again, the colors are not converted
      */
-    const renderOptions$1 = { convertColor: false };
+    const renderOptions$2 = { convertColor: false };
     /**
      * returned by {@link VariableScope.lookup} when the variable is a private variable that is not visible (or not
      * defined):
@@ -26883,7 +27035,7 @@
     function render$1(arena, tokens) {
         let result = "";
         for (const token of tokens) {
-            result += renderValue(arena, token, renderOptions$1);
+            result += renderValue(arena, token, renderOptions$2);
         }
         return result;
     }
@@ -29643,8 +29795,12 @@
     			"none",
     			"block"
     		],
+    		separator: {
+    			typ: "Comma"
+    		},
     		properties: {
     			"scroll-timeline-name": {
+    				keepDefault: true,
     				keywords: [
     					"none"
     				],
@@ -29677,6 +29833,246 @@
     	"scroll-timeline-axis": {
     		map: "scroll-timeline",
     		shorthand: "scroll-timeline"
+    	},
+    	"view-timeline": {
+    		shorthand: "view-timeline",
+    		pattern: "view-timeline-name view-timeline-axis view-timeline-inset",
+    		keywords: [
+    			"none",
+    			"block",
+    			"inline",
+    			"x",
+    			"y",
+    			"auto"
+    		],
+    		"default": [
+    			"none",
+    			"block",
+    			"auto"
+    		],
+    		separator: {
+    			typ: "Comma"
+    		},
+    		properties: {
+    			"view-timeline-name": {
+    				keepDefault: true,
+    				keywords: [
+    					"none"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				types: [
+    					"DashedIden"
+    				]
+    			},
+    			"view-timeline-axis": {
+    				keywords: [
+    					"block",
+    					"inline",
+    					"x",
+    					"y"
+    				],
+    				"default": [
+    					"block"
+    				],
+    				types: [
+    				]
+    			},
+    			"view-timeline-inset": {
+    				multiple: true,
+    				keywords: [
+    					"auto"
+    				],
+    				"default": [
+    					"auto",
+    					"auto auto"
+    				],
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				constraints: {
+    					mapping: {
+    						max: 2
+    					}
+    				}
+    			}
+    		}
+    	},
+    	"view-timeline-name": {
+    		map: "view-timeline",
+    		shorthand: "view-timeline"
+    	},
+    	"view-timeline-axis": {
+    		map: "view-timeline",
+    		shorthand: "view-timeline"
+    	},
+    	"view-timeline-inset": {
+    		map: "view-timeline",
+    		shorthand: "view-timeline"
+    	},
+    	"-webkit-text-stroke": {
+    		shorthand: "-webkit-text-stroke",
+    		pattern: "-webkit-text-stroke-width -webkit-text-stroke-color",
+    		keywords: [
+    		],
+    		"default": [
+    			"0",
+    			"currentcolor"
+    		],
+    		properties: {
+    			"-webkit-text-stroke-width": {
+    				keywords: [
+    					"thin",
+    					"medium",
+    					"thick"
+    				],
+    				"default": [
+    					"0"
+    				],
+    				types: [
+    					"Length"
+    				]
+    			},
+    			"-webkit-text-stroke-color": {
+    				keywords: [
+    					"currentcolor"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				types: [
+    					"Color"
+    				]
+    			}
+    		}
+    	},
+    	"-webkit-text-stroke-width": {
+    		map: "-webkit-text-stroke",
+    		shorthand: "-webkit-text-stroke"
+    	},
+    	"-webkit-text-stroke-color": {
+    		map: "-webkit-text-stroke",
+    		shorthand: "-webkit-text-stroke"
+    	},
+    	"border-image": {
+    		shorthand: "border-image",
+    		pattern: "border-image-source border-image-slice border-image-width border-image-outset border-image-repeat",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"none"
+    		],
+    		properties: {
+    			"border-image-source": {
+    				keywords: [
+    					"none"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				types: [
+    					"UrlFunc",
+    					"ImageFunc"
+    				]
+    			},
+    			"border-image-slice": {
+    				multiple: true,
+    				box: [
+    					"fill"
+    				],
+    				keywords: [
+    					"fill"
+    				],
+    				"default": [
+    					"100%"
+    				],
+    				types: [
+    					"Number",
+    					"Perc"
+    				]
+    			},
+    			"border-image-width": {
+    				multiple: true,
+    				box: true,
+    				previous: "border-image-slice",
+    				prefix: {
+    					typ: "Literal",
+    					val: "/"
+    				},
+    				keywords: [
+    					"auto"
+    				],
+    				"default": [
+    					"1"
+    				],
+    				types: [
+    					"Length",
+    					"Perc",
+    					"Number"
+    				]
+    			},
+    			"border-image-outset": {
+    				multiple: true,
+    				box: true,
+    				previous: "border-image-width",
+    				prefix: {
+    					typ: "Literal",
+    					val: "/"
+    				},
+    				keywords: [
+    				],
+    				"default": [
+    					"0"
+    				],
+    				types: [
+    					"Length",
+    					"Number"
+    				]
+    			},
+    			"border-image-repeat": {
+    				multiple: true,
+    				keywords: [
+    					"stretch",
+    					"repeat",
+    					"round",
+    					"space"
+    				],
+    				"default": [
+    					"stretch"
+    				],
+    				types: [
+    				],
+    				mapping: {
+    					"stretch stretch": "stretch",
+    					"repeat repeat": "repeat",
+    					"round round": "round",
+    					"space space": "space"
+    				}
+    			}
+    		}
+    	},
+    	"border-image-source": {
+    		map: "border-image",
+    		shorthand: "border-image"
+    	},
+    	"border-image-slice": {
+    		map: "border-image",
+    		shorthand: "border-image"
+    	},
+    	"border-image-width": {
+    		map: "border-image",
+    		shorthand: "border-image"
+    	},
+    	"border-image-outset": {
+    		map: "border-image",
+    		shorthand: "border-image"
+    	},
+    	"border-image-repeat": {
+    		map: "border-image",
+    		shorthand: "border-image"
     	},
     	container: {
     		shorthand: "container",
@@ -29852,7 +30248,6 @@
     			"0ms",
     			"all",
     			"ease",
-    			"none",
     			"normal"
     		],
     		mapping: {
@@ -29860,7 +30255,7 @@
     			"cubic-bezier(0,0,1,1)": "linear",
     			"cubic-bezier(.42,0,1,1)": "ease-in",
     			"cubic-bezier(0,0,.58,1)": "ease-out",
-    			"cubic-bezier(.42,0,.58,.42)": "ease-in-out"
+    			"cubic-bezier(.42,0,.58,1)": "ease-in-out"
     		},
     		properties: {
     			"transition-property": {
@@ -29880,8 +30275,7 @@
     				],
     				"default": [
     					"0s",
-    					"0ms",
-    					"normal"
+    					"0ms"
     				],
     				types: [
     					"Time"
@@ -29908,7 +30302,7 @@
     					"cubic-bezier(0,0,1,1)": "linear",
     					"cubic-bezier(.42,0,1,1)": "ease-in",
     					"cubic-bezier(0,0,.58,1)": "ease-out",
-    					"cubic-bezier(.42,0,.58,.42)": "ease-in-out"
+    					"cubic-bezier(.42,0,.58,1)": "ease-in-out"
     				}
     			},
     			"transition-delay": {
@@ -29959,7 +30353,11 @@
     		separator: {
     			typ: "Comma"
     		},
-    		pattern: "animation-name animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode animation-play-state animation-timeline",
+    		pattern: "animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode animation-play-state animation-name",
+    		coordinator: "animation-name",
+    		keywords: [
+    			"none"
+    		],
     		"default": [
     			"1",
     			"0s",
@@ -29979,7 +30377,8 @@
     					"none"
     				],
     				types: [
-    					"Iden"
+    					"Iden",
+    					"String"
     				]
     			},
     			"animation-duration": {
@@ -30019,7 +30418,7 @@
     					"cubic-bezier(0,0,1,1)": "linear",
     					"cubic-bezier(.42,0,1,1)": "ease-in",
     					"cubic-bezier(0,0,.58,1)": "ease-out",
-    					"cubic-bezier(.42,0,.58,.42)": "ease-in-out"
+    					"cubic-bezier(.42,0,.58,1)": "ease-in-out"
     				}
     			},
     			"animation-delay": {
@@ -30080,19 +30479,6 @@
     				],
     				types: [
     				]
-    			},
-    			"animation-timeline": {
-    				keywords: [
-    					"none",
-    					"auto"
-    				],
-    				"default": [
-    					"auto"
-    				],
-    				types: [
-    					"DashedIden",
-    					"TimelineFunction"
-    				]
     			}
     		}
     	},
@@ -30125,10 +30511,6 @@
     		shorthand: "animation"
     	},
     	"animation-play-state": {
-    		map: "animation",
-    		shorthand: "animation"
-    	},
-    	"animation-timeline": {
     		map: "animation",
     		shorthand: "animation"
     	},
@@ -30770,7 +31152,7 @@
     	},
     	font: {
     		shorthand: "font",
-    		pattern: "font-weight font-style font-size line-height font-stretch font-variant font-family",
+    		pattern: "font-style font-variant font-weight font-width font-size line-height font-family",
     		keywords: [
     			"caption",
     			"icon",
@@ -30778,10 +31160,10 @@
     			"message-box",
     			"small-caption",
     			"status-bar",
-    			"-moz-window, ",
-    			"-moz-document, ",
-    			"-moz-desktop, ",
-    			"-moz-info, ",
+    			"-moz-window",
+    			"-moz-document",
+    			"-moz-desktop",
+    			"-moz-info",
     			"-moz-dialog",
     			"-moz-button",
     			"-moz-pull-down-menu",
@@ -30791,6 +31173,33 @@
     		"default": [
     		],
     		properties: {
+    			"font-style": {
+    				multiple: true,
+    				types: [
+    					"Angle"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal",
+    					"italic",
+    					"oblique",
+    					"left",
+    					"right"
+    				]
+    			},
+    			"font-variant": {
+    				types: [
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal",
+    					"small-caps"
+    				]
+    			},
     			"font-weight": {
     				types: [
     					"Number"
@@ -30831,18 +31240,34 @@
     					"ultra black": "950"
     				}
     			},
-    			"font-style": {
+    			"font-width": {
     				types: [
-    					"Angle"
     				],
     				"default": [
     					"normal"
     				],
     				keywords: [
+    					"ultra-condensed",
+    					"extra-condensed",
+    					"condensed",
+    					"semi-condensed",
     					"normal",
-    					"italic",
-    					"oblique"
-    				]
+    					"semi-expanded",
+    					"expanded",
+    					"extra-expanded",
+    					"ultra-expanded"
+    				],
+    				mapping: {
+    					"50%": "ultra-condensed",
+    					"62.5%": "extra-condensed",
+    					"75%": "condensed",
+    					"87.5%": "semi-condensed",
+    					"100%": "normal",
+    					"112.5%": "semi-expanded",
+    					"125%": "expanded",
+    					"150%": "extra-expanded",
+    					"200%": "ultra-expanded"
+    				}
     			},
     			"font-size": {
     				types: [
@@ -30883,87 +31308,6 @@
     					val: "/"
     				}
     			},
-    			"font-stretch": {
-    				types: [
-    					"Perc"
-    				],
-    				"default": [
-    					"normal"
-    				],
-    				keywords: [
-    					"ultra-condensed",
-    					"extra-condensed",
-    					"condensed",
-    					"semi-condensed",
-    					"normal",
-    					"semi-expanded",
-    					"expanded",
-    					"extra-expanded",
-    					"ultra-expanded"
-    				],
-    				mapping: {
-    					"ultra-condensed": "50%",
-    					"extra-condensed": "62.5%",
-    					condensed: "75%",
-    					"semi-condensed": "87.5%",
-    					normal: "100%",
-    					"semi-expanded": "112.5%",
-    					expanded: "125%",
-    					"extra-expanded": "150%",
-    					"ultra-expanded": "200%"
-    				}
-    			},
-    			"font-variant": {
-    				types: [
-    				],
-    				"default": [
-    					"normal"
-    				],
-    				keywords: [
-    					"normal",
-    					"none",
-    					"common-ligatures",
-    					"no-common-ligatures",
-    					"discretionary-ligatures",
-    					"no-discretionary-ligatures",
-    					"historical-ligatures",
-    					"no-historical-ligatures",
-    					"contextual",
-    					"no-contextual",
-    					"historical-forms",
-    					"small-caps",
-    					"all-small-caps",
-    					"petite-caps",
-    					"all-petite-caps",
-    					"unicase",
-    					"titling-caps",
-    					"ordinal",
-    					"slashed-zero",
-    					"lining-nums",
-    					"oldstyle-nums",
-    					"proportional-nums",
-    					"tabular-nums",
-    					"diagonal-fractions",
-    					"stacked-fractions",
-    					"ordinal",
-    					"slashed-zero",
-    					"ruby",
-    					"jis78",
-    					"jis83",
-    					"jis90",
-    					"jis04",
-    					"simplified",
-    					"traditional",
-    					"full-width",
-    					"proportional-width",
-    					"ruby",
-    					"sub",
-    					"super",
-    					"text",
-    					"emoji",
-    					"unicode"
-    				]
-    			},
     			"font-family": {
     				types: [
     					"String",
@@ -30994,11 +31338,19 @@
     			}
     		}
     	},
+    	"font-style": {
+    		map: "font",
+    		shorthand: "font"
+    	},
+    	"font-variant": {
+    		map: "font",
+    		shorthand: "font"
+    	},
     	"font-weight": {
     		map: "font",
     		shorthand: "font"
     	},
-    	"font-style": {
+    	"font-width": {
     		map: "font",
     		shorthand: "font"
     	},
@@ -31010,21 +31362,13 @@
     		map: "font",
     		shorthand: "font"
     	},
-    	"font-stretch": {
-    		map: "font",
-    		shorthand: "font"
-    	},
-    	"font-variant": {
-    		map: "font",
-    		shorthand: "font"
-    	},
     	"font-family": {
     		map: "font",
     		shorthand: "font"
     	},
     	background: {
     		shorthand: "background",
-    		pattern: "background-attachment background-origin background-clip background-color background-image background-repeat background-position background-size",
+    		pattern: "background-image background-attachment background-origin background-clip background-color background-repeat background-position background-size",
     		keywords: [
     			"none"
     		],
@@ -31059,6 +31403,8 @@
     				keywords: [
     					"repeat-x",
     					"repeat-y",
+    					"repeat-block",
+    					"repeat-inline",
     					"repeat",
     					"space",
     					"round",
@@ -31074,6 +31420,7 @@
     				}
     			},
     			"background-color": {
+    				final: true,
     				types: [
     					"Color"
     				],
@@ -31081,7 +31428,6 @@
     					"#0000",
     					"transparent"
     				],
-    				multiple: true,
     				keywords: [
     				]
     			},
@@ -31110,31 +31456,30 @@
     					"local"
     				]
     			},
-    			"background-clip": {
-    				types: [
-    				],
-    				"default": [
-    					"border-box"
-    				],
-    				multiple: true,
-    				keywords: [
-    					"border-box",
-    					"padding-box",
-    					"content-box",
-    					"text"
-    				]
-    			},
     			"background-origin": {
     				types: [
     				],
     				"default": [
     					"padding-box"
     				],
-    				multiple: true,
     				keywords: [
     					"border-box",
     					"padding-box",
     					"content-box"
+    				]
+    			},
+    			"background-clip": {
+    				types: [
+    				],
+    				"default": [
+    					"border-box"
+    				],
+    				keywords: [
+    					"border-box",
+    					"padding-box",
+    					"content-box",
+    					"text",
+    					"border-area"
     				]
     			},
     			"background-position": {
@@ -31157,12 +31502,31 @@
     				],
     				mapping: {
     					left: "0",
-    					top: "0",
+    					right: "100%",
     					center: "50%",
+    					top: "50% 0",
+    					bottom: "50% 100%",
+    					"0%": "0",
+    					"left top": "0 0",
+    					"top left": "0 0",
+    					"right top": "100% 0",
+    					"top right": "100% 0",
+    					"left bottom": "0 100%",
+    					"bottom left": "0 100%",
+    					"right bottom": "100% 100%",
+    					"bottom right": "100% 100%",
+    					"center top": "50% 0",
+    					"top center": "50% 0",
+    					"center bottom": "50% 100%",
+    					"bottom center": "50% 100%",
+    					"left center": "0",
+    					"center left": "0",
+    					"right center": "100%",
+    					"center right": "100%",
     					"center center": "50%",
     					"50% 50%": "50%",
-    					bottom: "100%",
-    					right: "100%"
+    					"0 50%": "0",
+    					"100% 50%": "100%"
     				},
     				constraints: {
     					mapping: {
@@ -31212,11 +31576,11 @@
     		map: "background",
     		shorthand: "background"
     	},
-    	"background-clip": {
+    	"background-origin": {
     		map: "background",
     		shorthand: "background"
     	},
-    	"background-origin": {
+    	"background-clip": {
     		map: "background",
     		shorthand: "background"
     	},
@@ -31231,6 +31595,16 @@
     	"grid-area": {
     		shorthand: "grid-area",
     		pattern: "grid-row-start grid-column-start grid-row-end grid-column-end",
+    		spans: [
+    			[
+    				"grid-row-start",
+    				"grid-row-end"
+    			],
+    			[
+    				"grid-column-start",
+    				"grid-column-end"
+    			]
+    		],
     		keywords: [
     			"auto"
     		],
@@ -31251,6 +31625,7 @@
     			"grid-row-start": {
     				map: "grid-area",
     				shorthand: "grid-row",
+    				multiple: true,
     				types: [
     					"Iden",
     					"Number"
@@ -31265,6 +31640,8 @@
     			"grid-column-start": {
     				map: "grid-area",
     				shorthand: "grid-column",
+    				implied: "grid-row-start",
+    				multiple: true,
     				types: [
     					"Iden",
     					"Number"
@@ -31283,6 +31660,8 @@
     			"grid-row-end": {
     				map: "grid-area",
     				shorthand: "grid-row",
+    				implied: "grid-row-start",
+    				multiple: true,
     				types: [
     					"Iden",
     					"Number"
@@ -31301,6 +31680,8 @@
     			"grid-column-end": {
     				map: "grid-area",
     				shorthand: "grid-column",
+    				implied: "grid-column-start",
+    				multiple: true,
     				types: [
     					"Iden",
     					"Number"
@@ -31338,6 +31719,12 @@
     		shorthand: "grid-row",
     		map: "grid-area",
     		pattern: "grid-row-start grid-row-end",
+    		spans: [
+    			[
+    				"grid-row-start",
+    				"grid-row-end"
+    			]
+    		],
     		types: [
     			"Iden",
     			"Number"
@@ -31356,7 +31743,6 @@
     		properties: {
     			"grid-row-start": {
     				map: "grid-area",
-    				required: true,
     				types: [
     					"Iden",
     					"Number"
@@ -31371,7 +31757,7 @@
     			},
     			"grid-row-end": {
     				map: "grid-area",
-    				required: true,
+    				implied: "grid-row-start",
     				types: [
     					"Iden",
     					"Number"
@@ -31394,6 +31780,12 @@
     		shorthand: "grid-column",
     		map: "grid-area",
     		pattern: "grid-column-start grid-column-end",
+    		spans: [
+    			[
+    				"grid-column-start",
+    				"grid-column-end"
+    			]
+    		],
     		types: [
     			"Iden",
     			"Number"
@@ -31411,7 +31803,6 @@
     		properties: {
     			"grid-column-start": {
     				map: "grid-area",
-    				required: true,
     				types: [
     					"Iden",
     					"Number"
@@ -31426,7 +31817,7 @@
     			},
     			"grid-column-end": {
     				map: "grid-area",
-    				required: true,
+    				implied: "grid-column-start",
     				types: [
     					"Iden",
     					"Number"
@@ -31542,6 +31933,13 @@
     	}
     };
     var property = {
+    	"stroke-width": {
+    		units: {
+    			px: {
+    				typ: "Number"
+    			}
+    		}
+    	},
     	"transform-origin": {
     		pattern: [
     			[
@@ -31880,6 +32278,17 @@
     	"scroll-timeline": [
     		"all"
     	],
+    	"view-timeline": [
+    		"all"
+    	],
+    	"-webkit-text-stroke": [
+    		"all"
+    	],
+    	"border-image": [
+    		"all",
+    		"-moz-border-image",
+    		"border"
+    	],
     	container: [
     		"all"
     	],
@@ -31925,6 +32334,7 @@
     		"animation-range",
     		"animation-range-end",
     		"animation-range-start",
+    		"animation-timeline",
     		"animation-trigger"
     	],
     	"text-emphasis": [
@@ -31948,6 +32358,7 @@
     		"font-language-override",
     		"font-optical-sizing",
     		"font-size-adjust",
+    		"font-stretch",
     		"font-variant-alternates",
     		"font-variant-caps",
     		"font-variant-east-asian",
@@ -31955,8 +32366,7 @@
     		"font-variant-ligatures",
     		"font-variant-numeric",
     		"font-variant-position",
-    		"font-variation-settings",
-    		"font-width"
+    		"font-variation-settings"
     	],
     	background: [
     		"all",
@@ -32413,6 +32823,7 @@
     		"font-variant-numeric",
     		"font-variant-position",
     		"font-weight",
+    		"font-width",
     		"line-height"
     	],
     	"font-synthesis": [
@@ -32810,6 +33221,7 @@
     	],
     	"view-timeline": [
     		"view-timeline-axis",
+    		"view-timeline-inset",
     		"view-timeline-name"
     	],
     	"white-space": [
@@ -33328,7 +33740,7 @@
         return false;
     }
 
-    const propertiesConfig = getConfig();
+    const propertiesConfig$1 = getConfig();
     /**
      * the properties of the pattern and the number of required properties, by configuration: computed once
      */
@@ -33451,7 +33863,7 @@
                 for (const [property, definition] of Object.entries(this.config.properties)) {
                     const shorthand = definition.shorthand;
                     // @ts-ignore
-                    if (shorthand != null && propertiesConfig.map[shorthand]?.pattern == null) {
+                    if (shorthand != null && propertiesConfig$1.map[shorthand]?.pattern == null) {
                         sides.set(shorthand, [...(sides.get(shorthand) ?? []), property]);
                     }
                 }
@@ -33478,7 +33890,7 @@
                 for (const longhand of longhands) {
                     // the property of this shorthand that sets the longhand: `border-block-color`
                     // @ts-ignore
-                    const property = propertiesConfig.properties[longhand]?.shorthand ?? longhand;
+                    const property = propertiesConfig$1.properties[longhand]?.shorthand ?? longhand;
                     const values = [];
                     for (const token of arena.tokens(declaration)) {
                         if (this.propertyNames.get(token) === property) {
@@ -33501,12 +33913,12 @@
             }
             // a shorthand merged into this shorthand, and its longhands: `grid-row` and `grid-row-start` in `grid-area`
             // @ts-ignore
-            const parent = propertiesConfig.map[nam];
+            const parent = propertiesConfig$1.map[nam];
             if (parent != null && parent.map === this.config.shorthand && parent.shorthand !== this.config.shorthand) {
                 if (!this.declarations.has(parent.shorthand)) {
                     this.declarations.set(parent.shorthand, 
                     // @ts-ignore
-                    new PropertyMap(arena, propertiesConfig.map[parent.shorthand], this.memo));
+                    new PropertyMap(arena, propertiesConfig$1.map[parent.shorthand], this.memo));
                 }
                 this.declarations.get(parent.shorthand).add(declaration);
                 this.originals.push(declaration);
@@ -33524,7 +33936,7 @@
             else {
                 if (this.shorthand !== 0) {
                     // @ts-ignore
-                    (this.touched ??= new Set()).add(propertiesConfig.properties[nam]?.shorthand ?? nam);
+                    (this.touched ??= new Set()).add(propertiesConfig$1.properties[nam]?.shorthand ?? nam);
                 }
                 this.originals.push(declaration);
                 const separator = this.config.separator ?? null;
@@ -33631,7 +34043,7 @@
                     }
                 }
                 // @ts-ignore
-                const config = propertiesConfig.properties[nam];
+                const config = propertiesConfig$1.properties[nam];
                 let property = nam;
                 if (config != null) {
                     property = config.shorthand;
@@ -33639,7 +34051,7 @@
                     if (!(value instanceof PropertySet)) {
                         this.declarations.set(property, 
                         // @ts-ignore
-                        new PropertySet(arena, propertiesConfig.properties[config.shorthand]));
+                        new PropertySet(arena, propertiesConfig$1.properties[config.shorthand]));
                         // Token[]
                         if (value != null) {
                             // @ts-ignore
@@ -33722,7 +34134,7 @@
                     .filter((token) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType &&
                     arena.dataTypes[token] !== exports.EnumToken.CommentTokenType);
                 // @ts-ignore
-                const longhands = propertiesConfig.properties[name]?.properties;
+                const longhands = propertiesConfig$1.properties[name]?.properties;
                 if (this.pattern.includes(name) && longhands != null && tokens.length <= longhands.length) {
                     // a value by longhand, the first value sets the longhands that are omitted: `border-block-width: 1px`
                     longhands.forEach((longhand, index) => {
@@ -34200,7 +34612,7 @@
                             }
                             // remove default values
                             let doFilterDefault = true;
-                            if (curr[0] in propertiesConfig.properties) {
+                            if (curr[0] in propertiesConfig$1.properties) {
                                 for (let v of values) {
                                     if (![
                                         exports.EnumToken.WhitespaceTokenType,
@@ -34447,6 +34859,902 @@
         }
     }
 
+    const propertiesConfig = getConfig();
+    /**
+     * the types of the configuration that a math function has, by type of its result
+     */
+    const calcTypes = {
+        Length: "length",
+        Perc: "percentage",
+        Angle: "angle",
+        Time: "time",
+        Frequency: "frequency",
+        Resolution: "resolution",
+        Number: "number",
+        Flex: "flex",
+    };
+    /**
+     * the grammar of a shorthand, from its configuration in properties.json (see scripts/shorthand.ts):
+     *
+     * - `pattern`: the longhands, in the order the values are matched
+     * - the order of `properties`: the order of the values when the longhands are merged
+     * - `separator`: a comma separates the items of a list, `coordinator` (the first longhand of the pattern by default)
+     *   sets the number of items
+     * - `keywords`: a value that is a single keyword of the shorthand is kept as it is written
+     * - `default`: the value of an item whose values are the initial values, the shortest first
+     * - `set`: the longhands set by another longhand when they are omitted (`background-origin` sets `background-clip`)
+     * - `spans`: the start and the end lines of a grid placement, see {@link Grammar.spans}
+     * - the properties: `types` and `keywords` match the values, `default` are the initial values (the shortest first),
+     *   `mapping` folds the values (`repeat no-repeat` is `repeat-x`), `prefix` and `previous` (the value follows `/`),
+     *   `multiple` (several values), `separator` (a comma separated list of values), `required` and `keepDefault` (the
+     *   value is written when it is the initial value), `implied` (the value of an omitted value is the value of another
+     *   longhand when it is a custom identifier), `final` (a value of the last item), `box` (the values of the sides)
+     */
+    class Grammar {
+        config;
+        pattern;
+        /**
+         * the order of the values when the longhands are merged
+         */
+        order;
+        list;
+        /**
+         * the properties that match the values by type only
+         */
+        typed = new Map();
+        /**
+         * the minified initial values, by longhand
+         */
+        defaults = new Map();
+        constructor(config) {
+            this.config = config;
+            this.pattern = config.pattern.split(" ");
+            this.order = [
+                ...Object.keys(config.properties).filter((property) => this.pattern.includes(property)),
+                ...this.pattern.filter((property) => !(property in config.properties)),
+            ];
+            this.list = config.separator?.typ === "Comma";
+        }
+        property(name) {
+            return this.config.properties[name];
+        }
+        prefix(name) {
+            return this.property(name).prefix ?? null;
+        }
+        /**
+         * the longhand that precedes a value that follows a prefix: `previous`, or the longhand that precedes it in the
+         * pattern (`grid-area: 1 / 2`)
+         * @param name
+         */
+        previous(name) {
+            if (this.prefix(name) === null) {
+                return null;
+            }
+            return this.property(name).previous ?? this.pattern[this.pattern.indexOf(name) - 1] ?? null;
+        }
+        /**
+         * true if a token is a keyword of a longhand
+         */
+        keyword(context, name, token) {
+            const keyword = context.keyword(token);
+            return keyword !== null && (this.property(name).keywords ?? []).includes(keyword);
+        }
+        /**
+         * true if a token has a type of a longhand. the type of a math function is the type of its result:
+         * `clamp(12px, 1vw, 20px)` is a length, it is not a value of `font-weight`
+         */
+        type(context, name, token) {
+            if (context.arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenType) {
+                const types = (this.property(name).types ?? []);
+                return types.some((type) => type in calcTypes &&
+                    (matchesCalcType(context.arena, token, calcTypes[type]) ||
+                        (types.includes("Perc") &&
+                            matchesCalcType(context.arena, token, calcTypes[type] + "-percentage"))));
+            }
+            let typed = this.typed.get(name);
+            if (typed === undefined) {
+                typed = { ...this.property(name), keywords: [] };
+                this.typed.set(name, typed);
+            }
+            return matchType(context.arena, token, typed);
+        }
+        accepts(context, name, token) {
+            return this.keyword(context, name, token) || this.type(context, name, token);
+        }
+        /**
+         * true if a token is the prefix of a longhand
+         */
+        isPrefix(context, name, token) {
+            const prefix = this.prefix(name);
+            return (prefix !== null &&
+                token !== undefined &&
+                context.arena.dataTypes[token] === exports.EnumToken[prefix.typ] &&
+                (prefix.val == null || context.render(token) === prefix.val));
+        }
+        /**
+         * the folded value: the `mapping` of the whole value, then of each value. the values of the sides of a `box` that
+         * repeat the other sides are omitted
+         * @param context
+         * @param name
+         * @param tokens
+         */
+        minify(context, name, tokens) {
+            const property = this.property(name);
+            const mapping = property.mapping;
+            let result = tokens;
+            if (mapping != null) {
+                const whole = (tokens) => {
+                    const key = context.renderAll(tokens);
+                    return key in mapping ? context.template(mapping[key]) : null;
+                };
+                result = whole(tokens) ?? tokens;
+                // the values are mapped one by one when there are not more values than `constraints.mapping.max`
+                if (result === tokens && tokens.length <= (property.constraints?.mapping?.max ?? Infinity)) {
+                    result = tokens.map((token) => {
+                        const value = mapping[context.render(token)];
+                        const mapped = value === undefined ? null : context.template(value);
+                        return mapped?.length === 1 ? mapped[0] : token;
+                    });
+                    result = whole(result) ?? result;
+                }
+            }
+            return property.box != null && property.box !== false ? this.box(context, name, result) : result;
+        }
+        /**
+         * the values of the sides that repeat the other sides are omitted: `30 30 30 30` is `30`, `1 2 1 2` is `1 2`. the
+         * keywords listed by `box` are not sides (`fill`)
+         */
+        box(context, name, tokens) {
+            const box = this.property(name).box;
+            const flag = (token) => Array.isArray(box) && box.includes(context.keyword(token) ?? "");
+            const sides = tokens.filter((token) => !flag(token));
+            const keywords = tokens.filter(flag);
+            const same = (a, b) => context.render(sides[a]) === context.render(sides[b]);
+            if (sides.length === 4 && same(3, 1)) {
+                sides.pop();
+            }
+            if (sides.length === 3 && same(2, 0)) {
+                sides.pop();
+            }
+            if (sides.length === 2 && same(1, 0)) {
+                sides.pop();
+            }
+            return [...sides, ...keywords];
+        }
+        /**
+         * true if a value is an initial value
+         */
+        isDefault(context, name, tokens) {
+            let defaults = this.defaults.get(name);
+            if (defaults === undefined) {
+                defaults = (this.property(name).default ?? []).map((value) => context.renderAll(this.minify(context, name, context.template(value))));
+                this.defaults.set(name, defaults);
+            }
+            return defaults.includes(context.renderAll(this.minify(context, name, tokens)));
+        }
+        /**
+         * the value of an omitted value: the value of the `implied` longhand when it is a custom identifier, the initial
+         * value otherwise
+         */
+        omitted(context, name, values) {
+            const implied = this.property(name).implied;
+            const source = implied === undefined ? undefined : values[implied];
+            if (source !== undefined &&
+                source.length === 1 &&
+                context.keyword(source[0]) !== null &&
+                !this.keyword(context, implied, source[0])) {
+                return source;
+            }
+            return context.template(this.property(name).default?.[0] ?? "");
+        }
+        /**
+         * true if a value is the value of the omitted value
+         */
+        isOmitted(context, name, tokens, values) {
+            if (this.property(name).implied !== undefined) {
+                return (context.renderAll(this.minify(context, name, tokens)) ===
+                    context.renderAll(this.minify(context, name, this.omitted(context, name, values))));
+            }
+            return this.isDefault(context, name, tokens);
+        }
+        /**
+         * the lines of a grid placement, for each pair of start and end lines of `spans` (CSS Grid, grid placement
+         * conflict handling): an end line `span 1` is `auto`, whatever the start line is (`2 / span 1` is `2`, `span 2 /
+         * span 1` is `span 2`, the end span is ignored). the other spans are kept: another declaration may set the other
+         * line, `grid-column: span 6 / span 6` is combined with `grid-column-start: 2`
+         * @param context
+         * @param item
+         */
+        spans(context, item) {
+            let result = item;
+            for (const [, end] of this.config.spans ?? []) {
+                const tokens = result[end];
+                if (tokens !== undefined &&
+                    tokens.length === 2 &&
+                    tokens.some((token) => context.keyword(token) === "span") &&
+                    tokens.some((token) => context.render(token) === "1")) {
+                    result = { ...result, [end]: context.template("auto") };
+                }
+            }
+            return result;
+        }
+        /**
+         * the values of the longhands set by a value of the shorthand, or by an item of a list: a value follows a prefix
+         * (`/`), or is matched with the first longhand of the pattern that is not set and accepts it as a keyword, or by
+         * its type. a longhand of several values accepts the values that follow it
+         * @param context
+         * @param tokens
+         * @returns null if a value is not matched
+         */
+        parse(context, tokens) {
+            const arena = context.arena;
+            const significant = context.significant(tokens);
+            const values = {};
+            const order = [];
+            // the longhands that are omitted between two prefixes: `30 // 1px`
+            const skipped = new Set();
+            const free = (name) => values[name] === undefined && !skipped.has(name);
+            // the longhand that accepts the values that follow
+            let open = null;
+            for (let i = 0; i < significant.length; i++) {
+                const token = significant[i];
+                const prefixed = this.pattern.find((name) => free(name) &&
+                    this.isPrefix(context, name, token) &&
+                    (this.previous(name) === null || !free(this.previous(name))));
+                if (prefixed !== undefined) {
+                    order.push(prefixed);
+                    open = null;
+                    if (this.isPrefix(context, prefixed, significant[i + 1])) {
+                        skipped.add(prefixed);
+                    }
+                    else {
+                        values[prefixed] = [];
+                        open = prefixed;
+                    }
+                    continue;
+                }
+                if (arena.dataTypes[token] === exports.EnumToken.CommaTokenType) {
+                    // a list of values: `font-family`
+                    if (open === null || this.property(open).separator?.typ !== "Comma") {
+                        return null;
+                    }
+                    values[open].push(token);
+                    continue;
+                }
+                // a keyword of another longhand is a value of this longhand: `font: italic normal`
+                if (open !== null &&
+                    (values[open].length === 0 ||
+                        (this.property(open).multiple &&
+                            !this.pattern.some((name) => name !== open && free(name) && this.prefix(name) === null && this.keyword(context, name, token)))) &&
+                    this.accepts(context, open, token)) {
+                    values[open].push(token);
+                    continue;
+                }
+                open = null;
+                const name = this.pattern.find((name) => free(name) && this.prefix(name) === null && this.keyword(context, name, token)) ??
+                    this.pattern.find((name) => free(name) && this.prefix(name) === null && this.type(context, name, token));
+                if (name === undefined) {
+                    return null;
+                }
+                values[name] = [token];
+                order.push(name);
+                if (this.property(name).multiple || this.property(name).separator != null) {
+                    open = name;
+                }
+            }
+            for (const name of order) {
+                if (values[name]?.length === 0) {
+                    return null;
+                }
+            }
+            for (const name of this.pattern) {
+                if (values[name] === undefined && this.property(name).implied !== undefined) {
+                    values[name] = this.omitted(context, name, values);
+                }
+            }
+            for (const [name, others] of Object.entries(this.config.set ?? {})) {
+                for (const other of others) {
+                    if (values[name] !== undefined && values[other] === undefined) {
+                        values[other] = values[name];
+                    }
+                }
+            }
+            return { values, order };
+        }
+        /**
+         * removeDefaults(): the values of an item without the initial values. the value of a longhand is written when it
+         * is required, when the value that follows a prefix is written (the value of `previous`), when another longhand
+         * would match the value that follows it (the duration of `transition` precedes a delay), or when a longhand of
+         * `set` is not its value
+         * @param context
+         * @param item the values of every longhand
+         * @param order the order of the values as they are written, null for the order of the properties
+         * @param last the item is the last item of the list
+         * @returns the tokens, an empty array when every value is omitted, null if the values are not a value of the
+         * shorthand
+         */
+        serialize(context, item, order, last) {
+            const values = {};
+            const written = new Set();
+            item = this.spans(context, item);
+            for (const name of this.pattern) {
+                const property = this.property(name);
+                if (property.final && !last) {
+                    if (item[name] !== undefined) {
+                        return null;
+                    }
+                    continue;
+                }
+                const value = this.minify(context, name, item[name]);
+                // a value of the longhand that is not a value of the shorthand: `font-width: 80%`
+                if (!value.every((token) => this.accepts(context, name, token) ||
+                    (context.arena.dataTypes[token] === exports.EnumToken.CommaTokenType && property.separator != null))) {
+                    return null;
+                }
+                values[name] = value;
+                if (property.required || property.keepDefault || !this.isOmitted(context, name, value, item)) {
+                    written.add(name);
+                }
+            }
+            // the value of `set` is written when it is not the value of the longhand that sets it
+            for (const [name, others] of Object.entries(this.config.set ?? {})) {
+                for (const other of others) {
+                    if (written.has(name) || written.has(other)) {
+                        written.add(name);
+                        if (context.renderAll(values[name]) === context.renderAll(values[other])) {
+                            written.delete(other);
+                        }
+                        else {
+                            written.add(other);
+                        }
+                    }
+                }
+            }
+            for (let changed = true; changed;) {
+                changed = false;
+                for (const name of written) {
+                    const previous = this.previous(name);
+                    const others = previous === null
+                        ? // the longhands that precede it in the pattern and have its type
+                            this.pattern
+                                .slice(0, this.pattern.indexOf(name))
+                                .filter((other) => this.prefix(other) === null &&
+                                values[other] !== undefined &&
+                                values[name].length > 0 &&
+                                !this.keyword(context, name, values[name][0]) &&
+                                this.type(context, other, values[name][0]))
+                        : [previous];
+                    for (const other of others) {
+                        if (!written.has(other)) {
+                            written.add(other);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            const sequence = order !== null && [...written].every((name) => order.includes(name)) ? order : this.order;
+            const parts = [];
+            for (const name of sequence) {
+                if (written.has(name)) {
+                    const prefix = this.prefix(name);
+                    parts.push(prefix === null
+                        ? values[name]
+                        : [context.token(exports.EnumToken[prefix.typ], prefix.val), ...values[name]]);
+                }
+            }
+            const tokens = context.join(parts);
+            // the minified value sets the same values
+            if (tokens.length > 0) {
+                const parsed = this.parse(context, tokens);
+                if (parsed === null) {
+                    return null;
+                }
+                for (const name of Object.keys(values)) {
+                    const value = parsed.values[name] ?? this.omitted(context, name, parsed.values);
+                    if (context.renderAll(this.minify(context, name, value)) !== context.renderAll(values[name]) &&
+                        !(this.isDefault(context, name, value) && this.isDefault(context, name, values[name]))) {
+                        return null;
+                    }
+                }
+            }
+            return tokens;
+        }
+    }
+    /**
+     * the models of the shorthands, by name
+     */
+    const cache = new Map();
+    /**
+     * the grammar of a shorthand and of its sides (`grid-row` in `grid-area`), from the configuration
+     * @param shorthand
+     *
+     * @internal
+     */
+    function modelOf(shorthand) {
+        let model = cache.get(shorthand);
+        if (model !== undefined) {
+            return model;
+        }
+        const map = propertiesConfig.map;
+        const grammar = new Grammar(map[shorthand]);
+        const sides = {};
+        for (const [name, definition] of Object.entries(map)) {
+            if (name !== shorthand && definition.map === shorthand && definition.pattern != null) {
+                sides[name] = new Grammar(definition);
+            }
+        }
+        const longhands = grammar.pattern;
+        const required = longhands.filter((name) => grammar.property(name).required === true);
+        model = {
+            shorthand,
+            longhands,
+            coordinator: grammar.list ? (grammar.config.coordinator ?? longhands[0]) : undefined,
+            last: longhands.filter((name) => grammar.property(name).final === true),
+            required: required.length > 0 ? required : undefined,
+            sides: Object.fromEntries(Object.entries(sides).map(([name, side]) => [name, side.pattern])),
+            keywords: grammar.config.keywords ?? [],
+            initial: Object.fromEntries(longhands.map((name) => [name, grammar.property(name).default?.[0] ?? ""])),
+            empty: grammar.config.default?.[0] ?? "",
+            parse: (context, tokens) => grammar.parse(context, tokens),
+            serialize: (context, item, order, last) => grammar.serialize(context, item, order, last),
+            parseSide: (context, side, tokens) => {
+                const values = sides[side].parse(context, tokens)?.values;
+                if (values === undefined) {
+                    return null;
+                }
+                for (const name of sides[side].pattern) {
+                    values[name] ??= context.template(sides[side].property(name).default?.[0] ?? "");
+                }
+                return values;
+            },
+            serializeSide: (context, side, item) => {
+                const tokens = sides[side].serialize(context, item, null, true);
+                // every value is the initial value
+                return tokens?.length === 0 ? context.template(sides[side].config.default?.[0] ?? "") : tokens;
+            },
+            minify: (context, longhand, tokens) => {
+                const result = grammar.minify(context, longhand, tokens);
+                return context.renderAll(result).length < context.renderAll(tokens).length ? result : null;
+            },
+        };
+        cache.set(shorthand, model);
+        return model;
+    }
+
+    const renderOptions$1 = { minify: true };
+    /**
+     * the helpers of the models
+     *
+     * @internal
+     */
+    class ModelContext {
+        arena;
+        memo;
+        constructor(arena, memo) {
+            this.arena = arena;
+            this.memo = memo;
+        }
+        /**
+         * the minified value of a token, lowercase
+         * @param token
+         */
+        render(token) {
+            return lowercase(renderValue(this.arena, token, renderOptions$1));
+        }
+        /**
+         * the minified value of tokens, lowercase, separated by a space
+         * @param tokens
+         */
+        renderAll(tokens) {
+            let result = "";
+            for (let i = 0; i < tokens.length; i++) {
+                result += (i > 0 ? " " : "") + this.render(tokens[i]);
+            }
+            return result;
+        }
+        /**
+         * the keyword of an identifier, lowercase. null if the token is not an identifier
+         * @param token
+         */
+        keyword(token) {
+            return token !== undefined && this.arena.dataTypes[token] === exports.EnumToken.IdenTokenType
+                ? lowercase(this.arena.resolveString(this.arena.stringValue[token]))
+                : null;
+        }
+        /**
+         * true if a token is the literal `/`
+         * @param token
+         */
+        isSlash(token) {
+            return (token !== undefined &&
+                (this.arena.dataTypes[token] === exports.EnumToken.LiteralTokenType ||
+                    this.arena.dataTypes[token] === exports.EnumToken.Div) &&
+                (this.arena.dataTypes[token] === exports.EnumToken.Div ||
+                    this.arena.resolveString(this.arena.stringValue[token]) === "/"));
+        }
+        /**
+         * the tokens of a value, without the whitespace. the tokens are shared: they are cloned when they are attached,
+         * see {@link ModelMap.declaration}
+         * @param value
+         */
+        template(value) {
+            return this.significant(this.memo == null ? parseString(this.arena, value) : this.memo.template(this.arena, value));
+        }
+        /**
+         * the tokens without the whitespace and the comments
+         * @param tokens
+         */
+        significant(tokens) {
+            return tokens.filter((token) => this.arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType &&
+                this.arena.dataTypes[token] !== exports.EnumToken.CommentTokenType);
+        }
+        /**
+         * the items of a comma separated list, with their whitespace
+         * @param tokens
+         */
+        items(tokens) {
+            const result = [[]];
+            for (const token of tokens) {
+                if (this.arena.dataTypes[token] === exports.EnumToken.CommaTokenType) {
+                    result.push([]);
+                }
+                else {
+                    result[result.length - 1].push(token);
+                }
+            }
+            return result;
+        }
+        /**
+         * a detached token
+         * @param type
+         * @param value
+         */
+        token(type, value) {
+            return this.arena.createToken(type, value);
+        }
+        /**
+         * a new number, percentage or dimension token
+         * @param value `0`, `50%`, `10px`
+         */
+        numeric(value) {
+            return this.template(value)[0];
+        }
+        /**
+         * join parts: the tokens are separated by a space, except around the commas and the `/`. the whitespace of the
+         * parts is replaced
+         * @param parts
+         */
+        join(parts) {
+            const arena = this.arena;
+            const result = [];
+            const tight = (token) => arena.dataTypes[token] === exports.EnumToken.CommaTokenType || this.isSlash(token);
+            for (const part of parts) {
+                for (const token of part) {
+                    if (arena.dataTypes[token] === exports.EnumToken.WhitespaceTokenType) {
+                        continue;
+                    }
+                    if (result.length > 0 && !tight(token) && !tight(result[result.length - 1])) {
+                        result.push(arena.createToken(exports.EnumToken.WhitespaceTokenType));
+                    }
+                    result.push(token);
+                }
+            }
+            return result;
+        }
+        /**
+         * a slash token
+         */
+        slash() {
+            return this.arena.createToken(exports.EnumToken.LiteralTokenType, "/");
+        }
+        /**
+         * a comma token
+         */
+        comma() {
+            return this.arena.createToken(exports.EnumToken.CommaTokenType);
+        }
+    }
+    /**
+     * true if a declaration contains var(), env() or if(): its value is computed when it is used
+     * @param arena
+     * @param declaration
+     */
+    function isComputedLater(arena, declaration) {
+        for (const token of arena.tokens(declaration)) {
+            const type = arena.dataTypes[token];
+            if (type === exports.EnumToken.WildCardFunctionTokenType ||
+                type === exports.EnumToken.WildCardFunctionTokenDefType ||
+                type === exports.EnumToken.ImportantTokenType) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * The declarations of a shorthand and of its longhands, merged into the shortest declarations with the grammar of the
+     * shorthand, see {@link ShorthandModel}:
+     *
+     * - the shorthand overrides the declarations that precede it, a longhand overrides the longhand with the same name
+     * - the longhands are merged into the shorthand when every longhand is set, or the longhands required by the model
+     *   (the others are their initial value). they are not merged when a declaration that precedes them sets a property
+     *   that the shorthand resets ({@link ModelMap.reset})
+     * - the items of the lists are repeated or truncated to the number of items of the coordinating longhand. the lists
+     *   that have another number of items are not merged
+     * - the shorthand is minified, in the order it is written, or in the canonical order when it is merged with longhands
+     * - the declarations are kept as they are written when a value contains `var()`, `env()` or `if()`, when a value is not
+     *   parsed, or when they are not longer
+     *
+     * @internal
+     */
+    class ModelMap extends PropertyMap {
+        /**
+         * a declaration that precedes the declarations sets a property that the shorthand resets (`font-kerning: none;
+         * font-size: 12px; font-family: serif`): the longhands are not merged into the shorthand
+         */
+        reset = false;
+        model;
+        context;
+        /**
+         * @param arena
+         * @param config
+         * @param memo
+         * @param model
+         */
+        constructor(arena, config, memo, model) {
+            super(arena, config, memo);
+            this.model = model;
+            this.context = new ModelContext(arena, memo);
+        }
+        /**
+         * add a declaration: the shorthand overrides the declarations that precede it, a side overrides the declarations of
+         * its longhands, a longhand overrides the declaration with the same name
+         * @param declaration
+         */
+        add(declaration) {
+            const name = lowercase(this.arena.resolveString(this.arena.name[declaration]));
+            if (name === this.model.shorthand) {
+                this.declarations.clear();
+            }
+            else {
+                // a side overrides its longhands
+                for (const longhand of this.model.sides?.[name] ?? []) {
+                    this.declarations.delete(longhand);
+                }
+                // the declaration takes the place of the declaration it overrides
+                this.declarations.delete(name);
+            }
+            this.declarations.set(name, declaration);
+            return this;
+        }
+        [Symbol.iterator]() {
+            const declarations = [...this.declarations.values()];
+            const result = this.compute(declarations);
+            if (result !== null && this.length(result) < this.length(declarations)) {
+                return result[Symbol.iterator]();
+            }
+            return declarations[Symbol.iterator]();
+        }
+        /**
+         * the length of the minified declarations
+         * @param declarations
+         */
+        length(declarations) {
+            let length = 0;
+            for (const declaration of declarations) {
+                length += renderValue(this.arena, declaration, renderOptions$1).length + 1;
+            }
+            return length;
+        }
+        /**
+         * the minified declarations
+         * @param declarations
+         * @returns null when the declarations are kept as they are written
+         */
+        compute(declarations) {
+            const arena = this.arena;
+            const context = this.context;
+            const model = this.model;
+            // the items of the values of the longhands
+            const state = new Map();
+            let shorthand = null;
+            for (const declaration of declarations) {
+                if (isComputedLater(arena, declaration)) {
+                    return null;
+                }
+                const name = lowercase(arena.resolveString(arena.name[declaration]));
+                const tokens = arena.tokens(declaration);
+                if (name === model.shorthand) {
+                    const significant = context.significant(tokens);
+                    // a single keyword of the shorthand is kept as it is written: `animation: none`. the values of a
+                    // longhand that follows it are matched with the longhands
+                    if (declarations.length === 1 &&
+                        significant.length === 1 &&
+                        model.keywords?.includes(context.keyword(significant[0]) ?? "")) {
+                        return null;
+                    }
+                    const items = model.coordinator == null ? [tokens] : context.items(tokens);
+                    const parsed = [];
+                    for (let i = 0; i < items.length; i++) {
+                        const value = model.parse(context, items[i], i === items.length - 1);
+                        if (value === null) {
+                            return null;
+                        }
+                        parsed.push(value);
+                    }
+                    for (const longhand of model.longhands) {
+                        state.set(longhand, model.last?.includes(longhand)
+                            ? [parsed[parsed.length - 1].values[longhand] ?? context.template(model.initial[longhand])]
+                            : parsed.map((value) => value.values[longhand] ?? context.template(model.initial[longhand])));
+                    }
+                    shorthand = parsed;
+                    continue;
+                }
+                if (model.sides?.[name] != null) {
+                    const values = model.parseSide?.(context, name, tokens) ?? null;
+                    if (values === null) {
+                        return null;
+                    }
+                    for (const longhand of model.sides[name]) {
+                        state.set(longhand, [values[longhand]]);
+                    }
+                    continue;
+                }
+                const items = model.coordinator == null || model.last?.includes(name) ? [tokens] : context.items(tokens);
+                state.set(name, items.map((item) => context.significant(item)));
+            }
+            const merged = this.merge(state, shorthand, declarations.length === 1 && shorthand !== null);
+            if (merged !== null) {
+                return [merged];
+            }
+            // the shorthand is not merged: the shorthand is written as it is
+            if (shorthand !== null) {
+                return null;
+            }
+            return this.split(declarations, state);
+        }
+        /**
+         * the shorthand that sets the values of the longhands
+         * @param state the items of the values of the longhands
+         * @param shorthand the values of the shorthand, null when the declarations are longhands
+         * @param alone the shorthand is the only declaration: it is minified in the order it is written
+         */
+        merge(state, shorthand, alone) {
+            const context = this.context;
+            const model = this.model;
+            if (shorthand === null) {
+                // a declaration that precedes the longhands sets a property that the shorthand resets
+                if (this.reset) {
+                    return null;
+                }
+                const required = this.complete || model.required == null ? model.longhands : model.required;
+                for (const longhand of required) {
+                    if (!state.has(longhand)) {
+                        return null;
+                    }
+                }
+            }
+            // the number of items
+            const count = model.coordinator == null ? 1 : (state.get(model.coordinator)?.length ?? 1);
+            const items = Array.from({ length: count }, () => ({}));
+            for (const longhand of model.longhands) {
+                const values = state.get(longhand) ?? [context.template(model.initial[longhand])];
+                if (model.last?.includes(longhand)) {
+                    items[count - 1][longhand] = values[0];
+                    continue;
+                }
+                // a list with another number of items is not merged: the extra items would be dropped
+                if (values.length !== 1 && values.length !== count) {
+                    return null;
+                }
+                for (let i = 0; i < count; i++) {
+                    items[i][longhand] = values[i % values.length];
+                }
+            }
+            const parts = [];
+            for (let i = 0; i < count; i++) {
+                const tokens = model.serialize(context, items[i], alone && shorthand !== null ? shorthand[i].order : null, i === count - 1);
+                if (tokens === null) {
+                    return null;
+                }
+                if (i > 0) {
+                    parts.push([context.comma()]);
+                }
+                parts.push(tokens.length > 0 ? tokens : context.template(model.empty));
+            }
+            return this.declaration(model.shorthand, context.join(parts));
+        }
+        /**
+         * the declarations of the longhands that are not merged into the shorthand: the sides whose longhands are set, the
+         * minified longhands
+         * @param declarations
+         * @param state
+         */
+        split(declarations, state) {
+            const arena = this.arena;
+            const context = this.context;
+            const model = this.model;
+            const result = [];
+            const done = new Set();
+            for (const declaration of declarations) {
+                const name = lowercase(arena.resolveString(arena.name[declaration]));
+                const side = Object.keys(model.sides ?? {}).find((side) => side === name || model.sides[side].includes(name));
+                if (side !== undefined) {
+                    if (done.has(side)) {
+                        continue;
+                    }
+                    const longhands = model.sides[side];
+                    // the longhands of the side are set: the side
+                    if (longhands.every((longhand) => state.has(longhand))) {
+                        const item = {};
+                        for (const longhand of longhands) {
+                            item[longhand] = state.get(longhand)[0];
+                        }
+                        const tokens = model.serializeSide?.(context, side, item) ?? null;
+                        if (tokens !== null) {
+                            done.add(side);
+                            result.push(this.declaration(side, tokens));
+                            continue;
+                        }
+                    }
+                }
+                const items = state.get(name) ?? [];
+                const minified = [];
+                for (const item of items) {
+                    minified.push(model.minify?.(context, name, item) ?? item);
+                }
+                if (items.length === 0) {
+                    result.push(declaration);
+                    continue;
+                }
+                const parts = [];
+                for (let i = 0; i < minified.length; i++) {
+                    if (i > 0) {
+                        parts.push([context.comma()]);
+                    }
+                    parts.push(minified[i]);
+                }
+                result.push(this.declaration(name, context.join(parts)));
+            }
+            return result;
+        }
+        /**
+         * a declaration. the tokens are cloned: they are the tokens of the declarations, which are kept when they are not
+         * longer, or shared templates
+         * @param name
+         * @param tokens
+         */
+        declaration(name, tokens) {
+            const arena = this.arena;
+            return arena.createDeclaration(exports.EnumToken.DeclarationNodeType, name, tokens.map((token) => arena.clone(token, true)), null, null);
+        }
+    }
+
+    /**
+     * the shorthands whose values are lists or are positional: they are computed with the grammar of their configuration,
+     * see {@link ModelMap}
+     */
+    const shorthands = new Set([
+        "background",
+        "transition",
+        "animation",
+        "font",
+        "container",
+        "grid-area",
+        "border-image",
+        "view-timeline",
+        "scroll-timeline",
+        "-webkit-text-stroke",
+    ]);
+    /**
+     * the model of a group of declarations
+     * @param group the shorthand of the group
+     *
+     * @internal
+     */
+    function modelFor(group) {
+        return shorthands.has(group) ? modelOf(group) : undefined;
+    }
+
     const config = getConfig();
     /**
      * the groups of declarations closed by a property, by property name: the property sets or resets a longhand of the
@@ -34629,6 +35937,10 @@
          */
         hasImportant = false;
         /**
+         * the groups whose shorthand resets a property set by a declaration, see {@link ModelMap.reset}
+         */
+        resets = null;
+        /**
          * the groups whose properties are set by an `!important` declaration, see {@link PropertyMap.exact}
          */
         exact = null;
@@ -34718,6 +36030,7 @@
             const groups = this.memo.closedBy(arena, declaration);
             if (groups !== undefined) {
                 for (const group of groups) {
+                    (this.resets ??= new Set()).add(group);
                     this.close(group);
                     if (this.hasImportant) {
                         this.close(importantKey(group));
@@ -34867,7 +36180,18 @@
             if (shortHandType === "map") {
                 if (!this.declarations.has(key)) {
                     // @ts-ignore
-                    this.declarations.set(key, new PropertyMap(arena, config.map[group], this.memo));
+                    const definition = config.map[group];
+                    // the shorthands whose values are lists or positional are computed with their grammar, see ModelMap
+                    const model = modelFor(group);
+                    const map = model === undefined
+                        ? new PropertyMap(arena, definition, this.memo)
+                        : new ModelMap(arena, definition, this.memo, model);
+                    // a declaration that precedes the group sets a property that the shorthand resets: `font-kerning:
+                    // none; font-size: 12px; font-family: serif` is not `font-kerning: none; font: 12px serif`
+                    if (map instanceof ModelMap && this.resets?.has(group)) {
+                        map.reset = true;
+                    }
+                    this.declarations.set(key, map);
                 }
                 // an !important declaration sets the properties of the group
                 if (!important && this.exact?.has(group)) {
@@ -34967,9 +36291,16 @@
             for (const val of declarationValues) {
                 if (arena.dataTypes[val] === exports.EnumToken.IdenTokenType) {
                     name = arena.resolveString(arena.stringValue[val]).toLowerCase();
-                    if (mapping.mapping[name] != null) {
+                    if (mapping.mapping?.[name] != null) {
                         const typ = exports.EnumToken[mapping.mapping[name].typ];
                         arena.resetToken(val, typ, mapping.mapping[name].val);
+                    }
+                }
+                else if (arena.dataTypes[val] === exports.EnumToken.LengthTokenType && mapping.units != null) {
+                    // a length whose unit has the meaning of another type: `stroke-width: 2px` is `stroke-width: 2`
+                    const unit = arena.resolveString(arena.unit[val]).toLowerCase();
+                    if (mapping.units[unit] != null) {
+                        arena.resetToken(val, exports.EnumToken[mapping.units[unit].typ], arena.numericValue[val]);
                     }
                 }
             }
@@ -49529,6 +50860,26 @@
      * @param options
      * @param errors
      */
+    /**
+     * true if a token is `light-dark()` of two images: `light-dark( [ <image> | none ] , [ <image> | none ] )`
+     * @param arena
+     * @param token
+     */
+    function isLightDarkImage(arena, token) {
+        if (!equalsIgnoreCase("light-dark", arena.resolveString(arena.stringValue[token]))) {
+            return false;
+        }
+        const values = arena
+            .tokens(token)
+            .filter((value) => arena.dataTypes[value] !== exports.EnumToken.WhitespaceTokenType &&
+            arena.dataTypes[value] !== exports.EnumToken.CommentTokenType);
+        return (values.length === 3 &&
+            arena.dataTypes[values[1]] === exports.EnumToken.CommaTokenType &&
+            [values[0], values[2]].every((value) => arena.dataTypes[value] === exports.EnumToken.UrlFunctionTokenType ||
+                arena.dataTypes[value] === exports.EnumToken.ImageFunctionTokenType ||
+                (arena.dataTypes[value] === exports.EnumToken.IdenTokenType &&
+                    equalsIgnoreCase("none", arena.resolveString(arena.stringValue[value])))));
+    }
     function parseDeclaration(arena, tokens, parent, options, errors) {
         const name = tokens.shift();
         let i;
@@ -49782,6 +51133,10 @@
                         else if (arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType) {
                             if (isColor(arena, tokens[index])) {
                                 parseColor(arena, tokens[index]);
+                            }
+                            else if (isLightDarkImage(arena, tokens[index])) {
+                                // `light-dark( [ <image> | none ] , [ <image> | none ] )`
+                                arena.dataTypes[tokens[index]] = exports.EnumToken.ImageFunctionTokenType;
                             }
                             else {
                                 success = false;
@@ -55844,7 +57199,7 @@
     /**
      * Version number
      */
-    const version = "2.4.0";
+    const version = "2.5.0";
 
     /**
      * Load file or url

@@ -1898,4 +1898,40 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
  color: #ff7612
 }`);
     });
+
+    // the arguments of light-dark() are colors that resolve to the same value: light-dark() is the first argument.
+    // light-dark() of images is an image
+    it("light-dark() with the same arguments #127", function () {
+        const cases = [
+            ["color:light-dark(red, #f00)", "color:red"],
+            ["color:light-dark(rgb(255 0 0), hsl(0 100% 50%))", "color:red"],
+            ["border:1px solid light-dark(#000, black)", "border:1px solid #000"],
+            // the arguments are not known to be colors
+            ["color:light-dark(var(--a), var(--a))", "color:light-dark(var(--a),var(--a))"],
+            ["color:light-dark(light-dark(red, red), red)", "color:red"],
+            ["color:light-dark(red, blue)", "color:light-dark(red,blue)"],
+            ["color:light-dark(red, #ff0001)", "color:light-dark(red,#ff0001)"],
+        ];
+
+        for (const [input, output] of cases) {
+            expect(transformSync(`.a{${input}}`).code, input).equals(`.a{${output}}`);
+        }
+
+        // the colors are kept as they are written
+        expect(transformSync(".a{color:light-dark(red, red)}", { convertColor: false }).code).equals(
+            ".a{color:light-dark(red,red)}",
+        );
+
+        // light-dark() of images is not a color
+        for (const css of [
+            ".a{background-image:light-dark(url(a.png),url(a.png))}",
+            ".a{background-image:light-dark(url(a.png),url(b.png))}",
+            ".a{background-image:light-dark(none,linear-gradient(red,blue))}",
+        ]) {
+            const result = transformSync(css);
+
+            expect(result.code, css).equals(css);
+            expect(result.errors.length, css).equals(0);
+        }
+    });
 }

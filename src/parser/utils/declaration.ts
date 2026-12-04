@@ -114,6 +114,37 @@ function createDeclarationNode(
  * @param errors
  */
 
+/**
+ * true if a token is `light-dark()` of two images: `light-dark( [ <image> | none ] , [ <image> | none ] )`
+ * @param arena
+ * @param token
+ */
+function isLightDarkImage(arena: AstArena, token: Token): boolean {
+    if (!equalsIgnoreCase("light-dark", arena.resolveString(arena.stringValue[token]))) {
+        return false;
+    }
+
+    const values: Token[] = arena
+        .tokens(token)
+        .filter(
+            (value: Token): boolean =>
+                arena.dataTypes[value] !== EnumToken.WhitespaceTokenType &&
+                arena.dataTypes[value] !== EnumToken.CommentTokenType,
+        );
+
+    return (
+        values.length === 3 &&
+        arena.dataTypes[values[1]] === EnumToken.CommaTokenType &&
+        [values[0], values[2]].every(
+            (value: Token): boolean =>
+                arena.dataTypes[value] === EnumToken.UrlFunctionTokenType ||
+                arena.dataTypes[value] === EnumToken.ImageFunctionTokenType ||
+                (arena.dataTypes[value] === EnumToken.IdenTokenType &&
+                    equalsIgnoreCase("none", arena.resolveString(arena.stringValue[value]))),
+        )
+    );
+}
+
 export function parseDeclaration(
     arena: AstArena,
     tokens: Token[],
@@ -477,6 +508,9 @@ export function parseDeclaration(
                     } else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
                         if (isColor(arena, tokens[index])) {
                             parseColor(arena, tokens[index]);
+                        } else if (isLightDarkImage(arena, tokens[index])) {
+                            // `light-dark( [ <image> | none ] , [ <image> | none ] )`
+                            arena.dataTypes[tokens[index]] = EnumToken.ImageFunctionTokenType;
                         } else {
                             success = false;
                             arena.dataTypes[tokens[index]] = EnumToken.FunctionTokenType;

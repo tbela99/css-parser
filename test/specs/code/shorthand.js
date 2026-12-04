@@ -176,7 +176,7 @@ background-size: cover, contain;
         });
         it("font #10", function () {
             return transform(font2, options).then((result) =>
-                expect(result.code).equals("samp{font:700 1em/1.19em small-caps monospace,serif}"),
+                expect(result.code).equals("samp{font:small-caps 700 1em/1.19em monospace,serif}"),
             );
         });
         it("background #11", function () {
@@ -988,8 +988,8 @@ border-block-start-width: 1px;
             ["the sides of border-block are kept when they are shorter", "a{border-block:1px solid red;border-block-end:2px solid red}", "a{border-block:1px solid red;border-block-end:2px solid red}"],
             ["the sides of border-block are kept when they differ", "a{border-block-start:1px solid red;border-block-end:thick dotted red}", "a{border-block-start:1px solid red;border-block-end:thick dotted red}"],
             ["a side of border-block with var() is not merged", "a{border-block-start:var(--b);border-block-end:1px solid}", "a{border-block-start:var(--b);border-block-end:1px solid}"],
-            ["a shorthand merged into grid-area is kept", "a{grid-area:1/2/3/4;grid-row-start:5}", "a{grid-area:1/2/3/4;grid-row-start:5}"],
-            ["grid-row is kept after grid-area", "a{grid-area:1/2/3/4;grid-row:5}", "a{grid-area:1/2/3/4;grid-row:5}"],
+            ["a longhand that follows grid-area is merged", "a{grid-area:1/2/3/4;grid-row-start:5}", "a{grid-area:5/2/3/4}"],
+            ["grid-row that follows grid-area is merged", "a{grid-area:1/2/3/4;grid-row:5}", "a{grid-area:5/2/auto/4}"],
             ["grid-row and grid-column are merged into grid-area", "a{grid-row:1/3;grid-column:2/4}", "a{grid-area:1/2/3/4}"],
             ["a zero basis of flex keeps its unit", "a{flex:1 0%}", "a{flex:1 0%}"],
             ["a zero basis of flex keeps its unit in a three values flex", "a{flex:1 1 0%}", "a{flex:1 1 0%}"],
@@ -1226,6 +1226,247 @@ border-block-start-width: 1px;
             ["`list-style: 0` is invalid", "a{list-style:none}", "a{list-style:none}"],
             ["`none` with other values is kept", "a{border-top:1px none red}", "a{border-top:1px none red}"],
             ["the descriptors of @page are not changed", "@page{border-top:none}", "@page{border-top:none}"],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
+    describe("border-image", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the longhands are merged, the initial values are omitted",
+                "a{border-image-source:url(a.png);border-image-slice:30;border-image-width:1;border-image-outset:0;border-image-repeat:stretch}",
+                "a{border-image:url(a.png)30}",
+            ],
+            [
+                "every value",
+                "a{border-image-source:url(a.png);border-image-slice:30 fill;border-image-width:2px;border-image-outset:1px;border-image-repeat:round}",
+                "a{border-image:url(a.png)30 fill/2px/1px round}",
+            ],
+            [
+                "the width is written before the outset",
+                "a{border-image-source:url(a.png);border-image-slice:30;border-image-width:1;border-image-outset:1px;border-image-repeat:stretch}",
+                "a{border-image:url(a.png)30/1/1px}",
+            ],
+            [
+                "the slice precedes the width",
+                "a{border-image-source:url(a.png);border-image-slice:100%;border-image-width:2px;border-image-outset:0;border-image-repeat:stretch}",
+                "a{border-image:url(a.png)100%/2px}",
+            ],
+            [
+                "every value is the initial value",
+                "a{border-image-source:none;border-image-slice:100%;border-image-width:1;border-image-outset:0;border-image-repeat:stretch stretch}",
+                "a{border-image:none}",
+            ],
+            ["the initial values of the shorthand are omitted", "a{border-image:url(a.png) 30 / 1 / 0 stretch}", "a{border-image:url(a.png)30}"],
+            [
+                "the values of the sides that repeat the other sides are omitted",
+                "a{border-image:url(a.png) 30 40 30 40 fill / 1 2 1 / 0px round round}",
+                "a{border-image:url(a.png)30 40 fill/1 2 round}",
+            ],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{border-image:url(a.png) 30 / 1 / 0 stretch;border-image-repeat:round}",
+                "a{border-image:url(a.png)30 round}",
+            ],
+            [
+                "a math function",
+                "a{border-image:linear-gradient(red, blue) 27 / calc(1px + 1em) // 2}",
+                "a{border-image:linear-gradient(red,blue)27/calc(1px + 1em)//2}",
+            ],
+            [
+                "the longhands are not merged when a longhand is not set",
+                "a{border-image-slice:30;border-image-source:url(a.png)}",
+                "a{border-image-slice:30;border-image-source:url(a.png)}",
+            ],
+            [
+                "a value that contains var() is not merged",
+                "a{border-image:url(a.png) 30;border-image-source:var(--x)}",
+                "a{border-image:url(a.png)30;border-image-source:var(--x)}",
+            ],
+            [
+                "a CSS-wide keyword is not merged",
+                "a{border-image:url(a.png) 30;border-image-repeat:inherit}",
+                "a{border-image:url(a.png)30;border-image-repeat:inherit}",
+            ],
+            [
+                "border resets border-image",
+                "a{border-image:url(a.png) 30;border:0;border-image-repeat:round}",
+                "a{border-image:url(a.png)30;border:0;border-image-repeat:round}",
+            ],
+            [
+                "an !important shorthand overrides a longhand that is not !important",
+                "a{border-image:url(a.png) 30 !important;border-image-repeat:round}",
+                "a{border-image:url(a.png)30!important}",
+            ],
+            [
+                "the !important declarations are merged",
+                "a{border-image:url(a.png) 30 !important;border-image-repeat:round !important}",
+                "a{border-image:url(a.png)30 round!important}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
+    describe("view-timeline and scroll-timeline", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the longhands are merged",
+                "a{view-timeline-name:--a;view-timeline-axis:x;view-timeline-inset:10px 20px}",
+                "a{view-timeline:--a x 10px 20px}",
+            ],
+            [
+                "the initial values are omitted",
+                "a{view-timeline-name:--a;view-timeline-axis:block;view-timeline-inset:auto}",
+                "a{view-timeline:--a}",
+            ],
+            ["the initial values of the shorthand are omitted", "a{view-timeline:--a block auto auto}", "a{view-timeline:--a}"],
+            ["the name is required", "a{view-timeline-name:none;view-timeline-axis:x;view-timeline-inset:auto}", "a{view-timeline:none x}"],
+            ["the name of the shorthand is required", "a{view-timeline:none x}", "a{view-timeline:none x}"],
+            ["an inset is kept with the initial value", "a{view-timeline:--a 5% auto}", "a{view-timeline:--a 5% auto}"],
+            ["a longhand that follows the shorthand is merged", "a{view-timeline:--a x;view-timeline-inset:5px}", "a{view-timeline:--a x 5px}"],
+            [
+                "the longhands are not merged when a longhand is not set",
+                "a{view-timeline-name:--a;view-timeline-axis:inline}",
+                "a{view-timeline-name:--a;view-timeline-axis:inline}",
+            ],
+            [
+                "the items of a list",
+                "a{view-timeline-name:--a,--b;view-timeline-axis:x,y;view-timeline-inset:auto,1px}",
+                "a{view-timeline:--a x,--b y 1px}",
+            ],
+            [
+                "the initial values of the items of a list are omitted",
+                "a{view-timeline:--b auto x, --a auto 0}",
+                "a{view-timeline:--b x,--a auto 0}",
+            ],
+            [
+                "the inset is set by the shorthand",
+                "a{view-timeline-name:--a !important;view-timeline-axis:y !important;view-timeline:--b 0 0}",
+                "a{view-timeline-name:--a!important;view-timeline-axis:y!important;view-timeline:--b 0 0}",
+            ],
+            ["the name of scroll-timeline is required", "a{scroll-timeline:none x}", "a{scroll-timeline:none x}"],
+            [
+                "the name of scroll-timeline is required when the longhands are merged",
+                "a{scroll-timeline-name:none;scroll-timeline-axis:x}",
+                "a{scroll-timeline:none x}",
+            ],
+            ["the items of scroll-timeline", "a{scroll-timeline:--a inline, --b x}", "a{scroll-timeline:--a inline,--b x}"],
+            [
+                "the whitespace after a dashed ident is kept",
+                "a{scroll-timeline:--a inline}",
+                "a {\n scroll-timeline: --a inline\n}",
+                { computeShorthand: false, minify: false, beautify: true },
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
+    describe("-webkit-text-stroke", function () {
+        // [description, input, expected, options]
+        const cases = [
+            ["the longhands are merged", "a{-webkit-text-stroke-width:1px;-webkit-text-stroke-color:red}", "a{-webkit-text-stroke:1px red}"],
+            ["the order of the longhands", "a{-webkit-text-stroke-color:red;-webkit-text-stroke-width:1px}", "a{-webkit-text-stroke:1px red}"],
+            ["the initial color is omitted", "a{-webkit-text-stroke:1px currentcolor}", "a{-webkit-text-stroke:1px}"],
+            ["the initial width is omitted", "a{-webkit-text-stroke:red 0}", "a{-webkit-text-stroke:red}"],
+            ["every value is the initial value", "a{-webkit-text-stroke-width:0;-webkit-text-stroke-color:currentcolor}", "a{-webkit-text-stroke:0}"],
+            ["a longhand that follows the shorthand is merged", "a{-webkit-text-stroke:1px red;-webkit-text-stroke-width:2px}", "a{-webkit-text-stroke:2px red}"],
+            ["a longhand is not merged alone", "a{-webkit-text-stroke-width:1px}", "a{-webkit-text-stroke-width:1px}"],
+            [
+                "a value that contains var() is not merged",
+                "a{-webkit-text-stroke-width:2px;-webkit-text-stroke-color:var(--c)}",
+                "a{-webkit-text-stroke-width:2px;-webkit-text-stroke-color:var(--c)}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
+    describe("lists and positional values", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the items of the lists are minified separately",
+                `.s{background:url(a.png) 0 0 / 10px;transition:all 0s ease 0s, opacity 1s;animation:none, a 1s;background-repeat:repeat no-repeat;view-timeline-name:--x, none;view-timeline-inset:auto, auto;view-timeline-axis:x, y}`,
+                ".s{background:repeat-x url(a.png)0 0/10px;transition:0s,opacity 1s;animation:1,a 1s;view-timeline:--x x,none y}",
+            ],
+            ["the default values of every item are removed", "a{animation:a 1s 0s, b 1s 0s}", "a{animation:a 1s,b 1s}"],
+            ["the items of transition", "a{transition:color 1s ease 0s, width 2s ease 0s}", "a{transition:color 1s,width 2s}"],
+            ["the duration is kept before a delay", "a{transition:step-end 0s 2s opacity}", "a{transition:step-end 0s 2s opacity}"],
+            ["an easing keyword is not a property", "a{transition:ease-in;transition-property:color}", "a{transition:color ease-in}"],
+            ["transition: none is kept", "a{transition:none}", "a{transition:none}"],
+            ["a name that is a keyword is kept", "a{animation:ease ease}", "a{animation:ease ease}"],
+            ["the timeline is not merged into animation", "a{animation:a 1s;animation-timeline:--t}", "a{animation:a 1s;animation-timeline:--t}"],
+            ["a list with another number of items is not merged", "a{transition-property:color,width;transition-duration:1s,2s,3s;transition-timing-function:ease;transition-delay:0s;transition-behavior:normal}", "a{transition-property:color,width;transition-duration:1s,2s,3s;transition-timing-function:ease;transition-delay:0s;transition-behavior:normal}"],
+            ["the boxes of background", "a{background:url(a.png) padding-box content-box}", "a{background:url(a.png)padding-box content-box}"],
+            ["a box is kept when background is merged", "a{background:url(a.png) padding-box;background-repeat:repeat-x}", "a{background:repeat-x url(a.png)padding-box}"],
+            ["a single box", "a{background:url(a.png) content-box}", "a{background:url(a.png)content-box}"],
+            ["the size of background", "a{background:url(a) 0 0 / auto 10px red}", "a{background:url(a)0 0/auto 10px red}"],
+            [
+                "the position is kept before the size",
+                "a{background-image:url(a);background-size:cover;background-position:0 0;background-repeat:repeat;background-color:red;background-attachment:scroll;background-origin:padding-box;background-clip:border-box}",
+                "a{background:red url(a)0 0/cover}",
+            ],
+            [
+                "a keyword of a position is converted on its axis",
+                "a{background-position:top;background-image:url(a);background-size:auto;background-repeat:repeat;background-color:red;background-attachment:scroll;background-origin:padding-box;background-clip:border-box}",
+                "a{background:red url(a)50% 0}",
+            ],
+            ["the layers are kept", "a{background:none, url(b)}", "a{background:0 0,url(b)}"],
+            ["the trailing lines of grid-area", "a{grid-area:1 / 2 / auto / auto}", "a{grid-area:1/2}"],
+            ["the trailing lines of grid-area are kept when they are not auto", "a{grid-area:a / b / auto / auto}", "a{grid-area:a/b/auto/auto}"],
+            ["a line that precedes another line is kept", "a{grid-area:1 / auto / 3}", "a{grid-area:1/auto/3}"],
+            ["the trailing line of grid-row", "a{grid-row:2 / auto}", "a{grid-row:2}"],
+            ["an end span 1 is auto", "a{grid-row:span 1 / span 1}", "a{grid-row:span 1}"],
+            ["an end span 1 is auto after a line", "a{grid-column:2 / span 1}", "a{grid-column:2}"],
+            [
+                "the end span 1 of grid-area is auto",
+                "a{grid-column:span 6 / span 6;grid-row:span 1 / span 1}",
+                "a{grid-area:span 1/span 6/auto/span 6}",
+            ],
+            // another declaration may set the start line: `grid-column-start: 2`
+            ["an end span is kept", "a{grid-column:span 6 / span 6}", "a{grid-column:span 6/span 6}"],
+            ["a start span 1 is kept", "a{grid-area:span 1 / span 1}", "a{grid-area:span 1/span 1}"],
+            ["a span of 1 of a named line is kept", "a{grid-row:2 / span 1 a}", "a{grid-row:2/span 1 a}"],
+            ["the default values of font are removed", "a{font:normal normal 400 12px/normal serif}", "a{font:12px serif}"],
+            ["font-stretch is merged into font", "a{font-stretch:condensed;font-size:12px;font-family:serif}", "a{font:condensed 12px serif}"],
+            [
+                "a property reset by font is kept",
+                "a{font-kerning:none;font-size:12px;font-family:serif}",
+                "a{font-kerning:none;font-size:12px;font-family:serif}",
+            ],
+            ["font-variant is not a font family", "a{font:12px/20px serif;font-variant:small-caps}", "a{font:small-caps 12px/20px serif}"],
+            ["the type of container is removed", "a{container:a / normal}", "a{container:a}"],
+            ["the name of container is kept", "a{container:none / normal}", "a{container:none}"],
+            ["a scroll-timeline list", "a{scroll-timeline:--a block, --b inline}", "a{scroll-timeline:--a,--b inline}"],
         ];
 
         for (const [description, input, expected, options] of cases) {

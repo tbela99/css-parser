@@ -2313,6 +2313,10 @@ function renderToken(
                 (arena.firstToken[token] !== 0 && options.convertColor === false && arena.tokenCount(token) === 2)
             ) {
                 let result: string = "";
+                // the rendered arguments
+                const values: string[] = [];
+                // the arguments are colors: `var()` is not known to be a color
+                let colors: boolean = true;
 
                 for (let curr: Token = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
                     if (arena.dataTypes[curr] === EnumToken.IdenTokenType) {
@@ -2320,7 +2324,30 @@ function renderToken(
                         parseColor(arena, curr);
                     }
 
-                    result += renderValue(arena, curr, options, cache);
+                    const value: string = renderValue(arena, curr, options, cache);
+
+                    if (
+                        arena.dataTypes[curr] !== EnumToken.CommaTokenType &&
+                        arena.dataTypes[curr] !== EnumToken.WhitespaceTokenType &&
+                        arena.dataTypes[curr] !== EnumToken.CommentTokenType
+                    ) {
+                        values.push(value);
+                        colors &&= arena.dataTypes[curr] === EnumToken.ColorTokenType;
+                    }
+
+                    result += value;
+                }
+
+                // the arguments of light-dark() are colors that resolve to the same value: light-dark() is its first
+                // argument. `light-dark(red, #f00)` is `red`
+                if (
+                    arena.colorType[token] === ColorType.LIGHT_DARK &&
+                    options.convertColor !== false &&
+                    colors &&
+                    values.length === 2 &&
+                    values[0] === values[1]
+                ) {
+                    return values[0];
                 }
 
                 return arena.resolveString(arena.stringValue[token]) + "(" + result + ")";

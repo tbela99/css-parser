@@ -2,12 +2,13 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { PropertySet } from './set.js';
 import { getConfig } from '../utils/config.js';
 import { PropertyMap } from './map.js';
+import { modelFor } from './shorthands/index.js';
 import { EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
 import { getParsedSyntax } from '../../validation/config.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
@@ -15,6 +16,7 @@ import { isValidDeclarationValue } from '../../validation/match.js';
 import { equalsIgnoreCase, lowercase } from '../utils/text.js';
 import { StructuralMemo } from '../../ast/cache.js';
 import { parseString } from '../parse.js';
+import { ModelMap } from './shorthands/model.js';
 
 const config = getConfig();
 /**
@@ -198,6 +200,10 @@ class PropertyList {
      */
     hasImportant = false;
     /**
+     * the groups whose shorthand resets a property set by a declaration, see {@link ModelMap.reset}
+     */
+    resets = null;
+    /**
      * the groups whose properties are set by an `!important` declaration, see {@link PropertyMap.exact}
      */
     exact = null;
@@ -287,6 +293,7 @@ class PropertyList {
         const groups = this.memo.closedBy(arena, declaration);
         if (groups !== undefined) {
             for (const group of groups) {
+                (this.resets ??= new Set()).add(group);
                 this.close(group);
                 if (this.hasImportant) {
                     this.close(importantKey(group));
@@ -436,7 +443,18 @@ class PropertyList {
         if (shortHandType === "map") {
             if (!this.declarations.has(key)) {
                 // @ts-ignore
-                this.declarations.set(key, new PropertyMap(arena, config.map[group], this.memo));
+                const definition = config.map[group];
+                // the shorthands whose values are lists or positional are computed with their grammar, see ModelMap
+                const model = modelFor(group);
+                const map = model === undefined
+                    ? new PropertyMap(arena, definition, this.memo)
+                    : new ModelMap(arena, definition, this.memo, model);
+                // a declaration that precedes the group sets a property that the shorthand resets: `font-kerning:
+                // none; font-size: 12px; font-family: serif` is not `font-kerning: none; font: 12px serif`
+                if (map instanceof ModelMap && this.resets?.has(group)) {
+                    map.reset = true;
+                }
+                this.declarations.set(key, map);
             }
             // an !important declaration sets the properties of the group
             if (!important && this.exact?.has(group)) {
@@ -536,9 +554,16 @@ class PropertyList {
         for (const val of declarationValues) {
             if (arena.dataTypes[val] === EnumToken.IdenTokenType) {
                 name = arena.resolveString(arena.stringValue[val]).toLowerCase();
-                if (mapping.mapping[name] != null) {
+                if (mapping.mapping?.[name] != null) {
                     const typ = EnumToken[mapping.mapping[name].typ];
                     arena.resetToken(val, typ, mapping.mapping[name].val);
+                }
+            }
+            else if (arena.dataTypes[val] === EnumToken.LengthTokenType && mapping.units != null) {
+                // a length whose unit has the meaning of another type: `stroke-width: 2px` is `stroke-width: 2`
+                const unit = arena.resolveString(arena.unit[val]).toLowerCase();
+                if (mapping.units[unit] != null) {
+                    arena.resetToken(val, EnumToken[mapping.units[unit].typ], arena.numericValue[val]);
                 }
             }
         }

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 var properties = {
@@ -680,8 +680,12 @@ var map = {
 			"none",
 			"block"
 		],
+		separator: {
+			typ: "Comma"
+		},
 		properties: {
 			"scroll-timeline-name": {
+				keepDefault: true,
 				keywords: [
 					"none"
 				],
@@ -714,6 +718,246 @@ var map = {
 	"scroll-timeline-axis": {
 		map: "scroll-timeline",
 		shorthand: "scroll-timeline"
+	},
+	"view-timeline": {
+		shorthand: "view-timeline",
+		pattern: "view-timeline-name view-timeline-axis view-timeline-inset",
+		keywords: [
+			"none",
+			"block",
+			"inline",
+			"x",
+			"y",
+			"auto"
+		],
+		"default": [
+			"none",
+			"block",
+			"auto"
+		],
+		separator: {
+			typ: "Comma"
+		},
+		properties: {
+			"view-timeline-name": {
+				keepDefault: true,
+				keywords: [
+					"none"
+				],
+				"default": [
+					"none"
+				],
+				types: [
+					"DashedIden"
+				]
+			},
+			"view-timeline-axis": {
+				keywords: [
+					"block",
+					"inline",
+					"x",
+					"y"
+				],
+				"default": [
+					"block"
+				],
+				types: [
+				]
+			},
+			"view-timeline-inset": {
+				multiple: true,
+				keywords: [
+					"auto"
+				],
+				"default": [
+					"auto",
+					"auto auto"
+				],
+				types: [
+					"Length",
+					"Perc"
+				],
+				constraints: {
+					mapping: {
+						max: 2
+					}
+				}
+			}
+		}
+	},
+	"view-timeline-name": {
+		map: "view-timeline",
+		shorthand: "view-timeline"
+	},
+	"view-timeline-axis": {
+		map: "view-timeline",
+		shorthand: "view-timeline"
+	},
+	"view-timeline-inset": {
+		map: "view-timeline",
+		shorthand: "view-timeline"
+	},
+	"-webkit-text-stroke": {
+		shorthand: "-webkit-text-stroke",
+		pattern: "-webkit-text-stroke-width -webkit-text-stroke-color",
+		keywords: [
+		],
+		"default": [
+			"0",
+			"currentcolor"
+		],
+		properties: {
+			"-webkit-text-stroke-width": {
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				],
+				"default": [
+					"0"
+				],
+				types: [
+					"Length"
+				]
+			},
+			"-webkit-text-stroke-color": {
+				keywords: [
+					"currentcolor"
+				],
+				"default": [
+					"currentcolor"
+				],
+				types: [
+					"Color"
+				]
+			}
+		}
+	},
+	"-webkit-text-stroke-width": {
+		map: "-webkit-text-stroke",
+		shorthand: "-webkit-text-stroke"
+	},
+	"-webkit-text-stroke-color": {
+		map: "-webkit-text-stroke",
+		shorthand: "-webkit-text-stroke"
+	},
+	"border-image": {
+		shorthand: "border-image",
+		pattern: "border-image-source border-image-slice border-image-width border-image-outset border-image-repeat",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"none"
+		],
+		properties: {
+			"border-image-source": {
+				keywords: [
+					"none"
+				],
+				"default": [
+					"none"
+				],
+				types: [
+					"UrlFunc",
+					"ImageFunc"
+				]
+			},
+			"border-image-slice": {
+				multiple: true,
+				box: [
+					"fill"
+				],
+				keywords: [
+					"fill"
+				],
+				"default": [
+					"100%"
+				],
+				types: [
+					"Number",
+					"Perc"
+				]
+			},
+			"border-image-width": {
+				multiple: true,
+				box: true,
+				previous: "border-image-slice",
+				prefix: {
+					typ: "Literal",
+					val: "/"
+				},
+				keywords: [
+					"auto"
+				],
+				"default": [
+					"1"
+				],
+				types: [
+					"Length",
+					"Perc",
+					"Number"
+				]
+			},
+			"border-image-outset": {
+				multiple: true,
+				box: true,
+				previous: "border-image-width",
+				prefix: {
+					typ: "Literal",
+					val: "/"
+				},
+				keywords: [
+				],
+				"default": [
+					"0"
+				],
+				types: [
+					"Length",
+					"Number"
+				]
+			},
+			"border-image-repeat": {
+				multiple: true,
+				keywords: [
+					"stretch",
+					"repeat",
+					"round",
+					"space"
+				],
+				"default": [
+					"stretch"
+				],
+				types: [
+				],
+				mapping: {
+					"stretch stretch": "stretch",
+					"repeat repeat": "repeat",
+					"round round": "round",
+					"space space": "space"
+				}
+			}
+		}
+	},
+	"border-image-source": {
+		map: "border-image",
+		shorthand: "border-image"
+	},
+	"border-image-slice": {
+		map: "border-image",
+		shorthand: "border-image"
+	},
+	"border-image-width": {
+		map: "border-image",
+		shorthand: "border-image"
+	},
+	"border-image-outset": {
+		map: "border-image",
+		shorthand: "border-image"
+	},
+	"border-image-repeat": {
+		map: "border-image",
+		shorthand: "border-image"
 	},
 	container: {
 		shorthand: "container",
@@ -889,7 +1133,6 @@ var map = {
 			"0ms",
 			"all",
 			"ease",
-			"none",
 			"normal"
 		],
 		mapping: {
@@ -897,7 +1140,7 @@ var map = {
 			"cubic-bezier(0,0,1,1)": "linear",
 			"cubic-bezier(.42,0,1,1)": "ease-in",
 			"cubic-bezier(0,0,.58,1)": "ease-out",
-			"cubic-bezier(.42,0,.58,.42)": "ease-in-out"
+			"cubic-bezier(.42,0,.58,1)": "ease-in-out"
 		},
 		properties: {
 			"transition-property": {
@@ -917,8 +1160,7 @@ var map = {
 				],
 				"default": [
 					"0s",
-					"0ms",
-					"normal"
+					"0ms"
 				],
 				types: [
 					"Time"
@@ -945,7 +1187,7 @@ var map = {
 					"cubic-bezier(0,0,1,1)": "linear",
 					"cubic-bezier(.42,0,1,1)": "ease-in",
 					"cubic-bezier(0,0,.58,1)": "ease-out",
-					"cubic-bezier(.42,0,.58,.42)": "ease-in-out"
+					"cubic-bezier(.42,0,.58,1)": "ease-in-out"
 				}
 			},
 			"transition-delay": {
@@ -996,7 +1238,11 @@ var map = {
 		separator: {
 			typ: "Comma"
 		},
-		pattern: "animation-name animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode animation-play-state animation-timeline",
+		pattern: "animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode animation-play-state animation-name",
+		coordinator: "animation-name",
+		keywords: [
+			"none"
+		],
 		"default": [
 			"1",
 			"0s",
@@ -1016,7 +1262,8 @@ var map = {
 					"none"
 				],
 				types: [
-					"Iden"
+					"Iden",
+					"String"
 				]
 			},
 			"animation-duration": {
@@ -1056,7 +1303,7 @@ var map = {
 					"cubic-bezier(0,0,1,1)": "linear",
 					"cubic-bezier(.42,0,1,1)": "ease-in",
 					"cubic-bezier(0,0,.58,1)": "ease-out",
-					"cubic-bezier(.42,0,.58,.42)": "ease-in-out"
+					"cubic-bezier(.42,0,.58,1)": "ease-in-out"
 				}
 			},
 			"animation-delay": {
@@ -1117,19 +1364,6 @@ var map = {
 				],
 				types: [
 				]
-			},
-			"animation-timeline": {
-				keywords: [
-					"none",
-					"auto"
-				],
-				"default": [
-					"auto"
-				],
-				types: [
-					"DashedIden",
-					"TimelineFunction"
-				]
 			}
 		}
 	},
@@ -1162,10 +1396,6 @@ var map = {
 		shorthand: "animation"
 	},
 	"animation-play-state": {
-		map: "animation",
-		shorthand: "animation"
-	},
-	"animation-timeline": {
 		map: "animation",
 		shorthand: "animation"
 	},
@@ -1807,7 +2037,7 @@ var map = {
 	},
 	font: {
 		shorthand: "font",
-		pattern: "font-weight font-style font-size line-height font-stretch font-variant font-family",
+		pattern: "font-style font-variant font-weight font-width font-size line-height font-family",
 		keywords: [
 			"caption",
 			"icon",
@@ -1815,10 +2045,10 @@ var map = {
 			"message-box",
 			"small-caption",
 			"status-bar",
-			"-moz-window, ",
-			"-moz-document, ",
-			"-moz-desktop, ",
-			"-moz-info, ",
+			"-moz-window",
+			"-moz-document",
+			"-moz-desktop",
+			"-moz-info",
 			"-moz-dialog",
 			"-moz-button",
 			"-moz-pull-down-menu",
@@ -1828,6 +2058,33 @@ var map = {
 		"default": [
 		],
 		properties: {
+			"font-style": {
+				multiple: true,
+				types: [
+					"Angle"
+				],
+				"default": [
+					"normal"
+				],
+				keywords: [
+					"normal",
+					"italic",
+					"oblique",
+					"left",
+					"right"
+				]
+			},
+			"font-variant": {
+				types: [
+				],
+				"default": [
+					"normal"
+				],
+				keywords: [
+					"normal",
+					"small-caps"
+				]
+			},
 			"font-weight": {
 				types: [
 					"Number"
@@ -1868,18 +2125,34 @@ var map = {
 					"ultra black": "950"
 				}
 			},
-			"font-style": {
+			"font-width": {
 				types: [
-					"Angle"
 				],
 				"default": [
 					"normal"
 				],
 				keywords: [
+					"ultra-condensed",
+					"extra-condensed",
+					"condensed",
+					"semi-condensed",
 					"normal",
-					"italic",
-					"oblique"
-				]
+					"semi-expanded",
+					"expanded",
+					"extra-expanded",
+					"ultra-expanded"
+				],
+				mapping: {
+					"50%": "ultra-condensed",
+					"62.5%": "extra-condensed",
+					"75%": "condensed",
+					"87.5%": "semi-condensed",
+					"100%": "normal",
+					"112.5%": "semi-expanded",
+					"125%": "expanded",
+					"150%": "extra-expanded",
+					"200%": "ultra-expanded"
+				}
 			},
 			"font-size": {
 				types: [
@@ -1920,87 +2193,6 @@ var map = {
 					val: "/"
 				}
 			},
-			"font-stretch": {
-				types: [
-					"Perc"
-				],
-				"default": [
-					"normal"
-				],
-				keywords: [
-					"ultra-condensed",
-					"extra-condensed",
-					"condensed",
-					"semi-condensed",
-					"normal",
-					"semi-expanded",
-					"expanded",
-					"extra-expanded",
-					"ultra-expanded"
-				],
-				mapping: {
-					"ultra-condensed": "50%",
-					"extra-condensed": "62.5%",
-					condensed: "75%",
-					"semi-condensed": "87.5%",
-					normal: "100%",
-					"semi-expanded": "112.5%",
-					expanded: "125%",
-					"extra-expanded": "150%",
-					"ultra-expanded": "200%"
-				}
-			},
-			"font-variant": {
-				types: [
-				],
-				"default": [
-					"normal"
-				],
-				keywords: [
-					"normal",
-					"none",
-					"common-ligatures",
-					"no-common-ligatures",
-					"discretionary-ligatures",
-					"no-discretionary-ligatures",
-					"historical-ligatures",
-					"no-historical-ligatures",
-					"contextual",
-					"no-contextual",
-					"historical-forms",
-					"small-caps",
-					"all-small-caps",
-					"petite-caps",
-					"all-petite-caps",
-					"unicase",
-					"titling-caps",
-					"ordinal",
-					"slashed-zero",
-					"lining-nums",
-					"oldstyle-nums",
-					"proportional-nums",
-					"tabular-nums",
-					"diagonal-fractions",
-					"stacked-fractions",
-					"ordinal",
-					"slashed-zero",
-					"ruby",
-					"jis78",
-					"jis83",
-					"jis90",
-					"jis04",
-					"simplified",
-					"traditional",
-					"full-width",
-					"proportional-width",
-					"ruby",
-					"sub",
-					"super",
-					"text",
-					"emoji",
-					"unicode"
-				]
-			},
 			"font-family": {
 				types: [
 					"String",
@@ -2031,11 +2223,19 @@ var map = {
 			}
 		}
 	},
+	"font-style": {
+		map: "font",
+		shorthand: "font"
+	},
+	"font-variant": {
+		map: "font",
+		shorthand: "font"
+	},
 	"font-weight": {
 		map: "font",
 		shorthand: "font"
 	},
-	"font-style": {
+	"font-width": {
 		map: "font",
 		shorthand: "font"
 	},
@@ -2047,21 +2247,13 @@ var map = {
 		map: "font",
 		shorthand: "font"
 	},
-	"font-stretch": {
-		map: "font",
-		shorthand: "font"
-	},
-	"font-variant": {
-		map: "font",
-		shorthand: "font"
-	},
 	"font-family": {
 		map: "font",
 		shorthand: "font"
 	},
 	background: {
 		shorthand: "background",
-		pattern: "background-attachment background-origin background-clip background-color background-image background-repeat background-position background-size",
+		pattern: "background-image background-attachment background-origin background-clip background-color background-repeat background-position background-size",
 		keywords: [
 			"none"
 		],
@@ -2096,6 +2288,8 @@ var map = {
 				keywords: [
 					"repeat-x",
 					"repeat-y",
+					"repeat-block",
+					"repeat-inline",
 					"repeat",
 					"space",
 					"round",
@@ -2111,6 +2305,7 @@ var map = {
 				}
 			},
 			"background-color": {
+				final: true,
 				types: [
 					"Color"
 				],
@@ -2118,7 +2313,6 @@ var map = {
 					"#0000",
 					"transparent"
 				],
-				multiple: true,
 				keywords: [
 				]
 			},
@@ -2147,31 +2341,30 @@ var map = {
 					"local"
 				]
 			},
-			"background-clip": {
-				types: [
-				],
-				"default": [
-					"border-box"
-				],
-				multiple: true,
-				keywords: [
-					"border-box",
-					"padding-box",
-					"content-box",
-					"text"
-				]
-			},
 			"background-origin": {
 				types: [
 				],
 				"default": [
 					"padding-box"
 				],
-				multiple: true,
 				keywords: [
 					"border-box",
 					"padding-box",
 					"content-box"
+				]
+			},
+			"background-clip": {
+				types: [
+				],
+				"default": [
+					"border-box"
+				],
+				keywords: [
+					"border-box",
+					"padding-box",
+					"content-box",
+					"text",
+					"border-area"
 				]
 			},
 			"background-position": {
@@ -2194,12 +2387,31 @@ var map = {
 				],
 				mapping: {
 					left: "0",
-					top: "0",
+					right: "100%",
 					center: "50%",
+					top: "50% 0",
+					bottom: "50% 100%",
+					"0%": "0",
+					"left top": "0 0",
+					"top left": "0 0",
+					"right top": "100% 0",
+					"top right": "100% 0",
+					"left bottom": "0 100%",
+					"bottom left": "0 100%",
+					"right bottom": "100% 100%",
+					"bottom right": "100% 100%",
+					"center top": "50% 0",
+					"top center": "50% 0",
+					"center bottom": "50% 100%",
+					"bottom center": "50% 100%",
+					"left center": "0",
+					"center left": "0",
+					"right center": "100%",
+					"center right": "100%",
 					"center center": "50%",
 					"50% 50%": "50%",
-					bottom: "100%",
-					right: "100%"
+					"0 50%": "0",
+					"100% 50%": "100%"
 				},
 				constraints: {
 					mapping: {
@@ -2249,11 +2461,11 @@ var map = {
 		map: "background",
 		shorthand: "background"
 	},
-	"background-clip": {
+	"background-origin": {
 		map: "background",
 		shorthand: "background"
 	},
-	"background-origin": {
+	"background-clip": {
 		map: "background",
 		shorthand: "background"
 	},
@@ -2268,6 +2480,16 @@ var map = {
 	"grid-area": {
 		shorthand: "grid-area",
 		pattern: "grid-row-start grid-column-start grid-row-end grid-column-end",
+		spans: [
+			[
+				"grid-row-start",
+				"grid-row-end"
+			],
+			[
+				"grid-column-start",
+				"grid-column-end"
+			]
+		],
 		keywords: [
 			"auto"
 		],
@@ -2288,6 +2510,7 @@ var map = {
 			"grid-row-start": {
 				map: "grid-area",
 				shorthand: "grid-row",
+				multiple: true,
 				types: [
 					"Iden",
 					"Number"
@@ -2302,6 +2525,8 @@ var map = {
 			"grid-column-start": {
 				map: "grid-area",
 				shorthand: "grid-column",
+				implied: "grid-row-start",
+				multiple: true,
 				types: [
 					"Iden",
 					"Number"
@@ -2320,6 +2545,8 @@ var map = {
 			"grid-row-end": {
 				map: "grid-area",
 				shorthand: "grid-row",
+				implied: "grid-row-start",
+				multiple: true,
 				types: [
 					"Iden",
 					"Number"
@@ -2338,6 +2565,8 @@ var map = {
 			"grid-column-end": {
 				map: "grid-area",
 				shorthand: "grid-column",
+				implied: "grid-column-start",
+				multiple: true,
 				types: [
 					"Iden",
 					"Number"
@@ -2375,6 +2604,12 @@ var map = {
 		shorthand: "grid-row",
 		map: "grid-area",
 		pattern: "grid-row-start grid-row-end",
+		spans: [
+			[
+				"grid-row-start",
+				"grid-row-end"
+			]
+		],
 		types: [
 			"Iden",
 			"Number"
@@ -2393,7 +2628,6 @@ var map = {
 		properties: {
 			"grid-row-start": {
 				map: "grid-area",
-				required: true,
 				types: [
 					"Iden",
 					"Number"
@@ -2408,7 +2642,7 @@ var map = {
 			},
 			"grid-row-end": {
 				map: "grid-area",
-				required: true,
+				implied: "grid-row-start",
 				types: [
 					"Iden",
 					"Number"
@@ -2431,6 +2665,12 @@ var map = {
 		shorthand: "grid-column",
 		map: "grid-area",
 		pattern: "grid-column-start grid-column-end",
+		spans: [
+			[
+				"grid-column-start",
+				"grid-column-end"
+			]
+		],
 		types: [
 			"Iden",
 			"Number"
@@ -2448,7 +2688,6 @@ var map = {
 		properties: {
 			"grid-column-start": {
 				map: "grid-area",
-				required: true,
 				types: [
 					"Iden",
 					"Number"
@@ -2463,7 +2702,7 @@ var map = {
 			},
 			"grid-column-end": {
 				map: "grid-area",
-				required: true,
+				implied: "grid-column-start",
 				types: [
 					"Iden",
 					"Number"
@@ -2579,6 +2818,13 @@ var map = {
 	}
 };
 var property = {
+	"stroke-width": {
+		units: {
+			px: {
+				typ: "Number"
+			}
+		}
+	},
 	"transform-origin": {
 		pattern: [
 			[
@@ -2917,6 +3163,17 @@ var overrides = {
 	"scroll-timeline": [
 		"all"
 	],
+	"view-timeline": [
+		"all"
+	],
+	"-webkit-text-stroke": [
+		"all"
+	],
+	"border-image": [
+		"all",
+		"-moz-border-image",
+		"border"
+	],
 	container: [
 		"all"
 	],
@@ -2962,6 +3219,7 @@ var overrides = {
 		"animation-range",
 		"animation-range-end",
 		"animation-range-start",
+		"animation-timeline",
 		"animation-trigger"
 	],
 	"text-emphasis": [
@@ -2985,6 +3243,7 @@ var overrides = {
 		"font-language-override",
 		"font-optical-sizing",
 		"font-size-adjust",
+		"font-stretch",
 		"font-variant-alternates",
 		"font-variant-caps",
 		"font-variant-east-asian",
@@ -2992,8 +3251,7 @@ var overrides = {
 		"font-variant-ligatures",
 		"font-variant-numeric",
 		"font-variant-position",
-		"font-variation-settings",
-		"font-width"
+		"font-variation-settings"
 	],
 	background: [
 		"all",
@@ -3450,6 +3708,7 @@ var longhands = {
 		"font-variant-numeric",
 		"font-variant-position",
 		"font-weight",
+		"font-width",
 		"line-height"
 	],
 	"font-synthesis": [
@@ -3847,6 +4106,7 @@ var longhands = {
 	],
 	"view-timeline": [
 		"view-timeline-axis",
+		"view-timeline-inset",
 		"view-timeline-name"
 	],
 	"white-space": [

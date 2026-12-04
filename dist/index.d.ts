@@ -6518,7 +6518,12 @@ interface SinglePropertyTypeMapping {
     /**
      * shorthand mappings
      */
-    mapping: Record<string, SinglePropertyType>;
+    mapping?: Record<string, SinglePropertyType>;
+    /**
+     * the lengths whose unit is a key are converted to the token type of the value: `{"px": {"typ": "Number"}}`,
+     * `stroke-width: 2px` is `stroke-width: 2`
+     */
+    units?: Record<string, { typ: keyof typeof EnumToken }>;
 }
 /**
  * shorthand configuration
@@ -6606,6 +6611,25 @@ interface PropertyMapType {
      * required
      */
     required?: boolean;
+    /**
+     * the value is rendered when it is the initial value: the syntax of the shorthand requires it
+     * (`scroll-timeline: none x` is not `scroll-timeline: x`)
+     */
+    keepDefault?: boolean;
+    /**
+     * the value of an omitted value is the value of this longhand when it is a custom identifier, the initial value
+     * otherwise (`grid-area: a / b` is `grid-area: a / b / a / b`)
+     */
+    implied?: string;
+    /**
+     * the value is a value of the last item of a list (`background-color`)
+     */
+    final?: boolean;
+    /**
+     * the values are the values of the sides: the values that repeat the other sides are omitted (`30 30 30 30` is
+     * `30`). the keywords of the list are not sides (`fill`)
+     */
+    box?: boolean | string[];
     /**
      * allow multiple values
      */
@@ -6703,6 +6727,17 @@ interface ShorthandMapType {
     set?: Record<string, string[]>;
 
     /**
+     * the longhand whose number of items is the number of items of a list: the first longhand of the pattern by
+     * default
+     */
+    coordinator?: string;
+
+    /**
+     * the start and the end lines of a grid placement: an end line `span 1` is `auto`
+     */
+    spans?: [string, string][];
+
+    /**
      * shorthand properties
      */
     properties: {
@@ -6737,6 +6772,25 @@ interface ShorthandProperties {
      * required
      */
     required?: boolean;
+    /**
+     * the value is rendered when it is the initial value: the syntax of the shorthand requires it
+     * (`scroll-timeline: none x` is not `scroll-timeline: x`)
+     */
+    keepDefault?: boolean;
+    /**
+     * the value of an omitted value is the value of this longhand when it is a custom identifier, the initial value
+     * otherwise (`grid-area: a / b` is `grid-area: a / b / a / b`)
+     */
+    implied?: string;
+    /**
+     * the value is a value of the last item of a list (`background-color`)
+     */
+    final?: boolean;
+    /**
+     * the values are the values of the sides: the values that repeat the other sides are omitted (`30 30 30 30` is
+     * `30`). the keywords of the list are not sides (`fill`)
+     */
+    box?: boolean | string[];
     /**
      * allow multiple values
      */
@@ -8457,7 +8511,7 @@ declare function parseSyntax(syntax: string): ValidationToken[];
 /**
  * Version number
  */
-declare const version = "2.4.0";
+declare const version = "2.5.0";
 
 /**
  * Load file or url

@@ -20,7 +20,7 @@ import { pseudoAliasMap } from "../src/syntax/syntax.ts";
  * the css definitions of the W3C Webref repository, see scripts/webref.ts (same version): the shorthands, the
  * properties they reset and the logical property groups. `CSS_WEBREF` is a local file or an url that replaces it
  */
-const webrefUrl: string = process.env.CSS_WEBREF ?? "https://cdn.jsdelivr.net/npm/@webref/css@8.8.1/css.json";
+const webrefUrl: string = process.env.CSS_WEBREF ?? "https://cdn.jsdelivr.net/npm/@webref/css@8.8.2/css.json";
 
 function createProperties(data: ShorthandPropertyType) {
     const map: string = <string>data.map;
@@ -97,11 +97,17 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             pattern: `scroll-timeline-name scroll-timeline-axis`,
             keywords: ["none", "block", "inline", "x", "y"],
             default: ["none", "block"],
+            // a list of timelines: `scroll-timeline: --a x, --b`
+            separator: {
+                typ: "Comma",
+            },
         },
         [
             {
                 shorthand: "scroll-timeline-name",
                 properties: {
+                    // the syntax requires the name: `scroll-timeline: none x` is not `scroll-timeline: x`
+                    keepDefault: true,
                     keywords: ["none"],
                     default: ["none"],
                     types: ["DashedIden"],
@@ -113,6 +119,152 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                     keywords: ["block", "inline", "x", "y"],
                     default: ["block"],
                     types: [],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `[ <'view-timeline-name'> [ <'view-timeline-axis'> || <'view-timeline-inset'> ]? ]#`
+            shorthand: "view-timeline",
+            pattern: `view-timeline-name view-timeline-axis view-timeline-inset`,
+            keywords: ["none", "block", "inline", "x", "y", "auto"],
+            default: ["none", "block", "auto"],
+            // a list of timelines: `view-timeline: --a x, --b`
+            separator: {
+                typ: "Comma",
+            },
+        },
+        [
+            {
+                shorthand: "view-timeline-name",
+                properties: {
+                    // the syntax requires the name: `view-timeline: none x` is not `view-timeline: x`
+                    keepDefault: true,
+                    keywords: ["none"],
+                    default: ["none"],
+                    types: ["DashedIden"],
+                },
+            },
+            {
+                shorthand: "view-timeline-axis",
+                properties: {
+                    keywords: ["block", "inline", "x", "y"],
+                    default: ["block"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "view-timeline-inset",
+                properties: {
+                    // one or two values: the start and the end insets
+                    multiple: true,
+                    keywords: ["auto"],
+                    default: ["auto", "auto auto"],
+                    types: ["Length", "Perc"],
+                    constraints: {
+                        mapping: {
+                            max: 2,
+                        },
+                    },
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `<line-width> || <color>`
+            shorthand: "-webkit-text-stroke",
+            pattern: "-webkit-text-stroke-width -webkit-text-stroke-color",
+            keywords: [],
+            default: ["0", "currentcolor"],
+        },
+        [
+            {
+                shorthand: "-webkit-text-stroke-width",
+                properties: {
+                    keywords: ["thin", "medium", "thick"],
+                    default: ["0"],
+                    types: ["Length"],
+                },
+            },
+            {
+                shorthand: "-webkit-text-stroke-color",
+                properties: {
+                    keywords: ["currentcolor"],
+                    default: ["currentcolor"],
+                    types: ["Color"],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `<'border-image-source'> || <'border-image-slice'> [ / <'border-image-width'> | / <'border-image-width'>?
+            // / <'border-image-outset'> ]? || <'border-image-repeat'>`: the numbers of the slice, the width and the
+            // outset are told apart by the prefix `/`
+            shorthand: "border-image",
+            pattern: "border-image-source border-image-slice border-image-width border-image-outset border-image-repeat",
+            keywords: ["none"],
+            default: ["none"],
+        },
+        [
+            {
+                shorthand: "border-image-source",
+                properties: {
+                    keywords: ["none"],
+                    default: ["none"],
+                    types: ["UrlFunc", "ImageFunc"],
+                },
+            },
+            {
+                shorthand: "border-image-slice",
+                properties: {
+                    multiple: true,
+                    // fill is not a side
+                    box: ["fill"],
+                    keywords: ["fill"],
+                    default: ["100%"],
+                    types: ["Number", "Perc"],
+                },
+            },
+            {
+                shorthand: "border-image-width",
+                properties: {
+                    multiple: true,
+                    box: true,
+                    previous: "border-image-slice",
+                    prefix: { typ: "Literal", val: "/" },
+                    keywords: ["auto"],
+                    default: ["1"],
+                    types: ["Length", "Perc", "Number"],
+                },
+            },
+            {
+                shorthand: "border-image-outset",
+                properties: {
+                    multiple: true,
+                    box: true,
+                    previous: "border-image-width",
+                    prefix: { typ: "Literal", val: "/" },
+                    keywords: [],
+                    default: ["0"],
+                    types: ["Length", "Number"],
+                },
+            },
+            {
+                shorthand: "border-image-repeat",
+                properties: {
+                    multiple: true,
+                    keywords: ["stretch", "repeat", "round", "space"],
+                    default: ["stretch"],
+                    types: [],
+                    mapping: {
+                        "stretch stretch": "stretch",
+                        "repeat repeat": "repeat",
+                        "round round": "round",
+                        "space space": "space",
+                    },
                 },
             },
         ],
@@ -254,13 +406,13 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             pattern:
                 "transition-property transition-duration transition-timing-function transition-delay transition-behavior",
             keywords: ["none", "all"],
-            default: ["0s", "0ms", "all", "ease", "none", "normal"],
+            default: ["0s", "0ms", "all", "ease", "normal"],
             mapping: {
                 "cubic-bezier(.25,.1,.25,1)": "ease",
                 "cubic-bezier(0,0,1,1)": "linear",
                 "cubic-bezier(.42,0,1,1)": "ease-in",
                 "cubic-bezier(0,0,.58,1)": "ease-out",
-                "cubic-bezier(.42,0,.58,.42)": "ease-in-out",
+                "cubic-bezier(.42,0,.58,1)": "ease-in-out",
             },
         },
         [
@@ -276,7 +428,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "transition-duration",
                 properties: {
                     keywords: [],
-                    default: ["0s", "0ms", "normal"],
+                    default: ["0s", "0ms"],
                     types: ["Time"],
                 },
             },
@@ -291,7 +443,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                         "cubic-bezier(0,0,1,1)": "linear",
                         "cubic-bezier(.42,0,1,1)": "ease-in",
                         "cubic-bezier(0,0,.58,1)": "ease-out",
-                        "cubic-bezier(.42,0,.58,.42)": "ease-in-out",
+                        "cubic-bezier(.42,0,.58,1)": "ease-in-out",
                     },
                 },
             },
@@ -319,8 +471,12 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             separator: {
                 typ: "Comma",
             },
+            // animation-timeline is reset by the shorthand, it is not one of its values in the browsers. a keyword is
+            // a value of the other longhands before the name: `animation: none forwards` is a name `forwards`
             pattern:
-                "animation-name animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode animation-play-state animation-timeline",
+                "animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode animation-play-state animation-name",
+            coordinator: "animation-name",
+            keywords: ["none"],
             default: ["1", "0s", "0ms", "none", "ease", "normal", "running", "auto"],
         },
         [
@@ -329,7 +485,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 properties: {
                     keywords: ["none"],
                     default: ["none"],
-                    types: ["Iden"],
+                    types: ["Iden", "String"],
                 },
             },
             {
@@ -354,7 +510,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                         "cubic-bezier(0,0,1,1)": "linear",
                         "cubic-bezier(.42,0,1,1)": "ease-in",
                         "cubic-bezier(0,0,.58,1)": "ease-out",
-                        "cubic-bezier(.42,0,.58,.42)": "ease-in-out",
+                        "cubic-bezier(.42,0,.58,1)": "ease-in-out",
                     },
                 },
             },
@@ -396,14 +552,6 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                     keywords: ["running", "paused"],
                     default: ["running"],
                     types: [],
-                },
-            },
-            {
-                shorthand: "animation-timeline",
-                properties: {
-                    keywords: ["none", "auto"],
-                    default: ["auto"],
-                    types: ["DashedIden", "TimelineFunction"],
                 },
             },
         ],
@@ -760,7 +908,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     [
         {
             shorthand: "font",
-            pattern: "font-weight font-style font-size line-height font-stretch font-variant font-family",
+            // font-stretch is renamed font-width by the parser
+            pattern: "font-style font-variant font-weight font-width font-size line-height font-family",
             keywords: [
                 "caption",
                 "icon",
@@ -768,10 +917,10 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 "message-box",
                 "small-caption",
                 "status-bar",
-                "-moz-window, ",
-                "-moz-document, ",
-                "-moz-desktop, ",
-                "-moz-info, ",
+                "-moz-window",
+                "-moz-document",
+                "-moz-desktop",
+                "-moz-info",
                 "-moz-dialog",
                 "-moz-button",
                 "-moz-pull-down-menu",
@@ -781,6 +930,25 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             default: [],
         },
         [
+            {
+                shorthand: "font-style",
+                properties: {
+                    // `oblique 10deg`
+                    multiple: true,
+                    types: ["Angle"],
+                    default: ["normal"],
+                    keywords: ["normal", "italic", "oblique", "left", "right"],
+                },
+            },
+            {
+                shorthand: "font-variant",
+                properties: {
+                    types: [],
+                    default: ["normal"],
+                    // <font-variant-css2>: the other values of font-variant are not values of font
+                    keywords: ["normal", "small-caps"],
+                },
+            },
             {
                 shorthand: "font-weight",
                 properties: {
@@ -815,11 +983,33 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 },
             },
             {
-                shorthand: "font-style",
+                shorthand: "font-width",
                 properties: {
-                    types: ["Angle"],
+                    // <font-width-css3>: the percentages are not values of font, they are mapped to the keywords
+                    types: [],
                     default: ["normal"],
-                    keywords: ["normal", "italic", "oblique"],
+                    keywords: [
+                        "ultra-condensed",
+                        "extra-condensed",
+                        "condensed",
+                        "semi-condensed",
+                        "normal",
+                        "semi-expanded",
+                        "expanded",
+                        "extra-expanded",
+                        "ultra-expanded",
+                    ],
+                    mapping: {
+                        "50%": "ultra-condensed",
+                        "62.5%": "extra-condensed",
+                        "75%": "condensed",
+                        "87.5%": "semi-condensed",
+                        "100%": "normal",
+                        "112.5%": "semi-expanded",
+                        "125%": "expanded",
+                        "150%": "extra-expanded",
+                        "200%": "ultra-expanded",
+                    },
                 },
             },
             {
@@ -856,86 +1046,6 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 },
             },
             {
-                shorthand: "font-stretch",
-                properties: {
-                    types: ["Perc"],
-                    default: ["normal"],
-                    keywords: [
-                        "ultra-condensed",
-                        "extra-condensed",
-                        "condensed",
-                        "semi-condensed",
-                        "normal",
-                        "semi-expanded",
-                        "expanded",
-                        "extra-expanded",
-                        "ultra-expanded",
-                    ],
-                    mapping: {
-                        "ultra-condensed": "50%",
-                        "extra-condensed": "62.5%",
-                        condensed: "75%",
-                        "semi-condensed": "87.5%",
-                        normal: "100%",
-                        "semi-expanded": "112.5%",
-                        expanded: "125%",
-                        "extra-expanded": "150%",
-                        "ultra-expanded": "200%",
-                    },
-                },
-            },
-            {
-                shorthand: "font-variant",
-                properties: {
-                    types: [],
-                    default: ["normal"],
-                    keywords: [
-                        "normal",
-                        "none",
-                        "common-ligatures",
-                        "no-common-ligatures",
-                        "discretionary-ligatures",
-                        "no-discretionary-ligatures",
-                        "historical-ligatures",
-                        "no-historical-ligatures",
-                        "contextual",
-                        "no-contextual",
-                        "historical-forms",
-                        "small-caps",
-                        "all-small-caps",
-                        "petite-caps",
-                        "all-petite-caps",
-                        "unicase",
-                        "titling-caps",
-                        "ordinal",
-                        "slashed-zero",
-                        "lining-nums",
-                        "oldstyle-nums",
-                        "proportional-nums",
-                        "tabular-nums",
-                        "diagonal-fractions",
-                        "stacked-fractions",
-                        "ordinal",
-                        "slashed-zero",
-                        "ruby",
-                        "jis78",
-                        "jis83",
-                        "jis90",
-                        "jis04",
-                        "simplified",
-                        "traditional",
-                        "full-width",
-                        "proportional-width",
-                        "ruby",
-                        "sub",
-                        "super",
-                        "text",
-                        "emoji",
-                        "unicode",
-                    ],
-                },
-            },
-            {
                 shorthand: "font-family",
                 properties: {
                     types: ["String", "Iden"],
@@ -967,8 +1077,9 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     [
         {
             shorthand: "background",
+            // the first longhand sets the number of layers
             pattern:
-                "background-attachment background-origin background-clip background-color background-image background-repeat background-position background-size",
+                "background-image background-attachment background-origin background-clip background-color background-repeat background-position background-size",
             keywords: ["none"],
             default: ["0 0", "none", "auto", "repeat", "transparent", "#0000", "scroll", "padding-box", "border-box"],
             multiple: true,
@@ -984,7 +1095,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                     types: [],
                     default: ["repeat"],
                     multiple: true,
-                    keywords: ["repeat-x", "repeat-y", "repeat", "space", "round", "no-repeat"],
+                    keywords: ["repeat-x", "repeat-y", "repeat-block", "repeat-inline", "repeat", "space", "round", "no-repeat"],
                     mapping: {
                         "repeat no-repeat": "repeat-x",
                         "no-repeat repeat": "repeat-y",
@@ -998,9 +1109,10 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             {
                 shorthand: "background-color",
                 properties: {
+                    // a value of the final layer
+                    final: true,
                     types: ["Color"],
                     default: ["#0000", "transparent"],
-                    multiple: true,
                     keywords: [],
                 },
             },
@@ -1022,21 +1134,19 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 },
             },
             {
-                shorthand: "background-clip",
-                properties: {
-                    types: [],
-                    default: ["border-box"],
-                    multiple: true,
-                    keywords: ["border-box", "padding-box", "content-box", "text"],
-                },
-            },
-            {
                 shorthand: "background-origin",
                 properties: {
                     types: [],
                     default: ["padding-box"],
-                    multiple: true,
                     keywords: ["border-box", "padding-box", "content-box"],
+                },
+            },
+            {
+                shorthand: "background-clip",
+                properties: {
+                    types: [],
+                    default: ["border-box"],
+                    keywords: ["border-box", "padding-box", "content-box", "text", "border-area"],
                 },
             },
             {
@@ -1046,14 +1156,35 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                     types: ["Perc", "Length"],
                     default: ["0 0", "top left", "left top"],
                     keywords: ["top", "left", "center", "bottom", "right"],
+                    // a keyword is mapped on its axis: `top` is `50% 0`, `left top` is `0 0`. the values of a position
+                    // of two values are mapped one by one: `left 5%` is `0 5%`
                     mapping: {
                         left: "0",
-                        top: "0",
+                        right: "100%",
                         center: "50%",
+                        top: "50% 0",
+                        bottom: "50% 100%",
+                        "0%": "0",
+                        "left top": "0 0",
+                        "top left": "0 0",
+                        "right top": "100% 0",
+                        "top right": "100% 0",
+                        "left bottom": "0 100%",
+                        "bottom left": "0 100%",
+                        "right bottom": "100% 100%",
+                        "bottom right": "100% 100%",
+                        "center top": "50% 0",
+                        "top center": "50% 0",
+                        "center bottom": "50% 100%",
+                        "bottom center": "50% 100%",
+                        "left center": "0",
+                        "center left": "0",
+                        "right center": "100%",
+                        "center right": "100%",
                         "center center": "50%",
                         "50% 50%": "50%",
-                        bottom: "100%",
-                        right: "100%",
+                        "0 50%": "0",
+                        "100% 50%": "100%",
                     },
                     constraints: {
                         mapping: {
@@ -1082,6 +1213,11 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
         {
             shorthand: "grid-area",
             pattern: "grid-row-start grid-column-start grid-row-end grid-column-end",
+            // the start and the end lines: an end line `span 1` is `auto`
+            spans: [
+                ["grid-row-start", "grid-row-end"],
+                ["grid-column-start", "grid-column-end"],
+            ],
             keywords: ["auto"],
             default: ["auto"],
             multiple: false,
@@ -1098,6 +1234,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 properties: {
                     map: "grid-area",
                     shorthand: "grid-row",
+                    multiple: true,
                     types: ["Iden", "Number"],
                     default: ["auto"],
                     keywords: ["auto"],
@@ -1108,6 +1245,9 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 properties: {
                     map: "grid-area",
                     shorthand: "grid-column",
+                    // the value of an omitted line
+                    implied: "grid-row-start",
+                    multiple: true,
                     types: ["Iden", "Number"],
                     prefix: { typ: "Literal", val: "/" },
                     default: ["auto"],
@@ -1119,6 +1259,9 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 properties: {
                     map: "grid-area",
                     shorthand: "grid-row",
+                    // the value of an omitted line
+                    implied: "grid-row-start",
+                    multiple: true,
                     types: ["Iden", "Number"],
                     prefix: { typ: "Literal", val: "/" },
                     default: ["auto"],
@@ -1130,6 +1273,9 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 properties: {
                     map: "grid-area",
                     shorthand: "grid-column",
+                    // the value of an omitted line
+                    implied: "grid-column-start",
+                    multiple: true,
                     types: ["Iden", "Number"],
                     prefix: { typ: "Literal", val: "/" },
                     default: ["auto"],
@@ -1143,6 +1289,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             shorthand: "grid-row",
             map: "grid-area",
             pattern: "grid-row-start grid-row-end",
+            spans: [["grid-row-start", "grid-row-end"]],
             types: ["Iden", "Number"],
             keywords: ["auto"],
             default: ["auto"],
@@ -1157,8 +1304,6 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "grid-row-start",
                 properties: {
                     map: "grid-area",
-                    // both lines are set: `grid-row: auto/2` is not `grid-row: /2`
-                    required: true,
                     types: ["Iden", "Number"],
                     default: ["auto"],
                     multiple: true,
@@ -1169,8 +1314,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "grid-row-end",
                 properties: {
                     map: "grid-area",
-                    // both lines are set: `grid-row: auto/2` is not `grid-row: /2`
-                    required: true,
+                    // the value of an omitted line
+                    implied: "grid-row-start",
                     types: ["Iden", "Number"],
                     default: ["auto"],
                     prefix: { typ: "Literal", val: "/" },
@@ -1185,6 +1330,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             shorthand: "grid-column",
             map: "grid-area",
             pattern: "grid-column-start grid-column-end",
+            spans: [["grid-column-start", "grid-column-end"]],
             types: ["Iden", "Number"],
             keywords: ["auto"],
             default: ["auto"],
@@ -1198,8 +1344,6 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "grid-column-start",
                 properties: {
                     map: "grid-area",
-                    // both lines are set: `grid-row: auto/2` is not `grid-row: /2`
-                    required: true,
                     types: ["Iden", "Number"],
                     default: ["auto"],
                     multiple: true,
@@ -1210,8 +1354,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "grid-column-end",
                 properties: {
                     map: "grid-area",
-                    // both lines are set: `grid-row: auto/2` is not `grid-row: /2`
-                    required: true,
+                    // the value of an omitted line
+                    implied: "grid-column-start",
                     types: ["Iden", "Number"],
                     default: ["auto"],
                     multiple: true,
@@ -1520,6 +1664,12 @@ export const properties: PropertySetType = [
  */
 // @ts-expect-error
 export const property = {
+    // a number is a length in px: `stroke-width: 2px` is `stroke-width: 2`
+    "stroke-width": {
+        units: {
+            px: { typ: "Number" },
+        },
+    },
     "transform-origin": {
         pattern: [
             ["left|center|right", "top|center|bottom", "<length>"],
@@ -1719,6 +1869,25 @@ for (const property of webref.properties) {
             longhands[property.name] = values;
         }
     }
+}
+
+// the longhands of the values of a shorthand that webref does not list: the syntax of `view-timeline` includes
+// `view-timeline-inset`, webref only lists `view-timeline-name` and `view-timeline-axis`. `view-timeline-name: --a
+// !important; view-timeline-axis: x !important; view-timeline: --b 10px` sets `view-timeline-inset`
+for (const definition of Object.values(map) as Array<{ shorthand: string; pattern?: string }>) {
+    if (definition.pattern == null || !(definition.shorthand in longhands)) {
+        continue;
+    }
+
+    const values: Set<string> = new Set(longhands[definition.shorthand]);
+
+    for (const property of definition.pattern.split(" ")) {
+        for (const longhand of setLonghands(property)) {
+            values.add(longhand);
+        }
+    }
+
+    longhands[definition.shorthand] = [...values].sort();
 }
 
 /**

@@ -741,7 +741,7 @@ Below is the list of computed shorthands properties. Minification is fully suppo
 - [x] boder-block-color
 - [x] border-bottom
 - [x] border-color
-- [ ] border-image
+- [x] border-image
 - [x] border-inline
 - [x] border-inline-end
 - [x] border-inline-start
@@ -800,8 +800,8 @@ Below is the list of computed shorthands properties. Minification is fully suppo
 - [x] text-decoration
 - [x] text-emphasis
 - [x] transition
-- [ ] view-timeline
-- [ ] -webkit-text-stroke
+- [x] view-timeline
+- [x] -webkit-text-stroke
 - [ ] -webkit-border-before
 - [ ] -webkit-mask-box-image
 

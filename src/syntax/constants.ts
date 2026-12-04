@@ -543,7 +543,6 @@ export const trimTokenSpace: Set<EnumToken> = new Set([
     EnumToken.ColonTokenType,
     EnumToken.CommaTokenType,
     EnumToken.SemiColonTokenType,
-    EnumToken.DashedIdenTokenType,
     EnumToken.DeclarationNodeType,
     EnumToken.SupportsQueryConditionTokenType,
     EnumToken.SupportsQueryUnaryConditionTokenType,

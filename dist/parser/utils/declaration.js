@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { EnumToken, ColorType, EnumAstNodeStatus } from '../../ast/types.js';
@@ -96,6 +96,26 @@ function createDeclarationNode(arena, name, tokens, state, errors) {
  * @param options
  * @param errors
  */
+/**
+ * true if a token is `light-dark()` of two images: `light-dark( [ <image> | none ] , [ <image> | none ] )`
+ * @param arena
+ * @param token
+ */
+function isLightDarkImage(arena, token) {
+    if (!equalsIgnoreCase("light-dark", arena.resolveString(arena.stringValue[token]))) {
+        return false;
+    }
+    const values = arena
+        .tokens(token)
+        .filter((value) => arena.dataTypes[value] !== EnumToken.WhitespaceTokenType &&
+        arena.dataTypes[value] !== EnumToken.CommentTokenType);
+    return (values.length === 3 &&
+        arena.dataTypes[values[1]] === EnumToken.CommaTokenType &&
+        [values[0], values[2]].every((value) => arena.dataTypes[value] === EnumToken.UrlFunctionTokenType ||
+            arena.dataTypes[value] === EnumToken.ImageFunctionTokenType ||
+            (arena.dataTypes[value] === EnumToken.IdenTokenType &&
+                equalsIgnoreCase("none", arena.resolveString(arena.stringValue[value])))));
+}
 function parseDeclaration(arena, tokens, parent, options, errors) {
     const name = tokens.shift();
     let i;
@@ -349,6 +369,10 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                     else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
                         if (isColor(arena, tokens[index])) {
                             parseColor(arena, tokens[index]);
+                        }
+                        else if (isLightDarkImage(arena, tokens[index])) {
+                            // `light-dark( [ <image> | none ] , [ <image> | none ] )`
+                            arena.dataTypes[tokens[index]] = EnumToken.ImageFunctionTokenType;
                         }
                         else {
                             success = false;

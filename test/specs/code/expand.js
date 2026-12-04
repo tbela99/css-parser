@@ -527,7 +527,7 @@ div-4 {
   }
  }
  @media (min-width:768px) {
-  background: light-dark(#fff,#fff)
+  background: #fff
  }
 }`));
         });

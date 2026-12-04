@@ -346,7 +346,7 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] boder-block-color
 - [x] border-bottom
 - [x] border-color
-- [ ] border-image
+- [x] border-image
 - [x] border-inline
 - [x] border-inline-end
 - [x] border-inline-start
@@ -405,8 +405,8 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] text-decoration
 - [x] text-emphasis
 - [x] transition
-- [ ] view-timeline
-- [ ] -webkit-text-stroke
+- [x] view-timeline
+- [x] -webkit-text-stroke
 - [ ] -webkit-border-before
 - [ ] -webkit-mask-box-image
 

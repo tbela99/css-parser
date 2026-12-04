@@ -279,7 +279,7 @@ composes: button cell title from "${url.pathname.replace(root.pathname, "")}";  
  border-radius: 50%;
  height: 100vh;
  aspect-ratio: 1;
- animation: 4s linear infinite alternate rise_jsw5l,4s linear 0s infinite alternate bounce_gvz8o
+ animation: 4s linear infinite alternate rise_jsw5l,4s linear infinite alternate bounce_gvz8o
 }
 @keyframes rise_jsw5l {
  0% {

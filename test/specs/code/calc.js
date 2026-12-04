@@ -1112,6 +1112,71 @@ p {
             }
         });
 
+        // a zero dimension or a zero percentage is dropped from a sum when it can be added to the other terms: the
+        // same type (`0px + 1em`), or a percentage and a dimension (`0% + 1px`). the terms that cannot be added are
+        // kept, the sum is invalid
+        it("zero terms of a sum #59", function () {
+            const cases = [
+                ["calc(0% + 1px)", "1px"],
+                ["calc(1px + 0%)", "1px"],
+                ["calc(0% + 1rem)", "1rem"],
+                ["calc(1rem + 0%)", "1rem"],
+                ["calc(1% + 0rem)", "1%"],
+                ["calc(0rem + 1%)", "1%"],
+                ["calc(0px + 1em)", "1em"],
+                ["calc(1em + 0px)", "1em"],
+                ["calc(1em - 0px)", "1em"],
+                ["calc(0px - 1em)", "-1em"],
+                ["calc(-0px + 1em)", "1em"],
+                ["calc(1vw - 0%)", "1vw"],
+                ["calc(0px + 1em + 1px)", "calc(1em + 1px)"],
+                ["calc(1em + 0px + 1vw)", "calc(1em + 1vw)"],
+                ["calc((0px + 1em) * 2)", "2em"],
+                ["calc(2 * (0px + 1em))", "2em"],
+                ["min(0px + 1em, 2px)", "min(1em,2px)"],
+                ["calc(0px + 0em)", "0"],
+                ["calc(0px - var(--a))", "calc(-1*var(--a))"],
+                // the terms that cannot be added are kept
+                ["calc(0px + 1s)", "calc(0px + 1s)"],
+                ["calc(0 + 1px)", "calc(0 + 1px)"],
+                ["calc(1px - 0)", "calc(1px - 0)"],
+                ["calc(0s + 3% + 10px)", "calc(0s + 3% + 10px)"],
+                ["calc(3% + 0s - 0rem)", "calc(3% + 0s - 0rem)"],
+                ["calc(1px - 0%)", "1px"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{width:${input}}`).code, input).equals(`.a{width:${output}}`);
+            }
+
+            expect(transformSync(".a{transition-delay:calc(0px + 1s)}").code).equals(
+                ".a{transition-delay:calc(0px + 1s)}",
+            );
+            expect(transformSync(".a{transition-delay:calc(0s + 1ms)}").code).equals(".a{transition-delay:1ms}");
+            expect(transformSync(".a{rotate:calc(0deg + 1turn)}").code).equals(".a{rotate:1turn}");
+        });
+
+        // the arguments of several values are not calculations: they are kept as they are written
+        it("arguments of several values #60", function () {
+            const cases = [
+                ["grid-template-columns:repeat(2, 1fr 2fr)", "grid-template-columns:repeat(2,1fr 2fr)"],
+                ["grid-template-columns:repeat(2, [a] 1fr [b])", "grid-template-columns:repeat(2,[a] 1fr [b])"],
+                ["grid-template-columns:repeat(auto-fill, minmax(100px, 1fr) 2fr)", "grid-template-columns:repeat(auto-fill,minmax(100px,1fr) 2fr)"],
+                ["top:anchor(--a right)", "top:anchor(--a right)"],
+                ["top:anchor(--a right, 10px)", "top:anchor(--a right,10px)"],
+                ["grid-template-columns:repeat(2, calc(1px + 2px))", "grid-template-columns:repeat(2,3px)"],
+                // the math functions of an argument of several values are computed
+                ["grid-template-columns:repeat(2, calc(1px + 2px) 1fr)", "grid-template-columns:repeat(2,3px 1fr)"],
+                ["grid-template:repeat(2, calc(1px + 2px) 1fr) / auto", "grid-template:repeat(2,3px 1fr)/auto"],
+                ["grid-template-columns:repeat(2, calc(1px + var(--a)) 1fr)", "grid-template-columns:repeat(2,calc(1px + var(--a)) 1fr)"],
+                ["width:min(1px + 2px, 10px)", "width:3px"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{${input}}`).code, input).equals(`.a{${output}}`);
+            }
+        });
+
         it("NaN and infinite alpha #46", function () {
             expect(transformSync(".a{color:alpha(from red/calc(0/0))}").code).equals(".a{color:#f000}");
             expect(transformSync(".a{color:alpha(from red/calc(pi/0))}").code).equals(".a{color:red}");
