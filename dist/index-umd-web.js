@@ -13969,48 +13969,177 @@
      */
     exports.ValidationTokenEnum = void 0;
     (function (ValidationTokenEnum) {
+        /**
+         * root of a parsed syntax: its children are the tokens of the definition
+         */
         ValidationTokenEnum[ValidationTokenEnum["Root"] = 0] = "Root";
+        /**
+         * keyword, matched literally: `auto` in `auto | <length>`
+         */
         ValidationTokenEnum[ValidationTokenEnum["Keyword"] = 1] = "Keyword";
+        /**
+         * type: `<length>`, `<color>`. a range is stored in `range`: `<length [0,∞]>`
+         */
         ValidationTokenEnum[ValidationTokenEnum["PropertyType"] = 2] = "PropertyType";
+        /**
+         * syntax of a property, quoted in the angle brackets: `<'margin-top'>`
+         */
         ValidationTokenEnum[ValidationTokenEnum["DeclarationType"] = 3] = "DeclarationType";
+        /**
+         * at-rule name: `@media`
+         */
         ValidationTokenEnum[ValidationTokenEnum["AtRule"] = 4] = "AtRule";
+        /**
+         * syntax of a function, in the angle brackets: `<rgb()>`, `<light-dark()>`
+         */
         ValidationTokenEnum[ValidationTokenEnum["FunctionDefinition"] = 5] = "FunctionDefinition";
+        /**
+         * `[`, start of a group. replaced by a {@link ValidationTokenEnum.Bracket} token when the group is parsed
+         */
         ValidationTokenEnum[ValidationTokenEnum["OpenBracket"] = 6] = "OpenBracket";
+        /**
+         * `]`, end of a group
+         */
         ValidationTokenEnum[ValidationTokenEnum["CloseBracket"] = 7] = "CloseBracket";
+        /**
+         * `(`, start of the arguments of a function or of a parenthesized group
+         */
         ValidationTokenEnum[ValidationTokenEnum["OpenParenthesis"] = 8] = "OpenParenthesis";
+        /**
+         * `)`, end of the arguments of a function or of a parenthesized group
+         */
         ValidationTokenEnum[ValidationTokenEnum["CloseParenthesis"] = 9] = "CloseParenthesis";
+        /**
+         * `,` separator
+         */
         ValidationTokenEnum[ValidationTokenEnum["Comma"] = 10] = "Comma";
+        /**
+         * `|` combinator: exactly one of the values. replaced by a {@link ValidationTokenEnum.PipeToken} token when the syntax is parsed
+         */
         ValidationTokenEnum[ValidationTokenEnum["Pipe"] = 11] = "Pipe";
+        /**
+         * `||` combinator: one or more of the values, in any order. replaced by a {@link ValidationTokenEnum.ColumnToken} token when the syntax is parsed
+         */
         ValidationTokenEnum[ValidationTokenEnum["Column"] = 12] = "Column";
+        /**
+         * `*` multiplier: zero or more times. sets `isRepeatable` on the previous token
+         */
         ValidationTokenEnum[ValidationTokenEnum["Star"] = 13] = "Star";
+        /**
+         * `{`, start of a range multiplier `{1,4}` or of the block of an at-rule
+         */
         ValidationTokenEnum[ValidationTokenEnum["OpenCurlyBrace"] = 14] = "OpenCurlyBrace";
+        /**
+         * `}`, end of a range multiplier `{1,4}` or of the block of an at-rule. the range multiplier is stored in `match` of the previous token
+         */
         ValidationTokenEnum[ValidationTokenEnum["CloseCurlyBrace"] = 15] = "CloseCurlyBrace";
+        /**
+         * `#` multiplier: one or more comma separated times. sets `isList` on the previous token
+         */
         ValidationTokenEnum[ValidationTokenEnum["HashMark"] = 16] = "HashMark";
+        /**
+         * `?` multiplier: optional. sets `isOptional` on the previous token
+         */
         ValidationTokenEnum[ValidationTokenEnum["QuestionMark"] = 17] = "QuestionMark";
+        /**
+         * function, with its arguments in `chi`: `rgb( <number>{3} )`
+         */
         ValidationTokenEnum[ValidationTokenEnum["Function"] = 18] = "Function";
+        /**
+         * number: the bounds of a range multiplier `{1,4}` or of a range `[0,10]`
+         */
         ValidationTokenEnum[ValidationTokenEnum["Number"] = 19] = "Number";
+        /**
+         * whitespace: values separated by a whitespace are matched in order
+         */
         ValidationTokenEnum[ValidationTokenEnum["Whitespace"] = 20] = "Whitespace";
+        /**
+         * parenthesized group, with its tokens in `chi`
+         */
         ValidationTokenEnum[ValidationTokenEnum["Parenthesis"] = 21] = "Parenthesis";
+        /**
+         * group, with its tokens in `chi`: `[ <length> | auto ]`
+         */
         ValidationTokenEnum[ValidationTokenEnum["Bracket"] = 22] = "Bracket";
+        /**
+         * block of an at-rule, with its tokens in `chi`: `{ <declaration-list> }`
+         */
         ValidationTokenEnum[ValidationTokenEnum["Block"] = 23] = "Block";
+        /**
+         * `+` multiplier: one or more times. sets `isRepeatableAtLeastOnce` on the previous token
+         */
         ValidationTokenEnum[ValidationTokenEnum["Plus"] = 24] = "Plus";
+        /**
+         * `/` separator: `<'background-position'> / <'background-size'>`
+         */
         ValidationTokenEnum[ValidationTokenEnum["Separator"] = 25] = "Separator";
+        /**
+         * `!` multiplier: the group must match at least one value. sets `isMandatatoryGroup` on the previous token
+         */
         ValidationTokenEnum[ValidationTokenEnum["Exclamation"] = 26] = "Exclamation";
+        /**
+         * `&&` combinator: every value, in any order. replaced by a {@link ValidationTokenEnum.AmpersandToken} token when the syntax is parsed
+         */
         ValidationTokenEnum[ValidationTokenEnum["Ampersand"] = 27] = "Ampersand";
+        /**
+         * alternatives of a `|` combinator, in `chi`: exactly one of them matches
+         */
         ValidationTokenEnum[ValidationTokenEnum["PipeToken"] = 28] = "PipeToken";
+        /**
+         * alternatives of a `||` combinator, in `chi`: one or more of them match, in any order
+         */
         ValidationTokenEnum[ValidationTokenEnum["ColumnToken"] = 29] = "ColumnToken";
+        /**
+         * operands of a `&&` combinator, in `l` and `r`: every one of them matches, in any order
+         */
         ValidationTokenEnum[ValidationTokenEnum["AmpersandToken"] = 30] = "AmpersandToken";
+        /**
+         * parenthesized group of the prelude of an at-rule, with its tokens in `chi`: `( <media-feature> )`
+         */
         ValidationTokenEnum[ValidationTokenEnum["Parens"] = 31] = "Parens";
+        /**
+         * pseudo-class or pseudo-element: `:hover`, `::before`
+         */
         ValidationTokenEnum[ValidationTokenEnum["PseudoClassToken"] = 32] = "PseudoClassToken";
+        /**
+         * functional pseudo-class, with its arguments in `chi`: `:not( <complex-selector-list> )`
+         */
         ValidationTokenEnum[ValidationTokenEnum["PseudoClassFunctionToken"] = 33] = "PseudoClassFunctionToken";
+        /**
+         * quoted string, matched literally: `'+'`
+         */
         ValidationTokenEnum[ValidationTokenEnum["StringToken"] = 34] = "StringToken";
+        /**
+         * definition of an at-rule, with its prelude in `prelude` and its block in `chi`
+         */
         ValidationTokenEnum[ValidationTokenEnum["AtRuleDefinition"] = 35] = "AtRuleDefinition";
+        /**
+         * declaration name, followed by a colon: `name:`
+         */
         ValidationTokenEnum[ValidationTokenEnum["DeclarationNameToken"] = 36] = "DeclarationNameToken";
+        /**
+         * declaration of the block of an at-rule: its name in `nam`, its syntax in `val`
+         */
         ValidationTokenEnum[ValidationTokenEnum["DeclarationDefinitionToken"] = 37] = "DeclarationDefinitionToken";
+        /**
+         * `;`, end of a declaration or of an at-rule without a block
+         */
         ValidationTokenEnum[ValidationTokenEnum["SemiColon"] = 38] = "SemiColon";
+        /**
+         * single character, matched literally
+         */
         ValidationTokenEnum[ValidationTokenEnum["Character"] = 39] = "Character";
+        /**
+         * `∞`, unbounded maximum of a range multiplier `{1,∞}` or of a range `[0,∞]`
+         */
         ValidationTokenEnum[ValidationTokenEnum["InfinityToken"] = 40] = "InfinityToken";
+        /**
+         * `<`, start of a type, a property syntax or a function syntax. replaced by a {@link ValidationTokenEnum.PropertyType}, {@link ValidationTokenEnum.DeclarationType} or {@link ValidationTokenEnum.FunctionDefinition} token when the syntax is parsed
+         */
         ValidationTokenEnum[ValidationTokenEnum["LessThan"] = 41] = "LessThan";
+        /**
+         * `>`, end of a type, a property syntax or a function syntax
+         */
         ValidationTokenEnum[ValidationTokenEnum["GreaterThan"] = 42] = "GreaterThan";
         /**
          * end of token stream
@@ -14040,41 +14169,92 @@
          * ```
          */
         ValidationTokenEnum[ValidationTokenEnum["Dimension"] = 45] = "Dimension";
+        /**
+         * `† `: no whitespace is allowed between the values
+         */
         ValidationTokenEnum[ValidationTokenEnum["DisallowWhitespace"] = 46] = "DisallowWhitespace";
+        /**
+         * `:` separator: `<ident-token> : <declaration-value>?`
+         */
         ValidationTokenEnum[ValidationTokenEnum["Colon"] = 47] = "Colon";
     })(exports.ValidationTokenEnum || (exports.ValidationTokenEnum = {}));
     /**
      * Keys of the validation config object
      */
-    var ValidationSyntaxGroupEnum;
+    exports.ValidationSyntaxGroupEnum = void 0;
     (function (ValidationSyntaxGroupEnum) {
+        /**
+         * property syntaxes, keyed by the property name: `margin-top`, referenced as `<'margin-top'>`
+         */
         ValidationSyntaxGroupEnum["Declarations"] = "declarations";
-        ValidationSyntaxGroupEnum["Functions"] = "functions";
+        /**
+         * function and type syntaxes, keyed by their name without the angle brackets: `rgb()` for `<rgb()>`
+         */
         ValidationSyntaxGroupEnum["Syntaxes"] = "syntaxes";
         /**
          * value types, keyed by their name without the angle brackets (`color` for `<color>`). referenced as {@link Syntaxes}
          */
         ValidationSyntaxGroupEnum["Types"] = "types";
+        /**
+         * pseudo-class and pseudo-element syntaxes, keyed by their name: `:hover`, `::before`, `:not()`
+         */
         ValidationSyntaxGroupEnum["Selectors"] = "selectors";
+        /**
+         * at-rule syntaxes, keyed by the at-rule name with its `@`: `@media`. the descriptors of an at-rule are stored in
+         * its `descriptors`
+         */
         ValidationSyntaxGroupEnum["AtRules"] = "atRules";
+        /**
+         * names of the dimension units: `px`, `em`, `Hz`
+         */
         ValidationSyntaxGroupEnum["Units"] = "units";
+        /**
+         * language codes, used to validate the `<language-code>` type: `en`, `fr-CA`
+         */
         ValidationSyntaxGroupEnum["Languages"] = "languages";
+        /**
+         * media features, keyed by their name: their value type (see {@link MediaFeatureType}), category and status
+         */
         ValidationSyntaxGroupEnum["mediaFeatures"] = "mediaFeatures";
-    })(ValidationSyntaxGroupEnum || (ValidationSyntaxGroupEnum = {}));
+    })(exports.ValidationSyntaxGroupEnum || (exports.ValidationSyntaxGroupEnum = {}));
     /**
      * Types of media features
      */
-    var MediaFeatureType;
+    exports.MediaFeatureType = void 0;
     (function (MediaFeatureType) {
+        /**
+         * the value is `0` or `1`, or the feature is used without a value: `(grid: 1)`, `(grid)`
+         */
         MediaFeatureType["BooleanType"] = "boolean";
+        /**
+         * the value is an integer: `(color: 8)`, `(min-color-index: 256)`
+         */
         MediaFeatureType["IntergerType"] = "integer";
+        /**
+         * the value is one of the keywords of the feature: `(orientation: landscape)`, `(any-hover: hover)`
+         */
         MediaFeatureType["KeywordType"] = "keyword";
+        /**
+         * the value is a length, or `0`: `(width >= 600px)`, `(height > 0)`
+         */
         MediaFeatureType["LengthType"] = "length";
+        /**
+         * the value is a number: `(-webkit-device-pixel-ratio: 2)`
+         */
         MediaFeatureType["NumberType"] = "number";
+        /**
+         * the value is a ratio `<number> / <number>`, or a number: `(aspect-ratio: 16/9)`, `(min-aspect-ratio: 1)`
+         */
         MediaFeatureType["RatioType"] = "ratio";
+        /**
+         * the value is a resolution: `(min-resolution: 2dppx)`
+         */
         MediaFeatureType["ResolutionType"] = "resolution";
+        /**
+         * the value is a string: `(-moz-os-version: "windows-win10")`
+         */
         MediaFeatureType["StringType"] = "string";
-    })(MediaFeatureType || (MediaFeatureType = {}));
+    })(exports.MediaFeatureType || (exports.MediaFeatureType = {}));
 
     const SymbolsMapTokens = {
         "&&": exports.ValidationTokenEnum.Ampersand,
@@ -14989,8 +15169,8 @@
             }
             return node.alias != null ? null : node;
         }
-        if (group === ValidationSyntaxGroupEnum.Syntaxes) {
-            return groups[ValidationSyntaxGroupEnum.Types]?.[key] ?? null;
+        if (group === exports.ValidationSyntaxGroupEnum.Syntaxes) {
+            return groups[exports.ValidationSyntaxGroupEnum.Types]?.[key] ?? null;
         }
         return null;
     }
@@ -15001,7 +15181,7 @@
     function hasSyntax(key) {
         let defined = definedSyntaxes.get(key);
         if (defined === undefined) {
-            defined = lookupNode(ValidationSyntaxGroupEnum.Syntaxes, key) != null;
+            defined = lookupNode(exports.ValidationSyntaxGroupEnum.Syntaxes, key) != null;
             definedSyntaxes.set(key, defined);
         }
         return defined;
@@ -15015,7 +15195,7 @@
      * @param key the type name without the angle brackets, or the function name followed by `()`
      */
     function getSyntax(key) {
-        return lookupNode(ValidationSyntaxGroupEnum.Syntaxes, key)?.syntax ?? null;
+        return lookupNode(exports.ValidationSyntaxGroupEnum.Syntaxes, key)?.syntax ?? null;
     }
     function findNode(group, key) {
         let obj = lookupNode(group, key);
@@ -15069,9 +15249,9 @@
             nodeKeys = new Map();
             const groups = config$4;
             for (const group of [
-                ValidationSyntaxGroupEnum.Declarations,
-                ValidationSyntaxGroupEnum.Syntaxes,
-                ValidationSyntaxGroupEnum.Types,
+                exports.ValidationSyntaxGroupEnum.Declarations,
+                exports.ValidationSyntaxGroupEnum.Syntaxes,
+                exports.ValidationSyntaxGroupEnum.Types,
             ]) {
                 for (const [key, value] of Object.entries(groups[group] ?? {})) {
                     nodeKeys.set(value, group + "/" + key);
@@ -15489,7 +15669,7 @@
                 }
                 break;
             case exports.ValidationTokenEnum.DeclarationType:
-                first = firstOfSequence(getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, syntax.val));
+                first = firstOfSequence(getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, syntax.val));
                 merge(set, first);
                 nullable = first.nullable;
                 break;
@@ -15508,7 +15688,7 @@
                     }
                 }
                 else {
-                    first = firstOfSequence(getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, name));
+                    first = firstOfSequence(getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, name));
                     merge(set, first);
                     nullable = first.nullable;
                 }
@@ -18248,12 +18428,12 @@
      * the type of the math functions that are the value of a media feature, by type of media feature
      */
     const mediaFeatureCalcTypes = new Map([
-        [MediaFeatureType.LengthType, "length"],
-        [MediaFeatureType.IntergerType, "integer"],
-        [MediaFeatureType.NumberType, "number"],
-        [MediaFeatureType.ResolutionType, "resolution"],
-        [MediaFeatureType.RatioType, "number"],
-        [MediaFeatureType.BooleanType, "integer"],
+        [exports.MediaFeatureType.LengthType, "length"],
+        [exports.MediaFeatureType.IntergerType, "integer"],
+        [exports.MediaFeatureType.NumberType, "number"],
+        [exports.MediaFeatureType.ResolutionType, "resolution"],
+        [exports.MediaFeatureType.RatioType, "number"],
+        [exports.MediaFeatureType.BooleanType, "integer"],
     ]);
     function isMFValue(arena, featureName, tokens, isMFRange) {
         // mf-value: <number> | <dimension> | <ident> | <ratio>
@@ -18280,21 +18460,21 @@
             return { valid: true, success: syntax !== undefined && matchesCalcType(arena, tokens[0], syntax) };
         }
         switch (mediaFeature.type) {
-            case MediaFeatureType.BooleanType:
+            case exports.MediaFeatureType.BooleanType:
                 return {
                     valid: true,
                     success: tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType &&
                         (arena.numericValue[tokens[0]] === 0 || arena.numericValue[tokens[0]] === 1),
                 };
-            case MediaFeatureType.KeywordType:
+            case exports.MediaFeatureType.KeywordType:
                 return {
                     valid: true,
                     success: tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType &&
                         mediaFeature.values.includes(arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase()),
                 };
-            case MediaFeatureType.LengthType:
+            case exports.MediaFeatureType.LengthType:
                 return {
                     valid: true,
                     success: tokens.length === 1 &&
@@ -18304,31 +18484,31 @@
                                 arena.numericValue[tokens[0]] === 0 &&
                                 !arena.hasFraction(tokens[0]))),
                 };
-            case MediaFeatureType.IntergerType:
+            case exports.MediaFeatureType.IntergerType:
                 return {
                     valid: true,
                     success: tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType &&
                         !arena.numericValue[tokens[0]].toString().includes("."),
                 };
-            case MediaFeatureType.NumberType:
+            case exports.MediaFeatureType.NumberType:
                 return {
                     valid: true,
                     success: tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType &&
                         !arena.hasFraction(tokens[0]),
                 };
-            case MediaFeatureType.StringType:
+            case exports.MediaFeatureType.StringType:
                 return {
                     valid: true,
                     success: tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.StringTokenType,
                 };
-            case MediaFeatureType.ResolutionType:
+            case exports.MediaFeatureType.ResolutionType:
                 return {
                     valid: true,
                     success: tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.ResolutionTokenType,
                 };
-            case MediaFeatureType.RatioType:
+            case exports.MediaFeatureType.RatioType:
                 return {
                     valid: true,
                     success: (tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType) ||
@@ -19659,14 +19839,14 @@
      * @param id
      */
     function computeFunctionSyntax(id) {
-        return getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, syntaxArena.resolveString(id) + "()");
+        return getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, syntaxArena.resolveString(id) + "()");
     }
     /**
      * see {@link selectorFunctionSyntax}
      * @param id
      */
     function computeSelectorFunctionSyntax(id) {
-        return getParsedSyntax(ValidationSyntaxGroupEnum.Selectors, syntaxArena.resolveString(id) + "()");
+        return getParsedSyntax(exports.ValidationSyntaxGroupEnum.Selectors, syntaxArena.resolveString(id) + "()");
     }
     /**
      * the validation syntax of a selector function token (`:name()`): looked up once per function name
@@ -19962,7 +20142,7 @@
                         }
                         return setMatch(out, false, true, token, context, syntaxes[i], noErrors);
                     case exports.ValidationTokenEnum.DeclarationType:
-                        result = matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, syntaxes[i].val), context, options, out);
+                        result = matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, syntaxes[i].val), context, options, out);
                         if (result.success) {
                             success = true;
                             visitedSyntaxes[visit] = null;
@@ -20212,7 +20392,7 @@
                             equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), syntaxes[i].val)) {
                             if (isFunctionDefType(arena.dataTypes[token])) {
                                 const children = trimArray(arena, context.peekRange());
-                                const definition = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()");
+                                const definition = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()");
                                 result =
                                     definition?.[0]?.typ === exports.ValidationTokenEnum.Function
                                         ? // the arguments are matched with the arguments of the function: `image-set( <image-set-option># )`
@@ -20228,7 +20408,7 @@
                                 }
                             }
                             else if (isFunctionType(arena.dataTypes[token])) {
-                                result = matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()") ?? [], createValidationContext(arena, [token]), options, out);
+                                result = matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()") ?? [], createValidationContext(arena, [token]), options, out);
                                 if (result.success && result.context.done()) {
                                     success = true;
                                     visitedSyntaxes[visit] = null;
@@ -20492,7 +20672,7 @@
                 }
                 continue;
             }
-            if (!matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [operand]), options).success) {
+            if (!matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [operand]), options).success) {
                 return false;
             }
         }
@@ -20518,7 +20698,7 @@
             !notCalculationFunctions$1.has(arena.resolveString(arena.stringValue[token]).toLowerCase());
         if (checkCalc) {
             let result;
-            const syntax = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[token]) + "()")?.[0]?.chi;
+            const syntax = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[token]) + "()")?.[0]?.chi;
             if (t === exports.EnumToken.MathFunctionTokenType) {
                 result = matchSyntax(arena, syntax, createValidationContext(arena, arena.tokens(token)), options);
                 if (result.success && result.context.done() && matchesCalcType(arena, token, property.val)) {
@@ -20617,7 +20797,7 @@
                     success = matchCalcOperands(arena, token, options);
                     break;
                 }
-                const result = matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), context.slice(), options);
+                const result = matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), context.slice(), options);
                 success = result.success;
                 if (success) {
                     if (result.context.done()) {
@@ -21288,7 +21468,7 @@
                     console.debug("Unknown syntax", context.peek(), property);
                     throw new Error(`Unexpected validation property ${property.val}`);
                 }
-                return matchSyntax(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, property.val), context, options);
+                return matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, property.val), context, options);
         }
         if (!success &&
             // inlined: arena.typeOf(context.peek())
@@ -26203,7 +26383,7 @@
                 }
                 return r;
             }
-            return r in pseudoAliasMap && pseudoAliasMap[r] in config$2[ValidationSyntaxGroupEnum.Selectors]
+            return r in pseudoAliasMap && pseudoAliasMap[r] in config$2[exports.ValidationSyntaxGroupEnum.Selectors]
                 ? pseudoAliasMap[r]
                 : r;
         }));
@@ -37242,7 +37422,7 @@
             const arena = this.arena;
             if (arena.flags[declaration] & exports.EnumAstNodeStatus.Unvalidated) {
                 const syntaxRules = this.descriptors?.[lowercase(name)] ??
-                    getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(name));
+                    getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(name));
                 if (syntaxRules != null) {
                     arena.flags[declaration] |=
                         (isValidDeclarationValue(arena, syntaxRules, declaration, this.options)
@@ -37423,7 +37603,7 @@
                         doNotSort = true;
                         isFunction = true;
                         descriptors =
-                            getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@function")?.getPropertyDescriptors() ?? null;
+                            getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@function")?.getPropertyDescriptors() ?? null;
                         break;
                     case "mixin":
                         doNotSort = true;
@@ -50982,7 +51162,7 @@
             // `from`, `to` and the percentages are valid: the syntax is not matched
             const result = isSimpleKeyframeSelector(arena, tokens)
                 ? { success: true, errors: [] }
-                : matchAllSyntaxes(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "keyframe-selectors"), createValidationContext(arena, tokens), options);
+                : matchAllSyntaxes(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "keyframe-selectors"), createValidationContext(arena, tokens), options);
             const parts = splitTokenList(arena, tokens);
             for (const part of parts) {
                 trimArray(arena, part);
@@ -51225,7 +51405,7 @@
      * @param id the at-rule name
      */
     function atRuleAcceptsRules(id) {
-        const syntaxRule = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + atRuleArena.resolveString(id));
+        const syntaxRule = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + atRuleArena.resolveString(id));
         if (syntaxRule?.acceptAnyRule) {
             return true;
         }
@@ -51687,7 +51867,7 @@
                 // check @at-rule description
                 // pick up the syntax or reject immediately
                 // else do this
-                rules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
+                rules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
                 if (rules != null) {
                     const propertyDescriptors = rules.getPropertyDescriptors();
                     if (propertyDescriptors != null) {
@@ -51696,13 +51876,13 @@
                     else {
                         syntaxRules =
                             rules.acceptAnyDeclaration && rules.acceptAnyRule
-                                ? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
+                                ? getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
                                 : rules.getBlockRules();
                     }
                 }
             }
             else {
-                syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
             }
             // <declaration-list>, <declaration-rule-list> or <block-contents>
             // else
@@ -51718,16 +51898,16 @@
                         parentNam === "ornaments" ||
                         parentNam === "stylistic" ||
                         parentNam === "historical-forms")) {
-                    syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident");
+                    syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident");
                 }
                 else if (isAtRule && parentNam === "styleset") {
-                    syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-list");
+                    syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-list");
                 }
                 else if (isAtRule && parentNam === "character-variant") {
-                    syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-character-variant");
+                    syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-character-variant");
                 }
                 else {
-                    syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+                    syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
                 }
             }
         }
@@ -52247,7 +52427,7 @@
                                         buildExpression(arena, arena.tokens(tokens[index])),
                                     ]);
                                 }
-                                const result = matchAllSyntaxes(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
+                                const result = matchAllSyntaxes(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
                                 stack.pop();
                                 scopes.pop();
                                 currentScope = scopes.at(-1);
@@ -52282,8 +52462,8 @@
                                     for (const val of [left, right]) {
                                         if (options.computeCalcExpression) {
                                             if (mfInfo == null ||
-                                                (mfInfo.type !== MediaFeatureType.KeywordType &&
-                                                    mfInfo.type !== MediaFeatureType.StringType)) {
+                                                (mfInfo.type !== exports.MediaFeatureType.KeywordType &&
+                                                    mfInfo.type !== exports.MediaFeatureType.StringType)) {
                                                 for (let l = 0; l < val.length; l++) {
                                                     if (arena.dataTypes[val[l]] === exports.EnumToken.MathFunctionTokenType &&
                                                         arena.resolveString(arena.stringValue[val[l]]) === "calc") {
@@ -52301,7 +52481,7 @@
                                         }
                                     }
                                     for (const val of [left, right]) {
-                                        if (mfInfo?.type === MediaFeatureType.RatioType) {
+                                        if (mfInfo?.type === exports.MediaFeatureType.RatioType) {
                                             const filteredValues = val.filter((n) => arena.dataTypes[n] !== exports.EnumToken.WhitespaceTokenType &&
                                                 arena.dataTypes[n] !== exports.EnumToken.CommentTokenType);
                                             if (filteredValues.length === 3) {
@@ -52385,8 +52565,8 @@
                                 const mfInfo = getMFInfo(name);
                                 if (options.computeCalcExpression) {
                                     if (mfInfo == null ||
-                                        (mfInfo.type !== MediaFeatureType.KeywordType &&
-                                            mfInfo.type !== MediaFeatureType.StringType)) {
+                                        (mfInfo.type !== exports.MediaFeatureType.KeywordType &&
+                                            mfInfo.type !== exports.MediaFeatureType.StringType)) {
                                         const val = values;
                                         for (let l = 0; l < val.length; l++) {
                                             if (arena.dataTypes[val[l]] === exports.EnumToken.MathFunctionTokenType &&
@@ -52420,7 +52600,7 @@
                                     });
                                     break;
                                 }
-                                if (mfInfo?.type === MediaFeatureType.RatioType) {
+                                if (mfInfo?.type === exports.MediaFeatureType.RatioType) {
                                     const val = values;
                                     const filteredValues = val.filter((n) => arena.dataTypes[n] !== exports.EnumToken.WhitespaceTokenType &&
                                         arena.dataTypes[n] !== exports.EnumToken.CommentTokenType);
@@ -52715,7 +52895,7 @@
                             arena.spanLocation(func, func, stream[i]);
                             if (arena.dataTypes[tokens[index]] === exports.EnumToken.PseudoClassFuncTokenType) {
                                 // not a declaration
-                                const result = matchAllSyntaxes(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Selectors, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
+                                const result = matchAllSyntaxes(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Selectors, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
                                 if (!result.success) {
                                     return {
                                         success: false,
@@ -52817,7 +52997,7 @@
         const errors = [];
         const tokens = [];
         const stack = [];
-        const prelude = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@import")
+        const prelude = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@import")
             .getPreludeRules()
             .slice(1);
         trimArray(arena, stream);
@@ -53178,7 +53358,7 @@
     function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
         let matchCount = 0;
         const errors = [];
-        const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
+        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         const parts = [[]];
         for (const token of stream) {
@@ -53645,7 +53825,7 @@
     }
 
     function matchAtRuleSyntax(arena, atRule, stream, options) {
-        const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[atRule]));
+        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[atRule]));
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         trimArray(arena, stream);
         if (syntax.length === 0) {
@@ -53656,7 +53836,7 @@
     }
 
     function parseAtRuleFontFeatureValues(arena, stream, context, options = {}) {
-        const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
+        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         trimArray(arena, stream);
         const { success, errors /* , ...all */ } = matchAllSyntaxes(arena, syntax, createValidationContext(arena, stream), options);
@@ -56762,7 +56942,7 @@
         if (atRuleName.startsWith("-")) {
             atRuleName = atRuleName.replace(/^-[a-z]+-/, "").toLowerCase();
         }
-        const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + nam);
+        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + nam);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         const blockAllowed = syntaxRules?.getBlockRules() != null;
         if (syntaxRules == null) {

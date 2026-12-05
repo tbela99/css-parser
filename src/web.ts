@@ -69,7 +69,7 @@ export type {
     ValidationDimensionRangeMatch,
     Position,
 } from "./validation/parser/types.d.ts";
-export { ValidationTokenEnum } from "./validation/parser/typedef.ts";
+export { MediaFeatureType, ValidationSyntaxGroupEnum, ValidationTokenEnum } from "./validation/parser/typedef.ts";
 export { LOC } from "./syntax/constants.ts";
 export type { CodeUnits } from "./parser/utils/codes.ts";
 export type { StringTableData } from "./ast/strings.ts";

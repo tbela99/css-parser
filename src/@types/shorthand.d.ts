@@ -40,7 +40,15 @@ export interface SinglePropertyTypeMapping {
      * the lengths whose unit is a key are converted to the token type of the value: `{"px": {"typ": "Number"}}`,
      * `stroke-width: 2px` is `stroke-width: 2`
      */
-    units?: Record<string, { typ: keyof typeof EnumToken }>;
+    units?: Record<
+        string,
+        {
+            /**
+             * the token type the length is converted to, by name (see {@link EnumToken}): `Number`
+             */
+            typ: keyof typeof EnumToken;
+        }
+    >;
 }
 /**
  * shorthand configuration
