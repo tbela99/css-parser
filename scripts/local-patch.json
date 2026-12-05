@@ -974,6 +974,14 @@
             "high"
           ]
         }
+      },
+      "viewport-segments": {
+        "horizontal-viewport-segments": {
+          "type": "integer",
+          "range": {
+            "min": 1
+          }
+        }
       }
     },
     "vendor-prefixed": {
