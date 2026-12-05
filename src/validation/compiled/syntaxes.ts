@@ -1402,7 +1402,7 @@ export const builders: Array<() => Matcher> = [
     /* 1360 types/if-branch */ () => seq([ref(1361), colon, opt(leaf("declaration-value"))], [0,0,1]),
     /* 1361 types/if-condition */ () => seq([alt([seq([ref(1362)], [0]), seq([kw("else")], [0])])], [0]),
     /* 1362 types/if-test */ () => seq([alt([seq([fn("supports", seq([alt([seq([seq([leaf("ident"), colon, leaf("declaration-value")], [0,0,0])], [0]), seq([ref(1572)], [0])])], [0]))], [0]), seq([fn("media", seq([alt([seq([ref(1419)], [0]), seq([ref(1417)], [0])])], [0]))], [0]), seq([fn("style", seq([ref(1567)], [0]))], [0])])], [0]),
-    /* 1363 types/image */ () => seq([alt([seq([leaf("url")], [0]), seq([fndef("image", ref(1042))], [0]), seq([fndef("image-set", ref(1043))], [0]), seq([fndef("cross-fade", ref(995))], [0]), seq([fndef("element", ref(1004))], [0]), seq([ref(1348)], [0]), seq([fndef("light-dark", ref(1060))], [0])])], [0]),
+    /* 1363 types/image */ () => seq([alt([seq([leaf("url")], [0]), seq([fndef("image", ref(1042))], [0]), seq([fndef("image-set", ref(1043))], [0]), seq([fndef("cross-fade", ref(995))], [0]), seq([fndef("element", ref(1004))], [0]), seq([ref(1348)], [0])])], [0]),
     /* 1364 types/image-1D */ () => seq([fndef("stripes", ref(1150))], [0]),
     /* 1365 types/image-set-option */ () => seq([seq([alt([seq([ref(1363)], [0]), seq([leaf("string")], [0])])], [0]), opt(seq([unordered([seq([leaf("resolution")], [0]), seq([fn("type", seq([leaf("string")], [0]))], [0])], [0,0], false)], [0]))], [0,1]),
     /* 1366 types/image-src */ () => seq([seq([alt([seq([leaf("url")], [0]), seq([leaf("string")], [0])])], [0])], [0]),
