@@ -134,6 +134,30 @@ var properties = {
 	"overscroll-behavior-y": {
 		shorthand: "overscroll-behavior"
 	},
+	"contain-intrinsic-size": {
+		shorthand: "contain-intrinsic-size",
+		properties: [
+			"contain-intrinsic-width",
+			"contain-intrinsic-height"
+		],
+		types: [
+			"Length"
+		],
+		multiple: false,
+		separator: null,
+		keywords: [
+			"none"
+		],
+		modifiers: [
+			"auto"
+		]
+	},
+	"contain-intrinsic-width": {
+		shorthand: "contain-intrinsic-size"
+	},
+	"contain-intrinsic-height": {
+		shorthand: "contain-intrinsic-size"
+	},
 	"margin-inline": {
 		shorthand: "margin-inline",
 		properties: [
@@ -958,6 +982,139 @@ var map = {
 	"border-image-repeat": {
 		map: "border-image",
 		shorthand: "border-image"
+	},
+	"mask-border": {
+		shorthand: "mask-border",
+		pattern: "mask-border-source mask-border-slice mask-border-width mask-border-outset mask-border-repeat mask-border-mode",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"none"
+		],
+		properties: {
+			"mask-border-source": {
+				keywords: [
+					"none"
+				],
+				"default": [
+					"none"
+				],
+				types: [
+					"UrlFunc",
+					"ImageFunc"
+				]
+			},
+			"mask-border-slice": {
+				multiple: true,
+				box: [
+					"fill"
+				],
+				keywords: [
+					"fill"
+				],
+				"default": [
+					"0"
+				],
+				types: [
+					"Number",
+					"Perc"
+				]
+			},
+			"mask-border-width": {
+				multiple: true,
+				box: true,
+				previous: "mask-border-slice",
+				prefix: {
+					typ: "Literal",
+					val: "/"
+				},
+				keywords: [
+					"auto"
+				],
+				"default": [
+					"auto"
+				],
+				types: [
+					"Length",
+					"Perc",
+					"Number"
+				]
+			},
+			"mask-border-outset": {
+				multiple: true,
+				box: true,
+				previous: "mask-border-width",
+				prefix: {
+					typ: "Literal",
+					val: "/"
+				},
+				keywords: [
+				],
+				"default": [
+					"0"
+				],
+				types: [
+					"Length",
+					"Number"
+				]
+			},
+			"mask-border-repeat": {
+				multiple: true,
+				keywords: [
+					"stretch",
+					"repeat",
+					"round",
+					"space"
+				],
+				"default": [
+					"stretch"
+				],
+				types: [
+				],
+				mapping: {
+					"stretch stretch": "stretch",
+					"repeat repeat": "repeat",
+					"round round": "round",
+					"space space": "space"
+				}
+			},
+			"mask-border-mode": {
+				keywords: [
+					"luminance",
+					"alpha"
+				],
+				"default": [
+					"alpha"
+				],
+				types: [
+				]
+			}
+		}
+	},
+	"mask-border-source": {
+		map: "mask-border",
+		shorthand: "mask-border"
+	},
+	"mask-border-slice": {
+		map: "mask-border",
+		shorthand: "mask-border"
+	},
+	"mask-border-width": {
+		map: "mask-border",
+		shorthand: "mask-border"
+	},
+	"mask-border-outset": {
+		map: "mask-border",
+		shorthand: "mask-border"
+	},
+	"mask-border-repeat": {
+		map: "mask-border",
+		shorthand: "mask-border"
+	},
+	"mask-border-mode": {
+		map: "mask-border",
+		shorthand: "mask-border"
 	},
 	container: {
 		shorthand: "container",
@@ -1893,6 +2050,74 @@ var map = {
 		map: "border-inline",
 		shorthand: "border-inline"
 	},
+	"-webkit-border-before": {
+		shorthand: "-webkit-border-before",
+		pattern: "-webkit-border-before-width -webkit-border-before-color -webkit-border-before-style",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"0",
+			"none"
+		],
+		properties: {
+			"-webkit-border-before-width": {
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			},
+			"-webkit-border-before-color": {
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"-webkit-border-before-style": {
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			}
+		}
+	},
+	"-webkit-border-before-width": {
+		map: "-webkit-border-before",
+		shorthand: "-webkit-border-before"
+	},
+	"-webkit-border-before-color": {
+		map: "-webkit-border-before",
+		shorthand: "-webkit-border-before"
+	},
+	"-webkit-border-before-style": {
+		map: "-webkit-border-before",
+		shorthand: "-webkit-border-before"
+	},
 	"list-style": {
 		shorthand: "list-style",
 		pattern: "list-style-type list-style-position list-style-image",
@@ -1921,7 +2146,7 @@ var map = {
 					"none"
 				],
 				keywords: [
-					"node"
+					"none"
 				],
 				types: [
 					"UrlFunc",
@@ -2477,6 +2702,239 @@ var map = {
 		map: "background",
 		shorthand: "background"
 	},
+	mask: {
+		shorthand: "mask",
+		pattern: "mask-image mask-mode mask-composite mask-origin mask-clip mask-repeat mask-position mask-size",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"0 0",
+			"none",
+			"auto",
+			"repeat",
+			"border-box",
+			"add",
+			"match-source"
+		],
+		multiple: true,
+		set: {
+			"mask-origin": [
+				"mask-clip"
+			]
+		},
+		separator: {
+			typ: "Comma"
+		},
+		properties: {
+			"mask-image": {
+				types: [
+					"UrlFunc",
+					"ImageFunc"
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none"
+				]
+			},
+			"mask-position": {
+				multiple: true,
+				types: [
+					"Perc",
+					"Length"
+				],
+				"default": [
+					"0 0",
+					"top left",
+					"left top"
+				],
+				keywords: [
+					"top",
+					"left",
+					"center",
+					"bottom",
+					"right"
+				],
+				mapping: {
+					left: "0",
+					right: "100%",
+					center: "50%",
+					top: "50% 0",
+					bottom: "50% 100%",
+					"0%": "0",
+					"left top": "0 0",
+					"top left": "0 0",
+					"right top": "100% 0",
+					"top right": "100% 0",
+					"left bottom": "0 100%",
+					"bottom left": "0 100%",
+					"right bottom": "100% 100%",
+					"bottom right": "100% 100%",
+					"center top": "50% 0",
+					"top center": "50% 0",
+					"center bottom": "50% 100%",
+					"bottom center": "50% 100%",
+					"left center": "0",
+					"center left": "0",
+					"right center": "100%",
+					"center right": "100%",
+					"center center": "50%",
+					"50% 50%": "50%",
+					"0 50%": "0",
+					"100% 50%": "100%"
+				},
+				constraints: {
+					mapping: {
+						max: 2
+					}
+				}
+			},
+			"mask-size": {
+				multiple: true,
+				previous: "mask-position",
+				prefix: {
+					typ: "Literal",
+					val: "/"
+				},
+				types: [
+					"Perc",
+					"Length"
+				],
+				"default": [
+					"auto",
+					"auto auto"
+				],
+				keywords: [
+					"auto",
+					"cover",
+					"contain"
+				],
+				mapping: {
+					"auto auto": "auto"
+				}
+			},
+			"mask-repeat": {
+				types: [
+				],
+				"default": [
+					"repeat"
+				],
+				multiple: true,
+				keywords: [
+					"repeat-x",
+					"repeat-y",
+					"repeat-block",
+					"repeat-inline",
+					"repeat",
+					"space",
+					"round",
+					"no-repeat"
+				],
+				mapping: {
+					"repeat no-repeat": "repeat-x",
+					"no-repeat repeat": "repeat-y",
+					"repeat repeat": "repeat",
+					"space space": "space",
+					"round round": "round",
+					"no-repeat no-repeat": "no-repeat"
+				}
+			},
+			"mask-origin": {
+				types: [
+				],
+				"default": [
+					"border-box"
+				],
+				keywords: [
+					"content-box",
+					"padding-box",
+					"border-box",
+					"margin-box",
+					"half-border-box",
+					"fill-box",
+					"stroke-box",
+					"view-box"
+				]
+			},
+			"mask-clip": {
+				types: [
+				],
+				"default": [
+					"border-box"
+				],
+				keywords: [
+					"content-box",
+					"padding-box",
+					"border-box",
+					"margin-box",
+					"half-border-box",
+					"fill-box",
+					"stroke-box",
+					"view-box",
+					"no-clip"
+				]
+			},
+			"mask-composite": {
+				types: [
+				],
+				"default": [
+					"add"
+				],
+				keywords: [
+					"add",
+					"subtract",
+					"intersect",
+					"exclude"
+				]
+			},
+			"mask-mode": {
+				types: [
+				],
+				"default": [
+					"match-source"
+				],
+				keywords: [
+					"alpha",
+					"luminance",
+					"match-source"
+				]
+			}
+		}
+	},
+	"mask-image": {
+		map: "mask",
+		shorthand: "mask"
+	},
+	"mask-position": {
+		map: "mask",
+		shorthand: "mask"
+	},
+	"mask-size": {
+		map: "mask",
+		shorthand: "mask"
+	},
+	"mask-repeat": {
+		map: "mask",
+		shorthand: "mask"
+	},
+	"mask-origin": {
+		map: "mask",
+		shorthand: "mask"
+	},
+	"mask-clip": {
+		map: "mask",
+		shorthand: "mask"
+	},
+	"mask-composite": {
+		map: "mask",
+		shorthand: "mask"
+	},
+	"mask-mode": {
+		map: "mask",
+		shorthand: "mask"
+	},
 	"grid-area": {
 		shorthand: "grid-area",
 		pattern: "grid-row-start grid-column-start grid-row-end grid-column-end",
@@ -2908,6 +3366,11 @@ var overrides = {
 		"overscroll-behavior-block",
 		"overscroll-behavior-inline"
 	],
+	"contain-intrinsic-size": [
+		"all",
+		"contain-intrinsic-block-size",
+		"contain-intrinsic-inline-size"
+	],
 	"margin-inline": [
 		"all",
 		"-moz-margin-end",
@@ -3174,6 +3637,17 @@ var overrides = {
 		"-moz-border-image",
 		"border"
 	],
+	"mask-border": [
+		"all",
+		"-webkit-mask",
+		"-webkit-mask-box-image",
+		"-webkit-mask-box-image-outset",
+		"-webkit-mask-box-image-repeat",
+		"-webkit-mask-box-image-slice",
+		"-webkit-mask-box-image-source",
+		"-webkit-mask-box-image-width",
+		"mask"
+	],
 	container: [
 		"all"
 	],
@@ -3225,6 +3699,37 @@ var overrides = {
 	"text-emphasis": [
 		"all"
 	],
+	"-webkit-border-before": [
+		"all",
+		"border",
+		"border-block",
+		"border-block-color",
+		"border-block-start",
+		"border-block-start-color",
+		"border-block-start-style",
+		"border-block-start-width",
+		"border-block-style",
+		"border-block-width",
+		"border-bottom",
+		"border-bottom-color",
+		"border-bottom-style",
+		"border-bottom-width",
+		"border-color",
+		"border-left",
+		"border-left-color",
+		"border-left-style",
+		"border-left-width",
+		"border-right",
+		"border-right-color",
+		"border-right-style",
+		"border-right-width",
+		"border-style",
+		"border-top",
+		"border-top-color",
+		"border-top-style",
+		"border-top-width",
+		"border-width"
+	],
 	"list-style": [
 		"all"
 	],
@@ -3266,6 +3771,30 @@ var overrides = {
 		"background-position-inline",
 		"background-position-x",
 		"background-position-y"
+	],
+	mask: [
+		"all",
+		"-webkit-mask",
+		"-webkit-mask-box-image",
+		"-webkit-mask-box-image-outset",
+		"-webkit-mask-box-image-repeat",
+		"-webkit-mask-box-image-slice",
+		"-webkit-mask-box-image-source",
+		"-webkit-mask-box-image-width",
+		"-webkit-mask-clip",
+		"-webkit-mask-composite",
+		"-webkit-mask-image",
+		"-webkit-mask-origin",
+		"-webkit-mask-position",
+		"-webkit-mask-repeat",
+		"-webkit-mask-size",
+		"mask-border",
+		"mask-border-mode",
+		"mask-border-outset",
+		"mask-border-repeat",
+		"mask-border-slice",
+		"mask-border-source",
+		"mask-border-width"
 	],
 	"grid-area": [
 		"all",

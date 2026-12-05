@@ -851,9 +851,8 @@ function isColor(arena, token, errors) {
                     });
                     return false;
                 }
-                if (isColor(arena, children[0]) && isColor(arena, children[1])) {
-                    return true;
-                }
+                // the arguments are colors: `light-dark(red, none)` is not a color, `none` is not a color channel
+                return isColor(arena, children[0]) && isColor(arena, children[1]);
             }
             // adding numbers and percentages is disallowed
             // https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/lch#defining_relative_color_output_channel_components:~:text=Adding%20a%20%3Cpercentage%3E%20to%20a%20%3Cnumber%3E%2C%20for%20example%2C%20doesn%27t%20work

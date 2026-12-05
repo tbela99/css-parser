@@ -1899,15 +1899,13 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
 }`);
     });
 
-    // the arguments of light-dark() are colors that resolve to the same value: light-dark() is the first argument.
-    // light-dark() of images is an image
+    // the arguments of light-dark() resolve to the same value: light-dark() is the first argument when it is a color,
+    // an image or a generic value (var(), env(), if())
     it("light-dark() with the same arguments #127", function () {
         const cases = [
             ["color:light-dark(red, #f00)", "color:red"],
             ["color:light-dark(rgb(255 0 0), hsl(0 100% 50%))", "color:red"],
             ["border:1px solid light-dark(#000, black)", "border:1px solid #000"],
-            // the arguments are not known to be colors
-            ["color:light-dark(var(--a), var(--a))", "color:light-dark(var(--a),var(--a))"],
             ["color:light-dark(light-dark(red, red), red)", "color:red"],
             ["color:light-dark(red, blue)", "color:light-dark(red,blue)"],
             ["color:light-dark(red, #ff0001)", "color:light-dark(red,#ff0001)"],
@@ -1921,17 +1919,227 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
         expect(transformSync(".a{color:light-dark(red, red)}", { convertColor: false }).code).equals(
             ".a{color:light-dark(red,red)}",
         );
+    });
 
-        // light-dark() of images is not a color
+    it("light-dark() with the same generic arguments #145", function () {
+        const cases = [
+            ["color:light-dark(var(--a), var(--a))", "color:var(--a)"],
+            ["color:light-dark(var(--a, red), var(--a, #f00))", "color:var(--a,red)"],
+            ["color:light-dark(env(--a), env(--a))", "color:env(--a)"],
+            [
+                "color:light-dark(if(media(print): red; else: blue), if(media(print): red; else: blue))",
+                "color:if(media(print):red;else:blue)",
+            ],
+            ["color:light-dark(light-dark(var(--a), var(--a)), var(--a))", "color:var(--a)"],
+            ["border:1px solid light-dark(var(--a), var(--a))", "border:1px solid var(--a)"],
+            ["background-image:light-dark(var(--a), var(--a))", "background-image:var(--a)"],
+            // the arguments do not resolve to the same value
+            ["color:light-dark(var(--a), var(--b))", "color:light-dark(var(--a),var(--b))"],
+            ["color:light-dark(var(--a), red)", "color:light-dark(var(--a),red)"],
+            ["color:light-dark(red, var(--a))", "color:light-dark(red,var(--a))"],
+        ];
+
+        for (const [input, output] of cases) {
+            const result = transformSync(`.a{${input}}`);
+
+            expect(result.code, input).equals(`.a{${output}}`);
+            expect(result.errors.length, input).equals(0);
+        }
+
+        // the generic values are not colors: they are replaced when the colors are not converted
+        expect(transformSync(".a{color:light-dark(var(--a), var(--a))}", { convertColor: false }).code).equals(
+            ".a{color:var(--a)}",
+        );
+
+        // the values are kept as they are written
+        expect(transformSync(".a{color:light-dark(var(--a), var(--a))}", { minifyValues: false }).code).equals(
+            ".a{color:light-dark(var(--a),var(--a))}",
+        );
+    });
+
+    it("light-dark() with the same images #146", function () {
+        const cases = [
+            ["background-image:light-dark(url(a.png),url(a.png))", "background-image:url(a.png)"],
+            ["background-image:light-dark(url(a.png), url('a.png'))", "background-image:url(a.png)"],
+            [
+                "background-image:light-dark(linear-gradient(to right, red, blue), linear-gradient(90deg, #f00, blue))",
+                "background-image:linear-gradient(90deg,red,blue)",
+            ],
+            [
+                "background-image:light-dark(light-dark(url(a.png), url(a.png)), url(a.png))",
+                "background-image:url(a.png)",
+            ],
+            [
+                "background-image:light-dark(url(a.png), url(a.png)), light-dark(url(b.png), url(b.png))",
+                "background-image:url(a.png),url(b.png)",
+            ],
+            ["mask-image:light-dark(image-set('a.png' 1x), image-set('a.png' 1x))", "mask-image:image-set('a.png' 1x)"],
+            ["list-style-image:light-dark(url(a.png), url(a.png))", "list-style-image:url(a.png)"],
+            // the images do not resolve to the same value
+            ["background-image:light-dark(url(a.png),url(b.png))", "background-image:light-dark(url(a.png),url(b.png))"],
+            [
+                "background-image:light-dark(none,linear-gradient(red,blue))",
+                "background-image:light-dark(none,linear-gradient(red,blue))",
+            ],
+            // the images do not resolve to the same value: none is image(transparent)
+            ["background-image:light-dark(none,url(a.png))", "background-image:light-dark(none,url(a.png))"],
+        ];
+
+        for (const [input, output] of cases) {
+            const result = transformSync(`.a{${input}}`);
+
+            expect(result.code, input).equals(`.a{${output}}`);
+            expect(result.errors.length, input).equals(0);
+        }
+
+        // the images are not colors: they are replaced when the colors are not converted
+        expect(
+            transformSync(".a{background-image:light-dark(url(a.png), url(a.png))}", { convertColor: false }).code,
+        ).equals(".a{background-image:url(a.png)}");
+
+        // the values are kept as they are written
+        expect(
+            transformSync(".a{background-image:light-dark(url(a.png), url(a.png))}", { minifyValues: false }).code,
+        ).equals(".a{background-image:light-dark(url(a.png),url(a.png))}");
+    });
+
+    // none is image(transparent): light-dark(none, none) is image(transparent), minified as image(#0000)
+    it("light-dark() of none #147", function () {
+        const cases = [
+            ["background-image:light-dark(none,none)", "background-image:image(#0000)"],
+            ["background-image:light-dark(NONE, none)", "background-image:image(#0000)"],
+            ["background-image:light-dark(none, image(transparent))", "background-image:image(#0000)"],
+            ["background-image:light-dark(image(transparent), none)", "background-image:image(#0000)"],
+            ["background-image:light-dark(light-dark(none, none), none)", "background-image:image(#0000)"],
+            ["list-style-image:light-dark(none, none)", "list-style-image:image(#0000)"],
+            ["background-image:light-dark(none, none), url(a.png)", "background-image:image(#0000),url(a.png)"],
+            // the images do not resolve to the same value
+            ["background-image:light-dark(none, url(a.png))", "background-image:light-dark(none,url(a.png))"],
+            ["background-image:light-dark(var(--a), none)", "background-image:light-dark(var(--a),none)"],
+        ];
+
+        for (const [input, output] of cases) {
+            const result = transformSync(`.a{${input}}`);
+
+            expect(result.code, input).equals(`.a{${output}}`);
+            expect(result.errors.length, input).equals(0);
+        }
+
+        // the color is not converted
+        expect(transformSync(".a{background-image:light-dark(none, none)}", { convertColor: false }).code).equals(
+            ".a{background-image:image(transparent)}",
+        );
+
+        // the values are kept as they are written
+        expect(transformSync(".a{background-image:light-dark(none, none)}", { minifyValues: false }).code).equals(
+            ".a{background-image:light-dark(none,none)}",
+        );
+    });
+
+    // the conditions of @supports and supports() are kept as they are written: light-dark() is not minified or replaced
+    // with its arguments. `@supports (color: light-dark(red, red))` is not `@supports (color: red)`
+    it("light-dark() in @supports and supports() #148", function () {
+        const cases = [
+            [
+                "@supports (color: light-dark(red, #f00)) { .a{color:light-dark(red, #f00)}}",
+                "@supports (color:light-dark(red,#f00)){.a{color:red}}",
+            ],
+            [
+                "@supports (color: light-dark(white, white)) or (color: red) { .a{color:red}}",
+                "@supports (color:light-dark(white,white)) or (color:red){.a{color:red}}",
+            ],
+            [
+                "@supports not (color: light-dark(rgb(255 0 0), red)) { .a{color:red}}",
+                "@supports not (color:light-dark(rgb(255 0 0),red)){.a{color:red}}",
+            ],
+            [
+                "@supports (color: light-dark(var(--a), var(--a))) { .a{color:light-dark(var(--a), var(--a))}}",
+                "@supports (color:light-dark(var(--a),var(--a))){.a{color:var(--a)}}",
+            ],
+            [
+                "@supports (background-image: light-dark(url('a.png'), url(a.png))) { .a{color:red}}",
+                "@supports (background-image:light-dark(url('a.png'),url(a.png))){.a{color:red}}",
+            ],
+            [
+                "@supports (background-image: light-dark(none, none)) { .a{background-image:light-dark(none, none)}}",
+                "@supports (background-image:light-dark(none,none)){.a{background-image:image(#0000)}}",
+            ],
+            [
+                ".a{ @supports (color: light-dark(white, white)) { color: light-dark(white, white) }}",
+                ".a{@supports (color:light-dark(white,white)){color:#fff}}",
+            ],
+            [
+                "@import url(a.css) supports(color: light-dark(white, white));",
+                "@import a.css supports(color: light-dark(white,white));",
+            ],
+            [
+                "@import url(a.css) supports(background-image: light-dark(none, none));",
+                "@import a.css supports(background-image: light-dark(none,none));",
+            ],
+            [
+                ".a{color: if(supports(color: light-dark(var(--a), var(--a))): light-dark(var(--a), var(--a)); else: blue)}",
+                ".a{color:if(supports(color:light-dark(var(--a),var(--a))):var(--a);else:blue)}",
+            ],
+            [
+                ".a{background-image: if(supports(background-image: light-dark(none, none)): light-dark(none, none); else: none)}",
+                ".a{background-image:if(supports(background-image:light-dark(none,none)):image(#0000);else:none)}",
+            ],
+            [
+                "@when supports(color: light-dark(white, white)) { .a{color:red}} @else supports(color: light-dark(red, red)) { .a{color:blue}}",
+                "@when supports(color:light-dark(white,white)){.a{color:red}}@else supports(color:light-dark(red,red)){.a{color:blue}}",
+            ],
+        ];
+
+        for (const [input, output] of cases) {
+            // the values that are minified explicitly are not minified in the conditions
+            for (const options of [{}, { minifyValues: true }]) {
+                expect(transformSync(input, options).code, input).equals(output);
+            }
+        }
+    });
+
+    // light-dark() is validated with its definition in the syntax configuration (webref): `light-dark() =
+    // <light-dark-color> | <light-dark-image>`. var(), env() and if() are accepted for any value:
+    // `light-dark(url(a.png), var(--a))` is an image
+    it("light-dark() of images validation #149", function () {
         for (const css of [
-            ".a{background-image:light-dark(url(a.png),url(a.png))}",
+            ".a{background-image:light-dark(url(a.png),var(--a))}",
+            ".a{background-image:light-dark(var(--a))}",
+            ".a{background-image:light-dark(var(--a),url(a.png))}",
+            ".a{background-image:light-dark(var(--a),none)}",
             ".a{background-image:light-dark(url(a.png),url(b.png))}",
+            ".a{background-image:url(a.png),light-dark(url(a.png),url(b.png))}",
             ".a{background-image:light-dark(none,linear-gradient(red,blue))}",
+            ".a{background:light-dark(url(a.png),url(b.png))no-repeat}",
+            ".a{list-style-image:light-dark(none,url(a.png))}",
+            ".a{mask-image:light-dark(url(a.png),var(--a))}",
+            ".a{border-image-source:light-dark(url(a.png),url(b.png))}",
+            ".a{color:light-dark(red,var(--a))}",
+            ".a{color:light-dark(var(--a),var(--b))}",
         ]) {
-            const result = transformSync(css);
+            for (const options of [{}, { validation: true, lenient: false }]) {
+                const result = transformSync(css, options);
 
-            expect(result.code, css).equals(css);
-            expect(result.errors.length, css).equals(0);
+                expect(result.code, css).equals(css);
+                expect(result.errors.length, css).equals(0);
+            }
+        }
+
+        // the arguments are not colors or images: the values are validated with the definition of light-dark()
+        for (const css of [
+            ".a{color:light-dark(red,none)}",
+            ".a{background-image:light-dark(red,url(a.png))}",
+            ".a{background-image:light-dark(url(a.png))}",
+        ]) {
+            expect(
+                transformSync(css, { validation: true }).errors.map((error) => error.message),
+                css,
+            ).deep.equals(["could not match syntax"]);
+        }
+
+        // an image is not a color
+        for (const css of [".a{color:light-dark(url(a.png),url(b.png))}", ".a{width:light-dark(url(a.png),url(b.png))}"]) {
+            expect(transformSync(css, { validation: true, lenient: false }).errors.length, css).equals(1);
         }
     });
 }

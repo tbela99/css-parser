@@ -2179,7 +2179,14 @@ function matchSyntax(arena, syntaxes, context, options, out = createMatch()) {
                         equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), syntaxes[i].val)) {
                         if (isFunctionDefType(arena.dataTypes[token])) {
                             const children = trimArray(arena, context.peekRange());
-                            result = matchSyntax(arena, (getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()")?.[0]).chi ?? [], createValidationContext(arena, children, 1, children.length - 1), options, out);
+                            const definition = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()");
+                            result =
+                                definition?.[0]?.typ === ValidationTokenEnum.Function
+                                    ? // the arguments are matched with the arguments of the function: `image-set( <image-set-option># )`
+                                        matchSyntax(arena, definition[0].chi ?? [], createValidationContext(arena, children, 1, children.length - 1), options, out)
+                                    : // the function is defined by other types: `light-dark() = <light-dark-color> |
+                                        // <light-dark-image>`, the function is matched with the definition
+                                        matchSyntax(arena, definition ?? [], createValidationContext(arena, children), options, out);
                             if (result.success && result.context.done()) {
                                 success = true;
                                 visitedSyntaxes[visit] = null;

@@ -336,6 +336,7 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 
 - [x] all
 - [x] animation
+- [ ] animation-range
 - [x] background
 - [x] border
 - [x] border-block
@@ -362,7 +363,7 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] column-rule
 - [x] columns
 - [x] container
-- [ ] contain-intrinsic-size
+- [x] contain-intrinsic-size
 - [x] flex
 - [x] flex-flow
 - [x] font
@@ -381,8 +382,8 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] margin
 - [x] margin-block
 - [x] margin-inline
-- [ ] mask
-- [ ] mask-border
+- [x] mask
+- [x] mask-border
 - [ ] offset
 - [x] outline
 - [x] overflow
@@ -404,11 +405,11 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [ ] text-box
 - [x] text-decoration
 - [x] text-emphasis
+- [ ] text-wrap
 - [x] transition
 - [x] view-timeline
 - [x] -webkit-text-stroke
-- [ ] -webkit-border-before
-- [ ] -webkit-mask-box-image
+- [x] -webkit-border-before
 
 ## Performance
 

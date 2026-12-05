@@ -96,26 +96,6 @@ function createDeclarationNode(arena, name, tokens, state, errors) {
  * @param options
  * @param errors
  */
-/**
- * true if a token is `light-dark()` of two images: `light-dark( [ <image> | none ] , [ <image> | none ] )`
- * @param arena
- * @param token
- */
-function isLightDarkImage(arena, token) {
-    if (!equalsIgnoreCase("light-dark", arena.resolveString(arena.stringValue[token]))) {
-        return false;
-    }
-    const values = arena
-        .tokens(token)
-        .filter((value) => arena.dataTypes[value] !== EnumToken.WhitespaceTokenType &&
-        arena.dataTypes[value] !== EnumToken.CommentTokenType);
-    return (values.length === 3 &&
-        arena.dataTypes[values[1]] === EnumToken.CommaTokenType &&
-        [values[0], values[2]].every((value) => arena.dataTypes[value] === EnumToken.UrlFunctionTokenType ||
-            arena.dataTypes[value] === EnumToken.ImageFunctionTokenType ||
-            (arena.dataTypes[value] === EnumToken.IdenTokenType &&
-                equalsIgnoreCase("none", arena.resolveString(arena.stringValue[value])))));
-}
 function parseDeclaration(arena, tokens, parent, options, errors) {
     const name = tokens.shift();
     let i;
@@ -367,14 +347,18 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                         arena.setTokenList(tokens[index], [buildExpression(arena, arena.tokens(tokens[index]))]);
                     }
                     else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
-                        if (isColor(arena, tokens[index])) {
-                            parseColor(arena, tokens[index]);
-                        }
-                        else if (isLightDarkImage(arena, tokens[index])) {
-                            // `light-dark( [ <image> | none ] , [ <image> | none ] )`
-                            arena.dataTypes[tokens[index]] = EnumToken.ImageFunctionTokenType;
-                        }
-                        else {
+                        // the color type is set from the name of the function
+                        const unit = arena.unit[tokens[index]];
+                        const valid = isColor(arena, tokens[index]);
+                        parseColor(arena, tokens[index]);
+                        // `light-dark()` is a color or an image, it is validated with its definition
+                        // (`light-dark() = <light-dark-color> | <light-dark-image>`):
+                        // `light-dark(url(a.png), var(--a))`
+                        if (!valid &&
+                            !(arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType &&
+                                arena.colorType[tokens[index]] === ColorType.LIGHT_DARK)) {
+                            arena.colorType[tokens[index]] = ColorType.NONE;
+                            arena.unit[tokens[index]] = unit;
                             success = false;
                             arena.dataTypes[tokens[index]] = EnumToken.FunctionTokenType;
                             errors.push({

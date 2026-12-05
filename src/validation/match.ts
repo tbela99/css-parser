@@ -3127,21 +3127,24 @@ function matchSyntax(
                     ) {
                         if (isFunctionDefType(arena.dataTypes[token])) {
                             const children = trimArray(arena, context.peekRange());
-
-                            result = matchSyntax(
-                                arena,
-                                (
-                                    (
-                                        getParsedSyntax(
-                                            ValidationSyntaxGroupEnum.Syntaxes,
-                                            (syntaxes[i] as ValidationFunctionDefinitionToken).val + "()",
-                                        ) as ValidationFunctionToken[] as ValidationToken[]
-                                    )?.[0] as ValidationFunctionToken
-                                ).chi ?? [],
-                                createValidationContext(arena, children, 1, children.length - 1),
-                                options,
-                                out,
+                            const definition: ValidationToken[] | null = getParsedSyntax(
+                                ValidationSyntaxGroupEnum.Syntaxes,
+                                (syntaxes[i] as ValidationFunctionDefinitionToken).val + "()",
                             );
+
+                            result =
+                                definition?.[0]?.typ === ValidationTokenEnum.Function
+                                    ? // the arguments are matched with the arguments of the function: `image-set( <image-set-option># )`
+                                      matchSyntax(
+                                          arena,
+                                          (definition[0] as ValidationFunctionToken).chi ?? [],
+                                          createValidationContext(arena, children, 1, children.length - 1),
+                                          options,
+                                          out,
+                                      )
+                                    : // the function is defined by other types: `light-dark() = <light-dark-color> |
+                                      // <light-dark-image>`, the function is matched with the definition
+                                      matchSyntax(arena, definition ?? [], createValidationContext(arena, children), options, out);
 
                             if (result.success && result.context.done()) {
                                 success = true;

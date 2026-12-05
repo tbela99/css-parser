@@ -11,6 +11,7 @@ import { ColorType, EnumAstNodeStatus, EnumToken } from "../ast/types.ts";
 import { SourceMap } from "./sourcemap.ts";
 import { anglePrecision, pseudoElements, urlTokenMatcher, isFunctionType } from "../syntax/constants.ts";
 import {
+    isColor,
     isWhiteSpace,
     minifyNumber,
     parseColor,
@@ -1210,6 +1211,23 @@ function renderTokenList(tokens: Token[], reducer: (acc: string, curr: Token) =>
 }
 
 /**
+ * `image(transparent)`, the value of `none` in `light-dark()` of images. the tokens are created when they are rendered,
+ * like the converted colors
+ * @param arena
+ * @param options
+ * @param cache
+ */
+function renderTransparentImage(arena: AstArena, options: RenderOptions, cache: { [key: string]: any }): string {
+    const image: Token = arena.createToken(EnumToken.ImageFunctionTokenType, "image");
+    const transparent: Token = arena.createToken(EnumToken.ColorTokenType, "transparent");
+
+    arena.colorType[transparent] = ColorType.LIT;
+    arena.appendToken(image, transparent);
+
+    return renderValue(arena, image, options, cache);
+}
+
+/**
  * true if a token is rendered as a fraction (`10/3`): a fraction token, or a number whose value is a fraction
  * @param arena
  * @param token
@@ -2187,6 +2205,8 @@ function renderToken(
         arena.dataTypes[token] === EnumToken.WhenElseFunctionTokenType &&
         equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "supports")
     ) {
+        // the condition is rendered as it is written: the values are not minified, `light-dark()` is not replaced
+        // with its arguments. `supports(color: light-dark(red, red))` is kept
         options = { ...options, minifyValues: false, minify: false, convertColor: false };
         reducer = null;
     }
@@ -2315,8 +2335,8 @@ function renderToken(
                 let result: string = "";
                 // the rendered arguments
                 const values: string[] = [];
-                // the arguments are colors: `var()` is not known to be a color
-                let colors: boolean = true;
+                // the arguments can replace light-dark(), see below
+                let replaceable: boolean = true;
 
                 for (let curr: Token = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
                     if (arena.dataTypes[curr] === EnumToken.IdenTokenType) {
@@ -2331,19 +2351,47 @@ function renderToken(
                         arena.dataTypes[curr] !== EnumToken.WhitespaceTokenType &&
                         arena.dataTypes[curr] !== EnumToken.CommentTokenType
                     ) {
-                        values.push(value);
-                        colors &&= arena.dataTypes[curr] === EnumToken.ColorTokenType;
+                        switch (arena.dataTypes[curr]) {
+                            case EnumToken.ColorTokenType:
+                                // a color, when the colors are converted. `light-dark()` of images is an image
+                                values.push(value);
+                                replaceable &&= isColor(arena, curr)
+                                    ? options.convertColor !== false
+                                    : !!options.minifyValues;
+                                break;
+
+                            case EnumToken.UrlFunctionTokenType:
+                            case EnumToken.ImageFunctionTokenType:
+                            case EnumToken.WildCardFunctionTokenType:
+                                // an image or a generic value (`var()`, `env()`, `if()`), when the values are minified
+                                values.push(value);
+                                replaceable &&= !!options.minifyValues;
+                                break;
+
+                            case EnumToken.IdenTokenType:
+                                // `none` is `image(transparent)`: `light-dark(none, none)` is `image(#0000)`
+                                if (options.minifyValues && equalsIgnoreCase(value, "none")) {
+                                    values.push(renderTransparentImage(arena, options, cache));
+                                    break;
+                                }
+
+                            default:
+                                values.push(value);
+                                replaceable = false;
+                        }
                     }
 
                     result += value;
                 }
 
-                // the arguments of light-dark() are colors that resolve to the same value: light-dark() is its first
-                // argument. `light-dark(red, #f00)` is `red`
+                // the arguments of light-dark() resolve to the same value: light-dark() is its first argument.
+                // `light-dark(red, #f00)` is `red`, `light-dark(url(a.png), url('a.png'))` is `url(a.png)`,
+                // `light-dark(var(--a), var(--a))` is `var(--a)`. the values are not minified in the conditions of
+                // `@supports` and `supports()`: `light-dark()` is kept
                 if (
+                    arena.dataTypes[token] === EnumToken.ColorTokenType &&
                     arena.colorType[token] === ColorType.LIGHT_DARK &&
-                    options.convertColor !== false &&
-                    colors &&
+                    replaceable &&
                     values.length === 2 &&
                     values[0] === values[1]
                 ) {

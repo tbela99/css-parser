@@ -1682,16 +1682,16 @@ var declarations = {
 		syntax: "show | hide"
 	},
 	environment: {
-		syntax: "[ [ auto | none | <dashed-ident> ] || <number [0,∞]> || <angle> ]#"
+		syntax: "auto | none | [ <dashed-ident> || <'environment-intensity'> || <'environment-rotate'> ]#"
 	},
 	"environment-intensity": {
 		syntax: "<number [0,∞]>#"
 	},
 	"environment-map": {
-		syntax: "[ auto | none | <dashed-ident> ]#"
+		syntax: "auto | none | <dashed-ident>#"
 	},
 	"environment-rotate": {
-		syntax: "<angle>#"
+		syntax: "[ <angle> && [ x | y | z | <number>{3} ]? ]#"
 	},
 	"event-trigger": {
 		syntax: "none | [ <'event-trigger-name'> <'event-trigger-source'> ]#"
@@ -3999,9 +3999,6 @@ var selectors = {
 	"::marker": {
 		syntax: "::marker"
 	},
-	"::overscroll-backdrop": {
-		syntax: "::overscroll-backdrop"
-	},
 	"::part()": {
 		syntax: "::part( <ident>+ )"
 	},
@@ -5726,7 +5723,7 @@ var types = {
 		syntax: "supports( [ <ident> : <declaration-value> ] | <supports-condition> ) | media( <media-feature> | <media-condition> ) | style( <style-query> )"
 	},
 	image: {
-		syntax: "<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient>"
+		syntax: "<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark()>"
 	},
 	"image-1D": {
 		syntax: "<stripes()>"

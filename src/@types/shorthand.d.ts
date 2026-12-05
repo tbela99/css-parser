@@ -96,6 +96,12 @@ export interface ShorthandPropertyType {
      * keywords
      */
     keywords: string[];
+    /**
+     * the keywords that precede a value and are a part of it: the value of a property is the keyword and the value
+     * that follows it. `auto` in `contain-intrinsic-size: auto 100px none` (`contain-intrinsic-width: auto 100px;
+     * contain-intrinsic-height: none`)
+     */
+    modifiers?: string[];
 }
 
 /**

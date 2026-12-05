@@ -962,9 +962,8 @@ export function isColor(arena: AstArena, token: Token, errors?: ErrorDescription
                     return false;
                 }
 
-                if (isColor(arena, children[0]) && isColor(arena, children[1])) {
-                    return true;
-                }
+                // the arguments are colors: `light-dark(red, none)` is not a color, `none` is not a color channel
+                return isColor(arena, children[0]) && isColor(arena, children[1]);
             }
 
             // adding numbers and percentages is disallowed

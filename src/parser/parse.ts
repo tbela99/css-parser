@@ -4559,8 +4559,10 @@ export function parseAtRule(
                 }
             }
 
+            // the conditions are rendered as they are written: the values are not minified, `light-dark()` is not
+            // replaced with its arguments. `@supports (color: light-dark(red, red))` is not `@supports (color: red)`
             // @ts-expect-error
-            options = { ...options, minify: false, convertColor: false };
+            options = { ...options, minify: false, minifyValues: false, convertColor: false };
 
             atRuleEnd = stream.at(-1) ?? atRule;
             atRuleTokens = stream.slice();

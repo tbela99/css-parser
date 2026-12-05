@@ -1410,6 +1410,379 @@ border-block-start-width: 1px;
         }
     });
 
+    describe("-webkit-border-before", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the longhands are merged",
+                "a{-webkit-border-before-width:1px;-webkit-border-before-style:solid;-webkit-border-before-color:red}",
+                "a{-webkit-border-before:1px red solid}",
+            ],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{-webkit-border-before:1px solid red;-webkit-border-before-color:blue}",
+                "a{-webkit-border-before:1px blue solid}",
+            ],
+            [
+                "the initial values are omitted",
+                "a{-webkit-border-before:1px solid red;-webkit-border-before-width:medium}",
+                "a{-webkit-border-before:red solid}",
+            ],
+            [
+                "every value is the initial value",
+                "a{-webkit-border-before-width:medium;-webkit-border-before-style:none;-webkit-border-before-color:currentcolor}",
+                "a{-webkit-border-before:0}",
+            ],
+            [
+                "the longhands are not merged when the color is omitted",
+                "a{-webkit-border-before-width:1px;-webkit-border-before-style:solid}",
+                "a{-webkit-border-before-width:1px;-webkit-border-before-style:solid}",
+            ],
+            [
+                "the standard property sets the same properties: the longhands that follow it are not merged",
+                "a{-webkit-border-before-color:red;border-block-start:1px solid;-webkit-border-before-width:2px;-webkit-border-before-style:dashed}",
+                "a{-webkit-border-before-color:red;border-block-start:1px solid;-webkit-border-before-width:2px;-webkit-border-before-style:dashed}",
+            ],
+            [
+                "the longhands are not merged into the standard property",
+                "a{-webkit-border-before:1px solid red;border-block-start-width:1px;border-block-start-style:solid;border-block-start-color:red}",
+                "a{-webkit-border-before:1px solid red;border-block-start-width:1px;border-block-start-style:solid;border-block-start-color:red}",
+            ],
+            [
+                "a shorthand that contains var() is not merged",
+                "a{-webkit-border-before:var(--a);-webkit-border-before-color:blue}",
+                "a{-webkit-border-before:var(--a);-webkit-border-before-color:blue}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
+    describe("mask", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the longhands are merged, the initial values are omitted",
+                "a{mask-image:url(a.png);mask-position:0 0;mask-size:auto;mask-repeat:repeat;mask-origin:border-box;mask-clip:border-box;mask-composite:add;mask-mode:match-source}",
+                "a{mask:url(a.png)}",
+            ],
+            [
+                "every value",
+                "a{mask-image:url(a.png);mask-position:center;mask-size:10px;mask-repeat:no-repeat;mask-origin:content-box;mask-clip:padding-box;mask-composite:subtract;mask-mode:luminance}",
+                "a{mask:url(a.png)50%/10px no-repeat content-box padding-box subtract luminance}",
+            ],
+            [
+                "a box is the origin and the clip",
+                "a{mask-image:url(a.png);mask-position:0 0;mask-size:auto;mask-repeat:no-repeat;mask-origin:content-box;mask-clip:content-box;mask-composite:add;mask-mode:alpha}",
+                "a{mask:url(a.png)no-repeat content-box alpha}",
+            ],
+            [
+                "the initial values of the shorthand are omitted",
+                "a{mask:url(a.png) left top / auto auto repeat border-box border-box add match-source}",
+                "a{mask:url(a.png)}",
+            ],
+            ["no-clip is the clip", "a{mask:url(a.png) no-clip}", "a{mask:url(a.png)no-clip}"],
+            [
+                "the origin that precedes the clip is kept",
+                "a{mask:url(a.png) border-box no-clip}",
+                "a{mask:url(a.png)border-box no-clip}",
+            ],
+            ["a box of the layer", "a{mask:url(a.png) margin-box}", "a{mask:url(a.png)margin-box}"],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{mask:url(a.png) no-repeat;mask-mode:luminance}",
+                "a{mask:url(a.png)no-repeat luminance}",
+            ],
+            [
+                "a longhand is merged into every layer",
+                "a{mask:url(a.png), linear-gradient(red, blue) 0 0 / 10px;mask-composite:exclude}",
+                "a{mask:url(a.png)exclude,linear-gradient(red,blue)0 0/10px exclude}",
+            ],
+            ["a single keyword is kept", "a{mask:none}", "a{mask:none}"],
+            [
+                "the longhands are not merged when a declaration that precedes them sets mask-border, which mask resets",
+                "a{mask-border-source:url(b.png);mask-image:url(a.png);mask-position:0 0;mask-size:auto;mask-repeat:repeat;mask-origin:border-box;mask-clip:border-box;mask-composite:add;mask-mode:match-source}",
+                "a{mask-border-source:url(b.png);mask-image:url(a.png);mask-position:0 0;mask-size:auto;mask-repeat:repeat;mask-origin:border-box;mask-clip:border-box;mask-composite:add;mask-mode:match-source}",
+            ],
+            [
+                "the longhands that follow mask-border are not merged",
+                "a{mask:url(a.png);mask-border:url(b.png) 30;mask-mode:alpha}",
+                "a{mask:url(a.png);mask-border:url(b.png)30;mask-mode:alpha}",
+            ],
+            [
+                "a longhand that contains var() is not merged",
+                "a{mask:url(a.png) luminance;mask-image:var(--a)}",
+                "a{mask:url(a.png)luminance;mask-image:var(--a)}",
+            ],
+            [
+                "light-dark() of images is an image",
+                "a{mask:light-dark(url(a.png),url(b.png)) no-repeat;mask-mode:alpha}",
+                "a{mask:light-dark(url(a.png),url(b.png))no-repeat alpha}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
+    describe("mask-border", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the longhands are merged, the initial values are omitted",
+                "a{mask-border-source:url(a.png);mask-border-slice:30;mask-border-width:auto;mask-border-outset:0;mask-border-repeat:stretch;mask-border-mode:alpha}",
+                "a{mask-border:url(a.png)30}",
+            ],
+            [
+                "every value",
+                "a{mask-border-source:url(a.png);mask-border-slice:30 fill;mask-border-width:2px;mask-border-outset:1px;mask-border-repeat:round;mask-border-mode:luminance}",
+                "a{mask-border:url(a.png)30 fill/2px/1px round luminance}",
+            ],
+            [
+                "the initial values of the shorthand are omitted",
+                "a{mask-border:url(a.png) 0 / auto / 0 stretch alpha}",
+                "a{mask-border:url(a.png)}",
+            ],
+            [
+                "the values of the sides that repeat the other sides are omitted",
+                "a{mask-border:url(a.png) 30 30 30 30 / 1px stretch stretch luminance}",
+                "a{mask-border:url(a.png)30/1px luminance}",
+            ],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{mask-border:url(a.png) 30;mask-border-width:2px}",
+                "a{mask-border:url(a.png)30/2px}",
+            ],
+            [
+                "the mode that follows the shorthand is merged",
+                "a{mask-border:url(a.png) 30;mask-border-mode:luminance}",
+                "a{mask-border:url(a.png)30 luminance}",
+            ],
+            [
+                "the longhands are not merged when the mode is omitted",
+                "a{mask-border-source:url(a.png);mask-border-slice:30;mask-border-width:auto;mask-border-outset:0;mask-border-repeat:stretch}",
+                "a{mask-border-source:url(a.png);mask-border-slice:30;mask-border-width:auto;mask-border-outset:0;mask-border-repeat:stretch}",
+            ],
+            [
+                "the longhands that follow the legacy alias are not merged",
+                "a{mask-border:url(a.png) 30;-webkit-mask-box-image-width:2px;mask-border-width:3px}",
+                "a{mask-border:url(a.png)30;-webkit-mask-box-image-width:2px;mask-border-width:3px}",
+            ],
+            [
+                "the longhands that follow mask are not merged",
+                "a{mask-border:url(a.png) 30;mask:none;mask-border-width:3px}",
+                "a{mask-border:url(a.png)30;mask:none;mask-border-width:3px}",
+            ],
+            [
+                "a shorthand that contains var() is not merged",
+                "a{mask-border:var(--a);mask-border-slice:30}",
+                "a{mask-border:var(--a);mask-border-slice:30}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
+    describe("contain-intrinsic-size", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the longhands are merged",
+                "a{contain-intrinsic-width:100px;contain-intrinsic-height:200px}",
+                "a{contain-intrinsic-size:100px 200px}",
+            ],
+            [
+                "a value sets the width and the height",
+                "a{contain-intrinsic-width:100px;contain-intrinsic-height:100px}",
+                "a{contain-intrinsic-size:100px}",
+            ],
+            [
+                "auto is a part of the value that follows it",
+                "a{contain-intrinsic-width:auto 100px;contain-intrinsic-height:none}",
+                "a{contain-intrinsic-size:auto 100px none}",
+            ],
+            [
+                "auto is a part of the second value",
+                "a{contain-intrinsic-width:none;contain-intrinsic-height:auto 100px}",
+                "a{contain-intrinsic-size:none auto 100px}",
+            ],
+            [
+                "the values with auto are the same",
+                "a{contain-intrinsic-width:auto 100px;contain-intrinsic-height:auto 100px}",
+                "a{contain-intrinsic-size:auto 100px}",
+            ],
+            ["the height that repeats the width is omitted", "a{contain-intrinsic-size:auto 100px auto 100px}", "a{contain-intrinsic-size:auto 100px}"],
+            ["zero", "a{contain-intrinsic-size:0 0px}", "a{contain-intrinsic-size:0}"],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{contain-intrinsic-size:100px 200px;contain-intrinsic-height:300px}",
+                "a{contain-intrinsic-size:100px 300px}",
+            ],
+            [
+                "a longhand that follows the shorthand is merged with auto",
+                "a{contain-intrinsic-size:auto 100px;contain-intrinsic-height:none}",
+                "a{contain-intrinsic-size:auto 100px none}",
+            ],
+            [
+                "a longhand is not merged alone",
+                "a{contain-intrinsic-width:100px}",
+                "a{contain-intrinsic-width:100px}",
+            ],
+            [
+                "a logical property is not merged with the physical properties",
+                "a{contain-intrinsic-width:100px;contain-intrinsic-block-size:10px;contain-intrinsic-height:100px}",
+                "a{contain-intrinsic-width:100px;contain-intrinsic-block-size:10px;contain-intrinsic-height:100px}",
+            ],
+            [
+                "the !important longhands are merged",
+                "a{contain-intrinsic-width:100px !important;contain-intrinsic-height:100px !important}",
+                "a{contain-intrinsic-size:100px!important}",
+            ],
+            [
+                "a value that contains var() is not merged",
+                "a{contain-intrinsic-width:var(--a);contain-intrinsic-height:10px}",
+                "a{contain-intrinsic-width:var(--a);contain-intrinsic-height:10px}",
+            ],
+            [
+                "the values that contain var() are merged when they are identical",
+                "a{contain-intrinsic-width:auto var(--a);contain-intrinsic-height:auto var(--a)}",
+                "a{contain-intrinsic-size:auto var(--a)}",
+            ],
+            [
+                "the shorthand is kept when a longhand that follows it contains var()",
+                "a{contain-intrinsic-size:10px;contain-intrinsic-height:var(--a)}",
+                "a{contain-intrinsic-size:10px;contain-intrinsic-height:var(--a)}",
+            ],
+            [
+                "a value that contains var() in a function is not merged",
+                "a{contain-intrinsic-width:calc(var(--a) + 1px);contain-intrinsic-height:10px}",
+                "a{contain-intrinsic-width:calc(var(--a) + 1px);contain-intrinsic-height:10px}",
+            ],
+            [
+                "a shorthand that is not expanded is kept",
+                "a{contain-intrinsic-size:calc(10px + 1em);contain-intrinsic-height:10px}",
+                "a{contain-intrinsic-size:calc(10px + 1em);contain-intrinsic-height:10px}",
+            ],
+            [
+                "an invalid shorthand is kept",
+                "a{contain-intrinsic-size:auto;contain-intrinsic-height:10px}",
+                "a{contain-intrinsic-size:auto;contain-intrinsic-height:10px}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
+    describe("the longhands of a set that contain var()", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "identical values are merged",
+                "a{margin-top:var(--a);margin-right:var(--a);margin-bottom:var(--a);margin-left:var(--a)}",
+                "a{margin:var(--a)}",
+            ],
+            ["identical values of gap are merged", "a{row-gap:var(--a);column-gap:var(--a)}", "a{gap:var(--a)}"],
+            [
+                "identical values with a function are merged",
+                "a{padding-top:calc(var(--a) + 1px);padding-right:calc(var(--a) + 1px);padding-bottom:calc(var(--a) + 1px);padding-left:calc(var(--a) + 1px)}",
+                "a{padding:calc(var(--a) + 1px)}",
+            ],
+            [
+                "identical !important values are merged",
+                "a{margin-top:var(--a) !important;margin-right:var(--a) !important;margin-bottom:var(--a) !important;margin-left:var(--a) !important}",
+                "a{margin:var(--a)!important}",
+            ],
+            [
+                "the values are not merged when they are not identical",
+                "a{margin-top:var(--a);margin-right:1px;margin-bottom:1px;margin-left:1px}",
+                "a{margin-top:var(--a);margin-right:1px;margin-bottom:1px;margin-left:1px}",
+            ],
+            [
+                "the values that repeat the opposite sides are not merged",
+                "a{margin-top:var(--a);margin-right:var(--b);margin-bottom:var(--a);margin-left:var(--b)}",
+                "a{margin-top:var(--a);margin-right:var(--b);margin-bottom:var(--a);margin-left:var(--b)}",
+            ],
+            ["gap is not merged", "a{row-gap:var(--a);column-gap:1px}", "a{row-gap:var(--a);column-gap:1px}"],
+            [
+                "the shorthand is kept when a longhand that follows it contains var()",
+                "a{margin:1px;margin-top:var(--a)}",
+                "a{margin:1px;margin-top:var(--a)}",
+            ],
+            [
+                "a longhand overrides the longhand that contains var()",
+                "a{margin:1px;margin-top:var(--a);margin-top:2px}",
+                "a{margin:1px;margin-top:2px}",
+            ],
+            // a corner has one or two values: `var(--a)` may be two values
+            [
+                "the corners of border-radius are not merged",
+                "a{border-top-left-radius:var(--a);border-top-right-radius:var(--a);border-bottom-right-radius:var(--a);border-bottom-left-radius:var(--a)}",
+                "a{border-top-left-radius:var(--a);border-top-right-radius:var(--a);border-bottom-right-radius:var(--a);border-bottom-left-radius:var(--a)}",
+            ],
+            [
+                "the corners of border-radius with two values are not merged",
+                "a{border-top-left-radius:var(--a) 1px;border-top-right-radius:var(--a) 1px;border-bottom-right-radius:var(--a) 1px;border-bottom-left-radius:var(--a) 1px}",
+                "a{border-top-left-radius:var(--a) 1px;border-top-right-radius:var(--a) 1px;border-bottom-right-radius:var(--a) 1px;border-bottom-left-radius:var(--a) 1px}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
+    describe("list-style", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the image none is merged",
+                "a{list-style-type:none;list-style-position:outside;list-style-image:none}",
+                "a{list-style:none}",
+            ],
+            [
+                "the initial values are omitted",
+                "a{list-style-type:disc;list-style-position:inside;list-style-image:none}",
+                "a{list-style:inside}",
+            ],
+            ["the initial image is omitted", "a{list-style:square inside none}", "a{list-style:square inside}"],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
     describe("lists and positional values", function () {
         // [description, input, expected, options]
         const cases = [

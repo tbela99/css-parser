@@ -13,6 +13,8 @@ const shorthands: Set<string> = new Set([
     "container",
     "grid-area",
     "border-image",
+    "mask-border",
+    "mask",
     "view-timeline",
     "scroll-timeline",
     "-webkit-text-stroke",

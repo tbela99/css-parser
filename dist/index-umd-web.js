@@ -3713,16 +3713,16 @@
     		syntax: "show | hide"
     	},
     	environment: {
-    		syntax: "[ [ auto | none | <dashed-ident> ] || <number [0,∞]> || <angle> ]#"
+    		syntax: "auto | none | [ <dashed-ident> || <'environment-intensity'> || <'environment-rotate'> ]#"
     	},
     	"environment-intensity": {
     		syntax: "<number [0,∞]>#"
     	},
     	"environment-map": {
-    		syntax: "[ auto | none | <dashed-ident> ]#"
+    		syntax: "auto | none | <dashed-ident>#"
     	},
     	"environment-rotate": {
-    		syntax: "<angle>#"
+    		syntax: "[ <angle> && [ x | y | z | <number>{3} ]? ]#"
     	},
     	"event-trigger": {
     		syntax: "none | [ <'event-trigger-name'> <'event-trigger-source'> ]#"
@@ -6030,9 +6030,6 @@
     	"::marker": {
     		syntax: "::marker"
     	},
-    	"::overscroll-backdrop": {
-    		syntax: "::overscroll-backdrop"
-    	},
     	"::part()": {
     		syntax: "::part( <ident>+ )"
     	},
@@ -7757,7 +7754,7 @@
     		syntax: "supports( [ <ident> : <declaration-value> ] | <supports-condition> ) | media( <media-feature> | <media-condition> ) | style( <style-query> )"
     	},
     	image: {
-    		syntax: "<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient>"
+    		syntax: "<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark()>"
     	},
     	"image-1D": {
     		syntax: "<stripes()>"
@@ -16124,10 +16121,10 @@
         /* 402 declarations/dominant-baseline */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1222)], [0])])], [0]),
         /* 403 declarations/dynamic-range-limit */ () => seq([alt([seq([kw("standard")], [0]), seq([kw("no-limit")], [0]), seq([kw("constrained")], [0]), seq([fndef("dynamic-range-limit-mix", ref(1003))], [0])])], [0]),
         /* 404 declarations/empty-cells */ () => seq([kws(["show", "hide"])], [0]),
-        /* 405 declarations/environment */ () => seq([list(seq([seq([unordered([seq([seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0])])], [0])], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([leaf("angle")], [0])], [0, 0, 0], false)], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 405 declarations/environment */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([list(seq([seq([unordered([seq([leaf("dashed-ident")], [0]), seq([ref(406)], [0]), seq([ref(408)], [0])], [0, 0, 0], false)], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
         /* 406 declarations/environment-intensity */ () => seq([list(seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), 0, Infinity, 0)], [0]),
-        /* 407 declarations/environment-map */ () => seq([list(seq([seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 408 declarations/environment-rotate */ () => seq([list(seq([leaf("angle")], [0]), 0, Infinity, 0)], [0]),
+        /* 407 declarations/environment-map */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 408 declarations/environment-rotate */ () => seq([list(seq([seq([unordered([seq([leaf("angle")], [0]), seq([opt(seq([alt([seq([kw("x")], [0]), seq([kw("y")], [0]), seq([kw("z")], [0]), seq([occ(seq([leaf("number")], [0]), 3, 3)], [0])])], [0]))], [1])], [0, 1], true)], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 409 declarations/event-trigger */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([ref(410), ref(411)], [0, 0])], [0]), 0, Infinity, 0)], [0])])], [0]),
         /* 410 declarations/event-trigger-name */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
         /* 411 declarations/event-trigger-source */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([rep(seq([ref(1313)], [0]), false), opt(seq([slash, rep(seq([ref(1313)], [0]), false)], [0, 0]))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
@@ -17082,7 +17079,7 @@
         /* 1360 types/if-branch */ () => seq([ref(1361), colon, opt(leaf("declaration-value"))], [0, 0, 1]),
         /* 1361 types/if-condition */ () => seq([alt([seq([ref(1362)], [0]), seq([kw("else")], [0])])], [0]),
         /* 1362 types/if-test */ () => seq([alt([seq([fn("supports", seq([alt([seq([seq([leaf("ident"), colon, leaf("declaration-value")], [0, 0, 0])], [0]), seq([ref(1572)], [0])])], [0]))], [0]), seq([fn("media", seq([alt([seq([ref(1419)], [0]), seq([ref(1417)], [0])])], [0]))], [0]), seq([fn("style", seq([ref(1567)], [0]))], [0])])], [0]),
-        /* 1363 types/image */ () => seq([alt([seq([leaf("url")], [0]), seq([fndef("image", ref(1042))], [0]), seq([fndef("image-set", ref(1043))], [0]), seq([fndef("cross-fade", ref(995))], [0]), seq([fndef("element", ref(1004))], [0]), seq([ref(1348)], [0])])], [0]),
+        /* 1363 types/image */ () => seq([alt([seq([leaf("url")], [0]), seq([fndef("image", ref(1042))], [0]), seq([fndef("image-set", ref(1043))], [0]), seq([fndef("cross-fade", ref(995))], [0]), seq([fndef("element", ref(1004))], [0]), seq([ref(1348)], [0]), seq([fndef("light-dark", ref(1060))], [0])])], [0]),
         /* 1364 types/image-1D */ () => seq([fndef("stripes", ref(1150))], [0]),
         /* 1365 types/image-set-option */ () => seq([seq([alt([seq([ref(1363)], [0]), seq([leaf("string")], [0])])], [0]), opt(seq([unordered([seq([leaf("resolution")], [0]), seq([fn("type", seq([leaf("string")], [0]))], [0])], [0, 0], false)], [0]))], [0, 1]),
         /* 1366 types/image-src */ () => seq([seq([alt([seq([leaf("url")], [0]), seq([leaf("string")], [0])])], [0])], [0]),
@@ -20215,7 +20212,14 @@
                             equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), syntaxes[i].val)) {
                             if (isFunctionDefType(arena.dataTypes[token])) {
                                 const children = trimArray(arena, context.peekRange());
-                                result = matchSyntax(arena, (getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()")?.[0]).chi ?? [], createValidationContext(arena, children, 1, children.length - 1), options, out);
+                                const definition = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()");
+                                result =
+                                    definition?.[0]?.typ === exports.ValidationTokenEnum.Function
+                                        ? // the arguments are matched with the arguments of the function: `image-set( <image-set-option># )`
+                                            matchSyntax(arena, definition[0].chi ?? [], createValidationContext(arena, children, 1, children.length - 1), options, out)
+                                        : // the function is defined by other types: `light-dark() = <light-dark-color> |
+                                            // <light-dark-image>`, the function is matched with the definition
+                                            matchSyntax(arena, definition ?? [], createValidationContext(arena, children), options, out);
                                 if (result.success && result.context.done()) {
                                     success = true;
                                     visitedSyntaxes[visit] = null;
@@ -24422,6 +24426,20 @@
         return result;
     }
     /**
+     * `image(transparent)`, the value of `none` in `light-dark()` of images. the tokens are created when they are rendered,
+     * like the converted colors
+     * @param arena
+     * @param options
+     * @param cache
+     */
+    function renderTransparentImage(arena, options, cache) {
+        const image = arena.createToken(exports.EnumToken.ImageFunctionTokenType, "image");
+        const transparent = arena.createToken(exports.EnumToken.ColorTokenType, "transparent");
+        arena.colorType[transparent] = exports.ColorType.LIT;
+        arena.appendToken(image, transparent);
+        return renderValue(arena, image, options, cache);
+    }
+    /**
      * true if a token is rendered as a fraction (`10/3`): a fraction token, or a number whose value is a fraction
      * @param arena
      * @param token
@@ -25143,6 +25161,8 @@
     function renderToken(arena, token, options, cache, reducer, errors) {
         if (arena.dataTypes[token] === exports.EnumToken.WhenElseFunctionTokenType &&
             equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "supports")) {
+            // the condition is rendered as it is written: the values are not minified, `light-dark()` is not replaced
+            // with its arguments. `supports(color: light-dark(red, red))` is kept
             options = { ...options, minifyValues: false, minify: false, convertColor: false };
             reducer = null;
         }
@@ -25240,8 +25260,8 @@
                     let result = "";
                     // the rendered arguments
                     const values = [];
-                    // the arguments are colors: `var()` is not known to be a color
-                    let colors = true;
+                    // the arguments can replace light-dark(), see below
+                    let replaceable = true;
                     for (let curr = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
                         if (arena.dataTypes[curr] === exports.EnumToken.IdenTokenType) {
                             // the token is updated in place
@@ -25251,16 +25271,41 @@
                         if (arena.dataTypes[curr] !== exports.EnumToken.CommaTokenType &&
                             arena.dataTypes[curr] !== exports.EnumToken.WhitespaceTokenType &&
                             arena.dataTypes[curr] !== exports.EnumToken.CommentTokenType) {
-                            values.push(value);
-                            colors &&= arena.dataTypes[curr] === exports.EnumToken.ColorTokenType;
+                            switch (arena.dataTypes[curr]) {
+                                case exports.EnumToken.ColorTokenType:
+                                    // a color, when the colors are converted. `light-dark()` of images is an image
+                                    values.push(value);
+                                    replaceable &&= isColor(arena, curr)
+                                        ? options.convertColor !== false
+                                        : !!options.minifyValues;
+                                    break;
+                                case exports.EnumToken.UrlFunctionTokenType:
+                                case exports.EnumToken.ImageFunctionTokenType:
+                                case exports.EnumToken.WildCardFunctionTokenType:
+                                    // an image or a generic value (`var()`, `env()`, `if()`), when the values are minified
+                                    values.push(value);
+                                    replaceable &&= !!options.minifyValues;
+                                    break;
+                                case exports.EnumToken.IdenTokenType:
+                                    // `none` is `image(transparent)`: `light-dark(none, none)` is `image(#0000)`
+                                    if (options.minifyValues && equalsIgnoreCase(value, "none")) {
+                                        values.push(renderTransparentImage(arena, options, cache));
+                                        break;
+                                    }
+                                default:
+                                    values.push(value);
+                                    replaceable = false;
+                            }
                         }
                         result += value;
                     }
-                    // the arguments of light-dark() are colors that resolve to the same value: light-dark() is its first
-                    // argument. `light-dark(red, #f00)` is `red`
-                    if (arena.colorType[token] === exports.ColorType.LIGHT_DARK &&
-                        options.convertColor !== false &&
-                        colors &&
+                    // the arguments of light-dark() resolve to the same value: light-dark() is its first argument.
+                    // `light-dark(red, #f00)` is `red`, `light-dark(url(a.png), url('a.png'))` is `url(a.png)`,
+                    // `light-dark(var(--a), var(--a))` is `var(--a)`. the values are not minified in the conditions of
+                    // `@supports` and `supports()`: `light-dark()` is kept
+                    if (arena.dataTypes[token] === exports.EnumToken.ColorTokenType &&
+                        arena.colorType[token] === exports.ColorType.LIGHT_DARK &&
+                        replaceable &&
                         values.length === 2 &&
                         values[0] === values[1]) {
                         return values[0];
@@ -28904,30 +28949,50 @@
                 isOkLabClose(arena, a, b) &&
                 alpha(arena, a) === alpha(arena, b)));
     }
+    /**
+     * true if two values of the sides are equal: the same value, or two zeros when one of them is a length (`0` and `0px`)
+     * @param arena
+     * @param t
+     * @param k
+     */
+    function isSameValue(arena, t, k) {
+        if (
+        // inlined: arena.isNumeric(t)
+        numericTokenTypes.has(arena.dataTypes[t]) &&
+            // inlined: arena.isNumeric(k)
+            numericTokenTypes.has(arena.dataTypes[k]) &&
+            arena.numericValue[t] === 0 &&
+            arena.numericValue[k] === 0 &&
+            !arena.hasFraction(t) &&
+            !arena.hasFraction(k) &&
+            (isLength(arena, k) || isLength(arena, t))) {
+            return true;
+        }
+        return eqValue(arena, t, k);
+    }
+    /**
+     * the index of the value of a side: the values of the omitted sides are the values of the opposite sides (`margin: 1px
+     * 2px` is `margin: 1px 2px 1px 2px`)
+     * @param index the index of the side
+     * @param count the number of values
+     */
+    function sideIndex(index, count) {
+        while (index > 0 && index >= count) {
+            if (index > 1) {
+                index %= 2;
+            }
+            else {
+                index = 0;
+                break;
+            }
+        }
+        return index;
+    }
     function dedup(arena, values) {
         for (const value of values) {
             let i = value.length;
             while (i-- > 1) {
-                const t = value[i];
-                const k = value[i === 1 ? 0 : i % 2];
-                if (
-                // inlined: arena.isNumeric(t)
-                numericTokenTypes.has(arena.dataTypes[t]) &&
-                    // inlined: arena.isNumeric(k)
-                    numericTokenTypes.has(arena.dataTypes[k]) &&
-                    arena.numericValue[t] === 0 &&
-                    arena.numericValue[k] === 0 &&
-                    !arena.hasFraction(t) &&
-                    !arena.hasFraction(k)) {
-                    if ((arena.dataTypes[t] === exports.EnumToken.NumberTokenType && isLength(arena, k)) ||
-                        (arena.dataTypes[k] === exports.EnumToken.NumberTokenType && isLength(arena, t)) ||
-                        isLength(arena, k) ||
-                        isLength(arena, t)) {
-                        value.splice(i, 1);
-                        continue;
-                    }
-                }
-                if (eqValue(arena, t, k)) {
+                if (isSameValue(arena, value[i], value[i === 1 ? 0 : i % 2])) {
                     value.splice(i, 1);
                     continue;
                 }
@@ -28935,6 +29000,57 @@
             }
         }
         return values;
+    }
+    /**
+     * the values of the sides that repeat the opposite sides are omitted, see {@link dedup}. a value is a list of tokens:
+     * `auto 100px auto 100px` is `auto 100px`
+     * @param arena
+     * @param values
+     */
+    function dedupComponents(arena, values) {
+        let i = values.length;
+        while (i-- > 1) {
+            const a = values[i];
+            const b = values[i === 1 ? 0 : i % 2];
+            if (a.length === b.length && a.every((token, index) => isSameValue(arena, token, b[index]))) {
+                values.splice(i, 1);
+                continue;
+            }
+            break;
+        }
+        return values;
+    }
+    /**
+     * true if a value contains var(), env() or if(), at any depth: the value is computed when it is used. the longhands
+     * are merged when their values are identical, an invalid value would invalidate the other values of the shorthand
+     * (`contain-intrinsic-width: var(--a); contain-intrinsic-height: 100px` is kept)
+     * @param arena
+     * @param tokens
+     */
+    function isComputedLater$1(arena, tokens) {
+        for (const token of tokens) {
+            if (arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenType ||
+                arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenDefType ||
+                (arena.firstToken[token] !== 0 && isComputedLater$1(arena, arena.tokens(token)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * the tokens separated by a whitespace
+     * @param arena
+     * @param tokens
+     */
+    function spaced(arena, tokens) {
+        const result = [];
+        for (const token of tokens) {
+            if (result.length > 0) {
+                result.push(arena.createToken(exports.EnumToken.WhitespaceTokenType));
+            }
+            result.push(token);
+        }
+        return result;
     }
     /**
      * set of declarations that can be merged into a single shorthand declaration.
@@ -28956,7 +29072,19 @@
                 this.declarations = new Map();
             }
             else {
+                // the shorthand is not expanded when a value that follows it contains var(), env() or if(): the declarations
+                // are kept as they are written. `margin: 1px; margin-top: var(--a)` is kept
+                if (this.declarations.has(this.config.shorthand) &&
+                    (this.declarations.size > 1 || isComputedLater$1(arena, arena.tokens(declaration)))) {
+                    this.declarations.set(nam, declaration);
+                    return this;
+                }
                 // expand shorthand
+                if (this.declarations.has(this.config.shorthand) && this.config.modifiers != null) {
+                    this.expand();
+                    this.declarations.set(nam, declaration);
+                    return this;
+                }
                 if (this.declarations.has(this.config.shorthand)) {
                     let isValid = true;
                     let current = -1;
@@ -29006,15 +29134,7 @@
                                 if (!this.declarations.has(property)) {
                                     this.declarations.set(property, arena.createDeclaration(exports.EnumToken.DeclarationNodeType, property, [], null, null));
                                 }
-                                while (index > 0 && index >= values.length) {
-                                    if (index > 1) {
-                                        index %= 2;
-                                    }
-                                    else {
-                                        index = 0;
-                                        break;
-                                    }
-                                }
+                                index = sideIndex(index, values.length);
                                 const node = this.declarations.get(property);
                                 if (arena.firstToken[node] !== 0) {
                                     arena.appendToken(node, arena.createToken(exports.EnumToken.WhitespaceTokenType));
@@ -29029,6 +29149,73 @@
             }
             this.declarations.set(nam, declaration);
             return this;
+        }
+        /**
+         * true if a token is a value of the properties: a type or a keyword of the configuration
+         * @param token
+         */
+        accepts(token) {
+            const arena = this.arena;
+            const typ = arena.dataTypes[token];
+            return (
+            // @ts-expect-error
+            this.config.types.some((t) => typ == exports.EnumToken[t]) ||
+                (typ === exports.EnumToken.NumberTokenType &&
+                    arena.numericValue[token] === 0 &&
+                    (this.config.types.includes("Length") ||
+                        this.config.types.includes("Angle") ||
+                        this.config.types.includes("Dimension"))) ||
+                (typ === exports.EnumToken.IdenTokenType &&
+                    this.config.keywords.includes(lowercase(arena.resolveString(arena.stringValue[token])))));
+        }
+        /**
+         * the values of the properties of a set with `modifiers`: a value is a modifier followed by a value, or a value.
+         * `auto 100px none` is `auto 100px` and `none`
+         * @param tokens
+         * @param validate the values are a type or a keyword of the configuration
+         * @returns null if a modifier is not followed by a value, or if a value is not valid
+         */
+        components(tokens, validate) {
+            const arena = this.arena;
+            const modifiers = this.config.modifiers ?? [];
+            const result = [];
+            let modifier = null;
+            for (const token of tokens) {
+                const typ = arena.dataTypes[token];
+                if (typ === exports.EnumToken.WhitespaceTokenType || typ === exports.EnumToken.CommentTokenType) {
+                    continue;
+                }
+                if (typ === exports.EnumToken.IdenTokenType &&
+                    modifiers.includes(lowercase(arena.resolveString(arena.stringValue[token])))) {
+                    if (modifier !== null) {
+                        return null;
+                    }
+                    modifier = token;
+                    continue;
+                }
+                if (validate && !this.accepts(token)) {
+                    return null;
+                }
+                result.push(modifier === null ? [token] : [modifier, token]);
+                modifier = null;
+            }
+            return modifier === null ? result : null;
+        }
+        /**
+         * the shorthand of a set with `modifiers` is expanded into its properties: `contain-intrinsic-size: auto 100px`
+         * is `contain-intrinsic-width: auto 100px; contain-intrinsic-height: auto 100px`. the shorthand is kept when a
+         * value is not valid
+         */
+        expand() {
+            const arena = this.arena;
+            const values = this.components(arena.tokens(this.declarations.get(this.config.shorthand)), true);
+            if (values === null || values.length === 0 || values.length > this.config.properties.length) {
+                return;
+            }
+            this.declarations.delete(this.config.shorthand);
+            this.config.properties.forEach((property, index) => {
+                this.declarations.set(property, arena.createDeclaration(exports.EnumToken.DeclarationNodeType, property, spaced(arena, values[sideIndex(index, values.length)].map((token) => arena.clone(token, true))), null, null));
+            });
         }
         isShortHand() {
             if (this.declarations.has(this.config.shorthand)) {
@@ -29062,7 +29249,17 @@
                     }, []);
                     // the values that can be computed from the previous ones are omitted: `margin: 1px 1px` is `margin: 1px`,
                     // `border-color: red #f00` is `border-color: red`
-                    if (this.config.separator == null) {
+                    if (this.config.modifiers != null) {
+                        // a value is a modifier and the value that follows it: `auto 100px auto 100px` is `auto 100px`
+                        const components = this.components(val, false);
+                        if (components !== null) {
+                            val.length = 0;
+                            for (const component of dedupComponents(arena, components)) {
+                                val.push(...component);
+                            }
+                        }
+                    }
+                    else if (this.config.separator == null) {
                         dedup(arena, [val]);
                     }
                     // inlined: arena.setTokens(values[0], ...val.reduce((acc: Token[], curr: Token) => { if (acc.length > 0) { acc.push(arena.createToken(EnumToken.WhitespaceTokenType)); } acc.push(curr); return acc; }, <Token[]>[]))
@@ -29075,6 +29272,45 @@
                     }, []));
                 }
                 return values[Symbol.iterator]();
+            }
+            else if (this.config.properties.some((property) => isComputedLater$1(arena, arena.tokens(this.declarations.get(property))))) {
+                // a value contains var(), env() or if(): the properties are merged when their values are identical.
+                // `margin-top: var(--a); margin-right: var(--a); margin-bottom: var(--a); margin-left: var(--a)` is
+                // `margin: var(--a)`, `margin-top: var(--a); margin-right: 1px; ...` is kept. the values of a set whose
+                // properties have several values (`border-radius`) are kept: `var(--a)` may be one or two values of a corner
+                if (this.config.separator != null) {
+                    return [...declarations.values()][Symbol.iterator]();
+                }
+                const values = this.config.properties.map((property) => arena
+                    .tokens(this.declarations.get(property))
+                    .filter((token) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[token] !== exports.EnumToken.CommentTokenType));
+                const render = (tokens) => tokens.map((token) => renderValue(arena, token, { minify: true })).join(" ");
+                const value = render(values[0]);
+                if (!values.every((tokens) => render(tokens) === value)) {
+                    return [...declarations.values()][Symbol.iterator]();
+                }
+                iterator = [
+                    arena.createDeclaration(exports.EnumToken.DeclarationNodeType, this.config.shorthand, spaced(arena, values[0].map((token) => arena.clone(token, true))), null, null),
+                ][Symbol.iterator]();
+            }
+            else if (this.config.modifiers != null) {
+                // the value of each property is a modifier and a value, or a value: `contain-intrinsic-width: auto 100px;
+                // contain-intrinsic-height: none` is `contain-intrinsic-size: auto 100px none`
+                const values = [];
+                for (const property of this.config.properties) {
+                    const components = this.components(arena.tokens(this.declarations.get(property)), false);
+                    if (components === null || components.length !== 1) {
+                        return [...declarations.values()][Symbol.iterator]();
+                    }
+                    values.push(components[0]);
+                }
+                iterator = [
+                    arena.createDeclaration(exports.EnumToken.DeclarationNodeType, this.config.shorthand, spaced(arena, dedupComponents(arena, values)
+                        .flat()
+                        // tokens are shared with the original declarations
+                        .map((token) => (arena.parents[token] !== 0 ? arena.clone(token, true) : token))), null, null),
+                ][Symbol.iterator]();
             }
             else {
                 const values = [];
@@ -29248,6 +29484,30 @@
     	},
     	"overscroll-behavior-y": {
     		shorthand: "overscroll-behavior"
+    	},
+    	"contain-intrinsic-size": {
+    		shorthand: "contain-intrinsic-size",
+    		properties: [
+    			"contain-intrinsic-width",
+    			"contain-intrinsic-height"
+    		],
+    		types: [
+    			"Length"
+    		],
+    		multiple: false,
+    		separator: null,
+    		keywords: [
+    			"none"
+    		],
+    		modifiers: [
+    			"auto"
+    		]
+    	},
+    	"contain-intrinsic-width": {
+    		shorthand: "contain-intrinsic-size"
+    	},
+    	"contain-intrinsic-height": {
+    		shorthand: "contain-intrinsic-size"
     	},
     	"margin-inline": {
     		shorthand: "margin-inline",
@@ -30073,6 +30333,139 @@
     	"border-image-repeat": {
     		map: "border-image",
     		shorthand: "border-image"
+    	},
+    	"mask-border": {
+    		shorthand: "mask-border",
+    		pattern: "mask-border-source mask-border-slice mask-border-width mask-border-outset mask-border-repeat mask-border-mode",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"none"
+    		],
+    		properties: {
+    			"mask-border-source": {
+    				keywords: [
+    					"none"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				types: [
+    					"UrlFunc",
+    					"ImageFunc"
+    				]
+    			},
+    			"mask-border-slice": {
+    				multiple: true,
+    				box: [
+    					"fill"
+    				],
+    				keywords: [
+    					"fill"
+    				],
+    				"default": [
+    					"0"
+    				],
+    				types: [
+    					"Number",
+    					"Perc"
+    				]
+    			},
+    			"mask-border-width": {
+    				multiple: true,
+    				box: true,
+    				previous: "mask-border-slice",
+    				prefix: {
+    					typ: "Literal",
+    					val: "/"
+    				},
+    				keywords: [
+    					"auto"
+    				],
+    				"default": [
+    					"auto"
+    				],
+    				types: [
+    					"Length",
+    					"Perc",
+    					"Number"
+    				]
+    			},
+    			"mask-border-outset": {
+    				multiple: true,
+    				box: true,
+    				previous: "mask-border-width",
+    				prefix: {
+    					typ: "Literal",
+    					val: "/"
+    				},
+    				keywords: [
+    				],
+    				"default": [
+    					"0"
+    				],
+    				types: [
+    					"Length",
+    					"Number"
+    				]
+    			},
+    			"mask-border-repeat": {
+    				multiple: true,
+    				keywords: [
+    					"stretch",
+    					"repeat",
+    					"round",
+    					"space"
+    				],
+    				"default": [
+    					"stretch"
+    				],
+    				types: [
+    				],
+    				mapping: {
+    					"stretch stretch": "stretch",
+    					"repeat repeat": "repeat",
+    					"round round": "round",
+    					"space space": "space"
+    				}
+    			},
+    			"mask-border-mode": {
+    				keywords: [
+    					"luminance",
+    					"alpha"
+    				],
+    				"default": [
+    					"alpha"
+    				],
+    				types: [
+    				]
+    			}
+    		}
+    	},
+    	"mask-border-source": {
+    		map: "mask-border",
+    		shorthand: "mask-border"
+    	},
+    	"mask-border-slice": {
+    		map: "mask-border",
+    		shorthand: "mask-border"
+    	},
+    	"mask-border-width": {
+    		map: "mask-border",
+    		shorthand: "mask-border"
+    	},
+    	"mask-border-outset": {
+    		map: "mask-border",
+    		shorthand: "mask-border"
+    	},
+    	"mask-border-repeat": {
+    		map: "mask-border",
+    		shorthand: "mask-border"
+    	},
+    	"mask-border-mode": {
+    		map: "mask-border",
+    		shorthand: "mask-border"
     	},
     	container: {
     		shorthand: "container",
@@ -31008,6 +31401,74 @@
     		map: "border-inline",
     		shorthand: "border-inline"
     	},
+    	"-webkit-border-before": {
+    		shorthand: "-webkit-border-before",
+    		pattern: "-webkit-border-before-width -webkit-border-before-color -webkit-border-before-style",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"0",
+    			"none"
+    		],
+    		properties: {
+    			"-webkit-border-before-width": {
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"medium"
+    				],
+    				keywords: [
+    					"thin",
+    					"medium",
+    					"thick"
+    				]
+    			},
+    			"-webkit-border-before-color": {
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"-webkit-border-before-style": {
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"hidden",
+    					"dotted",
+    					"dashed",
+    					"solid",
+    					"double",
+    					"groove",
+    					"ridge",
+    					"inset",
+    					"outset"
+    				]
+    			}
+    		}
+    	},
+    	"-webkit-border-before-width": {
+    		map: "-webkit-border-before",
+    		shorthand: "-webkit-border-before"
+    	},
+    	"-webkit-border-before-color": {
+    		map: "-webkit-border-before",
+    		shorthand: "-webkit-border-before"
+    	},
+    	"-webkit-border-before-style": {
+    		map: "-webkit-border-before",
+    		shorthand: "-webkit-border-before"
+    	},
     	"list-style": {
     		shorthand: "list-style",
     		pattern: "list-style-type list-style-position list-style-image",
@@ -31036,7 +31497,7 @@
     					"none"
     				],
     				keywords: [
-    					"node"
+    					"none"
     				],
     				types: [
     					"UrlFunc",
@@ -31592,6 +32053,239 @@
     		map: "background",
     		shorthand: "background"
     	},
+    	mask: {
+    		shorthand: "mask",
+    		pattern: "mask-image mask-mode mask-composite mask-origin mask-clip mask-repeat mask-position mask-size",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"0 0",
+    			"none",
+    			"auto",
+    			"repeat",
+    			"border-box",
+    			"add",
+    			"match-source"
+    		],
+    		multiple: true,
+    		set: {
+    			"mask-origin": [
+    				"mask-clip"
+    			]
+    		},
+    		separator: {
+    			typ: "Comma"
+    		},
+    		properties: {
+    			"mask-image": {
+    				types: [
+    					"UrlFunc",
+    					"ImageFunc"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none"
+    				]
+    			},
+    			"mask-position": {
+    				multiple: true,
+    				types: [
+    					"Perc",
+    					"Length"
+    				],
+    				"default": [
+    					"0 0",
+    					"top left",
+    					"left top"
+    				],
+    				keywords: [
+    					"top",
+    					"left",
+    					"center",
+    					"bottom",
+    					"right"
+    				],
+    				mapping: {
+    					left: "0",
+    					right: "100%",
+    					center: "50%",
+    					top: "50% 0",
+    					bottom: "50% 100%",
+    					"0%": "0",
+    					"left top": "0 0",
+    					"top left": "0 0",
+    					"right top": "100% 0",
+    					"top right": "100% 0",
+    					"left bottom": "0 100%",
+    					"bottom left": "0 100%",
+    					"right bottom": "100% 100%",
+    					"bottom right": "100% 100%",
+    					"center top": "50% 0",
+    					"top center": "50% 0",
+    					"center bottom": "50% 100%",
+    					"bottom center": "50% 100%",
+    					"left center": "0",
+    					"center left": "0",
+    					"right center": "100%",
+    					"center right": "100%",
+    					"center center": "50%",
+    					"50% 50%": "50%",
+    					"0 50%": "0",
+    					"100% 50%": "100%"
+    				},
+    				constraints: {
+    					mapping: {
+    						max: 2
+    					}
+    				}
+    			},
+    			"mask-size": {
+    				multiple: true,
+    				previous: "mask-position",
+    				prefix: {
+    					typ: "Literal",
+    					val: "/"
+    				},
+    				types: [
+    					"Perc",
+    					"Length"
+    				],
+    				"default": [
+    					"auto",
+    					"auto auto"
+    				],
+    				keywords: [
+    					"auto",
+    					"cover",
+    					"contain"
+    				],
+    				mapping: {
+    					"auto auto": "auto"
+    				}
+    			},
+    			"mask-repeat": {
+    				types: [
+    				],
+    				"default": [
+    					"repeat"
+    				],
+    				multiple: true,
+    				keywords: [
+    					"repeat-x",
+    					"repeat-y",
+    					"repeat-block",
+    					"repeat-inline",
+    					"repeat",
+    					"space",
+    					"round",
+    					"no-repeat"
+    				],
+    				mapping: {
+    					"repeat no-repeat": "repeat-x",
+    					"no-repeat repeat": "repeat-y",
+    					"repeat repeat": "repeat",
+    					"space space": "space",
+    					"round round": "round",
+    					"no-repeat no-repeat": "no-repeat"
+    				}
+    			},
+    			"mask-origin": {
+    				types: [
+    				],
+    				"default": [
+    					"border-box"
+    				],
+    				keywords: [
+    					"content-box",
+    					"padding-box",
+    					"border-box",
+    					"margin-box",
+    					"half-border-box",
+    					"fill-box",
+    					"stroke-box",
+    					"view-box"
+    				]
+    			},
+    			"mask-clip": {
+    				types: [
+    				],
+    				"default": [
+    					"border-box"
+    				],
+    				keywords: [
+    					"content-box",
+    					"padding-box",
+    					"border-box",
+    					"margin-box",
+    					"half-border-box",
+    					"fill-box",
+    					"stroke-box",
+    					"view-box",
+    					"no-clip"
+    				]
+    			},
+    			"mask-composite": {
+    				types: [
+    				],
+    				"default": [
+    					"add"
+    				],
+    				keywords: [
+    					"add",
+    					"subtract",
+    					"intersect",
+    					"exclude"
+    				]
+    			},
+    			"mask-mode": {
+    				types: [
+    				],
+    				"default": [
+    					"match-source"
+    				],
+    				keywords: [
+    					"alpha",
+    					"luminance",
+    					"match-source"
+    				]
+    			}
+    		}
+    	},
+    	"mask-image": {
+    		map: "mask",
+    		shorthand: "mask"
+    	},
+    	"mask-position": {
+    		map: "mask",
+    		shorthand: "mask"
+    	},
+    	"mask-size": {
+    		map: "mask",
+    		shorthand: "mask"
+    	},
+    	"mask-repeat": {
+    		map: "mask",
+    		shorthand: "mask"
+    	},
+    	"mask-origin": {
+    		map: "mask",
+    		shorthand: "mask"
+    	},
+    	"mask-clip": {
+    		map: "mask",
+    		shorthand: "mask"
+    	},
+    	"mask-composite": {
+    		map: "mask",
+    		shorthand: "mask"
+    	},
+    	"mask-mode": {
+    		map: "mask",
+    		shorthand: "mask"
+    	},
     	"grid-area": {
     		shorthand: "grid-area",
     		pattern: "grid-row-start grid-column-start grid-row-end grid-column-end",
@@ -32023,6 +32717,11 @@
     		"overscroll-behavior-block",
     		"overscroll-behavior-inline"
     	],
+    	"contain-intrinsic-size": [
+    		"all",
+    		"contain-intrinsic-block-size",
+    		"contain-intrinsic-inline-size"
+    	],
     	"margin-inline": [
     		"all",
     		"-moz-margin-end",
@@ -32289,6 +32988,17 @@
     		"-moz-border-image",
     		"border"
     	],
+    	"mask-border": [
+    		"all",
+    		"-webkit-mask",
+    		"-webkit-mask-box-image",
+    		"-webkit-mask-box-image-outset",
+    		"-webkit-mask-box-image-repeat",
+    		"-webkit-mask-box-image-slice",
+    		"-webkit-mask-box-image-source",
+    		"-webkit-mask-box-image-width",
+    		"mask"
+    	],
     	container: [
     		"all"
     	],
@@ -32340,6 +33050,37 @@
     	"text-emphasis": [
     		"all"
     	],
+    	"-webkit-border-before": [
+    		"all",
+    		"border",
+    		"border-block",
+    		"border-block-color",
+    		"border-block-start",
+    		"border-block-start-color",
+    		"border-block-start-style",
+    		"border-block-start-width",
+    		"border-block-style",
+    		"border-block-width",
+    		"border-bottom",
+    		"border-bottom-color",
+    		"border-bottom-style",
+    		"border-bottom-width",
+    		"border-color",
+    		"border-left",
+    		"border-left-color",
+    		"border-left-style",
+    		"border-left-width",
+    		"border-right",
+    		"border-right-color",
+    		"border-right-style",
+    		"border-right-width",
+    		"border-style",
+    		"border-top",
+    		"border-top-color",
+    		"border-top-style",
+    		"border-top-width",
+    		"border-width"
+    	],
     	"list-style": [
     		"all"
     	],
@@ -32381,6 +33122,30 @@
     		"background-position-inline",
     		"background-position-x",
     		"background-position-y"
+    	],
+    	mask: [
+    		"all",
+    		"-webkit-mask",
+    		"-webkit-mask-box-image",
+    		"-webkit-mask-box-image-outset",
+    		"-webkit-mask-box-image-repeat",
+    		"-webkit-mask-box-image-slice",
+    		"-webkit-mask-box-image-source",
+    		"-webkit-mask-box-image-width",
+    		"-webkit-mask-clip",
+    		"-webkit-mask-composite",
+    		"-webkit-mask-image",
+    		"-webkit-mask-origin",
+    		"-webkit-mask-position",
+    		"-webkit-mask-repeat",
+    		"-webkit-mask-size",
+    		"mask-border",
+    		"mask-border-mode",
+    		"mask-border-outset",
+    		"mask-border-repeat",
+    		"mask-border-slice",
+    		"mask-border-source",
+    		"mask-border-width"
     	],
     	"grid-area": [
     		"all",
@@ -33708,7 +34473,13 @@
      * @param properties
      */
     function matchType(arena, val, properties) {
-        const typ = arena.dataTypes[val];
+        let typ = arena.dataTypes[val];
+        // `light-dark()` whose arguments are not colors is an image: `light-dark(url(a.png), url(b.png))`
+        if (typ === exports.EnumToken.ColorTokenType &&
+            arena.colorType[val] === exports.ColorType.LIGHT_DARK &&
+            !isColor(arena, val)) {
+            typ = exports.EnumToken.ImageFunctionTokenType;
+        }
         if ((typ === exports.EnumToken.IdenTokenType &&
             // a property may have no keyword (`text-emphasis-color`)
             properties.keywords?.includes(arena.resolveString(arena.stringValue[val]))) ||
@@ -35741,6 +36512,8 @@
         "container",
         "grid-area",
         "border-image",
+        "mask-border",
+        "mask",
         "view-timeline",
         "scroll-timeline",
         "-webkit-text-stroke",
@@ -46922,9 +47695,8 @@
                         });
                         return false;
                     }
-                    if (isColor(arena, children[0]) && isColor(arena, children[1])) {
-                        return true;
-                    }
+                    // the arguments are colors: `light-dark(red, none)` is not a color, `none` is not a color channel
+                    return isColor(arena, children[0]) && isColor(arena, children[1]);
                 }
                 // adding numbers and percentages is disallowed
                 // https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/lch#defining_relative_color_output_channel_components:~:text=Adding%20a%20%3Cpercentage%3E%20to%20a%20%3Cnumber%3E%2C%20for%20example%2C%20doesn%27t%20work
@@ -50860,26 +51632,6 @@
      * @param options
      * @param errors
      */
-    /**
-     * true if a token is `light-dark()` of two images: `light-dark( [ <image> | none ] , [ <image> | none ] )`
-     * @param arena
-     * @param token
-     */
-    function isLightDarkImage(arena, token) {
-        if (!equalsIgnoreCase("light-dark", arena.resolveString(arena.stringValue[token]))) {
-            return false;
-        }
-        const values = arena
-            .tokens(token)
-            .filter((value) => arena.dataTypes[value] !== exports.EnumToken.WhitespaceTokenType &&
-            arena.dataTypes[value] !== exports.EnumToken.CommentTokenType);
-        return (values.length === 3 &&
-            arena.dataTypes[values[1]] === exports.EnumToken.CommaTokenType &&
-            [values[0], values[2]].every((value) => arena.dataTypes[value] === exports.EnumToken.UrlFunctionTokenType ||
-                arena.dataTypes[value] === exports.EnumToken.ImageFunctionTokenType ||
-                (arena.dataTypes[value] === exports.EnumToken.IdenTokenType &&
-                    equalsIgnoreCase("none", arena.resolveString(arena.stringValue[value])))));
-    }
     function parseDeclaration(arena, tokens, parent, options, errors) {
         const name = tokens.shift();
         let i;
@@ -51131,14 +51883,18 @@
                             arena.setTokenList(tokens[index], [buildExpression(arena, arena.tokens(tokens[index]))]);
                         }
                         else if (arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType) {
-                            if (isColor(arena, tokens[index])) {
-                                parseColor(arena, tokens[index]);
-                            }
-                            else if (isLightDarkImage(arena, tokens[index])) {
-                                // `light-dark( [ <image> | none ] , [ <image> | none ] )`
-                                arena.dataTypes[tokens[index]] = exports.EnumToken.ImageFunctionTokenType;
-                            }
-                            else {
+                            // the color type is set from the name of the function
+                            const unit = arena.unit[tokens[index]];
+                            const valid = isColor(arena, tokens[index]);
+                            parseColor(arena, tokens[index]);
+                            // `light-dark()` is a color or an image, it is validated with its definition
+                            // (`light-dark() = <light-dark-color> | <light-dark-image>`):
+                            // `light-dark(url(a.png), var(--a))`
+                            if (!valid &&
+                                !(arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType &&
+                                    arena.colorType[tokens[index]] === exports.ColorType.LIGHT_DARK)) {
+                                arena.colorType[tokens[index]] = exports.ColorType.NONE;
+                                arena.unit[tokens[index]] = unit;
                                 success = false;
                                 arena.dataTypes[tokens[index]] = exports.EnumToken.FunctionTokenType;
                                 errors.push({
@@ -56381,8 +57137,10 @@
                         });
                     }
                 }
+                // the conditions are rendered as they are written: the values are not minified, `light-dark()` is not
+                // replaced with its arguments. `@supports (color: light-dark(red, red))` is not `@supports (color: red)`
                 // @ts-expect-error
-                options = { ...options, minify: false, convertColor: false };
+                options = { ...options, minify: false, minifyValues: false, convertColor: false };
                 atRuleEnd = stream.at(-1) ?? atRule;
                 atRuleTokens = stream.slice();
                 atRuleState = success ? exports.EnumAstNodeStatus.Validated : exports.EnumAstNodeStatus.Invalid;

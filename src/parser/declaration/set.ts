@@ -8,6 +8,8 @@ import { isOkLabClose } from "../../syntax/color/utils/distance.ts";
 import { convertColor } from "../../syntax/color/color.ts";
 import { getOKLABComponents } from "../../syntax/color/oklab.ts";
 import { ColorType } from "../../ast/types.ts";
+import { lowercase } from "../utils/text.ts";
+import { renderValue } from "../../printer/render.ts";
 
 /**
  * the alpha of a color
@@ -37,36 +39,55 @@ function eqValue(arena: AstArena, a: Token, b: Token): boolean {
     );
 }
 
+/**
+ * true if two values of the sides are equal: the same value, or two zeros when one of them is a length (`0` and `0px`)
+ * @param arena
+ * @param t
+ * @param k
+ */
+function isSameValue(arena: AstArena, t: Token, k: Token): boolean {
+    if (
+        // inlined: arena.isNumeric(t)
+        numericTokenTypes.has(arena.dataTypes[t]) &&
+        // inlined: arena.isNumeric(k)
+        numericTokenTypes.has(arena.dataTypes[k]) &&
+        arena.numericValue[t] === 0 &&
+        arena.numericValue[k] === 0 &&
+        !arena.hasFraction(t) &&
+        !arena.hasFraction(k) &&
+        (isLength(arena, k) || isLength(arena, t))
+    ) {
+        return true;
+    }
+
+    return eqValue(arena, t, k);
+}
+
+/**
+ * the index of the value of a side: the values of the omitted sides are the values of the opposite sides (`margin: 1px
+ * 2px` is `margin: 1px 2px 1px 2px`)
+ * @param index the index of the side
+ * @param count the number of values
+ */
+function sideIndex(index: number, count: number): number {
+    while (index > 0 && index >= count) {
+        if (index > 1) {
+            index %= 2;
+        } else {
+            index = 0;
+            break;
+        }
+    }
+
+    return index;
+}
+
 function dedup(arena: AstArena, values: Token[][]): Token[][] {
     for (const value of values) {
         let i: number = value.length;
 
         while (i-- > 1) {
-            const t: Token = value[i];
-            const k: Token = value[i === 1 ? 0 : i % 2];
-
-            if (
-                // inlined: arena.isNumeric(t)
-                numericTokenTypes.has(arena.dataTypes[t]) &&
-                // inlined: arena.isNumeric(k)
-                numericTokenTypes.has(arena.dataTypes[k]) &&
-                arena.numericValue[t] === 0 &&
-                arena.numericValue[k] === 0 &&
-                !arena.hasFraction(t) &&
-                !arena.hasFraction(k)
-            ) {
-                if (
-                    (arena.dataTypes[t] === EnumToken.NumberTokenType && isLength(arena, k)) ||
-                    (arena.dataTypes[k] === EnumToken.NumberTokenType && isLength(arena, t)) ||
-                    isLength(arena, k) ||
-                    isLength(arena, t)
-                ) {
-                    value.splice(i, 1);
-                    continue;
-                }
-            }
-
-            if (eqValue(arena, t, k)) {
+            if (isSameValue(arena, value[i], value[i === 1 ? 0 : i % 2])) {
                 value.splice(i, 1);
                 continue;
             }
@@ -76,6 +97,70 @@ function dedup(arena: AstArena, values: Token[][]): Token[][] {
     }
 
     return values;
+}
+
+/**
+ * the values of the sides that repeat the opposite sides are omitted, see {@link dedup}. a value is a list of tokens:
+ * `auto 100px auto 100px` is `auto 100px`
+ * @param arena
+ * @param values
+ */
+function dedupComponents(arena: AstArena, values: Token[][]): Token[][] {
+    let i: number = values.length;
+
+    while (i-- > 1) {
+        const a: Token[] = values[i];
+        const b: Token[] = values[i === 1 ? 0 : i % 2];
+
+        if (a.length === b.length && a.every((token: Token, index: number) => isSameValue(arena, token, b[index]))) {
+            values.splice(i, 1);
+            continue;
+        }
+
+        break;
+    }
+
+    return values;
+}
+
+/**
+ * true if a value contains var(), env() or if(), at any depth: the value is computed when it is used. the longhands
+ * are merged when their values are identical, an invalid value would invalidate the other values of the shorthand
+ * (`contain-intrinsic-width: var(--a); contain-intrinsic-height: 100px` is kept)
+ * @param arena
+ * @param tokens
+ */
+function isComputedLater(arena: AstArena, tokens: Token[]): boolean {
+    for (const token of tokens) {
+        if (
+            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenType ||
+            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenDefType ||
+            (arena.firstToken[token] !== 0 && isComputedLater(arena, arena.tokens(token)))
+        ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * the tokens separated by a whitespace
+ * @param arena
+ * @param tokens
+ */
+function spaced(arena: AstArena, tokens: Token[]): Token[] {
+    const result: Token[] = [];
+
+    for (const token of tokens) {
+        if (result.length > 0) {
+            result.push(arena.createToken(EnumToken.WhitespaceTokenType));
+        }
+
+        result.push(token);
+    }
+
+    return result;
 }
 
 /**
@@ -100,7 +185,23 @@ export class PropertySet {
         if (nam === this.config.shorthand) {
             this.declarations = new Map<string, AstDeclaration>();
         } else {
+            // the shorthand is not expanded when a value that follows it contains var(), env() or if(): the declarations
+            // are kept as they are written. `margin: 1px; margin-top: var(--a)` is kept
+            if (
+                this.declarations.has(this.config.shorthand) &&
+                (this.declarations.size > 1 || isComputedLater(arena, arena.tokens(declaration)))
+            ) {
+                this.declarations.set(nam, declaration);
+                return this;
+            }
+
             // expand shorthand
+            if (this.declarations.has(this.config.shorthand) && this.config.modifiers != null) {
+                this.expand();
+                this.declarations.set(nam, declaration);
+                return this;
+            }
+
             if (this.declarations.has(this.config.shorthand)) {
                 let isValid: boolean = true;
                 let current: number = -1;
@@ -168,14 +269,7 @@ export class PropertySet {
                                 );
                             }
 
-                            while (index > 0 && index >= values.length) {
-                                if (index > 1) {
-                                    index %= 2;
-                                } else {
-                                    index = 0;
-                                    break;
-                                }
-                            }
+                            index = sideIndex(index, values.length);
 
                             const node: AstDeclaration = this.declarations.get(property)!;
 
@@ -195,6 +289,105 @@ export class PropertySet {
 
         this.declarations.set(nam, declaration);
         return this;
+    }
+
+    /**
+     * true if a token is a value of the properties: a type or a keyword of the configuration
+     * @param token
+     */
+    protected accepts(token: Token): boolean {
+        const arena: AstArena = this.arena;
+        const typ: EnumToken = arena.dataTypes[token];
+
+        return (
+            // @ts-expect-error
+            this.config.types.some((t) => typ == EnumToken[t]) ||
+            (typ === EnumToken.NumberTokenType &&
+                arena.numericValue[token] === 0 &&
+                (this.config.types.includes("Length") ||
+                    this.config.types.includes("Angle") ||
+                    this.config.types.includes("Dimension"))) ||
+            (typ === EnumToken.IdenTokenType &&
+                this.config.keywords.includes(lowercase(arena.resolveString(arena.stringValue[token]))))
+        );
+    }
+
+    /**
+     * the values of the properties of a set with `modifiers`: a value is a modifier followed by a value, or a value.
+     * `auto 100px none` is `auto 100px` and `none`
+     * @param tokens
+     * @param validate the values are a type or a keyword of the configuration
+     * @returns null if a modifier is not followed by a value, or if a value is not valid
+     */
+    protected components(tokens: Token[], validate: boolean): Token[][] | null {
+        const arena: AstArena = this.arena;
+        const modifiers: string[] = this.config.modifiers ?? [];
+        const result: Token[][] = [];
+        let modifier: Token | null = null;
+
+        for (const token of tokens) {
+            const typ: EnumToken = arena.dataTypes[token];
+
+            if (typ === EnumToken.WhitespaceTokenType || typ === EnumToken.CommentTokenType) {
+                continue;
+            }
+
+            if (
+                typ === EnumToken.IdenTokenType &&
+                modifiers.includes(lowercase(arena.resolveString(arena.stringValue[token])))
+            ) {
+                if (modifier !== null) {
+                    return null;
+                }
+
+                modifier = token;
+                continue;
+            }
+
+            if (validate && !this.accepts(token)) {
+                return null;
+            }
+
+            result.push(modifier === null ? [token] : [modifier, token]);
+            modifier = null;
+        }
+
+        return modifier === null ? result : null;
+    }
+
+    /**
+     * the shorthand of a set with `modifiers` is expanded into its properties: `contain-intrinsic-size: auto 100px`
+     * is `contain-intrinsic-width: auto 100px; contain-intrinsic-height: auto 100px`. the shorthand is kept when a
+     * value is not valid
+     */
+    protected expand(): void {
+        const arena: AstArena = this.arena;
+        const values: Token[][] | null = this.components(
+            arena.tokens(this.declarations.get(this.config.shorthand)!),
+            true,
+        );
+
+        if (values === null || values.length === 0 || values.length > this.config.properties.length) {
+            return;
+        }
+
+        this.declarations.delete(this.config.shorthand);
+
+        this.config.properties.forEach((property: string, index: number) => {
+            this.declarations.set(
+                property,
+                arena.createDeclaration(
+                    EnumToken.DeclarationNodeType,
+                    property,
+                    spaced(
+                        arena,
+                        values[sideIndex(index, values.length)].map((token: Token): Token => arena.clone(token, true)),
+                    ),
+                    null,
+                    null,
+                ),
+            );
+        });
     }
 
     isShortHand(): boolean {
@@ -246,7 +439,18 @@ export class PropertySet {
 
                 // the values that can be computed from the previous ones are omitted: `margin: 1px 1px` is `margin: 1px`,
                 // `border-color: red #f00` is `border-color: red`
-                if (this.config.separator == null) {
+                if (this.config.modifiers != null) {
+                    // a value is a modifier and the value that follows it: `auto 100px auto 100px` is `auto 100px`
+                    const components: Token[][] | null = this.components(val, false);
+
+                    if (components !== null) {
+                        val.length = 0;
+
+                        for (const component of dedupComponents(arena, components)) {
+                            val.push(...component);
+                        }
+                    }
+                } else if (this.config.separator == null) {
                     dedup(arena, [val]);
                 }
 
@@ -268,6 +472,81 @@ export class PropertySet {
             }
 
             return values[Symbol.iterator]();
+        } else if (
+            this.config.properties.some((property: string): boolean =>
+                isComputedLater(arena, arena.tokens(this.declarations.get(property)!)),
+            )
+        ) {
+            // a value contains var(), env() or if(): the properties are merged when their values are identical.
+            // `margin-top: var(--a); margin-right: var(--a); margin-bottom: var(--a); margin-left: var(--a)` is
+            // `margin: var(--a)`, `margin-top: var(--a); margin-right: 1px; ...` is kept. the values of a set whose
+            // properties have several values (`border-radius`) are kept: `var(--a)` may be one or two values of a corner
+            if (this.config.separator != null) {
+                return [...declarations.values()][Symbol.iterator]();
+            }
+
+            const values: Token[][] = this.config.properties.map((property: string): Token[] =>
+                arena
+                    .tokens(this.declarations.get(property)!)
+                    .filter(
+                        (token: Token): boolean =>
+                            arena.dataTypes[token] !== EnumToken.WhitespaceTokenType &&
+                            arena.dataTypes[token] !== EnumToken.CommentTokenType,
+                    ),
+            );
+            const render = (tokens: Token[]): string =>
+                tokens.map((token: Token): string => renderValue(arena, token, { minify: true })).join(" ");
+            const value: string = render(values[0]);
+
+            if (!values.every((tokens: Token[]): boolean => render(tokens) === value)) {
+                return [...declarations.values()][Symbol.iterator]();
+            }
+
+            iterator = [
+                arena.createDeclaration(
+                    EnumToken.DeclarationNodeType,
+                    this.config.shorthand,
+                    spaced(
+                        arena,
+                        values[0].map((token: Token): Token => arena.clone(token, true)),
+                    ),
+                    null,
+                    null,
+                ),
+            ][Symbol.iterator]();
+        } else if (this.config.modifiers != null) {
+            // the value of each property is a modifier and a value, or a value: `contain-intrinsic-width: auto 100px;
+            // contain-intrinsic-height: none` is `contain-intrinsic-size: auto 100px none`
+            const values: Token[][] = [];
+
+            for (const property of this.config.properties) {
+                const components: Token[][] | null = this.components(
+                    arena.tokens(this.declarations.get(property)!),
+                    false,
+                );
+
+                if (components === null || components.length !== 1) {
+                    return [...declarations.values()][Symbol.iterator]();
+                }
+
+                values.push(components[0]);
+            }
+
+            iterator = [
+                arena.createDeclaration(
+                    EnumToken.DeclarationNodeType,
+                    this.config.shorthand,
+                    spaced(
+                        arena,
+                        dedupComponents(arena, values)
+                            .flat()
+                            // tokens are shared with the original declarations
+                            .map((token: Token): Token => (arena.parents[token] !== 0 ? arena.clone(token, true) : token)),
+                    ),
+                    null,
+                    null,
+                ),
+            ][Symbol.iterator]();
         } else {
             const values: Token[][] = [];
             this.config.properties.forEach((property: string) => {
