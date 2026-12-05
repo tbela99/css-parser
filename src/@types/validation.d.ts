@@ -61,6 +61,29 @@ export declare interface ValidationMediaFeature {
      * media feature values
      */
     values?: Array<string> | Array<number>;
+    /**
+     * the range of the value of a numeric media feature, the bounds are included. `max` is optional: there is no upper
+     * bound. the bounds of a length are in `px`, the bounds of a resolution are in `dppx`.
+     *
+     * the range applies to a value the feature is equal to: `(horizontal-viewport-segments: 0)` is invalid with
+     * `{"min": 1}`. the value a feature is compared to is not restricted: `(horizontal-viewport-segments > 0)` is valid
+     */
+    range?: MediaFeatureRange;
+}
+
+/**
+ * the range of the value of a numeric media feature, see {@link ValidationMediaFeature.range}
+ * @internal
+ */
+export declare interface MediaFeatureRange {
+    /**
+     * the minimum value, included
+     */
+    min: number;
+    /**
+     * the maximum value, included
+     */
+    max?: number;
 }
 
 /**

@@ -372,9 +372,11 @@ function parseMediaqueryList(arena, stream, options) {
                                     }
                                 }
                             }
-                            const mfValue = isMFValue(arena, name, values, mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
-                                mFLT.has(arena.dataTypes[stack[stack.length - 1]]) ||
-                                arena.dataTypes[stack[stack.length - 1]] === EnumToken.DelimTokenType);
+                            // `<`, `<=`, `>` and `>=` compare the feature with the value: the value is not
+                            // restricted by the range of the feature, `(horizontal-viewport-segments > 0)`
+                            const isComparison = mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
+                                mFLT.has(arena.dataTypes[stack[stack.length - 1]]);
+                            const mfValue = isMFValue(arena, name, values, isComparison || arena.dataTypes[stack[stack.length - 1]] === EnumToken.DelimTokenType, !isComparison);
                             if (!mfValue.success) {
                                 success = false;
                                 const arr = values;
@@ -386,7 +388,15 @@ function parseMediaqueryList(arena, stream, options) {
                                         options.source.file,
                                         ...options.source.lineStarts.getOffsets(arena.getSpanStart(arr[0])),
                                     ],
-                                    message: `${mfValue.isValueAllowed === false ? "invalid <mf-name>" : "expected <mf-value>"}`,
+                                    message: mfValue.isValueAllowed === false
+                                        ? "invalid <mf-name>"
+                                        : mfValue.range != null
+                                            ? `expected <mf-value> ${mfValue.range.max == null
+                                                ? `>= ${mfValue.range.min}`
+                                                : mfValue.range.min == null
+                                                    ? `<= ${mfValue.range.max}`
+                                                    : `in the range [${mfValue.range.min}, ${mfValue.range.max}]`}`
+                                            : "expected <mf-value>",
                                 });
                                 break;
                             }

@@ -5,6 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
+import { isWildCardType } from '../../syntax/constants.js';
 import { numericTokenTypes } from '../../ast/arena.js';
 import { eqToken } from '../utils/eq.js';
 import { EnumToken, EnumAstNodeStatus, ColorType } from '../../ast/types.js';
@@ -110,7 +111,7 @@ function dedupComponents(arena, values) {
     return values;
 }
 /**
- * true if a value contains var(), env() or if(), at any depth: the value is computed when it is used. the longhands
+ * true if a value contains var(), env(), if() or attr(), at any depth: the value is computed when it is used. the longhands
  * are merged when their values are identical, an invalid value would invalidate the other values of the shorthand
  * (`contain-intrinsic-width: var(--a); contain-intrinsic-height: 100px` is kept)
  * @param arena
@@ -118,8 +119,7 @@ function dedupComponents(arena, values) {
  */
 function isComputedLater(arena, tokens) {
     for (const token of tokens) {
-        if (arena.dataTypes[token] === EnumToken.WildCardFunctionTokenType ||
-            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenDefType ||
+        if (isWildCardType(arena.dataTypes[token]) ||
             (arena.firstToken[token] !== 0 && isComputedLater(arena, arena.tokens(token)))) {
             return true;
         }

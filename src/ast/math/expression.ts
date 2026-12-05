@@ -800,7 +800,7 @@ function toRadians(arena: AstArena, token: Token): Token {
  * @param unit lowercase
  * @param value
  */
-function canonicalValue(type: EnumToken, unit: string, value: number): number | null {
+export function canonicalValue(type: EnumToken, unit: string, value: number): number | null {
     switch (type) {
         case EnumToken.LengthTokenType:
             switch (unit) {

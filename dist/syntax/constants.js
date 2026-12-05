@@ -34,6 +34,7 @@ const tokensfuncDefMap = new Map([
     [EnumToken.TimingFunctionTokenDefType, EnumToken.TimingFunctionTokenType],
     [EnumToken.CustomFunctionTokenDefType, EnumToken.CustomFunctionTokenType],
     [EnumToken.WildCardFunctionTokenDefType, EnumToken.WildCardFunctionTokenType],
+    [EnumToken.AttrFunctionTokenDefType, EnumToken.AttrFunctionTokenType],
     [EnumToken.TimelineFunctionTokenDefType, EnumToken.TimelineFunctionTokenType],
     [EnumToken.GridTemplateFuncTokenDefType, EnumToken.GridTemplateFuncTokenType],
     [EnumToken.SupportsFunctionTokenDefType, EnumToken.SupportsFunctionTokenType],
@@ -125,6 +126,30 @@ const pseudoElements = [
     "::first-letter",
 ];
 const wildCardFuncs = ["var", "env", "if"];
+/**
+ * the functions of the token type {@link EnumToken.AttrFunctionTokenType}
+ */
+const attrFuncs = ["attr"];
+/**
+ * true if the token type is a wildcard function, substituted by any value: `var()`, `env()`, `if()` and `attr()`
+ * @param type
+ */
+function isWildCardType(type) {
+    return (type === EnumToken.WildCardFunctionTokenType ||
+        type === EnumToken.WildCardFunctionTokenDefType ||
+        type === EnumToken.AttrFunctionTokenType ||
+        type === EnumToken.AttrFunctionTokenDefType);
+}
+/**
+ * true if the token type is a function that may be substituted by any value: a wildcard function (see
+ * {@link isWildCardType}) or a custom function call (`--fn()`)
+ * @param type
+ */
+function isSubstitutionType(type) {
+    return (isWildCardType(type) ||
+        type === EnumToken.CustomFunctionTokenType ||
+        type === EnumToken.CustomFunctionTokenDefType);
+}
 const mathFuncs = [
     "minmax",
     "repeat",
@@ -518,4 +543,4 @@ const trimTokenSpace = new Set([
 ]);
 const combinators = ["+", ">", "~", "||", "|"];
 
-export { COLORS_NAMES, D50, LOC, NAMES_COLORS, anglePrecision, colorDistancePrecision, colorFuncColorSpace, colorPrecision, colorRange, colorsFunc, combinators, containerFunc, deprecatedSystemColors, e, epsilon, funcLike, gridTemplateFunc, imageFunc, isFunctionDefType, isFunctionType, k, mFGT, mFLT, mathFuncs, mediaTypes, nonStandardColors, pageMarginBoxType, pseudoElements, regMatchLinearGradient, regMatchRadialGradient, supportFunc, systemColors, timelineFunc, timingFunc, tokensMap, tokensfuncDefMap, tokensfuncSet, transformFunctions, trimTokenSpace, urlFunc, urlTokenMatcher, validationUnits, whenElseFunc, wildCardFuncs };
+export { COLORS_NAMES, D50, LOC, NAMES_COLORS, anglePrecision, attrFuncs, colorDistancePrecision, colorFuncColorSpace, colorPrecision, colorRange, colorsFunc, combinators, containerFunc, deprecatedSystemColors, e, epsilon, funcLike, gridTemplateFunc, imageFunc, isFunctionDefType, isFunctionType, isSubstitutionType, isWildCardType, k, mFGT, mFLT, mathFuncs, mediaTypes, nonStandardColors, pageMarginBoxType, pseudoElements, regMatchLinearGradient, regMatchRadialGradient, supportFunc, systemColors, timelineFunc, timingFunc, tokensMap, tokensfuncDefMap, tokensfuncSet, transformFunctions, trimTokenSpace, urlFunc, urlTokenMatcher, validationUnits, whenElseFunc, wildCardFuncs };

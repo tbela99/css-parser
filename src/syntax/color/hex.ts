@@ -1,7 +1,7 @@
 import type { Token } from "../../@types/index.d.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
-import { color2srgbvalues, getNumber } from "./color.ts";
+import { color2srgbvalues, getNumber, minmax } from "./color.ts";
 import { cmyk2rgbvalues, hsl2rgbvalues, hwb2rgbvalues, srgb2rgb } from "./rgb.ts";
 import { getColorComponents } from "./utils/components.ts";
 import { lab2srgbvalues, lch2srgbvalues, oklab2srgbvalues, oklch2srgbvalues } from "./srgb.ts";
@@ -163,13 +163,20 @@ export function rgb2hexvalues(arena: AstArena, token: Token): string | null {
         return null;
     }
 
+    // the channels and the alpha out of range are clamped: `rgb(300 0 0 / 2)` is `red`
     for (let i = 0; i < 3; i++) {
         t = components[i];
 
         value += (
             arena.dataTypes[t] === EnumToken.Iden && arena.resolveString(arena.stringValue[t]) === "none"
                 ? "0"
-                : Math.round(getNumber(arena, t) * (arena.dataTypes[t] === EnumToken.PercentageTokenType ? 255 : 1))
+                : minmax(
+                      Math.round(
+                          getNumber(arena, t) * (arena.dataTypes[t] === EnumToken.PercentageTokenType ? 255 : 1),
+                      ),
+                      0,
+                      255,
+                  )
         )
             .toString(16)
             .padStart(2, "0");
@@ -180,12 +187,12 @@ export function rgb2hexvalues(arena: AstArena, token: Token): string | null {
         t = components[3];
 
         // @ts-ignore
-        const v: number = getNumber(arena, t);
+        const v: number = minmax(getNumber(arena, t), 0, 1);
 
         // @ts-ignore
         if (v < 1) {
             // @ts-ignore
-            value += Math.round(255 * getNumber(arena, t))
+            value += Math.round(255 * v)
                 .toString(16)
                 .padStart(2, "0");
         }

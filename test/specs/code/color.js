@@ -1,6 +1,9 @@
 import { okLabDistance } from "../../../dist/syntax/color/utils/distance.js";
 import { parseString } from "../../../dist/parser/parse.js";
 import { AstArena } from "../../../dist/ast/arena.js";
+import { convertColor } from "../../../dist/syntax/color/color.js";
+import { EnumAstNodeStatus } from "../../../dist/ast/types.js";
+import { isColor, isValidColor } from "../../../dist/syntax/syntax.js";
 
 // arena used by the color distance tests
 const arena = new AstArena();
@@ -41,20 +44,20 @@ export function run(
             );
         });
         it("hwb #3", function () {
+            // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid
             return parse(`.hwb { color: hwb(195, 0%, 0%); 
             background-color: color-mix(in xyz-d50, #FF7F50 50%, #00FFFF 50%) ;
             }`).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`.hwb {
- color: #00bfff;
  background-color: #bcccc2
 }`),
             );
         });
 
         it("hwb #4", function () {
+            // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid
             return parse(`.hwb { color: hwb(195, 0%, 0%, 50%); }`).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`.hwb {
- color: #00bfff80
 }`),
             );
         });
@@ -573,13 +576,12 @@ color: oklch(0.51975 0.17686 142.5);
     });
 
     it("lab(54.291, 80.805, 69.891) #47", function () {
+        // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid
         return parse(`
 .selector {
 color: lab(54.291, 80.805, 69.891);
 `).then((result) =>
-            expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: red
-}`),
+            expect(render(result.arena, result.ast, { beautify: true }).code).equals(``),
         );
     });
 
@@ -2141,5 +2143,198 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
         for (const css of [".a{color:light-dark(url(a.png),url(b.png))}", ".a{width:light-dark(url(a.png),url(b.png))}"]) {
             expect(transformSync(css, { validation: true, lenient: false }).errors.length, css).equals(1);
         }
+    });
+
+    describe("invalid color functions", function () {
+        it("an invalid color makes its declaration invalid #1", function () {
+            for (const [color, message] of [
+                // the number of arguments
+                ["rgb(300 0 0 / 2 3)", "invalid number of arguments in rgb()"],
+                ["rgb(255 0 0 0.5)", "invalid number of arguments in rgb()"],
+                ["rgb(1 2 3 /)", "invalid number of arguments in rgb()"],
+                ["rgb()", "invalid number of arguments in rgb()"],
+                ["rgba(300, 0, 0, 2, 3)", "invalid number of arguments in rgba()"],
+                ["rgb(255,0,0,)", "invalid number of arguments in rgb()"],
+                ["rgb(255 0, 0)", "invalid number of arguments in rgb()"],
+                ["hsl(0 100% 50% / 2 3)", "invalid number of arguments in hsl()"],
+                ["lab(29.2345% 39.3825 20.0664 / 1 2)", "invalid number of arguments in lab()"],
+                ["lch(50% 40 120 / .5 1)", "invalid number of arguments in lch()"],
+                ["device-cmyk(0 0 0)", "invalid number of arguments in device-cmyk()"],
+                ["color(srgb 1 0 0 / 1 2)", "invalid number of arguments in color()"],
+                ["color(srgb 1 0)", "invalid number of arguments in color()"],
+                // the type of the arguments
+                ["rgb(10px 0 0)", "invalid argument in rgb()"],
+                ["hsl(120% 50% 50%)", "invalid argument in hsl()"],
+                ["oklch(70% .1 120%)", "invalid argument in oklch()"],
+                ["color(foo 1 0 0)", "invalid color space in color()"],
+                // comma separated arguments are only allowed in rgb() and hsl()
+                ["hwb(195, 0%, 0%)", "comma separated arguments are not allowed in hwb()"],
+                ["lab(54.291, 80.805, 69.891)", "comma separated arguments are not allowed in lab()"],
+                ["lch(50%, 40, 120)", "comma separated arguments are not allowed in lch()"],
+                ["oklab(.5, .1, .1)", "comma separated arguments are not allowed in oklab()"],
+                ["oklch(.7, .1, 120)", "comma separated arguments are not allowed in oklch()"],
+                ["device-cmyk(0, 0, 0, 1)", "comma separated arguments are not allowed in device-cmyk()"],
+                ["color(srgb, 1, 0, 0)", "comma separated arguments are not allowed in color()"],
+                ["lab(var(--a), 1)", "comma separated arguments are not allowed in lab()"],
+                // a substitution function (var(), env(), if(), attr(), --fn()): at most the channels and the alpha
+                ["rgb(var(--a) 0 0 / 2 3)", "invalid number of arguments in rgb()"],
+                ["rgb(var(--a) 0 0 0 0)", "invalid number of arguments in rgb()"],
+                ["rgb(var(--a) 0 0 0 / 1)", "invalid number of arguments in rgb()"],
+                ["rgb(env(--a) / 1 2)", "invalid number of arguments in rgb()"],
+                ["rgb(/ var(--a))", "invalid number of arguments in rgb()"],
+                ["rgba(var(--a), 1, 2, 3, 4)", "invalid number of arguments in rgba()"],
+                ["rgb(attr(x type(<number>)) 0 0 0 0)", "invalid number of arguments in rgb()"],
+                ["rgb(--fn() / 1 2)", "invalid number of arguments in rgb()"],
+                // the relative colors: the origin is a color, the number and the type of the channels
+                ["rgb(from red r g b 1 2)", "invalid number of arguments in rgb()"],
+                ["rgb(from red r g)", "invalid number of arguments in rgb()"],
+                ["rgb(from red r g b / alpha 1)", "invalid number of arguments in rgb()"],
+                ["rgb(from red r g b var(--a) 1)", "invalid number of arguments in rgb()"],
+                ["color(from red srgb r g b 1)", "invalid number of arguments in color()"],
+                ["rgb(from red r g x)", "invalid argument in rgb()"],
+                ["hsl(from red 10% s l)", "invalid argument in hsl()"],
+                ["color(from red xyz r g b)", "invalid argument in color()"],
+                ["rgb(from foo r g b)", "invalid origin color in rgb()"],
+                ["rgb(from)", "invalid origin color in rgb()"],
+                ["rgb(from red r, g, b)", "comma separated arguments are not allowed in a relative color"],
+                ["device-cmyk(from red c m y k)", "relative color syntax is not allowed in device-cmyk()"],
+                // color-mix(): nothing follows the percentage of a color
+                ["color-mix(in srgb, red 10% 20%, blue)", "invalid argument in color-mix()"],
+                ["color-mix(in srgb, red 10% blue)", "invalid argument in color-mix()"],
+                ["color-mix(in srgb, red var(--a) 10%, blue)", "invalid argument in color-mix()"],
+                // a color that contains an invalid color
+                ["color-mix(in srgb, red 10%, rgb(300 0 0 / 2 3))", "invalid number of arguments in rgb()"],
+            ]) {
+                for (const options of [{}, { validation: true, lenient: false }]) {
+                    const result = transformSync(`.a{color:${color};width:1px}`, options);
+
+                    expect(result.code, color).equals(`.a{width:1px}`);
+                    expect(
+                        result.errors.map((error) => error.message),
+                        color,
+                    ).include(message);
+                }
+            }
+        });
+
+        it("valid colors #2", function () {
+            for (const [color, expected] of [
+                // the channels and the alpha out of range are clamped
+                ["rgb(300 0 0)", "red"],
+                ["rgb(255 0 0 / 2)", "red"],
+                ["rgb(-20 0 0 / -1)", "#0000"],
+                ["rgb(255, 0, 0)", "red"],
+                ["rgba(255, 0, 0, 50%)", "#ff000080"],
+                ["hsla(120, 50%, 50%, .5)", "#40bf4080"],
+                ["hwb(195 0% 0%)", "#00bfff"],
+                ["device-cmyk(0 0 0 1 / .5)", "#00000080"],
+                ["color(srgb 1 0 0 / .5)", "#ff000080"],
+                ["color-mix(in srgb, red 10%, blue)", "#1a00e6"],
+                ["rgb(from red r g b / alpha)", "red"],
+                ["rgb(from red b g r)", "blue"],
+                ["color(from red xyz x y z)", "red"],
+                // the colors that contain a wildcard function are valid, they are not converted
+                ["rgb(var(--a) 0 / .5)", "rgb(var(--a) 0/.5)"],
+                ["rgb(env(--a) 0 0)", "rgb(env(--a) 0 0)"],
+                // the comma separated arguments are kept when var() may be replaced with several values
+                ["rgba(var(--rgb), .5)", "rgba(var(--rgb),.5)"],
+                ["rgb(var(--a), 0, 0)", "rgb(var(--a),0,0)"],
+                ["rgba(0, 0, 0, var(--a))", "rgb(0 0 0/var(--a))"],
+                ["color(srgb var(--a))", "color(srgb var(--a))"],
+                // a substitution function may be replaced with several values: at most the channels and the alpha
+                ["rgb(var(--a) 0 0 0)", "rgb(var(--a) 0 0 0)"],
+                ["rgba(13, 110, 253, var(--a))", "rgb(13 110 253/var(--a))"],
+                ["rgb(attr(data-r type(<number>)) 0 0)", "rgb(attr(data-r type(<number>)) 0 0)"],
+                ["rgb(--fn() 0 0)", "rgb(--fn() 0 0)"],
+                ["rgba(--fn(), .5)", "rgba(--fn(),.5)"],
+                ["rgb(from red r g b var(--a))", "rgb(from red r g b var(--a))"],
+                ["color-mix(in srgb, red, var(--a) 20%)", "color-mix(in srgb,red,var(--a) 20%)"],
+                // the relative colors whose origin cannot be converted are valid, they are not converted
+                ["rgb(from currentcolor r g b)", "rgb(from currentcolor r g b)"],
+                ["rgb(from var(--a) r g b)", "rgb(from var(--a) r g b)"],
+                // the percentage precedes the color
+                ["color-mix(in srgb, 10% red, blue)", "color-mix(in srgb,10% red,blue)"],
+                ["color(--custom 1 2 3 4)", "color(--custom 1 2 3 4)"],
+                // the channel keywords of a custom color space are the components of its color profile
+                ["color(from red --custom a b c d)", "color(from red --custom a b c d)"],
+            ]) {
+                for (const options of [{}, { validation: true, lenient: false }]) {
+                    const result = transformSync(`.a{color:${color}}`, options);
+
+                    expect(result.code, color).equals(`.a{color:${expected}}`);
+                    expect(result.errors.length, color).equals(0);
+                }
+            }
+        });
+
+        it("an invalid color in a custom property is kept as it is written #3", function () {
+            const result = transformSync(`.a{--a: rgb(300 0 0 / 2 3); --b: lab(54.291, 80.805, 69.891); --c: rgb(10px 0 0)}`);
+
+            expect(result.code).equals(`.a{--a:rgb(300 0 0 / 2 3);--b:lab(54.291,80.805,69.891);--c:rgb(10px 0 0)}`);
+            expect(result.errors.length).equals(0);
+        });
+
+        it("the validation failed flag #4", function () {
+            const arena = new AstArena();
+
+            for (const [color, invalid] of [
+                ["rgb(300 0 0 / 2 3)", true],
+                ["rgba(300, 0, 0, 2, 3)", true],
+                ["lab(54.291, 80.805, 69.891)", true],
+                ["rgb(var(--a) 0 0 / 2 3)", true],
+                ["rgb(10px 0 0)", true],
+                ["rgb(300 0 0)", false],
+                ["rgb(255 0 0 / 50%)", false],
+                ["rgb(var(--a) 0 / .5)", false],
+                ["rgb(from red r g b / alpha)", false],
+            ]) {
+                const [token] = parseString(arena, color);
+
+                expect(arena.dataTypes[token], color).equals(EnumToken.ColorTokenType);
+                expect((arena.flags[token] & EnumAstNodeStatus.ValidationFailed) !== 0, color).equals(invalid);
+
+                if (invalid) {
+                    // the color is not parsed nor converted
+                    expect(arena.colorType[token], color).equals(ColorType.NONE);
+                    expect(isValidColor(arena, token), color).equals(false);
+                    expect(convertColor(arena, token, ColorType.HEX), color).equals(null);
+                }
+            }
+        });
+
+        it("isColor() is true if the color is valid and can be converted #5", function () {
+            const arena = new AstArena();
+
+            for (const [color, convertible] of [
+                ["rgb(from red r g b)", true],
+                ["rgb(from red calc(r * 2) g b)", true],
+                ["hsl(from red calc(h + 180) s l)", true],
+                ["color(from red xyz x y z)", true],
+                ["color-mix(in srgb, red 10%, blue)", true],
+                ["alpha(from red / .5)", true],
+                // the origin is a relative color in another color space
+                ["oklch(from rgb(from red r g b) l c h)", true],
+                // valid colors that cannot be converted
+                ["rgb(var(--a) 0 0)", false],
+                ["rgb(env(--a) 0 0)", false],
+                ["rgb(calc(var(--a) * 2) 0 0)", false],
+                ["rgb(from red calc(r + var(--x)) g b)", false],
+                ["rgb(from currentcolor r g b)", false],
+                ["rgb(from canvas r g b)", false],
+                ["rgb(from var(--x) r g b)", false],
+                ["color-mix(in srgb, 10% red, blue)", false],
+                ["color-mix(in srgb, red, var(--c))", false],
+                ["light-dark(red, var(--a))", false],
+                ["rgb(attr(data-r type(<number>)) 0 0)", false],
+                ["rgb(--fn() 0 0)", false],
+                ["color(from red --custom a b c d)", false],
+            ]) {
+                const [token] = parseString(arena, color);
+
+                expect(isColor(arena, token), color).equals(convertible);
+                expect(isValidColor(arena, token), color).equals(true);
+                expect(convertColor(arena, token, ColorType.HEX) != null, color).equals(convertible);
+            }
+        });
     });
 }

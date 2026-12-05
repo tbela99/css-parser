@@ -22,6 +22,7 @@
  * @internal
  */
 import type { Arena } from "./arena.ts";
+import { EnumAstNodeStatus, EnumToken } from "./types.ts";
 
 /**
  * flags of the header of a serialized token: the fields that follow the header. the header is never negative
@@ -39,6 +40,9 @@ const enum Field {
     Tokens = 1 << 21,
     // children list, terminated by an end marker
     Children = 1 << 22,
+    // a color token that did not pass validation: a color function whose arguments do not match its syntax is
+    // rendered as written, a valid one is converted
+    ValidationFailed = 1 << 23,
 }
 
 /**
@@ -258,6 +262,14 @@ export class StructuralMemo<T> {
 
         if (firstChild !== 0) {
             header |= Field.Children;
+        }
+
+        // the validation state of the other tokens and of the nodes is not part of the key
+        if (
+            arena.dataTypes[token] === EnumToken.ColorTokenType &&
+            (arena.flags[token] & EnumAstNodeStatus.ValidationFailed) !== 0
+        ) {
+            header |= Field.ValidationFailed;
         }
 
         buffer[used++] = header;

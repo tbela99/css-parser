@@ -3,7 +3,7 @@
 # v2.5.0
 
 ## Feature
-
+- [x] support new media feature `horizontal-viewport-segments`
 - [x] shorthand: `border-image` is computed from `border-image-source`, `border-image-slice`, `border-image-width`, `border-image-outset` and `border-image-repeat`: `border-image-source: url(a.png); border-image-slice: 30; border-image-width: 1; border-image-outset: 0; border-image-repeat: stretch` is `border-image: url(a.png) 30`. the values of the sides that repeat the other sides are omitted: `border-image: url(a.png) 30 30 30 30 / 1 2 1` is `border-image: url(a.png) 30/1 2`. the slice is kept before the width: `border-image: url(a.png) 100%/2px`
 - [x] shorthand: `view-timeline` is computed from `view-timeline-name`, `view-timeline-axis` and `view-timeline-inset`: `view-timeline-name: --a; view-timeline-axis: x; view-timeline-inset: 10px 20px` is `view-timeline: --a x 10px 20px`, `view-timeline: --a block auto` is `view-timeline: --a`. the name is required: `view-timeline: none x` is kept. `view-timeline` sets `view-timeline-inset`, which webref does not list as a longhand: `view-timeline-name: --a !important; view-timeline-axis: x !important; view-timeline: --b 10px` is kept (`view-timeline: --b 10px` was dropped)
 - [x] shorthand: `-webkit-text-stroke` is computed from `-webkit-text-stroke-width` and `-webkit-text-stroke-color`: `-webkit-text-stroke-width: 1px; -webkit-text-stroke-color: red` is `-webkit-text-stroke: 1px red`, `-webkit-text-stroke: 1px currentcolor` is `-webkit-text-stroke: 1px`

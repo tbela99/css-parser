@@ -15,6 +15,7 @@ import {
     validationUnits,
     whenElseFunc,
     wildCardFuncs,
+    attrFuncs,
 } from "../syntax/constants.ts";
 import {
     angleUnits,
@@ -611,6 +612,7 @@ assignTokenMap(mathFuncs, EnumToken.MathFunctionTokenDefType, "(");
 assignTokenMap(transformFunctions, EnumToken.TransformFunctionTokenDefType, "(", true);
 assignTokenMap(whenElseFunc, EnumToken.WhenElseFunctionTokenDefType, "(");
 assignTokenMap(wildCardFuncs, EnumToken.WildCardFunctionTokenDefType, "(");
+assignTokenMap(attrFuncs, EnumToken.AttrFunctionTokenDefType, "(");
 
 // the table is keyed by the hash of the lowercase symbols
 for (const [key, type] of symbolDefinitions) {
@@ -1593,6 +1595,7 @@ export class Tokenizer {
                 case EnumToken.MathFunctionTokenDefType:
                 case EnumToken.WhenElseFunctionTokenDefType:
                 case EnumToken.WildCardFunctionTokenDefType:
+                case EnumToken.AttrFunctionTokenDefType:
                     isList = true;
                     break;
                 case EnumToken.FrequencyTokenType:

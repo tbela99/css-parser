@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { ColorType, EnumToken } from '../../../ast/types.js';
-import { COLORS_NAMES } from '../../constants.js';
+import { COLORS_NAMES, isSubstitutionType } from '../../constants.js';
 import { expandHexValue } from '../hex.js';
 import { equalsIgnoreCase } from '../../../parser/utils/text.js';
 
@@ -32,12 +32,9 @@ function getColorComponents(arena, token) {
             typ === EnumToken.WhitespaceTokenType) {
             continue;
         }
-        if (typ === EnumToken.FunctionTokenType ||
-            typ === EnumToken.WildCardFunctionTokenType ||
-            typ === EnumToken.MathFunctionTokenType) {
-            if ("var" === arena.resolveString(arena.stringValue[child]).toLowerCase()) {
-                return null;
-            }
+        // the value of var(), env(), if(), attr() and of a custom function call is not known
+        if (isSubstitutionType(typ)) {
+            return null;
         }
         if (typ === EnumToken.ColorTokenType &&
             equalsIgnoreCase("currentcolor", arena.resolveString(arena.stringValue[child]))) {

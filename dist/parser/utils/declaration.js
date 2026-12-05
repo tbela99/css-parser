@@ -8,7 +8,8 @@
 import { EnumToken, ColorType, EnumAstNodeStatus } from '../../ast/types.js';
 import { TokenField } from '../../ast/arena.js';
 import { isFunctionDefType, COLORS_NAMES, nonStandardColors, systemColors, deprecatedSystemColors, tokensfuncDefMap, tokensMap, trimTokenSpace } from '../../syntax/constants.js';
-import { renamedStandardProperties, isColorName, isColor, parseColor, isWhiteSpace } from '../../syntax/syntax.js';
+import { renamedStandardProperties, isColorName, getColorStatus, parseColor, isColor, isValidColor, isWhiteSpace } from '../../syntax/syntax.js';
+import { ColorStatus } from '../../syntax/color/utils/validate.js';
 import { getSyntaxRule, getParsedSyntax } from '../../validation/config.js';
 import { matchDeclarationSyntax, trimArray } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from '../../validation/parser/typedef.js';
@@ -59,7 +60,8 @@ function parseColorToken(arena, value) {
         parseColor(arena, value);
     }
     else if (arena.dataTypes[value] === EnumToken.ColorTokenType) {
-        if (isColor(arena, value)) {
+        // a valid color that cannot be converted is parsed: rgb(var(--a) 0 0)
+        if (isValidColor(arena, value)) {
             parseColor(arena, value);
         }
     }
@@ -106,6 +108,8 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     let rules = null;
     let syntaxRules = null;
     let success = true;
+    // the value contains a color whose arguments are invalid: the declaration is invalid
+    let invalidColor = false;
     let hasImportantFlag = false;
     let validate = !!options.validation;
     if (renamedStandardProperties.has(nam)) {
@@ -349,12 +353,32 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                     else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
                         // the color type is set from the name of the function
                         const unit = arena.unit[tokens[index]];
-                        const valid = isColor(arena, tokens[index]);
+                        const colorErrors = [];
+                        // a valid color may not be converted: `rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`
+                        const status = getColorStatus(arena, tokens[index], colorErrors, true);
                         parseColor(arena, tokens[index]);
+                        // the arguments of the color are invalid (see checkColorArguments()): `rgb(300 0 0 / 2 3)`.
+                        // the color is kept, it is not converted. the declaration is invalid, except a custom
+                        // property: its value is any value, it is validated where it is used
+                        if (status === ColorStatus.Invalid) {
+                            if (arena.dataTypes[name] !== EnumToken.DashedIdenTokenType) {
+                                invalidColor = true;
+                                errors.push({
+                                    action: "drop",
+                                    message: colorErrors.at(-1)?.message ?? "invalid color",
+                                    node: tokens[index],
+                                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                    location: [
+                                        options.source.file,
+                                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                    ],
+                                });
+                            }
+                        }
                         // `light-dark()` is a color or an image, it is validated with its definition
                         // (`light-dark() = <light-dark-color> | <light-dark-image>`):
                         // `light-dark(url(a.png), var(--a))`
-                        if (!valid &&
+                        else if (status === ColorStatus.NotColor &&
                             !(arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType &&
                                 arena.colorType[tokens[index]] === ColorType.LIGHT_DARK)) {
                             arena.colorType[tokens[index]] = ColorType.NONE;
@@ -466,9 +490,8 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
-        return createDeclarationNode(arena, name, tokens, hasImportantFlag
-            ? EnumAstNodeStatus.Unknown | EnumAstNodeStatus.ImportantDeclaration
-            : EnumAstNodeStatus.Unknown, result?.errors ?? null);
+        return createDeclarationNode(arena, name, tokens, (invalidColor ? EnumAstNodeStatus.Invalid : EnumAstNodeStatus.Unknown) |
+            (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
     }
     if (equalsIgnoreCase("composes", nam)) {
         let index = -1;
@@ -498,11 +521,13 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     if (tokens.length > 0) {
         arena.spanLocation(name, name, tokens[tokens.length - 1]);
     }
-    let state = success
-        ? result == null
-            ? EnumAstNodeStatus.Unvalidated
-            : EnumAstNodeStatus.Validated
-        : EnumAstNodeStatus.ValidationFailed;
+    let state = invalidColor
+        ? EnumAstNodeStatus.Invalid
+        : success
+            ? result == null
+                ? EnumAstNodeStatus.Unvalidated
+                : EnumAstNodeStatus.Validated
+            : EnumAstNodeStatus.ValidationFailed;
     if (hasImportantFlag) {
         state |= EnumAstNodeStatus.ImportantDeclaration;
     }

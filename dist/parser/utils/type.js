@@ -7,7 +7,7 @@
  */
 import { EnumToken, ColorType } from '../../ast/types.js';
 import { isFunctionType } from '../../syntax/constants.js';
-import { isColor } from '../../syntax/syntax.js';
+import { isValidColor, isColor } from '../../syntax/syntax.js';
 
 const mathTokenTypes = [
     EnumToken.Add,
@@ -37,7 +37,7 @@ function matchType(arena, val, properties) {
     // `light-dark()` whose arguments are not colors is an image: `light-dark(url(a.png), url(b.png))`
     if (typ === EnumToken.ColorTokenType &&
         arena.colorType[val] === ColorType.LIGHT_DARK &&
-        !isColor(arena, val)) {
+        !isValidColor(arena, val)) {
         typ = EnumToken.ImageFunctionTokenType;
     }
     if ((typ === EnumToken.IdenTokenType &&

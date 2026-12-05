@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { isIdentColor, parseColor, isColor } from '../syntax/syntax.js';
+import { isIdentColor, getColorStatus, parseColor, isValidColor } from '../syntax/syntax.js';
 import { camelize, equalsIgnoreCase, dasherize } from './utils/text.js';
 import { renderValue } from '../printer/render.js';
 import { EnumToken, EnumAstNodeStatus, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, WalkerEvent } from '../ast/types.js';
@@ -3972,6 +3972,8 @@ function parseTokens(arena, tokens, options, errors) {
             arena.setSpan(func, arena.getSourceId(func), arena.getSpanStart(func), arena.getSpanEnd(t));
             i = index;
             if (arena.dataTypes[func] === EnumToken.ColorTokenType && options?.parseColor) {
+                // the arguments of the color are checked: an invalid color is marked, it is not parsed
+                getColorStatus(arena, func, undefined, true);
                 parseColor(arena, func);
             }
             stack.pop();
@@ -4069,7 +4071,7 @@ function parseTokens(arena, tokens, options, errors) {
                     continue;
                 }
             }
-            else if (options?.parseColor && isColor(arena, t)) {
+            else if (options?.parseColor && isValidColor(arena, t)) {
                 parseColor(arena, t);
             }
         }

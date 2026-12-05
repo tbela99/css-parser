@@ -4,6 +4,7 @@ import type {
     AstNode,
     AstRule,
     AstStyleSheet,
+    ErrorDescription,
     ParserOptions,
     Token,
     VariableScopeInfo,
@@ -16,6 +17,8 @@ import { mathFuncs } from "../../syntax/constants.ts";
 import { type AstArena, TokenField } from "../arena.ts";
 import { ValueWalker } from "../walk.ts";
 import { isInTemplate } from "../mixins/utils.ts";
+import { getColorStatus } from "../../syntax/syntax.ts";
+import { ColorStatus } from "../../syntax/color/utils/validate.ts";
 
 /**
  * inline a binary expression into a parens token: (l op r)
@@ -42,7 +45,16 @@ function inlineExpression(arena: AstArena, token: Token): Token[] {
     return result;
 }
 
-function replace(arena: AstArena, node: AstDeclaration, variableScope: Map<string, VariableScopeInfo>) {
+/**
+ * replace the variables of a declaration with their values
+ * @param arena
+ * @param node
+ * @param variableScope
+ * @returns true if a variable is replaced
+ */
+function replace(arena: AstArena, node: AstDeclaration, variableScope: Map<string, VariableScopeInfo>): boolean {
+    let replaced: boolean = false;
+
     // inlined: arena.walkValues(node)
     for (const value of new ValueWalker(arena, node)) {
         // the parent of a detached token is the declaration
@@ -84,10 +96,66 @@ function replace(arena: AstArena, node: AstDeclaration, variableScope: Map<strin
                         value,
                         ...arena.tokens(info.node).map((t: Token): Token => arena.clone(t, true)),
                     );
+                    replaced = true;
                 }
             }
         }
     }
+
+    return replaced;
+}
+
+/**
+ * check the colors of a declaration whose variables are replaced: the number of their arguments may have changed,
+ * their commas may come from a variable (see {@link EnumAstNodeStatus.ModernColorSyntax}). `rgba(var(--rgb) .03)` is
+ * `rgba(0, 0, 0 .03)` with `--rgb: 0, 0, 0`: the color is invalid
+ * @param arena
+ * @param node
+ * @param errors
+ * @param options
+ * @returns true if a color is invalid
+ */
+function hasInvalidColor(
+    arena: AstArena,
+    node: AstDeclaration,
+    errors: ErrorDescription[] | undefined,
+    options: ParserOptions,
+): boolean {
+    const colors: Token[] = [];
+
+    // inlined: arena.walkValues(node)
+    for (const value of new ValueWalker(arena, node)) {
+        if (arena.dataTypes[value] === EnumToken.ColorTokenType && arena.firstToken[value] !== 0) {
+            colors.push(value);
+        }
+    }
+
+    let invalid: boolean = false;
+
+    // a color is checked after the colors it contains: `color-mix(in srgb, red, rgb(var(--a) 0 / .5))`
+    for (let i = colors.length - 1; i >= 0; i--) {
+        const colorErrors: ErrorDescription[] = [];
+
+        // a color may be invalid before the variables are inlined: the value of a variable is a custom property
+        if (getColorStatus(arena, colors[i], colorErrors, true) === ColorStatus.Invalid) {
+            invalid = true;
+
+            errors?.push({
+                action: "drop",
+                message: colorErrors[colorErrors.length - 1]?.message ?? "invalid color",
+                node: colors[i],
+                location:
+                    options.source == null
+                        ? undefined
+                        : [
+                              options.source.file,
+                              ...options.source.lineStarts.getOffsets(arena.getSpanStart(node)),
+                          ],
+            });
+        }
+    }
+
+    return invalid;
 }
 
 export class InlineCssVariablesFeature {
@@ -142,8 +210,11 @@ export class InlineCssVariablesFeature {
                 segment.some((s) => s === ":root" || s === "html"),
             );
         const variableScope = context.variableScope;
+        let next: AstNode;
 
-        for (let node = arena.firstChild[ast]; node !== 0; node = arena.nextSibling[node]) {
+        for (let node = arena.firstChild[ast]; node !== 0; node = next) {
+            next = arena.nextSibling[node];
+
             if (arena.dataTypes[node] !== EnumToken.DeclarationNodeType) {
                 continue;
             }
@@ -182,11 +253,14 @@ export class InlineCssVariablesFeature {
                     }
                 }
 
-                if (recursive) {
-                    replace(arena, node, variableScope);
+                // a custom property is any value: its invalid colors are not converted, it is kept
+                if (recursive && replace(arena, node, variableScope)) {
+                    hasInvalidColor(arena, node, undefined, _options);
                 }
-            } else {
-                replace(arena, node, variableScope);
+            } else if (replace(arena, node, variableScope) && hasInvalidColor(arena, node, context.errors, _options)) {
+                // a declaration that contains an invalid color is invalid
+                arena.flags[node] |= EnumAstNodeStatus.Invalid;
+                arena.detach(node);
             }
         }
 

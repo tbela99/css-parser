@@ -619,6 +619,14 @@ export declare type VisitorSyncTokenMap = {
      */
     WildCardFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.AttrFunctionTokenDefType}: function token 'attr('
+     */
+    AttrFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenType}: function 'attr()'
+     */
+    AttrFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
@@ -1561,6 +1569,14 @@ export declare type VisitorTokenMap = {
      * visitor of {@link EnumToken.WildCardFunctionTokenType}: function such as 'var()', 'env()', 'if()'
      */
     WildCardFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenDefType}: function token 'attr('
+     */
+    AttrFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenType}: function 'attr()'
+     */
+    AttrFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */

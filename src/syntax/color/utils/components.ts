@@ -1,7 +1,7 @@
 import type { Token } from "../../../@types/index.d.ts";
 import type { AstArena } from "../../../ast/arena.ts";
 import { ColorType, EnumToken } from "../../../ast/types.ts";
-import { COLORS_NAMES } from "../../constants.ts";
+import { COLORS_NAMES, isSubstitutionType } from "../../constants.ts";
 import { expandHexValue } from "../hex.ts";
 import { equalsIgnoreCase } from "../../../parser/utils/text.ts";
 
@@ -39,14 +39,9 @@ export function getColorComponents(arena: AstArena, token: Token): Token[] | nul
             continue;
         }
 
-        if (
-            typ === EnumToken.FunctionTokenType ||
-            typ === EnumToken.WildCardFunctionTokenType ||
-            typ === EnumToken.MathFunctionTokenType
-        ) {
-            if ("var" === arena.resolveString(arena.stringValue[child]).toLowerCase()) {
-                return null;
-            }
+        // the value of var(), env(), if(), attr() and of a custom function call is not known
+        if (isSubstitutionType(typ)) {
+            return null;
         }
 
         if (

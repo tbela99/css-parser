@@ -5,6 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
+import { isWildCardType } from '../../../syntax/constants.js';
 import { EnumToken } from '../../../ast/types.js';
 import { renderValue } from '../../../printer/render.js';
 import { lowercase } from '../../utils/text.js';
@@ -145,16 +146,14 @@ class ModelContext {
     }
 }
 /**
- * true if a declaration contains var(), env() or if(): its value is computed when it is used
+ * true if a declaration contains var(), env(), if() or attr(): its value is computed when it is used
  * @param arena
  * @param declaration
  */
 function isComputedLater(arena, declaration) {
     for (const token of arena.tokens(declaration)) {
         const type = arena.dataTypes[token];
-        if (type === EnumToken.WildCardFunctionTokenType ||
-            type === EnumToken.WildCardFunctionTokenDefType ||
-            type === EnumToken.ImportantTokenType) {
+        if (isWildCardType(type) || type === EnumToken.ImportantTokenType) {
             return true;
         }
     }

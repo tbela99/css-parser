@@ -273,7 +273,8 @@ export declare interface FunctionToken extends BaseToken {
         | EnumToken.PseudoClassFuncTokenType
         | EnumToken.TransformFunctionTokenType
         | EnumToken.GeneralEnclosedFunctionTokenType
-        | EnumToken.WildCardFunctionTokenType;
+        | EnumToken.WildCardFunctionTokenType
+        | EnumToken.AttrFunctionTokenType;
     /**
      * function name
      */

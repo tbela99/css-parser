@@ -244,11 +244,10 @@ color:
 
 `;
 
+            // `none` is not a color: the color is invalid, the declaration is dropped
             return transform(css, {
                 beautify: true
-            }).then(result => expect(result.code).equals(`a:hover {
- color: color-mix(in oklabor,#000,#fff,none)
-}`));
+            }).then(result => expect(result.code).equals(``));
         });
         
         it('bad selector #15', async function () {
@@ -260,11 +259,10 @@ color:
 
 `;
 
+            // a custom color space has at least one channel: the color is invalid, the declaration is dropped
             return transform(css, {
                 beautify: true
-            }).then(result => expect(result.code).equals(`a:hover {
- color: color(--swopc)
-}`));
+            }).then(result => expect(result.code).equals(``));
         });
         
         it('generic at-rule #16', async function () {
@@ -384,7 +382,7 @@ color:
                 beautify: true
             }).then(result => expect(result.code).equals(`blockquote:after {
  display: block;
- content: " (source: " attr(cite)") "
+ content: " (source: " attr(cite) ") "
 }`));
         });
         

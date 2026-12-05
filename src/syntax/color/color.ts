@@ -112,7 +112,7 @@ import {
 } from "./hex.ts";
 import type { RelativeColorTypes } from "./relative-color.ts";
 import { parseRelativeColorComponents } from "./relative-color.ts";
-import { isIdentColor } from "../syntax.ts";
+import { isColor, isIdentColor } from "../syntax.ts";
 import {
     color2cmykToken,
     hsl2cmykToken,
@@ -143,6 +143,12 @@ import { equalsIgnoreCase } from "../../parser/utils/text.ts";
  * ```
  */
 export function convertColor(arena: AstArena, token: Token, to: ColorType): Token | null {
+    // the color is invalid (`rgb(300 0 0 / 2 3)`), or it cannot be converted (`rgb(var(--a) 0 0)`, `rgb(from
+    // currentcolor r g b)`), see isColor()
+    if (!isColor(arena, token)) {
+        return null;
+    }
+
     if (
         arena.colorType[token] === ColorType.SYS ||
         arena.colorType[token] === ColorType.DPSYS ||

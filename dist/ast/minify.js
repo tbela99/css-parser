@@ -60,6 +60,10 @@ function minify(arena, ast, options = {}, recursive = false, errors, nestingCont
             postprocess = true;
         }
     }
+    // the features report their errors: the colors that are invalid after the variables are inlined
+    if (errors != null && context.errors == null) {
+        context.errors = errors;
+    }
     /**
      * run the features on every node of the tree
      * @param mode

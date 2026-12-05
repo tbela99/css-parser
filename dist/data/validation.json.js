@@ -3626,6 +3626,13 @@ var mediaFeatures = {
 		category: "viewport",
 		type: "length"
 	},
+	"horizontal-viewport-segments": {
+		category: "viewport-segments",
+		range: {
+			min: 1
+		},
+		type: "integer"
+	},
 	hover: {
 		category: "input",
 		type: "keyword",

@@ -1,3 +1,4 @@
+import { isWildCardType } from "../../../syntax/constants.ts";
 import type { AstDeclaration, ShorthandMapType, Token } from "../../../@types/index.d.ts";
 import { EnumToken } from "../../../ast/types.ts";
 import { renderValue } from "../../../printer/render.ts";
@@ -281,7 +282,7 @@ export class ModelContext {
 }
 
 /**
- * true if a declaration contains var(), env() or if(): its value is computed when it is used
+ * true if a declaration contains var(), env(), if() or attr(): its value is computed when it is used
  * @param arena
  * @param declaration
  */
@@ -289,11 +290,7 @@ function isComputedLater(arena: AstArena, declaration: AstDeclaration): boolean 
     for (const token of arena.tokens(declaration)) {
         const type: EnumToken = arena.dataTypes[token];
 
-        if (
-            type === EnumToken.WildCardFunctionTokenType ||
-            type === EnumToken.WildCardFunctionTokenDefType ||
-            type === EnumToken.ImportantTokenType
-        ) {
+        if (isWildCardType(type) || type === EnumToken.ImportantTokenType) {
             return true;
         }
     }

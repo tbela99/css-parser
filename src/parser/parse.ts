@@ -1,4 +1,4 @@
-import { isColor, isIdentColor, parseColor } from "../syntax/syntax.ts";
+import { getColorStatus, isIdentColor, isValidColor, parseColor } from "../syntax/syntax.ts";
 import { camelize, dasherize, equalsIgnoreCase } from "./utils/text.ts";
 import { renderValue } from "../printer/render.ts";
 import {
@@ -5387,6 +5387,8 @@ export function parseTokens(
             i = index;
 
             if (arena.dataTypes[func] === EnumToken.ColorTokenType && options?.parseColor) {
+                // the arguments of the color are checked: an invalid color is marked, it is not parsed
+                getColorStatus(arena, func, undefined, true);
                 parseColor(arena, func);
             }
 
@@ -5518,7 +5520,7 @@ export function parseTokens(
                     i = k;
                     continue;
                 }
-            } else if (options?.parseColor && isColor(arena, t)) {
+            } else if (options?.parseColor && isValidColor(arena, t)) {
                 parseColor(arena, t);
             }
         }

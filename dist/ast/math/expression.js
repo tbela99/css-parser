@@ -1178,4 +1178,4 @@ function factor(arena, tokens, ops) {
     return tokens;
 }
 
-export { buildExpression, evaluate, evaluateFunc, inlineExpression };
+export { buildExpression, canonicalValue, evaluate, evaluateFunc, inlineExpression };

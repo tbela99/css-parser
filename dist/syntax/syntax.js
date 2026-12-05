@@ -7,15 +7,16 @@
  */
 import { TokenField } from '../ast/arena.js';
 import { isOkLabClose } from './color/utils/distance.js';
-import { EnumToken, ColorType, WalkerOptionEnum } from '../ast/types.js';
+import { EnumToken, ColorType, EnumAstNodeStatus, WalkerOptionEnum } from '../ast/types.js';
 import { toDegrees } from '../parser/utils/angle.js';
 import { memoize } from '../parser/utils/cache.js';
-import { equalsIgnoreCase, lowercase } from '../parser/utils/text.js';
+import { lowercase, equalsIgnoreCase } from '../parser/utils/text.js';
 import { trimArray } from '../validation/match.js';
 import { splitTokenList } from '../validation/utils/list.js';
 import { getColorSpace } from './color/utils/colorspace.js';
 import { getColorComponents } from './color/utils/components.js';
-import { colorPrecision, epsilon, anglePrecision, colorFuncColorSpace, nonStandardColors, systemColors, deprecatedSystemColors, COLORS_NAMES, colorsFunc } from './constants.js';
+import { ColorStatus, invalidColor, hasCheckedArguments, checkColorArguments, checkColorMixItem, hasWildCard } from './color/utils/validate.js';
+import { colorPrecision, epsilon, anglePrecision, isSubstitutionType, colorFuncColorSpace, nonStandardColors, systemColors, deprecatedSystemColors, COLORS_NAMES, colorsFunc } from './constants.js';
 import { getSyntaxConfig } from '../validation/config.js';
 import { ValueWalker } from '../ast/walk.js';
 
@@ -816,11 +817,204 @@ const colorKeywords = [
     "increasing",
     "decreasing",
 ];
+/**
+ * true if the token is a valid color that can be converted by {@link convertColor}. a color that is valid but cannot be
+ * converted (`rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`) is not a color for this function, see
+ * {@link isValidColor} and {@link getColorStatus}
+ * @param arena
+ * @param token
+ * @param errors
+ */
 function isColor(arena, token, errors) {
+    return getColorStatus(arena, token, errors) === ColorStatus.Convertible;
+}
+/**
+ * true if the token is a valid color, whether it can be converted or not: `rgb(var(--a) 0 0)`, `rgb(from currentcolor
+ * r g b)`, see {@link getColorStatus}
+ * @param arena
+ * @param token
+ * @param errors
+ */
+function isValidColor(arena, token, errors) {
+    return getColorStatus(arena, token, errors) >= ColorStatus.Valid;
+}
+/**
+ * validate a color:
+ * - {@link ColorStatus.Invalid}: the arguments of the color are invalid (see {@link checkColorArguments}): the color
+ *   is marked with the flag {@link EnumAstNodeStatus.ValidationFailed}, the declaration that contains it is invalid
+ * - {@link ColorStatus.NotColor}: the token is not a color
+ * - {@link ColorStatus.Valid}: the color is valid, it cannot be converted: it contains a wildcard function, or it is a
+ *   relative color whose origin cannot be converted, see {@link isConvertible}
+ * - {@link ColorStatus.Convertible}: the color is valid, it can be converted by {@link convertColor}
+ *
+ * the arguments of a color are checked when it is parsed (`checkArguments`), the result is kept in the flag
+ * {@link EnumAstNodeStatus.ValidationFailed}: the colors created by the library (the result of a conversion,
+ * {@link AstArena.fromObject}) write the alpha after the channels without a `/`, their arguments are not checked
+ * @param arena
+ * @param token
+ * @param errors
+ * @param checkArguments check the arguments of the color: the color is parsed
+ */
+function getColorStatus(arena, token, errors, checkArguments = false) {
     const typ = arena.dataTypes[token];
-    if (typ === EnumToken.WildCardFunctionTokenType) {
+    // var(), env(), if(), attr(), --fn(): the value is substituted
+    if (isSubstitutionType(typ)) {
+        return ColorStatus.Valid;
+    }
+    // the arguments of the color are invalid, see checkColorArguments()
+    if ((arena.flags[token] & EnumAstNodeStatus.ValidationFailed) !== 0) {
+        return ColorStatus.Invalid;
+    }
+    if (checkArguments &&
+        (typ === EnumToken.FunctionTokenType ||
+            (typ === EnumToken.ColorTokenType &&
+                arena.colorType[token] !== ColorType.HEX &&
+                arena.colorType[token] !== ColorType.LIT &&
+                arena.colorType[token] !== ColorType.SYS &&
+                arena.colorType[token] !== ColorType.DPSYS &&
+                arena.colorType[token] !== ColorType.NON_STD)) &&
+        arena.stringValue[token] !== 0) {
+        const name = lowercase(arena.resolveString(arena.stringValue[token]));
+        // a color that contains an invalid color is invalid: `color-mix(in srgb, red, rgb(1 2))`
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            if (arena.dataTypes[child] === EnumToken.ColorTokenType &&
+                (arena.flags[child] & EnumAstNodeStatus.ValidationFailed) !== 0) {
+                return (invalidColor(arena, token, `invalid color in ${name}()`, errors), ColorStatus.Invalid);
+            }
+        }
+        // rgb(), rgba(), hsl(), hsla(), hwb(), lab(), lch(), oklab(), oklch(), device-cmyk() and color(): the commas,
+        // the number and the type of the arguments. `rgb()` has no argument
+        if (hasCheckedArguments(name) &&
+            !checkColorArguments(arena, token, name, (t) => isValidColor(arena, t), errors)) {
+            return ColorStatus.Invalid;
+        }
+        // the items of color-mix(): a color and an optional percentage
+        if (name === "color-mix" && !checkColorMixItems(arena, token, errors)) {
+            return ColorStatus.Invalid;
+        }
+    }
+    if (!isColorSyntax(arena, token, errors)) {
+        return ColorStatus.NotColor;
+    }
+    return isConvertible(arena, token) ? ColorStatus.Convertible : ColorStatus.Valid;
+}
+/**
+ * check the items of color-mix(), see {@link checkColorMixItem}. the first item may be the interpolation method
+ * (`in srgb`), it is checked by {@link isColorSyntax}
+ * @param arena
+ * @param token
+ * @param errors
+ */
+function checkColorMixItems(arena, token, errors) {
+    const items = [[]];
+    for (let t = arena.firstToken[token]; t !== 0; t = arena.nextSibling[t]) {
+        if (arena.dataTypes[t] === EnumToken.CommaTokenType) {
+            items.push([]);
+        }
+        else if (arena.dataTypes[t] !== EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== EnumToken.CommentTokenType) {
+            items[items.length - 1].push(t);
+        }
+    }
+    for (let i = 0; i < items.length; i++) {
+        if (i === 0 &&
+            items[i].length > 0 &&
+            arena.dataTypes[items[i][0]] === EnumToken.IdenTokenType &&
+            equalsIgnoreCase("in", arena.resolveString(arena.stringValue[items[i][0]]))) {
+            continue;
+        }
+        if (!checkColorMixItem(arena, token, items[i], (t) => isValidColor(arena, t), errors)) {
+            return false;
+        }
+    }
+    return true;
+}
+/**
+ * true if a valid color can be converted by {@link convertColor}. a color that contains a wildcard function
+ * (`rgb(var(--a) 0 0)`), a relative color whose origin cannot be converted (`rgb(from currentcolor r g b)`), a
+ * `color-mix()` whose colors cannot be converted or whose percentage precedes a color, a color in a custom color space
+ * (`color(--custom 1 2 3)`) cannot be converted
+ * @param arena
+ * @param token a valid color, see {@link isColorSyntax}
+ */
+function isConvertible(arena, token) {
+    const typ = arena.dataTypes[token];
+    // named colors, hex colors, system colors
+    if (typ === EnumToken.IdenTokenType || (typ === EnumToken.ColorTokenType && arena.firstToken[token] === 0)) {
         return true;
     }
+    if (typ !== EnumToken.ColorTokenType || arena.colorType[token] === ColorType.CUSTOM_COLOR || hasWildCard(arena, token)) {
+        return false;
+    }
+    const children = [];
+    for (let t = arena.firstToken[token]; t !== 0; t = arena.nextSibling[t]) {
+        if (arena.dataTypes[t] !== EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== EnumToken.CommentTokenType) {
+            children.push(t);
+        }
+    }
+    const name = lowercase(arena.resolveString(arena.stringValue[token]));
+    // a custom color space: `color(from red --custom a b c d)`
+    if (name === "color" &&
+        children.some((child) => arena.dataTypes[child] === EnumToken.DashedIdenTokenType)) {
+        return false;
+    }
+    if (name === "light-dark") {
+        return children.every((child) => arena.dataTypes[child] === EnumToken.CommaTokenType || isColor(arena, child));
+    }
+    // rgb(from <color> r g b): the origin is a color that can be converted
+    if (children.length > 1 &&
+        arena.dataTypes[children[0]] === EnumToken.IdenTokenType &&
+        equalsIgnoreCase("from", arena.resolveString(arena.stringValue[children[0]]))) {
+        return isConvertibleColorArgument(arena, children[1]);
+    }
+    // the items of color-mix() are a color and an optional percentage that follows it (see colorMix()):
+    // `color-mix(in srgb, 10% red, blue)` cannot be converted
+    if (name === "color-mix") {
+        let item = [];
+        for (let i = 0; i <= children.length; i++) {
+            if (i < children.length && arena.dataTypes[children[i]] !== EnumToken.CommaTokenType) {
+                item.push(children[i]);
+                continue;
+            }
+            // the interpolation method
+            if (!(item.length > 0 &&
+                arena.dataTypes[item[0]] === EnumToken.IdenTokenType &&
+                equalsIgnoreCase("in", arena.resolveString(arena.stringValue[item[0]]))) &&
+                !(item.length > 0 &&
+                    item.length <= 2 &&
+                    isConvertibleColorArgument(arena, item[0]) &&
+                    (item.length === 1 ||
+                        arena.dataTypes[item[1]] === EnumToken.PercentageTokenType ||
+                        (arena.dataTypes[item[1]] === EnumToken.NumberTokenType && arena.numericValue[item[1]] === 0)))) {
+                return false;
+            }
+            item = [];
+        }
+    }
+    return true;
+}
+/**
+ * true if a color that is the argument of another color can be converted: the origin of a relative color, a color of
+ * `color-mix()`. `currentcolor` and the system colors cannot be converted
+ * @param arena
+ * @param token
+ */
+function isConvertibleColorArgument(arena, token) {
+    return (arena.dataTypes[token] === EnumToken.ColorTokenType &&
+        arena.colorType[token] !== ColorType.SYS &&
+        arena.colorType[token] !== ColorType.DPSYS &&
+        arena.colorType[token] !== ColorType.NON_STD &&
+        arena.colorType[token] !== ColorType.CUSTOM_COLOR &&
+        !equalsIgnoreCase("currentcolor", arena.resolveString(arena.stringValue[token])) &&
+        isColor(arena, token));
+}
+/**
+ * the syntax of a color, see {@link getColorStatus}
+ * @param arena
+ * @param token
+ * @param errors
+ */
+function isColorSyntax(arena, token, errors) {
+    const typ = arena.dataTypes[token];
     if (typ === EnumToken.ColorTokenType) {
         if (arena.colorType[token] !== ColorType.NONE && arena.firstToken[token] === 0) {
             return true;
@@ -842,6 +1036,8 @@ function isColor(arena, token, errors) {
                     EnumToken.FunctionTokenType,
                     EnumToken.PercentageTokenType,
                     EnumToken.WildCardFunctionTokenType,
+                    EnumToken.AttrFunctionTokenType,
+                    EnumToken.CustomFunctionTokenType,
                 ]);
                 if (children.length !== 2) {
                     errors?.push({
@@ -852,14 +1048,17 @@ function isColor(arena, token, errors) {
                     return false;
                 }
                 // the arguments are colors: `light-dark(red, none)` is not a color, `none` is not a color channel
-                return isColor(arena, children[0]) && isColor(arena, children[1]);
+                return isValidColor(arena, children[0]) && isValidColor(arena, children[1]);
             }
             // adding numbers and percentages is disallowed
             // https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/lch#defining_relative_color_output_channel_components:~:text=Adding%20a%20%3Cpercentage%3E%20to%20a%20%3Cnumber%3E%2C%20for%20example%2C%20doesn%27t%20work
             const components = getColorComponents(arena, token);
             if (components !== null) {
                 const colorSpace = getColorSpace(arena, token)?.split?.("");
-                if (colorSpace != null) {
+                // the channel keywords of a custom color space are the components of its color profile:
+                // `@color-profile --custom { components: a b c d }`, `color(from red --custom a b c d)`
+                if (colorSpace != null &&
+                    !components.some((component) => arena.dataTypes[component] === EnumToken.DashedIdenTokenType)) {
                     for (const value of components) {
                         if (arena.dataTypes[value] === EnumToken.IdenTokenType) {
                             const val = arena.resolveString(arena.stringValue[value]).toLowerCase();
@@ -906,7 +1105,7 @@ function isColor(arena, token, errors) {
                 }
             }
             // inlined: arena.walkValues(arena.tokens(token), filter)
-            for (const value of new ValueWalker(arena, arena.tokens(token), (arena, value) => arena.dataTypes[value] === EnumToken.WildCardFunctionTokenType
+            for (const value of new ValueWalker(arena, arena.tokens(token), (arena, value) => isSubstitutionType(arena.dataTypes[value])
                 ? WalkerOptionEnum.Ignore | WalkerOptionEnum.IgnoreChildren
                 : null)) {
                 // the parent of a detached token is the root token
@@ -988,9 +1187,12 @@ function isColor(arena, token, errors) {
                             childType === EnumToken.FunctionTokenType ||
                             childType === EnumToken.MathFunctionTokenType ||
                             childType === EnumToken.PercentageTokenType ||
-                            isColor(arena, children[i]) ||
+                            isValidColor(arena, children[i]) ||
                             (childType === EnumToken.IdenTokenType &&
-                                equalsIgnoreCase("none", arena.resolveString(arena.stringValue[children[i]])))) {
+                                // the channel keywords of a relative color in a custom color space are the
+                                // components of its color profile
+                                (isRelative ||
+                                    equalsIgnoreCase("none", arena.resolveString(arena.stringValue[children[i]]))))) {
                             continue;
                         }
                         return false;
@@ -1067,6 +1269,10 @@ function isColor(arena, token, errors) {
  * @param token
  */
 function parseColor(arena, token) {
+    // the arguments of the color are invalid (see isColor()): `rgb(300 0 0 / 2 3)`
+    if ((arena.flags[token] & EnumAstNodeStatus.ValidationFailed) !== 0) {
+        return token;
+    }
     const typ = arena.dataTypes[token];
     if (typ === EnumToken.IdenTokenType) {
         const val = arena.resolveString(arena.stringValue[token]).toLowerCase();
@@ -1483,4 +1689,4 @@ function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true
     return angle;
 }
 
-export { angleUnits, dimensionUnits, flexUnits, frequencyUnits, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isWhiteSpace, length2Px, minifyNumber, parseColor, parseDimension, pseudoAliasMap, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };
+export { angleUnits, dimensionUnits, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, length2Px, minifyNumber, parseColor, parseDimension, pseudoAliasMap, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };

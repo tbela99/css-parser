@@ -23,7 +23,7 @@ import { xyzd502srgb } from './xyzd50.js';
 import { colorMix } from './color-mix.js';
 import { reduceHexValue, rgb2HexToken, color2HexToken, lch2HexToken, lab2HexToken, oklch2HexToken, oklab2HexToken, cmyk2HexToken, hwb2HexToken, hsl2HexToken } from './hex.js';
 import { parseRelativeColorComponents } from './relative-color.js';
-import { isIdentColor } from '../syntax.js';
+import { isColor, isIdentColor } from '../syntax.js';
 import { color2cmykToken, lch2cmykToken, lab2cmykToken, oklch2cmykToken, oklab2cmyk, hwb2cmykToken, hsl2cmykToken, rgb2cmykToken } from './cmyk.js';
 import { a98rgb2srgbvalues, srgb2a98values } from './a98rgb.js';
 import { colorFuncColorSpace } from '../constants.js';
@@ -45,6 +45,11 @@ import { equalsIgnoreCase } from '../../parser/utils/text.js';
  * ```
  */
 function convertColor(arena, token, to) {
+    // the color is invalid (`rgb(300 0 0 / 2 3)`), or it cannot be converted (`rgb(var(--a) 0 0)`, `rgb(from
+    // currentcolor r g b)`), see isColor()
+    if (!isColor(arena, token)) {
+        return null;
+    }
     if (arena.colorType[token] === ColorType.SYS ||
         arena.colorType[token] === ColorType.DPSYS ||
         (isIdentColor(arena, token) && "currentcolor" === arena.resolveString(arena.stringValue[token]))) {

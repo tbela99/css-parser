@@ -1,3 +1,4 @@
+import { isWildCardType } from "../../syntax/constants.ts";
 import { numericTokenTypes } from "../../ast/arena.ts";
 import type { AstDeclaration, ShorthandPropertyType, Token } from "../../@types/index.d.ts";
 import { eqToken } from "../utils/eq.ts";
@@ -124,7 +125,7 @@ function dedupComponents(arena: AstArena, values: Token[][]): Token[][] {
 }
 
 /**
- * true if a value contains var(), env() or if(), at any depth: the value is computed when it is used. the longhands
+ * true if a value contains var(), env(), if() or attr(), at any depth: the value is computed when it is used. the longhands
  * are merged when their values are identical, an invalid value would invalidate the other values of the shorthand
  * (`contain-intrinsic-width: var(--a); contain-intrinsic-height: 100px` is kept)
  * @param arena
@@ -133,8 +134,7 @@ function dedupComponents(arena: AstArena, values: Token[][]): Token[][] {
 function isComputedLater(arena: AstArena, tokens: Token[]): boolean {
     for (const token of tokens) {
         if (
-            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenType ||
-            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenDefType ||
+            isWildCardType(arena.dataTypes[token]) ||
             (arena.firstToken[token] !== 0 && isComputedLater(arena, arena.tokens(token)))
         ) {
             return true;

@@ -7,9 +7,10 @@ import type {
 } from "../@types/index.d.ts";
 import { convertColor, getAngle } from "../syntax/color/color.ts";
 import { reduceHexValue } from "../syntax/color/hex.ts";
+import { hasWildCard, isInvalidColor } from "../syntax/color/utils/validate.ts";
 import { ColorType, EnumAstNodeStatus, EnumToken } from "../ast/types.ts";
 import { SourceMap } from "./sourcemap.ts";
-import { anglePrecision, pseudoElements, urlTokenMatcher, isFunctionType } from "../syntax/constants.ts";
+import { anglePrecision, pseudoElements, urlTokenMatcher, isFunctionType, isWildCardType } from "../syntax/constants.ts";
 import {
     isColor,
     isWhiteSpace,
@@ -1805,7 +1806,7 @@ function renderDeclarationValue(
             isFunctionType(type) &&
             // color keywords and hex colors are not functions
             (type !== EnumToken.ColorTokenType || arena.firstToken[token] !== 0) &&
-            type !== EnumToken.WildCardFunctionTokenType &&
+            !isWildCardType(type) &&
             arena.nextSibling[token] !== 0 &&
             dataTypes[arena.nextSibling[token]] === EnumToken.WhitespaceTokenType
         ) {
@@ -2037,6 +2038,38 @@ function renderRatioField(
 }
 
 /**
+ * true if the arguments of a color that contains a wildcard function are known: they are not comma separated, or each
+ * comma separated value is a single token and the 3 channels and the alpha are present (a wildcard function may be
+ * replaced with several comma separated values). `rgba(var(--rgb), .5)` and `rgb(var(--a), 0, 0)` have unknown
+ * arguments
+ * @param arena
+ * @param token
+ */
+function hasKnownArguments(arena: AstArena, token: Token): boolean {
+    let values: number = 1;
+    let tokens: number = 0;
+    let commas: number = 0;
+
+    for (let child: Token = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+        const type: EnumToken = arena.dataTypes[child];
+
+        if (type === EnumToken.CommaTokenType) {
+            if (tokens !== 1) {
+                return false;
+            }
+
+            commas++;
+            values++;
+            tokens = 0;
+        } else if (type !== EnumToken.WhitespaceTokenType && type !== EnumToken.CommentTokenType) {
+            tokens++;
+        }
+    }
+
+    return commas === 0 || (tokens === 1 && values === 4);
+}
+
+/**
  * render a color token
  * @param arena
  * @param token
@@ -2097,11 +2130,31 @@ function renderColor(
         );
     }
 
+    // the comma separated arguments of a color that contains a wildcard function are kept when the number of values
+    // of `var()` is not known: `rgba(var(--rgb), .5)` is not `rgb(var(--rgb) .5)`. `rgba(0, 0, 0, var(--a))` is
+    // `rgb(0 0 0/var(--a))`
+    const wildCard: boolean = hasWildCard(arena, token);
+
+    if (wildCard && !hasKnownArguments(arena, token)) {
+        return (
+            arena.resolveString(arena.stringValue[token]) +
+            "(" +
+            renderReduced(arena, arena.firstToken[token], options, cache, reducer, errors) +
+            ")"
+        );
+    }
+
     const fnName: string = arena.resolveString(arena.stringValue[token]);
     const count: number = arena.tokenCount(token);
     const isLegacy: boolean = legacyColorFunctions.has(fnName);
     const hasAlpha: boolean = alphaColorFunctions.has(fnName);
-    const useAlpha: boolean = (hasAlpha && count === (isLegacy ? 7 : 4)) || ("color" === fnName && count === 5);
+    // the alpha follows the last comma (`rgba(0, 0, 0, var(--a))` is `rgb(0 0 0/var(--a))`), the colors created by
+    // the library write the alpha after the channels, without a `/`. the number of values of a substitution function
+    // is not known: `rgb(var(--a) 0 0 0)` is not `rgb(var(--a) 0 0/0)`
+    const useAlpha: boolean = wildCard
+        ? hasAlpha && isLegacy && count === 7 && arena.dataTypes[arena.firstToken[token]] !== EnumToken.CommaTokenType &&
+          arena.findToken(token, (arena: AstArena, t: Token) => arena.dataTypes[t] === EnumToken.CommaTokenType) != null
+        : (hasAlpha && count === (isLegacy ? 7 : 4)) || ("color" === fnName && count === 5);
     let result: string = "";
     let index: number = 0;
 
@@ -2233,6 +2286,7 @@ function renderToken(
         case EnumToken.GeneralEnclosedFunctionTokenDefType:
         case EnumToken.CustomFunctionTokenDefType:
         case EnumToken.WildCardFunctionTokenDefType:
+        case EnumToken.AttrFunctionTokenDefType:
             return arena.resolveString(arena.stringValue[token]) + "(";
 
         case EnumToken.ListToken:
@@ -2328,6 +2382,17 @@ function renderToken(
             return "{" + renderList(arena, arena.firstToken[token], options, cache) + "}";
 
         case EnumToken.ColorTokenType: {
+            // the arguments of the color do not match its syntax: it is rendered as written, it is not converted nor
+            // minified. `rgb(300 0 0 / 2 3)` is not `#12c0000`
+            if (isInvalidColor(arena, token)) {
+                return (
+                    arena.resolveString(arena.stringValue[token]) +
+                    "(" +
+                    renderReduced(arena, arena.firstToken[token], options, cache, reducer, errors) +
+                    ")"
+                );
+            }
+
             if (
                 arena.colorType[token] === ColorType.LIGHT_DARK ||
                 (arena.firstToken[token] !== 0 && options.convertColor === false && arena.tokenCount(token) === 2)
@@ -2363,7 +2428,10 @@ function renderToken(
                             case EnumToken.UrlFunctionTokenType:
                             case EnumToken.ImageFunctionTokenType:
                             case EnumToken.WildCardFunctionTokenType:
-                                // an image or a generic value (`var()`, `env()`, `if()`), when the values are minified
+                            case EnumToken.AttrFunctionTokenType:
+                            case EnumToken.CustomFunctionTokenType:
+                                // an image or a generic value (`var()`, `env()`, `if()`, `attr()`, `--fn()`), when the
+                                // values are minified
                                 values.push(value);
                                 replaceable &&= !!options.minifyValues;
                                 break;
@@ -3077,6 +3145,7 @@ function renderToken(
         case EnumToken.GeneralEnclosedFunctionTokenType:
         case EnumToken.CustomFunctionTokenType:
         case EnumToken.WildCardFunctionTokenType:
+        case EnumToken.AttrFunctionTokenType:
             if (arena.dataTypes[token] === EnumToken.MathFunctionTokenType && arena.tokenCount(token) === 1) {
                 // a single argument
                 const first: Token = arena.firstToken[token];
@@ -3591,7 +3660,7 @@ export function filterValues(arena: AstArena, values: Token[]): Token[] {
             isFunctionType(arena.dataTypes[values[i]]) &&
             // color keywords and hex colors are not functions
             (arena.dataTypes[values[i]] !== EnumToken.ColorTokenType || arena.firstToken[values[i]] !== 0) &&
-            arena.dataTypes[values[i]] !== EnumToken.WildCardFunctionTokenType &&
+            !isWildCardType(arena.dataTypes[values[i]]) &&
             arena.dataTypes[values[i + 1]] === EnumToken.WhitespaceTokenType
         ) {
             values.splice(i + 1, 1);

@@ -424,6 +424,94 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
                 { beautify: true, removeCharset: false },
             ).then((result) => expect(result.code).equals(``));
         });
+
+        it("viewport segments #1", function () {
+            return transform(
+                `.wrapper {
+height: 100%;
+display: flex;
+}
+
+
+@media (horizontal-viewport-segments: 2) {
+.wrapper {
+flex-direction: row;
+  }
+
+
+.list-view {
+width: env(viewport-segment-width 0 0);
+  }
+
+
+.fold {
+width: calc(
+      env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)
+    );
+background-color: black;
+height: 100%;
+  }
+
+
+.detail-view {
+width: env(viewport-segment-width 1 0);
+  }
+}
+`,
+                { beautify: true, validation: true, lenient: false },
+            ).then((result) => {
+                expect(result.errors).deep.equals([]);
+                expect(result.code).equals(`.wrapper {
+ height: 100%;
+ display: flex
+}
+@media (horizontal-viewport-segments:2) {
+ .wrapper {
+  flex-direction: row
+ }
+ .list-view {
+  width: env(viewport-segment-width 0 0)
+ }
+ .fold {
+  width: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+  background-color: #000;
+  height: 100%
+ }
+ .detail-view {
+  width: env(viewport-segment-width 1 0)
+ }
+}`);
+            });
+        });
+
+        it("media feature range #2", async function () {
+            // the range of horizontal-viewport-segments is {"min": 1}: the value the feature is equal to must be in the
+            // range, the value it is compared to is not restricted
+            for (const [query, expected, errors] of [
+                ["(horizontal-viewport-segments: 1)", "@media (horizontal-viewport-segments:1){a{color:red}}", []],
+                ["(horizontal-viewport-segments = 2)", "@media (horizontal-viewport-segments=2){a{color:red}}", []],
+                ["(horizontal-viewport-segments: 0)", "", ["expected <mf-value> >= 1"]],
+                ["(horizontal-viewport-segments: -1)", "", ["expected <mf-value> >= 1"]],
+                ["(horizontal-viewport-segments = 0)", "", ["expected <mf-value> >= 1"]],
+                ["(horizontal-viewport-segments: calc(1 - 1))", "", ["expected <mf-value> >= 1"]],
+                ["(horizontal-viewport-segments: 1.5)", "", ["expected <mf-value>"]],
+                ["(horizontal-viewport-segments > 0)", "@media (horizontal-viewport-segments>0){a{color:red}}", []],
+                ["(0 < horizontal-viewport-segments)", "@media (horizontal-viewport-segments>0){a{color:red}}", []],
+                ["(0 < horizontal-viewport-segments < 3)", "@media (0<horizontal-viewport-segments<3){a{color:red}}", []],
+                ["(horizontal-viewport-segments)", "@media (horizontal-viewport-segments){a{color:red}}", []],
+            ]) {
+                const result = await transform(`@media ${query} { a { color: red } }`, {
+                    validation: true,
+                    lenient: false,
+                });
+
+                expect(result.code, query).equals(expected);
+                expect(
+                    result.errors.map((error) => error.message),
+                    query,
+                ).deep.equals(errors);
+            }
+        });
     });
 
     describe("@import", function () {

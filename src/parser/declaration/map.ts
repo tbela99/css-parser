@@ -1,3 +1,4 @@
+import { isWildCardType } from "../../syntax/constants.ts";
 import type {
     AstDeclaration,
     PropertyMapType,
@@ -563,15 +564,13 @@ export class PropertyMap {
         const result: AstDeclaration[] = [];
 
         for (const [side, longhands] of this.sides()) {
-            // a value that contains var(), env() or if() is not a value of the shorthand of the side
+            // a value that contains var(), env(), if() or attr() is not a value of the shorthand of the side
             if (
                 !longhands.every(
                     (longhand: string) =>
                         values.has(longhand) &&
                         (values.get(longhand) as Token[]).every(
-                            (token: Token) =>
-                                arena.dataTypes[token] !== EnumToken.WildCardFunctionTokenType &&
-                                arena.dataTypes[token] !== EnumToken.WildCardFunctionTokenDefType,
+                            (token: Token) => !isWildCardType(arena.dataTypes[token]),
                         ),
                 )
             ) {

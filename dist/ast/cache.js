@@ -5,6 +5,8 @@
 	Version: 2.5.0
 	License: MIT
  */
+import { EnumToken, EnumAstNodeStatus } from './types.js';
+
 /**
  * flags of the header of a serialized token: the fields that follow the header. the header is never negative
  * (8 bits type, 8 bits color type, flags)
@@ -22,6 +24,9 @@ var Field;
     Field[Field["Tokens"] = 2097152] = "Tokens";
     // children list, terminated by an end marker
     Field[Field["Children"] = 4194304] = "Children";
+    // a color token that did not pass validation: a color function whose arguments do not match its syntax is
+    // rendered as written, a valid one is converted
+    Field[Field["ValidationFailed"] = 8388608] = "ValidationFailed";
 })(Field || (Field = {}));
 /**
  * end of a token list or of a children list
@@ -216,6 +221,11 @@ class StructuralMemo {
         }
         if (firstChild !== 0) {
             header |= 4194304 /* Field.Children */;
+        }
+        // the validation state of the other tokens and of the nodes is not part of the key
+        if (arena.dataTypes[token] === EnumToken.ColorTokenType &&
+            (arena.flags[token] & EnumAstNodeStatus.ValidationFailed) !== 0) {
+            header |= 8388608 /* Field.ValidationFailed */;
         }
         buffer[used++] = header;
         hash = Math.imul(hash ^ header, 0x01000193);

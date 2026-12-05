@@ -66,7 +66,19 @@ declare enum EnumAstNodeStatus {
      * transient flag used while comparing the declarations of two rules
      * @private
      */
-    Matched = 1048576
+    Matched = 1048576,
+    /**
+     * the arguments of a color function are written with the legacy syntax, separated by commas: `rgba(var(--a), .5)`.
+     * the flag is set when the color is parsed, the arguments are checked with it after the variables are inlined
+     */
+    LegacyColorSyntax = 2097152,
+    /**
+     * the arguments of a color function are written with the modern syntax, separated by spaces, the alpha after a
+     * `/`: `rgba(var(--a) .5)`. the flag is set when the color is parsed: the arguments cannot be separated by commas
+     * after the variables are inlined. a color whose arguments are a single variable (`rgb(var(--a))`) has neither
+     * flag
+     */
+    ModernColorSyntax = 4194304
 }
 /**
  * Enum of all token types
@@ -639,6 +651,16 @@ declare enum EnumToken {
      * unicode range token type: `U+0025-00FF`, `U+4??`. the token is rendered as it is
      */
     UniCodeRange = 141,
+    /**
+     * attr function token type 'attr('. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted
+     * by any value
+     */
+    AttrFunctionTokenDefType = 142,
+    /**
+     * attr function 'attr()'. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted by any
+     * value
+     */
+    AttrFunctionTokenType = 143,
     /**
      * alias for time token type
      */
@@ -3848,7 +3870,8 @@ export declare interface FunctionToken extends BaseToken {
         | EnumToken.PseudoClassFuncTokenType
         | EnumToken.TransformFunctionTokenType
         | EnumToken.GeneralEnclosedFunctionTokenType
-        | EnumToken.WildCardFunctionTokenType;
+        | EnumToken.WildCardFunctionTokenType
+        | EnumToken.AttrFunctionTokenType;
     /**
      * function name
      */
@@ -5923,6 +5946,14 @@ export declare type VisitorSyncTokenMap = {
      */
     WildCardFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.AttrFunctionTokenDefType}: function token 'attr('
+     */
+    AttrFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenType}: function 'attr()'
+     */
+    AttrFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
@@ -6865,6 +6896,14 @@ export declare type VisitorTokenMap = {
      * visitor of {@link EnumToken.WildCardFunctionTokenType}: function such as 'var()', 'env()', 'if()'
      */
     WildCardFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenDefType}: function token 'attr('
+     */
+    AttrFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenType}: function 'attr()'
+     */
+    AttrFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
@@ -9881,6 +9920,29 @@ export declare interface ValidationMediaFeature {
      * media feature values
      */
     values?: Array<string> | Array<number>;
+    /**
+     * the range of the value of a numeric media feature, the bounds are included. `max` is optional: there is no upper
+     * bound. the bounds of a length are in `px`, the bounds of a resolution are in `dppx`.
+     *
+     * the range applies to a value the feature is equal to: `(horizontal-viewport-segments: 0)` is invalid with
+     * `{"min": 1}`. the value a feature is compared to is not restricted: `(horizontal-viewport-segments > 0)` is valid
+     */
+    range?: MediaFeatureRange;
+}
+
+/**
+ * the range of the value of a numeric media feature, see {@link ValidationMediaFeature.range}
+ * @internal
+ */
+export declare interface MediaFeatureRange {
+    /**
+     * the minimum value, included
+     */
+    min: number;
+    /**
+     * the maximum value, included
+     */
+    max?: number;
 }
 
 /**

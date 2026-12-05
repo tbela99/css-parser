@@ -82,6 +82,18 @@
          * @private
          */
         EnumAstNodeStatus[EnumAstNodeStatus["Matched"] = 1048576] = "Matched";
+        /**
+         * the arguments of a color function are written with the legacy syntax, separated by commas: `rgba(var(--a), .5)`.
+         * the flag is set when the color is parsed, the arguments are checked with it after the variables are inlined
+         */
+        EnumAstNodeStatus[EnumAstNodeStatus["LegacyColorSyntax"] = 2097152] = "LegacyColorSyntax";
+        /**
+         * the arguments of a color function are written with the modern syntax, separated by spaces, the alpha after a
+         * `/`: `rgba(var(--a) .5)`. the flag is set when the color is parsed: the arguments cannot be separated by commas
+         * after the variables are inlined. a color whose arguments are a single variable (`rgb(var(--a))`) has neither
+         * flag
+         */
+        EnumAstNodeStatus[EnumAstNodeStatus["ModernColorSyntax"] = 4194304] = "ModernColorSyntax";
     })(exports.EnumAstNodeStatus || (exports.EnumAstNodeStatus = {}));
     /**
      * Enum of all token types
@@ -658,6 +670,16 @@
          * unicode range token type: `U+0025-00FF`, `U+4??`. the token is rendered as it is
          */
         EnumToken[EnumToken["UniCodeRange"] = 141] = "UniCodeRange";
+        /**
+         * attr function token type 'attr('. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted
+         * by any value
+         */
+        EnumToken[EnumToken["AttrFunctionTokenDefType"] = 142] = "AttrFunctionTokenDefType";
+        /**
+         * attr function 'attr()'. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted by any
+         * value
+         */
+        EnumToken[EnumToken["AttrFunctionTokenType"] = 143] = "AttrFunctionTokenType";
         /* aliases */
         /**
          * alias for time token type
@@ -5657,6 +5679,13 @@
     		category: "viewport",
     		type: "length"
     	},
+    	"horizontal-viewport-segments": {
+    		category: "viewport-segments",
+    		range: {
+    			min: 1
+    		},
+    		type: "integer"
+    	},
     	hover: {
     		category: "input",
     		type: "keyword",
@@ -8616,6 +8645,7 @@
         [exports.EnumToken.TimingFunctionTokenDefType, exports.EnumToken.TimingFunctionTokenType],
         [exports.EnumToken.CustomFunctionTokenDefType, exports.EnumToken.CustomFunctionTokenType],
         [exports.EnumToken.WildCardFunctionTokenDefType, exports.EnumToken.WildCardFunctionTokenType],
+        [exports.EnumToken.AttrFunctionTokenDefType, exports.EnumToken.AttrFunctionTokenType],
         [exports.EnumToken.TimelineFunctionTokenDefType, exports.EnumToken.TimelineFunctionTokenType],
         [exports.EnumToken.GridTemplateFuncTokenDefType, exports.EnumToken.GridTemplateFuncTokenType],
         [exports.EnumToken.SupportsFunctionTokenDefType, exports.EnumToken.SupportsFunctionTokenType],
@@ -8707,6 +8737,30 @@
         "::first-letter",
     ];
     const wildCardFuncs = ["var", "env", "if"];
+    /**
+     * the functions of the token type {@link EnumToken.AttrFunctionTokenType}
+     */
+    const attrFuncs = ["attr"];
+    /**
+     * true if the token type is a wildcard function, substituted by any value: `var()`, `env()`, `if()` and `attr()`
+     * @param type
+     */
+    function isWildCardType(type) {
+        return (type === exports.EnumToken.WildCardFunctionTokenType ||
+            type === exports.EnumToken.WildCardFunctionTokenDefType ||
+            type === exports.EnumToken.AttrFunctionTokenType ||
+            type === exports.EnumToken.AttrFunctionTokenDefType);
+    }
+    /**
+     * true if the token type is a function that may be substituted by any value: a wildcard function (see
+     * {@link isWildCardType}) or a custom function call (`--fn()`)
+     * @param type
+     */
+    function isSubstitutionType(type) {
+        return (isWildCardType(type) ||
+            type === exports.EnumToken.CustomFunctionTokenType ||
+            type === exports.EnumToken.CustomFunctionTokenDefType);
+    }
     const mathFuncs = [
         "minmax",
         "repeat",
@@ -9177,12 +9231,9 @@
                 typ === exports.EnumToken.WhitespaceTokenType) {
                 continue;
             }
-            if (typ === exports.EnumToken.FunctionTokenType ||
-                typ === exports.EnumToken.WildCardFunctionTokenType ||
-                typ === exports.EnumToken.MathFunctionTokenType) {
-                if ("var" === arena.resolveString(arena.stringValue[child]).toLowerCase()) {
-                    return null;
-                }
+            // the value of var(), env(), if(), attr() and of a custom function call is not known
+            if (isSubstitutionType(typ)) {
+                return null;
             }
             if (typ === exports.EnumToken.ColorTokenType &&
                 equalsIgnoreCase("currentcolor", arena.resolveString(arena.stringValue[child]))) {
@@ -10725,11 +10776,12 @@
         if (components == null || components.length < 3) {
             return null;
         }
+        // the channels and the alpha out of range are clamped: `rgb(300 0 0 / 2)` is `red`
         for (let i = 0; i < 3; i++) {
             t = components[i];
             value += (arena.dataTypes[t] === exports.EnumToken.Iden && arena.resolveString(arena.stringValue[t]) === "none"
                 ? "0"
-                : Math.round(getNumber(arena, t) * (arena.dataTypes[t] === exports.EnumToken.PercentageTokenType ? 255 : 1)))
+                : minmax(Math.round(getNumber(arena, t) * (arena.dataTypes[t] === exports.EnumToken.PercentageTokenType ? 255 : 1)), 0, 255))
                 .toString(16)
                 .padStart(2, "0");
         }
@@ -10737,11 +10789,11 @@
             // @ts-ignore
             t = components[3];
             // @ts-ignore
-            const v = getNumber(arena, t);
+            const v = minmax(getNumber(arena, t), 0, 1);
             // @ts-ignore
             if (v < 1) {
                 // @ts-ignore
-                value += Math.round(255 * getNumber(arena, t))
+                value += Math.round(255 * v)
                     .toString(16)
                     .padStart(2, "0");
             }
@@ -13662,7 +13714,9 @@
                 ? "rgb"
                 : relativeKeys.slice(-3);
         const allComponents = aExp == null ? [rExp, gExp, bExp] : [rExp, gExp, bExp, aExp];
-        const components = getColorComponents(arena, original);
+        // the channel keywords of a relative origin are the keywords of its own color space, they are checked when the
+        // origin is converted: `oklch(from rgb(from red r g b) l c h)`
+        const components = arena.resolveString(arena.unit[original]) === "rel" ? null : getColorComponents(arena, original);
         const validKeys = names.split("");
         let val = "";
         if (components != null) {
@@ -15723,6 +15777,8 @@
         switch (typ) {
             case exports.EnumToken.WildCardFunctionTokenType:
             case exports.EnumToken.WildCardFunctionTokenDefType:
+            case exports.EnumToken.AttrFunctionTokenType:
+            case exports.EnumToken.AttrFunctionTokenDefType:
             case exports.EnumToken.MathFunctionTokenType:
             case exports.EnumToken.MathFunctionTokenDefType:
             // a custom function call is substituted by its result, like var()
@@ -17877,7 +17933,9 @@
         if (type === exports.EnumToken.MathFunctionTokenType ||
             type === exports.EnumToken.MathFunctionTokenDefType ||
             type === exports.EnumToken.WildCardFunctionTokenType ||
-            type === exports.EnumToken.WildCardFunctionTokenDefType) {
+            type === exports.EnumToken.WildCardFunctionTokenDefType ||
+            type === exports.EnumToken.AttrFunctionTokenType ||
+            type === exports.EnumToken.AttrFunctionTokenDefType) {
             return true;
         }
         let success = !c.arena.hasFraction(token) && c.arena.numericValue[token] >= min;
@@ -18415,16 +18473,6 @@
         return config$3.mediaFeatures[featureName.toLowerCase()];
     }
     /**
-     *
-     * @param arena
-     * @param featureName
-     * @param tokens
-     * @param isMFRange
-     * @returns object with:
-     * - valid: boolean. true the media feaure is known or is a custom property. false otherwise
-     * - success: boolean. validation result
-     */
-    /**
      * the type of the math functions that are the value of a media feature, by type of media feature
      */
     const mediaFeatureCalcTypes = new Map([
@@ -18435,7 +18483,57 @@
         [exports.MediaFeatureType.RatioType, "number"],
         [exports.MediaFeatureType.BooleanType, "integer"],
     ]);
-    function isMFValue(arena, featureName, tokens, isMFRange) {
+    /**
+     * the value of a number token
+     * @param arena
+     * @param token
+     */
+    function mfNumber(arena, token) {
+        const fraction = arena.getFraction(token);
+        return fraction !== 0
+            ? arena.numericValue[arena.firstChild[fraction]] / arena.numericValue[arena.lastChild[fraction]]
+            : arena.numericValue[token];
+    }
+    /**
+     * the numeric value of a media feature, compared with its range (see {@link ValidationMediaFeature.range}): a length in
+     * `px`, a resolution in `dppx`, a ratio is the quotient of its terms. null when the value is not known: a math function
+     * that is not computed, a length in a relative unit (`em`)
+     * @param arena
+     * @param type the type of the media feature
+     * @param tokens the value, without whitespace and comments. it matches the type of the media feature
+     */
+    function mfNumericValue(arena, type, tokens) {
+        const token = tokens[0];
+        switch (arena.dataTypes[token]) {
+            case exports.EnumToken.NumberTokenType:
+                // a ratio: `16 / 9`
+                if (tokens.length === 3) {
+                    return mfNumber(arena, token) / mfNumber(arena, tokens[2]);
+                }
+                return mfNumber(arena, token);
+            case exports.EnumToken.LengthTokenType:
+            case exports.EnumToken.ResolutionTokenType:
+                return canonicalValue(arena.dataTypes[token], arena.resolveString(arena.unit[token]).toLowerCase(), mfNumber(arena, token));
+        }
+        return null;
+    }
+    /**
+     * validate the value of a media feature
+     * @param arena
+     * @param featureName
+     * @param tokens the value of the media feature
+     * @param isMFRange the media feature is in a range context: `(width >= 600px)`, `(width = 600px)`
+     * @param checkRange the value must be in the range of the media feature (see {@link ValidationMediaFeature.range}): the
+     * media feature is equal to the value, `(horizontal-viewport-segments: 2)`, `(horizontal-viewport-segments = 2)`. the
+     * value a media feature is compared to is not checked: `(horizontal-viewport-segments > 0)`
+     * @returns object with:
+     * - valid: boolean. true the media feaure is known or is a custom property. false otherwise
+     * - success: boolean. validation result
+     * - isValueAllowed: false when a value is not allowed: a custom media query or a min/max prefixed media feature in a
+     * range context
+     * - range: the range of the media feature, when the value is not in the range
+     */
+    function isMFValue(arena, featureName, tokens, isMFRange, checkRange = true) {
         // mf-value: <number> | <dimension> | <ident> | <ratio>
         tokens = tokens.filter((token) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType &&
             arena.dataTypes[token] !== exports.EnumToken.CommentTokenType);
@@ -18454,79 +18552,77 @@
         }
         // @ts-expect-error
         const mediaFeature = config$3.mediaFeatures[featureName];
-        // a math function: its type is the type of the feature (`(width >= min(1px, 2px))`, `(aspect-ratio >= calc(1/2))`)
+        // a math function: its type is the type of the feature (`(width >= min(1px, 2px))`, `(aspect-ratio >= calc(1/2))`).
+        // its value is not known, it is not compared with the range of the feature
         if (tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.MathFunctionTokenType) {
             const syntax = mediaFeatureCalcTypes.get(mediaFeature.type);
             return { valid: true, success: syntax !== undefined && matchesCalcType(arena, tokens[0], syntax) };
         }
+        let success;
         switch (mediaFeature.type) {
             case exports.MediaFeatureType.BooleanType:
-                return {
-                    valid: true,
-                    success: tokens.length === 1 &&
+                success =
+                    tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType &&
-                        (arena.numericValue[tokens[0]] === 0 || arena.numericValue[tokens[0]] === 1),
-                };
+                        (arena.numericValue[tokens[0]] === 0 || arena.numericValue[tokens[0]] === 1);
+                break;
             case exports.MediaFeatureType.KeywordType:
-                return {
-                    valid: true,
-                    success: tokens.length === 1 &&
+                success =
+                    tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType &&
-                        mediaFeature.values.includes(arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase()),
-                };
+                        mediaFeature.values.includes(arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase());
+                break;
             case exports.MediaFeatureType.LengthType:
-                return {
-                    valid: true,
-                    success: tokens.length === 1 &&
+                success =
+                    tokens.length === 1 &&
                         (arena.dataTypes[tokens[0]] === exports.EnumToken.LengthTokenType ||
                             // a length may be the number 0: `(width > 0)`
                             (arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType &&
                                 arena.numericValue[tokens[0]] === 0 &&
-                                !arena.hasFraction(tokens[0]))),
-                };
+                                !arena.hasFraction(tokens[0])));
+                break;
             case exports.MediaFeatureType.IntergerType:
-                return {
-                    valid: true,
-                    success: tokens.length === 1 &&
+                success =
+                    tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType &&
-                        !arena.numericValue[tokens[0]].toString().includes("."),
-                };
+                        !arena.numericValue[tokens[0]].toString().includes(".");
+                break;
             case exports.MediaFeatureType.NumberType:
-                return {
-                    valid: true,
-                    success: tokens.length === 1 &&
+                success =
+                    tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType &&
-                        !arena.hasFraction(tokens[0]),
-                };
+                        !arena.hasFraction(tokens[0]);
+                break;
             case exports.MediaFeatureType.StringType:
-                return {
-                    valid: true,
-                    success: tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.StringTokenType,
-                };
+                success = tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.StringTokenType;
+                break;
             case exports.MediaFeatureType.ResolutionType:
-                return {
-                    valid: true,
-                    success: tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.ResolutionTokenType,
-                };
+                success = tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.ResolutionTokenType;
+                break;
             case exports.MediaFeatureType.RatioType:
-                return {
-                    valid: true,
-                    success: (tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType) ||
+                success =
+                    (tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType) ||
                         (tokens.length === 3 &&
                             arena.dataTypes[tokens[0]] === exports.EnumToken.NumberTokenType &&
                             !arena.hasFraction(tokens[0]) &&
                             arena.dataTypes[tokens[1]] === exports.EnumToken.LiteralTokenType &&
                             arena.resolveString(arena.stringValue[tokens[1]]) === "/" &&
                             arena.dataTypes[tokens[2]] === exports.EnumToken.NumberTokenType &&
-                            !arena.hasFraction(tokens[2])),
-                };
+                            !arena.hasFraction(tokens[2]));
+                break;
             default:
                 console.debug("Unknown media feature type " + mediaFeature.type);
+                return { valid: true, success: true };
         }
-        return {
-            valid: true,
-            success: true,
-        };
+        if (success && checkRange && mediaFeature.range != null) {
+            const value = mfNumericValue(arena, mediaFeature.type, tokens);
+            if (value !== null &&
+                ((mediaFeature.range.min != null && value < mediaFeature.range.min) ||
+                    (mediaFeature.range.max != null && value > mediaFeature.range.max))) {
+                return { valid: true, success: false, range: mediaFeature.range };
+            }
+        }
+        return { valid: true, success };
     }
     /**
      * validation context: a cursor over the tokens being validated. the methods are shared by all the contexts
@@ -19174,8 +19270,7 @@
      */
     function encodeToken(arena, token) {
         const typ = arena.dataTypes[token];
-        if (typ === exports.EnumToken.WildCardFunctionTokenType ||
-            typ === exports.EnumToken.WildCardFunctionTokenDefType ||
+        if (isWildCardType(typ) ||
             typ === exports.EnumToken.CustomFunctionTokenType ||
             typ === exports.EnumToken.CustomFunctionTokenDefType ||
             typ === exports.EnumToken.BadCdoTokenType ||
@@ -19797,8 +19892,7 @@
         if (syntax.range == null ||
             arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenType ||
             arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenDefType ||
-            arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenType ||
-            arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenDefType) {
+            isWildCardType(arena.dataTypes[token])) {
             return true;
         }
         const range = syntax.range;
@@ -20014,8 +20108,10 @@
                 }
                 break;
             }
-            if (arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenType &&
-                arena.resolveString(arena.stringValue[token]) === "var" &&
+            // var() and attr(): their arguments are validated, then they are matched like a wildcard function
+            if (((arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenType &&
+                arena.resolveString(arena.stringValue[token]) === "var") ||
+                arena.dataTypes[token] === exports.EnumToken.AttrFunctionTokenType) &&
                 wildCardProbes.get(token) !== syntaxes[i]) {
                 result = matchSyntax(arena, functionSyntax(arena, token)?.[0]?.chi, createValidationContext(arena, arena.tokens(token)), options, out);
                 if (result.success && result.context.done()) {
@@ -20041,9 +20137,8 @@
                 }
                 return wildCardResult;
             }
-            if (
-            // @ts-ignore
-            arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenDefType &&
+            if ((arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenDefType ||
+                arena.dataTypes[token] === exports.EnumToken.AttrFunctionTokenDefType) &&
                 wildCardProbes.get(token) !== syntaxes[i]) {
                 const range = trimArray(arena, context.peekRange());
                 result = matchSyntax(arena, functionSyntax(arena, token)?.[0]?.chi, createValidationContext(arena, range, 1, range.length - 1), options, out);
@@ -21168,7 +21263,7 @@
                         const range = context.peekRange();
                         const newRange = range.map((t) => arena.clone(t, true));
                         parseTokens(arena, newRange, { parseColor: true }, errors);
-                        success = newRange.length === 1 && isColor(arena, newRange[0], errors);
+                        success = newRange.length === 1 && isValidColor(arena, newRange[0], errors);
                         if (success) {
                             context.update(range.at(-1));
                             return {
@@ -21189,7 +21284,7 @@
                             errors,
                         };
                     }
-                    success = token != null && isColor(arena, token, errors);
+                    success = token != null && isValidColor(arena, token, errors);
                     if (!success) {
                         return {
                             success,
@@ -21712,6 +21807,11 @@
      * ```
      */
     function convertColor(arena, token, to) {
+        // the color is invalid (`rgb(300 0 0 / 2 3)`), or it cannot be converted (`rgb(var(--a) 0 0)`, `rgb(from
+        // currentcolor r g b)`), see isColor()
+        if (!isColor(arena, token)) {
+            return null;
+        }
         if (arena.colorType[token] === exports.ColorType.SYS ||
             arena.colorType[token] === exports.ColorType.DPSYS ||
             (isIdentColor(arena, token) && "currentcolor" === arena.resolveString(arena.stringValue[token]))) {
@@ -22253,6 +22353,427 @@
             }
         }
         return val / 360;
+    }
+
+    /**
+     * the result of the validation of a color, see {@link getColorStatus}
+     * @internal
+     */
+    var ColorStatus;
+    (function (ColorStatus) {
+        /**
+         * the arguments of the color are invalid: the color is marked with the flag
+         * {@link EnumAstNodeStatus.ValidationFailed}, the declaration that contains it is invalid
+         */
+        ColorStatus[ColorStatus["Invalid"] = 0] = "Invalid";
+        /**
+         * the token is not a color
+         */
+        ColorStatus[ColorStatus["NotColor"] = 1] = "NotColor";
+        /**
+         * the color is valid, it cannot be converted: it contains a wildcard function (`var()`, `env()`, `if()`), or it is
+         * a relative color whose origin cannot be converted (`rgb(from currentcolor r g b)`)
+         */
+        ColorStatus[ColorStatus["Valid"] = 2] = "Valid";
+        /**
+         * the color is valid, it can be converted by {@link convertColor}
+         */
+        ColorStatus[ColorStatus["Convertible"] = 3] = "Convertible";
+    })(ColorStatus || (ColorStatus = {}));
+    const rgbSyntax = { channels: 3, hue: -1, keywords: ["r", "g", "b"] };
+    const hslSyntax = { channels: 3, hue: 0, keywords: ["h", "s", "l"] };
+    const labSyntax = { channels: 3, hue: -1, keywords: ["l", "a", "b"] };
+    const lchSyntax = { channels: 3, hue: 2, keywords: ["l", "c", "h"] };
+    /**
+     * the syntax of the color functions whose arguments are checked by {@link checkColorArguments}, by function name.
+     * `color()` depends on its color space, see {@link colorSyntax}
+     */
+    const colorSyntaxes = new Map([
+        ["rgb", rgbSyntax],
+        ["rgba", rgbSyntax],
+        ["hsl", hslSyntax],
+        ["hsla", hslSyntax],
+        ["hwb", { channels: 3, hue: 0, keywords: ["h", "w", "b"] }],
+        ["lab", labSyntax],
+        ["oklab", labSyntax],
+        ["lch", lchSyntax],
+        ["oklch", lchSyntax],
+        // device-cmyk() has no relative color syntax
+        ["device-cmyk", { channels: 4, hue: -1, keywords: [] }],
+        ["color", null],
+    ]);
+    /**
+     * the color functions that accept comma separated arguments: `rgb(255, 0, 0)`, `hsla(120, 50%, 50%, .5)`
+     */
+    const commaColorFunctions = new Set(["rgb", "rgba", "hsl", "hsla"]);
+    /**
+     * the color spaces of `color()`: the predefined rgb color spaces, the xyz color spaces and the color spaces the library
+     * supports (`lab`, `oklab`, see {@link colorFuncColorSpace})
+     */
+    const colorSpaces = new Set([...colorFuncColorSpace, "rec2100-pq", "rec2100-hlg", "rec2100-linear"]);
+    /**
+     * true if the arguments of the color function are checked by {@link checkColorArguments}
+     * @param name the name of the color function, lowercase
+     */
+    function hasCheckedArguments(name) {
+        return colorSyntaxes.has(name);
+    }
+    /**
+     * true if the token is a function that may be substituted by any number of values: a wildcard function (`var()`,
+     * `env()`, `if()`, `attr()`) or a custom function call (`--fn()`). the number of arguments of a color that contains
+     * such a function is not known
+     * @param arena
+     * @param token
+     */
+    function isWildCard(arena, token) {
+        return isSubstitutionType(arena.dataTypes[token]);
+    }
+    /**
+     * true if the token, or a token it contains, is a function that may be substituted by any number of values, see
+     * {@link isWildCard}: `calc(var(--a) * 2)`
+     * @param arena
+     * @param token
+     */
+    function hasWildCard(arena, token) {
+        if (isSubstitutionType(arena.dataTypes[token])) {
+            return true;
+        }
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            if (hasWildCard(arena, child)) {
+                return true;
+            }
+        }
+        // the operands of a binary expression
+        for (let child = arena.firstChild[token]; child !== 0; child = arena.nextSibling[child]) {
+            if (hasWildCard(arena, child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * true if the token is a math function, or the result of a math function that is not fully computed
+     * @param type
+     */
+    function isMath(type) {
+        return (type === exports.EnumToken.MathFunctionTokenType ||
+            type === exports.EnumToken.BinaryExpressionTokenType ||
+            type === exports.EnumToken.FractionTokenType);
+    }
+    /**
+     * true if the token is a valid channel: a number, a percentage (an angle for a hue), `none`, a math function or a
+     * function that may be substituted by any value (see {@link isWildCard}). a channel of a relative color may be a channel
+     * keyword of its color space or `alpha`
+     * @param arena
+     * @param token
+     * @param hue
+     * @param keywords the channel keywords, when the color is relative
+     */
+    function isChannel(arena, token, hue, keywords) {
+        const type = arena.dataTypes[token];
+        switch (type) {
+            case exports.EnumToken.NumberTokenType:
+                return true;
+            case exports.EnumToken.PercentageTokenType:
+                return !hue;
+            case exports.EnumToken.AngleTokenType:
+                return hue;
+            case exports.EnumToken.IdenTokenType: {
+                const value = lowercase(arena.resolveString(arena.stringValue[token]));
+                return value === "none" || (keywords != null && (value === "alpha" || keywords.includes(value)));
+            }
+        }
+        return isMath(type) || isSubstitutionType(type);
+    }
+    /**
+     * the syntax of the arguments of `color()`, from its color space: `color(srgb 1 0 0)`, `color(--custom 1 2 3 4)`. null
+     * when the color space is invalid, undefined when the color space is a substitution function (`var()`)
+     * @param arena
+     * @param colorSpace
+     */
+    function colorSyntax(arena, colorSpace) {
+        if (colorSpace == null) {
+            return null;
+        }
+        if (isSubstitutionType(arena.dataTypes[colorSpace])) {
+            return undefined;
+        }
+        switch (arena.dataTypes[colorSpace]) {
+            case exports.EnumToken.DashedIdenTokenType:
+                // the channel keywords of a custom color space are not known
+                return { channels: 1, hue: -1, keywords: [], variadic: true };
+            case exports.EnumToken.IdenTokenType: {
+                const value = lowercase(arena.resolveString(arena.stringValue[colorSpace]));
+                if (!colorSpaces.has(value)) {
+                    return null;
+                }
+                return value.startsWith("xyz")
+                    ? { channels: 3, hue: -1, keywords: ["x", "y", "z"] }
+                    : value === "lab" || value === "oklab"
+                        ? labSyntax
+                        : rgbSyntax;
+            }
+        }
+        return null;
+    }
+    /**
+     * true if the token is the `/` that precedes the alpha
+     * @param arena
+     * @param token
+     */
+    function isSlash$1(arena, token) {
+        return arena.dataTypes[token] === exports.EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[token]) === "/";
+    }
+    /**
+     * check the arguments of `rgb()`, `rgba()`, `hsl()`, `hsla()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`,
+     * `device-cmyk()` and `color()`, see {@link getColorStatus}:
+     *
+     * - the arguments are separated by commas only in `rgb()`, `rgba()`, `hsl()` and `hsla()`, when the color is not
+     *   relative: `lab(54.291, 80.805, 69.891)` and `rgb(from red r, g, b)` are invalid
+     * - a relative color is `<function>(from <color> <channels>)`: the origin is a color, the channels may be the channel
+     *   keywords of the color space: `rgb(from red b g r)`. `device-cmyk()` has no relative color syntax
+     * - the number of arguments is the number of channels, or the number of channels and the alpha, after a `/`
+     *   (`rgb(255 0 0 / 50%)`), or separated by commas (`rgb(255, 0, 0, .5)`). `rgb(300 0 0 / 2 3)`, `rgb(255 0 0 0.5)`,
+     *   `rgba(255, 0, 0, 1, 1)` and `rgb(from red r g b 1 2)` are invalid. when the arguments contain a function that may be
+     *   substituted by any number of values (`var()`, `env()`, `if()`, `attr()`, `--fn()`), there are at least one and at
+     *   most the channels and the alpha: `rgb(var(--a) 0 / .5)` and `rgb(var(--a) 0 0 0)` are valid, `rgb(var(--a) 0 0 0
+     *   0)` and `rgb(var(--a) / 1 2)` are invalid
+     * - the type of the arguments: a channel is a number, a percentage (an angle for a hue), `none`, a math function or a
+     *   substitution function. `rgb(10px 0 0)` is invalid
+     *
+     * a color that does not pass the check is marked with the flag {@link EnumAstNodeStatus.ValidationFailed}: it is not
+     * parsed again (see {@link parseColor}), it is not converted (see {@link convertColor}) and the declaration that
+     * contains it is invalid
+     *
+     * @param arena
+     * @param token the color function
+     * @param name the name of the color function, lowercase
+     * @param isColorValue true if a token is a valid color: the origin of a relative color
+     * @param errors
+     * @returns false if the arguments are invalid
+     */
+    function checkColorArguments(arena, token, name, isColorValue, errors) {
+        if (!colorSyntaxes.has(name)) {
+            return true;
+        }
+        const args = [];
+        let commas = 0;
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            const type = arena.dataTypes[child];
+            if (type === exports.EnumToken.WhitespaceTokenType || type === exports.EnumToken.CommentTokenType) {
+                continue;
+            }
+            if (type === exports.EnumToken.CommaTokenType) {
+                commas++;
+            }
+            args.push(child);
+        }
+        const relative = args.length > 0 &&
+            arena.dataTypes[args[0]] === exports.EnumToken.IdenTokenType &&
+            lowercase(arena.resolveString(arena.stringValue[args[0]])) === "from";
+        recordColorSyntax(arena, token, args, commas);
+        // the color is written with the modern syntax: the commas come from an inlined variable.
+        // `rgba(var(--rgb) .5)` is `rgba(0, 0, 0 .5)` with `--rgb: 0, 0, 0`
+        if (commas > 0 && (arena.flags[token] & exports.EnumAstNodeStatus.ModernColorSyntax) !== 0) {
+            return invalidColor(arena, token, `comma separated arguments are not allowed in ${name}() written with space separated arguments`, errors);
+        }
+        if (commas > 0 && (relative || !commaColorFunctions.has(name))) {
+            return invalidColor(arena, token, relative
+                ? `comma separated arguments are not allowed in a relative color`
+                : `comma separated arguments are not allowed in ${name}()`, errors);
+        }
+        let start = 0;
+        // rgb(from <color> r g b)
+        if (relative) {
+            if (name === "device-cmyk") {
+                return invalidColor(arena, token, `relative color syntax is not allowed in ${name}()`, errors);
+            }
+            if (args.length < 2 || !isColorValue(args[1])) {
+                return invalidColor(arena, token, `invalid origin color in ${name}()`, errors);
+            }
+            start = 2;
+        }
+        let syntax = colorSyntaxes.get(name);
+        // color(srgb 1 0 0): the syntax depends on the color space
+        if (syntax === null) {
+            syntax = colorSyntax(arena, args[start]);
+            start++;
+            if (syntax === null) {
+                return invalidColor(arena, token, `invalid color space in ${name}()`, errors);
+            }
+        }
+        const message = commas > 0
+            ? checkCommaArguments(arena, args, syntax)
+            : checkSpaceArguments(arena, args, start, syntax, relative);
+        return message == null || invalidColor(arena, token, `${message} in ${name}()`, errors);
+    }
+    /**
+     * record the syntax of the arguments of a color, when it is parsed (see {@link EnumAstNodeStatus.LegacyColorSyntax}
+     * and {@link EnumAstNodeStatus.ModernColorSyntax}): the arguments are separated by commas, or by spaces (several
+     * arguments, or a `/`). the syntax is not known when the arguments are a single value: `rgb(var(--a))`. the syntax is
+     * recorded once: the arguments are checked again with it after the variables are inlined
+     * @param arena
+     * @param token
+     * @param args the arguments, without whitespace and comments
+     * @param commas the number of commas
+     */
+    function recordColorSyntax(arena, token, args, commas) {
+        if ((arena.flags[token] & (exports.EnumAstNodeStatus.LegacyColorSyntax | exports.EnumAstNodeStatus.ModernColorSyntax)) !== 0) {
+            return;
+        }
+        if (commas > 0) {
+            arena.flags[token] |= exports.EnumAstNodeStatus.LegacyColorSyntax;
+        }
+        else if (args.length > 1) {
+            arena.flags[token] |= exports.EnumAstNodeStatus.ModernColorSyntax;
+        }
+    }
+    /**
+     * check the space separated arguments of a color: the channels, then an optional alpha after a `/`
+     * @param arena
+     * @param args the arguments, without whitespace and comments
+     * @param start the index of the first channel
+     * @param syntax the syntax of the arguments, undefined when the color space of `color()` is a substitution function
+     * @param relative the color is relative: the channels may be channel keywords
+     * @returns the error, null when the arguments are valid
+     */
+    function checkSpaceArguments(arena, args, start, syntax, relative) {
+        const slash = args.findIndex((arg, index) => index >= start && isSlash$1(arena, arg));
+        const end = slash === -1 ? args.length : slash;
+        // the channel keywords of a custom color space are not known
+        const keywords = !relative ? null : syntax == null || syntax.variadic ? null : syntax.keywords;
+        let wildCard = syntax === undefined;
+        for (let i = start; i < args.length; i++) {
+            if (i === slash) {
+                continue;
+            }
+            // the channels before the `/`, the alpha after it
+            if (!(relative && (syntax == null || syntax.variadic) && arena.dataTypes[args[i]] === exports.EnumToken.IdenTokenType) &&
+                !isChannel(arena, args[i], syntax != null && i - start === syntax.hue && i < end, keywords)) {
+                return "invalid argument";
+            }
+            // a substitution function after the `/` is the alpha, it is not replaced with channels: `rgb(/ var(--a))`
+            if (i < end) {
+                wildCard ||= isWildCard(arena, args[i]);
+            }
+        }
+        // the alpha: exactly one value after the `/`
+        if (slash !== -1 && args.length - slash - 1 !== 1) {
+            return "invalid number of arguments";
+        }
+        // the color space of color() is a substitution function: the number of channels is not known
+        if (syntax === undefined) {
+            return null;
+        }
+        const channels = end - start;
+        const count = args.length - start - (slash === -1 ? 0 : 1);
+        if (wildCard) {
+            // at least one and at most the channels and the alpha: the substitution function may be replaced with
+            // several channels, the `/` and the alpha. the values after the `/` are the alpha
+            if (channels < 1 ||
+                (!syntax.variadic && (count > syntax.channels + 1 || (slash !== -1 && channels > syntax.channels)))) {
+                return "invalid number of arguments";
+            }
+            return null;
+        }
+        if (syntax.variadic ? channels < syntax.channels : channels !== syntax.channels) {
+            return "invalid number of arguments";
+        }
+        return null;
+    }
+    /**
+     * check the comma separated arguments of a color: the channels and an optional alpha
+     * @param arena
+     * @param args the arguments, without whitespace and comments
+     * @param syntax
+     * @returns the error, null when the arguments are valid
+     */
+    function checkCommaArguments(arena, args, syntax) {
+        const values = [[]];
+        for (const arg of args) {
+            if (arena.dataTypes[arg] === exports.EnumToken.CommaTokenType) {
+                values.push([]);
+            }
+            else {
+                values[values.length - 1].push(arg);
+            }
+        }
+        let count = 0;
+        let wildCard = false;
+        for (let i = 0; i < values.length; i++) {
+            // a leading, a trailing or a repeated comma
+            if (values[i].length === 0) {
+                return "invalid number of arguments";
+            }
+            for (const value of values[i]) {
+                if (!isChannel(arena, value, i === syntax.hue, null)) {
+                    return "invalid argument";
+                }
+                wildCard ||= isWildCard(arena, value);
+                count++;
+            }
+        }
+        // a value is a single argument, unless a substitution function is used: rgba(var(--rgb), .5)
+        if (count > syntax.channels + 1 ||
+            (!wildCard && (count < syntax.channels || values.some((value) => value.length > 1)))) {
+            return "invalid number of arguments";
+        }
+        return null;
+    }
+    /**
+     * check an item of `color-mix()`: a color and an optional percentage. the percentage may precede the color, nothing
+     * follows the percentage that follows the color: `color-mix(in srgb, red 10% 20%, blue)` is invalid
+     * @param arena
+     * @param token the color-mix() function
+     * @param item the tokens of the item, without whitespace and comments
+     * @param isColorValue true if a token is a color
+     * @param errors
+     * @returns false if the item is invalid
+     */
+    function checkColorMixItem(arena, token, item, isColorValue, errors) {
+        const isPercentage = (t) => arena.dataTypes[t] === exports.EnumToken.PercentageTokenType || isMath(arena.dataTypes[t]) || isWildCard(arena, t);
+        const valid = item.length > 0 &&
+            (item.some((t) => isWildCard(arena, t))
+                ? item.length <= 2
+                : item.length === 1
+                    ? isColorValue(item[0])
+                    : item.length === 2 &&
+                        ((isColorValue(item[0]) && isPercentage(item[1])) || (isPercentage(item[0]) && isColorValue(item[1]))));
+        return valid || invalidColor(arena, token, "invalid argument in color-mix()", errors);
+    }
+    /**
+     * mark a color as invalid, see {@link checkColorArguments}
+     * @param arena
+     * @param token
+     * @param message
+     * @param errors
+     * @returns false
+     */
+    function invalidColor(arena, token, message, errors) {
+        arena.flags[token] |= exports.EnumAstNodeStatus.ValidationFailed;
+        errors?.push({
+            action: "drop",
+            message,
+            node: token,
+        });
+        return false;
+    }
+    /**
+     * true if the color, or a color it contains (`color-mix(in srgb, red, rgb(1 2))`), is marked as invalid, see
+     * {@link checkColorArguments}. such a color is not converted nor minified
+     * @param arena
+     * @param token
+     */
+    function isInvalidColor(arena, token) {
+        if ((arena.flags[token] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
+            return true;
+        }
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            if (arena.dataTypes[child] === exports.EnumToken.ColorTokenType && isInvalidColor(arena, child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -23012,6 +23533,9 @@
         Field[Field["Tokens"] = 2097152] = "Tokens";
         // children list, terminated by an end marker
         Field[Field["Children"] = 4194304] = "Children";
+        // a color token that did not pass validation: a color function whose arguments do not match its syntax is
+        // rendered as written, a valid one is converted
+        Field[Field["ValidationFailed"] = 8388608] = "ValidationFailed";
     })(Field || (Field = {}));
     /**
      * end of a token list or of a children list
@@ -23206,6 +23730,11 @@
             }
             if (firstChild !== 0) {
                 header |= 4194304 /* Field.Children */;
+            }
+            // the validation state of the other tokens and of the nodes is not part of the key
+            if (arena.dataTypes[token] === exports.EnumToken.ColorTokenType &&
+                (arena.flags[token] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
+                header |= 8388608 /* Field.ValidationFailed */;
             }
             buffer[used++] = header;
             hash = Math.imul(hash ^ header, 0x01000193);
@@ -25064,7 +25593,7 @@
             else if (isFunctionType(type) &&
                 // color keywords and hex colors are not functions
                 (type !== exports.EnumToken.ColorTokenType || arena.firstToken[token] !== 0) &&
-                type !== exports.EnumToken.WildCardFunctionTokenType &&
+                !isWildCardType(type) &&
                 arena.nextSibling[token] !== 0 &&
                 dataTypes[arena.nextSibling[token]] === exports.EnumToken.WhitespaceTokenType) {
                 afterFunction = true;
@@ -25227,6 +25756,34 @@
         return renderTokenList(withoutUnitDenominator(arena, arena.fieldTokens(token, field)), reducer ?? createReducer(arena, options, cache));
     }
     /**
+     * true if the arguments of a color that contains a wildcard function are known: they are not comma separated, or each
+     * comma separated value is a single token and the 3 channels and the alpha are present (a wildcard function may be
+     * replaced with several comma separated values). `rgba(var(--rgb), .5)` and `rgb(var(--a), 0, 0)` have unknown
+     * arguments
+     * @param arena
+     * @param token
+     */
+    function hasKnownArguments(arena, token) {
+        let values = 1;
+        let tokens = 0;
+        let commas = 0;
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            const type = arena.dataTypes[child];
+            if (type === exports.EnumToken.CommaTokenType) {
+                if (tokens !== 1) {
+                    return false;
+                }
+                commas++;
+                values++;
+                tokens = 0;
+            }
+            else if (type !== exports.EnumToken.WhitespaceTokenType && type !== exports.EnumToken.CommentTokenType) {
+                tokens++;
+            }
+        }
+        return commas === 0 || (tokens === 1 && values === 4);
+    }
+    /**
      * render a color token
      * @param arena
      * @param token
@@ -25264,11 +25821,27 @@
                 renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
                 ")");
         }
+        // the comma separated arguments of a color that contains a wildcard function are kept when the number of values
+        // of `var()` is not known: `rgba(var(--rgb), .5)` is not `rgb(var(--rgb) .5)`. `rgba(0, 0, 0, var(--a))` is
+        // `rgb(0 0 0/var(--a))`
+        const wildCard = hasWildCard(arena, token);
+        if (wildCard && !hasKnownArguments(arena, token)) {
+            return (arena.resolveString(arena.stringValue[token]) +
+                "(" +
+                renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
+                ")");
+        }
         const fnName = arena.resolveString(arena.stringValue[token]);
         const count = arena.tokenCount(token);
         const isLegacy = legacyColorFunctions.has(fnName);
         const hasAlpha = alphaColorFunctions.has(fnName);
-        const useAlpha = (hasAlpha && count === (isLegacy ? 7 : 4)) || ("color" === fnName && count === 5);
+        // the alpha follows the last comma (`rgba(0, 0, 0, var(--a))` is `rgb(0 0 0/var(--a))`), the colors created by
+        // the library write the alpha after the channels, without a `/`. the number of values of a substitution function
+        // is not known: `rgb(var(--a) 0 0 0)` is not `rgb(var(--a) 0 0/0)`
+        const useAlpha = wildCard
+            ? hasAlpha && isLegacy && count === 7 && arena.dataTypes[arena.firstToken[token]] !== exports.EnumToken.CommaTokenType &&
+                arena.findToken(token, (arena, t) => arena.dataTypes[t] === exports.EnumToken.CommaTokenType) != null
+            : (hasAlpha && count === (isLegacy ? 7 : 4)) || ("color" === fnName && count === 5);
         let result = "";
         let index = 0;
         for (let curr = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr], index++) {
@@ -25366,6 +25939,7 @@
             case exports.EnumToken.GeneralEnclosedFunctionTokenDefType:
             case exports.EnumToken.CustomFunctionTokenDefType:
             case exports.EnumToken.WildCardFunctionTokenDefType:
+            case exports.EnumToken.AttrFunctionTokenDefType:
                 return arena.resolveString(arena.stringValue[token]) + "(";
             case exports.EnumToken.ListToken:
                 return renderList(arena, arena.firstToken[token], options, cache);
@@ -25435,6 +26009,14 @@
             case exports.EnumToken.WrappedValuesTokenType:
                 return "{" + renderList(arena, arena.firstToken[token], options, cache) + "}";
             case exports.EnumToken.ColorTokenType: {
+                // the arguments of the color do not match its syntax: it is rendered as written, it is not converted nor
+                // minified. `rgb(300 0 0 / 2 3)` is not `#12c0000`
+                if (isInvalidColor(arena, token)) {
+                    return (arena.resolveString(arena.stringValue[token]) +
+                        "(" +
+                        renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
+                        ")");
+                }
                 if (arena.colorType[token] === exports.ColorType.LIGHT_DARK ||
                     (arena.firstToken[token] !== 0 && options.convertColor === false && arena.tokenCount(token) === 2)) {
                     let result = "";
@@ -25462,7 +26044,10 @@
                                 case exports.EnumToken.UrlFunctionTokenType:
                                 case exports.EnumToken.ImageFunctionTokenType:
                                 case exports.EnumToken.WildCardFunctionTokenType:
-                                    // an image or a generic value (`var()`, `env()`, `if()`), when the values are minified
+                                case exports.EnumToken.AttrFunctionTokenType:
+                                case exports.EnumToken.CustomFunctionTokenType:
+                                    // an image or a generic value (`var()`, `env()`, `if()`, `attr()`, `--fn()`), when the
+                                    // values are minified
                                     values.push(value);
                                     replaceable &&= !!options.minifyValues;
                                     break;
@@ -25960,6 +26545,7 @@
             case exports.EnumToken.GeneralEnclosedFunctionTokenType:
             case exports.EnumToken.CustomFunctionTokenType:
             case exports.EnumToken.WildCardFunctionTokenType:
+            case exports.EnumToken.AttrFunctionTokenType:
                 if (arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenType && arena.tokenCount(token) === 1) {
                     // a single argument
                     const first = arena.firstToken[token];
@@ -26323,7 +26909,7 @@
             else if (isFunctionType(arena.dataTypes[values[i]]) &&
                 // color keywords and hex colors are not functions
                 (arena.dataTypes[values[i]] !== exports.EnumToken.ColorTokenType || arena.firstToken[values[i]] !== 0) &&
-                arena.dataTypes[values[i]] !== exports.EnumToken.WildCardFunctionTokenType &&
+                !isWildCardType(arena.dataTypes[values[i]]) &&
                 arena.dataTypes[values[i + 1]] === exports.EnumToken.WhitespaceTokenType) {
                 values.splice(i + 1, 1);
             }
@@ -26936,7 +27522,15 @@
         }
         return result;
     }
+    /**
+     * replace the variables of a declaration with their values
+     * @param arena
+     * @param node
+     * @param variableScope
+     * @returns true if a variable is replaced
+     */
     function replace(arena, node, variableScope) {
+        let replaced = false;
         // inlined: arena.walkValues(node)
         for (const value of new ValueWalker(arena, node)) {
             // the parent of a detached token is the declaration
@@ -26962,10 +27556,52 @@
                     // the variable declaration may have been released
                     if (info?.replaceable && arena.name[info.node] !== 0 && arena.parents[value] !== 0) {
                         arena.replaceToken(value, ...arena.tokens(info.node).map((t) => arena.clone(t, true)));
+                        replaced = true;
                     }
                 }
             }
         }
+        return replaced;
+    }
+    /**
+     * check the colors of a declaration whose variables are replaced: the number of their arguments may have changed,
+     * their commas may come from a variable (see {@link EnumAstNodeStatus.ModernColorSyntax}). `rgba(var(--rgb) .03)` is
+     * `rgba(0, 0, 0 .03)` with `--rgb: 0, 0, 0`: the color is invalid
+     * @param arena
+     * @param node
+     * @param errors
+     * @param options
+     * @returns true if a color is invalid
+     */
+    function hasInvalidColor(arena, node, errors, options) {
+        const colors = [];
+        // inlined: arena.walkValues(node)
+        for (const value of new ValueWalker(arena, node)) {
+            if (arena.dataTypes[value] === exports.EnumToken.ColorTokenType && arena.firstToken[value] !== 0) {
+                colors.push(value);
+            }
+        }
+        let invalid = false;
+        // a color is checked after the colors it contains: `color-mix(in srgb, red, rgb(var(--a) 0 / .5))`
+        for (let i = colors.length - 1; i >= 0; i--) {
+            const colorErrors = [];
+            // a color may be invalid before the variables are inlined: the value of a variable is a custom property
+            if (getColorStatus(arena, colors[i], colorErrors, true) === ColorStatus.Invalid) {
+                invalid = true;
+                errors?.push({
+                    action: "drop",
+                    message: colorErrors[colorErrors.length - 1]?.message ?? "invalid color",
+                    node: colors[i],
+                    location: options.source == null
+                        ? undefined
+                        : [
+                            options.source.file,
+                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(node)),
+                        ],
+                });
+            }
+        }
+        return invalid;
     }
     class InlineCssVariablesFeature {
         accept = new Set([exports.EnumToken.RuleNodeType, exports.EnumToken.AtRuleNodeType]);
@@ -27002,7 +27638,9 @@
                 arena.dataTypes[ast] === exports.EnumToken.RuleNodeType &&
                 (arena.raw.get(ast) ?? splitRule(arena.resolveString(arena.name[ast]))).some((segment) => segment.some((s) => s === ":root" || s === "html"));
             const variableScope = context.variableScope;
-            for (let node = arena.firstChild[ast]; node !== 0; node = arena.nextSibling[node]) {
+            let next;
+            for (let node = arena.firstChild[ast]; node !== 0; node = next) {
+                next = arena.nextSibling[node];
                 if (arena.dataTypes[node] !== exports.EnumToken.DeclarationNodeType) {
                     continue;
                 }
@@ -27032,12 +27670,15 @@
                             break;
                         }
                     }
-                    if (recursive) {
-                        replace(arena, node, variableScope);
+                    // a custom property is any value: its invalid colors are not converted, it is kept
+                    if (recursive && replace(arena, node, variableScope)) {
+                        hasInvalidColor(arena, node, undefined, _options);
                     }
                 }
-                else {
-                    replace(arena, node, variableScope);
+                else if (replace(arena, node, variableScope) && hasInvalidColor(arena, node, context.errors, _options)) {
+                    // a declaration that contains an invalid color is invalid
+                    arena.flags[node] |= exports.EnumAstNodeStatus.Invalid;
+                    arena.detach(node);
                 }
             }
             return null;
@@ -29201,7 +29842,7 @@
         return values;
     }
     /**
-     * true if a value contains var(), env() or if(), at any depth: the value is computed when it is used. the longhands
+     * true if a value contains var(), env(), if() or attr(), at any depth: the value is computed when it is used. the longhands
      * are merged when their values are identical, an invalid value would invalidate the other values of the shorthand
      * (`contain-intrinsic-width: var(--a); contain-intrinsic-height: 100px` is kept)
      * @param arena
@@ -29209,8 +29850,7 @@
      */
     function isComputedLater$1(arena, tokens) {
         for (const token of tokens) {
-            if (arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenType ||
-                arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenDefType ||
+            if (isWildCardType(arena.dataTypes[token]) ||
                 (arena.firstToken[token] !== 0 && isComputedLater$1(arena, arena.tokens(token)))) {
                 return true;
             }
@@ -34657,7 +35297,7 @@
         // `light-dark()` whose arguments are not colors is an image: `light-dark(url(a.png), url(b.png))`
         if (typ === exports.EnumToken.ColorTokenType &&
             arena.colorType[val] === exports.ColorType.LIGHT_DARK &&
-            !isColor(arena, val)) {
+            !isValidColor(arena, val)) {
             typ = exports.EnumToken.ImageFunctionTokenType;
         }
         if ((typ === exports.EnumToken.IdenTokenType &&
@@ -35101,10 +35741,9 @@
             }
             const result = [];
             for (const [side, longhands] of this.sides()) {
-                // a value that contains var(), env() or if() is not a value of the shorthand of the side
+                // a value that contains var(), env(), if() or attr() is not a value of the shorthand of the side
                 if (!longhands.every((longhand) => values.has(longhand) &&
-                    values.get(longhand).every((token) => arena.dataTypes[token] !== exports.EnumToken.WildCardFunctionTokenType &&
-                        arena.dataTypes[token] !== exports.EnumToken.WildCardFunctionTokenDefType))) {
+                    values.get(longhand).every((token) => !isWildCardType(arena.dataTypes[token])))) {
                     for (const longhand of longhands) {
                         if (values.has(longhand)) {
                             result.push(arena.createDeclaration(exports.EnumToken.DeclarationNodeType, longhand, values.get(longhand).map((token) => arena.take(token)), null, null));
@@ -36406,16 +37045,14 @@
         }
     }
     /**
-     * true if a declaration contains var(), env() or if(): its value is computed when it is used
+     * true if a declaration contains var(), env(), if() or attr(): its value is computed when it is used
      * @param arena
      * @param declaration
      */
     function isComputedLater(arena, declaration) {
         for (const token of arena.tokens(declaration)) {
             const type = arena.dataTypes[token];
-            if (type === exports.EnumToken.WildCardFunctionTokenType ||
-                type === exports.EnumToken.WildCardFunctionTokenDefType ||
-                type === exports.EnumToken.ImportantTokenType) {
+            if (isWildCardType(type) || type === exports.EnumToken.ImportantTokenType) {
                 return true;
             }
         }
@@ -36841,14 +37478,13 @@
         }
     }
     /**
-     * true if the value of a declaration contains var(), env() or if()
+     * true if the value of a declaration contains var(), env(), if() or attr()
      * @param arena
      * @param declaration
      */
     function hasWildCardFunction(arena, declaration) {
         for (const token of arena.tokens(declaration)) {
-            if (arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenType ||
-                arena.dataTypes[token] === exports.EnumToken.WildCardFunctionTokenDefType) {
+            if (isWildCardType(arena.dataTypes[token])) {
                 return true;
             }
         }
@@ -41223,6 +41859,10 @@
             if (feature.processMode & exports.FeatureWalkMode.Post) {
                 postprocess = true;
             }
+        }
+        // the features report their errors: the colors that are invalid after the variables are inlined
+        if (errors != null && context.errors == null) {
+            context.errors = errors;
         }
         /**
          * run the features on every node of the tree
@@ -47840,11 +48480,204 @@
         "increasing",
         "decreasing",
     ];
+    /**
+     * true if the token is a valid color that can be converted by {@link convertColor}. a color that is valid but cannot be
+     * converted (`rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`) is not a color for this function, see
+     * {@link isValidColor} and {@link getColorStatus}
+     * @param arena
+     * @param token
+     * @param errors
+     */
     function isColor(arena, token, errors) {
+        return getColorStatus(arena, token, errors) === ColorStatus.Convertible;
+    }
+    /**
+     * true if the token is a valid color, whether it can be converted or not: `rgb(var(--a) 0 0)`, `rgb(from currentcolor
+     * r g b)`, see {@link getColorStatus}
+     * @param arena
+     * @param token
+     * @param errors
+     */
+    function isValidColor(arena, token, errors) {
+        return getColorStatus(arena, token, errors) >= ColorStatus.Valid;
+    }
+    /**
+     * validate a color:
+     * - {@link ColorStatus.Invalid}: the arguments of the color are invalid (see {@link checkColorArguments}): the color
+     *   is marked with the flag {@link EnumAstNodeStatus.ValidationFailed}, the declaration that contains it is invalid
+     * - {@link ColorStatus.NotColor}: the token is not a color
+     * - {@link ColorStatus.Valid}: the color is valid, it cannot be converted: it contains a wildcard function, or it is a
+     *   relative color whose origin cannot be converted, see {@link isConvertible}
+     * - {@link ColorStatus.Convertible}: the color is valid, it can be converted by {@link convertColor}
+     *
+     * the arguments of a color are checked when it is parsed (`checkArguments`), the result is kept in the flag
+     * {@link EnumAstNodeStatus.ValidationFailed}: the colors created by the library (the result of a conversion,
+     * {@link AstArena.fromObject}) write the alpha after the channels without a `/`, their arguments are not checked
+     * @param arena
+     * @param token
+     * @param errors
+     * @param checkArguments check the arguments of the color: the color is parsed
+     */
+    function getColorStatus(arena, token, errors, checkArguments = false) {
         const typ = arena.dataTypes[token];
-        if (typ === exports.EnumToken.WildCardFunctionTokenType) {
+        // var(), env(), if(), attr(), --fn(): the value is substituted
+        if (isSubstitutionType(typ)) {
+            return ColorStatus.Valid;
+        }
+        // the arguments of the color are invalid, see checkColorArguments()
+        if ((arena.flags[token] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
+            return ColorStatus.Invalid;
+        }
+        if (checkArguments &&
+            (typ === exports.EnumToken.FunctionTokenType ||
+                (typ === exports.EnumToken.ColorTokenType &&
+                    arena.colorType[token] !== exports.ColorType.HEX &&
+                    arena.colorType[token] !== exports.ColorType.LIT &&
+                    arena.colorType[token] !== exports.ColorType.SYS &&
+                    arena.colorType[token] !== exports.ColorType.DPSYS &&
+                    arena.colorType[token] !== exports.ColorType.NON_STD)) &&
+            arena.stringValue[token] !== 0) {
+            const name = lowercase(arena.resolveString(arena.stringValue[token]));
+            // a color that contains an invalid color is invalid: `color-mix(in srgb, red, rgb(1 2))`
+            for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+                if (arena.dataTypes[child] === exports.EnumToken.ColorTokenType &&
+                    (arena.flags[child] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
+                    return (invalidColor(arena, token, `invalid color in ${name}()`, errors), ColorStatus.Invalid);
+                }
+            }
+            // rgb(), rgba(), hsl(), hsla(), hwb(), lab(), lch(), oklab(), oklch(), device-cmyk() and color(): the commas,
+            // the number and the type of the arguments. `rgb()` has no argument
+            if (hasCheckedArguments(name) &&
+                !checkColorArguments(arena, token, name, (t) => isValidColor(arena, t), errors)) {
+                return ColorStatus.Invalid;
+            }
+            // the items of color-mix(): a color and an optional percentage
+            if (name === "color-mix" && !checkColorMixItems(arena, token, errors)) {
+                return ColorStatus.Invalid;
+            }
+        }
+        if (!isColorSyntax(arena, token, errors)) {
+            return ColorStatus.NotColor;
+        }
+        return isConvertible(arena, token) ? ColorStatus.Convertible : ColorStatus.Valid;
+    }
+    /**
+     * check the items of color-mix(), see {@link checkColorMixItem}. the first item may be the interpolation method
+     * (`in srgb`), it is checked by {@link isColorSyntax}
+     * @param arena
+     * @param token
+     * @param errors
+     */
+    function checkColorMixItems(arena, token, errors) {
+        const items = [[]];
+        for (let t = arena.firstToken[token]; t !== 0; t = arena.nextSibling[t]) {
+            if (arena.dataTypes[t] === exports.EnumToken.CommaTokenType) {
+                items.push([]);
+            }
+            else if (arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== exports.EnumToken.CommentTokenType) {
+                items[items.length - 1].push(t);
+            }
+        }
+        for (let i = 0; i < items.length; i++) {
+            if (i === 0 &&
+                items[i].length > 0 &&
+                arena.dataTypes[items[i][0]] === exports.EnumToken.IdenTokenType &&
+                equalsIgnoreCase("in", arena.resolveString(arena.stringValue[items[i][0]]))) {
+                continue;
+            }
+            if (!checkColorMixItem(arena, token, items[i], (t) => isValidColor(arena, t), errors)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * true if a valid color can be converted by {@link convertColor}. a color that contains a wildcard function
+     * (`rgb(var(--a) 0 0)`), a relative color whose origin cannot be converted (`rgb(from currentcolor r g b)`), a
+     * `color-mix()` whose colors cannot be converted or whose percentage precedes a color, a color in a custom color space
+     * (`color(--custom 1 2 3)`) cannot be converted
+     * @param arena
+     * @param token a valid color, see {@link isColorSyntax}
+     */
+    function isConvertible(arena, token) {
+        const typ = arena.dataTypes[token];
+        // named colors, hex colors, system colors
+        if (typ === exports.EnumToken.IdenTokenType || (typ === exports.EnumToken.ColorTokenType && arena.firstToken[token] === 0)) {
             return true;
         }
+        if (typ !== exports.EnumToken.ColorTokenType || arena.colorType[token] === exports.ColorType.CUSTOM_COLOR || hasWildCard(arena, token)) {
+            return false;
+        }
+        const children = [];
+        for (let t = arena.firstToken[token]; t !== 0; t = arena.nextSibling[t]) {
+            if (arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== exports.EnumToken.CommentTokenType) {
+                children.push(t);
+            }
+        }
+        const name = lowercase(arena.resolveString(arena.stringValue[token]));
+        // a custom color space: `color(from red --custom a b c d)`
+        if (name === "color" &&
+            children.some((child) => arena.dataTypes[child] === exports.EnumToken.DashedIdenTokenType)) {
+            return false;
+        }
+        if (name === "light-dark") {
+            return children.every((child) => arena.dataTypes[child] === exports.EnumToken.CommaTokenType || isColor(arena, child));
+        }
+        // rgb(from <color> r g b): the origin is a color that can be converted
+        if (children.length > 1 &&
+            arena.dataTypes[children[0]] === exports.EnumToken.IdenTokenType &&
+            equalsIgnoreCase("from", arena.resolveString(arena.stringValue[children[0]]))) {
+            return isConvertibleColorArgument(arena, children[1]);
+        }
+        // the items of color-mix() are a color and an optional percentage that follows it (see colorMix()):
+        // `color-mix(in srgb, 10% red, blue)` cannot be converted
+        if (name === "color-mix") {
+            let item = [];
+            for (let i = 0; i <= children.length; i++) {
+                if (i < children.length && arena.dataTypes[children[i]] !== exports.EnumToken.CommaTokenType) {
+                    item.push(children[i]);
+                    continue;
+                }
+                // the interpolation method
+                if (!(item.length > 0 &&
+                    arena.dataTypes[item[0]] === exports.EnumToken.IdenTokenType &&
+                    equalsIgnoreCase("in", arena.resolveString(arena.stringValue[item[0]]))) &&
+                    !(item.length > 0 &&
+                        item.length <= 2 &&
+                        isConvertibleColorArgument(arena, item[0]) &&
+                        (item.length === 1 ||
+                            arena.dataTypes[item[1]] === exports.EnumToken.PercentageTokenType ||
+                            (arena.dataTypes[item[1]] === exports.EnumToken.NumberTokenType && arena.numericValue[item[1]] === 0)))) {
+                    return false;
+                }
+                item = [];
+            }
+        }
+        return true;
+    }
+    /**
+     * true if a color that is the argument of another color can be converted: the origin of a relative color, a color of
+     * `color-mix()`. `currentcolor` and the system colors cannot be converted
+     * @param arena
+     * @param token
+     */
+    function isConvertibleColorArgument(arena, token) {
+        return (arena.dataTypes[token] === exports.EnumToken.ColorTokenType &&
+            arena.colorType[token] !== exports.ColorType.SYS &&
+            arena.colorType[token] !== exports.ColorType.DPSYS &&
+            arena.colorType[token] !== exports.ColorType.NON_STD &&
+            arena.colorType[token] !== exports.ColorType.CUSTOM_COLOR &&
+            !equalsIgnoreCase("currentcolor", arena.resolveString(arena.stringValue[token])) &&
+            isColor(arena, token));
+    }
+    /**
+     * the syntax of a color, see {@link getColorStatus}
+     * @param arena
+     * @param token
+     * @param errors
+     */
+    function isColorSyntax(arena, token, errors) {
+        const typ = arena.dataTypes[token];
         if (typ === exports.EnumToken.ColorTokenType) {
             if (arena.colorType[token] !== exports.ColorType.NONE && arena.firstToken[token] === 0) {
                 return true;
@@ -47866,6 +48699,8 @@
                         exports.EnumToken.FunctionTokenType,
                         exports.EnumToken.PercentageTokenType,
                         exports.EnumToken.WildCardFunctionTokenType,
+                        exports.EnumToken.AttrFunctionTokenType,
+                        exports.EnumToken.CustomFunctionTokenType,
                     ]);
                     if (children.length !== 2) {
                         errors?.push({
@@ -47876,14 +48711,17 @@
                         return false;
                     }
                     // the arguments are colors: `light-dark(red, none)` is not a color, `none` is not a color channel
-                    return isColor(arena, children[0]) && isColor(arena, children[1]);
+                    return isValidColor(arena, children[0]) && isValidColor(arena, children[1]);
                 }
                 // adding numbers and percentages is disallowed
                 // https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/lch#defining_relative_color_output_channel_components:~:text=Adding%20a%20%3Cpercentage%3E%20to%20a%20%3Cnumber%3E%2C%20for%20example%2C%20doesn%27t%20work
                 const components = getColorComponents(arena, token);
                 if (components !== null) {
                     const colorSpace = getColorSpace(arena, token)?.split?.("");
-                    if (colorSpace != null) {
+                    // the channel keywords of a custom color space are the components of its color profile:
+                    // `@color-profile --custom { components: a b c d }`, `color(from red --custom a b c d)`
+                    if (colorSpace != null &&
+                        !components.some((component) => arena.dataTypes[component] === exports.EnumToken.DashedIdenTokenType)) {
                         for (const value of components) {
                             if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType) {
                                 const val = arena.resolveString(arena.stringValue[value]).toLowerCase();
@@ -47930,7 +48768,7 @@
                     }
                 }
                 // inlined: arena.walkValues(arena.tokens(token), filter)
-                for (const value of new ValueWalker(arena, arena.tokens(token), (arena, value) => arena.dataTypes[value] === exports.EnumToken.WildCardFunctionTokenType
+                for (const value of new ValueWalker(arena, arena.tokens(token), (arena, value) => isSubstitutionType(arena.dataTypes[value])
                     ? exports.WalkerOptionEnum.Ignore | exports.WalkerOptionEnum.IgnoreChildren
                     : null)) {
                     // the parent of a detached token is the root token
@@ -48012,9 +48850,12 @@
                                 childType === exports.EnumToken.FunctionTokenType ||
                                 childType === exports.EnumToken.MathFunctionTokenType ||
                                 childType === exports.EnumToken.PercentageTokenType ||
-                                isColor(arena, children[i]) ||
+                                isValidColor(arena, children[i]) ||
                                 (childType === exports.EnumToken.IdenTokenType &&
-                                    equalsIgnoreCase("none", arena.resolveString(arena.stringValue[children[i]])))) {
+                                    // the channel keywords of a relative color in a custom color space are the
+                                    // components of its color profile
+                                    (isRelative ||
+                                        equalsIgnoreCase("none", arena.resolveString(arena.stringValue[children[i]]))))) {
                                 continue;
                             }
                             return false;
@@ -48091,6 +48932,10 @@
      * @param token
      */
     function parseColor(arena, token) {
+        // the arguments of the color are invalid (see isColor()): `rgb(300 0 0 / 2 3)`
+        if ((arena.flags[token] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
+            return token;
+        }
         const typ = arena.dataTypes[token];
         if (typ === exports.EnumToken.IdenTokenType) {
             const val = arena.resolveString(arena.stringValue[token]).toLowerCase();
@@ -48998,6 +49843,7 @@
     assignTokenMap(transformFunctions, exports.EnumToken.TransformFunctionTokenDefType, "(", true);
     assignTokenMap(whenElseFunc, exports.EnumToken.WhenElseFunctionTokenDefType, "(");
     assignTokenMap(wildCardFuncs, exports.EnumToken.WildCardFunctionTokenDefType, "(");
+    assignTokenMap(attrFuncs, exports.EnumToken.AttrFunctionTokenDefType, "(");
     // the table is keyed by the hash of the lowercase symbols
     for (const [key, type] of symbolDefinitions) {
         symbolTable.set(key, type);
@@ -49817,6 +50663,7 @@
                     case exports.EnumToken.MathFunctionTokenDefType:
                     case exports.EnumToken.WhenElseFunctionTokenDefType:
                     case exports.EnumToken.WildCardFunctionTokenDefType:
+                    case exports.EnumToken.AttrFunctionTokenDefType:
                         isList = true;
                         break;
                     case exports.EnumToken.FrequencyTokenType:
@@ -51775,7 +52622,8 @@
             parseColor(arena, value);
         }
         else if (arena.dataTypes[value] === exports.EnumToken.ColorTokenType) {
-            if (isColor(arena, value)) {
+            // a valid color that cannot be converted is parsed: rgb(var(--a) 0 0)
+            if (isValidColor(arena, value)) {
                 parseColor(arena, value);
             }
         }
@@ -51822,6 +52670,8 @@
         let rules = null;
         let syntaxRules = null;
         let success = true;
+        // the value contains a color whose arguments are invalid: the declaration is invalid
+        let invalidColor = false;
         let hasImportantFlag = false;
         let validate = !!options.validation;
         if (renamedStandardProperties.has(nam)) {
@@ -52065,12 +52915,32 @@
                         else if (arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType) {
                             // the color type is set from the name of the function
                             const unit = arena.unit[tokens[index]];
-                            const valid = isColor(arena, tokens[index]);
+                            const colorErrors = [];
+                            // a valid color may not be converted: `rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`
+                            const status = getColorStatus(arena, tokens[index], colorErrors, true);
                             parseColor(arena, tokens[index]);
+                            // the arguments of the color are invalid (see checkColorArguments()): `rgb(300 0 0 / 2 3)`.
+                            // the color is kept, it is not converted. the declaration is invalid, except a custom
+                            // property: its value is any value, it is validated where it is used
+                            if (status === ColorStatus.Invalid) {
+                                if (arena.dataTypes[name] !== exports.EnumToken.DashedIdenTokenType) {
+                                    invalidColor = true;
+                                    errors.push({
+                                        action: "drop",
+                                        message: colorErrors.at(-1)?.message ?? "invalid color",
+                                        node: tokens[index],
+                                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                        location: [
+                                            options.source.file,
+                                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                        ],
+                                    });
+                                }
+                            }
                             // `light-dark()` is a color or an image, it is validated with its definition
                             // (`light-dark() = <light-dark-color> | <light-dark-image>`):
                             // `light-dark(url(a.png), var(--a))`
-                            if (!valid &&
+                            else if (status === ColorStatus.NotColor &&
                                 !(arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType &&
                                     arena.colorType[tokens[index]] === exports.ColorType.LIGHT_DARK)) {
                                 arena.colorType[tokens[index]] = exports.ColorType.NONE;
@@ -52182,9 +53052,8 @@
             if (tokens.length > 0) {
                 arena.spanLocation(name, name, tokens[tokens.length - 1]);
             }
-            return createDeclarationNode(arena, name, tokens, hasImportantFlag
-                ? exports.EnumAstNodeStatus.Unknown | exports.EnumAstNodeStatus.ImportantDeclaration
-                : exports.EnumAstNodeStatus.Unknown, result?.errors ?? null);
+            return createDeclarationNode(arena, name, tokens, (invalidColor ? exports.EnumAstNodeStatus.Invalid : exports.EnumAstNodeStatus.Unknown) |
+                (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
         }
         if (equalsIgnoreCase("composes", nam)) {
             let index = -1;
@@ -52214,11 +53083,13 @@
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
-        let state = success
-            ? result == null
-                ? exports.EnumAstNodeStatus.Unvalidated
-                : exports.EnumAstNodeStatus.Validated
-            : exports.EnumAstNodeStatus.ValidationFailed;
+        let state = invalidColor
+            ? exports.EnumAstNodeStatus.Invalid
+            : success
+                ? result == null
+                    ? exports.EnumAstNodeStatus.Unvalidated
+                    : exports.EnumAstNodeStatus.Validated
+                : exports.EnumAstNodeStatus.ValidationFailed;
         if (hasImportantFlag) {
             state |= exports.EnumAstNodeStatus.ImportantDeclaration;
         }
@@ -52582,9 +53453,11 @@
                                         }
                                     }
                                 }
-                                const mfValue = isMFValue(arena, name, values, mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
-                                    mFLT.has(arena.dataTypes[stack[stack.length - 1]]) ||
-                                    arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.DelimTokenType);
+                                // `<`, `<=`, `>` and `>=` compare the feature with the value: the value is not
+                                // restricted by the range of the feature, `(horizontal-viewport-segments > 0)`
+                                const isComparison = mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
+                                    mFLT.has(arena.dataTypes[stack[stack.length - 1]]);
+                                const mfValue = isMFValue(arena, name, values, isComparison || arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.DelimTokenType, !isComparison);
                                 if (!mfValue.success) {
                                     success = false;
                                     const arr = values;
@@ -52596,7 +53469,15 @@
                                             options.source.file,
                                             ...options.source.lineStarts.getOffsets(arena.getSpanStart(arr[0])),
                                         ],
-                                        message: `${mfValue.isValueAllowed === false ? "invalid <mf-name>" : "expected <mf-value>"}`,
+                                        message: mfValue.isValueAllowed === false
+                                            ? "invalid <mf-name>"
+                                            : mfValue.range != null
+                                                ? `expected <mf-value> ${mfValue.range.max == null
+                                                ? `>= ${mfValue.range.min}`
+                                                : mfValue.range.min == null
+                                                    ? `<= ${mfValue.range.max}`
+                                                    : `in the range [${mfValue.range.min}, ${mfValue.range.max}]`}`
+                                                : "expected <mf-value>",
                                     });
                                     break;
                                 }
@@ -57904,6 +58785,8 @@
                 arena.setSpan(func, arena.getSourceId(func), arena.getSpanStart(func), arena.getSpanEnd(t));
                 i = index;
                 if (arena.dataTypes[func] === exports.EnumToken.ColorTokenType && options?.parseColor) {
+                    // the arguments of the color are checked: an invalid color is marked, it is not parsed
+                    getColorStatus(arena, func, undefined, true);
                     parseColor(arena, func);
                 }
                 stack.pop();
@@ -58001,7 +58884,7 @@
                         continue;
                     }
                 }
-                else if (options?.parseColor && isColor(arena, t)) {
+                else if (options?.parseColor && isValidColor(arena, t)) {
                     parseColor(arena, t);
                 }
             }

@@ -5,6 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
+import { isWildCardType } from '../../syntax/constants.js';
 import { eqToken } from '../utils/eq.js';
 import { getConfig } from '../utils/config.js';
 import { matchType } from '../utils/type.js';
@@ -423,10 +424,9 @@ class PropertyMap {
         }
         const result = [];
         for (const [side, longhands] of this.sides()) {
-            // a value that contains var(), env() or if() is not a value of the shorthand of the side
+            // a value that contains var(), env(), if() or attr() is not a value of the shorthand of the side
             if (!longhands.every((longhand) => values.has(longhand) &&
-                values.get(longhand).every((token) => arena.dataTypes[token] !== EnumToken.WildCardFunctionTokenType &&
-                    arena.dataTypes[token] !== EnumToken.WildCardFunctionTokenDefType))) {
+                values.get(longhand).every((token) => !isWildCardType(arena.dataTypes[token])))) {
                 for (const longhand of longhands) {
                     if (values.has(longhand)) {
                         result.push(arena.createDeclaration(EnumToken.DeclarationNodeType, longhand, values.get(longhand).map((token) => arena.take(token)), null, null));

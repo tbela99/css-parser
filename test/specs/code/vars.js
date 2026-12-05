@@ -127,4 +127,60 @@ html { --color: green; }
 }`),
         );
     });
+
+    describe("inline variables in colors", function () {
+        const css = `:root {
+--bs-body-color-rgb: 0, 0, 0;
+}
+.p {
+color:  rgba(var(--bs-body-color-rgb) .03);
+border-color:  rgba(var(--bs-body-color-rgb), .03);
+}`;
+
+        it("the colors that contain a variable are valid #1", function () {
+            return transform(css, { validation: true, lenient: false }).then((result) => {
+                expect(result.errors).deep.equals([]);
+                expect(result.code).equals(
+                    `:root{--bs-body-color-rgb:0,0,0}.p{color:rgb(var(--bs-body-color-rgb) .03);border-color:rgba(var(--bs-body-color-rgb),.03)}`,
+                );
+            });
+        });
+
+        it("the syntax of the arguments is checked after the variables are inlined #2", function () {
+            // rgba(var(--bs-body-color-rgb) .03) is written with space separated arguments: rgba(0, 0, 0 .03) is invalid
+            return transform(css, { inlineCssVariables: true }).then((result) => {
+                expect(result.code).equals(`.p{border-color:#00000008}`);
+                expect(result.errors.map((error) => error.message)).deep.equals([
+                    "comma separated arguments are not allowed in rgba() written with space separated arguments",
+                ]);
+            });
+        });
+
+        it("the number of arguments is checked after the variables are inlined #3", async function () {
+            for (const [root, color, expected, errors] of [
+                // the syntax of a color whose arguments are a single variable is the syntax of the variable
+                ["--a: 0, 0, 0", "rgb(var(--a))", ".p{color:#000;width:1px}", []],
+                ["--a: 0 0 0 / .5", "rgb(var(--a))", ".p{color:#00000080;width:1px}", []],
+                ["--a: 255", "rgb(var(--a) 0 0)", ".p{color:red;width:1px}", []],
+                ["--a: 255 0", "rgb(var(--a) 0 0)", ".p{width:1px}", ["invalid number of arguments in rgb()"]],
+                ["--a: 0 0 0", "rgba(var(--a), .5)", ".p{width:1px}", ["invalid number of arguments in rgba()"]],
+                [
+                    "--a: 0, 0, 0",
+                    "rgb(var(--a) / .5)",
+                    ".p{width:1px}",
+                    ["comma separated arguments are not allowed in rgb() written with space separated arguments"],
+                ],
+                // the value of a custom property is any value: the invalid color is not converted
+                ["--a: 0, 0, 0; --b: rgba(var(--a) .03)", "var(--b)", ".p{width:1px}", ["invalid color"]],
+            ]) {
+                const result = await transform(`:root{${root}}.p{color:${color};width:1px}`, { inlineCssVariables: true });
+
+                expect(result.code, color).equals(expected);
+                expect(
+                    result.errors.map((error) => error.message),
+                    color,
+                ).deep.equals(errors);
+            }
+        });
+    });
 }

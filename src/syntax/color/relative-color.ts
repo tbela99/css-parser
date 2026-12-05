@@ -67,7 +67,10 @@ export function parseRelativeColorComponents(
           : relativeKeys.slice(-3);
 
     const allComponents: Token[] = aExp == null ? [rExp, gExp, bExp] : [rExp, gExp, bExp, aExp];
-    const components = getColorComponents(arena, original);
+    // the channel keywords of a relative origin are the keywords of its own color space, they are checked when the
+    // origin is converted: `oklch(from rgb(from red r g b) l c h)`
+    const components: Token[] | null =
+        arena.resolveString(arena.unit[original]) === "rel" ? null : getColorComponents(arena, original);
 
     const validKeys = names.split("");
     let val: string = "";

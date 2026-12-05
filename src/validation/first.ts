@@ -539,6 +539,8 @@ function matchesAnySyntax(arena: AstArena, token: Token, typ: EnumToken): boolea
     switch (typ) {
         case EnumToken.WildCardFunctionTokenType:
         case EnumToken.WildCardFunctionTokenDefType:
+        case EnumToken.AttrFunctionTokenType:
+        case EnumToken.AttrFunctionTokenDefType:
         case EnumToken.MathFunctionTokenType:
         case EnumToken.MathFunctionTokenDefType:
         // a custom function call is substituted by its result, like var()

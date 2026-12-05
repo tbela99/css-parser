@@ -349,7 +349,9 @@ function inRange(c, token, min, max, unit) {
     if (type === EnumToken.MathFunctionTokenType ||
         type === EnumToken.MathFunctionTokenDefType ||
         type === EnumToken.WildCardFunctionTokenType ||
-        type === EnumToken.WildCardFunctionTokenDefType) {
+        type === EnumToken.WildCardFunctionTokenDefType ||
+        type === EnumToken.AttrFunctionTokenType ||
+        type === EnumToken.AttrFunctionTokenDefType) {
         return true;
     }
     let success = !c.arena.hasFraction(token) && c.arena.numericValue[token] >= min;

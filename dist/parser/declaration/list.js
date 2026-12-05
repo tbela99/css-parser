@@ -5,6 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
+import { isWildCardType } from '../../syntax/constants.js';
 import { PropertySet } from './set.js';
 import { getConfig } from '../utils/config.js';
 import { PropertyMap } from './map.js';
@@ -151,14 +152,13 @@ class DeclarationMemo {
     }
 }
 /**
- * true if the value of a declaration contains var(), env() or if()
+ * true if the value of a declaration contains var(), env(), if() or attr()
  * @param arena
  * @param declaration
  */
 function hasWildCardFunction(arena, declaration) {
     for (const token of arena.tokens(declaration)) {
-        if (arena.dataTypes[token] === EnumToken.WildCardFunctionTokenType ||
-            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenDefType) {
+        if (isWildCardType(arena.dataTypes[token])) {
             return true;
         }
     }

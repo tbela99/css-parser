@@ -1,3 +1,4 @@
+import { isWildCardType } from "../../syntax/constants.ts";
 import type {
     AstDeclaration,
     AstNode,
@@ -187,16 +188,13 @@ export class DeclarationMemo {
 }
 
 /**
- * true if the value of a declaration contains var(), env() or if()
+ * true if the value of a declaration contains var(), env(), if() or attr()
  * @param arena
  * @param declaration
  */
 function hasWildCardFunction(arena: AstArena, declaration: AstNode): boolean {
     for (const token of arena.tokens(declaration)) {
-        if (
-            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenType ||
-            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenDefType
-        ) {
+        if (isWildCardType(arena.dataTypes[token])) {
             return true;
         }
     }

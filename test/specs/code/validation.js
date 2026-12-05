@@ -1,4 +1,6 @@
-import { EnumAstNodeStatus } from "../../../dist/ast/types.js";
+import { EnumAstNodeStatus, EnumToken } from "../../../dist/ast/types.js";
+import { parseString } from "../../../dist/parser/parse.js";
+import { AstArena } from "../../../dist/ast/arena.js";
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile) {
     const root = new URL(dirname(import.meta.url) + "/../../../");
@@ -1010,6 +1012,37 @@ html, body, div, span, applet, object, iframe,
                 expect(result.errors.length).equals(0);
                 expect(result.code).equals(`.a{overflow-wrap:break-word}.b{gap:10px}`);
             });
+        });
+    });
+
+    describe("attr()", function () {
+        it("attr() token type #1", function () {
+            const arena = new AstArena();
+            const [token] = parseString(arena, "ATTR(data-x type(<length>), 1px)");
+
+            expect(arena.dataTypes[token]).equals(EnumToken.AttrFunctionTokenType);
+            expect(arena.resolveString(arena.stringValue[token])).equals("attr");
+        });
+
+        it("attr() is substituted by any value #2", async function () {
+            // the arguments of attr() are validated, then attr() is matched like var()
+            for (const [css, errors] of [
+                [".a{width:attr(data-w type(<length>))}", []],
+                [".a{width:attr(data-w type(<length>),10px)}", []],
+                [".a{margin:attr(data-m type(<length>)) 1px}", []],
+                [".a{color:attr(data-c type(<color>))}", []],
+                [".a{content:attr(data-x)}", []],
+                [".a{content:attr()}", ["could not match syntax"]],
+                [".a{width:attr(1px)}", ["could not match syntax"]],
+            ]) {
+                const result = await transform(css, { validation: true, lenient: false });
+
+                expect(
+                    result.errors.map((error) => error.message),
+                    css,
+                ).deep.equals(errors);
+                expect(result.code, css).equals(css);
+            }
         });
     });
 }

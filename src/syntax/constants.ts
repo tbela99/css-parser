@@ -30,6 +30,7 @@ export const tokensfuncDefMap = new Map([
     [EnumToken.TimingFunctionTokenDefType, EnumToken.TimingFunctionTokenType],
     [EnumToken.CustomFunctionTokenDefType, EnumToken.CustomFunctionTokenType],
     [EnumToken.WildCardFunctionTokenDefType, EnumToken.WildCardFunctionTokenType],
+    [EnumToken.AttrFunctionTokenDefType, EnumToken.AttrFunctionTokenType],
     [EnumToken.TimelineFunctionTokenDefType, EnumToken.TimelineFunctionTokenType],
     [EnumToken.GridTemplateFuncTokenDefType, EnumToken.GridTemplateFuncTokenType],
     [EnumToken.SupportsFunctionTokenDefType, EnumToken.SupportsFunctionTokenType],
@@ -130,6 +131,36 @@ export const pseudoElements: string[] = [
 ];
 
 export const wildCardFuncs = ["var", "env", "if"];
+/**
+ * the functions of the token type {@link EnumToken.AttrFunctionTokenType}
+ */
+export const attrFuncs = ["attr"];
+
+/**
+ * true if the token type is a wildcard function, substituted by any value: `var()`, `env()`, `if()` and `attr()`
+ * @param type
+ */
+export function isWildCardType(type: EnumToken): boolean {
+    return (
+        type === EnumToken.WildCardFunctionTokenType ||
+        type === EnumToken.WildCardFunctionTokenDefType ||
+        type === EnumToken.AttrFunctionTokenType ||
+        type === EnumToken.AttrFunctionTokenDefType
+    );
+}
+
+/**
+ * true if the token type is a function that may be substituted by any value: a wildcard function (see
+ * {@link isWildCardType}) or a custom function call (`--fn()`)
+ * @param type
+ */
+export function isSubstitutionType(type: EnumToken): boolean {
+    return (
+        isWildCardType(type) ||
+        type === EnumToken.CustomFunctionTokenType ||
+        type === EnumToken.CustomFunctionTokenDefType
+    );
+}
 export const mathFuncs = [
     "minmax",
     "repeat",

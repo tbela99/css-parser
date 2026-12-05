@@ -72,6 +72,18 @@ export enum EnumAstNodeStatus {
      * @private
      */
     Matched = 1 << 20,
+    /**
+     * the arguments of a color function are written with the legacy syntax, separated by commas: `rgba(var(--a), .5)`.
+     * the flag is set when the color is parsed, the arguments are checked with it after the variables are inlined
+     */
+    LegacyColorSyntax = 1 << 21,
+    /**
+     * the arguments of a color function are written with the modern syntax, separated by spaces, the alpha after a
+     * `/`: `rgba(var(--a) .5)`. the flag is set when the color is parsed: the arguments cannot be separated by commas
+     * after the variables are inlined. a color whose arguments are a single variable (`rgb(var(--a))`) has neither
+     * flag
+     */
+    ModernColorSyntax = 1 << 22,
 }
 
 /**
@@ -689,6 +701,18 @@ export enum EnumToken {
      * unicode range token type: `U+0025-00FF`, `U+4??`. the token is rendered as it is
      */
     UniCodeRange,
+
+    /**
+     * attr function token type 'attr('. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted
+     * by any value
+     */
+    AttrFunctionTokenDefType,
+
+    /**
+     * attr function 'attr()'. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted by any
+     * value
+     */
+    AttrFunctionTokenType,
     /* aliases */
 
     /**
