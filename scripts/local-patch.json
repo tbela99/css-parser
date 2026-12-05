@@ -481,6 +481,10 @@
     "if()": {
       "syntax": "if( [ <if-branch> ; ]* )"
     },
+    "image": {
+      "comment": "extend with light-dark() (css-color-5): light-dark() = <light-dark-color> | <light-dark-image>, an image when its arguments are images",
+      "syntax": "| <light-dark()>"
+    },
     "if-branch": {
       "syntax": "<if-condition> : <declaration-value>?"
     },

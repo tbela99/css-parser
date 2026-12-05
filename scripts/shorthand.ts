@@ -271,6 +271,86 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     ],
     [
         {
+            // `<'mask-border-source'> || <'mask-border-slice'> [ / <'mask-border-width'>? [ / <'mask-border-outset'> ]?
+            // ]? || <'mask-border-repeat'> || <'mask-border-mode'>`: the numbers of the slice, the width and the outset
+            // are told apart by the prefix `/`
+            shorthand: "mask-border",
+            pattern:
+                "mask-border-source mask-border-slice mask-border-width mask-border-outset mask-border-repeat mask-border-mode",
+            keywords: ["none"],
+            default: ["none"],
+        },
+        [
+            {
+                shorthand: "mask-border-source",
+                properties: {
+                    keywords: ["none"],
+                    default: ["none"],
+                    types: ["UrlFunc", "ImageFunc"],
+                },
+            },
+            {
+                shorthand: "mask-border-slice",
+                properties: {
+                    multiple: true,
+                    // fill is not a side
+                    box: ["fill"],
+                    keywords: ["fill"],
+                    default: ["0"],
+                    types: ["Number", "Perc"],
+                },
+            },
+            {
+                shorthand: "mask-border-width",
+                properties: {
+                    multiple: true,
+                    box: true,
+                    previous: "mask-border-slice",
+                    prefix: { typ: "Literal", val: "/" },
+                    keywords: ["auto"],
+                    default: ["auto"],
+                    types: ["Length", "Perc", "Number"],
+                },
+            },
+            {
+                shorthand: "mask-border-outset",
+                properties: {
+                    multiple: true,
+                    box: true,
+                    previous: "mask-border-width",
+                    prefix: { typ: "Literal", val: "/" },
+                    keywords: [],
+                    default: ["0"],
+                    types: ["Length", "Number"],
+                },
+            },
+            {
+                shorthand: "mask-border-repeat",
+                properties: {
+                    multiple: true,
+                    keywords: ["stretch", "repeat", "round", "space"],
+                    default: ["stretch"],
+                    types: [],
+                    mapping: {
+                        "stretch stretch": "stretch",
+                        "repeat repeat": "repeat",
+                        "round round": "round",
+                        "space space": "space",
+                    },
+                },
+            },
+            {
+                shorthand: "mask-border-mode",
+                properties: {
+                    keywords: ["luminance", "alpha"],
+                    default: ["alpha"],
+                    types: [],
+                },
+            },
+        ],
+    ],
+    [
+        {
             shorthand: "flex-flow",
             pattern: `flex-direction flex-wrap`,
             keywords: [],
@@ -815,6 +895,41 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     ],
     [
         {
+            // the legacy alias of border-block-start: `<line-width> || <line-style> || <color>`
+            shorthand: "-webkit-border-before",
+            pattern: "-webkit-border-before-width -webkit-border-before-color -webkit-border-before-style",
+            keywords: ["none"],
+            default: ["0", "none"],
+        },
+        [
+            {
+                shorthand: "-webkit-border-before-width",
+                properties: {
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+            {
+                shorthand: "-webkit-border-before-color",
+                properties: {
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "-webkit-border-before-style",
+                properties: {
+                    types: [],
+                    default: ["none"],
+                    keywords: ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"],
+                },
+            },
+        ],
+    ],
+    [
+        {
             shorthand: "list-style",
             pattern: "list-style-type list-style-position list-style-image",
             keywords: ["none", "outside"],
@@ -833,7 +948,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "list-style-image",
                 properties: {
                     default: ["none"],
-                    keywords: ["node"],
+                    keywords: ["none"],
                     types: ["UrlFunc", "ImageFunc"],
                 },
             },
@@ -1211,6 +1326,155 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     ],
     [
         {
+            // `<mask-layer>#`: the first longhand sets the number of layers
+            shorthand: "mask",
+            pattern: "mask-image mask-mode mask-composite mask-origin mask-clip mask-repeat mask-position mask-size",
+            keywords: ["none"],
+            default: ["0 0", "none", "auto", "repeat", "border-box", "add", "match-source"],
+            multiple: true,
+            set: {
+                "mask-origin": ["mask-clip"],
+            },
+            separator: { typ: "Comma" },
+        },
+        [
+            {
+                shorthand: "mask-image",
+                properties: {
+                    types: ["UrlFunc", "ImageFunc"],
+                    default: ["none"],
+                    keywords: ["none"],
+                },
+            },
+            {
+                shorthand: "mask-position",
+                properties: {
+                    multiple: true,
+                    types: ["Perc", "Length"],
+                    default: ["0 0", "top left", "left top"],
+                    keywords: ["top", "left", "center", "bottom", "right"],
+                    // see background-position
+                    mapping: {
+                        left: "0",
+                        right: "100%",
+                        center: "50%",
+                        top: "50% 0",
+                        bottom: "50% 100%",
+                        "0%": "0",
+                        "left top": "0 0",
+                        "top left": "0 0",
+                        "right top": "100% 0",
+                        "top right": "100% 0",
+                        "left bottom": "0 100%",
+                        "bottom left": "0 100%",
+                        "right bottom": "100% 100%",
+                        "bottom right": "100% 100%",
+                        "center top": "50% 0",
+                        "top center": "50% 0",
+                        "center bottom": "50% 100%",
+                        "bottom center": "50% 100%",
+                        "left center": "0",
+                        "center left": "0",
+                        "right center": "100%",
+                        "center right": "100%",
+                        "center center": "50%",
+                        "50% 50%": "50%",
+                        "0 50%": "0",
+                        "100% 50%": "100%",
+                    },
+                    constraints: {
+                        mapping: {
+                            max: 2,
+                        },
+                    },
+                },
+            },
+            {
+                shorthand: "mask-size",
+                properties: {
+                    multiple: true,
+                    previous: "mask-position",
+                    prefix: { typ: "Literal", val: "/" },
+                    types: ["Perc", "Length"],
+                    default: ["auto", "auto auto"],
+                    keywords: ["auto", "cover", "contain"],
+                    mapping: {
+                        "auto auto": "auto",
+                    },
+                },
+            },
+            {
+                shorthand: "mask-repeat",
+                properties: {
+                    types: [],
+                    default: ["repeat"],
+                    multiple: true,
+                    keywords: ["repeat-x", "repeat-y", "repeat-block", "repeat-inline", "repeat", "space", "round", "no-repeat"],
+                    mapping: {
+                        "repeat no-repeat": "repeat-x",
+                        "no-repeat repeat": "repeat-y",
+                        "repeat repeat": "repeat",
+                        "space space": "space",
+                        "round round": "round",
+                        "no-repeat no-repeat": "no-repeat",
+                    },
+                },
+            },
+            {
+                shorthand: "mask-origin",
+                properties: {
+                    types: [],
+                    default: ["border-box"],
+                    keywords: [
+                        "content-box",
+                        "padding-box",
+                        "border-box",
+                        "margin-box",
+                        "half-border-box",
+                        "fill-box",
+                        "stroke-box",
+                        "view-box",
+                    ],
+                },
+            },
+            {
+                shorthand: "mask-clip",
+                properties: {
+                    types: [],
+                    default: ["border-box"],
+                    keywords: [
+                        "content-box",
+                        "padding-box",
+                        "border-box",
+                        "margin-box",
+                        "half-border-box",
+                        "fill-box",
+                        "stroke-box",
+                        "view-box",
+                        "no-clip",
+                    ],
+                },
+            },
+            {
+                shorthand: "mask-composite",
+                properties: {
+                    types: [],
+                    default: ["add"],
+                    keywords: ["add", "subtract", "intersect", "exclude"],
+                },
+            },
+            {
+                shorthand: "mask-mode",
+                properties: {
+                    types: [],
+                    default: ["match-source"],
+                    keywords: ["alpha", "luminance", "match-source"],
+                },
+            },
+        ],
+    ],
+    [
+        {
             shorthand: "grid-area",
             pattern: "grid-row-start grid-column-start grid-row-end grid-column-end",
             // the start and the end lines: an end line `span 1` is `auto`
@@ -1484,6 +1748,16 @@ export const properties: PropertySetType = [
         multiple: false,
         separator: null,
         keywords: ["auto", "contain", "none"],
+    },
+    {
+        // `[ auto? [ none | <length [0,∞]> ] ]{1,2}`: `auto` is a modifier of the value of each side
+        shorthand: "contain-intrinsic-size",
+        properties: ["contain-intrinsic-width", "contain-intrinsic-height"],
+        types: ["Length"],
+        multiple: false,
+        separator: null,
+        keywords: ["none"],
+        modifiers: ["auto"],
     },
     {
         shorthand: "margin-inline",
