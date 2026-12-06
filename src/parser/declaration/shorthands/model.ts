@@ -74,6 +74,13 @@ export interface ShorthandModel {
      * the value of an item whose values are the initial values
      */
     readonly empty: string;
+    /**
+     * the keywords that a value of a longhand declaration contains to be merged into the shorthand, by longhand: the
+     * browsers add `fill` to the slice of `-webkit-mask-box-image` (`-webkit-mask-box-image: url(a.png) 30` is
+     * `-webkit-mask-box-image-slice: 30 fill`), the browsers that do not implement `font-synthesis-position` ignore a
+     * value of `font-synthesis` that contains `position`
+     */
+    readonly requires?: Readonly<Record<string, readonly string[]>>;
 
     /**
      * the values set by a value of the shorthand or by an item of a list
@@ -477,7 +484,9 @@ export class ModelMap extends PropertyMap {
             set.push(name);
         }
 
-        const merged: AstDeclaration | null = this.merge(state, shorthand, declarations.length === 1 && shorthand !== null);
+        const merged: AstDeclaration | null = this.implies(state, set)
+            ? this.merge(state, shorthand, declarations.length === 1 && shorthand !== null)
+            : null;
 
         if (merged !== null) {
             return [merged];
@@ -489,6 +498,35 @@ export class ModelMap extends PropertyMap {
         }
 
         return this.split(declarations, state);
+    }
+
+    /**
+     * true if the values of the longhand declarations contain the keywords they require to be merged into the
+     * shorthand (`requires`): `-webkit-mask-box-image-slice: 30` is not merged into `-webkit-mask-box-image: 30`,
+     * which is `30 fill`, `font-synthesis-position: auto` is not merged into `font-synthesis: position`, which is
+     * ignored by the browsers that do not implement `font-synthesis-position`
+     * @param state the items of the values of the longhands
+     * @param set the longhands set by a longhand declaration
+     */
+    protected implies(state: Map<string, Token[][]>, set: string[]): boolean {
+        const context: ModelContext = this.context;
+
+        for (const longhand of set) {
+            const keywords: readonly string[] | undefined = this.model.requires?.[longhand];
+
+            if (
+                keywords !== undefined &&
+                !(state.get(longhand) ?? []).every((item: Token[]): boolean =>
+                    keywords.every((keyword: string): boolean =>
+                        item.some((token: Token): boolean => context.keyword(token) === keyword),
+                    ),
+                )
+            ) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

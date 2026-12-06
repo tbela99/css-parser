@@ -2796,22 +2796,41 @@ function matchProperty(arena, property, context, options) {
             }
             break;
         case "any-value": {
-            const token = context.peek();
-            success =
-                token == null ||
-                    [
-                        EnumToken.String,
-                        EnumToken.NumberTokenType,
-                        EnumToken.DashedIdenTokenType,
-                        EnumToken.IdenTokenType,
-                        EnumToken.DashedIdenTokenType,
-                        EnumToken.FunctionTokenType,
-                        EnumToken.ImageFunctionTokenType,
-                        EnumToken.UrlFunctionTokenType,
-                        EnumToken.TimingFunctionTokenType,
-                        EnumToken.TimelineFunctionTokenType,
-                        EnumToken.TransformFunctionTokenType,
-                    ].includes(arena.dataTypes[token]);
+            // any sequence of tokens without an unmatched `)`, `]` or `}` and without a bad token (CSS Syntax): the
+            // tokens that precede the unmatched closing token are matched. `alpha(opacity=75)` in
+            // `<-ms-filter-function-legacy>`, `attr(data-a type(<length>), 1px 2px)`
+            if (context.peek() == null) {
+                success = true;
+                break;
+            }
+            let depth = 0;
+            let count = 0;
+            for (let token = context.peek(); token != null; token = context.peek(count)) {
+                const type = arena.dataTypes[token];
+                if (type === EnumToken.EndParensTokenType ||
+                    type === EnumToken.BlockEndTokenType ||
+                    type === EnumToken.AttrEndTokenType) {
+                    if (depth === 0) {
+                        break;
+                    }
+                    depth--;
+                }
+                else if (type === EnumToken.StartParensTokenType ||
+                    type === EnumToken.BlockStartTokenType ||
+                    type === EnumToken.AttrStartTokenType ||
+                    isFunctionDefType(type)) {
+                    depth++;
+                }
+                else if (type === EnumToken.BadStringTokenType || type === EnumToken.BadUrlTokenType) {
+                    break;
+                }
+                count++;
+            }
+            success = count > 0 && depth === 0;
+            // the last token is consumed below
+            for (let i = 1; success && i < count; i++) {
+                context.next();
+            }
             break;
         }
         case "unicode-range-token":

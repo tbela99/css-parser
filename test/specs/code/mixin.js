@@ -1717,10 +1717,8 @@ p {
 
             const evaluated = transformSync(css, { validation: true, evaluateMixins: true });
 
-            // the call of the declaration that is not valid is not evaluated: the function is kept
-            expect(evaluated.code).equals(
-                "@function --max-plus-x(--list,--x){result:calc(max(var(--list)) + var(--x))}div{width:10px;margin:3px}p{width:--max-plus-x(1px)red}",
-            );
+            // the declaration that is not valid is dropped: its call is not evaluated
+            expect(evaluated.code).equals("div{width:10px;margin:3px}");
             expect(evaluated.errors.map((error) => error.message)).deep.equals(["unexpected token"]);
         });
     });

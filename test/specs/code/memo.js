@@ -73,8 +73,9 @@ width: 10px;
                 validation: true,
             });
 
-            // the declarations of .b and .d are found in the cache: the errors are rebuilt with their own tokens
-            expect(result.code).equals('.a{content:"a" 10px}.b{content:"b c" 10px}.c{content:"x"}.d{content:"y"}');
+            // the declarations of .b and .d are found in the cache: the errors are rebuilt with their own tokens. the
+            // declarations of .a and .b are not valid: they are dropped
+            expect(result.code).equals('.c{content:"x"}.d{content:"y"}');
             expect(result.errors.map((error) => [error.action, error.message, error.location])).deep.equals([
                 ["drop", "unexpected token", ["v.css", 2, 16]],
                 ["drop", "unexpected token", ["v.css", 5, 18]],

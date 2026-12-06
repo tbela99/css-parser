@@ -153,6 +153,49 @@ export interface PropertyMapType {
      */
     implied?: string;
     /**
+     * the value of an omitted value is the modifier of the `implied` longhand followed by this value when the value of
+     * the `implied` longhand starts with a modifier (`animation-range: entry 10%` is `animation-range: entry 10% entry
+     * 100%`), the initial value otherwise
+     */
+    impliedValue?: string;
+    /**
+     * the keywords that precede a value and are a part of it: the value is a modifier followed by an optional value of
+     * the types of the property (`entry 10%` in `animation-range: entry 10% exit`)
+     */
+    modifiers?: string[];
+    /**
+     * the keywords that a value of a longhand declaration contains to be merged into the shorthand: the browsers add
+     * `fill` to the slice of `-webkit-mask-box-image` (`-webkit-mask-box-image: url(a.png) 30` is
+     * `-webkit-mask-box-image-slice: 30 fill`), the browsers that do not implement `font-synthesis-position` ignore a
+     * value of `font-synthesis` that contains `position`
+     */
+    requires?: string[];
+    /**
+     * the longhand is reset by the shorthand, its values are not values of the shorthand: the longhands are merged when
+     * it is its initial value (`font` resets `font-variant-ligatures`)
+     */
+    reset?: boolean;
+    /**
+     * the keywords that are the whole value of the shorthand: `none` in `font-variant: none`
+     */
+    exclusive?: string[];
+    /**
+     * the keyword of the value in the shorthand: the keyword sets the first keyword of the longhand, the longhand is
+     * its default value when the keyword is omitted (`font-synthesis: weight` is `font-synthesis-weight: auto;
+     * font-synthesis-style: none`)
+     */
+    flag?: string;
+    /**
+     * the value precedes the value of this longhand: it is not matched once the value of this longhand is matched
+     * (`offset-position` precedes `offset-path`, `font-weight` precedes `font-size`)
+     */
+    before?: string;
+    /**
+     * the value follows the value of this longhand: it is matched once the value of this longhand is matched, and the
+     * value of this longhand is written when it is written (`offset-distance` follows `offset-path`)
+     */
+    after?: string;
+    /**
      * the value is a value of the last item of a list (`background-color`)
      */
     final?: boolean;
@@ -313,6 +356,49 @@ export interface ShorthandProperties {
      * otherwise (`grid-area: a / b` is `grid-area: a / b / a / b`)
      */
     implied?: string;
+    /**
+     * the value of an omitted value is the modifier of the `implied` longhand followed by this value when the value of
+     * the `implied` longhand starts with a modifier (`animation-range: entry 10%` is `animation-range: entry 10% entry
+     * 100%`), the initial value otherwise
+     */
+    impliedValue?: string;
+    /**
+     * the keywords that precede a value and are a part of it: the value is a modifier followed by an optional value of
+     * the types of the property (`entry 10%` in `animation-range: entry 10% exit`)
+     */
+    modifiers?: string[];
+    /**
+     * the keywords that a value of a longhand declaration contains to be merged into the shorthand: the browsers add
+     * `fill` to the slice of `-webkit-mask-box-image` (`-webkit-mask-box-image: url(a.png) 30` is
+     * `-webkit-mask-box-image-slice: 30 fill`), the browsers that do not implement `font-synthesis-position` ignore a
+     * value of `font-synthesis` that contains `position`
+     */
+    requires?: string[];
+    /**
+     * the longhand is reset by the shorthand, its values are not values of the shorthand: the longhands are merged when
+     * it is its initial value (`font` resets `font-variant-ligatures`)
+     */
+    reset?: boolean;
+    /**
+     * the keywords that are the whole value of the shorthand: `none` in `font-variant: none`
+     */
+    exclusive?: string[];
+    /**
+     * the keyword of the value in the shorthand: the keyword sets the first keyword of the longhand, the longhand is
+     * its default value when the keyword is omitted (`font-synthesis: weight` is `font-synthesis-weight: auto;
+     * font-synthesis-style: none`)
+     */
+    flag?: string;
+    /**
+     * the value precedes the value of this longhand: it is not matched once the value of this longhand is matched
+     * (`offset-position` precedes `offset-path`, `font-weight` precedes `font-size`)
+     */
+    before?: string;
+    /**
+     * the value follows the value of this longhand: it is matched once the value of this longhand is matched, and the
+     * value of this longhand is written when it is written (`offset-distance` follows `offset-path`)
+     */
+    after?: string;
     /**
      * the value is a value of the last item of a list (`background-color`)
      */

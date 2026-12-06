@@ -351,6 +351,56 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     ],
     [
         {
+            // the legacy alias of `mask-border` (webref), deprecated: `[ <url> | <gradient> | none ] [
+            // <length-percentage>{4} <-webkit-mask-box-repeat>{2} ]?` (MDN), the image, the slice and the repeat. the
+            // width and the outset are not merged: the value is kept as it is written when it contains `/`. the browsers
+            // that implement it add `fill` to the slice of the shorthand: a slice of a longhand declaration is merged
+            // when it contains `fill` (`requires`)
+            shorthand: "-webkit-mask-box-image",
+            pattern: "-webkit-mask-box-image-source -webkit-mask-box-image-slice -webkit-mask-box-image-repeat",
+            keywords: ["none"],
+            default: ["none"],
+        },
+        [
+            {
+                shorthand: "-webkit-mask-box-image-source",
+                properties: {
+                    keywords: ["none"],
+                    default: ["none"],
+                    types: ["UrlFunc", "ImageFunc"],
+                },
+            },
+            {
+                shorthand: "-webkit-mask-box-image-slice",
+                properties: {
+                    multiple: true,
+                    // fill is not a side
+                    box: ["fill"],
+                    requires: ["fill"],
+                    keywords: ["fill"],
+                    default: ["0"],
+                    types: ["Number", "Perc"],
+                },
+            },
+            {
+                shorthand: "-webkit-mask-box-image-repeat",
+                properties: {
+                    multiple: true,
+                    keywords: ["stretch", "repeat", "round", "space"],
+                    default: ["stretch"],
+                    types: [],
+                    mapping: {
+                        "stretch stretch": "stretch",
+                        "repeat repeat": "repeat",
+                        "round round": "round",
+                        "space space": "space",
+                    },
+                },
+            },
+        ],
+    ],
+    [
+        {
             shorthand: "flex-flow",
             pattern: `flex-direction flex-wrap`,
             keywords: [],
@@ -632,6 +682,62 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                     keywords: ["running", "paused"],
                     default: ["running"],
                     types: [],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `[ <'animation-range-start'> <'animation-range-end'>? ]#`: a value is `normal`, a length-percentage, or a
+            // timeline range name followed by an optional length-percentage (`modifiers`). the end of a range whose
+            // start contains a name is this name and `100%` when it is omitted (`implied`): `animation-range: entry` is
+            // `animation-range: entry 0% entry 100%`, `animation-range: 10%` is `animation-range: 10% normal`
+            shorthand: "animation-range",
+            pattern: "animation-range-start animation-range-end",
+            keywords: ["normal"],
+            default: ["normal"],
+            // a list of ranges: `animation-range: entry, exit 10%`
+            separator: {
+                typ: "Comma",
+            },
+        },
+        [
+            {
+                shorthand: "animation-range-start",
+                properties: {
+                    modifiers: ["cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing"],
+                    keywords: ["normal", "cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing"],
+                    default: ["normal"],
+                    types: ["Length", "Perc"],
+                    // the offset of a name is 0% when it is omitted
+                    mapping: {
+                        "cover 0": "cover",
+                        "contain 0": "contain",
+                        "entry 0": "entry",
+                        "exit 0": "exit",
+                        "entry-crossing 0": "entry-crossing",
+                        "exit-crossing 0": "exit-crossing",
+                    },
+                },
+            },
+            {
+                shorthand: "animation-range-end",
+                properties: {
+                    implied: "animation-range-start",
+                    impliedValue: "100%",
+                    modifiers: ["cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing"],
+                    keywords: ["normal", "cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing"],
+                    default: ["normal"],
+                    types: ["Length", "Perc"],
+                    // the offset of a name is 100% when it is omitted
+                    mapping: {
+                        "cover 100%": "cover",
+                        "contain 100%": "contain",
+                        "entry 100%": "entry",
+                        "exit 100%": "exit",
+                        "entry-crossing 100%": "entry-crossing",
+                        "exit-crossing 100%": "exit-crossing",
+                    },
                 },
             },
         ],
@@ -1023,8 +1129,12 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     [
         {
             shorthand: "font",
-            // font-stretch is renamed font-width by the parser
-            pattern: "font-style font-variant font-weight font-width font-size line-height font-family",
+            // font-stretch is renamed font-width by the parser. the style, the variant, the weight and the width
+            // precede the size (`before`): `font: 12px Foo bold` is the family `Foo bold`. font-variant is merged into
+            // font (see the definition of font-variant, like grid-row in grid-area): the value of font-variant in font
+            // is a value of font-variant-caps, font resets the other longhands of font-variant (`reset`)
+            pattern:
+                "font-style font-variant-caps font-weight font-width font-size line-height font-family font-variant-ligatures font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji",
             keywords: [
                 "caption",
                 "icon",
@@ -1048,6 +1158,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             {
                 shorthand: "font-style",
                 properties: {
+                    before: "font-size",
                     // `oblique 10deg`
                     multiple: true,
                     types: ["Angle"],
@@ -1056,8 +1167,9 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 },
             },
             {
-                shorthand: "font-variant",
+                shorthand: "font-variant-caps",
                 properties: {
+                    before: "font-size",
                     types: [],
                     default: ["normal"],
                     // <font-variant-css2>: the other values of font-variant are not values of font
@@ -1067,6 +1179,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             {
                 shorthand: "font-weight",
                 properties: {
+                    before: "font-size",
                     types: ["Number"],
                     default: ["400", "normal"],
                     keywords: ["normal", "bold", "lighter", "bolder"],
@@ -1100,6 +1213,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             {
                 shorthand: "font-width",
                 properties: {
+                    before: "font-size",
                     // <font-width-css3>: the percentages are not values of font, they are mapped to the keywords
                     types: [],
                     default: ["normal"],
@@ -1185,6 +1299,313 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                     separator: {
                         typ: "Comma",
                     },
+                },
+            },
+            // font resets the other longhands of font-variant
+            {
+                shorthand: "font-variant-ligatures",
+                properties: {
+                    reset: true,
+                    types: [],
+                    default: ["normal"],
+                    keywords: ["normal"],
+                },
+            },
+            {
+                shorthand: "font-variant-alternates",
+                properties: {
+                    reset: true,
+                    types: [],
+                    default: ["normal"],
+                    keywords: ["normal"],
+                },
+            },
+            {
+                shorthand: "font-variant-numeric",
+                properties: {
+                    reset: true,
+                    types: [],
+                    default: ["normal"],
+                    keywords: ["normal"],
+                },
+            },
+            {
+                shorthand: "font-variant-east-asian",
+                properties: {
+                    reset: true,
+                    types: [],
+                    default: ["normal"],
+                    keywords: ["normal"],
+                },
+            },
+            {
+                shorthand: "font-variant-position",
+                properties: {
+                    reset: true,
+                    types: [],
+                    default: ["normal"],
+                    keywords: ["normal"],
+                },
+            },
+            {
+                shorthand: "font-variant-emoji",
+                properties: {
+                    reset: true,
+                    types: [],
+                    default: ["normal"],
+                    keywords: ["normal"],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `normal | none | [ <common-lig-values> || <discretionary-lig-values> || <historical-lig-values> ||
+            // <contextual-alt-values> ] || [ small-caps | ... ] || ...`: the keywords of a longhand are matched with the
+            // longhand. `none` is the whole value, it is the ligatures (`exclusive`). font-variant is merged into font
+            // when the values of its longhands are values of font (`map`), it is written when the longhands are not
+            // merged into font
+            shorthand: "font-variant",
+            map: "font",
+            pattern:
+                "font-variant-ligatures font-variant-caps font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji",
+            keywords: ["normal", "none"],
+            default: ["normal"],
+        },
+        [
+            {
+                shorthand: "font-variant-ligatures",
+                properties: {
+                    multiple: true,
+                    exclusive: ["normal", "none"],
+                    keywords: [
+                        "normal",
+                        "none",
+                        "common-ligatures",
+                        "no-common-ligatures",
+                        "discretionary-ligatures",
+                        "no-discretionary-ligatures",
+                        "historical-ligatures",
+                        "no-historical-ligatures",
+                        "contextual",
+                        "no-contextual",
+                    ],
+                    default: ["normal"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "font-variant-caps",
+                properties: {
+                    exclusive: ["normal"],
+                    keywords: [
+                        "normal",
+                        "small-caps",
+                        "all-small-caps",
+                        "petite-caps",
+                        "all-petite-caps",
+                        "unicase",
+                        "titling-caps",
+                    ],
+                    default: ["normal"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "font-variant-alternates",
+                properties: {
+                    multiple: true,
+                    exclusive: ["normal"],
+                    // stylistic(), styleset(), character-variant(), swash(), ornaments(), annotation()
+                    keywords: ["normal", "historical-forms"],
+                    default: ["normal"],
+                    types: ["FunctionTokenType"],
+                },
+            },
+            {
+                shorthand: "font-variant-numeric",
+                properties: {
+                    multiple: true,
+                    exclusive: ["normal"],
+                    keywords: [
+                        "normal",
+                        "lining-nums",
+                        "oldstyle-nums",
+                        "proportional-nums",
+                        "tabular-nums",
+                        "diagonal-fractions",
+                        "stacked-fractions",
+                        "ordinal",
+                        "slashed-zero",
+                    ],
+                    default: ["normal"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "font-variant-east-asian",
+                properties: {
+                    multiple: true,
+                    exclusive: ["normal"],
+                    keywords: [
+                        "normal",
+                        "jis78",
+                        "jis83",
+                        "jis90",
+                        "jis04",
+                        "simplified",
+                        "traditional",
+                        "full-width",
+                        "proportional-width",
+                        "ruby",
+                    ],
+                    default: ["normal"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "font-variant-position",
+                properties: {
+                    exclusive: ["normal"],
+                    keywords: ["normal", "sub", "super"],
+                    default: ["normal"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "font-variant-emoji",
+                properties: {
+                    exclusive: ["normal"],
+                    keywords: ["normal", "text", "emoji", "unicode"],
+                    default: ["normal"],
+                    types: [],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `none | [ weight || style || small-caps || position ]`: a keyword sets its longhand to `auto`, the omitted
+            // keywords set it to `none` (`flag`). the browsers that do not implement font-synthesis-position ignore a
+            // value that contains `position`: a position of a longhand declaration is merged when it is `none`
+            // (`requires`)
+            shorthand: "font-synthesis",
+            pattern: "font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position",
+            keywords: ["none"],
+            default: ["none"],
+        },
+        [
+            {
+                shorthand: "font-synthesis-weight",
+                properties: {
+                    flag: "weight",
+                    keywords: ["auto", "none"],
+                    // the value of an omitted keyword
+                    default: ["none"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "font-synthesis-style",
+                properties: {
+                    flag: "style",
+                    // oblique-only is not a value of font-synthesis
+                    keywords: ["auto", "none", "oblique-only"],
+                    default: ["none"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "font-synthesis-small-caps",
+                properties: {
+                    flag: "small-caps",
+                    keywords: ["auto", "none"],
+                    default: ["none"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "font-synthesis-position",
+                properties: {
+                    flag: "position",
+                    requires: ["none"],
+                    keywords: ["auto", "none"],
+                    default: ["none"],
+                    types: [],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `[ <'offset-position'>? [ <'offset-path'> [ <'offset-distance'> || <'offset-rotate'> ]? ]? ]! [ /
+            // <'offset-anchor'> ]?`: the position precedes the path (`before`), the distance and the rotation follow
+            // the path (`after`): `offset: 10px 20px` is a position, `offset: path("M0 0") 10px` is a distance. the
+            // anchor follows a position
+            shorthand: "offset",
+            pattern: "offset-position offset-path offset-distance offset-rotate offset-anchor",
+            keywords: ["normal", "auto", "none"],
+            default: ["normal"],
+        },
+        [
+            {
+                shorthand: "offset-position",
+                properties: {
+                    before: "offset-path",
+                    // `left 10px top 20px`
+                    multiple: true,
+                    keywords: ["normal", "auto", "left", "center", "right", "top", "bottom"],
+                    default: ["normal"],
+                    types: ["Length", "Perc"],
+                },
+            },
+            {
+                shorthand: "offset-path",
+                properties: {
+                    // `ray(45deg) border-box`
+                    multiple: true,
+                    keywords: ["none", "content-box", "padding-box", "border-box", "fill-box", "stroke-box", "view-box"],
+                    default: ["none"],
+                    // url(), ray(), the basic shapes
+                    types: ["UrlFunc", "FunctionTokenType"],
+                },
+            },
+            {
+                shorthand: "offset-distance",
+                properties: {
+                    after: "offset-path",
+                    keywords: [],
+                    default: ["0"],
+                    types: ["Length", "Perc"],
+                },
+            },
+            {
+                shorthand: "offset-rotate",
+                properties: {
+                    after: "offset-path",
+                    // `reverse 45deg`
+                    multiple: true,
+                    keywords: ["auto", "reverse"],
+                    default: ["auto"],
+                    types: ["Angle"],
+                    // the angle of a keyword is 0deg when it is omitted
+                    mapping: {
+                        "auto 0deg": "auto",
+                        "0deg auto": "auto",
+                        "reverse 0deg": "reverse",
+                        "0deg reverse": "reverse",
+                    },
+                },
+            },
+            {
+                shorthand: "offset-anchor",
+                properties: {
+                    previous: "offset-position",
+                    prefix: { typ: "Literal", val: "/" },
+                    multiple: true,
+                    keywords: ["auto", "left", "center", "right", "top", "bottom"],
+                    default: ["auto"],
+                    types: ["Length", "Perc"],
                 },
             },
         ],

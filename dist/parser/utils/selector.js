@@ -303,6 +303,11 @@ function parseSelector(arena, tokens, context, options, errors) {
             allowed = arena.stringDerived(arena.name[context], 3 /* StringDerived.AtRuleAcceptsRules */, atRuleAcceptsRules);
             // the arena is not kept after the parse: the previous arena is restored (a nested call)
             atRuleArena = previousAtRuleArena;
+            // the content of an unknown at-rule is not known: its rules are preserved in lenient mode
+            // (`@unknown { .a { color: red } }`), the at-rule is rejected otherwise
+            if (!allowed && options.lenient !== false && arena.flags[context] & EnumAstNodeStatus.Unknown) {
+                allowed = true;
+            }
         }
     }
     while (parent != null && parent > 0) {

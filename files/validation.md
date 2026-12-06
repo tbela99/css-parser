@@ -8,12 +8,24 @@ category: Guides
 
 Validation is powered by the CSS definitions of the W3C specifications ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)) and can be enabled using the [`validation`](../docs/interfaces/node.ParserOptions.html#validation) parser option.
 
-The `validation` option accepts a **boolean** value:
+The `validation` option controls the handling of the declarations that fail the syntax validation. The declarations used to compute a shorthand are always validated, the other declarations are validated when `validation` is `true`:
 
-- `true` — Validates all CSS declaration nodes.
-- `false` — Validates declaration nodes only when they are used as shorthand properties.
+- `true` — Validates all CSS declaration nodes. A declaration that fails the validation is marked `EnumAstNodeStatus.Invalid` and dropped, an error is reported.
+- `false` (default) — Validates declaration nodes only when they are used to compute a shorthand. A declaration that fails the validation is marked `EnumAstNodeStatus.ValidationFailed` and preserved.
 
-CSS rules and at-rules are always validated, regardless of the `validation` setting. The option only controls whether CSS declarations are checked against their syntax definitions for correctness. Validation does not affect the resulting CSS.
+CSS rules and at-rules are always validated, regardless of the `validation` setting.
+
+```ts
+import {transform} from "@tbela99/css-parser";
+
+const css = `.a{margin: 1px; margin: foo(1); margin-top: 2px}`;
+
+console.debug((await transform(css, {validation: true})).code);
+// .a{margin:2px 1px 1px}
+
+console.debug((await transform(css)).code);
+// .a{margin:1px;margin:foo(1);margin-top:2px}
+```
 
 ```ts
 
@@ -48,8 +60,24 @@ console.debug(result.code);
 
 ## Lenient validation
 
-The parser is lenient. This means that unknown at-rules and declarations are preserved by default.
-This behavior is changed using the [lenient](../docs/interfaces/node.ParserOptions.html#lenient) option.
+The [lenient](../docs/interfaces/node.ParserOptions.html#lenient) option controls the handling of the unknown declarations and at-rules: the properties, the at-rule descriptors and the at-rules that have no syntax definition. It applies whatever the value of `validation`:
+
+- `true` (default) — The unknown nodes are preserved (`foo: #333`, `@unknown {}`, the rules in the block of an unknown at-rule), they are marked `EnumAstNodeStatus.Unknown`. An unknown at-rule is reported with the action `ignore`.
+- `false` — The unknown nodes are rejected, an error is reported with the action `drop`.
+
+The custom properties and the `composes` declarations of CSS modules are not unknown declarations.
+
+```ts
+import {transform} from "@tbela99/css-parser";
+
+const css = `.a{foo: #333; color: red}`;
+
+console.debug((await transform(css)).code);
+// .a{foo:#333;color:red}
+
+console.debug((await transform(css, {lenient: false})).code);
+// .a{color:red}
+```
 
 ## Validation errors
 
@@ -171,9 +199,11 @@ By default, nodes with any of the following states are discarded unless their st
 
 - `EnumAstNodeStatus.Invalid`
 - `EnumAstNodeStatus.Disallowed`
-- `EnumAstNodeStatus.Unknown` (preserved when `lenient` is set to `true`)
+- `EnumAstNodeStatus.Unknown` (preserved when `lenient` is `true`, the default)
 - `EnumAstNodeStatus.Unparsed`
 - `EnumAstNodeStatus.Malformed`
+
+A declaration that does not match the syntax of its property is `EnumAstNodeStatus.Invalid` when `validation` is `true`, `EnumAstNodeStatus.ValidationFailed` otherwise.
 
 In the example below, the node's validation state is changed from `EnumAstNodeStatus.Invalid` to `EnumAstNodeStatus.ValidationFailed`, causing the node to be preserved in the output instead of being discarded.
 

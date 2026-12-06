@@ -184,6 +184,21 @@ function longhandsOf(name) {
     return config.longhands[property] ?? [property];
 }
 /**
+ * the group of declarations of a property: the shorthand of a set (`margin` for `margin-top`), the shorthand of a map
+ * (`outline` for `outline-color`), or the parent shorthand of a shorthand that is merged into another one (`grid-area`
+ * for `grid-row`). undefined when the property is not merged with other properties
+ * @param name the lowercase name of the property
+ */
+function groupOf(name) {
+    // @ts-ignore
+    const definition = config.properties[name];
+    if (definition !== undefined) {
+        return "map" in definition ? definition.map : definition.shorthand;
+    }
+    const mapping = config.map[name];
+    return mapping === undefined ? undefined : (mapping.map ?? mapping.shorthand);
+}
+/**
  * Represents a list of property declarations, compute shorthand and remove duplicate declarations.
  */
 class PropertyList {
@@ -330,6 +345,7 @@ class PropertyList {
             if (this.declarations.has(key)) {
                 this.declarations.delete(key);
             }
+            this.closeGroupOf(name);
             this.declarations.set(key, declaration);
             return this;
         }
@@ -340,6 +356,7 @@ class PropertyList {
         }
         // do not compute shorthand for invalid declarations
         if (!this.validate(declaration, name)) {
+            this.closeGroupOf(name);
             this.declarations.set(this.memo.key(arena, declaration), declaration);
             return this;
         }
@@ -799,6 +816,23 @@ class PropertyList {
         // the group keeps its position, the declarations that follow are merged into a new group
         (this.generations ??= new Map()).set(key, (this.generations.get(key) ?? 0) + 1);
         this.setPrevious(key, position);
+    }
+    /**
+     * close the group of a declaration that is not merged (a declaration that is not valid, or whose duplicates are
+     * preserved): the declarations of the group that follow it are not merged with the declarations that precede it,
+     * they are not moved before it. `transition: opacity 1s; transition: foo(1) 2s; transition: color 3s` was
+     * `transition: color 3s; transition: foo(1) 2s`, the declaration that is not valid for the validator was last
+     * @param name the name of the declaration
+     */
+    closeGroupOf(name) {
+        const group = groupOf(lowercase(name));
+        if (group === undefined) {
+            return;
+        }
+        this.close(group);
+        if (this.hasImportant) {
+            this.close(importantKey(group));
+        }
     }
     /**
      * the position of the open group with a key: the key, followed by the number of closed groups with the key

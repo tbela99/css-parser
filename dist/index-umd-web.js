@@ -2625,7 +2625,7 @@
     		syntax: "grippers | none"
     	},
     	"-ms-user-select": {
-    		syntax: "none | element | text"
+    		syntax: "none | element | text | auto"
     	},
     	"-ms-wrap-flow": {
     		syntax: "auto | both | start | end | maximum | clear"
@@ -6623,7 +6623,7 @@
     		syntax: "change()"
     	},
     	"circle()": {
-    		syntax: "circle( <radial-size>? [ at <position> ]? )"
+    		syntax: "circle( [ <length-percentage [0,∞]> | <radial-extent> ]? [ at <position> ]? )"
     	},
     	"clamp()": {
     		syntax: "clamp( [ <calc-sum> | none ], <calc-sum>, [ <calc-sum> | none ] )"
@@ -6644,7 +6644,7 @@
     		syntax: "color( [from <color>]? <colorspace-params> [ / [ <alpha-value> | none ] ]? )"
     	},
     	"composes-selector": {
-    		syntax: "<ident>+ [from [global&&<string>]]?"
+    		syntax: "<ident>+ [ from [ global | <string> ] ]?"
     	},
     	"composite-style": {
     		syntax: "clear | copy | source-over | source-in | source-out | source-atop | destination-over | destination-in | destination-out | destination-atop | xor"
@@ -6704,7 +6704,7 @@
     		syntax: "element( <id-selector> )"
     	},
     	"ellipse()": {
-    		syntax: "ellipse( <radial-size>? [ at <position> ]? )"
+    		syntax: "ellipse( [ <radial-extent> | [ <length-percentage [0,∞]> | <radial-extent> ]{2} ]? [ at <position> ]? )"
     	},
     	"env()": {
     		syntax: "env( <custom-ident> <integer [0,∞]>* , <declaration-value>? )"
@@ -16039,7 +16039,7 @@
         /* 84 declarations/-ms-scrollbar-track-color */ () => seq([leaf("color")], [0]),
         /* 85 declarations/-ms-text-autospace */ () => seq([kws(["none", "ideograph-alpha", "ideograph-numeric", "ideograph-parenthesis", "ideograph-space"])], [0]),
         /* 86 declarations/-ms-touch-select */ () => seq([kws(["grippers", "none"])], [0]),
-        /* 87 declarations/-ms-user-select */ () => seq([kws(["none", "element", "text"])], [0]),
+        /* 87 declarations/-ms-user-select */ () => seq([kws(["none", "element", "text", "auto"])], [0]),
         /* 88 declarations/-ms-wrap-flow */ () => seq([kws(["auto", "both", "start", "end", "maximum", "clear"])], [0]),
         /* 89 declarations/-ms-wrap-margin */ () => seq([leaf("length")], [0]),
         /* 90 declarations/-ms-wrap-through */ () => seq([kws(["wrap", "none"])], [0]),
@@ -16930,14 +16930,14 @@
         /* 975 syntaxes/calc-mix() */ () => seq([fn("calc-mix", seq([list(seq([seq([leaf("calc-sum"), rng(leaf("percentage"), [0, 100, null, true], true)], [0, 1])], [0]), 0, Infinity, 0)], [0]))], [0]),
         /* 976 syntaxes/calc-size() */ () => seq([fn("calc-size", seq([ref(1237), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
         /* 977 syntaxes/change() */ () => seq([fn("change", empty$1)], [0]),
-        /* 978 syntaxes/circle() */ () => seq([fn("circle", seq([opt(ref(1504)), opt(seq([kw("at"), ref(1482)], [0, 0]))], [1, 1]))], [0]),
+        /* 978 syntaxes/circle() */ () => seq([fn("circle", seq([opt(seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1501)], [0])])], [0])), opt(seq([kw("at"), ref(1482)], [0, 0]))], [1, 1]))], [0]),
         /* 979 syntaxes/clamp() */ () => seq([fn("clamp", seq([seq([alt([seq([leaf("calc-sum")], [0]), seq([kw("none")], [0])])], [0]), comma$1, leaf("calc-sum"), comma$1, seq([alt([seq([leaf("calc-sum")], [0]), seq([kw("none")], [0])])], [0])], [0, 0, 0, 0, 0]))], [0]),
         /* 980 syntaxes/click() */ () => seq([fn("click", empty$1)], [0]),
         /* 981 syntaxes/color() */ () => seq([fn("color", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), ref(1255), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 1]))], [0]),
         /* 982 syntaxes/color-interpolate() */ () => seq([fn("color-interpolate", seq([seq([unordered([seq([ref(1491)], [0]), seq([opt(seq([kw("by"), ref(1309)], [0, 0]))], [1]), seq([opt(ref(1309))], [1]), seq([opt(ref(1248))], [1])], [0, 1, 1, 1], true)], [0]), comma$1, occ(seq([ref(1373)], [0]), 1, 2), colon, leaf("color"), optGroup(seq([comma$1, list(seq([seq([opt(seq([unordered([seq([ref(1309)], [0]), seq([ref(1248)], [0])], [0, 0], false)], [0])), comma$1, occ(seq([ref(1373)], [0]), 1, 2), colon, leaf("color")], [0, 0, 0, 0, 0])], [0]), 0, Infinity, 1)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
         /* 983 syntaxes/color-layers() */ () => seq([fn("color-layers", seq([opt(seq([ref(1231), comma$1], [0, 0])), list(seq([leaf("color")], [0]), 0, Infinity, 0)], [0, 0]))], [0]),
         /* 984 syntaxes/color-mix() */ () => seq([fn("color-mix", seq([ref(1248), comma$1, list(seq([seq([unordered([seq([leaf("color")], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], true)], [1])], [0, 1], true)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 985 syntaxes/composes-selector */ () => seq([rep(seq([leaf("ident")], [0]), false), opt(seq([kw("from"), seq([unordered([seq([kw("global")], [0]), seq([leaf("string")], [0])], [0, 0], true)], [0])], [0, 0]))], [0, 1]),
+        /* 985 syntaxes/composes-selector */ () => seq([rep(seq([leaf("ident")], [0]), false), opt(seq([kw("from"), seq([alt([seq([kw("global")], [0]), seq([leaf("string")], [0])])], [0])], [0, 0]))], [0, 1]),
         /* 986 syntaxes/composite-style */ () => seq([kws(["clear", "copy", "source-over", "source-in", "source-out", "source-atop", "destination-over", "destination-in", "destination-out", "destination-atop", "xor"])], [0]),
         /* 987 syntaxes/conic-gradient() */ () => seq([fn("conic-gradient", seq([seq([ref(1270)], [0])], [0]))], [0]),
         /* 988 syntaxes/content() */ () => seq([fn("content", seq([opt(seq([kws(["text", "before", "after", "first-letter", "marker"])], [0]))], [1]))], [0]),
@@ -16957,7 +16957,7 @@
         /* 1002 syntaxes/drop-shadow() */ () => seq([fn("drop-shadow", seq([seq([unordered([seq([opt(leaf("color"))], [1]), seq([occ(seq([leaf("length")], [0]), 2, 3)], [0])], [1, 0], true)], [0])], [0]))], [0]),
         /* 1003 syntaxes/dynamic-range-limit-mix() */ () => seq([fn("dynamic-range-limit-mix", seq([list(seq([seq([unordered([seq([ref(403)], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], false)], [0])], [0, 0], true)], [0])], [0]), 0, Infinity, 0)], [0]))], [0]),
         /* 1004 syntaxes/element() */ () => seq([fn("element", seq([ref(1355)], [0]))], [0]),
-        /* 1005 syntaxes/ellipse() */ () => seq([fn("ellipse", seq([opt(ref(1504)), opt(seq([kw("at"), ref(1482)], [0, 0]))], [1, 1]))], [0]),
+        /* 1005 syntaxes/ellipse() */ () => seq([fn("ellipse", seq([opt(seq([alt([seq([ref(1501)], [0]), seq([occ(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1501)], [0])])], [0])], [0]), 2, 2)], [0])])], [0])), opt(seq([kw("at"), ref(1482)], [0, 0]))], [1, 1]))], [0]),
         /* 1006 syntaxes/env() */ () => seq([fn("env", seq([leaf("custom-ident"), opt(rep(seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0]), true)), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1, 1]))], [0]),
         /* 1007 syntaxes/exp() */ () => seq([fn("exp", seq([leaf("calc-sum")], [0]))], [0]),
         /* 1008 syntaxes/fade() */ () => seq([fn("fade", seq([seq([leaf("length-percentage")], [0])], [0]))], [0]),
@@ -21066,22 +21066,41 @@
                 }
                 break;
             case "any-value": {
-                const token = context.peek();
-                success =
-                    token == null ||
-                        [
-                            exports.EnumToken.String,
-                            exports.EnumToken.NumberTokenType,
-                            exports.EnumToken.DashedIdenTokenType,
-                            exports.EnumToken.IdenTokenType,
-                            exports.EnumToken.DashedIdenTokenType,
-                            exports.EnumToken.FunctionTokenType,
-                            exports.EnumToken.ImageFunctionTokenType,
-                            exports.EnumToken.UrlFunctionTokenType,
-                            exports.EnumToken.TimingFunctionTokenType,
-                            exports.EnumToken.TimelineFunctionTokenType,
-                            exports.EnumToken.TransformFunctionTokenType,
-                        ].includes(arena.dataTypes[token]);
+                // any sequence of tokens without an unmatched `)`, `]` or `}` and without a bad token (CSS Syntax): the
+                // tokens that precede the unmatched closing token are matched. `alpha(opacity=75)` in
+                // `<-ms-filter-function-legacy>`, `attr(data-a type(<length>), 1px 2px)`
+                if (context.peek() == null) {
+                    success = true;
+                    break;
+                }
+                let depth = 0;
+                let count = 0;
+                for (let token = context.peek(); token != null; token = context.peek(count)) {
+                    const type = arena.dataTypes[token];
+                    if (type === exports.EnumToken.EndParensTokenType ||
+                        type === exports.EnumToken.BlockEndTokenType ||
+                        type === exports.EnumToken.AttrEndTokenType) {
+                        if (depth === 0) {
+                            break;
+                        }
+                        depth--;
+                    }
+                    else if (type === exports.EnumToken.StartParensTokenType ||
+                        type === exports.EnumToken.BlockStartTokenType ||
+                        type === exports.EnumToken.AttrStartTokenType ||
+                        isFunctionDefType(type)) {
+                        depth++;
+                    }
+                    else if (type === exports.EnumToken.BadStringTokenType || type === exports.EnumToken.BadUrlTokenType) {
+                        break;
+                    }
+                    count++;
+                }
+                success = count > 0 && depth === 0;
+                // the last token is consumed below
+                for (let i = 1; success && i < count; i++) {
+                    context.next();
+                }
                 break;
             }
             case "unicode-range-token":
@@ -25224,6 +25243,47 @@
         return percentage || numbers < 2;
     }
     /**
+     * the functions whose angles may be a unitless zero (`<zero>`, CSS Values 4, or `<number>`): the transform functions,
+     * `hue-rotate()`, the gradients whose direction or color stops are angles, the hue of a color
+     */
+    const unitlessZeroAngleFunctions = new Set([
+        "rotate",
+        "rotatex",
+        "rotatey",
+        "rotatez",
+        "rotate3d",
+        "skew",
+        "skewx",
+        "skewy",
+        "hue-rotate",
+        "linear-gradient",
+        "repeating-linear-gradient",
+        "conic-gradient",
+        "repeating-conic-gradient",
+        // `<hue>` is `<number> | <angle>`
+        "hsl",
+        "hsla",
+        "hwb",
+        "lch",
+        "oklch",
+    ]);
+    /**
+     * true if a zero angle may be a unitless zero: it is an argument of a function that accepts `<zero>` for an angle.
+     * `rotate: 0deg`, `offset-rotate: auto 0deg`, `font-style: oblique 0deg` and `ray(0deg)` keep the unit, `rotate(0)`,
+     * `hue-rotate(0)` and `linear-gradient(0, red, blue)` are valid
+     * @param arena
+     * @param token
+     */
+    function isUnitlessZeroAngle(arena, token) {
+        let parent = arena.getParent(token);
+        while (parent !== 0 && arena.dataTypes[parent] === exports.EnumToken.ListTokenType) {
+            parent = arena.getParent(parent);
+        }
+        return (parent !== 0 &&
+            isFunctionType(arena.dataTypes[parent]) &&
+            unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase()));
+    }
+    /**
      * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
      * `calc()` outside of a math function. `NaNpx` and `NaN` are identifiers, not numbers
      * @param arena
@@ -26529,6 +26589,15 @@
                             }
                             break;
                     }
+                    // the angles of the gradients may be a unitless zero: the direction and the color stops are created by
+                    // the minification, they are not attached to the gradient, see isUnitlessZeroAngle()
+                    if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[token]).toLowerCase())) {
+                        for (let i = 0; i < slice.length; i++) {
+                            if (arena.dataTypes[slice[i]] === exports.EnumToken.AngleTokenType && arena.numericValue[slice[i]] === 0) {
+                                slice[i] = arena.createToken(exports.EnumToken.NumberTokenType, 0);
+                            }
+                        }
+                    }
                     return (arena.resolveString(arena.stringValue[token]) +
                         "(" +
                         renderTokenList(slice, reducer ?? createReducer(arena, options, cache)) +
@@ -26705,6 +26774,10 @@
                     // @ts-ignore
                     if (arena.dataTypes[token] === exports.EnumToken.ResolutionTokenType) {
                         return "0x";
+                    }
+                    // a zero angle is not a number, except in some functions: `rotate: 0deg` is not `rotate: 0`
+                    if (arena.dataTypes[token] === exports.EnumToken.AngleTokenType && !isUnitlessZeroAngle(arena, token)) {
+                        return options.minifyValues ? "0deg" : "0" + unit;
                     }
                     return options.minifyValues && !isFlexBasis(arena, token, false) ? "0" : "0" + unit;
                 }
@@ -27523,13 +27596,52 @@
         return result;
     }
     /**
+     * the variable replaced with its value: `var(--a)` whose value is defined in a replaceable declaration
+     * @param arena
+     * @param value
+     * @param variableScope
+     */
+    function getReplaceableVariable(arena, value, variableScope) {
+        const typ = arena.dataTypes[value];
+        if (typ === exports.EnumToken.MathFunctionTokenType ||
+            (typ === exports.EnumToken.WildCardFunctionTokenType && arena.resolveString(arena.stringValue[value]) === "var")) {
+            const first = arena.firstToken[value];
+            if (first !== 0 &&
+                arena.nextSibling[first] === 0 &&
+                arena.dataTypes[first] === exports.EnumToken.DashedIdenTokenType) {
+                const info = variableScope.get(arena.resolveString(arena.stringValue[first]));
+                // the variable declaration may have been released
+                if (info?.replaceable && arena.name[info.node] !== 0 && arena.parents[value] !== 0) {
+                    return info;
+                }
+            }
+        }
+        return null;
+    }
+    /**
+     * the declaration contains a variable that can be replaced with its value
+     * @param arena
+     * @param node
+     * @param variableScope
+     */
+    function hasReplaceableVariable(arena, node, variableScope) {
+        // inlined: arena.walkValues(node)
+        for (const value of new ValueWalker(arena, node)) {
+            if (getReplaceableVariable(arena, value, variableScope) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
      * replace the variables of a declaration with their values
      * @param arena
      * @param node
      * @param variableScope
+     * @param replacedVariables records the variables that are replaced
      * @returns true if a variable is replaced
      */
-    function replace(arena, node, variableScope) {
+    function replace(arena, node, variableScope, replacedVariables = null) {
         let replaced = false;
         // inlined: arena.walkValues(node)
         for (const value of new ValueWalker(arena, node)) {
@@ -27545,20 +27657,11 @@
         }
         // inlined: arena.walkValues(node)
         for (const value of new ValueWalker(arena, node)) {
-            const typ = arena.dataTypes[value];
-            if (typ === exports.EnumToken.MathFunctionTokenType ||
-                (typ === exports.EnumToken.WildCardFunctionTokenType && arena.resolveString(arena.stringValue[value]) === "var")) {
-                const first = arena.firstToken[value];
-                if (first !== 0 &&
-                    arena.nextSibling[first] === 0 &&
-                    arena.dataTypes[first] === exports.EnumToken.DashedIdenTokenType) {
-                    const info = (variableScope.get(arena.resolveString(arena.stringValue[first])));
-                    // the variable declaration may have been released
-                    if (info?.replaceable && arena.name[info.node] !== 0 && arena.parents[value] !== 0) {
-                        arena.replaceToken(value, ...arena.tokens(info.node).map((t) => arena.clone(t, true)));
-                        replaced = true;
-                    }
-                }
+            const info = getReplaceableVariable(arena, value, variableScope);
+            if (info != null) {
+                arena.replaceToken(value, ...arena.tokens(info.node).map((t) => arena.clone(t, true)));
+                replacedVariables?.add(info);
+                replaced = true;
             }
         }
         return replaced;
@@ -27566,7 +27669,7 @@
     /**
      * check the colors of a declaration whose variables are replaced: the number of their arguments may have changed,
      * their commas may come from a variable (see {@link EnumAstNodeStatus.ModernColorSyntax}). `rgba(var(--rgb) .03)` is
-     * `rgba(0, 0, 0 .03)` with `--rgb: 0, 0, 0`: the color is invalid
+     * `rgba(0, 0, 0 .03)` with `--rgb: 0, 0, 0`: the color is invalid, the substitution is not completed
      * @param arena
      * @param node
      * @param errors
@@ -27588,10 +27691,11 @@
             // a color may be invalid before the variables are inlined: the value of a variable is a custom property
             if (getColorStatus(arena, colors[i], colorErrors, true) === ColorStatus.Invalid) {
                 invalid = true;
+                // the substitution is not completed: the declaration is kept as it is written
                 errors?.push({
-                    action: "drop",
+                    action: "ignore",
                     message: colorErrors[colorErrors.length - 1]?.message ?? "invalid color",
-                    node: colors[i],
+                    node,
                     location: options.source == null
                         ? undefined
                         : [
@@ -27675,10 +27779,31 @@
                         hasInvalidColor(arena, node, undefined, _options);
                     }
                 }
-                else if (replace(arena, node, variableScope) && hasInvalidColor(arena, node, context.errors, _options)) {
-                    // a declaration that contains an invalid color is invalid
-                    arena.flags[node] |= exports.EnumAstNodeStatus.Invalid;
-                    arena.detach(node);
+                else if (hasReplaceableVariable(arena, node, variableScope)) {
+                    // the values are restored when the substitution produces an invalid value
+                    const values = arena.tokens(node).map((t) => arena.clone(t, true));
+                    const replacedVariables = new Set();
+                    if (replace(arena, node, variableScope, replacedVariables) &&
+                        hasInvalidColor(arena, node, context.errors, _options)) {
+                        // the substitution produces an invalid color: the declaration is kept as it is written
+                        const substituted = arena.tokens(node);
+                        arena.setTokenList(node, values);
+                        for (const token of substituted) {
+                            arena.release(token, true);
+                        }
+                        // the declarations of the variables are still referenced, they are not removed
+                        for (const info of replacedVariables) {
+                            info.referenced = true;
+                        }
+                    }
+                    else {
+                        for (const token of values) {
+                            arena.release(token, true);
+                        }
+                    }
+                }
+                else {
+                    replace(arena, node, variableScope);
                 }
             }
             return null;
@@ -27696,7 +27821,8 @@
                 return;
             }
             for (const info of variableScope.values()) {
-                if (info.replaceable) {
+                // the declarations of the variables that are still referenced are kept
+                if (info.replaceable && !info.referenced) {
                     // drop declarations from :root{}
                     for (const parent of info.parent) {
                         if (arena.parents[info.node] === parent) {
@@ -31287,6 +31413,81 @@
     		map: "mask-border",
     		shorthand: "mask-border"
     	},
+    	"-webkit-mask-box-image": {
+    		shorthand: "-webkit-mask-box-image",
+    		pattern: "-webkit-mask-box-image-source -webkit-mask-box-image-slice -webkit-mask-box-image-repeat",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"none"
+    		],
+    		properties: {
+    			"-webkit-mask-box-image-source": {
+    				keywords: [
+    					"none"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				types: [
+    					"UrlFunc",
+    					"ImageFunc"
+    				]
+    			},
+    			"-webkit-mask-box-image-slice": {
+    				multiple: true,
+    				box: [
+    					"fill"
+    				],
+    				requires: [
+    					"fill"
+    				],
+    				keywords: [
+    					"fill"
+    				],
+    				"default": [
+    					"0"
+    				],
+    				types: [
+    					"Number",
+    					"Perc"
+    				]
+    			},
+    			"-webkit-mask-box-image-repeat": {
+    				multiple: true,
+    				keywords: [
+    					"stretch",
+    					"repeat",
+    					"round",
+    					"space"
+    				],
+    				"default": [
+    					"stretch"
+    				],
+    				types: [
+    				],
+    				mapping: {
+    					"stretch stretch": "stretch",
+    					"repeat repeat": "repeat",
+    					"round round": "round",
+    					"space space": "space"
+    				}
+    			}
+    		}
+    	},
+    	"-webkit-mask-box-image-source": {
+    		map: "-webkit-mask-box-image",
+    		shorthand: "-webkit-mask-box-image"
+    	},
+    	"-webkit-mask-box-image-slice": {
+    		map: "-webkit-mask-box-image",
+    		shorthand: "-webkit-mask-box-image"
+    	},
+    	"-webkit-mask-box-image-repeat": {
+    		map: "-webkit-mask-box-image",
+    		shorthand: "-webkit-mask-box-image"
+    	},
     	container: {
     		shorthand: "container",
     		pattern: "container-name container-type",
@@ -31726,6 +31927,99 @@
     	"animation-play-state": {
     		map: "animation",
     		shorthand: "animation"
+    	},
+    	"animation-range": {
+    		shorthand: "animation-range",
+    		pattern: "animation-range-start animation-range-end",
+    		keywords: [
+    			"normal"
+    		],
+    		"default": [
+    			"normal"
+    		],
+    		separator: {
+    			typ: "Comma"
+    		},
+    		properties: {
+    			"animation-range-start": {
+    				modifiers: [
+    					"cover",
+    					"contain",
+    					"entry",
+    					"exit",
+    					"entry-crossing",
+    					"exit-crossing"
+    				],
+    				keywords: [
+    					"normal",
+    					"cover",
+    					"contain",
+    					"entry",
+    					"exit",
+    					"entry-crossing",
+    					"exit-crossing"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				mapping: {
+    					"cover 0": "cover",
+    					"contain 0": "contain",
+    					"entry 0": "entry",
+    					"exit 0": "exit",
+    					"entry-crossing 0": "entry-crossing",
+    					"exit-crossing 0": "exit-crossing"
+    				}
+    			},
+    			"animation-range-end": {
+    				implied: "animation-range-start",
+    				impliedValue: "100%",
+    				modifiers: [
+    					"cover",
+    					"contain",
+    					"entry",
+    					"exit",
+    					"entry-crossing",
+    					"exit-crossing"
+    				],
+    				keywords: [
+    					"normal",
+    					"cover",
+    					"contain",
+    					"entry",
+    					"exit",
+    					"entry-crossing",
+    					"exit-crossing"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				mapping: {
+    					"cover 100%": "cover",
+    					"contain 100%": "contain",
+    					"entry 100%": "entry",
+    					"exit 100%": "exit",
+    					"entry-crossing 100%": "entry-crossing",
+    					"exit-crossing 100%": "exit-crossing"
+    				}
+    			}
+    		}
+    	},
+    	"animation-range-start": {
+    		map: "animation-range",
+    		shorthand: "animation-range"
+    	},
+    	"animation-range-end": {
+    		map: "animation-range",
+    		shorthand: "animation-range"
     	},
     	"text-emphasis": {
     		shorthand: "text-emphasis",
@@ -32433,7 +32727,7 @@
     	},
     	font: {
     		shorthand: "font",
-    		pattern: "font-style font-variant font-weight font-width font-size line-height font-family",
+    		pattern: "font-style font-variant-caps font-weight font-width font-size line-height font-family font-variant-ligatures font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji",
     		keywords: [
     			"caption",
     			"icon",
@@ -32455,6 +32749,7 @@
     		],
     		properties: {
     			"font-style": {
+    				before: "font-size",
     				multiple: true,
     				types: [
     					"Angle"
@@ -32470,7 +32765,8 @@
     					"right"
     				]
     			},
-    			"font-variant": {
+    			"font-variant-caps": {
+    				before: "font-size",
     				types: [
     				],
     				"default": [
@@ -32482,6 +32778,7 @@
     				]
     			},
     			"font-weight": {
+    				before: "font-size",
     				types: [
     					"Number"
     				],
@@ -32522,6 +32819,7 @@
     				}
     			},
     			"font-width": {
+    				before: "font-size",
     				types: [
     				],
     				"default": [
@@ -32616,6 +32914,72 @@
     				separator: {
     					typ: "Comma"
     				}
+    			},
+    			"font-variant-ligatures": {
+    				reset: true,
+    				types: [
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal"
+    				]
+    			},
+    			"font-variant-alternates": {
+    				reset: true,
+    				types: [
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal"
+    				]
+    			},
+    			"font-variant-numeric": {
+    				reset: true,
+    				types: [
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal"
+    				]
+    			},
+    			"font-variant-east-asian": {
+    				reset: true,
+    				types: [
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal"
+    				]
+    			},
+    			"font-variant-position": {
+    				reset: true,
+    				types: [
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal"
+    				]
+    			},
+    			"font-variant-emoji": {
+    				reset: true,
+    				types: [
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal"
+    				]
     			}
     		}
     	},
@@ -32623,9 +32987,9 @@
     		map: "font",
     		shorthand: "font"
     	},
-    	"font-variant": {
+    	"font-variant-caps": {
     		map: "font",
-    		shorthand: "font"
+    		shorthand: "font-variant"
     	},
     	"font-weight": {
     		map: "font",
@@ -32646,6 +33010,387 @@
     	"font-family": {
     		map: "font",
     		shorthand: "font"
+    	},
+    	"font-variant-ligatures": {
+    		map: "font",
+    		shorthand: "font-variant"
+    	},
+    	"font-variant-alternates": {
+    		map: "font",
+    		shorthand: "font-variant"
+    	},
+    	"font-variant-numeric": {
+    		map: "font",
+    		shorthand: "font-variant"
+    	},
+    	"font-variant-east-asian": {
+    		map: "font",
+    		shorthand: "font-variant"
+    	},
+    	"font-variant-position": {
+    		map: "font",
+    		shorthand: "font-variant"
+    	},
+    	"font-variant-emoji": {
+    		map: "font",
+    		shorthand: "font-variant"
+    	},
+    	"font-variant": {
+    		shorthand: "font-variant",
+    		map: "font",
+    		pattern: "font-variant-ligatures font-variant-caps font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji",
+    		keywords: [
+    			"normal",
+    			"none"
+    		],
+    		"default": [
+    			"normal"
+    		],
+    		properties: {
+    			"font-variant-ligatures": {
+    				multiple: true,
+    				exclusive: [
+    					"normal",
+    					"none"
+    				],
+    				keywords: [
+    					"normal",
+    					"none",
+    					"common-ligatures",
+    					"no-common-ligatures",
+    					"discretionary-ligatures",
+    					"no-discretionary-ligatures",
+    					"historical-ligatures",
+    					"no-historical-ligatures",
+    					"contextual",
+    					"no-contextual"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    				]
+    			},
+    			"font-variant-caps": {
+    				exclusive: [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal",
+    					"small-caps",
+    					"all-small-caps",
+    					"petite-caps",
+    					"all-petite-caps",
+    					"unicase",
+    					"titling-caps"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    				]
+    			},
+    			"font-variant-alternates": {
+    				multiple: true,
+    				exclusive: [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal",
+    					"historical-forms"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    					"FunctionTokenType"
+    				]
+    			},
+    			"font-variant-numeric": {
+    				multiple: true,
+    				exclusive: [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal",
+    					"lining-nums",
+    					"oldstyle-nums",
+    					"proportional-nums",
+    					"tabular-nums",
+    					"diagonal-fractions",
+    					"stacked-fractions",
+    					"ordinal",
+    					"slashed-zero"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    				]
+    			},
+    			"font-variant-east-asian": {
+    				multiple: true,
+    				exclusive: [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal",
+    					"jis78",
+    					"jis83",
+    					"jis90",
+    					"jis04",
+    					"simplified",
+    					"traditional",
+    					"full-width",
+    					"proportional-width",
+    					"ruby"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    				]
+    			},
+    			"font-variant-position": {
+    				exclusive: [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal",
+    					"sub",
+    					"super"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    				]
+    			},
+    			"font-variant-emoji": {
+    				exclusive: [
+    					"normal"
+    				],
+    				keywords: [
+    					"normal",
+    					"text",
+    					"emoji",
+    					"unicode"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    				]
+    			}
+    		}
+    	},
+    	"font-synthesis": {
+    		shorthand: "font-synthesis",
+    		pattern: "font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"none"
+    		],
+    		properties: {
+    			"font-synthesis-weight": {
+    				flag: "weight",
+    				keywords: [
+    					"auto",
+    					"none"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				types: [
+    				]
+    			},
+    			"font-synthesis-style": {
+    				flag: "style",
+    				keywords: [
+    					"auto",
+    					"none",
+    					"oblique-only"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				types: [
+    				]
+    			},
+    			"font-synthesis-small-caps": {
+    				flag: "small-caps",
+    				keywords: [
+    					"auto",
+    					"none"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				types: [
+    				]
+    			},
+    			"font-synthesis-position": {
+    				flag: "position",
+    				requires: [
+    					"none"
+    				],
+    				keywords: [
+    					"auto",
+    					"none"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				types: [
+    				]
+    			}
+    		}
+    	},
+    	"font-synthesis-weight": {
+    		map: "font-synthesis",
+    		shorthand: "font-synthesis"
+    	},
+    	"font-synthesis-style": {
+    		map: "font-synthesis",
+    		shorthand: "font-synthesis"
+    	},
+    	"font-synthesis-small-caps": {
+    		map: "font-synthesis",
+    		shorthand: "font-synthesis"
+    	},
+    	"font-synthesis-position": {
+    		map: "font-synthesis",
+    		shorthand: "font-synthesis"
+    	},
+    	offset: {
+    		shorthand: "offset",
+    		pattern: "offset-position offset-path offset-distance offset-rotate offset-anchor",
+    		keywords: [
+    			"normal",
+    			"auto",
+    			"none"
+    		],
+    		"default": [
+    			"normal"
+    		],
+    		properties: {
+    			"offset-position": {
+    				before: "offset-path",
+    				multiple: true,
+    				keywords: [
+    					"normal",
+    					"auto",
+    					"left",
+    					"center",
+    					"right",
+    					"top",
+    					"bottom"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    					"Length",
+    					"Perc"
+    				]
+    			},
+    			"offset-path": {
+    				multiple: true,
+    				keywords: [
+    					"none",
+    					"content-box",
+    					"padding-box",
+    					"border-box",
+    					"fill-box",
+    					"stroke-box",
+    					"view-box"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				types: [
+    					"UrlFunc",
+    					"FunctionTokenType"
+    				]
+    			},
+    			"offset-distance": {
+    				after: "offset-path",
+    				keywords: [
+    				],
+    				"default": [
+    					"0"
+    				],
+    				types: [
+    					"Length",
+    					"Perc"
+    				]
+    			},
+    			"offset-rotate": {
+    				after: "offset-path",
+    				multiple: true,
+    				keywords: [
+    					"auto",
+    					"reverse"
+    				],
+    				"default": [
+    					"auto"
+    				],
+    				types: [
+    					"Angle"
+    				],
+    				mapping: {
+    					"auto 0deg": "auto",
+    					"0deg auto": "auto",
+    					"reverse 0deg": "reverse",
+    					"0deg reverse": "reverse"
+    				}
+    			},
+    			"offset-anchor": {
+    				previous: "offset-position",
+    				prefix: {
+    					typ: "Literal",
+    					val: "/"
+    				},
+    				multiple: true,
+    				keywords: [
+    					"auto",
+    					"left",
+    					"center",
+    					"right",
+    					"top",
+    					"bottom"
+    				],
+    				"default": [
+    					"auto"
+    				],
+    				types: [
+    					"Length",
+    					"Perc"
+    				]
+    			}
+    		}
+    	},
+    	"offset-position": {
+    		map: "offset",
+    		shorthand: "offset"
+    	},
+    	"offset-path": {
+    		map: "offset",
+    		shorthand: "offset"
+    	},
+    	"offset-distance": {
+    		map: "offset",
+    		shorthand: "offset"
+    	},
+    	"offset-rotate": {
+    		map: "offset",
+    		shorthand: "offset"
+    	},
+    	"offset-anchor": {
+    		map: "offset",
+    		shorthand: "offset"
     	},
     	background: {
     		shorthand: "background",
@@ -33819,6 +34564,20 @@
     		"-webkit-mask-box-image-width",
     		"mask"
     	],
+    	"-webkit-mask-box-image": [
+    		"all",
+    		"-webkit-mask",
+    		"-webkit-mask-box-image-outset",
+    		"-webkit-mask-box-image-width",
+    		"mask",
+    		"mask-border",
+    		"mask-border-mode",
+    		"mask-border-outset",
+    		"mask-border-repeat",
+    		"mask-border-slice",
+    		"mask-border-source",
+    		"mask-border-width"
+    	],
     	container: [
     		"all"
     	],
@@ -33866,6 +34625,11 @@
     		"animation-range-start",
     		"animation-timeline",
     		"animation-trigger"
+    	],
+    	"animation-range": [
+    		"all",
+    		"-webkit-animation",
+    		"animation"
     	],
     	"text-emphasis": [
     		"all"
@@ -33920,14 +34684,13 @@
     		"font-optical-sizing",
     		"font-size-adjust",
     		"font-stretch",
-    		"font-variant-alternates",
-    		"font-variant-caps",
-    		"font-variant-east-asian",
-    		"font-variant-emoji",
-    		"font-variant-ligatures",
-    		"font-variant-numeric",
-    		"font-variant-position",
     		"font-variation-settings"
+    	],
+    	"font-synthesis": [
+    		"all"
+    	],
+    	offset: [
+    		"all"
     	],
     	background: [
     		"all",
@@ -34412,6 +35175,7 @@
     		"line-height"
     	],
     	"font-synthesis": [
+    		"font-synthesis-position",
     		"font-synthesis-small-caps",
     		"font-synthesis-style",
     		"font-synthesis-weight"
@@ -36478,7 +37242,12 @@
      *   `mapping` folds the values (`repeat no-repeat` is `repeat-x`), `prefix` and `previous` (the value follows `/`),
      *   `multiple` (several values), `separator` (a comma separated list of values), `required` and `keepDefault` (the
      *   value is written when it is the initial value), `implied` (the value of an omitted value is the value of another
-     *   longhand when it is a custom identifier), `final` (a value of the last item), `box` (the values of the sides)
+     *   longhand when it is a custom identifier), `impliedValue` (the value of an omitted value is the modifier of the
+     *   `implied` longhand followed by this value), `modifiers` (the keywords that precede a value and are a part of it),
+     *   `requires` (the keywords a value of a longhand declaration contains to be merged, see {@link ModelMap}), `reset`
+     *   (the longhand is reset by the shorthand, its values are not values of the shorthand), `exclusive` (the keywords
+     *   that are the whole value), `flag` (a keyword that sets the first keyword of the longhand), `before` and `after`
+     *   (the order of the values), `final` (a value of the last item), `box` (the values of the sides)
      */
     class Grammar {
         config;
@@ -36552,6 +37321,56 @@
             return this.keyword(context, name, token) || this.type(context, name, token);
         }
         /**
+         * true if a token is a modifier of a longhand: a keyword that precedes a value and is a part of it (`entry` in
+         * `animation-range: entry 10%`)
+         */
+        modifier(context, name, token) {
+            const modifiers = this.property(name).modifiers;
+            return modifiers !== undefined && modifiers.includes(context.keyword(token) ?? "");
+        }
+        /**
+         * true if a token is the value that follows the modifiers of a value: `10%` in `animation-range: entry 10%`. the
+         * value is a value of the types of the longhand
+         * @param context
+         * @param name
+         * @param tokens the tokens of the value
+         * @param token
+         */
+        follows(context, name, tokens, token) {
+            return (tokens.length > 0 &&
+                tokens.every((value) => this.modifier(context, name, value)) &&
+                !this.keyword(context, name, token) &&
+                this.type(context, name, token));
+        }
+        /**
+         * true if a token of the shorthand is a keyword of a longhand: the keyword of a `flag` (`weight` in
+         * `font-synthesis: weight`), or a keyword of the longhand
+         */
+        matches(context, name, token) {
+            const flag = this.property(name).flag;
+            return flag === undefined ? this.keyword(context, name, token) : context.keyword(token) === flag;
+        }
+        /**
+         * true if a longhand may match a value once the values of an item are matched: the values of a `reset` longhand
+         * are not values of the shorthand, a value precedes the value of `before` and follows the value of `after`
+         * @param name
+         * @param values the values that are matched
+         */
+        available(name, values) {
+            const property = this.property(name);
+            return (!property.reset &&
+                (property.before === undefined || values[property.before] === undefined) &&
+                (property.after === undefined || values[property.after] !== undefined));
+        }
+        /**
+         * true if a value contains a keyword that is the whole value of the shorthand (`none` in `font-variant: none`)
+         */
+        exclusive(context, name, tokens) {
+            const exclusive = this.property(name).exclusive;
+            return (exclusive !== undefined &&
+                tokens.some((token) => exclusive.includes(context.keyword(token) ?? "")));
+        }
+        /**
          * true if a token is the prefix of a longhand
          */
         isPrefix(context, name, token) {
@@ -36623,13 +37442,20 @@
             return defaults.includes(context.renderAll(this.minify(context, name, tokens)));
         }
         /**
-         * the value of an omitted value: the value of the `implied` longhand when it is a custom identifier, the initial
-         * value otherwise
+         * the value of an omitted value: the value of the `implied` longhand when it is a custom identifier, or the
+         * modifier of the `implied` longhand followed by `impliedValue` (`animation-range: entry` is `animation-range:
+         * entry entry 100%`), the initial value otherwise
          */
         omitted(context, name, values) {
-            const implied = this.property(name).implied;
+            const property = this.property(name);
+            const implied = property.implied;
             const source = implied === undefined ? undefined : values[implied];
-            if (source !== undefined &&
+            if (property.impliedValue !== undefined) {
+                if (source !== undefined && source.length > 0 && this.modifier(context, implied, source[0])) {
+                    return [source[0], ...context.template(property.impliedValue)];
+                }
+            }
+            else if (source !== undefined &&
                 source.length === 1 &&
                 context.keyword(source[0]) !== null &&
                 !this.keyword(context, implied, source[0])) {
@@ -36671,7 +37497,8 @@
         /**
          * the values of the longhands set by a value of the shorthand, or by an item of a list: a value follows a prefix
          * (`/`), or is matched with the first longhand of the pattern that is not set and accepts it as a keyword, or by
-         * its type. a longhand of several values accepts the values that follow it
+         * its type. a longhand of several values accepts the values that follow it. the value of an item whose values are
+         * the initial values (`default`) sets the initial values
          * @param context
          * @param tokens
          * @returns null if a value is not matched
@@ -36683,14 +37510,20 @@
             const order = [];
             // the longhands that are omitted between two prefixes: `30 // 1px`
             const skipped = new Set();
-            const free = (name) => values[name] === undefined && !skipped.has(name);
+            const unset = (name) => values[name] === undefined && !skipped.has(name);
+            // the longhand may match the value
+            const free = (name) => unset(name) && this.available(name, values);
             // the longhand that accepts the values that follow
             let open = null;
+            // `font-synthesis: none`
+            if (significant.length === 1 && context.render(significant[0]) === this.config.default?.[0]) {
+                return this.complete(context, values, order);
+            }
             for (let i = 0; i < significant.length; i++) {
                 const token = significant[i];
                 const prefixed = this.pattern.find((name) => free(name) &&
                     this.isPrefix(context, name, token) &&
-                    (this.previous(name) === null || !free(this.previous(name))));
+                    (this.previous(name) === null || !unset(this.previous(name))));
                 if (prefixed !== undefined) {
                     order.push(prefixed);
                     open = null;
@@ -36711,32 +37544,59 @@
                     values[open].push(token);
                     continue;
                 }
+                // the value that follows a modifier: `entry 10%`
+                if (open !== null && this.follows(context, open, values[open], token)) {
+                    values[open].push(token);
+                    continue;
+                }
                 // a keyword of another longhand is a value of this longhand: `font: italic normal`
                 if (open !== null &&
                     (values[open].length === 0 ||
                         (this.property(open).multiple &&
-                            !this.pattern.some((name) => name !== open && free(name) && this.prefix(name) === null && this.keyword(context, name, token)))) &&
+                            !this.pattern.some((name) => name !== open && free(name) && this.prefix(name) === null && this.matches(context, name, token)))) &&
                     this.accepts(context, open, token)) {
                     values[open].push(token);
                     continue;
                 }
                 open = null;
-                const name = this.pattern.find((name) => free(name) && this.prefix(name) === null && this.keyword(context, name, token)) ??
-                    this.pattern.find((name) => free(name) && this.prefix(name) === null && this.type(context, name, token));
+                const name = this.pattern.find((name) => free(name) && this.prefix(name) === null && this.matches(context, name, token)) ??
+                    this.pattern.find((name) => free(name) &&
+                        this.prefix(name) === null &&
+                        this.property(name).flag === undefined &&
+                        this.type(context, name, token));
                 if (name === undefined) {
                     return null;
                 }
-                values[name] = [token];
+                // the keyword of a flag sets the first keyword of the longhand: `weight` is `auto`
+                values[name] =
+                    this.property(name).flag === undefined
+                        ? [token]
+                        : context.template(this.property(name).keywords[0]);
                 order.push(name);
-                if (this.property(name).multiple || this.property(name).separator != null) {
+                if (this.property(name).flag !== undefined) {
+                    continue;
+                }
+                if (this.property(name).multiple ||
+                    this.property(name).separator != null ||
+                    this.modifier(context, name, token)) {
                     open = name;
                 }
             }
             for (const name of order) {
-                if (values[name]?.length === 0) {
+                // a keyword that is the whole value is followed by another value: `font-variant: none small-caps`
+                if (values[name]?.length === 0 || (significant.length > 1 && this.exclusive(context, name, values[name] ?? []))) {
                     return null;
                 }
             }
+            return this.complete(context, values, order);
+        }
+        /**
+         * the values of the omitted longhands that are set by the values of the item: `implied` and `set`
+         * @param context
+         * @param values
+         * @param order
+         */
+        complete(context, values, order) {
             for (const name of this.pattern) {
                 if (values[name] === undefined && this.property(name).implied !== undefined) {
                     values[name] = this.omitted(context, name, values);
@@ -36754,8 +37614,9 @@
         /**
          * removeDefaults(): the values of an item without the initial values. the value of a longhand is written when it
          * is required, when the value that follows a prefix is written (the value of `previous`), when another longhand
-         * would match the value that follows it (the duration of `transition` precedes a delay), or when a longhand of
-         * `set` is not its value
+         * would match the value that follows it (the duration of `transition` precedes a delay), when a longhand of `set`
+         * is not its value, or when it is the value of `after` of a value that is written (`offset: none 10px`). the
+         * values of the `reset` longhands are the initial values, a flag is written with its keyword
          * @param context
          * @param item the values of every longhand
          * @param order the order of the values as they are written, null for the order of the properties
@@ -36783,6 +37644,13 @@
                 }
                 values[name] = value;
                 if (property.required || property.keepDefault || !this.isOmitted(context, name, value, item)) {
+                    // the value of a reset longhand is not a value of the shorthand. a flag is the first keyword of the
+                    // longhand: `font-synthesis-style: oblique-only` is not a value of `font-synthesis`
+                    if (property.reset ||
+                        (property.flag !== undefined &&
+                            context.renderAll(value) !== property.keywords[0])) {
+                        return null;
+                    }
                     written.add(name);
                 }
             }
@@ -36804,16 +37672,33 @@
                 changed = false;
                 for (const name of written) {
                     const previous = this.previous(name);
-                    const others = previous === null
-                        ? // the longhands that precede it in the pattern and have its type
-                            this.pattern
-                                .slice(0, this.pattern.indexOf(name))
-                                .filter((other) => this.prefix(other) === null &&
-                                values[other] !== undefined &&
-                                values[name].length > 0 &&
-                                !this.keyword(context, name, values[name][0]) &&
-                                this.type(context, other, values[name][0]))
-                        : [previous];
+                    const after = this.property(name).after;
+                    // a longhand that is not matched once the value of `before` is matched does not match the value
+                    const preceded = (other) => {
+                        const before = this.property(other).before;
+                        return before !== undefined && (written.has(before) || before === after);
+                    };
+                    const others = this.property(name).flag !== undefined
+                        ? // the keyword of a flag is matched with its longhand
+                            []
+                        : previous === null
+                            ? // the longhands that precede it in the pattern and would match its value: they have its
+                                // keyword (`animation-range: normal exit`), or its type
+                                this.pattern
+                                    .slice(0, this.pattern.indexOf(name))
+                                    .filter((other) => this.prefix(other) === null &&
+                                    values[other] !== undefined &&
+                                    values[name].length > 0 &&
+                                    !preceded(other) &&
+                                    (this.matches(context, other, values[name][0]) ||
+                                        (!this.matches(context, name, values[name][0]) &&
+                                            this.property(other).flag === undefined &&
+                                            this.type(context, other, values[name][0]))))
+                            : [previous];
+                    // the value follows the value of `after`: `offset: none 10px`
+                    if (after !== undefined) {
+                        others.push(after);
+                    }
                     for (const other of others) {
                         if (!written.has(other)) {
                             written.add(other);
@@ -36822,14 +37707,21 @@
                     }
                 }
             }
+            // a keyword that is the whole value is written with another value: `font-variant: none small-caps`
+            if (written.size > 1 && [...written].some((name) => this.exclusive(context, name, values[name]))) {
+                return null;
+            }
             const sequence = order !== null && [...written].every((name) => order.includes(name)) ? order : this.order;
             const parts = [];
             for (const name of sequence) {
                 if (written.has(name)) {
                     const prefix = this.prefix(name);
+                    const flag = this.property(name).flag;
+                    // the keyword of a flag: `weight`
+                    const value = flag === undefined ? values[name] : [context.token(exports.EnumToken.IdenTokenType, flag)];
                     parts.push(prefix === null
-                        ? values[name]
-                        : [context.token(exports.EnumToken[prefix.typ], prefix.val), ...values[name]]);
+                        ? value
+                        : [context.token(exports.EnumToken[prefix.typ], prefix.val), ...value]);
                 }
             }
             const tokens = context.join(parts);
@@ -36884,6 +37776,9 @@
             sides: Object.fromEntries(Object.entries(sides).map(([name, side]) => [name, side.pattern])),
             keywords: grammar.config.keywords ?? [],
             initial: Object.fromEntries(longhands.map((name) => [name, grammar.property(name).default?.[0] ?? ""])),
+            requires: Object.fromEntries(longhands
+                .filter((name) => grammar.property(name).requires !== undefined)
+                .map((name) => [name, grammar.property(name).requires])),
             empty: grammar.config.default?.[0] ?? "",
             parse: (context, tokens) => grammar.parse(context, tokens),
             serialize: (context, item, order, last) => grammar.serialize(context, item, order, last),
@@ -37144,6 +38039,8 @@
             const model = this.model;
             // the items of the values of the longhands
             const state = new Map();
+            // the longhands set by a longhand declaration, or by a side, in their order
+            const set = [];
             let shorthand = null;
             for (const declaration of declarations) {
                 if (isComputedLater(arena, declaration)) {
@@ -37184,13 +38081,17 @@
                     }
                     for (const longhand of model.sides[name]) {
                         state.set(longhand, [values[longhand]]);
+                        set.push(longhand);
                     }
                     continue;
                 }
                 const items = model.coordinator == null || model.last?.includes(name) ? [tokens] : context.items(tokens);
                 state.set(name, items.map((item) => context.significant(item)));
+                set.push(name);
             }
-            const merged = this.merge(state, shorthand, declarations.length === 1 && shorthand !== null);
+            const merged = this.implies(state, set)
+                ? this.merge(state, shorthand, declarations.length === 1 && shorthand !== null)
+                : null;
             if (merged !== null) {
                 return [merged];
             }
@@ -37199,6 +38100,25 @@
                 return null;
             }
             return this.split(declarations, state);
+        }
+        /**
+         * true if the values of the longhand declarations contain the keywords they require to be merged into the
+         * shorthand (`requires`): `-webkit-mask-box-image-slice: 30` is not merged into `-webkit-mask-box-image: 30`,
+         * which is `30 fill`, `font-synthesis-position: auto` is not merged into `font-synthesis: position`, which is
+         * ignored by the browsers that do not implement `font-synthesis-position`
+         * @param state the items of the values of the longhands
+         * @param set the longhands set by a longhand declaration
+         */
+        implies(state, set) {
+            const context = this.context;
+            for (const longhand of set) {
+                const keywords = this.model.requires?.[longhand];
+                if (keywords !== undefined &&
+                    !(state.get(longhand) ?? []).every((item) => keywords.every((keyword) => item.some((token) => context.keyword(token) === keyword)))) {
+                    return false;
+                }
+            }
+            return true;
         }
         /**
          * the shorthand that sets the values of the longhands
@@ -37334,6 +38254,10 @@
         "view-timeline",
         "scroll-timeline",
         "-webkit-text-stroke",
+        "-webkit-mask-box-image",
+        "animation-range",
+        "font-synthesis",
+        "offset",
     ]);
     /**
      * the model of a group of declarations
@@ -37510,6 +38434,21 @@
         return config.longhands[property] ?? [property];
     }
     /**
+     * the group of declarations of a property: the shorthand of a set (`margin` for `margin-top`), the shorthand of a map
+     * (`outline` for `outline-color`), or the parent shorthand of a shorthand that is merged into another one (`grid-area`
+     * for `grid-row`). undefined when the property is not merged with other properties
+     * @param name the lowercase name of the property
+     */
+    function groupOf(name) {
+        // @ts-ignore
+        const definition = config.properties[name];
+        if (definition !== undefined) {
+            return "map" in definition ? definition.map : definition.shorthand;
+        }
+        const mapping = config.map[name];
+        return mapping === undefined ? undefined : (mapping.map ?? mapping.shorthand);
+    }
+    /**
      * Represents a list of property declarations, compute shorthand and remove duplicate declarations.
      */
     class PropertyList {
@@ -37656,6 +38595,7 @@
                 if (this.declarations.has(key)) {
                     this.declarations.delete(key);
                 }
+                this.closeGroupOf(name);
                 this.declarations.set(key, declaration);
                 return this;
             }
@@ -37666,6 +38606,7 @@
             }
             // do not compute shorthand for invalid declarations
             if (!this.validate(declaration, name)) {
+                this.closeGroupOf(name);
                 this.declarations.set(this.memo.key(arena, declaration), declaration);
                 return this;
             }
@@ -38125,6 +39066,23 @@
             // the group keeps its position, the declarations that follow are merged into a new group
             (this.generations ??= new Map()).set(key, (this.generations.get(key) ?? 0) + 1);
             this.setPrevious(key, position);
+        }
+        /**
+         * close the group of a declaration that is not merged (a declaration that is not valid, or whose duplicates are
+         * preserved): the declarations of the group that follow it are not merged with the declarations that precede it,
+         * they are not moved before it. `transition: opacity 1s; transition: foo(1) 2s; transition: color 3s` was
+         * `transition: color 3s; transition: foo(1) 2s`, the declaration that is not valid for the validator was last
+         * @param name the name of the declaration
+         */
+        closeGroupOf(name) {
+            const group = groupOf(lowercase(name));
+            if (group === undefined) {
+                return;
+            }
+            this.close(group);
+            if (this.hasImportant) {
+                this.close(importantKey(group));
+            }
         }
         /**
          * the position of the open group with a key: the key, followed by the number of closed groups with the key
@@ -52062,6 +53020,11 @@
                 allowed = arena.stringDerived(arena.name[context], 3 /* StringDerived.AtRuleAcceptsRules */, atRuleAcceptsRules);
                 // the arena is not kept after the parse: the previous arena is restored (a nested call)
                 atRuleArena = previousAtRuleArena;
+                // the content of an unknown at-rule is not known: its rules are preserved in lenient mode
+                // (`@unknown { .a { color: red } }`), the at-rule is rejected otherwise
+                if (!allowed && options.lenient !== false && arena.flags[context] & exports.EnumAstNodeStatus.Unknown) {
+                    allowed = true;
+                }
             }
         }
         while (parent != null && parent > 0) {
@@ -52653,6 +53616,65 @@
         return node;
     }
     /**
+     * the syntax of a declaration: the syntax of the property, or of the descriptor of the at-rule that contains it. null
+     * when the property or the descriptor is not known
+     * @param nam the name of the declaration
+     * @param isAtRule the declaration is in the block of an at-rule
+     * @param parentNam the name of the at-rule
+     */
+    function getDeclarationSyntax(nam, isAtRule, parentNam) {
+        let rules;
+        let syntaxRules = null;
+        if (isAtRule && parentNam !== "import" && parentNam !== "supports" && parentNam !== "media") {
+            // check @at-rule description
+            // pick up the syntax or reject immediately
+            // else do this
+            rules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
+            if (rules != null) {
+                const propertyDescriptors = rules.getPropertyDescriptors();
+                if (propertyDescriptors != null) {
+                    syntaxRules = propertyDescriptors[lowercase(nam)];
+                }
+                else {
+                    syntaxRules =
+                        rules.acceptAnyDeclaration && rules.acceptAnyRule
+                            ? getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
+                            : rules.getBlockRules();
+                }
+            }
+        }
+        else {
+            syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+        }
+        // <declaration-list>, <declaration-rule-list> or <block-contents>
+        // else
+        if (syntaxRules == null ||
+            (syntaxRules.length === 1 &&
+                syntaxRules[0].typ === exports.ValidationTokenEnum.PropertyType &&
+                (syntaxRules[0].val === "declaration-list" ||
+                    syntaxRules[0].val === "declaration-rule-list" ||
+                    syntaxRules[0].val === "block-contents"))) {
+            if (isAtRule &&
+                (parentNam === "swash" ||
+                    parentNam === "annotation" ||
+                    parentNam === "ornaments" ||
+                    parentNam === "stylistic" ||
+                    parentNam === "historical-forms")) {
+                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident");
+            }
+            else if (isAtRule && parentNam === "styleset") {
+                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-list");
+            }
+            else if (isAtRule && parentNam === "character-variant") {
+                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-character-variant");
+            }
+            else {
+                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+            }
+        }
+        return syntaxRules ?? null;
+    }
+    /**
      * Parse declaration
      * @param arena
      * @param tokens
@@ -52667,7 +53689,6 @@
         // parent at-rule name
         const isAtRule = parent != null && typeof parent === "number" && arena.dataTypes[parent] === exports.EnumToken.AtRuleNodeType;
         const parentNam = isAtRule ? arena.resolveString(arena.name[parent]) : null;
-        let rules = null;
         let syntaxRules = null;
         let success = true;
         // the value contains a color whose arguments are invalid: the declaration is invalid
@@ -52711,55 +53732,10 @@
             end--;
         }
         tokens = tokens.slice(start, end);
+        // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
         // inlined: arena.typeOf(name)
-        if (validate && arena.dataTypes[name] === exports.EnumToken.IdenTokenType) {
-            if (isAtRule && parentNam !== "import" && parentNam !== "supports" && parentNam !== "media") {
-                // check @at-rule description
-                // pick up the syntax or reject immediately
-                // else do this
-                rules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
-                if (rules != null) {
-                    const propertyDescriptors = rules.getPropertyDescriptors();
-                    if (propertyDescriptors != null) {
-                        syntaxRules = propertyDescriptors[lowercase(nam)];
-                    }
-                    else {
-                        syntaxRules =
-                            rules.acceptAnyDeclaration && rules.acceptAnyRule
-                                ? getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
-                                : rules.getBlockRules();
-                    }
-                }
-            }
-            else {
-                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
-            }
-            // <declaration-list>, <declaration-rule-list> or <block-contents>
-            // else
-            if (syntaxRules == null ||
-                (syntaxRules.length === 1 &&
-                    syntaxRules[0].typ === exports.ValidationTokenEnum.PropertyType &&
-                    (syntaxRules[0].val === "declaration-list" ||
-                        syntaxRules[0].val === "declaration-rule-list" ||
-                        syntaxRules[0].val === "block-contents"))) {
-                if (isAtRule &&
-                    (parentNam === "swash" ||
-                        parentNam === "annotation" ||
-                        parentNam === "ornaments" ||
-                        parentNam === "stylistic" ||
-                        parentNam === "historical-forms")) {
-                    syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident");
-                }
-                else if (isAtRule && parentNam === "styleset") {
-                    syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-list");
-                }
-                else if (isAtRule && parentNam === "character-variant") {
-                    syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-character-variant");
-                }
-                else {
-                    syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
-                }
-            }
+        if (validate && arena.dataTypes[name] === exports.EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)) {
+            syntaxRules = getDeclarationSyntax(nam, isAtRule, parentNam);
         }
         // inlined: arena.typeOf(name)
         if (tokens.length === 0 &&
@@ -52945,18 +53921,24 @@
                                     arena.colorType[tokens[index]] === exports.ColorType.LIGHT_DARK)) {
                                 arena.colorType[tokens[index]] = exports.ColorType.NONE;
                                 arena.unit[tokens[index]] = unit;
-                                success = false;
                                 arena.dataTypes[tokens[index]] = exports.EnumToken.FunctionTokenType;
-                                errors.push({
-                                    action: "drop",
-                                    message: `invalid color`,
-                                    node: tokens[index],
-                                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
-                                    location: [
-                                        options.source.file,
-                                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
-                                    ],
-                                });
+                                // a legacy Microsoft filter named like a color function (`name=value` arguments) is a value
+                                // of the syntax of the declaration: `filter: alpha(opacity=50)`
+                                // (`<-ms-filter-function-legacy>`). the other functions are invalid colors
+                                if (result?.success !== true ||
+                                    arena.findToken(tokens[index], (arena, t) => arena.dataTypes[t] === exports.EnumToken.DelimTokenType) == null) {
+                                    success = false;
+                                    errors.push({
+                                        action: "drop",
+                                        message: `invalid color`,
+                                        node: tokens[index],
+                                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                        location: [
+                                            options.source.file,
+                                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                        ],
+                                    });
+                                }
                             }
                         }
                         stack.pop();
@@ -53048,9 +54030,25 @@
             }
         }
         // inlined: arena.typeOf(name)
-        if (validate && syntaxRules == null && arena.dataTypes[name] === exports.EnumToken.IdenTokenType) {
+        // an unknown declaration: the property, or the descriptor of the at-rule, has no syntax definition. it is looked up
+        // when the declarations are validated, or when the unknown declarations are rejected (`lenient: false`). it is
+        // preserved in lenient mode. `composes` is a declaration of the CSS modules
+        if (arena.dataTypes[name] === exports.EnumToken.IdenTokenType &&
+            !equalsIgnoreCase("composes", nam) &&
+            (validate
+                ? syntaxRules == null
+                : options.lenient === false && getDeclarationSyntax(nam, isAtRule, parentNam) == null)) {
             if (tokens.length > 0) {
                 arena.spanLocation(name, name, tokens[tokens.length - 1]);
+            }
+            if (options.lenient === false && !invalidColor) {
+                errors.push({
+                    action: "drop",
+                    message: "unknown declaration",
+                    node: name,
+                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(name))
+                    location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(name))],
+                });
             }
             return createDeclarationNode(arena, name, tokens, (invalidColor ? exports.EnumAstNodeStatus.Invalid : exports.EnumAstNodeStatus.Unknown) |
                 (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
@@ -53083,13 +54081,17 @@
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
+        // a declaration that does not match its syntax is invalid when the declarations are validated (`validation: true`):
+        // it is dropped, like the error says. a visitor may preserve it with the state `ValidationFailed`
         let state = invalidColor
             ? exports.EnumAstNodeStatus.Invalid
             : success
                 ? result == null
                     ? exports.EnumAstNodeStatus.Unvalidated
                     : exports.EnumAstNodeStatus.Validated
-                : exports.EnumAstNodeStatus.ValidationFailed;
+                : validate
+                    ? exports.EnumAstNodeStatus.Invalid
+                    : exports.EnumAstNodeStatus.ValidationFailed;
         if (hasImportantFlag) {
             state |= exports.EnumAstNodeStatus.ImportantDeclaration;
         }
@@ -57827,14 +58829,15 @@
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         const blockAllowed = syntaxRules?.getBlockRules() != null;
         if (syntaxRules == null) {
+            const result = matchGenericSyntax(arena, stream, options);
+            // an unknown at-rule is preserved in lenient mode, it is rejected otherwise
             errors.push({
-                action: "drop",
+                action: result.success && options.lenient !== false ? "ignore" : "drop",
                 node: atRule,
                 // inlined: options.source!.getSourceLocation(arena.getSpanStart(atRule))
                 location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(atRule))],
                 message: "unknown at-rule",
             });
-            const result = matchGenericSyntax(arena, stream, options);
             atRuleTokens = parseTokens(arena, stream);
             atRuleState = result.success ? exports.EnumAstNodeStatus.Unknown : exports.EnumAstNodeStatus.Invalid;
             atRuleErrors = result.success ? [errors[errors.length - 1]] : [errors[errors.length - 1], ...result.errors];

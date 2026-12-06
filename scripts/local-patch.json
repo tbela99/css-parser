@@ -179,6 +179,10 @@
     "-ms-overflow-style": {
       "syntax": "auto | none | scrollbar | -ms-autohiding-scrollbar"
     },
+    "-ms-user-select": {
+      "comment": "extend with auto: the default value of the legacy Microsoft property (Edge), used by Bootstrap 4 and Tailwind",
+      "syntax": "| auto"
+    },
     "-moz-user-select": {
       "comment": "extend with auto",
       "syntax": "| auto"
@@ -332,6 +336,14 @@
     }
   },
   "types": {
+    "circle()": {
+      "comment": "webref (css-images <radial-size>) does not allow a percentage nor two extents: CSS Shapes <shape-radius> is <length-percentage [0,∞]> | closest-side | farthest-side, `circle(50%)`, `ellipse(closest-side farthest-side)`",
+      "syntax": "circle( [ <length-percentage [0,∞]> | <radial-extent> ]? [ at <position> ]? )"
+    },
+    "ellipse()": {
+      "comment": "webref (css-images <radial-size>) does not allow a percentage nor two extents: CSS Shapes <shape-radius> is <length-percentage [0,∞]> | closest-side | farthest-side, `circle(50%)`, `ellipse(closest-side farthest-side)`",
+      "syntax": "ellipse( [ <radial-extent> | [ <length-percentage [0,∞]> | <radial-extent> ]{2} ]? [ at <position> ]? )"
+    },
     "marker-ref": {
       "comment": "removed by @webref/css 8.7.10, still referenced by marker, marker-start, marker-mid and marker-end (svg2)",
       "syntax": "<url>"
@@ -510,7 +522,8 @@
       "syntax": "[ [ left | right | x-start | x-end ] <length-percentage> ] && [ [ top | bottom | y-start | y-end ] <length-percentage> ] | [ [ block-start | block-end ] <length-percentage> ] && [ [ inline-start | inline-end ] <length-percentage> ] | [ [ start | end ] <length-percentage> ]{2} "
     },
     "composes-selector": {
-      "syntax": "<ident>+ [from [global&&<string>]]?"
+      "comment": "CSS modules: the selectors are composed from the global scope or from a file, `composes: a b from \"./b.css\"`",
+      "syntax": "<ident>+ [ from [ global | <string> ] ]?"
     },
     "color()": {
       "syntax": "color( [from <color>]? <colorspace-params> [ / [ <alpha-value> | none ] ]? )"

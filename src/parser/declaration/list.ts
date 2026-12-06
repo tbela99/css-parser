@@ -226,6 +226,29 @@ function longhandsOf(name: string): string[] {
 }
 
 /**
+ * the group of declarations of a property: the shorthand of a set (`margin` for `margin-top`), the shorthand of a map
+ * (`outline` for `outline-color`), or the parent shorthand of a shorthand that is merged into another one (`grid-area`
+ * for `grid-row`). undefined when the property is not merged with other properties
+ * @param name the lowercase name of the property
+ */
+function groupOf(name: string): string | undefined {
+    // @ts-ignore
+    const definition: ShorthandPropertyType | undefined = (config.properties as Record<string, ShorthandPropertyType>)[
+        name
+    ];
+
+    if (definition !== undefined) {
+        return "map" in definition ? (definition.map as string) : definition.shorthand;
+    }
+
+    const mapping: { map?: string; shorthand: string } | undefined = (
+        config.map as unknown as Record<string, { map?: string; shorthand: string } | undefined>
+    )[name];
+
+    return mapping === undefined ? undefined : (mapping.map ?? mapping.shorthand);
+}
+
+/**
  * Represents a list of property declarations, compute shorthand and remove duplicate declarations.
  */
 export class PropertyList {
@@ -411,6 +434,7 @@ export class PropertyList {
                 this.declarations.delete(key);
             }
 
+            this.closeGroupOf(name);
             this.declarations.set(key, declaration);
             return this;
         }
@@ -423,6 +447,7 @@ export class PropertyList {
 
         // do not compute shorthand for invalid declarations
         if (!this.validate(declaration, name)) {
+            this.closeGroupOf(name);
             this.declarations.set(this.memo.key(arena, declaration), declaration);
             return this;
         }
@@ -992,6 +1017,27 @@ export class PropertyList {
         // the group keeps its position, the declarations that follow are merged into a new group
         (this.generations ??= new Map()).set(key, (this.generations.get(key) ?? 0) + 1);
         this.setPrevious(key, position);
+    }
+
+    /**
+     * close the group of a declaration that is not merged (a declaration that is not valid, or whose duplicates are
+     * preserved): the declarations of the group that follow it are not merged with the declarations that precede it,
+     * they are not moved before it. `transition: opacity 1s; transition: foo(1) 2s; transition: color 3s` was
+     * `transition: color 3s; transition: foo(1) 2s`, the declaration that is not valid for the validator was last
+     * @param name the name of the declaration
+     */
+    protected closeGroupOf(name: string): void {
+        const group: string | undefined = groupOf(lowercase(name));
+
+        if (group === undefined) {
+            return;
+        }
+
+        this.close(group);
+
+        if (this.hasImportant) {
+            this.close(importantKey(group));
+        }
     }
 
     /**

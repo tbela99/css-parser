@@ -3965,15 +3965,16 @@ export function parseAtRule(
     const blockAllowed: boolean = syntaxRules?.getBlockRules() != null;
 
     if (syntaxRules == null) {
+        const result = matchGenericSyntax(arena, stream, options);
+
+        // an unknown at-rule is preserved in lenient mode, it is rejected otherwise
         errors.push({
-            action: "drop",
+            action: result.success && options.lenient !== false ? "ignore" : "drop",
             node: atRule,
             // inlined: options.source!.getSourceLocation(arena.getSpanStart(atRule))
             location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(atRule))],
             message: "unknown at-rule",
         });
-
-        const result = matchGenericSyntax(arena, stream, options);
 
         atRuleTokens = parseTokens(arena, stream);
         atRuleState = result.success ? EnumAstNodeStatus.Unknown : EnumAstNodeStatus.Invalid;

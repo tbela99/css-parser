@@ -147,11 +147,17 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
         });
 
         it("the syntax of the arguments is checked after the variables are inlined #2", function () {
-            // rgba(var(--bs-body-color-rgb) .03) is written with space separated arguments: rgba(0, 0, 0 .03) is invalid
+            // rgba(var(--bs-body-color-rgb) .03) is written with space separated arguments: rgba(0, 0, 0 .03) is invalid.
+            // the substitution is not completed: the declaration is kept as it is written, the variable is kept
             return transform(css, { inlineCssVariables: true }).then((result) => {
-                expect(result.code).equals(`.p{border-color:#00000008}`);
-                expect(result.errors.map((error) => error.message)).deep.equals([
-                    "comma separated arguments are not allowed in rgba() written with space separated arguments",
+                expect(result.code).equals(
+                    `:root{--bs-body-color-rgb:0,0,0}.p{color:rgb(var(--bs-body-color-rgb) .03);border-color:#00000008}`,
+                );
+                expect(result.errors.map((error) => [error.action, error.message])).deep.equals([
+                    [
+                        "ignore",
+                        "comma separated arguments are not allowed in rgba() written with space separated arguments",
+                    ],
                 ]);
             });
         });
@@ -162,16 +168,32 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
                 ["--a: 0, 0, 0", "rgb(var(--a))", ".p{color:#000;width:1px}", []],
                 ["--a: 0 0 0 / .5", "rgb(var(--a))", ".p{color:#00000080;width:1px}", []],
                 ["--a: 255", "rgb(var(--a) 0 0)", ".p{color:red;width:1px}", []],
-                ["--a: 255 0", "rgb(var(--a) 0 0)", ".p{width:1px}", ["invalid number of arguments in rgb()"]],
-                ["--a: 0 0 0", "rgba(var(--a), .5)", ".p{width:1px}", ["invalid number of arguments in rgba()"]],
+                // the substitution produces an invalid color: the declaration and the variable are kept as they are written
+                [
+                    "--a: 255 0",
+                    "rgb(var(--a) 0 0)",
+                    ":root{--a:255 0}.p{color:rgb(var(--a) 0 0);width:1px}",
+                    ["invalid number of arguments in rgb()"],
+                ],
+                [
+                    "--a: 0 0 0",
+                    "rgba(var(--a), .5)",
+                    ":root{--a:0 0 0}.p{color:rgba(var(--a),.5);width:1px}",
+                    ["invalid number of arguments in rgba()"],
+                ],
                 [
                     "--a: 0, 0, 0",
                     "rgb(var(--a) / .5)",
-                    ".p{width:1px}",
+                    ":root{--a:0,0,0}.p{color:rgb(var(--a)/.5);width:1px}",
                     ["comma separated arguments are not allowed in rgb() written with space separated arguments"],
                 ],
                 // the value of a custom property is any value: the invalid color is not converted
-                ["--a: 0, 0, 0; --b: rgba(var(--a) .03)", "var(--b)", ".p{width:1px}", ["invalid color"]],
+                [
+                    "--a: 0, 0, 0; --b: rgba(var(--a) .03)",
+                    "var(--b)",
+                    ":root{--b:rgba(0,0,0 .03)}.p{color:var(--b);width:1px}",
+                    ["invalid color"],
+                ],
             ]) {
                 const result = await transform(`:root{${root}}.p{color:${color};width:1px}`, { inlineCssVariables: true });
 
@@ -180,7 +202,23 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
                     result.errors.map((error) => error.message),
                     color,
                 ).deep.equals(errors);
+                // the declaration is not dropped
+                expect(
+                    result.errors.every((error) => error.action === "ignore"),
+                    color,
+                ).equals(true);
             }
+        });
+
+        it("a variable whose substitution fails is replaced in the other declarations #4", async function () {
+            const result = await transform(
+                `:root{--a: 0, 0, 0}.p{color:rgb(var(--a) / .5);border-color:rgb(var(--a))}.q{background-color:rgba(var(--a), 1)}`,
+                { inlineCssVariables: true },
+            );
+
+            expect(result.code).equals(
+                `:root{--a:0,0,0}.p{color:rgb(var(--a)/.5);border-color:#000}.q{background-color:#000}`,
+            );
         });
     });
 }

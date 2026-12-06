@@ -203,13 +203,13 @@ html, body, div, span, applet, object, iframe,
 `,
                 { minify: false, validation: true },
             ).then((result) =>
+                // `border-style: medium` is not valid: it is dropped
                 expect(result.code).equals(`.pure-table-bordered tbody>tr:last-child>td {
  border-bottom-width: 0;
  border-top-width: 0;
  border-left-width: 0;
  border-right-width: 0;
- border-color: #34edc7;
- border-style: medium
+ border-color: #34edc7
 }`),
             );
         });
@@ -654,8 +654,8 @@ html, body, div, span, applet, object, iframe,
 
         it("file validation #23", function () {
             const url = new URL(dirname(import.meta.url) + "/../../files/css/bootstrap-4.css");
-            // webref does not define -ms-user-select: it keeps its mdn-data definition (none | element | text),
-            // `-ms-user-select: auto` is invalid
+            // webref does not define -ms-user-select: its mdn-data definition (none | element | text) is extended with
+            // `auto` by the local patch, `-ms-user-select: auto` is valid
             return transform(
                 `@import '${url.pathname.replace(root.pathname, "")}';
 `,
@@ -663,7 +663,7 @@ html, body, div, span, applet, object, iframe,
                     validation: true,
                     resolveImport: true,
                 },
-            ).then((result) => expect(result.errors.length).equals(1));
+            ).then((result) => expect(result.errors.length).equals(0));
         });
 
         it("file validation #24", function () {
@@ -680,8 +680,8 @@ html, body, div, span, applet, object, iframe,
 
         it("file validation #25", function () {
             const url = new URL(dirname(import.meta.url) + "/../../files/css/tailwind.css");
-            // webref does not define -ms-user-select: it keeps its mdn-data definition (none | element | text),
-            // `-ms-user-select: auto` and `-ms-user-select: all` are invalid
+            // webref does not define -ms-user-select: its mdn-data definition (none | element | text) is extended with
+            // `auto` by the local patch, `-ms-user-select: all` is invalid
             return transform(
                 `@import '${url.pathname.replace(root.pathname, "")}';
 `,
@@ -689,7 +689,7 @@ html, body, div, span, applet, object, iframe,
                     validation: true,
                     resolveImport: true,
                 },
-            ).then((result) => expect(result.errors.length).equals(20));
+            ).then((result) => expect(result.errors.length).equals(15));
         });
 
         it("file validation #26", function () {
@@ -782,10 +782,10 @@ html, body, div, span, applet, object, iframe,
                     validation: true,
                 },
             ).then((result) =>
+                // `border-style: medium` is not valid: it is dropped
                 expect(result.code).equals(`.pure-table-bordered tbody>tr:last-child>td {
  border-width: 0;
- border-color: #34edc7;
- border-style: medium
+ border-color: #34edc7
 }`),
             );
         });
@@ -845,9 +845,9 @@ html, body, div, span, applet, object, iframe,
 `,
                 options,
             ).then((result) =>
+                // the at-rule is preserved by the visitor, the declaration that is not valid is dropped
                 expect(result.code).equals(`@supports 1 {
  .foo {
-  height: 'new';
   height: auto
  }
 }`),
@@ -1041,8 +1041,157 @@ html, body, div, span, applet, object, iframe,
                     result.errors.map((error) => error.message),
                     css,
                 ).deep.equals(errors);
-                expect(result.code, css).equals(css);
+                // the declarations that are not valid are dropped
+                expect(result.code, css).equals(errors.length === 0 ? css : "");
             }
         });
+    });
+
+    describe("basic shapes", function () {
+        it("the radii of circle() and ellipse() are the radii of CSS Shapes #1", async function () {
+            for (const [css, errors] of [
+                [".a{clip-path:circle(50%)}", []],
+                [".a{clip-path:circle(10px at 0 0)}", []],
+                [".a{clip-path:circle(closest-side at left)}", []],
+                [".a{clip-path:circle()}", []],
+                [".a{clip-path:ellipse(closest-side farthest-side)}", []],
+                [".a{clip-path:ellipse(10px 50%)}", []],
+                [".a{clip-path:ellipse(50% closest-side at left)}", []],
+                [".a{shape-outside:circle(50%) margin-box}", []],
+                [".a{offset-path:circle(50%) border-box}", []],
+                [".a{clip-path:circle(-10px)}", ["could not match syntax"]],
+                [".a{clip-path:circle(10px 20px)}", ["could not match syntax"]],
+                [".a{clip-path:ellipse(1px 2px 3px)}", ["could not match syntax"]],
+            ]) {
+                const result = await transform(css, { validation: true, lenient: false, minify: false, beautify: false });
+
+                expect(
+                    result.errors.map((error) => error.message),
+                    css,
+                ).deep.equals(errors);
+            }
+        });
+    });
+
+    describe("declarations that are not valid", function () {
+        const css = ".a{margin: 1px; margin: foo(1); margin-top: 2px}";
+
+        it("a declaration that is not valid is dropped when the declarations are validated #1", async function () {
+            for (const options of [{ validation: true }, { validation: true, lenient: false }]) {
+                const result = await transform(css, { beautify: false, ...options });
+
+                expect(result.code, JSON.stringify(options)).equals(".a{margin:2px 1px 1px}");
+                expect(result.errors.map((error) => [error.action, error.message])).deep.equals([
+                    ["drop", "could not match syntax"],
+                ]);
+            }
+
+            expect((await transform(css, { validation: true, minify: false, beautify: false })).code).equals(
+                ".a{margin:1px;margin-top:2px}",
+            );
+        });
+
+        it("a declaration that is not valid is kept when the declarations are not validated #2", async function () {
+            // the declarations of the group that follow it are not moved before it
+            for (const options of [{}, { validation: false }]) {
+                expect((await transform(css, { beautify: false, ...options })).code, JSON.stringify(options)).equals(
+                    ".a{margin:1px;margin:foo(1);margin-top:2px}",
+                );
+            }
+        });
+
+        it("a visitor preserves a declaration that is not valid #3", async function () {
+            const result = await transform(css, {
+                beautify: false,
+                validation: true,
+                visitor: {
+                    Declaration: (arena, id) => {
+                        const node = arena.toObject(id);
+
+                        if (node.state == EnumAstNodeStatus.Invalid) {
+                            node.state = EnumAstNodeStatus.ValidationFailed;
+                        }
+                    },
+                },
+            });
+
+            expect(result.code).equals(".a{margin:1px;margin:foo(1);margin-top:2px}");
+        });
+
+        it("<any-value> is a sequence of tokens #4", async function () {
+            for (const [css, errors] of [
+                // the legacy Microsoft filters: `<-ms-filter-function-legacy>`
+                [".a{filter:alpha(opacity=75)}", []],
+                [".a{filter:alpha(opacity=50)blur(2px)}", []],
+                [".a{filter:foo(1px 2px,#000)}", []],
+                [".a{content:attr(data-x type(<length>),1px 2px)}", []],
+                // a color function is not a color of another property
+                [".a{color:alpha(opacity=50)}", ["could not match syntax", "invalid color"]],
+                [".a{color:hsl(from red h calc(s + 10%) l)}", ["invalid color"]],
+            ]) {
+                const result = await transform(css, { validation: true, beautify: false });
+
+                expect(
+                    result.errors.map((error) => error.message),
+                    css,
+                ).deep.equals(errors);
+                expect(result.code, css).equals(errors.length === 0 ? css : "");
+            }
+        });
+
+        it("-ms-user-select accepts auto #5", async function () {
+            for (const [css, errors] of [
+                [".a{-ms-user-select:auto}", []],
+                [".a{-ms-user-select:element}", []],
+                [".a{-ms-user-select:all}", ["could not match syntax"]],
+            ]) {
+                const result = await transform(css, { validation: true, beautify: false });
+
+                expect(
+                    result.errors.map((error) => error.message),
+                    css,
+                ).deep.equals(errors);
+            }
+        });
+    });
+
+    describe("validation and lenient options", function () {
+        // [css, options, expected code, expected errors]
+        const cases = [
+            // validation: the nodes that fail the syntax validation are kept (ValidationFailed) or dropped (Invalid)
+            [".a{border-style:medium;color:red}", {}, ".a{border-style:medium;color:red}", []],
+            [".a{border-style:medium;color:red}", { validation: false, lenient: false }, ".a{border-style:medium;color:red}", []],
+            [".a{border-style:medium;color:red}", { validation: true }, ".a{color:red}", ["drop:could not match syntax"]],
+            ["@page{margin:foo(1);size:A4}", { validation: true }, "@page{size:A4}", ["drop:could not match syntax"]],
+            // the declarations of a shorthand are always validated: a declaration that is not valid is not merged
+            [".a{margin-top:foo(1);margin:0}", {}, ".a{margin-top:foo(1);margin:0}", []],
+            // lenient: the unknown declarations and at-rules are kept, or rejected
+            [".a{foo:#333;color:red}", {}, ".a{foo:#333;color:red}", []],
+            [".a{foo:#333;color:red}", { validation: true }, ".a{foo:#333;color:red}", []],
+            [".a{foo:#333;color:red}", { lenient: false }, ".a{color:red}", ["drop:unknown declaration"]],
+            [".a{foo:#333;color:red}", { validation: true, lenient: false }, ".a{color:red}", ["drop:unknown declaration"]],
+            ["@font-face{font-family:a;foo:bar;src:url(a.woff)}", { lenient: false }, "@font-face{font-family:a;src:url(a.woff)}", ["drop:unknown declaration"]],
+            ["@unknown {}", { removeEmpty: false }, "@unknown{}", ["ignore:unknown at-rule"]],
+            ["@unknown foo;.a{color:red}", {}, "@unknown foo;.a{color:red}", ["ignore:unknown at-rule"]],
+            ["@unknown { .a{color:red} }", {}, "@unknown{.a{color:red}}", ["ignore:unknown at-rule"]],
+            ["@unknown { .a{color:red} }.b{color:red}", { lenient: false }, ".b{color:red}", ["drop:unknown at-rule"]],
+            // the declarations of the CSS modules and of the custom functions are not unknown declarations
+            [".a{composes:b from './b.css';color:red}", { validation: true, lenient: false }, ".a{composes:b from './b.css';color:red}", []],
+            [
+                "@function --f(--x){result:calc(var(--x) * 2)}.a{width:--f(2px)}",
+                { validation: true, lenient: false },
+                "@function --f(--x){result:calc(var(--x)*2)}.a{width:--f(2px)}",
+                [],
+            ],
+        ];
+
+        for (const [css, options, expected, errors] of cases) {
+            it(`${css} ${JSON.stringify(options)}`, async function () {
+                const result = await transform(css, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+                expect(result.errors.map((error) => `${error.action}:${error.message}`)).deep.equals(errors);
+            });
+        }
     });
 }

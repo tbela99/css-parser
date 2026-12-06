@@ -1116,6 +1116,81 @@ var map = {
 		map: "mask-border",
 		shorthand: "mask-border"
 	},
+	"-webkit-mask-box-image": {
+		shorthand: "-webkit-mask-box-image",
+		pattern: "-webkit-mask-box-image-source -webkit-mask-box-image-slice -webkit-mask-box-image-repeat",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"none"
+		],
+		properties: {
+			"-webkit-mask-box-image-source": {
+				keywords: [
+					"none"
+				],
+				"default": [
+					"none"
+				],
+				types: [
+					"UrlFunc",
+					"ImageFunc"
+				]
+			},
+			"-webkit-mask-box-image-slice": {
+				multiple: true,
+				box: [
+					"fill"
+				],
+				requires: [
+					"fill"
+				],
+				keywords: [
+					"fill"
+				],
+				"default": [
+					"0"
+				],
+				types: [
+					"Number",
+					"Perc"
+				]
+			},
+			"-webkit-mask-box-image-repeat": {
+				multiple: true,
+				keywords: [
+					"stretch",
+					"repeat",
+					"round",
+					"space"
+				],
+				"default": [
+					"stretch"
+				],
+				types: [
+				],
+				mapping: {
+					"stretch stretch": "stretch",
+					"repeat repeat": "repeat",
+					"round round": "round",
+					"space space": "space"
+				}
+			}
+		}
+	},
+	"-webkit-mask-box-image-source": {
+		map: "-webkit-mask-box-image",
+		shorthand: "-webkit-mask-box-image"
+	},
+	"-webkit-mask-box-image-slice": {
+		map: "-webkit-mask-box-image",
+		shorthand: "-webkit-mask-box-image"
+	},
+	"-webkit-mask-box-image-repeat": {
+		map: "-webkit-mask-box-image",
+		shorthand: "-webkit-mask-box-image"
+	},
 	container: {
 		shorthand: "container",
 		pattern: "container-name container-type",
@@ -1555,6 +1630,99 @@ var map = {
 	"animation-play-state": {
 		map: "animation",
 		shorthand: "animation"
+	},
+	"animation-range": {
+		shorthand: "animation-range",
+		pattern: "animation-range-start animation-range-end",
+		keywords: [
+			"normal"
+		],
+		"default": [
+			"normal"
+		],
+		separator: {
+			typ: "Comma"
+		},
+		properties: {
+			"animation-range-start": {
+				modifiers: [
+					"cover",
+					"contain",
+					"entry",
+					"exit",
+					"entry-crossing",
+					"exit-crossing"
+				],
+				keywords: [
+					"normal",
+					"cover",
+					"contain",
+					"entry",
+					"exit",
+					"entry-crossing",
+					"exit-crossing"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+					"Length",
+					"Perc"
+				],
+				mapping: {
+					"cover 0": "cover",
+					"contain 0": "contain",
+					"entry 0": "entry",
+					"exit 0": "exit",
+					"entry-crossing 0": "entry-crossing",
+					"exit-crossing 0": "exit-crossing"
+				}
+			},
+			"animation-range-end": {
+				implied: "animation-range-start",
+				impliedValue: "100%",
+				modifiers: [
+					"cover",
+					"contain",
+					"entry",
+					"exit",
+					"entry-crossing",
+					"exit-crossing"
+				],
+				keywords: [
+					"normal",
+					"cover",
+					"contain",
+					"entry",
+					"exit",
+					"entry-crossing",
+					"exit-crossing"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+					"Length",
+					"Perc"
+				],
+				mapping: {
+					"cover 100%": "cover",
+					"contain 100%": "contain",
+					"entry 100%": "entry",
+					"exit 100%": "exit",
+					"entry-crossing 100%": "entry-crossing",
+					"exit-crossing 100%": "exit-crossing"
+				}
+			}
+		}
+	},
+	"animation-range-start": {
+		map: "animation-range",
+		shorthand: "animation-range"
+	},
+	"animation-range-end": {
+		map: "animation-range",
+		shorthand: "animation-range"
 	},
 	"text-emphasis": {
 		shorthand: "text-emphasis",
@@ -2262,7 +2430,7 @@ var map = {
 	},
 	font: {
 		shorthand: "font",
-		pattern: "font-style font-variant font-weight font-width font-size line-height font-family",
+		pattern: "font-style font-variant-caps font-weight font-width font-size line-height font-family font-variant-ligatures font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji",
 		keywords: [
 			"caption",
 			"icon",
@@ -2284,6 +2452,7 @@ var map = {
 		],
 		properties: {
 			"font-style": {
+				before: "font-size",
 				multiple: true,
 				types: [
 					"Angle"
@@ -2299,7 +2468,8 @@ var map = {
 					"right"
 				]
 			},
-			"font-variant": {
+			"font-variant-caps": {
+				before: "font-size",
 				types: [
 				],
 				"default": [
@@ -2311,6 +2481,7 @@ var map = {
 				]
 			},
 			"font-weight": {
+				before: "font-size",
 				types: [
 					"Number"
 				],
@@ -2351,6 +2522,7 @@ var map = {
 				}
 			},
 			"font-width": {
+				before: "font-size",
 				types: [
 				],
 				"default": [
@@ -2445,6 +2617,72 @@ var map = {
 				separator: {
 					typ: "Comma"
 				}
+			},
+			"font-variant-ligatures": {
+				reset: true,
+				types: [
+				],
+				"default": [
+					"normal"
+				],
+				keywords: [
+					"normal"
+				]
+			},
+			"font-variant-alternates": {
+				reset: true,
+				types: [
+				],
+				"default": [
+					"normal"
+				],
+				keywords: [
+					"normal"
+				]
+			},
+			"font-variant-numeric": {
+				reset: true,
+				types: [
+				],
+				"default": [
+					"normal"
+				],
+				keywords: [
+					"normal"
+				]
+			},
+			"font-variant-east-asian": {
+				reset: true,
+				types: [
+				],
+				"default": [
+					"normal"
+				],
+				keywords: [
+					"normal"
+				]
+			},
+			"font-variant-position": {
+				reset: true,
+				types: [
+				],
+				"default": [
+					"normal"
+				],
+				keywords: [
+					"normal"
+				]
+			},
+			"font-variant-emoji": {
+				reset: true,
+				types: [
+				],
+				"default": [
+					"normal"
+				],
+				keywords: [
+					"normal"
+				]
 			}
 		}
 	},
@@ -2452,9 +2690,9 @@ var map = {
 		map: "font",
 		shorthand: "font"
 	},
-	"font-variant": {
+	"font-variant-caps": {
 		map: "font",
-		shorthand: "font"
+		shorthand: "font-variant"
 	},
 	"font-weight": {
 		map: "font",
@@ -2475,6 +2713,387 @@ var map = {
 	"font-family": {
 		map: "font",
 		shorthand: "font"
+	},
+	"font-variant-ligatures": {
+		map: "font",
+		shorthand: "font-variant"
+	},
+	"font-variant-alternates": {
+		map: "font",
+		shorthand: "font-variant"
+	},
+	"font-variant-numeric": {
+		map: "font",
+		shorthand: "font-variant"
+	},
+	"font-variant-east-asian": {
+		map: "font",
+		shorthand: "font-variant"
+	},
+	"font-variant-position": {
+		map: "font",
+		shorthand: "font-variant"
+	},
+	"font-variant-emoji": {
+		map: "font",
+		shorthand: "font-variant"
+	},
+	"font-variant": {
+		shorthand: "font-variant",
+		map: "font",
+		pattern: "font-variant-ligatures font-variant-caps font-variant-alternates font-variant-numeric font-variant-east-asian font-variant-position font-variant-emoji",
+		keywords: [
+			"normal",
+			"none"
+		],
+		"default": [
+			"normal"
+		],
+		properties: {
+			"font-variant-ligatures": {
+				multiple: true,
+				exclusive: [
+					"normal",
+					"none"
+				],
+				keywords: [
+					"normal",
+					"none",
+					"common-ligatures",
+					"no-common-ligatures",
+					"discretionary-ligatures",
+					"no-discretionary-ligatures",
+					"historical-ligatures",
+					"no-historical-ligatures",
+					"contextual",
+					"no-contextual"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+				]
+			},
+			"font-variant-caps": {
+				exclusive: [
+					"normal"
+				],
+				keywords: [
+					"normal",
+					"small-caps",
+					"all-small-caps",
+					"petite-caps",
+					"all-petite-caps",
+					"unicase",
+					"titling-caps"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+				]
+			},
+			"font-variant-alternates": {
+				multiple: true,
+				exclusive: [
+					"normal"
+				],
+				keywords: [
+					"normal",
+					"historical-forms"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+					"FunctionTokenType"
+				]
+			},
+			"font-variant-numeric": {
+				multiple: true,
+				exclusive: [
+					"normal"
+				],
+				keywords: [
+					"normal",
+					"lining-nums",
+					"oldstyle-nums",
+					"proportional-nums",
+					"tabular-nums",
+					"diagonal-fractions",
+					"stacked-fractions",
+					"ordinal",
+					"slashed-zero"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+				]
+			},
+			"font-variant-east-asian": {
+				multiple: true,
+				exclusive: [
+					"normal"
+				],
+				keywords: [
+					"normal",
+					"jis78",
+					"jis83",
+					"jis90",
+					"jis04",
+					"simplified",
+					"traditional",
+					"full-width",
+					"proportional-width",
+					"ruby"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+				]
+			},
+			"font-variant-position": {
+				exclusive: [
+					"normal"
+				],
+				keywords: [
+					"normal",
+					"sub",
+					"super"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+				]
+			},
+			"font-variant-emoji": {
+				exclusive: [
+					"normal"
+				],
+				keywords: [
+					"normal",
+					"text",
+					"emoji",
+					"unicode"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+				]
+			}
+		}
+	},
+	"font-synthesis": {
+		shorthand: "font-synthesis",
+		pattern: "font-synthesis-weight font-synthesis-style font-synthesis-small-caps font-synthesis-position",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"none"
+		],
+		properties: {
+			"font-synthesis-weight": {
+				flag: "weight",
+				keywords: [
+					"auto",
+					"none"
+				],
+				"default": [
+					"none"
+				],
+				types: [
+				]
+			},
+			"font-synthesis-style": {
+				flag: "style",
+				keywords: [
+					"auto",
+					"none",
+					"oblique-only"
+				],
+				"default": [
+					"none"
+				],
+				types: [
+				]
+			},
+			"font-synthesis-small-caps": {
+				flag: "small-caps",
+				keywords: [
+					"auto",
+					"none"
+				],
+				"default": [
+					"none"
+				],
+				types: [
+				]
+			},
+			"font-synthesis-position": {
+				flag: "position",
+				requires: [
+					"none"
+				],
+				keywords: [
+					"auto",
+					"none"
+				],
+				"default": [
+					"none"
+				],
+				types: [
+				]
+			}
+		}
+	},
+	"font-synthesis-weight": {
+		map: "font-synthesis",
+		shorthand: "font-synthesis"
+	},
+	"font-synthesis-style": {
+		map: "font-synthesis",
+		shorthand: "font-synthesis"
+	},
+	"font-synthesis-small-caps": {
+		map: "font-synthesis",
+		shorthand: "font-synthesis"
+	},
+	"font-synthesis-position": {
+		map: "font-synthesis",
+		shorthand: "font-synthesis"
+	},
+	offset: {
+		shorthand: "offset",
+		pattern: "offset-position offset-path offset-distance offset-rotate offset-anchor",
+		keywords: [
+			"normal",
+			"auto",
+			"none"
+		],
+		"default": [
+			"normal"
+		],
+		properties: {
+			"offset-position": {
+				before: "offset-path",
+				multiple: true,
+				keywords: [
+					"normal",
+					"auto",
+					"left",
+					"center",
+					"right",
+					"top",
+					"bottom"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+					"Length",
+					"Perc"
+				]
+			},
+			"offset-path": {
+				multiple: true,
+				keywords: [
+					"none",
+					"content-box",
+					"padding-box",
+					"border-box",
+					"fill-box",
+					"stroke-box",
+					"view-box"
+				],
+				"default": [
+					"none"
+				],
+				types: [
+					"UrlFunc",
+					"FunctionTokenType"
+				]
+			},
+			"offset-distance": {
+				after: "offset-path",
+				keywords: [
+				],
+				"default": [
+					"0"
+				],
+				types: [
+					"Length",
+					"Perc"
+				]
+			},
+			"offset-rotate": {
+				after: "offset-path",
+				multiple: true,
+				keywords: [
+					"auto",
+					"reverse"
+				],
+				"default": [
+					"auto"
+				],
+				types: [
+					"Angle"
+				],
+				mapping: {
+					"auto 0deg": "auto",
+					"0deg auto": "auto",
+					"reverse 0deg": "reverse",
+					"0deg reverse": "reverse"
+				}
+			},
+			"offset-anchor": {
+				previous: "offset-position",
+				prefix: {
+					typ: "Literal",
+					val: "/"
+				},
+				multiple: true,
+				keywords: [
+					"auto",
+					"left",
+					"center",
+					"right",
+					"top",
+					"bottom"
+				],
+				"default": [
+					"auto"
+				],
+				types: [
+					"Length",
+					"Perc"
+				]
+			}
+		}
+	},
+	"offset-position": {
+		map: "offset",
+		shorthand: "offset"
+	},
+	"offset-path": {
+		map: "offset",
+		shorthand: "offset"
+	},
+	"offset-distance": {
+		map: "offset",
+		shorthand: "offset"
+	},
+	"offset-rotate": {
+		map: "offset",
+		shorthand: "offset"
+	},
+	"offset-anchor": {
+		map: "offset",
+		shorthand: "offset"
 	},
 	background: {
 		shorthand: "background",
@@ -3648,6 +4267,20 @@ var overrides = {
 		"-webkit-mask-box-image-width",
 		"mask"
 	],
+	"-webkit-mask-box-image": [
+		"all",
+		"-webkit-mask",
+		"-webkit-mask-box-image-outset",
+		"-webkit-mask-box-image-width",
+		"mask",
+		"mask-border",
+		"mask-border-mode",
+		"mask-border-outset",
+		"mask-border-repeat",
+		"mask-border-slice",
+		"mask-border-source",
+		"mask-border-width"
+	],
 	container: [
 		"all"
 	],
@@ -3695,6 +4328,11 @@ var overrides = {
 		"animation-range-start",
 		"animation-timeline",
 		"animation-trigger"
+	],
+	"animation-range": [
+		"all",
+		"-webkit-animation",
+		"animation"
 	],
 	"text-emphasis": [
 		"all"
@@ -3749,14 +4387,13 @@ var overrides = {
 		"font-optical-sizing",
 		"font-size-adjust",
 		"font-stretch",
-		"font-variant-alternates",
-		"font-variant-caps",
-		"font-variant-east-asian",
-		"font-variant-emoji",
-		"font-variant-ligatures",
-		"font-variant-numeric",
-		"font-variant-position",
 		"font-variation-settings"
+	],
+	"font-synthesis": [
+		"all"
+	],
+	offset: [
+		"all"
 	],
 	background: [
 		"all",
@@ -4241,6 +4878,7 @@ var longhands = {
 		"line-height"
 	],
 	"font-synthesis": [
+		"font-synthesis-position",
 		"font-synthesis-small-caps",
 		"font-synthesis-style",
 		"font-synthesis-weight"

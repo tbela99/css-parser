@@ -1591,11 +1591,14 @@ color: light-dark(rgb(0 0 0), rgb(255 255 255));
 a {color:lch(from slateblue calc(l + 10%) c h) ;
 `,
             { minify: false, validation: true },
-        ).then((result) =>
-            expect(result.code).equals(`a {
+        ).then(async (result) => {
+            // adding a percentage to a number is not valid: the declaration is dropped when the declarations are
+            // validated, it is kept as it is written otherwise
+            expect(result.code).equals(``);
+            expect((await transform(`a {color:lch(from slateblue calc(l + 10%) c h)}`, { minify: false })).code).equals(`a {
  color: lch(from #6a5acd calc(l + 10%) c h)
-}`),
-        );
+}`);
+        });
     });
 
     it("percentage in calc() #129", function () {
@@ -1801,11 +1804,14 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
                 beautify: true,
                 validation: true,
             },
-        ).then((result) =>
-            expect(result.code).equals(`.foo {
+        ).then(async (result) => {
+            // `l` is not a channel of hwb(): the declaration is dropped when the declarations are validated, it is kept
+            // as it is written otherwise
+            expect(result.code).equals(``);
+            expect((await transform(`.foo{color:hwb(from peru h w calc(l * 0.5))}`, { beautify: true })).code).equals(`.foo {
  color: hwb(from peru h w calc(l*.5))
-}`),
-        );
+}`);
+        });
     });
 
     it("color hwb #138", function () {

@@ -245,6 +245,8 @@ class ModelMap extends PropertyMap {
         const model = this.model;
         // the items of the values of the longhands
         const state = new Map();
+        // the longhands set by a longhand declaration, or by a side, in their order
+        const set = [];
         let shorthand = null;
         for (const declaration of declarations) {
             if (isComputedLater(arena, declaration)) {
@@ -285,13 +287,17 @@ class ModelMap extends PropertyMap {
                 }
                 for (const longhand of model.sides[name]) {
                     state.set(longhand, [values[longhand]]);
+                    set.push(longhand);
                 }
                 continue;
             }
             const items = model.coordinator == null || model.last?.includes(name) ? [tokens] : context.items(tokens);
             state.set(name, items.map((item) => context.significant(item)));
+            set.push(name);
         }
-        const merged = this.merge(state, shorthand, declarations.length === 1 && shorthand !== null);
+        const merged = this.implies(state, set)
+            ? this.merge(state, shorthand, declarations.length === 1 && shorthand !== null)
+            : null;
         if (merged !== null) {
             return [merged];
         }
@@ -300,6 +306,25 @@ class ModelMap extends PropertyMap {
             return null;
         }
         return this.split(declarations, state);
+    }
+    /**
+     * true if the values of the longhand declarations contain the keywords they require to be merged into the
+     * shorthand (`requires`): `-webkit-mask-box-image-slice: 30` is not merged into `-webkit-mask-box-image: 30`,
+     * which is `30 fill`, `font-synthesis-position: auto` is not merged into `font-synthesis: position`, which is
+     * ignored by the browsers that do not implement `font-synthesis-position`
+     * @param state the items of the values of the longhands
+     * @param set the longhands set by a longhand declaration
+     */
+    implies(state, set) {
+        const context = this.context;
+        for (const longhand of set) {
+            const keywords = this.model.requires?.[longhand];
+            if (keywords !== undefined &&
+                !(state.get(longhand) ?? []).every((item) => keywords.every((keyword) => item.some((token) => context.keyword(token) === keyword)))) {
+                return false;
+            }
+        }
+        return true;
     }
     /**
      * the shorthand that sets the values of the longhands

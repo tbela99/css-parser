@@ -45,7 +45,12 @@ interface TokenConfig {
  *   `mapping` folds the values (`repeat no-repeat` is `repeat-x`), `prefix` and `previous` (the value follows `/`),
  *   `multiple` (several values), `separator` (a comma separated list of values), `required` and `keepDefault` (the
  *   value is written when it is the initial value), `implied` (the value of an omitted value is the value of another
- *   longhand when it is a custom identifier), `final` (a value of the last item), `box` (the values of the sides)
+ *   longhand when it is a custom identifier), `impliedValue` (the value of an omitted value is the modifier of the
+ *   `implied` longhand followed by this value), `modifiers` (the keywords that precede a value and are a part of it),
+ *   `requires` (the keywords a value of a longhand declaration contains to be merged, see {@link ModelMap}), `reset`
+ *   (the longhand is reset by the shorthand, its values are not values of the shorthand), `exclusive` (the keywords
+ *   that are the whole value), `flag` (a keyword that sets the first keyword of the longhand), `before` and `after`
+ *   (the order of the values), `final` (a value of the last item), `box` (the values of the sides)
  */
 class Grammar {
     readonly config: ShorthandMapType;
@@ -135,6 +140,71 @@ class Grammar {
 
     accepts(context: ModelContext, name: string, token: Token): boolean {
         return this.keyword(context, name, token) || this.type(context, name, token);
+    }
+
+    /**
+     * true if a token is a modifier of a longhand: a keyword that precedes a value and is a part of it (`entry` in
+     * `animation-range: entry 10%`)
+     */
+    modifier(context: ModelContext, name: string, token: Token): boolean {
+        const modifiers: string[] | undefined = this.property(name).modifiers;
+
+        return modifiers !== undefined && modifiers.includes(context.keyword(token) ?? "");
+    }
+
+    /**
+     * true if a token is the value that follows the modifiers of a value: `10%` in `animation-range: entry 10%`. the
+     * value is a value of the types of the longhand
+     * @param context
+     * @param name
+     * @param tokens the tokens of the value
+     * @param token
+     */
+    follows(context: ModelContext, name: string, tokens: Token[], token: Token): boolean {
+        return (
+            tokens.length > 0 &&
+            tokens.every((value: Token): boolean => this.modifier(context, name, value)) &&
+            !this.keyword(context, name, token) &&
+            this.type(context, name, token)
+        );
+    }
+
+    /**
+     * true if a token of the shorthand is a keyword of a longhand: the keyword of a `flag` (`weight` in
+     * `font-synthesis: weight`), or a keyword of the longhand
+     */
+    matches(context: ModelContext, name: string, token: Token): boolean {
+        const flag: string | undefined = this.property(name).flag;
+
+        return flag === undefined ? this.keyword(context, name, token) : context.keyword(token) === flag;
+    }
+
+    /**
+     * true if a longhand may match a value once the values of an item are matched: the values of a `reset` longhand
+     * are not values of the shorthand, a value precedes the value of `before` and follows the value of `after`
+     * @param name
+     * @param values the values that are matched
+     */
+    available(name: string, values: Item): boolean {
+        const property: PropertyMapType = this.property(name);
+
+        return (
+            !property.reset &&
+            (property.before === undefined || values[property.before] === undefined) &&
+            (property.after === undefined || values[property.after] !== undefined)
+        );
+    }
+
+    /**
+     * true if a value contains a keyword that is the whole value of the shorthand (`none` in `font-variant: none`)
+     */
+    exclusive(context: ModelContext, name: string, tokens: Token[]): boolean {
+        const exclusive: string[] | undefined = this.property(name).exclusive;
+
+        return (
+            exclusive !== undefined &&
+            tokens.some((token: Token): boolean => exclusive.includes(context.keyword(token) ?? ""))
+        );
     }
 
     /**
@@ -231,14 +301,20 @@ class Grammar {
     }
 
     /**
-     * the value of an omitted value: the value of the `implied` longhand when it is a custom identifier, the initial
-     * value otherwise
+     * the value of an omitted value: the value of the `implied` longhand when it is a custom identifier, or the
+     * modifier of the `implied` longhand followed by `impliedValue` (`animation-range: entry` is `animation-range:
+     * entry entry 100%`), the initial value otherwise
      */
     omitted(context: ModelContext, name: string, values: Item): Token[] {
-        const implied: string | undefined = this.property(name).implied;
+        const property: PropertyMapType = this.property(name);
+        const implied: string | undefined = property.implied;
         const source: Token[] | undefined = implied === undefined ? undefined : values[implied];
 
-        if (
+        if (property.impliedValue !== undefined) {
+            if (source !== undefined && source.length > 0 && this.modifier(context, implied as string, source[0])) {
+                return [source[0], ...context.template(property.impliedValue)];
+            }
+        } else if (
             source !== undefined &&
             source.length === 1 &&
             context.keyword(source[0]) !== null &&
@@ -294,7 +370,8 @@ class Grammar {
     /**
      * the values of the longhands set by a value of the shorthand, or by an item of a list: a value follows a prefix
      * (`/`), or is matched with the first longhand of the pattern that is not set and accepts it as a keyword, or by
-     * its type. a longhand of several values accepts the values that follow it
+     * its type. a longhand of several values accepts the values that follow it. the value of an item whose values are
+     * the initial values (`default`) sets the initial values
      * @param context
      * @param tokens
      * @returns null if a value is not matched
@@ -306,9 +383,16 @@ class Grammar {
         const order: string[] = [];
         // the longhands that are omitted between two prefixes: `30 // 1px`
         const skipped: Set<string> = new Set();
-        const free = (name: string): boolean => values[name] === undefined && !skipped.has(name);
+        const unset = (name: string): boolean => values[name] === undefined && !skipped.has(name);
+        // the longhand may match the value
+        const free = (name: string): boolean => unset(name) && this.available(name, values);
         // the longhand that accepts the values that follow
         let open: string | null = null;
+
+        // `font-synthesis: none`
+        if (significant.length === 1 && context.render(significant[0]) === this.config.default?.[0]) {
+            return this.complete(context, values, order);
+        }
 
         for (let i = 0; i < significant.length; i++) {
             const token: Token = significant[i];
@@ -316,7 +400,7 @@ class Grammar {
                 (name: string): boolean =>
                     free(name) &&
                     this.isPrefix(context, name, token) &&
-                    (this.previous(name) === null || !free(this.previous(name) as string)),
+                    (this.previous(name) === null || !unset(this.previous(name) as string)),
             );
 
             if (prefixed !== undefined) {
@@ -343,6 +427,12 @@ class Grammar {
                 continue;
             }
 
+            // the value that follows a modifier: `entry 10%`
+            if (open !== null && this.follows(context, open, values[open], token)) {
+                values[open].push(token);
+                continue;
+            }
+
             // a keyword of another longhand is a value of this longhand: `font: italic normal`
             if (
                 open !== null &&
@@ -350,7 +440,7 @@ class Grammar {
                     (this.property(open).multiple &&
                         !this.pattern.some(
                             (name: string): boolean =>
-                                name !== open && free(name) && this.prefix(name) === null && this.keyword(context, name, token),
+                                name !== open && free(name) && this.prefix(name) === null && this.matches(context, name, token),
                         ))) &&
                 this.accepts(context, open, token)
             ) {
@@ -362,30 +452,57 @@ class Grammar {
 
             const name: string | undefined =
                 this.pattern.find(
-                    (name: string): boolean => free(name) && this.prefix(name) === null && this.keyword(context, name, token),
+                    (name: string): boolean => free(name) && this.prefix(name) === null && this.matches(context, name, token),
                 ) ??
                 this.pattern.find(
-                    (name: string): boolean => free(name) && this.prefix(name) === null && this.type(context, name, token),
+                    (name: string): boolean =>
+                        free(name) &&
+                        this.prefix(name) === null &&
+                        this.property(name).flag === undefined &&
+                        this.type(context, name, token),
                 );
 
             if (name === undefined) {
                 return null;
             }
 
-            values[name] = [token];
+            // the keyword of a flag sets the first keyword of the longhand: `weight` is `auto`
+            values[name] =
+                this.property(name).flag === undefined
+                    ? [token]
+                    : context.template((this.property(name).keywords as string[])[0]);
             order.push(name);
 
-            if (this.property(name).multiple || this.property(name).separator != null) {
+            if (this.property(name).flag !== undefined) {
+                continue;
+            }
+
+            if (
+                this.property(name).multiple ||
+                this.property(name).separator != null ||
+                this.modifier(context, name, token)
+            ) {
                 open = name;
             }
         }
 
         for (const name of order) {
-            if (values[name]?.length === 0) {
+            // a keyword that is the whole value is followed by another value: `font-variant: none small-caps`
+            if (values[name]?.length === 0 || (significant.length > 1 && this.exclusive(context, name, values[name] ?? []))) {
                 return null;
             }
         }
 
+        return this.complete(context, values, order);
+    }
+
+    /**
+     * the values of the omitted longhands that are set by the values of the item: `implied` and `set`
+     * @param context
+     * @param values
+     * @param order
+     */
+    private complete(context: ModelContext, values: Item, order: string[]): Parsed {
         for (const name of this.pattern) {
             if (values[name] === undefined && this.property(name).implied !== undefined) {
                 values[name] = this.omitted(context, name, values);
@@ -406,8 +523,9 @@ class Grammar {
     /**
      * removeDefaults(): the values of an item without the initial values. the value of a longhand is written when it
      * is required, when the value that follows a prefix is written (the value of `previous`), when another longhand
-     * would match the value that follows it (the duration of `transition` precedes a delay), or when a longhand of
-     * `set` is not its value
+     * would match the value that follows it (the duration of `transition` precedes a delay), when a longhand of `set`
+     * is not its value, or when it is the value of `after` of a value that is written (`offset: none 10px`). the
+     * values of the `reset` longhands are the initial values, a flag is written with its keyword
      * @param context
      * @param item the values of every longhand
      * @param order the order of the values as they are written, null for the order of the properties
@@ -448,6 +566,16 @@ class Grammar {
             values[name] = value;
 
             if (property.required || property.keepDefault || !this.isOmitted(context, name, value, item)) {
+                // the value of a reset longhand is not a value of the shorthand. a flag is the first keyword of the
+                // longhand: `font-synthesis-style: oblique-only` is not a value of `font-synthesis`
+                if (
+                    property.reset ||
+                    (property.flag !== undefined &&
+                        context.renderAll(value) !== (property.keywords as string[])[0])
+                ) {
+                    return null;
+                }
+
                 written.add(name);
             }
         }
@@ -472,9 +600,20 @@ class Grammar {
 
             for (const name of written) {
                 const previous: string | null = this.previous(name);
+                const after: string | undefined = this.property(name).after;
+                // a longhand that is not matched once the value of `before` is matched does not match the value
+                const preceded = (other: string): boolean => {
+                    const before: string | undefined = this.property(other).before;
+
+                    return before !== undefined && (written.has(before) || before === after);
+                };
                 const others: string[] =
-                    previous === null
-                        ? // the longhands that precede it in the pattern and have its type
+                    this.property(name).flag !== undefined
+                        ? // the keyword of a flag is matched with its longhand
+                          []
+                        : previous === null
+                        ? // the longhands that precede it in the pattern and would match its value: they have its
+                          // keyword (`animation-range: normal exit`), or its type
                           this.pattern
                               .slice(0, this.pattern.indexOf(name))
                               .filter(
@@ -482,10 +621,18 @@ class Grammar {
                                       this.prefix(other) === null &&
                                       values[other] !== undefined &&
                                       values[name].length > 0 &&
-                                      !this.keyword(context, name, values[name][0]) &&
-                                      this.type(context, other, values[name][0]),
+                                      !preceded(other) &&
+                                      (this.matches(context, other, values[name][0]) ||
+                                          (!this.matches(context, name, values[name][0]) &&
+                                              this.property(other).flag === undefined &&
+                                              this.type(context, other, values[name][0]))),
                               )
                         : [previous];
+
+                // the value follows the value of `after`: `offset: none 10px`
+                if (after !== undefined) {
+                    others.push(after);
+                }
 
                 for (const other of others) {
                     if (!written.has(other)) {
@@ -496,6 +643,11 @@ class Grammar {
             }
         }
 
+        // a keyword that is the whole value is written with another value: `font-variant: none small-caps`
+        if (written.size > 1 && [...written].some((name: string): boolean => this.exclusive(context, name, values[name]))) {
+            return null;
+        }
+
         const sequence: string[] =
             order !== null && [...written].every((name: string): boolean => order.includes(name)) ? order : this.order;
         const parts: Token[][] = [];
@@ -503,11 +655,14 @@ class Grammar {
         for (const name of sequence) {
             if (written.has(name)) {
                 const prefix: TokenConfig | null = this.prefix(name);
+                const flag: string | undefined = this.property(name).flag;
+                // the keyword of a flag: `weight`
+                const value: Token[] = flag === undefined ? values[name] : [context.token(EnumToken.IdenTokenType, flag)];
 
                 parts.push(
                     prefix === null
-                        ? values[name]
-                        : [context.token(EnumToken[prefix.typ as keyof typeof EnumToken], prefix.val), ...values[name]],
+                        ? value
+                        : [context.token(EnumToken[prefix.typ as keyof typeof EnumToken], prefix.val), ...value],
                 );
             }
         }
@@ -579,6 +734,11 @@ export function modelOf(shorthand: string): ShorthandModel {
         keywords: grammar.config.keywords ?? [],
         initial: Object.fromEntries(
             longhands.map((name: string): [string, string] => [name, grammar.property(name).default?.[0] ?? ""]),
+        ),
+        requires: Object.fromEntries(
+            longhands
+                .filter((name: string): boolean => grammar.property(name).requires !== undefined)
+                .map((name: string): [string, string[]] => [name, grammar.property(name).requires as string[]]),
         ),
         empty: grammar.config.default?.[0] ?? "",
 

@@ -1315,6 +1315,53 @@ function isFlexBasis(arena: AstArena, token: Token, percentage: boolean): boolea
 }
 
 /**
+ * the functions whose angles may be a unitless zero (`<zero>`, CSS Values 4, or `<number>`): the transform functions,
+ * `hue-rotate()`, the gradients whose direction or color stops are angles, the hue of a color
+ */
+const unitlessZeroAngleFunctions: Set<string> = new Set([
+    "rotate",
+    "rotatex",
+    "rotatey",
+    "rotatez",
+    "rotate3d",
+    "skew",
+    "skewx",
+    "skewy",
+    "hue-rotate",
+    "linear-gradient",
+    "repeating-linear-gradient",
+    "conic-gradient",
+    "repeating-conic-gradient",
+    // `<hue>` is `<number> | <angle>`
+    "hsl",
+    "hsla",
+    "hwb",
+    "lch",
+    "oklch",
+]);
+
+/**
+ * true if a zero angle may be a unitless zero: it is an argument of a function that accepts `<zero>` for an angle.
+ * `rotate: 0deg`, `offset-rotate: auto 0deg`, `font-style: oblique 0deg` and `ray(0deg)` keep the unit, `rotate(0)`,
+ * `hue-rotate(0)` and `linear-gradient(0, red, blue)` are valid
+ * @param arena
+ * @param token
+ */
+function isUnitlessZeroAngle(arena: AstArena, token: Token): boolean {
+    let parent: number = arena.getParent(token);
+
+    while (parent !== 0 && arena.dataTypes[parent] === EnumToken.ListTokenType) {
+        parent = arena.getParent(parent);
+    }
+
+    return (
+        parent !== 0 &&
+        isFunctionType(arena.dataTypes[parent]) &&
+        unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase())
+    );
+}
+
+/**
  * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
  * `calc()` outside of a math function. `NaNpx` and `NaN` are identifiers, not numbers
  * @param arena
@@ -3126,6 +3173,16 @@ function renderToken(
                         break;
                 }
 
+                // the angles of the gradients may be a unitless zero: the direction and the color stops are created by
+                // the minification, they are not attached to the gradient, see isUnitlessZeroAngle()
+                if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[token]).toLowerCase())) {
+                    for (let i = 0; i < slice.length; i++) {
+                        if (arena.dataTypes[slice[i]] === EnumToken.AngleTokenType && arena.numericValue[slice[i]] === 0) {
+                            slice[i] = arena.createToken(EnumToken.NumberTokenType, 0);
+                        }
+                    }
+                }
+
                 return (
                     arena.resolveString(arena.stringValue[token]) +
                     "(" +
@@ -3379,6 +3436,11 @@ function renderToken(
                 // @ts-ignore
                 if (arena.dataTypes[token] === EnumToken.ResolutionTokenType) {
                     return "0x";
+                }
+
+                // a zero angle is not a number, except in some functions: `rotate: 0deg` is not `rotate: 0`
+                if (arena.dataTypes[token] === EnumToken.AngleTokenType && !isUnitlessZeroAngle(arena, token)) {
+                    return options.minifyValues ? "0deg" : "0" + unit;
                 }
 
                 return options.minifyValues && !isFlexBasis(arena, token, false) ? "0" : "0" + unit;

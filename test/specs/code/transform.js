@@ -493,9 +493,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 beautify: true,
                 computeTransform: true,
                 validation: true
-            }).then((result) => expect(result.code).equals(`.now {
- transform: scale()
-}`));
+            }).then((result) => expect(result.code).equals(``));
         });
 
         it('matrix #28', function () {
@@ -524,9 +522,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 beautify: true,
                 computeTransform: true,
                 validation: true
-            }).then((result) => expect(result.code).equals(`.foo-bar {
- transform: matrix(2,0,0,1,0,0,5)
-}`));
+            }).then((result) => expect(result.code).equals(``));
         });
 
         it('matrix #30', function () {
@@ -726,7 +722,6 @@ transform: translate3d(0, 100%, 0);
                 removeDuplicateDeclarations: ['transform']
             }).then((result) => expect(result.code).equals(`.scale {
  transform: scaleY(-.5);
- transform: scale(100%,-50%,100%);
  transform: scale3d(.5,1,1.5);
  transform: none;
  transform: scale3d(.5,1,1.7);

@@ -83,10 +83,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 { validation: true, src: "n.css" },
             );
 
-            // the validation threw `Unexpected syntax Number`
-            expect(result.code).equals(
-                ".a{-moz-force-broken-image-icon:1;glyph-orientation-vertical:90deg}.b{-moz-force-broken-image-icon:2;glyph-orientation-vertical:45deg}",
-            );
+            // the validation threw `Unexpected syntax Number`. the declarations of .b are not valid: they are dropped
+            expect(result.code).equals(".a{-moz-force-broken-image-icon:1;glyph-orientation-vertical:90deg}");
             expect(result.errors.map((error) => error.message)).deep.equals([
                 "could not match syntax",
                 "could not match syntax",

@@ -572,7 +572,7 @@ var declarations = {
 		syntax: "grippers | none"
 	},
 	"-ms-user-select": {
-		syntax: "none | element | text"
+		syntax: "none | element | text | auto"
 	},
 	"-ms-wrap-flow": {
 		syntax: "auto | both | start | end | maximum | clear"
@@ -4570,7 +4570,7 @@ var syntaxes = {
 		syntax: "change()"
 	},
 	"circle()": {
-		syntax: "circle( <radial-size>? [ at <position> ]? )"
+		syntax: "circle( [ <length-percentage [0,∞]> | <radial-extent> ]? [ at <position> ]? )"
 	},
 	"clamp()": {
 		syntax: "clamp( [ <calc-sum> | none ], <calc-sum>, [ <calc-sum> | none ] )"
@@ -4591,7 +4591,7 @@ var syntaxes = {
 		syntax: "color( [from <color>]? <colorspace-params> [ / [ <alpha-value> | none ] ]? )"
 	},
 	"composes-selector": {
-		syntax: "<ident>+ [from [global&&<string>]]?"
+		syntax: "<ident>+ [ from [ global | <string> ] ]?"
 	},
 	"composite-style": {
 		syntax: "clear | copy | source-over | source-in | source-out | source-atop | destination-over | destination-in | destination-out | destination-atop | xor"
@@ -4651,7 +4651,7 @@ var syntaxes = {
 		syntax: "element( <id-selector> )"
 	},
 	"ellipse()": {
-		syntax: "ellipse( <radial-size>? [ at <position> ]? )"
+		syntax: "ellipse( [ <radial-extent> | [ <length-percentage [0,∞]> | <radial-extent> ]{2} ]? [ at <position> ]? )"
 	},
 	"env()": {
 		syntax: "env( <custom-ident> <integer [0,∞]>* , <declaration-value>? )"

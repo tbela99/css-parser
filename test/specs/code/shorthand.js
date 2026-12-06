@@ -1600,6 +1600,548 @@ border-block-start-width: 1px;
         }
     });
 
+    describe("-webkit-mask-box-image", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the image, the slice and the repeat are merged",
+                "a{-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-slice:30 fill;-webkit-mask-box-image-repeat:round}",
+                "a{-webkit-mask-box-image:url(a.png)30 fill round}",
+            ],
+            [
+                "the initial values are omitted",
+                "a{-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-slice:0 fill;-webkit-mask-box-image-repeat:stretch stretch}",
+                "a{-webkit-mask-box-image:url(a.png)0 fill}",
+            ],
+            [
+                "the initial values of the shorthand are omitted",
+                "a{-webkit-mask-box-image:url(a.png) 0 stretch}",
+                "a{-webkit-mask-box-image:url(a.png)}",
+            ],
+            [
+                "the values of the sides that repeat the other sides are omitted",
+                "a{-webkit-mask-box-image:linear-gradient(red,blue) 10% 20% 10% 20% round round}",
+                "a{-webkit-mask-box-image:linear-gradient(red,blue)10% 20% round}",
+            ],
+            [
+                "a keyword of the shorthand is kept",
+                "a{-webkit-mask-box-image:none}",
+                "a{-webkit-mask-box-image:none}",
+            ],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{-webkit-mask-box-image:url(a.png) 30;-webkit-mask-box-image-repeat:round}",
+                "a{-webkit-mask-box-image:url(a.png)30 round}",
+            ],
+            [
+                "a slice that contains fill is merged",
+                "a{-webkit-mask-box-image:url(a.png) 30;-webkit-mask-box-image-slice:20 fill}",
+                "a{-webkit-mask-box-image:url(a.png)20 fill}",
+            ],
+            [
+                // the browsers add fill to the slice of the shorthand: `-webkit-mask-box-image: url(a.png) 20` is
+                // `-webkit-mask-box-image-slice: 20 fill`
+                "a slice of a longhand declaration without fill is not merged",
+                "a{-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-slice:30;-webkit-mask-box-image-repeat:round}",
+                "a{-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-slice:30;-webkit-mask-box-image-repeat:round}",
+            ],
+            [
+                "a slice without fill that follows the shorthand is not merged",
+                "a{-webkit-mask-box-image:url(a.png) 30;-webkit-mask-box-image-slice:20}",
+                "a{-webkit-mask-box-image:url(a.png)30;-webkit-mask-box-image-slice:20}",
+            ],
+            [
+                "the longhands are not merged when the repeat is omitted",
+                "a{-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-slice:30 fill}",
+                "a{-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-slice:30 fill}",
+            ],
+            [
+                "a longhand is minified",
+                "a{-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-repeat:round round}",
+                "a{-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-repeat:round}",
+            ],
+            [
+                // the width and the outset are not values of the shorthand
+                "a value that contains a width is kept as it is written",
+                "a{-webkit-mask-box-image:url(a.png) 30 / 10px round}",
+                "a{-webkit-mask-box-image:url(a.png)30/10px round}",
+            ],
+            [
+                "the legacy syntax whose offsets are lengths is kept as it is written",
+                "a{-webkit-mask-box-image:url(a.png) 10px 10px 10px 10px repeat repeat}",
+                "a{-webkit-mask-box-image:url(a.png)10px 10px 10px 10px repeat repeat}",
+            ],
+            [
+                // the shorthand resets the width
+                "the longhands that follow a width are not merged",
+                "a{-webkit-mask-box-image-width:10px;-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-slice:30 fill;-webkit-mask-box-image-repeat:round}",
+                "a{-webkit-mask-box-image-width:10px;-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-slice:30 fill;-webkit-mask-box-image-repeat:round}",
+            ],
+            [
+                "the longhands that precede a width are merged",
+                "a{-webkit-mask-box-image-source:url(a.png);-webkit-mask-box-image-slice:30 fill;-webkit-mask-box-image-repeat:round;-webkit-mask-box-image-width:10px}",
+                "a{-webkit-mask-box-image:url(a.png)30 fill round;-webkit-mask-box-image-width:10px}",
+            ],
+            [
+                "the longhands that follow the standard property are not merged",
+                "a{-webkit-mask-box-image:url(a.png) 30;mask-border-source:url(b.png);-webkit-mask-box-image-repeat:round}",
+                "a{-webkit-mask-box-image:url(a.png)30;mask-border-source:url(b.png);-webkit-mask-box-image-repeat:round}",
+            ],
+            [
+                "a shorthand that contains var() is not merged",
+                "a{-webkit-mask-box-image:var(--a);-webkit-mask-box-image-repeat:round}",
+                "a{-webkit-mask-box-image:var(--a);-webkit-mask-box-image-repeat:round}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, async function () {
+                const result = await transform(input, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+                expect(
+                    (await transform(result.code, { validation: true, lenient: false, minify: false })).errors,
+                ).deep.equals([]);
+            });
+        }
+    });
+
+    describe("animation-range", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the longhands are merged",
+                "a{animation-range-start:entry 10%;animation-range-end:exit 90%}",
+                "a{animation-range:entry 10% exit 90%}",
+            ],
+            [
+                "the offset of a start name is 0% when it is omitted",
+                "a{animation-range-start:entry 0%;animation-range-end:exit 90%}",
+                "a{animation-range:entry exit 90%}",
+            ],
+            [
+                "the offset of an end name is 100% when it is omitted",
+                "a{animation-range-start:entry 10%;animation-range-end:exit 100%}",
+                "a{animation-range:entry 10% exit}",
+            ],
+            [
+                "the end is the name of the start and 100% when it is omitted",
+                "a{animation-range-start:entry 10%;animation-range-end:entry 100%}",
+                "a{animation-range:entry 10%}",
+            ],
+            [
+                "a range name",
+                "a{animation-range:cover 0% cover 100%}",
+                "a{animation-range:cover}",
+            ],
+            [
+                "the end is normal when the start has no name",
+                "a{animation-range-start:10%;animation-range-end:normal}",
+                "a{animation-range:10%}",
+            ],
+            [
+                "the end normal is kept when the start has a name",
+                "a{animation-range-start:entry;animation-range-end:normal}",
+                "a{animation-range:entry normal}",
+            ],
+            [
+                "the start normal is kept before an end name",
+                "a{animation-range-start:normal;animation-range-end:exit}",
+                "a{animation-range:normal exit}",
+            ],
+            [
+                "the start normal is kept before an end offset",
+                "a{animation-range:normal 50%}",
+                "a{animation-range:normal 50%}",
+            ],
+            [
+                "two offsets",
+                "a{animation-range-start:10%;animation-range-end:90%}",
+                "a{animation-range:10% 90%}",
+            ],
+            [
+                "the initial values",
+                "a{animation-range-start:normal;animation-range-end:normal}",
+                "a{animation-range:normal}",
+            ],
+            [
+                "a list of ranges",
+                "a{animation-range:cover 0% cover 100%, entry 10% exit 100%}",
+                "a{animation-range:cover,entry 10% exit}",
+            ],
+            [
+                "a list is repeated to the number of ranges of the start",
+                "a{animation-range-start:entry, exit;animation-range-end:exit}",
+                "a{animation-range:entry exit,exit}",
+            ],
+            [
+                "the lists with another number of items are not merged",
+                "a{animation-range-start:entry;animation-range-end:exit, cover}",
+                "a{animation-range-start:entry;animation-range-end:exit,cover}",
+            ],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{animation-range:entry;animation-range-end:exit 50%}",
+                "a{animation-range:entry exit 50%}",
+            ],
+            [
+                "a math function",
+                "a{animation-range-start:calc(10% + 5px);animation-range-end:exit calc(100% - 5px)}",
+                "a{animation-range:calc(10% + 5px)exit calc(100% - 5px)}",
+            ],
+            [
+                "a longhand is minified",
+                "a{animation-range-start:entry 0%}",
+                "a{animation-range-start:entry}",
+            ],
+            [
+                "the longhands that follow animation are not merged",
+                "a{animation-range:entry;animation:a 1s;animation-range-end:exit}",
+                "a{animation-range:entry;animation:a 1s;animation-range-end:exit}",
+            ],
+            [
+                "a shorthand that contains var() is not merged",
+                "a{animation-range:var(--a);animation-range-end:exit}",
+                "a{animation-range:var(--a);animation-range-end:exit}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, async function () {
+                const result = await transform(input, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+                expect(
+                    (await transform(result.code, { validation: true, lenient: false, minify: false })).errors,
+                ).deep.equals([]);
+            });
+        }
+    });
+
+    describe("font-variant", function () {
+        // [description, input, expected, options, valid]
+        const cases = [
+            [
+                "the longhands are merged",
+                "a{font-variant-ligatures:common-ligatures no-contextual;font-variant-caps:all-small-caps;font-variant-alternates:normal;font-variant-numeric:tabular-nums slashed-zero;font-variant-east-asian:normal;font-variant-position:super;font-variant-emoji:normal}",
+                "a{font-variant:common-ligatures no-contextual all-small-caps tabular-nums slashed-zero super}",
+            ],
+            [
+                "the initial values",
+                "a{font-variant-ligatures:normal;font-variant-caps:normal;font-variant-alternates:normal;font-variant-numeric:normal;font-variant-east-asian:normal;font-variant-position:normal;font-variant-emoji:normal}",
+                "a{font-variant:normal}",
+            ],
+            [
+                "the ligatures none is the whole value",
+                "a{font-variant-ligatures:none;font-variant-caps:normal;font-variant-alternates:normal;font-variant-numeric:normal;font-variant-east-asian:normal;font-variant-position:normal;font-variant-emoji:normal}",
+                "a{font-variant:none}",
+            ],
+            [
+                "the ligatures none is not merged with another value",
+                "a{font-variant-ligatures:none;font-variant-caps:small-caps;font-variant-alternates:normal;font-variant-numeric:normal;font-variant-east-asian:normal;font-variant-position:normal;font-variant-emoji:normal}",
+                "a{font-variant-ligatures:none;font-variant-caps:small-caps;font-variant-alternates:normal;font-variant-numeric:normal;font-variant-east-asian:normal;font-variant-position:normal;font-variant-emoji:normal}",
+            ],
+            [
+                "a keyword of the shorthand is kept",
+                "a{font-variant:none}",
+                "a{font-variant:none}",
+            ],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{font-variant:small-caps;font-variant-numeric:ordinal}",
+                "a{font-variant:small-caps ordinal}",
+            ],
+            [
+                "the ligatures none that follows the shorthand is not merged",
+                "a{font-variant:small-caps;font-variant-ligatures:none}",
+                "a{font-variant:small-caps;font-variant-ligatures:none}",
+            ],
+            [
+                "a value of font-variant that is a value of font is merged into font",
+                "a{font:12px serif;font-variant:small-caps}",
+                "a{font:small-caps 12px serif}",
+            ],
+            [
+                "the caps that follow font are merged into font",
+                "a{font:12px serif;font-variant-caps:small-caps}",
+                "a{font:small-caps 12px serif}",
+            ],
+            [
+                "a value of font-variant that is not a value of font is not merged into font",
+                "a{font:12px serif;font-variant:all-small-caps}",
+                "a{font:12px serif;font-variant:all-small-caps}",
+            ],
+            [
+                "a longhand of font-variant that font resets is not merged into font",
+                "a{font:12px serif;font-variant-numeric:ordinal}",
+                "a{font:12px serif;font-variant-numeric:ordinal}",
+            ],
+            [
+                "the caps are merged into font with the size and the family",
+                "a{font-variant-caps:small-caps;font-size:12px;font-family:serif}",
+                "a{font:small-caps 12px serif}",
+            ],
+            [
+                "an invalid value is kept as it is written",
+                "a{font-variant:none small-caps}",
+                "a{font-variant:none small-caps}",
+                // the input is not valid
+                undefined,
+                false,
+            ],
+            [
+                "normal is the whole value",
+                "a{font-variant:normal small-caps}",
+                "a{font-variant:normal small-caps}",
+                // the input is not valid
+                undefined,
+                false,
+            ],
+            [
+                "a shorthand that contains var() is not merged",
+                "a{font-variant:var(--a);font-variant-caps:small-caps}",
+                "a{font-variant:var(--a);font-variant-caps:small-caps}",
+            ],
+        ];
+
+        for (const [description, input, expected, options, valid = true] of cases) {
+            it(description, async function () {
+                const result = await transform(input, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+
+                if (!valid) {
+                    return;
+                }
+
+                expect(
+                    (await transform(result.code, { validation: true, lenient: false, minify: false })).errors,
+                ).deep.equals([]);
+            });
+        }
+    });
+
+    describe("font-synthesis", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the longhands set to auto are keywords",
+                "a{font-synthesis-weight:auto;font-synthesis-style:none;font-synthesis-small-caps:auto;font-synthesis-position:none}",
+                "a{font-synthesis:weight small-caps}",
+            ],
+            [
+                "the longhands set to none",
+                "a{font-synthesis-weight:none;font-synthesis-style:none;font-synthesis-small-caps:none;font-synthesis-position:none}",
+                "a{font-synthesis:none}",
+            ],
+            [
+                "oblique-only is not a value of the shorthand",
+                "a{font-synthesis-weight:auto;font-synthesis-style:oblique-only;font-synthesis-small-caps:auto;font-synthesis-position:none}",
+                "a{font-synthesis-weight:auto;font-synthesis-style:oblique-only;font-synthesis-small-caps:auto;font-synthesis-position:none}",
+            ],
+            [
+                "a position auto of a longhand declaration is not merged",
+                "a{font-synthesis-weight:auto;font-synthesis-style:auto;font-synthesis-small-caps:auto;font-synthesis-position:auto}",
+                "a{font-synthesis-weight:auto;font-synthesis-style:auto;font-synthesis-small-caps:auto;font-synthesis-position:auto}",
+            ],
+            [
+                "the position of the shorthand is kept",
+                "a{font-synthesis:weight position;font-synthesis-style:auto}",
+                "a{font-synthesis:weight style position}",
+            ],
+            [
+                "a longhand that follows none is merged",
+                "a{font-synthesis:none;font-synthesis-weight:auto}",
+                "a{font-synthesis:weight}",
+            ],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{font-synthesis:weight style;font-synthesis-style:none}",
+                "a{font-synthesis:weight}",
+            ],
+            [
+                "the shorthand overrides the longhands",
+                "a{font-synthesis-position:auto;font-synthesis:weight}",
+                "a{font-synthesis:weight}",
+            ],
+            [
+                "the longhands are not merged when the position is omitted",
+                "a{font-synthesis-weight:auto;font-synthesis-style:none;font-synthesis-small-caps:auto}",
+                "a{font-synthesis-weight:auto;font-synthesis-style:none;font-synthesis-small-caps:auto}",
+            ],
+            [
+                "a keyword of the shorthand is kept",
+                "a{font-synthesis:none}",
+                "a{font-synthesis:none}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, async function () {
+                const result = await transform(input, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+                expect(
+                    (await transform(result.code, { validation: true, lenient: false, minify: false })).errors,
+                ).deep.equals([]);
+            });
+        }
+    });
+
+    describe("offset", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "the longhands are merged, the initial values are omitted",
+                "a{offset-position:normal;offset-path:path('M0 0');offset-distance:50%;offset-rotate:auto;offset-anchor:auto}",
+                "a{offset:path('M0 0')50%}",
+            ],
+            [
+                "every value",
+                "a{offset-position:left top;offset-path:url(#p);offset-distance:10px;offset-rotate:reverse 45deg;offset-anchor:center}",
+                "a{offset:left top url(#p)10px reverse 45deg/center}",
+            ],
+            [
+                "the initial values",
+                "a{offset-position:normal;offset-path:none;offset-distance:0;offset-rotate:auto;offset-anchor:auto}",
+                "a{offset:normal}",
+            ],
+            [
+                "a position",
+                "a{offset-position:auto;offset-path:none;offset-distance:0;offset-rotate:auto;offset-anchor:auto}",
+                "a{offset:auto}",
+            ],
+            [
+                "the path is written before a distance",
+                "a{offset-position:normal;offset-path:none;offset-distance:50%;offset-rotate:auto;offset-anchor:auto}",
+                "a{offset:none 50%}",
+            ],
+            [
+                "a length before the path is a position",
+                "a{offset:10px 20px}",
+                "a{offset:10px 20px}",
+            ],
+            [
+                "a length after the path is a distance",
+                "a{offset:path('M0 0') 10px}",
+                "a{offset:path('M0 0')10px}",
+            ],
+            [
+                "the initial values of the shorthand are omitted",
+                "a{offset:path('M0 0') 0 auto}",
+                "a{offset:path('M0 0')}",
+            ],
+            [
+                "a zero rotation is omitted",
+                "a{offset:ray(45deg) border-box 10% auto 0deg}",
+                "a{offset:ray(45deg)border-box 10%}",
+            ],
+            [
+                "a longhand that follows the shorthand is merged",
+                "a{offset:path('M0 0');offset-distance:20%}",
+                "a{offset:path('M0 0')20%}",
+            ],
+            [
+                "a rotation that follows a position is written after a path",
+                "a{offset:10px;offset-rotate:reverse}",
+                "a{offset:10px none reverse}",
+            ],
+            [
+                "the anchor follows a position",
+                "a{offset:left 10px top 20px / right}",
+                "a{offset:left 10px top 20px/right}",
+            ],
+            [
+                "a keyword of the shorthand is kept",
+                "a{offset:none}",
+                "a{offset:none}",
+            ],
+            [
+                "a shorthand that contains var() is not merged",
+                "a{offset:var(--a);offset-distance:10px}",
+                "a{offset:var(--a);offset-distance:10px}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, async function () {
+                const result = await transform(input, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+                expect(
+                    (await transform(result.code, { validation: true, lenient: false, minify: false })).errors,
+                ).deep.equals([]);
+            });
+        }
+    });
+
+    describe("font: the values that precede the size", function () {
+        // [description, input, expected, options]
+        const cases = [
+            [
+                "a keyword that follows the size is a family name",
+                "a{font:12px/1 Foo bold}",
+                "a{font:12px/1 Foo bold}",
+            ],
+            [
+                "normal that follows the size is a family name",
+                "a{font:12px Foo normal}",
+                "a{font:12px Foo normal}",
+            ],
+            [
+                "the values that precede the size are minified",
+                "a{font:italic small-caps bold 12px serif}",
+                "a{font:italic small-caps 700 12px serif}",
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, async function () {
+                const result = await transform(input, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+                expect(
+                    (await transform(result.code, { validation: true, lenient: false, minify: false })).errors,
+                ).deep.equals([]);
+            });
+        }
+    });
+
+    describe("declarations that are not merged", function () {
+        // [description, input, expected]
+        const cases = [
+            [
+                "a declaration of a shorthand that follows a declaration that is not valid is not moved before it",
+                "a{transition:opacity 1s;transition:foo(1) 2s;transition:color 3s}",
+                "a{transition:foo(1)2s;transition:color 3s}",
+            ],
+            [
+                "a longhand that follows a declaration that is not valid is not moved before it",
+                "a{transition:opacity 1s;transition-delay:1s;transition:foo(1);transition-duration:2s}",
+                "a{transition:opacity 1s 1s;transition:foo(1);transition-duration:2s}",
+            ],
+            [
+                "the longhands of a set that follow a declaration that is not valid are not moved before it",
+                "a{margin-top:1px;margin-left:foo(1);margin-right:1px;margin-bottom:1px;margin-left:1px}",
+                "a{margin-top:1px;margin-left:foo(1);margin-right:1px;margin-bottom:1px;margin-left:1px}",
+            ],
+            [
+                "a declaration whose duplicates are preserved",
+                "a{mask-border:url(a.png) 30;mask-border:url(b.png) 20;mask-border-width:2px}",
+                "a{mask-border:url(a.png)30;mask-border:url(b.png)20;mask-border-width:2px}",
+                { removeDuplicateDeclarations: ["mask-border"] },
+            ],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, async function () {
+                const result = await transform(input, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+            });
+        }
+    });
+
     describe("contain-intrinsic-size", function () {
         // [description, input, expected, options]
         const cases = [

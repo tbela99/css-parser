@@ -18,6 +18,10 @@ const shorthands: Set<string> = new Set([
     "view-timeline",
     "scroll-timeline",
     "-webkit-text-stroke",
+    "-webkit-mask-box-image",
+    "animation-range",
+    "font-synthesis",
+    "offset",
 ]);
 
 /**

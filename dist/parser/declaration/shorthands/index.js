@@ -24,6 +24,10 @@ const shorthands = new Set([
     "view-timeline",
     "scroll-timeline",
     "-webkit-text-stroke",
+    "-webkit-mask-box-image",
+    "animation-range",
+    "font-synthesis",
+    "offset",
 ]);
 /**
  * the model of a group of declarations

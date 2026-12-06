@@ -70,12 +70,23 @@ export interface ValidationOptions {
     nestedRule?: boolean;
 
     /**
-     * Enable CSS validation
+     * the handling of the declarations that fail the syntax validation. the declarations used to compute a shorthand
+     * are always validated
+     *
+     * - `true`: every declaration is validated. a declaration that fails the validation is marked
+     *   `EnumAstNodeStatus.Invalid` and dropped, an error is reported
+     * - `false` (default): the other declarations are not validated. a declaration that fails the validation is marked
+     *   `EnumAstNodeStatus.ValidationFailed` and preserved
      */
     validation?: boolean;
 
     /**
-     * Lenient validation. retain nodes that failed validation
+     * the handling of the unknown declarations and at-rules: the properties, the descriptors and the at-rules that have
+     * no syntax definition, whatever the value of `validation`
+     *
+     * - `true` (default): the unknown nodes are preserved (`foo: #333`, `@unknown {}`), marked
+     *   `EnumAstNodeStatus.Unknown`
+     * - `false`: the unknown nodes are rejected, an error is reported
      */
     lenient?: boolean;
 
@@ -1081,6 +1092,11 @@ export declare interface VariableScopeInfo {
      * Replaceable
      */
     replaceable: boolean;
+    /**
+     * the variable is still referenced: a declaration is kept as it is written because its substitution produced an
+     * invalid value. the declaration of the variable is not removed
+     */
+    referenced?: boolean;
     /**
      * Declaration node
      */

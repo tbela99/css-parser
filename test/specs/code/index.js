@@ -31,6 +31,8 @@ export * as shorthand from './shorthand.js';
 export * as cascade from './cascade.js';
 export * as cascadeShorthands from './cascade-shorthands.js';
 export * as cascadeShorthands2 from './cascade-shorthands-2.js';
+export * as cascadeAnimationRange from './cascade-animation-range.js';
+export * as cascadeShorthands3 from './cascade-shorthands-3.js';
 export * as cascadeValues from './cascade-values.js';
 export * as sourceMap from './sourcemaps.js';
 export * as vars from './vars.js';

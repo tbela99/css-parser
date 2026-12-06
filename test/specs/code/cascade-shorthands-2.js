@@ -1,5 +1,6 @@
 /**
- * differential test of the shorthand computation of mask, mask-border, -webkit-border-before and contain-intrinsic-size:
+ * differential test of the shorthand computation of mask, mask-border, -webkit-mask-box-image, -webkit-border-before and
+ * contain-intrinsic-size:
  * random declarations are minified, the values of the longhands set by the input and by the output are compared with a
  * reference cascade. the minified declarations are valid
  */
@@ -366,6 +367,8 @@ export function run(describe, expect, it, transform) {
             // mask resets mask-border
             mask: [[...MASK, ...MASK_BORDER], mask],
             "mask-border": [MASK_BORDER, maskBorder],
+            // the legacy alias of mask-border
+            "-webkit-mask-box-image": [MASK_BORDER, maskBorder],
             "-webkit-border-before": [BORDER_BEFORE, borderBefore],
             "contain-intrinsic-size": [INTRINSIC_SIZE, intrinsicSize],
         };
@@ -596,6 +599,28 @@ export function run(describe, expect, it, transform) {
 
             return groups.length === 0 ? pick(sources) : shuffle(groups).join(" ");
         };
+        // the image, the slice and the repeat, or a value of mask-border
+        const webkitMaskBoxImage = () => {
+            if (random() < 0.2) {
+                return maskBorder();
+            }
+
+            const groups = [];
+
+            if (random() < 0.7) {
+                groups.push(pick(sources));
+            }
+
+            if (random() < 0.6) {
+                groups.push(slice());
+            }
+
+            if (random() < 0.5) {
+                groups.push(several(repeats, 2));
+            }
+
+            return groups.length === 0 ? pick(sources) : shuffle(groups).join(" ");
+        };
         const borderBefore = () => {
             const parts = [];
 
@@ -656,8 +681,21 @@ export function run(describe, expect, it, transform) {
                 result = ["mask-border-repeat", several(repeats, 2)];
             } else if (r < 0.33) {
                 result = ["mask-border-mode", pick(modes)];
-            } else if (r < 0.34) {
-                result = ["-webkit-mask-box-image-slice", slice()];
+            } else if (r < 0.4) {
+                const w = random();
+
+                // the legacy alias and its longhands
+                if (w < 0.3) {
+                    result = ["-webkit-mask-box-image", webkitMaskBoxImage()];
+                } else if (w < 0.5) {
+                    result = ["-webkit-mask-box-image-source", pick(sources)];
+                } else if (w < 0.7) {
+                    result = ["-webkit-mask-box-image-slice", slice()];
+                } else if (w < 0.85) {
+                    result = ["-webkit-mask-box-image-repeat", several(repeats, 2)];
+                } else {
+                    result = ["-webkit-mask-box-image-width", several(imageWidths, 4)];
+                }
             } else if (r < 0.44) {
                 result = ["-webkit-border-before", borderBefore()];
             } else if (r < 0.5) {
@@ -698,7 +736,7 @@ export function run(describe, expect, it, transform) {
         return Array.from({ length: count }, () => Array.from({ length: 1 + Math.floor(random() * 8) }, declaration));
     }
 
-    describe("shorthand cascade: mask, mask-border, -webkit-border-before, contain-intrinsic-size", function () {
+    describe("shorthand cascade: mask, mask-border, -webkit-mask-box-image, -webkit-border-before, contain-intrinsic-size", function () {
         for (const seed of [1, 2, 3, 4]) {
             it(`the minified declarations set the same values #${seed}`, async function () {
                 const failures = [];

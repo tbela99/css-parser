@@ -13,7 +13,7 @@ import { ColorStatus } from '../../syntax/color/utils/validate.js';
 import { getSyntaxRule, getParsedSyntax } from '../../validation/config.js';
 import { matchDeclarationSyntax, trimArray } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from '../../validation/parser/typedef.js';
-import { lowercase, equalsIgnoreCase } from './text.js';
+import { equalsIgnoreCase, lowercase } from './text.js';
 import { buildExpression } from '../../ast/math/expression.js';
 import { splitTokenList } from '../../validation/utils/list.js';
 
@@ -91,6 +91,65 @@ function createDeclarationNode(arena, name, tokens, state, errors) {
     return node;
 }
 /**
+ * the syntax of a declaration: the syntax of the property, or of the descriptor of the at-rule that contains it. null
+ * when the property or the descriptor is not known
+ * @param nam the name of the declaration
+ * @param isAtRule the declaration is in the block of an at-rule
+ * @param parentNam the name of the at-rule
+ */
+function getDeclarationSyntax(nam, isAtRule, parentNam) {
+    let rules;
+    let syntaxRules = null;
+    if (isAtRule && parentNam !== "import" && parentNam !== "supports" && parentNam !== "media") {
+        // check @at-rule description
+        // pick up the syntax or reject immediately
+        // else do this
+        rules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
+        if (rules != null) {
+            const propertyDescriptors = rules.getPropertyDescriptors();
+            if (propertyDescriptors != null) {
+                syntaxRules = propertyDescriptors[lowercase(nam)];
+            }
+            else {
+                syntaxRules =
+                    rules.acceptAnyDeclaration && rules.acceptAnyRule
+                        ? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
+                        : rules.getBlockRules();
+            }
+        }
+    }
+    else {
+        syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+    }
+    // <declaration-list>, <declaration-rule-list> or <block-contents>
+    // else
+    if (syntaxRules == null ||
+        (syntaxRules.length === 1 &&
+            syntaxRules[0].typ === ValidationTokenEnum.PropertyType &&
+            (syntaxRules[0].val === "declaration-list" ||
+                syntaxRules[0].val === "declaration-rule-list" ||
+                syntaxRules[0].val === "block-contents"))) {
+        if (isAtRule &&
+            (parentNam === "swash" ||
+                parentNam === "annotation" ||
+                parentNam === "ornaments" ||
+                parentNam === "stylistic" ||
+                parentNam === "historical-forms")) {
+            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident");
+        }
+        else if (isAtRule && parentNam === "styleset") {
+            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-list");
+        }
+        else if (isAtRule && parentNam === "character-variant") {
+            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-character-variant");
+        }
+        else {
+            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+        }
+    }
+    return syntaxRules ?? null;
+}
+/**
  * Parse declaration
  * @param arena
  * @param tokens
@@ -105,7 +164,6 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     // parent at-rule name
     const isAtRule = parent != null && typeof parent === "number" && arena.dataTypes[parent] === EnumToken.AtRuleNodeType;
     const parentNam = isAtRule ? arena.resolveString(arena.name[parent]) : null;
-    let rules = null;
     let syntaxRules = null;
     let success = true;
     // the value contains a color whose arguments are invalid: the declaration is invalid
@@ -149,55 +207,10 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
         end--;
     }
     tokens = tokens.slice(start, end);
+    // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
     // inlined: arena.typeOf(name)
-    if (validate && arena.dataTypes[name] === EnumToken.IdenTokenType) {
-        if (isAtRule && parentNam !== "import" && parentNam !== "supports" && parentNam !== "media") {
-            // check @at-rule description
-            // pick up the syntax or reject immediately
-            // else do this
-            rules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
-            if (rules != null) {
-                const propertyDescriptors = rules.getPropertyDescriptors();
-                if (propertyDescriptors != null) {
-                    syntaxRules = propertyDescriptors[lowercase(nam)];
-                }
-                else {
-                    syntaxRules =
-                        rules.acceptAnyDeclaration && rules.acceptAnyRule
-                            ? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
-                            : rules.getBlockRules();
-                }
-            }
-        }
-        else {
-            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
-        }
-        // <declaration-list>, <declaration-rule-list> or <block-contents>
-        // else
-        if (syntaxRules == null ||
-            (syntaxRules.length === 1 &&
-                syntaxRules[0].typ === ValidationTokenEnum.PropertyType &&
-                (syntaxRules[0].val === "declaration-list" ||
-                    syntaxRules[0].val === "declaration-rule-list" ||
-                    syntaxRules[0].val === "block-contents"))) {
-            if (isAtRule &&
-                (parentNam === "swash" ||
-                    parentNam === "annotation" ||
-                    parentNam === "ornaments" ||
-                    parentNam === "stylistic" ||
-                    parentNam === "historical-forms")) {
-                syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident");
-            }
-            else if (isAtRule && parentNam === "styleset") {
-                syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-list");
-            }
-            else if (isAtRule && parentNam === "character-variant") {
-                syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-character-variant");
-            }
-            else {
-                syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
-            }
-        }
+    if (validate && arena.dataTypes[name] === EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)) {
+        syntaxRules = getDeclarationSyntax(nam, isAtRule, parentNam);
     }
     // inlined: arena.typeOf(name)
     if (tokens.length === 0 &&
@@ -383,18 +396,24 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                                 arena.colorType[tokens[index]] === ColorType.LIGHT_DARK)) {
                             arena.colorType[tokens[index]] = ColorType.NONE;
                             arena.unit[tokens[index]] = unit;
-                            success = false;
                             arena.dataTypes[tokens[index]] = EnumToken.FunctionTokenType;
-                            errors.push({
-                                action: "drop",
-                                message: `invalid color`,
-                                node: tokens[index],
-                                // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
-                                location: [
-                                    options.source.file,
-                                    ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
-                                ],
-                            });
+                            // a legacy Microsoft filter named like a color function (`name=value` arguments) is a value
+                            // of the syntax of the declaration: `filter: alpha(opacity=50)`
+                            // (`<-ms-filter-function-legacy>`). the other functions are invalid colors
+                            if (result?.success !== true ||
+                                arena.findToken(tokens[index], (arena, t) => arena.dataTypes[t] === EnumToken.DelimTokenType) == null) {
+                                success = false;
+                                errors.push({
+                                    action: "drop",
+                                    message: `invalid color`,
+                                    node: tokens[index],
+                                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                    location: [
+                                        options.source.file,
+                                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                    ],
+                                });
+                            }
                         }
                     }
                     stack.pop();
@@ -486,9 +505,25 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
         }
     }
     // inlined: arena.typeOf(name)
-    if (validate && syntaxRules == null && arena.dataTypes[name] === EnumToken.IdenTokenType) {
+    // an unknown declaration: the property, or the descriptor of the at-rule, has no syntax definition. it is looked up
+    // when the declarations are validated, or when the unknown declarations are rejected (`lenient: false`). it is
+    // preserved in lenient mode. `composes` is a declaration of the CSS modules
+    if (arena.dataTypes[name] === EnumToken.IdenTokenType &&
+        !equalsIgnoreCase("composes", nam) &&
+        (validate
+            ? syntaxRules == null
+            : options.lenient === false && getDeclarationSyntax(nam, isAtRule, parentNam) == null)) {
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
+        }
+        if (options.lenient === false && !invalidColor) {
+            errors.push({
+                action: "drop",
+                message: "unknown declaration",
+                node: name,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(name))
+                location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(name))],
+            });
         }
         return createDeclarationNode(arena, name, tokens, (invalidColor ? EnumAstNodeStatus.Invalid : EnumAstNodeStatus.Unknown) |
             (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
@@ -521,13 +556,17 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     if (tokens.length > 0) {
         arena.spanLocation(name, name, tokens[tokens.length - 1]);
     }
+    // a declaration that does not match its syntax is invalid when the declarations are validated (`validation: true`):
+    // it is dropped, like the error says. a visitor may preserve it with the state `ValidationFailed`
     let state = invalidColor
         ? EnumAstNodeStatus.Invalid
         : success
             ? result == null
                 ? EnumAstNodeStatus.Unvalidated
                 : EnumAstNodeStatus.Validated
-            : EnumAstNodeStatus.ValidationFailed;
+            : validate
+                ? EnumAstNodeStatus.Invalid
+                : EnumAstNodeStatus.ValidationFailed;
     if (hasImportantFlag) {
         state |= EnumAstNodeStatus.ImportantDeclaration;
     }

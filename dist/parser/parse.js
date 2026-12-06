@@ -3014,14 +3014,15 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
     const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
     const blockAllowed = syntaxRules?.getBlockRules() != null;
     if (syntaxRules == null) {
+        const result = matchGenericSyntax(arena, stream, options);
+        // an unknown at-rule is preserved in lenient mode, it is rejected otherwise
         errors.push({
-            action: "drop",
+            action: result.success && options.lenient !== false ? "ignore" : "drop",
             node: atRule,
             // inlined: options.source!.getSourceLocation(arena.getSpanStart(atRule))
             location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(atRule))],
             message: "unknown at-rule",
         });
-        const result = matchGenericSyntax(arena, stream, options);
         atRuleTokens = parseTokens(arena, stream);
         atRuleState = result.success ? EnumAstNodeStatus.Unknown : EnumAstNodeStatus.Invalid;
         atRuleErrors = result.success ? [errors[errors.length - 1]] : [errors[errors.length - 1], ...result.errors];
