@@ -63,7 +63,7 @@ tailwind.css, TypeScript library:
 
 | File:  tailwind.css   | fastMode           | Default settings          |
 | --------------------- | ------------------ | ------------------------- |
-| Size: 2,380,419 bytes | 1,888,460 bytes    | 1,624,148 bytes           |
+| Size: 2,380,419 bytes | 1,888,365 bytes    | 1,624,048 bytes           |
 | Time                  | 98.59 ms           | 170.53 ms                 |
 | Size reduction        | -20.7%             | -31.8%                    |
 

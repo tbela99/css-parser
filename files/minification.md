@@ -141,19 +141,13 @@ console.log(result.code);
 Output:
 
 ```css
-:root {
- /* --size-0: 100px */
- /* --size-1: hypot(var(--size-0)) */
- /* --size-2: hypot(var(--size-0),var(--size-0)) */
- /* --size-3: hypot(calc(var(--size-0)*1.5),calc(var(--size-0)*2)) */
-}
 .one {
  width: 100px;
  height: 100px
 }
 .two {
- width: 141px;
- height: 141px
+ width: 141.421356px;
+ height: 141.421356px
 }
 .three {
  width: 250px;
@@ -608,12 +602,12 @@ Output:
 
 ```css
 .table {
-    border-collapse: collapse;
-    width: 100%
+ border-collapse: collapse;
+ width: 100%
 }
-.table:is(td,th,tr) {
-    border: 1px solid #ddd;
-    padding: 8px
+.table :is(td,th,tr) {
+ border: 1px solid #ddd;
+ padding: 8px
 }
 ```
 
@@ -624,7 +618,7 @@ When enabled, css rules are automatically nested whenever possible.
 
 ```ts
 
-import {transform} from '@tbela99/css-parser';
+import {transform, ColorType} from '@tbela99/css-parser';
 
 const css = `
 
@@ -653,7 +647,7 @@ const css = `
 const result = await transform(css, {
 
             beautify: true,
-    convertColor: ColorType.OKLCH
+            convertColor: ColorType.OKLCH
         }
 );
 
@@ -665,33 +659,36 @@ Output:
 
 ```css
 .table {
-    border-collapse: collapse;
-    width: 100%;
-    & td,& th {
-        border: 1px solid oklch(.897547 0 0);
-        padding: 8px
-    }
-    & tr {
-        &:nth-child(2n) {
-            background-color: oklch(.961151 0 0)
-        }
-        &:hover {
-            background-color: oklch(.897547 0 0)
-        }
-    }
-    & th {
-        padding-top: 12px;
-        padding-bottom: 12px;
-        text-align: left;
-        background-color: oklch(.673098 .162442 144.208);
-        color: oklch(1 0 0)
-    }
+ border-collapse: collapse;
+ width: 100%;
+ & td,& th {
+  border: 1px solid oklch(.897547 0 0);
+  padding: 8px
+ }
+ & tr {
+  &:nth-child(2n) {
+   background-color: oklch(.961151 0 0)
+  }
+  &:hover {
+   background-color: oklch(.897547 0 0)
+  }
+ }
+ & th {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  text-align: left;
+  background-color: oklch(.673098 .162442 144.208259);
+  color: oklch(1 0 0)
+ }
 }
 ```
 
 ### Shorthands
 
-Shorthand properties are computed and default values are removed.
+Shorthand properties are computed and default values are removed. The longhands are merged into the shorthand when
+every longhand is declared: the default values are only applied when a shorthand is expanded, `margin-top: 1px;
+margin-left: 2px` is kept. A shorthand overrides the longhands declared before it, `margin-top: 1px; margin: 2px` is
+`margin: 2px`.
 
 ```ts
 import {transform} from '@tbela99/css-parser';
@@ -739,7 +736,7 @@ Below is the list of computed shorthands properties. Minification is fully suppo
 - [x] border-block-start
 - [x] border-block-width
 - [x] border-block-style
-- [x] boder-block-color
+- [x] border-block-color
 - [x] border-bottom
 - [x] border-color
 - [x] border-image
@@ -765,7 +762,7 @@ Below is the list of computed shorthands properties. Minification is fully suppo
 - [x] font-synthesis
 - [x] font-variant
 - [x] gap
-- [ ] grid
+- [x] grid
 - [x] grid-area
 - [x] grid-column
 - [x] grid-row
@@ -786,21 +783,21 @@ Below is the list of computed shorthands properties. Minification is fully suppo
 - [x] padding
 - [x] padding-block
 - [x] padding-inline
-- [ ] place-content
-- [ ] place-items
-- [ ] place-self
-- [ ] position-try
+- [x] place-content
+- [x] place-items
+- [x] place-self
+- [x] position-try
 - [x] scroll-margin
 - [x] scroll-margin-block
 - [x] scroll-margin-inline
 - [x] scroll-padding
-- [x] scroll-paddng-block
-- [x] scroll-paddng-inline
+- [x] scroll-padding-block
+- [x] scroll-padding-inline
 - [x] scroll-timeline
-- [ ] text-box
+- [x] text-box
 - [x] text-decoration
 - [x] text-emphasis
-- [ ] text-wrap
+- [x] text-wrap
 - [x] transition
 - [x] view-timeline
 - [x] -webkit-text-stroke

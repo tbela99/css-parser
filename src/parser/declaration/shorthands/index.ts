@@ -22,6 +22,7 @@ const shorthands: Set<string> = new Set([
     "animation-range",
     "font-synthesis",
     "offset",
+    "position-try",
 ]);
 
 /**

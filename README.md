@@ -102,11 +102,11 @@ A sample result:
 
 | File                           | ligthningcss  | CSS Parser    |
 | ------------------------------ | ------------- | ------------- |
-| tailwind.css - 2380419 bytes   | 1864728 bytes | 1624148 bytes |
-| bootstrap-4.css - 200078 bytes | 153616 bytes  | 144391 bytes  |
-| bootstrap-5.css - 205484 bytes | 159987 bytes  | 150764 bytes  |
+| tailwind.css - 2380419 bytes   | 1864728 bytes | 1624048 bytes |
+| bootstrap-4.css - 200078 bytes | 153616 bytes  | 144512 bytes  |
+| bootstrap-5.css - 205484 bytes | 159987 bytes  | 150778 bytes  |
 
-On the [complete benchmark suite](https://tbela99.github.io/css-parser/benchmark/index.html), css-parser generated a total output size of 2,157,410 bytes, compared to 2,426,883 bytes for Lightning CSS and larger outputs for all other tested minifiers. 
+On the [complete benchmark suite](https://tbela99.github.io/css-parser/benchmark/index.html), css-parser generated a total output size of 2,157,611 bytes, compared to 2,426,883 bytes for Lightning CSS and larger outputs for all other tested minifiers. 
 While some tools prioritize raw execution speed, css-parser focuses on maximizing compression while preserving stylesheet semantics, resulting in consistently smaller production bundles.
 
 ## Minification performance vs execution speed
@@ -344,7 +344,7 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] border-block-start
 - [x] border-block-width
 - [x] border-block-style
-- [x] boder-block-color
+- [x] border-block-color
 - [x] border-bottom
 - [x] border-color
 - [x] border-image
@@ -370,7 +370,7 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] font-synthesis
 - [x] font-variant
 - [x] gap
-- [ ] grid
+- [x] grid
 - [x] grid-area
 - [x] grid-column
 - [x] grid-row
@@ -391,21 +391,21 @@ See [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide
 - [x] padding
 - [x] padding-block
 - [x] padding-inline
-- [ ] place-content
-- [ ] place-items
-- [ ] place-self
-- [ ] position-try
+- [x] place-content
+- [x] place-items
+- [x] place-self
+- [x] position-try
 - [x] scroll-margin
 - [x] scroll-margin-block
 - [x] scroll-margin-inline
 - [x] scroll-padding
-- [x] scroll-paddng-block
-- [x] scroll-paddng-inline
+- [x] scroll-padding-block
+- [x] scroll-padding-inline
 - [x] scroll-timeline
-- [ ] text-box
+- [x] text-box
 - [x] text-decoration
 - [x] text-emphasis
-- [ ] text-wrap
+- [x] text-wrap
 - [x] transition
 - [x] view-timeline
 - [x] -webkit-text-stroke

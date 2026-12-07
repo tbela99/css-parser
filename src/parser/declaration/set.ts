@@ -195,6 +195,13 @@ export class PropertySet {
         this.declarations = new Map<string, AstDeclaration>();
     }
 
+    /**
+     * the values of the shorthand are a comma separated list: the items are expanded and merged separately
+     */
+    protected isList(): boolean {
+        return this.config.multiple === true && this.config.separator?.typ === "Comma";
+    }
+
     add(declaration: AstDeclaration): this {
         const arena: AstArena = this.arena;
         const nam: string = arena.resolveString(arena.name[declaration]);
@@ -261,8 +268,9 @@ export class PropertySet {
                         }
 
                         if (
-                            typ === EnumToken.LiteralTokenType &&
-                            arena.resolveString(arena.stringValue[token]) === this.config.separator?.val
+                            (typ === EnumToken.LiteralTokenType &&
+                                arena.resolveString(arena.stringValue[token]) === this.config.separator?.val) ||
+                            (typ === EnumToken.CommaTokenType && this.isList())
                         ) {
                             tokens.push([]);
                             current++;
@@ -291,7 +299,14 @@ export class PropertySet {
                             const node: AstDeclaration = this.declarations.get(property)!;
 
                             if (arena.firstToken[node] !== 0) {
-                                arena.appendToken(node, arena.createToken(EnumToken.WhitespaceTokenType));
+                                // the items of a list are separated by commas: `view-timeline-inset: 1px 2px, 3px`
+                                // is `view-timeline-inset-start: 1px, 3px; view-timeline-inset-end: 2px, 3px`
+                                arena.appendToken(
+                                    node,
+                                    arena.createToken(
+                                        this.isList() ? EnumToken.CommaTokenType : EnumToken.WhitespaceTokenType,
+                                    ),
+                                );
                             }
 
                             arena.appendToken(node, arena.clone(values[index], true));
@@ -466,8 +481,27 @@ export class PropertySet {
                             val.push(...component);
                         }
                     }
-                } else if (this.config.separator == null) {
-                    dedup(arena, [val]);
+                } else if (this.config.separator == null || this.isList()) {
+                    // each item of a list is minified: `view-timeline-inset: 10px 10px, auto auto` is `10px, auto`
+                    const items: Token[][] = [[]];
+
+                    for (const token of val) {
+                        if (arena.dataTypes[token] === EnumToken.CommaTokenType) {
+                            items.push([]);
+                        } else {
+                            items[items.length - 1].push(token);
+                        }
+                    }
+
+                    val.length = 0;
+
+                    for (const item of dedup(arena, items)) {
+                        if (val.length > 0) {
+                            val.push(arena.createToken(EnumToken.CommaTokenType));
+                        }
+
+                        val.push(...item);
+                    }
                 }
 
                 // inlined: arena.setTokens(values[0], ...val.reduce((acc: Token[], curr: Token) => { if (acc.length > 0) { acc.push(arena.createToken(EnumToken.WhitespaceTokenType)); } acc.push(curr); return acc; }, <Token[]>[]))
@@ -565,7 +599,11 @@ export class PropertySet {
                 const id: AstDeclaration | undefined = this.declarations.get(property);
 
                 for (const token of id == null ? [] : arena.tokens(id)) {
-                    if (arena.dataTypes[token] === EnumToken.WhitespaceTokenType) {
+                    // the items of a list are separated by commas
+                    if (
+                        arena.dataTypes[token] === EnumToken.WhitespaceTokenType ||
+                        (arena.dataTypes[token] === EnumToken.CommaTokenType && this.isList())
+                    ) {
                         continue;
                     }
 
@@ -599,7 +637,11 @@ export class PropertySet {
                             }
 
                             if (acc.length > 0) {
-                                acc.push(arena.createToken(EnumToken.LiteralTokenType, this.config.separator.val));
+                                acc.push(
+                                    this.isList()
+                                        ? arena.createToken(EnumToken.CommaTokenType)
+                                        : arena.createToken(EnumToken.LiteralTokenType, this.config.separator.val),
+                                );
                             }
 
                             for (const token of curr) {

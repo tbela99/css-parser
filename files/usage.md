@@ -496,12 +496,10 @@ table.colortable {
     }
 }`;
 
-result = await transform(css, {
+const result = await transform(css, {
 
     beautify: true,
     expandNestingRules: true
-    }
-
 });
 
 console.log(result.code);
@@ -510,23 +508,19 @@ console.log(result.code);
 output
 
 ```css
-
 table.colortable td {
-    text-align: center;
+ text-align: center
 }
-
 table.colortable td.c {
-    text-transform: uppercase;
+ text-transform: uppercase
 }
-
-table.colortable td:first-child, table.colortable td:first-child + td {
-    border: 1px solid black;
+table.colortable td:is(:first-child,:first-child+td) {
+ border: 1px solid #000
 }
-
 table.colortable th {
-    text-align: center;
-    background: black;
-    color: white;
+ text-align: center;
+ background: #000;
+ color: #fff
 }
 ```
 
@@ -547,11 +541,10 @@ button {
 	);
 }`;
 
-result = await transform(css, {
+const result = await transform(css, {
 
     beautify: true,
     expandIfSyntax: true
-    }
 });
 
 console.log(result.code);
@@ -561,15 +554,15 @@ output
 
 ```css
 button {
- background: linear-gradient(to bottom,#fff,#ccc);
+ background: linear-gradient(#fff,#ccc);
  @media (min-width:768px) {
-  background: linear-gradient(to right,#fff,#ccc);
+  background: linear-gradient(90deg,#fff,#ccc);
   @container style(--dark-mode) {
-   background: linear-gradient(to right,#333,#000)
+   background: linear-gradient(90deg,#333,#000)
   }
  }
  @container style(--dark-mode) {
-  background: linear-gradient(to bottom,#333,#000)
+  background: linear-gradient(#333,#000)
  }
 }
 ```

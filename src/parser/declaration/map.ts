@@ -894,6 +894,30 @@ export class PropertyMap {
                     }
 
                     arena.setTokenList(declaration, result);
+
+                    // the values separated by a whitespace are the key of the mapping, whatever whitespace is written:
+                    // `grid-template: none/none` is `none / none`, mapped to `none`
+                    if (this.config.mapping != null) {
+                        const key: string = arena
+                            .tokens(declaration)
+                            .filter(
+                                (t: Token): boolean =>
+                                    arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+                                    arena.dataTypes[t] !== EnumToken.CommentTokenType,
+                            )
+                            .map((t: Token): string => renderValue(arena, t, { minify: true, removeComments: true }))
+                            .join(" ");
+
+                        if (key in this.config.mapping) {
+                            arena.setTokenList(
+                                declaration,
+                                this.memo == null
+                                    ? parseString(this.arena, <string>this.config.mapping[key])
+                                    : this.memo.parse(this.arena, <string>this.config.mapping[key]),
+                            );
+                        }
+                    }
+
                     return declaration;
                 };
 
@@ -1095,39 +1119,21 @@ export class PropertyMap {
                 <string[]>[],
             );
 
-            // grid-template
+            // grid-template: `<rows> / <columns>` when there are no areas, the track size of each row follows its string
+            // otherwise (`'a' 10px 'b' 20px / 1fr`), the line names are kept where they are. the declarations are kept
+            // when the rows are not a track size by string
             if (this.config.shorthand === "grid-template" && patterns.length === Object.keys(tokens).length) {
-                const k: number = tokens[patterns[0]][0].length;
-                const l: number = tokens[patterns[1]][0].length;
-                const j: number = k < l ? k : l;
-
-                const result: Token[] = [];
-
-                let i: number;
-
-                for (i = 0; i < j; i++) {
-                    if (i < k) {
-                        result.push(tokens[patterns[0]][0][i]);
-                    }
-
-                    if (i < l) {
-                        result.push(tokens[patterns[1]][0][i]);
-                    }
-                }
-
-                if (j < k) {
-                    result.push(...tokens[patterns[0]][0].slice(j));
-                }
-
-                if (j < l) {
-                    result.push(...tokens[patterns[1]][0].slice(j));
-                }
-
-                const separator = this.config.properties[patterns[2]]?.prefix as TokenConfig;
-
-                result.push(
-                    configToken(arena, separator),
-                    ...tokens[patterns[2]][0].reduce((acc: Token[], curr: Token): Token[] => {
+                const areas: Token[] = tokens[patterns[0]][0];
+                const rows: Token[] = tokens[patterns[1]][0];
+                const columns: Token[] = tokens[patterns[2]][0];
+                const keyword = (values: Token[], value: string): boolean =>
+                    values.length === 1 &&
+                    arena.dataTypes[values[0]] === EnumToken.IdenTokenType &&
+                    arena.stringEqualsIgnoreCase(arena.stringValue[values[0]], value);
+                // the values of a track list separated by a whitespace, like the shorthands computed from their
+                // properties: `1fr 2fr`
+                const spaced = (values: Token[]): Token[] =>
+                    values.reduce((acc: Token[], curr: Token): Token[] => {
                         if (acc.length > 0) {
                             acc.push(arena.createToken(EnumToken.WhitespaceTokenType));
                         }
@@ -1135,18 +1141,64 @@ export class PropertyMap {
                         acc.push(curr);
 
                         return acc;
-                    }, [] as Token[]),
-                );
+                    }, [] as Token[]);
+                const separator: TokenConfig = this.config.properties[patterns[2]]?.prefix as TokenConfig;
+                let result: Token[] | null = null;
 
-                const declaration: AstDeclaration = arena.clone(declarations.get(patterns[0]) as AstDeclaration);
+                if (keyword(areas, "none")) {
+                    result =
+                        keyword(rows, "none") && keyword(columns, "none")
+                            ? [areas[0]]
+                            : [...spaced(rows), configToken(arena, separator), ...spaced(columns)];
+                } else if (
+                    areas.every((token: Token): boolean => arena.dataTypes[token] === EnumToken.StringTokenType) &&
+                    !keyword(rows, "none")
+                ) {
+                    const sizes: Token[] = rows.filter(
+                        (token: Token): boolean => arena.dataTypes[token] !== EnumToken.LineNamesTokenType,
+                    );
 
-                arena.name[declaration] = arena.internString(this.config.shorthand);
-                arena.setTokenList(
-                    declaration,
-                    result.map((t: Token): Token => this.take(t)),
-                );
+                    // a track size by string, without repeat(). the strings without a track size are `auto`
+                    if (
+                        sizes.length <= areas.length &&
+                        !sizes.some((token: Token): boolean =>
+                            lowercase(renderValue(arena, token, { minify: true })).startsWith("repeat("),
+                        )
+                    ) {
+                        const values: Token[] = [];
+                        let index: number = 0;
 
-                return [declaration][Symbol.iterator]();
+                        for (const token of rows) {
+                            if (arena.dataTypes[token] !== EnumToken.LineNamesTokenType) {
+                                values.push(areas[index++]);
+                            }
+
+                            values.push(token);
+                        }
+
+                        // a string and the values that surround it are not separated: `'a'10px[b]'c'`
+                        values.push(...areas.slice(index));
+                        result = values;
+
+                        if (!keyword(columns, "none")) {
+                            result.push(configToken(arena, separator), ...spaced(columns));
+                        }
+                    }
+                }
+
+                if (result !== null) {
+                    const declaration: AstDeclaration = arena.clone(declarations.get(patterns[0]) as AstDeclaration);
+
+                    arena.name[declaration] = arena.internString(this.config.shorthand);
+                    arena.setTokenList(
+                        declaration,
+                        result.map((t: Token): Token => this.take(t)),
+                    );
+
+                    return [declaration][Symbol.iterator]();
+                }
+
+                isShorthand = false;
             }
 
             count++;
@@ -1565,7 +1617,8 @@ export class PropertyMap {
         for (const [key, val] of map) {
             const config: PropertyMapType = this.config.properties[key];
 
-            if (config == null) {
+            // a default value that the syntax requires is written: `grid-template: none / 1fr` is not `/ 1fr`
+            if (config == null || config.keepDefault) {
                 continue;
             }
 

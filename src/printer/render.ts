@@ -3336,6 +3336,8 @@ function renderToken(
             return "|";
         case EnumToken.AttrTokenType:
         case EnumToken.IdenListTokenType:
+        // the brackets of the line names are not tokens: `[a b]`
+        case EnumToken.LineNamesTokenType:
             return "[" + renderReduced(arena, arena.firstToken[token], options, cache, reducer, errors) + "]";
 
         case EnumToken.TimeTokenType:

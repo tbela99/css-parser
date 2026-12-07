@@ -326,6 +326,153 @@ var properties = {
 	"scroll-padding-left": {
 		shorthand: "scroll-padding"
 	},
+	"scroll-margin-block": {
+		shorthand: "scroll-margin-block",
+		properties: [
+			"scroll-margin-block-start",
+			"scroll-margin-block-end"
+		],
+		types: [
+			"Length"
+		],
+		keywords: [
+		]
+	},
+	"scroll-margin-block-start": {
+		shorthand: "scroll-margin-block"
+	},
+	"scroll-margin-block-end": {
+		shorthand: "scroll-margin-block"
+	},
+	"scroll-margin-inline": {
+		shorthand: "scroll-margin-inline",
+		properties: [
+			"scroll-margin-inline-start",
+			"scroll-margin-inline-end"
+		],
+		types: [
+			"Length"
+		],
+		keywords: [
+		]
+	},
+	"scroll-margin-inline-start": {
+		shorthand: "scroll-margin-inline"
+	},
+	"scroll-margin-inline-end": {
+		shorthand: "scroll-margin-inline"
+	},
+	"scroll-padding-block": {
+		shorthand: "scroll-padding-block",
+		properties: [
+			"scroll-padding-block-start",
+			"scroll-padding-block-end"
+		],
+		types: [
+			"Length",
+			"Perc"
+		],
+		keywords: [
+			"auto"
+		]
+	},
+	"scroll-padding-block-start": {
+		shorthand: "scroll-padding-block"
+	},
+	"scroll-padding-block-end": {
+		shorthand: "scroll-padding-block"
+	},
+	"scroll-padding-inline": {
+		shorthand: "scroll-padding-inline",
+		properties: [
+			"scroll-padding-inline-start",
+			"scroll-padding-inline-end"
+		],
+		types: [
+			"Length",
+			"Perc"
+		],
+		keywords: [
+			"auto"
+		]
+	},
+	"scroll-padding-inline-start": {
+		shorthand: "scroll-padding-inline"
+	},
+	"scroll-padding-inline-end": {
+		shorthand: "scroll-padding-inline"
+	},
+	"view-timeline-inset": {
+		shorthand: "view-timeline-inset",
+		map: "view-timeline",
+		properties: [
+			"view-timeline-inset-start",
+			"view-timeline-inset-end"
+		],
+		types: [
+			"Length",
+			"Perc"
+		],
+		multiple: true,
+		separator: {
+			typ: "Comma"
+		},
+		"default": [
+			"auto",
+			"auto auto"
+		],
+		keywords: [
+			"auto"
+		]
+	},
+	"view-timeline-inset-start": {
+		map: "view-timeline",
+		shorthand: "view-timeline-inset"
+	},
+	"view-timeline-inset-end": {
+		map: "view-timeline",
+		shorthand: "view-timeline-inset"
+	},
+	"inset-block": {
+		shorthand: "inset-block",
+		properties: [
+			"inset-block-start",
+			"inset-block-end"
+		],
+		types: [
+			"Length",
+			"Perc"
+		],
+		keywords: [
+			"auto"
+		]
+	},
+	"inset-block-start": {
+		shorthand: "inset-block"
+	},
+	"inset-block-end": {
+		shorthand: "inset-block"
+	},
+	"inset-inline": {
+		shorthand: "inset-inline",
+		properties: [
+			"inset-inline-start",
+			"inset-inline-end"
+		],
+		types: [
+			"Length",
+			"Perc"
+		],
+		keywords: [
+			"auto"
+		]
+	},
+	"inset-inline-start": {
+		shorthand: "inset-inline"
+	},
+	"inset-inline-end": {
+		shorthand: "inset-inline"
+	},
 	"border-radius": {
 		shorthand: "border-radius",
 		properties: [
@@ -642,6 +789,128 @@ var properties = {
 	"border-inline-end-color": {
 		map: "border-inline",
 		shorthand: "border-inline-color"
+	},
+	"place-content": {
+		shorthand: "place-content",
+		properties: [
+			"align-content",
+			"justify-content"
+		],
+		types: [
+		],
+		multiple: false,
+		separator: null,
+		keywords: [
+			"end",
+			"left",
+			"start",
+			"right",
+			"normal",
+			"center",
+			"stretch",
+			"flow-end",
+			"flex-end",
+			"flow-start",
+			"flex-start",
+			"space-around",
+			"space-evenly",
+			"space-between"
+		],
+		modifiers: [
+			"last",
+			"safe",
+			"first",
+			"unsafe"
+		]
+	},
+	"align-content": {
+		shorthand: "place-content"
+	},
+	"justify-content": {
+		shorthand: "place-content"
+	},
+	"place-items": {
+		shorthand: "place-items",
+		properties: [
+			"align-items",
+			"justify-items"
+		],
+		types: [
+		],
+		multiple: false,
+		separator: null,
+		keywords: [
+			"end",
+			"left",
+			"start",
+			"right",
+			"normal",
+			"center",
+			"legacy",
+			"stretch",
+			"baseline",
+			"self-end",
+			"flow-end",
+			"flex-end",
+			"self-start",
+			"flow-start",
+			"flex-start",
+			"anchor-origin"
+		],
+		modifiers: [
+			"last",
+			"safe",
+			"first",
+			"unsafe"
+		]
+	},
+	"align-items": {
+		shorthand: "place-items"
+	},
+	"justify-items": {
+		shorthand: "place-items"
+	},
+	"place-self": {
+		shorthand: "place-self",
+		properties: [
+			"align-self",
+			"justify-self"
+		],
+		types: [
+		],
+		multiple: false,
+		separator: null,
+		keywords: [
+			"end",
+			"auto",
+			"left",
+			"start",
+			"right",
+			"normal",
+			"center",
+			"stretch",
+			"baseline",
+			"self-end",
+			"flow-end",
+			"flex-end",
+			"self-start",
+			"flow-start",
+			"flex-start",
+			"anchor-origin",
+			"anchor-center"
+		],
+		modifiers: [
+			"last",
+			"safe",
+			"first",
+			"unsafe"
+		]
+	},
+	"align-self": {
+		shorthand: "place-self"
+	},
+	"justify-self": {
+		shorthand: "place-self"
 	}
 };
 var map = {
@@ -1823,6 +2092,202 @@ var map = {
 					"medium",
 					"thick"
 				]
+			},
+			"border-top-color": {
+				map: "border",
+				shorthand: "border-top",
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-top-style": {
+				map: "border",
+				shorthand: "border-top",
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-top-width": {
+				map: "border",
+				shorthand: "border-top",
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			},
+			"border-right-color": {
+				map: "border",
+				shorthand: "border-right",
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-right-style": {
+				map: "border",
+				shorthand: "border-right",
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-right-width": {
+				map: "border",
+				shorthand: "border-right",
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			},
+			"border-bottom-color": {
+				map: "border",
+				shorthand: "border-bottom",
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-bottom-style": {
+				map: "border",
+				shorthand: "border-bottom",
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-bottom-width": {
+				map: "border",
+				shorthand: "border-bottom",
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
+			},
+			"border-left-color": {
+				map: "border",
+				shorthand: "border-left",
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+				]
+			},
+			"border-left-style": {
+				map: "border",
+				shorthand: "border-left",
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"hidden",
+					"dotted",
+					"dashed",
+					"solid",
+					"double",
+					"groove",
+					"ridge",
+					"inset",
+					"outset"
+				]
+			},
+			"border-left-width": {
+				map: "border",
+				shorthand: "border-left",
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"medium",
+					"thick"
+				]
 			}
 		}
 	},
@@ -1835,6 +2300,54 @@ var map = {
 		shorthand: "border"
 	},
 	"border-width": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-top-color": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-top-style": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-top-width": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-right-color": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-right-style": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-right-width": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-bottom-color": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-bottom-style": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-bottom-width": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-left-color": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-left-style": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-left-width": {
 		map: "border",
 		shorthand: "border"
 	},
@@ -2427,6 +2940,162 @@ var map = {
 	"outline-width": {
 		map: "outline",
 		shorthand: "outline"
+	},
+	"column-rule": {
+		shorthand: "column-rule",
+		pattern: "column-rule-color column-rule-style column-rule-width",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"none",
+			"medium",
+			"currentcolor"
+		],
+		properties: {
+			"column-rule-color": {
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+					"currentcolor"
+				]
+			},
+			"column-rule-style": {
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"ridge",
+					"inset",
+					"solid",
+					"dotted",
+					"dashed",
+					"double",
+					"groove",
+					"hidden",
+					"outset"
+				]
+			},
+			"column-rule-width": {
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"medium"
+				],
+				keywords: [
+					"thin",
+					"thick",
+					"medium"
+				]
+			}
+		}
+	},
+	"column-rule-color": {
+		map: "column-rule",
+		shorthand: "column-rule"
+	},
+	"column-rule-style": {
+		map: "column-rule",
+		shorthand: "column-rule"
+	},
+	"column-rule-width": {
+		map: "column-rule",
+		shorthand: "column-rule"
+	},
+	"text-decoration": {
+		shorthand: "text-decoration",
+		pattern: "text-decoration-line text-decoration-style text-decoration-color text-decoration-thickness",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"none",
+			"auto",
+			"solid",
+			"currentcolor"
+		],
+		properties: {
+			"text-decoration-line": {
+				multiple: true,
+				types: [
+				],
+				"default": [
+					"none"
+				],
+				keywords: [
+					"none",
+					"blink",
+					"overline",
+					"underline",
+					"line-through",
+					"grammar-error",
+					"spelling-error"
+				]
+			},
+			"text-decoration-style": {
+				types: [
+				],
+				"default": [
+					"solid"
+				],
+				keywords: [
+					"wavy",
+					"solid",
+					"double",
+					"dotted",
+					"dashed"
+				]
+			},
+			"text-decoration-color": {
+				types: [
+					"Color"
+				],
+				"default": [
+					"currentcolor"
+				],
+				keywords: [
+					"currentcolor"
+				]
+			},
+			"text-decoration-thickness": {
+				types: [
+					"Length",
+					"Perc"
+				],
+				"default": [
+					"auto"
+				],
+				keywords: [
+					"auto",
+					"from-font"
+				]
+			}
+		}
+	},
+	"text-decoration-line": {
+		map: "text-decoration",
+		shorthand: "text-decoration"
+	},
+	"text-decoration-style": {
+		map: "text-decoration",
+		shorthand: "text-decoration"
+	},
+	"text-decoration-color": {
+		map: "text-decoration",
+		shorthand: "text-decoration"
+	},
+	"text-decoration-thickness": {
+		map: "text-decoration",
+		shorthand: "text-decoration"
 	},
 	font: {
 		shorthand: "font",
@@ -3095,6 +3764,214 @@ var map = {
 		map: "offset",
 		shorthand: "offset"
 	},
+	"text-wrap": {
+		shorthand: "text-wrap",
+		pattern: "text-wrap-mode text-wrap-style",
+		keywords: [
+		],
+		"default": [
+			"wrap"
+		],
+		properties: {
+			"text-wrap-mode": {
+				keywords: [
+					"wrap",
+					"nowrap"
+				],
+				"default": [
+					"wrap"
+				],
+				types: [
+				]
+			},
+			"text-wrap-style": {
+				keywords: [
+					"auto",
+					"stable",
+					"pretty",
+					"balance",
+					"avoid-short-last-line"
+				],
+				"default": [
+					"auto"
+				],
+				types: [
+				]
+			}
+		}
+	},
+	"text-wrap-mode": {
+		map: "text-wrap",
+		shorthand: "text-wrap"
+	},
+	"text-wrap-style": {
+		map: "text-wrap",
+		shorthand: "text-wrap"
+	},
+	"text-box": {
+		shorthand: "text-box",
+		pattern: "text-box-trim text-box-edge",
+		keywords: [
+			"normal"
+		],
+		"default": [
+			"trim-both"
+		],
+		properties: {
+			"text-box-trim": {
+				keywords: [
+					"none",
+					"normal",
+					"trim-end",
+					"trim-both",
+					"trim-start"
+				],
+				"default": [
+					"trim-both"
+				],
+				mapping: {
+					normal: "none"
+				},
+				types: [
+				]
+			},
+			"text-box-edge": {
+				multiple: true,
+				keywords: [
+					"ex",
+					"cap",
+					"auto",
+					"text",
+					"alphabetic",
+					"ideographic",
+					"ideographic-ink"
+				],
+				"default": [
+					"auto"
+				],
+				types: [
+				],
+				mapping: {
+					"text text": "text",
+					"ideographic ideographic": "ideographic",
+					"ideographic-ink ideographic-ink": "ideographic-ink"
+				}
+			}
+		}
+	},
+	"text-box-trim": {
+		map: "text-box",
+		shorthand: "text-box"
+	},
+	"text-box-edge": {
+		map: "text-box",
+		shorthand: "text-box"
+	},
+	"position-try": {
+		shorthand: "position-try",
+		pattern: "position-try-order position-try-fallbacks",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"none"
+		],
+		properties: {
+			"position-try-order": {
+				keywords: [
+					"normal",
+					"most-width",
+					"most-height",
+					"most-block-size",
+					"most-inline-size"
+				],
+				"default": [
+					"normal"
+				],
+				types: [
+				]
+			},
+			"position-try-fallbacks": {
+				multiple: true,
+				keywords: [
+					"top",
+					"end",
+					"none",
+					"left",
+					"right",
+					"x-end",
+					"y-end",
+					"start",
+					"flip-x",
+					"flip-y",
+					"center",
+					"bottom",
+					"x-start",
+					"y-start",
+					"span-all",
+					"span-top",
+					"span-end",
+					"self-end",
+					"span-left",
+					"block-end",
+					"flip-block",
+					"flip-start",
+					"span-right",
+					"span-x-end",
+					"self-x-end",
+					"span-y-end",
+					"self-y-end",
+					"inline-end",
+					"span-start",
+					"self-start",
+					"flip-inline",
+					"span-bottom",
+					"block-start",
+					"span-x-start",
+					"self-x-start",
+					"span-y-start",
+					"self-y-start",
+					"inline-start",
+					"span-self-end",
+					"span-block-end",
+					"self-block-end",
+					"span-self-x-end",
+					"span-self-y-end",
+					"span-inline-end",
+					"self-inline-end",
+					"span-self-start",
+					"span-block-start",
+					"self-block-start",
+					"span-self-x-start",
+					"span-self-y-start",
+					"span-inline-start",
+					"self-inline-start",
+					"span-self-block-end",
+					"span-self-inline-end",
+					"span-self-block-start",
+					"span-self-inline-start"
+				],
+				"default": [
+					"none"
+				],
+				required: true,
+				types: [
+					"DashedIden"
+				],
+				separator: {
+					typ: "Comma"
+				}
+			}
+		}
+	},
+	"position-try-order": {
+		map: "position-try",
+		shorthand: "position-try"
+	},
+	"position-try-fallbacks": {
+		map: "position-try",
+		shorthand: "position-try"
+	},
 	background: {
 		shorthand: "background",
 		pattern: "background-image background-attachment background-origin background-clip background-color background-repeat background-position background-size",
@@ -3700,7 +4577,7 @@ var map = {
 		multiple: false,
 		mapping: {
 			"auto auto": "auto",
-			"auto/auto": "auto"
+			"auto / auto": "auto"
 		},
 		properties: {
 			"grid-row-start": {
@@ -3760,7 +4637,7 @@ var map = {
 		],
 		multiple: false,
 		mapping: {
-			"auto/auto": "auto"
+			"auto / auto": "auto"
 		},
 		properties: {
 			"grid-column-start": {
@@ -3798,6 +4675,74 @@ var map = {
 			}
 		}
 	},
+	grid: {
+		shorthand: "grid",
+		pattern: "grid-template grid-auto-rows grid-auto-columns grid-auto-flow",
+		keywords: [
+			"none"
+		],
+		"default": [
+			"none"
+		],
+		mapping: {
+			"none / none": "none"
+		},
+		properties: {
+			"grid-template": {
+				types: [
+					"String",
+					"Perc",
+					"Length",
+					"Flex",
+					"LineNames",
+					"GridTemplateFunc"
+				],
+				"default": [
+					"none"
+				],
+				keepDefault: true,
+				multiple: true,
+				keywords: [
+					"none",
+					"auto",
+					"subgrid",
+					"masonry",
+					"auto-fit",
+					"auto-fill",
+					"min-content",
+					"max-content"
+				]
+			},
+			"grid-auto-rows": {
+				types: [
+				],
+				"default": [
+					"auto"
+				],
+				keywords: [
+				]
+			},
+			"grid-auto-columns": {
+				types: [
+				],
+				"default": [
+					"auto"
+				],
+				keywords: [
+				]
+			},
+			"grid-auto-flow": {
+				types: [
+				],
+				"default": [
+					"row"
+				],
+				keywords: [
+					"row"
+				]
+			}
+		}
+	},
 	"grid-template": {
 		shorthand: "grid-template",
 		pattern: "grid-template-areas grid-template-rows grid-template-columns",
@@ -3810,8 +4755,8 @@ var map = {
 		multiple: false,
 		mapping: {
 			"none none": "none",
-			"none/none": "none",
-			"none none/none": "none"
+			"none / none": "none",
+			"none none / none": "none"
 		},
 		properties: {
 			"grid-template-areas": {
@@ -3822,48 +4767,71 @@ var map = {
 					"none"
 				],
 				multiple: true,
-				keywords: [
-					"none",
-					"auto"
-				],
-				mapping: {
-				}
-			},
-			"grid-template-rows": {
-				types: [
-					"Perc",
-					"Iden",
-					"Length",
-					"Flex"
-				],
-				"default": [
-					"none"
-				],
-				multiple: true,
+				keepDefault: true,
 				keywords: [
 					"none"
 				]
 			},
-			"grid-template-columns": {
+			"grid-template-rows": {
 				types: [
 					"Perc",
-					"Iden",
 					"Length",
-					"Flex"
+					"Flex",
+					"LineNames"
 				],
 				"default": [
 					"none"
 				],
+				keepDefault: true,
+				multiple: true,
+				keywords: [
+					"none",
+					"auto",
+					"subgrid",
+					"masonry",
+					"auto-fit",
+					"auto-fill",
+					"min-content",
+					"max-content"
+				]
+			},
+			"grid-template-columns": {
+				types: [
+					"Length",
+					"Flex",
+					"Perc",
+					"Iden",
+					"LineNames"
+				],
+				"default": [
+					"none"
+				],
+				keepDefault: true,
+				previous: "grid-template-rows",
 				prefix: {
 					typ: "Literal",
 					val: "/"
 				},
 				multiple: true,
 				keywords: [
-					"none"
+					"none",
+					"auto",
+					"subgrid"
 				]
 			}
 		}
+	},
+	"grid-auto-rows": {
+		map: "grid",
+		shorthand: "grid"
+	},
+	"grid-auto-columns": {
+		map: "grid",
+		shorthand: "grid"
+	},
+	"grid-auto-flow": {
+		map: "grid",
+		shorthand: "grid"
 	},
 	"grid-template-areas": {
 		map: "grid-template",
@@ -3876,6 +4844,22 @@ var map = {
 	"grid-template-columns": {
 		map: "grid-template",
 		shorthand: "grid-template"
+	},
+	"border-top": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-right": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-bottom": {
+		map: "border",
+		shorthand: "border"
+	},
+	"border-left": {
+		map: "border",
+		shorthand: "border"
 	},
 	"border-block-start": {
 		map: "border-block",
@@ -4065,6 +5049,65 @@ var overrides = {
 		"scroll-padding-inline-end",
 		"scroll-padding-inline-start"
 	],
+	"scroll-margin-block": [
+		"all",
+		"scroll-margin",
+		"scroll-margin-bottom",
+		"scroll-margin-left",
+		"scroll-margin-right",
+		"scroll-margin-top"
+	],
+	"scroll-margin-inline": [
+		"all",
+		"scroll-margin",
+		"scroll-margin-bottom",
+		"scroll-margin-left",
+		"scroll-margin-right",
+		"scroll-margin-top"
+	],
+	"scroll-padding-block": [
+		"all",
+		"scroll-padding",
+		"scroll-padding-bottom",
+		"scroll-padding-left",
+		"scroll-padding-right",
+		"scroll-padding-top"
+	],
+	"scroll-padding-inline": [
+		"all",
+		"scroll-padding",
+		"scroll-padding-bottom",
+		"scroll-padding-left",
+		"scroll-padding-right",
+		"scroll-padding-top"
+	],
+	"view-timeline": [
+		"all"
+	],
+	"inset-block": [
+		"all",
+		"bottom",
+		"inset",
+		"inset-bottom",
+		"inset-left",
+		"inset-right",
+		"inset-top",
+		"left",
+		"right",
+		"top"
+	],
+	"inset-inline": [
+		"all",
+		"bottom",
+		"inset",
+		"inset-bottom",
+		"inset-left",
+		"inset-right",
+		"inset-top",
+		"left",
+		"right",
+		"top"
+	],
 	"border-radius": [
 		"all",
 		"-webkit-border-bottom-left-radius",
@@ -4141,7 +5184,6 @@ var overrides = {
 		"border-block-start-width",
 		"border-block-style",
 		"border-block-width",
-		"border-bottom",
 		"border-image",
 		"border-image-outset",
 		"border-image-repeat",
@@ -4159,10 +5201,7 @@ var overrides = {
 		"border-inline-start-style",
 		"border-inline-start-width",
 		"border-inline-style",
-		"border-inline-width",
-		"border-left",
-		"border-right",
-		"border-top"
+		"border-inline-width"
 	],
 	"border-block": [
 		"all",
@@ -4234,6 +5273,21 @@ var overrides = {
 		"border-top-width",
 		"border-width"
 	],
+	"place-content": [
+		"all",
+		"-webkit-align-content",
+		"-webkit-justify-content"
+	],
+	"place-items": [
+		"all",
+		"-webkit-align-items"
+	],
+	"place-self": [
+		"all",
+		"-ms-grid-column-align",
+		"-ms-grid-row-align",
+		"-webkit-align-self"
+	],
 	"flex-flow": [
 		"all",
 		"-webkit-box-direction",
@@ -4243,9 +5297,6 @@ var overrides = {
 		"-webkit-flex-wrap"
 	],
 	"scroll-timeline": [
-		"all"
-	],
-	"view-timeline": [
 		"all"
 	],
 	"-webkit-text-stroke": [
@@ -4378,6 +5429,23 @@ var overrides = {
 		"-moz-outline-style",
 		"-moz-outline-width"
 	],
+	"column-rule": [
+		"all",
+		"-moz-column-rule",
+		"-moz-column-rule-color",
+		"-moz-column-rule-style",
+		"-moz-column-rule-width",
+		"rule",
+		"rule-color",
+		"rule-style",
+		"rule-width"
+	],
+	"text-decoration": [
+		"all",
+		"-moz-text-decoration-color",
+		"-moz-text-decoration-line",
+		"-moz-text-decoration-style"
+	],
 	font: [
 		"all",
 		"-webkit-font-feature-settings",
@@ -4393,6 +5461,16 @@ var overrides = {
 		"all"
 	],
 	offset: [
+		"all"
+	],
+	"text-wrap": [
+		"all",
+		"white-space"
+	],
+	"text-box": [
+		"all"
+	],
+	"position-try": [
 		"all"
 	],
 	background: [
@@ -4439,6 +5517,15 @@ var overrides = {
 		"-ms-grid-column-span",
 		"-ms-grid-row",
 		"-ms-grid-row-span"
+	],
+	grid: [
+		"all",
+		"-ms-grid-columns",
+		"-ms-grid-rows",
+		"grid-template",
+		"grid-template-areas",
+		"grid-template-columns",
+		"grid-template-rows"
 	],
 	"grid-template": [
 		"all",

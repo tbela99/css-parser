@@ -97,6 +97,21 @@ export declare interface IdentListToken extends BaseToken {
 }
 
 /**
+ * Line names token: the identifiers of `[a b]` in the value of a grid property. the brackets are added when the token
+ * is rendered
+ */
+export declare interface LineNamesToken extends BaseToken {
+    /**
+     * token type: {@link EnumToken.LineNamesTokenType}
+     */
+    typ: EnumToken.LineNamesTokenType;
+    /**
+     * the identifiers
+     */
+    chi: Token[];
+}
+
+/**
  * Dashed ident token
  */
 export declare interface DashedIdentToken extends BaseToken {
@@ -1641,6 +1656,7 @@ export declare type PlainToken =
     | UniCodeRangeToken
     | IdentToken
     | IdentListToken
+    | LineNamesToken
     | DashedIdentToken
     | WrappedValuesToken
     | CommaToken

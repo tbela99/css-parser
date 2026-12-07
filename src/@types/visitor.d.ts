@@ -627,6 +627,10 @@ export declare type VisitorSyncTokenMap = {
      */
     AttrFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.LineNamesTokenType}: line names token type `[a b]`
+     */
+    LineNamesTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
@@ -746,6 +750,10 @@ export declare type VisitorSyncTokenMap = {
      * visitor of {@link EnumToken.IdenList}: alias for identifier list token type
      */
     IdenList?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LineNames}: alias for line names token type
+     */
+    LineNames?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.DashedIden}: alias for dashed identifier token type
      */
@@ -1578,6 +1586,10 @@ export declare type VisitorTokenMap = {
      */
     AttrFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.LineNamesTokenType}: line names token type `[a b]`
+     */
+    LineNamesTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
@@ -1697,6 +1709,10 @@ export declare type VisitorTokenMap = {
      * visitor of {@link EnumToken.IdenList}: alias for identifier list token type
      */
     IdenList?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LineNames}: alias for line names token type
+     */
+    LineNames?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.DashedIden}: alias for dashed identifier token type
      */

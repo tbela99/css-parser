@@ -11,7 +11,10 @@ import { renderValue } from '../../../printer/render.js';
 import { lowercase } from '../../utils/text.js';
 import { parseString } from '../../parse.js';
 import { PropertyMap } from '../map.js';
+import { PropertySet } from '../set.js';
+import { getConfig } from '../../utils/config.js';
 
+const propertiesConfig = getConfig();
 const renderOptions = { minify: true };
 /**
  * the helpers of the models
@@ -164,9 +167,9 @@ function isComputedLater(arena, declaration) {
  * shorthand, see {@link ShorthandModel}:
  *
  * - the shorthand overrides the declarations that precede it, a longhand overrides the longhand with the same name
- * - the longhands are merged into the shorthand when every longhand is set, or the longhands required by the model
- *   (the others are their initial value). they are not merged when a declaration that precedes them sets a property
- *   that the shorthand resets ({@link ModelMap.reset})
+ * - the longhands are merged into the shorthand when every longhand is set: the default values are applied when the
+ *   shorthand is expanded, never when there are only longhands. they are not merged when a declaration that precedes
+ *   them sets a property that the shorthand resets ({@link ModelMap.reset})
  * - the items of the lists are repeated or truncated to the number of items of the coordinating longhand. the lists
  *   that have another number of items are not merged
  * - the shorthand is minified, in the order it is written, or in the canonical order when it is merged with longhands
@@ -212,11 +215,27 @@ class ModelMap extends PropertyMap {
             // the declaration takes the place of the declaration it overrides
             this.declarations.delete(name);
         }
-        this.declarations.set(name, declaration);
+        // a longhand defined by a set and its longhands are wrapped into the set, like border-width in border: the set
+        // expands, reduces and reconstructs the values, `view-timeline-inset: 10px 10px` is `view-timeline-inset: 10px`
+        const sets = propertiesConfig.properties;
+        const definition = sets[name];
+        if (definition?.map === this.config.shorthand) {
+            const value = this.declarations.get(definition.shorthand);
+            if (value instanceof PropertySet) {
+                value.add(declaration);
+            }
+            else {
+                this.declarations.set(definition.shorthand, new PropertySet(this.arena, sets[definition.shorthand]).add(declaration));
+            }
+        }
+        else {
+            this.declarations.set(name, declaration);
+        }
         return this;
     }
     [Symbol.iterator]() {
-        const declarations = [...this.declarations.values()];
+        // the values of a longhand defined by a set are reduced by the set
+        const declarations = [...this.declarations.values()].flatMap((value) => value instanceof PropertySet ? [...value] : [value]);
         const result = this.compute(declarations);
         if (result !== null && this.length(result) < this.length(declarations)) {
             return result[Symbol.iterator]();
@@ -340,8 +359,9 @@ class ModelMap extends PropertyMap {
             if (this.reset) {
                 return null;
             }
-            const required = this.complete || model.required == null ? model.longhands : model.required;
-            for (const longhand of required) {
+            // the default values are applied when the shorthand is expanded, never when there are only longhands:
+            // every longhand is set. `font-size: 12px; font-family: serif` is kept
+            for (const longhand of model.longhands) {
                 if (!state.has(longhand)) {
                     return null;
                 }

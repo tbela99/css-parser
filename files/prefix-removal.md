@@ -170,13 +170,13 @@ Output:
  grid-area: 1/1/auto/2
 }
 .page-title {
- grid-area: 2/1/auto/auto
+ grid-area: 2/1
 }
 .main-content {
- grid-area: 3/1/auto/auto
+ grid-area: 3/1
 }
 .sidebar {
- grid-area: 2/2/2/auto
+ grid-area: 2/2/2
 }
 .footer {
  grid-area: 4/1/auto/2

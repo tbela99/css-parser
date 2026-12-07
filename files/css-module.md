@@ -27,7 +27,7 @@ This is the default scope.
 
 ```typescript
 
-import {transform, TransformOptions} from "@tbela99/css-parser";
+import {transform, ModuleScopeEnumOptions} from "@tbela99/css-parser";
 import type {TransformResult} from "@tbela99/css-parser";
 
 const css = `
@@ -55,12 +55,12 @@ console.log(result.code);
 Output:
 
 ```css
-.className_vjnt1 {
-    background: red;
-    color: #ff0
+.className_vimvb {
+ background: red;
+ color: #ff0
 }
-.subClass_sgkqy {
-    background: blue
+.subClass_sfjs8 {
+ background: blue
 }
 ```
 
@@ -234,10 +234,10 @@ console.log(result.mapping);
 Generated css code:
 
 ```css
-.goal_r7bhp .bg-indigo_gy28g {
+.goal_r6ajz .bg-indigo_gx1aq {
  background: indigo
 }
-.indigo-white_wims0 {
+.indigo-white_whlua {
  color: #fff
 }
 ```
@@ -246,10 +246,10 @@ Generated class mapping:
 ```json
 
 {
-    "goal": "goal_r7bhp",
-    "bg-indigo": "bg-indigo_gy28g",
-    "indigo-white": "indigo-white_wims0 bg-indigo_gy28g title_qw06e",
-    "title": "title_qw06e"
+    "goal": "goal_r6ajz",
+    "bg-indigo": "bg-indigo_gx1aq",
+    "indigo-white": "indigo-white_whlua bg-indigo_gx1aq title_qvz8o",
+    "title": "title_qvz8o"
 }
 ```
 
@@ -307,6 +307,7 @@ let css = `
 
 let result = await transform(css, {
 
+    beautify: true,
     module: {
         naming: ModuleCaseTransformEnum.IgnoreCase
     }
@@ -338,8 +339,9 @@ let css = `
 
 let result = await transform(css, {
 
+    beautify: true,
     module: {
-        naming: ModuleCaseTransformEnum.CamelCaseOnly
+        naming: ModuleCaseTransformEnum.CamelCase
     }
 
 });
@@ -348,11 +350,11 @@ console.log(result.code);
 ```
 Generated css:
 ```css
-.class-name_agkqy {
+.class-name_afjs8 {
  background: red;
  color: #ff0
 }
-.sub-class_nfjpx {
+.sub-class_neir7 {
  background: blue
 }
 ```
@@ -363,8 +365,8 @@ console.log(result.mapping);
 ```
 ```json
 {
- "className": "class-name_agkqy",
- "subClass": "sub-class_nfjpx"
+ "className": "class-name_afjs8",
+ "subClass": "sub-class_neir7 class-name_afjs8"
 }
 ```
 
@@ -391,6 +393,7 @@ let css = `
 
 let result = await transform(css, {
 
+    beautify: true,
     module: {
         naming: ModuleCaseTransformEnum.CamelCaseOnly
     }
@@ -402,11 +405,11 @@ console.log(result.code);
 Generated css:
 
 ```css
-.className_agkqy {
+.className_afjs8 {
  background: red;
  color: #ff0
 }
-.subClass_nfjpx {
+.subClass_neir7 {
  background: blue
 }
 ```
@@ -417,8 +420,8 @@ console.log(result.mapping);
 ```
 ```json
 {
- "className": "className_agkqy",
- "subClass": "subClass_nfjpx"
+ "className": "className_afjs8",
+ "subClass": "subClass_neir7 className_afjs8"
 }
 ```
 
@@ -446,6 +449,7 @@ let css = `
 
 let result = await transform(css, {
 
+    beautify: true,
     module: {
         naming: ModuleCaseTransformEnum.DashCase
     }
@@ -457,11 +461,11 @@ console.log(result.code);
 Generated css:
 
 ```css
-.className_vjnt1 {
+.className_vimvb {
  background: red;
  color: #ff0
 }
-.subClass_sgkqy {
+.subClass_sfjs8 {
  background: blue
 }
 ```
@@ -472,8 +476,8 @@ console.log(result.mapping);
 ```
 ```json
 {
-    "class-name": "className_vjnt1",
-    "sub-class": "subClass_sgkqy className_vjnt1"
+ "class-name": "className_vimvb",
+ "sub-class": "subClass_sfjs8 className_vimvb"
 }
 ```
 
@@ -501,6 +505,7 @@ let css = `
 
 let result = await transform(css, {
 
+    beautify: true,
     module: {
         naming: ModuleCaseTransformEnum.DashCaseOnly
     }
@@ -512,11 +517,11 @@ console.log(result.code);
 Generated css:
 
 ```css
-.class-name_vjnt1 {
+.class-name_vimvb {
  background: red;
  color: #ff0
 }
-.sub-class_sgkqy {
+.sub-class_sfjs8 {
  background: blue
 }
 ```
@@ -527,8 +532,8 @@ console.log(result.mapping);
 ```
 ```json
 {
-    "class-name": "class-name_vjnt1",
-    "sub-class": "sub-class_sgkqy class-name_vjnt1"
+ "class-name": "class-name_vimvb",
+ "sub-class": "sub-class_sfjs8 class-name_vimvb"
 }
 ```
 
@@ -568,11 +573,11 @@ Generated css:
 
 ```css
 .className-b629f {
-    background: red;
-    color: #ff0
+ background: red;
+ color: #ff0
 }
 .subClass-a0c35 {
-    background: blue
+ background: blue
 }
 ```
 Generated mapping:

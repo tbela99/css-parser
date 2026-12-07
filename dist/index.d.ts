@@ -662,6 +662,11 @@ declare enum EnumToken {
      */
     AttrFunctionTokenType = 143,
     /**
+     * line names token type: the identifiers of `[a b]` in the value of a grid property (`'[' <custom-ident>* ']'`).
+     * the brackets are not tokens of the list: they are added when the token is rendered
+     */
+    LineNamesTokenType = 144,
+    /**
      * alias for time token type
      */
     Time = 26,
@@ -741,6 +746,10 @@ declare enum EnumToken {
      * alias for identifier list token type
      */
     IdenList = 72,
+    /**
+     * alias for line names token type
+     */
+    LineNames = 144,
     /**
      * alias for dashed identifier token type
      */
@@ -3719,6 +3728,21 @@ export declare interface IdentListToken extends BaseToken {
 }
 
 /**
+ * Line names token: the identifiers of `[a b]` in the value of a grid property. the brackets are added when the token
+ * is rendered
+ */
+export declare interface LineNamesToken extends BaseToken {
+    /**
+     * token type: {@link EnumToken.LineNamesTokenType}
+     */
+    typ: EnumToken.LineNamesTokenType;
+    /**
+     * the identifiers
+     */
+    chi: Token[];
+}
+
+/**
  * Dashed ident token
  */
 export declare interface DashedIdentToken extends BaseToken {
@@ -5263,6 +5287,7 @@ export declare type PlainToken =
     | UniCodeRangeToken
     | IdentToken
     | IdentListToken
+    | LineNamesToken
     | DashedIdentToken
     | WrappedValuesToken
     | CommaToken
@@ -5979,6 +6004,10 @@ export declare type VisitorSyncTokenMap = {
      */
     AttrFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.LineNamesTokenType}: line names token type `[a b]`
+     */
+    LineNamesTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
@@ -6098,6 +6127,10 @@ export declare type VisitorSyncTokenMap = {
      * visitor of {@link EnumToken.IdenList}: alias for identifier list token type
      */
     IdenList?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LineNames}: alias for line names token type
+     */
+    LineNames?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.DashedIden}: alias for dashed identifier token type
      */
@@ -6930,6 +6963,10 @@ export declare type VisitorTokenMap = {
      */
     AttrFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.LineNamesTokenType}: line names token type `[a b]`
+     */
+    LineNamesTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
@@ -7049,6 +7086,10 @@ export declare type VisitorTokenMap = {
      * visitor of {@link EnumToken.IdenList}: alias for identifier list token type
      */
     IdenList?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LineNames}: alias for line names token type
+     */
+    LineNames?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.DashedIden}: alias for dashed identifier token type
      */

@@ -674,6 +674,11 @@ var EnumToken;
      * value
      */
     EnumToken[EnumToken["AttrFunctionTokenType"] = 143] = "AttrFunctionTokenType";
+    /**
+     * line names token type: the identifiers of `[a b]` in the value of a grid property (`'[' <custom-ident>* ']'`).
+     * the brackets are not tokens of the list: they are added when the token is rendered
+     */
+    EnumToken[EnumToken["LineNamesTokenType"] = 144] = "LineNamesTokenType";
     /* aliases */
     /**
      * alias for time token type
@@ -755,6 +760,10 @@ var EnumToken;
      * alias for identifier list token type
      */
     EnumToken[EnumToken["IdenList"] = 72] = "IdenList";
+    /**
+     * alias for line names token type
+     */
+    EnumToken[EnumToken["LineNames"] = 144] = "LineNames";
     /**
      * alias for dashed identifier token type
      */

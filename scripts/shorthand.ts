@@ -787,6 +787,172 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "border-width",
                 properties: {},
             },
+            // the longhands of the sides: border-top, border-right, border-bottom and border-left have the syntax of
+            // border
+            {
+                shorthand: "border-top-color",
+                properties: {
+                    map: "border",
+                    shorthand: "border-top",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-top-style",
+                properties: {
+                    map: "border",
+                    shorthand: "border-top",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-top-width",
+                properties: {
+                    map: "border",
+                    shorthand: "border-top",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+            {
+                shorthand: "border-right-color",
+                properties: {
+                    map: "border",
+                    shorthand: "border-right",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-right-style",
+                properties: {
+                    map: "border",
+                    shorthand: "border-right",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-right-width",
+                properties: {
+                    map: "border",
+                    shorthand: "border-right",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+            {
+                shorthand: "border-bottom-color",
+                properties: {
+                    map: "border",
+                    shorthand: "border-bottom",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-bottom-style",
+                properties: {
+                    map: "border",
+                    shorthand: "border-bottom",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-bottom-width",
+                properties: {
+                    map: "border",
+                    shorthand: "border-bottom",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
+            {
+                shorthand: "border-left-color",
+                properties: {
+                    map: "border",
+                    shorthand: "border-left",
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "border-left-style",
+                properties: {
+                    map: "border",
+                    shorthand: "border-left",
+                    types: [],
+                    default: ["none"],
+                    keywords: [
+                        "none",
+                        "hidden",
+                        "dotted",
+                        "dashed",
+                        "solid",
+                        "double",
+                        "groove",
+                        "ridge",
+                        "inset",
+                        "outset",
+                    ],
+                },
+            },
+            {
+                shorthand: "border-left-width",
+                properties: {
+                    map: "border",
+                    shorthand: "border-left",
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "medium", "thick"],
+                },
+            },
         ],
     ],
     [
@@ -1122,6 +1288,87 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                     types: ["Length", "Perc"],
                     default: ["medium"],
                     keywords: ["thin", "medium", "thick"],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `<'column-rule-width'> || <'column-rule-style'> || <'column-rule-color'>`
+            shorthand: "column-rule",
+            pattern: "column-rule-color column-rule-style column-rule-width",
+            keywords: ["none"],
+            default: ["none", "medium", "currentcolor"],
+        },
+        [
+            {
+                shorthand: "column-rule-color",
+                properties: {
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: ["currentcolor"],
+                },
+            },
+            {
+                shorthand: "column-rule-style",
+                properties: {
+                    types: [],
+                    default: ["none"],
+                    keywords: ["none", "ridge", "inset", "solid", "dotted", "dashed", "double", "groove", "hidden", "outset"],
+                },
+            },
+            {
+                shorthand: "column-rule-width",
+                properties: {
+                    types: ["Length", "Perc"],
+                    default: ["medium"],
+                    keywords: ["thin", "thick", "medium"],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `<'text-decoration-line'> || <'text-decoration-thickness'> || <'text-decoration-style'> ||
+            // <'text-decoration-color'>`
+            shorthand: "text-decoration",
+            pattern: "text-decoration-line text-decoration-style text-decoration-color text-decoration-thickness",
+            keywords: ["none"],
+            default: ["none", "auto", "solid", "currentcolor"],
+        },
+        [
+            {
+                shorthand: "text-decoration-line",
+                properties: {
+                    // `none | [ underline || overline || line-through || blink ] | spelling-error | grammar-error`
+                    multiple: true,
+                    types: [],
+                    default: ["none"],
+                    keywords: ["none", "blink", "overline", "underline", "line-through", "grammar-error", "spelling-error"],
+                },
+            },
+            {
+                shorthand: "text-decoration-style",
+                properties: {
+                    types: [],
+                    default: ["solid"],
+                    keywords: ["wavy", "solid", "double", "dotted", "dashed"],
+                },
+            },
+            {
+                shorthand: "text-decoration-color",
+                properties: {
+                    types: ["Color"],
+                    default: ["currentcolor"],
+                    keywords: ["currentcolor"],
+                },
+            },
+            {
+                shorthand: "text-decoration-thickness",
+                properties: {
+                    types: ["Length", "Perc"],
+                    default: ["auto"],
+                    keywords: ["auto", "from-font"],
                 },
             },
         ],
@@ -1612,6 +1859,124 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     ],
     [
         {
+            // `<'text-wrap-mode'> || <'text-wrap-style'>`
+            shorthand: "text-wrap",
+            pattern: "text-wrap-mode text-wrap-style",
+            keywords: [],
+            default: ["wrap"],
+        },
+        [
+            {
+                shorthand: "text-wrap-mode",
+                properties: {
+                    keywords: ["wrap", "nowrap"],
+                    default: ["wrap"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "text-wrap-style",
+                properties: {
+                    keywords: ["auto", "stable", "pretty", "balance", "avoid-short-last-line"],
+                    default: ["auto"],
+                    types: [],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `normal | <'text-box-trim'> || <'text-box-edge'>`: `normal` is `none auto`, an omitted trim is
+            // `trim-both`: `text-box: cap alphabetic` is `text-box-trim: trim-both; text-box-edge: cap alphabetic`,
+            // `text-box: none` is `text-box-trim: none; text-box-edge: auto`
+            shorthand: "text-box",
+            pattern: "text-box-trim text-box-edge",
+            keywords: ["normal"],
+            default: ["trim-both"],
+        },
+        [
+            {
+                shorthand: "text-box-trim",
+                properties: {
+                    // `text-box: normal` sets the trim to `none`
+                    keywords: ["none", "normal", "trim-end", "trim-both", "trim-start"],
+                    // the value of an omitted trim
+                    default: ["trim-both"],
+                    mapping: {
+                        normal: "none",
+                    },
+                    types: [],
+                },
+            },
+            {
+                shorthand: "text-box-edge",
+                properties: {
+                    // `auto | [ text | ideographic | ideographic-ink ] | [ text | ideographic | ideographic-ink | cap |
+                    // ex ] [ text | ideographic | ideographic-ink | alphabetic ]`
+                    multiple: true,
+                    keywords: ["ex", "cap", "auto", "text", "alphabetic", "ideographic", "ideographic-ink"],
+                    default: ["auto"],
+                    types: [],
+                    // a single value sets both edges: `cap` and `ex` are followed by the under edge
+                    mapping: {
+                        "text text": "text",
+                        "ideographic ideographic": "ideographic",
+                        "ideographic-ink ideographic-ink": "ideographic-ink",
+                    },
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `<'position-try-order'>? <'position-try-fallbacks'>`: the fallbacks are a comma separated list
+            shorthand: "position-try",
+            pattern: "position-try-order position-try-fallbacks",
+            keywords: ["none"],
+            default: ["none"],
+        },
+        [
+            {
+                shorthand: "position-try-order",
+                properties: {
+                    keywords: ["normal", "most-width", "most-height", "most-block-size", "most-inline-size"],
+                    default: ["normal"],
+                    types: [],
+                },
+            },
+            {
+                shorthand: "position-try-fallbacks",
+                properties: {
+                    // `none | [ [<dashed-ident> || <try-tactic>] | <position-area> ]#`: a fallback has several values
+                    // (`--a flip-block, top left`)
+                    multiple: true,
+                    keywords: [
+                        "top", "end", "none", "left", "right", "x-end", "y-end", "start", "flip-x", "flip-y", "center",
+                        "bottom", "x-start", "y-start", "span-all", "span-top", "span-end", "self-end", "span-left",
+                        "block-end", "flip-block", "flip-start", "span-right", "span-x-end", "self-x-end", "span-y-end",
+                        "self-y-end", "inline-end", "span-start", "self-start", "flip-inline", "span-bottom",
+                        "block-start", "span-x-start", "self-x-start", "span-y-start", "self-y-start", "inline-start",
+                        "span-self-end", "span-block-end", "self-block-end", "span-self-x-end", "span-self-y-end",
+                        "span-inline-end", "self-inline-end", "span-self-start", "span-block-start", "self-block-start",
+                        "span-self-x-start", "span-self-y-start", "span-inline-start", "self-inline-start",
+                        "span-self-block-end", "span-self-inline-end", "span-self-block-start",
+                        "span-self-inline-start",
+                    ],
+                    // the value used when the shorthand is expanded and the fallbacks are missing
+                    default: ["none"],
+                    // the shorthand cannot be constructed without the fallbacks: `position-try: most-width none` is not
+                    // `position-try: most-width`
+                    required: true,
+                    types: ["DashedIden"],
+                    separator: {
+                        typ: "Comma",
+                    },
+                },
+            },
+        ],
+    ],
+    [
+        {
             shorthand: "background",
             // the first longhand sets the number of layers
             pattern:
@@ -1981,7 +2346,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             multiple: false,
             mapping: {
                 "auto auto": "auto",
-                "auto/auto": "auto",
+                "auto / auto": "auto",
             },
         },
         [
@@ -2021,7 +2386,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             default: ["auto"],
             multiple: false,
             mapping: {
-                "auto/auto": "auto",
+                "auto / auto": "auto",
             },
         },
         [
@@ -2052,6 +2417,66 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     ],
     [
         {
+            // `<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>? | [
+            // auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>`. grid-template is a shorthand with
+            // its own definition, like border-block-color in border-block. the values of grid are the values of
+            // grid-template when the implicit grid is its initial value: the other values of grid-auto-rows,
+            // grid-auto-columns and grid-auto-flow are not matched, `grid: auto-flow / 1fr` is kept as it is written
+            shorthand: "grid",
+            pattern: "grid-template grid-auto-rows grid-auto-columns grid-auto-flow",
+            keywords: ["none"],
+            default: ["none"],
+            mapping: {
+                "none / none": "none",
+            },
+        },
+        [
+            {
+                shorthand: "grid-template",
+                properties: {
+                    // repeat(), minmax() and fit-content() are values of the template: `repeat(2, 1fr) / auto`
+                    types: ["String", "Perc", "Length", "Flex", "LineNames", "GridTemplateFunc"],
+                    default: ["none"],
+                    // `grid: none / 1fr` is not `grid: / 1fr`
+                    keepDefault: true,
+                    multiple: true,
+                    keywords: [
+                        "none", "auto", "subgrid", "masonry", "auto-fit", "auto-fill", "min-content", "max-content",
+                    ],
+                },
+            },
+            {
+                shorthand: "grid-auto-rows",
+                properties: {
+                    // `auto` is a track size of the template: `grid: repeat(2, 1fr) / auto`
+                    types: [],
+                    default: ["auto"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "grid-auto-columns",
+                properties: {
+                    // `auto` is a track size of the template: `grid: repeat(2, 1fr) / auto`
+                    types: [],
+                    default: ["auto"],
+                    keywords: [],
+                },
+            },
+            {
+                shorthand: "grid-auto-flow",
+                properties: {
+                    types: [],
+                    default: ["row"],
+                    keywords: ["row"],
+                },
+            },
+        ],
+    ],
+    [
+        {
+            // `none | [ <'grid-template-rows'> / <'grid-template-columns'> ] | [ <line-names>? <string> <track-size>?
+            // <line-names>? ]+ [ / <explicit-track-list> ]?`
             shorthand: "grid-template",
             pattern: "grid-template-areas grid-template-rows grid-template-columns",
             keywords: ["none"],
@@ -2059,8 +2484,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             multiple: false,
             mapping: {
                 "none none": "none",
-                "none/none": "none",
-                "none none/none": "none",
+                "none / none": "none",
+                "none none / none": "none",
             },
         },
         [
@@ -2070,27 +2495,35 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                     types: ["String"],
                     default: ["none"],
                     multiple: true,
-                    keywords: ["none", "auto"],
-                    mapping: {},
+                    keepDefault: true,
+                    keywords: ["none"],
                 },
             },
             {
                 shorthand: "grid-template-rows",
                 properties: {
-                    types: ["Perc", "Iden", "Length", "Flex"],
+                    // a track list: the line names (`[a b]`, LineNames), the sizes, minmax(), repeat() and fit-content()
+                    types: ["Perc", "Length", "Flex", "LineNames"],
                     default: ["none"],
+                    // the rows are written before the columns: `none / 1fr` is not `/ 1fr`
+                    keepDefault: true,
                     multiple: true,
-                    keywords: ["none"],
+                    keywords: [
+                        "none", "auto", "subgrid", "masonry", "auto-fit", "auto-fill", "min-content", "max-content",
+                    ],
                 },
             },
             {
                 shorthand: "grid-template-columns",
                 properties: {
-                    types: ["Perc", "Iden", "Length", "Flex"],
+                    types: ["Length", "Flex", "Perc", "Iden", "LineNames"],
                     default: ["none"],
+                    keepDefault: true,
+                    // the columns follow the rows: `1fr / 2fr`
+                    previous: "grid-template-rows",
                     prefix: { typ: "Literal", val: "/" },
                     multiple: true,
-                    keywords: ["none"],
+                    keywords: ["none", "auto", "subgrid"],
                 },
             },
         ],
@@ -2238,6 +2671,58 @@ export const properties: PropertySetType = [
         keywords: ["auto"],
     },
     {
+        shorthand: "scroll-margin-block",
+        properties: ["scroll-margin-block-start", "scroll-margin-block-end"],
+        types: ["Length"],
+        keywords: [],
+    },
+    {
+        shorthand: "scroll-margin-inline",
+        properties: ["scroll-margin-inline-start", "scroll-margin-inline-end"],
+        types: ["Length"],
+        keywords: [],
+    },
+    {
+        shorthand: "scroll-padding-block",
+        properties: ["scroll-padding-block-start", "scroll-padding-block-end"],
+        types: ["Length", "Perc"],
+        keywords: ["auto"],
+    },
+    {
+        shorthand: "scroll-padding-inline",
+        properties: ["scroll-padding-inline-start", "scroll-padding-inline-end"],
+        types: ["Length", "Perc"],
+        keywords: ["auto"],
+    },
+    {
+        // `[ auto | <length-percentage> ]{1,2}#`, merged into view-timeline like border-width into border: the end inset
+        // is the start inset when it is omitted, `view-timeline-inset: 10px 10px` is `view-timeline-inset: 10px`. each
+        // item of the list is minified. the property has no longhands, the names of the start and the end insets are
+        // internal
+        shorthand: "view-timeline-inset",
+        map: "view-timeline",
+        properties: ["view-timeline-inset-start", "view-timeline-inset-end"],
+        types: ["Length", "Perc"],
+        multiple: true,
+        separator: {
+            typ: "Comma",
+        },
+        default: ["auto", "auto auto"],
+        keywords: ["auto"],
+    },
+    {
+        shorthand: "inset-block",
+        properties: ["inset-block-start", "inset-block-end"],
+        types: ["Length", "Perc"],
+        keywords: ["auto"],
+    },
+    {
+        shorthand: "inset-inline",
+        properties: ["inset-inline-start", "inset-inline-end"],
+        types: ["Length", "Perc"],
+        keywords: ["auto"],
+    },
+    {
         shorthand: "border-radius",
         properties: [
             "border-top-left-radius",
@@ -2330,6 +2815,48 @@ export const properties: PropertySetType = [
         types: ["Color"],
         default: ["currentcolor"],
         keywords: [],
+    },
+    {
+        // `<'align-content'> <'justify-content'>?`: an omitted value is the first value, `start` when the first value
+        // is a baseline position (`place-content: baseline` is `align-content: baseline; justify-content: start`):
+        // `baseline` is not a keyword, a value that contains it is not expanded
+        shorthand: "place-content",
+        properties: ["align-content", "justify-content"],
+        types: [],
+        multiple: false,
+        separator: null,
+        keywords: [
+            "end", "left", "start", "right", "normal", "center", "stretch", "flow-end", "flex-end", "flow-start",
+            "flex-start", "space-around", "space-evenly", "space-between",
+        ],
+        // `first baseline`, `safe center`
+        modifiers: ["last", "safe", "first", "unsafe"],
+    },
+    {
+        // `<'align-items'> <'justify-items'>?`: an omitted value is the first value. `legacy left` is not merged
+        shorthand: "place-items",
+        properties: ["align-items", "justify-items"],
+        types: [],
+        multiple: false,
+        separator: null,
+        keywords: [
+            "end", "left", "start", "right", "normal", "center", "legacy", "stretch", "baseline", "self-end",
+            "flow-end", "flex-end", "self-start", "flow-start", "flex-start", "anchor-origin",
+        ],
+        modifiers: ["last", "safe", "first", "unsafe"],
+    },
+    {
+        // `<'align-self'> <'justify-self'>?`: an omitted value is the first value
+        shorthand: "place-self",
+        properties: ["align-self", "justify-self"],
+        types: [],
+        multiple: false,
+        separator: null,
+        keywords: [
+            "end", "auto", "left", "start", "right", "normal", "center", "stretch", "baseline", "self-end", "flow-end",
+            "flex-end", "self-start", "flow-start", "flex-start", "anchor-origin", "anchor-center",
+        ],
+        modifiers: ["last", "safe", "first", "unsafe"],
     },
 ].reduce(
     (acc: PropertySetType, data) => {

@@ -734,14 +734,12 @@ export function modelOf(shorthand: string): ShorthandModel {
     }
 
     const longhands: string[] = grammar.pattern;
-    const required: string[] = longhands.filter((name: string): boolean => grammar.property(name).required === true);
 
     model = {
         shorthand,
         longhands,
         coordinator: grammar.list ? (grammar.config.coordinator ?? longhands[0]) : undefined,
         last: longhands.filter((name: string): boolean => grammar.property(name).final === true),
-        required: required.length > 0 ? required : undefined,
         sides: Object.fromEntries(Object.entries(sides).map(([name, side]) => [name, side.pattern])),
         keywords: grammar.config.keywords ?? [],
         initial: Object.fromEntries(

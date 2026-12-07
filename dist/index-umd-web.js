@@ -680,6 +680,11 @@
          * value
          */
         EnumToken[EnumToken["AttrFunctionTokenType"] = 143] = "AttrFunctionTokenType";
+        /**
+         * line names token type: the identifiers of `[a b]` in the value of a grid property (`'[' <custom-ident>* ']'`).
+         * the brackets are not tokens of the list: they are added when the token is rendered
+         */
+        EnumToken[EnumToken["LineNamesTokenType"] = 144] = "LineNamesTokenType";
         /* aliases */
         /**
          * alias for time token type
@@ -761,6 +766,10 @@
          * alias for identifier list token type
          */
         EnumToken[EnumToken["IdenList"] = 72] = "IdenList";
+        /**
+         * alias for line names token type
+         */
+        EnumToken[EnumToken["LineNames"] = 144] = "LineNames";
         /**
          * alias for dashed identifier token type
          */
@@ -16152,6 +16161,8 @@
         ["display-legacy", [exports.EnumToken.IdenTokenType]],
         ["content-position", [exports.EnumToken.IdenTokenType]],
         ["mf-name", [exports.EnumToken.IdenTokenType]],
+        // a line names token, or the brackets of the definition
+        ["line-names", [exports.EnumToken.LineNamesTokenType, exports.EnumToken.AttrStartTokenType]],
         ["language-code", [exports.EnumToken.IdenTokenType]],
         ["url", [exports.EnumToken.UrlFunctionTokenDefType, exports.EnumToken.UrlFunctionTokenType]],
         // `isColor()`: the color tokens, the color names and the color functions
@@ -17075,7 +17086,7 @@
         /* 484 declarations/grid-row */ () => seq([ref(1349), opt(seq([slash, ref(1349)], [0, 0]))], [0, 1]),
         /* 485 declarations/grid-row-end */ () => seq([ref(1349)], [0]),
         /* 486 declarations/grid-row-start */ () => seq([ref(1349)], [0]),
-        /* 487 declarations/grid-template */ () => seq([alt([seq([kw("none")], [0]), seq([seq([ref(490), slash, ref(489)], [0, 0, 0])], [0]), seq([rep(seq([seq([opt(ref(1398)), leaf("string"), opt(ref(1602)), opt(ref(1398))], [0, 0, 1, 1])], [0]), false), opt(seq([slash, ref(1314)], [0, 0]))], [0, 1])])], [0]),
+        /* 487 declarations/grid-template */ () => seq([alt([seq([kw("none")], [0]), seq([seq([ref(490), slash, ref(489)], [0, 0, 0])], [0]), seq([rep(seq([seq([opt(leaf("line-names")), leaf("string"), opt(ref(1602)), opt(leaf("line-names"))], [0, 0, 1, 1])], [0]), false), opt(seq([slash, ref(1314)], [0, 0]))], [0, 1])])], [0]),
         /* 488 declarations/grid-template-areas */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([leaf("string")], [0]), false)], [0])])], [0]),
         /* 489 declarations/grid-template-columns */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1600)], [0]), seq([ref(1218)], [0]), seq([kw("subgrid"), opt(ref(1397))], [0, 1])])], [0]),
         /* 490 declarations/grid-template-rows */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1600)], [0]), seq([ref(1218)], [0]), seq([kw("subgrid"), opt(ref(1397))], [0, 1])])], [0]),
@@ -17802,11 +17813,11 @@
         /* 1211 types/auto-line-color-list */ () => seq([optList(seq([ref(1395), comma$1], [0, 0])), ref(1215), optGroup(seq([comma$1, list(seq([ref(1395)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
         /* 1212 types/auto-line-style-list */ () => seq([optList(seq([ref(1401), comma$1], [0, 0])), ref(1216), optGroup(seq([comma$1, list(seq([ref(1401)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
         /* 1213 types/auto-line-width-list */ () => seq([optList(seq([ref(1404), comma$1], [0, 0])), ref(1217), optGroup(seq([comma$1, list(seq([ref(1404)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
-        /* 1214 types/auto-repeat */ () => seq([fn("repeat", seq([seq([kws(["auto-fill", "auto-fit"])], [0]), comma$1, rep(seq([seq([opt(ref(1398)), ref(1602)], [0, 0])], [0]), false), opt(ref(1398))], [0, 0, 0, 1]))], [0]),
+        /* 1214 types/auto-repeat */ () => seq([fn("repeat", seq([seq([kws(["auto-fill", "auto-fit"])], [0]), comma$1, rep(seq([seq([opt(leaf("line-names")), ref(1602)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 0, 0, 1]))], [0]),
         /* 1215 types/auto-repeat-line-color */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([seq([leaf("color")], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
         /* 1216 types/auto-repeat-line-style */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([seq([ref(1399)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
         /* 1217 types/auto-repeat-line-width */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([seq([ref(1402)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1218 types/auto-track-list */ () => seq([opt(rep(seq([seq([opt(ref(1398)), seq([alt([seq([ref(1321)], [0]), seq([ref(1320)], [0])])], [0])], [0, 0])], [0]), true)), opt(ref(1398)), ref(1214), opt(rep(seq([seq([opt(ref(1398)), seq([alt([seq([ref(1321)], [0]), seq([ref(1320)], [0])])], [0])], [0, 0])], [0]), true)), opt(ref(1398))], [0, 0, 0, 1, 1]),
+        /* 1218 types/auto-track-list */ () => seq([opt(rep(seq([seq([opt(leaf("line-names")), seq([alt([seq([ref(1321)], [0]), seq([ref(1320)], [0])])], [0])], [0, 0])], [0]), true)), opt(leaf("line-names")), ref(1214), opt(rep(seq([seq([opt(leaf("line-names")), seq([alt([seq([ref(1321)], [0]), seq([ref(1320)], [0])])], [0])], [0, 0])], [0]), true)), opt(leaf("line-names"))], [0, 0, 0, 1, 1]),
         /* 1219 types/autospace */ () => seq([alt([seq([kw("no-autospace")], [0]), seq([unordered([seq([seq([unordered([seq([kw("ideograph-alpha")], [0]), seq([kw("ideograph-numeric")], [0]), seq([kw("punctuation")], [0])], [0, 0, 0], false)], [0])], [0]), seq([seq([kws(["insert", "replace"])], [0])], [0])], [0, 0], false)], [0])])], [0]),
         /* 1220 types/axis */ () => seq([kws(["block", "inline", "x", "y"])], [0]),
         /* 1221 types/base-descriptor */ () => seq([alt([seq([kw("base-url"), colon, kw("stylesheet")], [0, 0, 0]), seq([kw("document")], [0]), seq([leaf("url")], [0])])], [0]),
@@ -17902,13 +17913,13 @@
         /* 1311 types/east-asian-width-values */ () => seq([seq([kws(["full-width", "proportional-width"])], [0])], [0]),
         /* 1312 types/env-args */ () => seq([fn("env", seq([leaf("declaration-value"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
         /* 1313 types/event-function */ () => seq([alt([seq([fndef("click", ref(980))], [0]), seq([fndef("dblclick", ref(998))], [0]), seq([fndef("pointerenter", ref(1087))], [0]), seq([fndef("pointerleave", ref(1088))], [0]), seq([fndef("pointerup", ref(1089))], [0]), seq([fndef("pointerdown", ref(1086))], [0]), seq([fndef("keypress", ref(1054))], [0]), seq([fndef("focusin", ref(1013))], [0]), seq([fndef("focusout", ref(1014))], [0]), seq([fndef("input", ref(1045))], [0]), seq([fndef("change", ref(977))], [0])])], [0]),
-        /* 1314 types/explicit-track-list */ () => seq([rep(seq([seq([opt(ref(1398)), ref(1602)], [0, 0])], [0]), false), opt(ref(1398))], [0, 1]),
+        /* 1314 types/explicit-track-list */ () => seq([rep(seq([seq([opt(leaf("line-names")), ref(1602)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 1]),
         /* 1315 types/feature-tag-value */ () => seq([ref(1467), opt(seq([alt([seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0]), seq([kw("on")], [0]), seq([kw("off")], [0])])], [0]))], [0, 1]),
         /* 1316 types/filter-function */ () => seq([alt([seq([fndef("blur", ref(970))], [0]), seq([fndef("brightness", ref(972))], [0]), seq([fndef("contrast", ref(989))], [0]), seq([fndef("drop-shadow", ref(1002))], [0]), seq([fndef("grayscale", ref(1031))], [0]), seq([fndef("hue-rotate", ref(1035))], [0]), seq([fndef("invert", ref(1050))], [0]), seq([fndef("opacity", ref(1078))], [0]), seq([fndef("sepia", ref(1133))], [0]), seq([fndef("saturate", ref(1117))], [0])])], [0]),
         /* 1317 types/filter-value-list */ () => seq([rep(seq([seq([alt([seq([ref(1316)], [0]), seq([leaf("url")], [0])])], [0])], [0]), false)], [0]),
         /* 1318 types/final-bg-layer */ () => seq([unordered([seq([ref(1227)], [0]), seq([ref(1229), opt(seq([slash, ref(1230)], [0, 0]))], [0, 1]), seq([ref(1522)], [0]), seq([ref(1203)], [0]), seq([ref(1614)], [0]), seq([ref(1226)], [0]), seq([ref(173)], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0]),
         /* 1319 types/fixed-breadth */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 1320 types/fixed-repeat */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, rep(seq([seq([opt(ref(1398)), ref(1321)], [0, 0])], [0]), false), opt(ref(1398))], [0, 0, 0, 1]))], [0]),
+        /* 1320 types/fixed-repeat */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, rep(seq([seq([opt(leaf("line-names")), ref(1321)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 0, 0, 1]))], [0]),
         /* 1321 types/fixed-size */ () => seq([alt([seq([ref(1319)], [0]), seq([fn("minmax", seq([ref(1319), comma$1, ref(1599)], [0, 0, 0]))], [0]), seq([fn("minmax", seq([ref(1369), comma$1, ref(1319)], [0, 0, 0]))], [0])])], [0]),
         /* 1322 types/font-family-name */ () => seq([alt([seq([leaf("string")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
         /* 1323 types/font-feature-index */ () => seq([leaf("integer")], [0]),
@@ -17985,7 +17996,7 @@
         /* 1394 types/line-color-list */ () => seq([list(seq([ref(1395)], [0]), 0, Infinity, 0)], [0]),
         /* 1395 types/line-color-or-repeat */ () => seq([seq([alt([seq([leaf("color")], [0]), seq([ref(1519)], [0])])], [0])], [0]),
         /* 1396 types/line-command */ () => seq([kw("line"), ref(1257)], [0, 0]),
-        /* 1397 types/line-name-list */ () => seq([rep(seq([seq([alt([seq([ref(1398)], [0]), seq([ref(1443)], [0])])], [0])], [0]), false)], [0]),
+        /* 1397 types/line-name-list */ () => seq([rep(seq([seq([alt([seq([leaf("line-names")], [0]), seq([ref(1443)], [0])])], [0])], [0]), false)], [0]),
         /* 1398 types/line-names */ () => seq([str("["), opt(rep(seq([leaf("custom-ident")], [0]), true)), str("]")], [0, 0, 0]),
         /* 1399 types/line-style */ () => seq([kws(["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"])], [0]),
         /* 1400 types/line-style-list */ () => seq([list(seq([ref(1401)], [0]), 0, Infinity, 0)], [0]),
@@ -18031,7 +18042,7 @@
         /* 1440 types/move-command */ () => seq([kw("move"), ref(1257)], [0, 0]),
         /* 1441 types/mq-boolean */ () => seq([rng(leaf("integer"), [0, 1, null, true], false)], [0]),
         /* 1442 types/n-dimension */ () => interpreted,
-        /* 1443 types/name-repeat */ () => seq([fn("repeat", seq([seq([alt([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("auto-fill")], [0])])], [0]), comma$1, rep(seq([ref(1398)], [0]), false)], [0, 0, 0]))], [0]),
+        /* 1443 types/name-repeat */ () => seq([fn("repeat", seq([seq([alt([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("auto-fill")], [0])])], [0]), comma$1, rep(seq([leaf("line-names")], [0]), false)], [0, 0, 0]))], [0]),
         /* 1444 types/named-color */ () => seq([kws(["aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond", "blue", "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue", "cornsilk", "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki", "darkmagenta", "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen", "darkslateblue", "darkslategray", "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite", "forestgreen", "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow", "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender", "lavenderblush", "lawngreen", "lemonchiffon", "lightblue", "lightcoral", "lightcyan", "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey", "lightpink", "lightsalmon", "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue", "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine", "mediumblue", "mediumorchid", "mediumpurple", "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue", "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange", "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred", "papayawhip", "peachpuff", "peru", "pink", "plum", "powderblue", "purple", "rebeccapurple", "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown", "seagreen", "seashell", "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen", "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet", "wheat", "white", "whitesmoke", "yellow", "yellowgreen", "transparent"])], [0]),
         /* 1445 types/namespace-prefix */ () => seq([leaf("ident")], [0]),
         /* 1446 types/navigation-condition */ () => seq([alt([seq([kw("not"), ref(1447)], [0, 0]), seq([ref(1447), opt(rep(seq([seq([kw("and"), ref(1447)], [0, 0])], [0]), true))], [0, 1]), seq([ref(1447), opt(rep(seq([seq([kw("or"), ref(1447)], [0, 0])], [0]), true))], [0, 1])])], [0]),
@@ -18188,8 +18199,8 @@
         /* 1597 types/text-edge */ () => seq([alt([seq([seq([kws(["text", "ideographic", "ideographic-ink"])], [0])], [0]), seq([seq([kws(["text", "ideographic", "ideographic-ink", "cap", "ex"])], [0]), seq([kws(["text", "ideographic", "ideographic-ink", "alphabetic"])], [0])], [0, 0])])], [0]),
         /* 1598 types/time-percentage */ () => seq([seq([alt([seq([leaf("time")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]),
         /* 1599 types/track-breadth */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("flex"), [0, Infinity, null, true], false)], [0]), seq([kw("min-content")], [0]), seq([kw("max-content")], [0]), seq([kw("auto")], [0]), seq([ref(949)], [0])])], [0]),
-        /* 1600 types/track-list */ () => seq([rep(seq([seq([opt(ref(1398)), seq([alt([seq([ref(1602)], [0]), seq([ref(1601)], [0])])], [0])], [0, 0])], [0]), false), opt(ref(1398))], [0, 1]),
-        /* 1601 types/track-repeat */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, rep(seq([seq([opt(ref(1398)), ref(1602)], [0, 0])], [0]), false), opt(ref(1398))], [0, 0, 0, 1]))], [0]),
+        /* 1600 types/track-list */ () => seq([rep(seq([seq([opt(leaf("line-names")), seq([alt([seq([ref(1602)], [0]), seq([ref(1601)], [0])])], [0])], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 1]),
+        /* 1601 types/track-repeat */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, rep(seq([seq([opt(leaf("line-names")), ref(1602)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 0, 0, 1]))], [0]),
         /* 1602 types/track-size */ () => seq([alt([seq([ref(1599)], [0]), seq([fn("minmax", seq([ref(1369), comma$1, ref(1599)], [0, 0, 0]))], [0]), seq([fn("fit-content", seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]))], [0])])], [0]),
         /* 1603 types/transform-function */ () => seq([alt([seq([fndef("scale3d", ref(1119))], [0]), seq([fndef("scale", ref(1118))], [0]), seq([fndef("scalex", ref(1120))], [0]), seq([fndef("scaley", ref(1121))], [0]), seq([fndef("scalez", ref(1122))], [0]), seq([fndef("translate3d", ref(1170))], [0]), seq([fndef("translate", ref(1169))], [0]), seq([fndef("translatex", ref(1171))], [0]), seq([fndef("translatey", ref(1172))], [0]), seq([fndef("translatez", ref(1173))], [0]), seq([fndef("rotate3d", ref(1111))], [0]), seq([fndef("rotate", ref(1110))], [0]), seq([fndef("rotatex", ref(1112))], [0]), seq([fndef("rotatey", ref(1113))], [0]), seq([fndef("rotatez", ref(1114))], [0]), seq([fndef("skew", ref(1141))], [0]), seq([fndef("skewx", ref(1142))], [0]), seq([fndef("skewy", ref(1143))], [0]), seq([fndef("matrix3d", ref(1066))], [0]), seq([fndef("matrix", ref(1065))], [0]), seq([fndef("perspective", ref(1084))], [0])])], [0]),
         /* 1604 types/transform-list */ () => seq([rep(seq([ref(1603)], [0]), false)], [0]),
@@ -21721,6 +21732,14 @@
                             arena.resolveString(arena.lowerStringId(arena.stringValue[token])) in config$3.mediaFeatures;
                 }
                 break;
+            case "line-names":
+                // the line names of a grid property are a token, see parseLineNames(): `[a b]`. the brackets are matched by
+                // the definition otherwise
+                if (arena.dataTypes[token] === exports.EnumToken.LineNamesTokenType) {
+                    success = true;
+                    break;
+                }
+                return matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, property.val), context, options);
             case "dashed-ident":
             case "extension-name":
             case "custom-property-name":
@@ -27380,6 +27399,8 @@
                 return "|";
             case exports.EnumToken.AttrTokenType:
             case exports.EnumToken.IdenListTokenType:
+            // the brackets of the line names are not tokens: `[a b]`
+            case exports.EnumToken.LineNamesTokenType:
                 return "[" + renderReduced(arena, arena.firstToken[token], options, cache, reducer) + "]";
             case exports.EnumToken.TimeTokenType:
             case exports.EnumToken.AngleTokenType:
@@ -30714,6 +30735,12 @@
             this.config = config;
             this.declarations = new Map();
         }
+        /**
+         * the values of the shorthand are a comma separated list: the items are expanded and merged separately
+         */
+        isList() {
+            return this.config.multiple === true && this.config.separator?.typ === "Comma";
+        }
         add(declaration) {
             const arena = this.arena;
             const nam = arena.resolveString(arena.name[declaration]);
@@ -30766,8 +30793,9 @@
                                 // the keyword is a value: `margin-inline: auto` is expanded
                                 continue;
                             }
-                            if (typ === exports.EnumToken.LiteralTokenType &&
-                                arena.resolveString(arena.stringValue[token]) === this.config.separator?.val) {
+                            if ((typ === exports.EnumToken.LiteralTokenType &&
+                                arena.resolveString(arena.stringValue[token]) === this.config.separator?.val) ||
+                                (typ === exports.EnumToken.CommaTokenType && this.isList())) {
                                 tokens.push([]);
                                 current++;
                                 continue;
@@ -30786,7 +30814,9 @@
                                 index = sideIndex(index, values.length);
                                 const node = this.declarations.get(property);
                                 if (arena.firstToken[node] !== 0) {
-                                    arena.appendToken(node, arena.createToken(exports.EnumToken.WhitespaceTokenType));
+                                    // the items of a list are separated by commas: `view-timeline-inset: 1px 2px, 3px`
+                                    // is `view-timeline-inset-start: 1px, 3px; view-timeline-inset-end: 2px, 3px`
+                                    arena.appendToken(node, arena.createToken(this.isList() ? exports.EnumToken.CommaTokenType : exports.EnumToken.WhitespaceTokenType));
                                 }
                                 arena.appendToken(node, arena.clone(values[index], true));
                             });
@@ -30911,8 +30941,24 @@
                             }
                         }
                     }
-                    else if (this.config.separator == null) {
-                        dedup(arena, [val]);
+                    else if (this.config.separator == null || this.isList()) {
+                        // each item of a list is minified: `view-timeline-inset: 10px 10px, auto auto` is `10px, auto`
+                        const items = [[]];
+                        for (const token of val) {
+                            if (arena.dataTypes[token] === exports.EnumToken.CommaTokenType) {
+                                items.push([]);
+                            }
+                            else {
+                                items[items.length - 1].push(token);
+                            }
+                        }
+                        val.length = 0;
+                        for (const item of dedup(arena, items)) {
+                            if (val.length > 0) {
+                                val.push(arena.createToken(exports.EnumToken.CommaTokenType));
+                            }
+                            val.push(...item);
+                        }
                     }
                     // inlined: arena.setTokens(values[0], ...val.reduce((acc: Token[], curr: Token) => { if (acc.length > 0) { acc.push(arena.createToken(EnumToken.WhitespaceTokenType)); } acc.push(curr); return acc; }, <Token[]>[]))
                     arena.setTokenList(values[0], val.reduce((acc, curr) => {
@@ -30967,7 +31013,9 @@
                     let index = 0;
                     const id = this.declarations.get(property);
                     for (const token of id == null ? [] : arena.tokens(id)) {
-                        if (arena.dataTypes[token] === exports.EnumToken.WhitespaceTokenType) {
+                        // the items of a list are separated by commas
+                        if (arena.dataTypes[token] === exports.EnumToken.WhitespaceTokenType ||
+                            (arena.dataTypes[token] === exports.EnumToken.CommaTokenType && this.isList())) {
                             continue;
                         }
                         if (values.length === index) {
@@ -30991,7 +31039,9 @@
                             }
                         }
                         if (acc.length > 0) {
-                            acc.push(arena.createToken(exports.EnumToken.LiteralTokenType, this.config.separator.val));
+                            acc.push(this.isList()
+                                ? arena.createToken(exports.EnumToken.CommaTokenType)
+                                : arena.createToken(exports.EnumToken.LiteralTokenType, this.config.separator.val));
                         }
                         for (const token of curr) {
                             // tokens are shared with the original declarations
@@ -31326,6 +31376,153 @@
     	"scroll-padding-left": {
     		shorthand: "scroll-padding"
     	},
+    	"scroll-margin-block": {
+    		shorthand: "scroll-margin-block",
+    		properties: [
+    			"scroll-margin-block-start",
+    			"scroll-margin-block-end"
+    		],
+    		types: [
+    			"Length"
+    		],
+    		keywords: [
+    		]
+    	},
+    	"scroll-margin-block-start": {
+    		shorthand: "scroll-margin-block"
+    	},
+    	"scroll-margin-block-end": {
+    		shorthand: "scroll-margin-block"
+    	},
+    	"scroll-margin-inline": {
+    		shorthand: "scroll-margin-inline",
+    		properties: [
+    			"scroll-margin-inline-start",
+    			"scroll-margin-inline-end"
+    		],
+    		types: [
+    			"Length"
+    		],
+    		keywords: [
+    		]
+    	},
+    	"scroll-margin-inline-start": {
+    		shorthand: "scroll-margin-inline"
+    	},
+    	"scroll-margin-inline-end": {
+    		shorthand: "scroll-margin-inline"
+    	},
+    	"scroll-padding-block": {
+    		shorthand: "scroll-padding-block",
+    		properties: [
+    			"scroll-padding-block-start",
+    			"scroll-padding-block-end"
+    		],
+    		types: [
+    			"Length",
+    			"Perc"
+    		],
+    		keywords: [
+    			"auto"
+    		]
+    	},
+    	"scroll-padding-block-start": {
+    		shorthand: "scroll-padding-block"
+    	},
+    	"scroll-padding-block-end": {
+    		shorthand: "scroll-padding-block"
+    	},
+    	"scroll-padding-inline": {
+    		shorthand: "scroll-padding-inline",
+    		properties: [
+    			"scroll-padding-inline-start",
+    			"scroll-padding-inline-end"
+    		],
+    		types: [
+    			"Length",
+    			"Perc"
+    		],
+    		keywords: [
+    			"auto"
+    		]
+    	},
+    	"scroll-padding-inline-start": {
+    		shorthand: "scroll-padding-inline"
+    	},
+    	"scroll-padding-inline-end": {
+    		shorthand: "scroll-padding-inline"
+    	},
+    	"view-timeline-inset": {
+    		shorthand: "view-timeline-inset",
+    		map: "view-timeline",
+    		properties: [
+    			"view-timeline-inset-start",
+    			"view-timeline-inset-end"
+    		],
+    		types: [
+    			"Length",
+    			"Perc"
+    		],
+    		multiple: true,
+    		separator: {
+    			typ: "Comma"
+    		},
+    		"default": [
+    			"auto",
+    			"auto auto"
+    		],
+    		keywords: [
+    			"auto"
+    		]
+    	},
+    	"view-timeline-inset-start": {
+    		map: "view-timeline",
+    		shorthand: "view-timeline-inset"
+    	},
+    	"view-timeline-inset-end": {
+    		map: "view-timeline",
+    		shorthand: "view-timeline-inset"
+    	},
+    	"inset-block": {
+    		shorthand: "inset-block",
+    		properties: [
+    			"inset-block-start",
+    			"inset-block-end"
+    		],
+    		types: [
+    			"Length",
+    			"Perc"
+    		],
+    		keywords: [
+    			"auto"
+    		]
+    	},
+    	"inset-block-start": {
+    		shorthand: "inset-block"
+    	},
+    	"inset-block-end": {
+    		shorthand: "inset-block"
+    	},
+    	"inset-inline": {
+    		shorthand: "inset-inline",
+    		properties: [
+    			"inset-inline-start",
+    			"inset-inline-end"
+    		],
+    		types: [
+    			"Length",
+    			"Perc"
+    		],
+    		keywords: [
+    			"auto"
+    		]
+    	},
+    	"inset-inline-start": {
+    		shorthand: "inset-inline"
+    	},
+    	"inset-inline-end": {
+    		shorthand: "inset-inline"
+    	},
     	"border-radius": {
     		shorthand: "border-radius",
     		properties: [
@@ -31642,6 +31839,128 @@
     	"border-inline-end-color": {
     		map: "border-inline",
     		shorthand: "border-inline-color"
+    	},
+    	"place-content": {
+    		shorthand: "place-content",
+    		properties: [
+    			"align-content",
+    			"justify-content"
+    		],
+    		types: [
+    		],
+    		multiple: false,
+    		separator: null,
+    		keywords: [
+    			"end",
+    			"left",
+    			"start",
+    			"right",
+    			"normal",
+    			"center",
+    			"stretch",
+    			"flow-end",
+    			"flex-end",
+    			"flow-start",
+    			"flex-start",
+    			"space-around",
+    			"space-evenly",
+    			"space-between"
+    		],
+    		modifiers: [
+    			"last",
+    			"safe",
+    			"first",
+    			"unsafe"
+    		]
+    	},
+    	"align-content": {
+    		shorthand: "place-content"
+    	},
+    	"justify-content": {
+    		shorthand: "place-content"
+    	},
+    	"place-items": {
+    		shorthand: "place-items",
+    		properties: [
+    			"align-items",
+    			"justify-items"
+    		],
+    		types: [
+    		],
+    		multiple: false,
+    		separator: null,
+    		keywords: [
+    			"end",
+    			"left",
+    			"start",
+    			"right",
+    			"normal",
+    			"center",
+    			"legacy",
+    			"stretch",
+    			"baseline",
+    			"self-end",
+    			"flow-end",
+    			"flex-end",
+    			"self-start",
+    			"flow-start",
+    			"flex-start",
+    			"anchor-origin"
+    		],
+    		modifiers: [
+    			"last",
+    			"safe",
+    			"first",
+    			"unsafe"
+    		]
+    	},
+    	"align-items": {
+    		shorthand: "place-items"
+    	},
+    	"justify-items": {
+    		shorthand: "place-items"
+    	},
+    	"place-self": {
+    		shorthand: "place-self",
+    		properties: [
+    			"align-self",
+    			"justify-self"
+    		],
+    		types: [
+    		],
+    		multiple: false,
+    		separator: null,
+    		keywords: [
+    			"end",
+    			"auto",
+    			"left",
+    			"start",
+    			"right",
+    			"normal",
+    			"center",
+    			"stretch",
+    			"baseline",
+    			"self-end",
+    			"flow-end",
+    			"flex-end",
+    			"self-start",
+    			"flow-start",
+    			"flex-start",
+    			"anchor-origin",
+    			"anchor-center"
+    		],
+    		modifiers: [
+    			"last",
+    			"safe",
+    			"first",
+    			"unsafe"
+    		]
+    	},
+    	"align-self": {
+    		shorthand: "place-self"
+    	},
+    	"justify-self": {
+    		shorthand: "place-self"
     	}
     };
     var map = {
@@ -32823,6 +33142,202 @@
     					"medium",
     					"thick"
     				]
+    			},
+    			"border-top-color": {
+    				map: "border",
+    				shorthand: "border-top",
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"border-top-style": {
+    				map: "border",
+    				shorthand: "border-top",
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"hidden",
+    					"dotted",
+    					"dashed",
+    					"solid",
+    					"double",
+    					"groove",
+    					"ridge",
+    					"inset",
+    					"outset"
+    				]
+    			},
+    			"border-top-width": {
+    				map: "border",
+    				shorthand: "border-top",
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"medium"
+    				],
+    				keywords: [
+    					"thin",
+    					"medium",
+    					"thick"
+    				]
+    			},
+    			"border-right-color": {
+    				map: "border",
+    				shorthand: "border-right",
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"border-right-style": {
+    				map: "border",
+    				shorthand: "border-right",
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"hidden",
+    					"dotted",
+    					"dashed",
+    					"solid",
+    					"double",
+    					"groove",
+    					"ridge",
+    					"inset",
+    					"outset"
+    				]
+    			},
+    			"border-right-width": {
+    				map: "border",
+    				shorthand: "border-right",
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"medium"
+    				],
+    				keywords: [
+    					"thin",
+    					"medium",
+    					"thick"
+    				]
+    			},
+    			"border-bottom-color": {
+    				map: "border",
+    				shorthand: "border-bottom",
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"border-bottom-style": {
+    				map: "border",
+    				shorthand: "border-bottom",
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"hidden",
+    					"dotted",
+    					"dashed",
+    					"solid",
+    					"double",
+    					"groove",
+    					"ridge",
+    					"inset",
+    					"outset"
+    				]
+    			},
+    			"border-bottom-width": {
+    				map: "border",
+    				shorthand: "border-bottom",
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"medium"
+    				],
+    				keywords: [
+    					"thin",
+    					"medium",
+    					"thick"
+    				]
+    			},
+    			"border-left-color": {
+    				map: "border",
+    				shorthand: "border-left",
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"border-left-style": {
+    				map: "border",
+    				shorthand: "border-left",
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"hidden",
+    					"dotted",
+    					"dashed",
+    					"solid",
+    					"double",
+    					"groove",
+    					"ridge",
+    					"inset",
+    					"outset"
+    				]
+    			},
+    			"border-left-width": {
+    				map: "border",
+    				shorthand: "border-left",
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"medium"
+    				],
+    				keywords: [
+    					"thin",
+    					"medium",
+    					"thick"
+    				]
     			}
     		}
     	},
@@ -32835,6 +33350,54 @@
     		shorthand: "border"
     	},
     	"border-width": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-top-color": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-top-style": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-top-width": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-right-color": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-right-style": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-right-width": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-bottom-color": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-bottom-style": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-bottom-width": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-left-color": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-left-style": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-left-width": {
     		map: "border",
     		shorthand: "border"
     	},
@@ -33427,6 +33990,162 @@
     	"outline-width": {
     		map: "outline",
     		shorthand: "outline"
+    	},
+    	"column-rule": {
+    		shorthand: "column-rule",
+    		pattern: "column-rule-color column-rule-style column-rule-width",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"none",
+    			"medium",
+    			"currentcolor"
+    		],
+    		properties: {
+    			"column-rule-color": {
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    					"currentcolor"
+    				]
+    			},
+    			"column-rule-style": {
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"ridge",
+    					"inset",
+    					"solid",
+    					"dotted",
+    					"dashed",
+    					"double",
+    					"groove",
+    					"hidden",
+    					"outset"
+    				]
+    			},
+    			"column-rule-width": {
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"medium"
+    				],
+    				keywords: [
+    					"thin",
+    					"thick",
+    					"medium"
+    				]
+    			}
+    		}
+    	},
+    	"column-rule-color": {
+    		map: "column-rule",
+    		shorthand: "column-rule"
+    	},
+    	"column-rule-style": {
+    		map: "column-rule",
+    		shorthand: "column-rule"
+    	},
+    	"column-rule-width": {
+    		map: "column-rule",
+    		shorthand: "column-rule"
+    	},
+    	"text-decoration": {
+    		shorthand: "text-decoration",
+    		pattern: "text-decoration-line text-decoration-style text-decoration-color text-decoration-thickness",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"none",
+    			"auto",
+    			"solid",
+    			"currentcolor"
+    		],
+    		properties: {
+    			"text-decoration-line": {
+    				multiple: true,
+    				types: [
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keywords: [
+    					"none",
+    					"blink",
+    					"overline",
+    					"underline",
+    					"line-through",
+    					"grammar-error",
+    					"spelling-error"
+    				]
+    			},
+    			"text-decoration-style": {
+    				types: [
+    				],
+    				"default": [
+    					"solid"
+    				],
+    				keywords: [
+    					"wavy",
+    					"solid",
+    					"double",
+    					"dotted",
+    					"dashed"
+    				]
+    			},
+    			"text-decoration-color": {
+    				types: [
+    					"Color"
+    				],
+    				"default": [
+    					"currentcolor"
+    				],
+    				keywords: [
+    					"currentcolor"
+    				]
+    			},
+    			"text-decoration-thickness": {
+    				types: [
+    					"Length",
+    					"Perc"
+    				],
+    				"default": [
+    					"auto"
+    				],
+    				keywords: [
+    					"auto",
+    					"from-font"
+    				]
+    			}
+    		}
+    	},
+    	"text-decoration-line": {
+    		map: "text-decoration",
+    		shorthand: "text-decoration"
+    	},
+    	"text-decoration-style": {
+    		map: "text-decoration",
+    		shorthand: "text-decoration"
+    	},
+    	"text-decoration-color": {
+    		map: "text-decoration",
+    		shorthand: "text-decoration"
+    	},
+    	"text-decoration-thickness": {
+    		map: "text-decoration",
+    		shorthand: "text-decoration"
     	},
     	font: {
     		shorthand: "font",
@@ -34095,6 +34814,214 @@
     		map: "offset",
     		shorthand: "offset"
     	},
+    	"text-wrap": {
+    		shorthand: "text-wrap",
+    		pattern: "text-wrap-mode text-wrap-style",
+    		keywords: [
+    		],
+    		"default": [
+    			"wrap"
+    		],
+    		properties: {
+    			"text-wrap-mode": {
+    				keywords: [
+    					"wrap",
+    					"nowrap"
+    				],
+    				"default": [
+    					"wrap"
+    				],
+    				types: [
+    				]
+    			},
+    			"text-wrap-style": {
+    				keywords: [
+    					"auto",
+    					"stable",
+    					"pretty",
+    					"balance",
+    					"avoid-short-last-line"
+    				],
+    				"default": [
+    					"auto"
+    				],
+    				types: [
+    				]
+    			}
+    		}
+    	},
+    	"text-wrap-mode": {
+    		map: "text-wrap",
+    		shorthand: "text-wrap"
+    	},
+    	"text-wrap-style": {
+    		map: "text-wrap",
+    		shorthand: "text-wrap"
+    	},
+    	"text-box": {
+    		shorthand: "text-box",
+    		pattern: "text-box-trim text-box-edge",
+    		keywords: [
+    			"normal"
+    		],
+    		"default": [
+    			"trim-both"
+    		],
+    		properties: {
+    			"text-box-trim": {
+    				keywords: [
+    					"none",
+    					"normal",
+    					"trim-end",
+    					"trim-both",
+    					"trim-start"
+    				],
+    				"default": [
+    					"trim-both"
+    				],
+    				mapping: {
+    					normal: "none"
+    				},
+    				types: [
+    				]
+    			},
+    			"text-box-edge": {
+    				multiple: true,
+    				keywords: [
+    					"ex",
+    					"cap",
+    					"auto",
+    					"text",
+    					"alphabetic",
+    					"ideographic",
+    					"ideographic-ink"
+    				],
+    				"default": [
+    					"auto"
+    				],
+    				types: [
+    				],
+    				mapping: {
+    					"text text": "text",
+    					"ideographic ideographic": "ideographic",
+    					"ideographic-ink ideographic-ink": "ideographic-ink"
+    				}
+    			}
+    		}
+    	},
+    	"text-box-trim": {
+    		map: "text-box",
+    		shorthand: "text-box"
+    	},
+    	"text-box-edge": {
+    		map: "text-box",
+    		shorthand: "text-box"
+    	},
+    	"position-try": {
+    		shorthand: "position-try",
+    		pattern: "position-try-order position-try-fallbacks",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"none"
+    		],
+    		properties: {
+    			"position-try-order": {
+    				keywords: [
+    					"normal",
+    					"most-width",
+    					"most-height",
+    					"most-block-size",
+    					"most-inline-size"
+    				],
+    				"default": [
+    					"normal"
+    				],
+    				types: [
+    				]
+    			},
+    			"position-try-fallbacks": {
+    				multiple: true,
+    				keywords: [
+    					"top",
+    					"end",
+    					"none",
+    					"left",
+    					"right",
+    					"x-end",
+    					"y-end",
+    					"start",
+    					"flip-x",
+    					"flip-y",
+    					"center",
+    					"bottom",
+    					"x-start",
+    					"y-start",
+    					"span-all",
+    					"span-top",
+    					"span-end",
+    					"self-end",
+    					"span-left",
+    					"block-end",
+    					"flip-block",
+    					"flip-start",
+    					"span-right",
+    					"span-x-end",
+    					"self-x-end",
+    					"span-y-end",
+    					"self-y-end",
+    					"inline-end",
+    					"span-start",
+    					"self-start",
+    					"flip-inline",
+    					"span-bottom",
+    					"block-start",
+    					"span-x-start",
+    					"self-x-start",
+    					"span-y-start",
+    					"self-y-start",
+    					"inline-start",
+    					"span-self-end",
+    					"span-block-end",
+    					"self-block-end",
+    					"span-self-x-end",
+    					"span-self-y-end",
+    					"span-inline-end",
+    					"self-inline-end",
+    					"span-self-start",
+    					"span-block-start",
+    					"self-block-start",
+    					"span-self-x-start",
+    					"span-self-y-start",
+    					"span-inline-start",
+    					"self-inline-start",
+    					"span-self-block-end",
+    					"span-self-inline-end",
+    					"span-self-block-start",
+    					"span-self-inline-start"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				required: true,
+    				types: [
+    					"DashedIden"
+    				],
+    				separator: {
+    					typ: "Comma"
+    				}
+    			}
+    		}
+    	},
+    	"position-try-order": {
+    		map: "position-try",
+    		shorthand: "position-try"
+    	},
+    	"position-try-fallbacks": {
+    		map: "position-try",
+    		shorthand: "position-try"
+    	},
     	background: {
     		shorthand: "background",
     		pattern: "background-image background-attachment background-origin background-clip background-color background-repeat background-position background-size",
@@ -34700,7 +35627,7 @@
     		multiple: false,
     		mapping: {
     			"auto auto": "auto",
-    			"auto/auto": "auto"
+    			"auto / auto": "auto"
     		},
     		properties: {
     			"grid-row-start": {
@@ -34760,7 +35687,7 @@
     		],
     		multiple: false,
     		mapping: {
-    			"auto/auto": "auto"
+    			"auto / auto": "auto"
     		},
     		properties: {
     			"grid-column-start": {
@@ -34798,6 +35725,74 @@
     			}
     		}
     	},
+    	grid: {
+    		shorthand: "grid",
+    		pattern: "grid-template grid-auto-rows grid-auto-columns grid-auto-flow",
+    		keywords: [
+    			"none"
+    		],
+    		"default": [
+    			"none"
+    		],
+    		mapping: {
+    			"none / none": "none"
+    		},
+    		properties: {
+    			"grid-template": {
+    				types: [
+    					"String",
+    					"Perc",
+    					"Length",
+    					"Flex",
+    					"LineNames",
+    					"GridTemplateFunc"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keepDefault: true,
+    				multiple: true,
+    				keywords: [
+    					"none",
+    					"auto",
+    					"subgrid",
+    					"masonry",
+    					"auto-fit",
+    					"auto-fill",
+    					"min-content",
+    					"max-content"
+    				]
+    			},
+    			"grid-auto-rows": {
+    				types: [
+    				],
+    				"default": [
+    					"auto"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"grid-auto-columns": {
+    				types: [
+    				],
+    				"default": [
+    					"auto"
+    				],
+    				keywords: [
+    				]
+    			},
+    			"grid-auto-flow": {
+    				types: [
+    				],
+    				"default": [
+    					"row"
+    				],
+    				keywords: [
+    					"row"
+    				]
+    			}
+    		}
+    	},
     	"grid-template": {
     		shorthand: "grid-template",
     		pattern: "grid-template-areas grid-template-rows grid-template-columns",
@@ -34810,8 +35805,8 @@
     		multiple: false,
     		mapping: {
     			"none none": "none",
-    			"none/none": "none",
-    			"none none/none": "none"
+    			"none / none": "none",
+    			"none none / none": "none"
     		},
     		properties: {
     			"grid-template-areas": {
@@ -34822,48 +35817,71 @@
     					"none"
     				],
     				multiple: true,
-    				keywords: [
-    					"none",
-    					"auto"
-    				],
-    				mapping: {
-    				}
-    			},
-    			"grid-template-rows": {
-    				types: [
-    					"Perc",
-    					"Iden",
-    					"Length",
-    					"Flex"
-    				],
-    				"default": [
-    					"none"
-    				],
-    				multiple: true,
+    				keepDefault: true,
     				keywords: [
     					"none"
     				]
     			},
-    			"grid-template-columns": {
+    			"grid-template-rows": {
     				types: [
     					"Perc",
-    					"Iden",
     					"Length",
-    					"Flex"
+    					"Flex",
+    					"LineNames"
     				],
     				"default": [
     					"none"
     				],
+    				keepDefault: true,
+    				multiple: true,
+    				keywords: [
+    					"none",
+    					"auto",
+    					"subgrid",
+    					"masonry",
+    					"auto-fit",
+    					"auto-fill",
+    					"min-content",
+    					"max-content"
+    				]
+    			},
+    			"grid-template-columns": {
+    				types: [
+    					"Length",
+    					"Flex",
+    					"Perc",
+    					"Iden",
+    					"LineNames"
+    				],
+    				"default": [
+    					"none"
+    				],
+    				keepDefault: true,
+    				previous: "grid-template-rows",
     				prefix: {
     					typ: "Literal",
     					val: "/"
     				},
     				multiple: true,
     				keywords: [
-    					"none"
+    					"none",
+    					"auto",
+    					"subgrid"
     				]
     			}
     		}
+    	},
+    	"grid-auto-rows": {
+    		map: "grid",
+    		shorthand: "grid"
+    	},
+    	"grid-auto-columns": {
+    		map: "grid",
+    		shorthand: "grid"
+    	},
+    	"grid-auto-flow": {
+    		map: "grid",
+    		shorthand: "grid"
     	},
     	"grid-template-areas": {
     		map: "grid-template",
@@ -34876,6 +35894,22 @@
     	"grid-template-columns": {
     		map: "grid-template",
     		shorthand: "grid-template"
+    	},
+    	"border-top": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-right": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-bottom": {
+    		map: "border",
+    		shorthand: "border"
+    	},
+    	"border-left": {
+    		map: "border",
+    		shorthand: "border"
     	},
     	"border-block-start": {
     		map: "border-block",
@@ -35065,6 +36099,65 @@
     		"scroll-padding-inline-end",
     		"scroll-padding-inline-start"
     	],
+    	"scroll-margin-block": [
+    		"all",
+    		"scroll-margin",
+    		"scroll-margin-bottom",
+    		"scroll-margin-left",
+    		"scroll-margin-right",
+    		"scroll-margin-top"
+    	],
+    	"scroll-margin-inline": [
+    		"all",
+    		"scroll-margin",
+    		"scroll-margin-bottom",
+    		"scroll-margin-left",
+    		"scroll-margin-right",
+    		"scroll-margin-top"
+    	],
+    	"scroll-padding-block": [
+    		"all",
+    		"scroll-padding",
+    		"scroll-padding-bottom",
+    		"scroll-padding-left",
+    		"scroll-padding-right",
+    		"scroll-padding-top"
+    	],
+    	"scroll-padding-inline": [
+    		"all",
+    		"scroll-padding",
+    		"scroll-padding-bottom",
+    		"scroll-padding-left",
+    		"scroll-padding-right",
+    		"scroll-padding-top"
+    	],
+    	"view-timeline": [
+    		"all"
+    	],
+    	"inset-block": [
+    		"all",
+    		"bottom",
+    		"inset",
+    		"inset-bottom",
+    		"inset-left",
+    		"inset-right",
+    		"inset-top",
+    		"left",
+    		"right",
+    		"top"
+    	],
+    	"inset-inline": [
+    		"all",
+    		"bottom",
+    		"inset",
+    		"inset-bottom",
+    		"inset-left",
+    		"inset-right",
+    		"inset-top",
+    		"left",
+    		"right",
+    		"top"
+    	],
     	"border-radius": [
     		"all",
     		"-webkit-border-bottom-left-radius",
@@ -35141,7 +36234,6 @@
     		"border-block-start-width",
     		"border-block-style",
     		"border-block-width",
-    		"border-bottom",
     		"border-image",
     		"border-image-outset",
     		"border-image-repeat",
@@ -35159,10 +36251,7 @@
     		"border-inline-start-style",
     		"border-inline-start-width",
     		"border-inline-style",
-    		"border-inline-width",
-    		"border-left",
-    		"border-right",
-    		"border-top"
+    		"border-inline-width"
     	],
     	"border-block": [
     		"all",
@@ -35234,6 +36323,21 @@
     		"border-top-width",
     		"border-width"
     	],
+    	"place-content": [
+    		"all",
+    		"-webkit-align-content",
+    		"-webkit-justify-content"
+    	],
+    	"place-items": [
+    		"all",
+    		"-webkit-align-items"
+    	],
+    	"place-self": [
+    		"all",
+    		"-ms-grid-column-align",
+    		"-ms-grid-row-align",
+    		"-webkit-align-self"
+    	],
     	"flex-flow": [
     		"all",
     		"-webkit-box-direction",
@@ -35243,9 +36347,6 @@
     		"-webkit-flex-wrap"
     	],
     	"scroll-timeline": [
-    		"all"
-    	],
-    	"view-timeline": [
     		"all"
     	],
     	"-webkit-text-stroke": [
@@ -35378,6 +36479,23 @@
     		"-moz-outline-style",
     		"-moz-outline-width"
     	],
+    	"column-rule": [
+    		"all",
+    		"-moz-column-rule",
+    		"-moz-column-rule-color",
+    		"-moz-column-rule-style",
+    		"-moz-column-rule-width",
+    		"rule",
+    		"rule-color",
+    		"rule-style",
+    		"rule-width"
+    	],
+    	"text-decoration": [
+    		"all",
+    		"-moz-text-decoration-color",
+    		"-moz-text-decoration-line",
+    		"-moz-text-decoration-style"
+    	],
     	font: [
     		"all",
     		"-webkit-font-feature-settings",
@@ -35393,6 +36511,16 @@
     		"all"
     	],
     	offset: [
+    		"all"
+    	],
+    	"text-wrap": [
+    		"all",
+    		"white-space"
+    	],
+    	"text-box": [
+    		"all"
+    	],
+    	"position-try": [
     		"all"
     	],
     	background: [
@@ -35439,6 +36567,15 @@
     		"-ms-grid-column-span",
     		"-ms-grid-row",
     		"-ms-grid-row-span"
+    	],
+    	grid: [
+    		"all",
+    		"-ms-grid-columns",
+    		"-ms-grid-rows",
+    		"grid-template",
+    		"grid-template-areas",
+    		"grid-template-columns",
+    		"grid-template-rows"
     	],
     	"grid-template": [
     		"all",
@@ -36798,7 +37935,7 @@
         return false;
     }
 
-    const propertiesConfig$1 = getConfig();
+    const propertiesConfig$2 = getConfig();
     /**
      * the properties of the pattern and the number of required properties, by configuration: computed once
      */
@@ -36948,7 +38085,7 @@
                 for (const [property, definition] of Object.entries(this.config.properties)) {
                     const shorthand = definition.shorthand;
                     // @ts-ignore
-                    if (shorthand != null && propertiesConfig$1.map[shorthand]?.pattern == null) {
+                    if (shorthand != null && propertiesConfig$2.map[shorthand]?.pattern == null) {
                         sides.set(shorthand, [...(sides.get(shorthand) ?? []), property]);
                     }
                 }
@@ -36975,7 +38112,7 @@
                 for (const longhand of longhands) {
                     // the property of this shorthand that sets the longhand: `border-block-color`
                     // @ts-ignore
-                    const property = propertiesConfig$1.properties[longhand]?.shorthand ?? longhand;
+                    const property = propertiesConfig$2.properties[longhand]?.shorthand ?? longhand;
                     const values = [];
                     for (const token of arena.tokens(declaration)) {
                         if (this.propertyNames.get(token) === property) {
@@ -36998,12 +38135,12 @@
             }
             // a shorthand merged into this shorthand, and its longhands: `grid-row` and `grid-row-start` in `grid-area`
             // @ts-ignore
-            const parent = propertiesConfig$1.map[nam];
+            const parent = propertiesConfig$2.map[nam];
             if (parent != null && parent.map === this.config.shorthand && parent.shorthand !== this.config.shorthand) {
                 if (!this.declarations.has(parent.shorthand)) {
                     this.declarations.set(parent.shorthand, 
                     // @ts-ignore
-                    new PropertyMap(arena, propertiesConfig$1.map[parent.shorthand], this.memo));
+                    new PropertyMap(arena, propertiesConfig$2.map[parent.shorthand], this.memo));
                 }
                 this.declarations.get(parent.shorthand).add(declaration);
                 this.originals.push(declaration);
@@ -37021,7 +38158,7 @@
             else {
                 if (this.shorthand !== 0) {
                     // @ts-ignore
-                    (this.touched ??= new Set()).add(propertiesConfig$1.properties[nam]?.shorthand ?? nam);
+                    (this.touched ??= new Set()).add(propertiesConfig$2.properties[nam]?.shorthand ?? nam);
                 }
                 this.originals.push(declaration);
                 const separator = this.config.separator ?? null;
@@ -37128,7 +38265,7 @@
                     }
                 }
                 // @ts-ignore
-                const config = propertiesConfig$1.properties[nam];
+                const config = propertiesConfig$2.properties[nam];
                 let property = nam;
                 if (config != null) {
                     property = config.shorthand;
@@ -37136,7 +38273,7 @@
                     if (!(value instanceof PropertySet)) {
                         this.declarations.set(property, 
                         // @ts-ignore
-                        new PropertySet(arena, propertiesConfig$1.properties[config.shorthand]));
+                        new PropertySet(arena, propertiesConfig$2.properties[config.shorthand]));
                         // Token[]
                         if (value != null) {
                             // @ts-ignore
@@ -37219,7 +38356,7 @@
                     .filter((token) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType &&
                     arena.dataTypes[token] !== exports.EnumToken.CommentTokenType);
                 // @ts-ignore
-                const longhands = propertiesConfig$1.properties[name]?.properties;
+                const longhands = propertiesConfig$2.properties[name]?.properties;
                 if (this.pattern.includes(name) && longhands != null && tokens.length <= longhands.length) {
                     // a value by longhand, the first value sets the longhands that are omitted: `border-block-width: 1px`
                     longhands.forEach((longhand, index) => {
@@ -37434,6 +38571,21 @@
                             result.shift();
                         }
                         arena.setTokenList(declaration, result);
+                        // the values separated by a whitespace are the key of the mapping, whatever whitespace is written:
+                        // `grid-template: none/none` is `none / none`, mapped to `none`
+                        if (this.config.mapping != null) {
+                            const key = arena
+                                .tokens(declaration)
+                                .filter((t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
+                                arena.dataTypes[t] !== exports.EnumToken.CommentTokenType)
+                                .map((t) => renderValue(arena, t, { minify: true, removeComments: true }))
+                                .join(" ");
+                            if (key in this.config.mapping) {
+                                arena.setTokenList(declaration, this.memo == null
+                                    ? parseString(this.arena, this.config.mapping[key])
+                                    : this.memo.parse(this.arena, this.config.mapping[key]));
+                            }
+                        }
                         return declaration;
                     };
                     const values = [...declarations.values()].reduce((acc, curr) => {
@@ -37582,39 +38734,62 @@
                     }
                     return acc;
                 }, []);
-                // grid-template
+                // grid-template: `<rows> / <columns>` when there are no areas, the track size of each row follows its string
+                // otherwise (`'a' 10px 'b' 20px / 1fr`), the line names are kept where they are. the declarations are kept
+                // when the rows are not a track size by string
                 if (this.config.shorthand === "grid-template" && patterns.length === Object.keys(tokens).length) {
-                    const k = tokens[patterns[0]][0].length;
-                    const l = tokens[patterns[1]][0].length;
-                    const j = k < l ? k : l;
-                    const result = [];
-                    let i;
-                    for (i = 0; i < j; i++) {
-                        if (i < k) {
-                            result.push(tokens[patterns[0]][0][i]);
-                        }
-                        if (i < l) {
-                            result.push(tokens[patterns[1]][0][i]);
-                        }
-                    }
-                    if (j < k) {
-                        result.push(...tokens[patterns[0]][0].slice(j));
-                    }
-                    if (j < l) {
-                        result.push(...tokens[patterns[1]][0].slice(j));
-                    }
-                    const separator = this.config.properties[patterns[2]]?.prefix;
-                    result.push(configToken(arena, separator), ...tokens[patterns[2]][0].reduce((acc, curr) => {
+                    const areas = tokens[patterns[0]][0];
+                    const rows = tokens[patterns[1]][0];
+                    const columns = tokens[patterns[2]][0];
+                    const keyword = (values, value) => values.length === 1 &&
+                        arena.dataTypes[values[0]] === exports.EnumToken.IdenTokenType &&
+                        arena.stringEqualsIgnoreCase(arena.stringValue[values[0]], value);
+                    // the values of a track list separated by a whitespace, like the shorthands computed from their
+                    // properties: `1fr 2fr`
+                    const spaced = (values) => values.reduce((acc, curr) => {
                         if (acc.length > 0) {
                             acc.push(arena.createToken(exports.EnumToken.WhitespaceTokenType));
                         }
                         acc.push(curr);
                         return acc;
-                    }, []));
-                    const declaration = arena.clone(declarations.get(patterns[0]));
-                    arena.name[declaration] = arena.internString(this.config.shorthand);
-                    arena.setTokenList(declaration, result.map((t) => this.take(t)));
-                    return [declaration][Symbol.iterator]();
+                    }, []);
+                    const separator = this.config.properties[patterns[2]]?.prefix;
+                    let result = null;
+                    if (keyword(areas, "none")) {
+                        result =
+                            keyword(rows, "none") && keyword(columns, "none")
+                                ? [areas[0]]
+                                : [...spaced(rows), configToken(arena, separator), ...spaced(columns)];
+                    }
+                    else if (areas.every((token) => arena.dataTypes[token] === exports.EnumToken.StringTokenType) &&
+                        !keyword(rows, "none")) {
+                        const sizes = rows.filter((token) => arena.dataTypes[token] !== exports.EnumToken.LineNamesTokenType);
+                        // a track size by string, without repeat(). the strings without a track size are `auto`
+                        if (sizes.length <= areas.length &&
+                            !sizes.some((token) => lowercase(renderValue(arena, token, { minify: true })).startsWith("repeat("))) {
+                            const values = [];
+                            let index = 0;
+                            for (const token of rows) {
+                                if (arena.dataTypes[token] !== exports.EnumToken.LineNamesTokenType) {
+                                    values.push(areas[index++]);
+                                }
+                                values.push(token);
+                            }
+                            // a string and the values that surround it are not separated: `'a'10px[b]'c'`
+                            values.push(...areas.slice(index));
+                            result = values;
+                            if (!keyword(columns, "none")) {
+                                result.push(configToken(arena, separator), ...spaced(columns));
+                            }
+                        }
+                    }
+                    if (result !== null) {
+                        const declaration = arena.clone(declarations.get(patterns[0]));
+                        arena.name[declaration] = arena.internString(this.config.shorthand);
+                        arena.setTokenList(declaration, result.map((t) => this.take(t)));
+                        return [declaration][Symbol.iterator]();
+                    }
+                    isShorthand = false;
                 }
                 count++;
                 if (!isShorthand ||
@@ -37688,7 +38863,7 @@
                             }
                             // remove default values
                             let doFilterDefault = true;
-                            if (curr[0] in propertiesConfig$1.properties) {
+                            if (curr[0] in propertiesConfig$2.properties) {
                                 for (let v of values) {
                                     if ((arena.dataTypes[v] !== exports.EnumToken.WhitespaceTokenType &&
                                         arena.dataTypes[v] !== exports.EnumToken.CommentTokenType &&
@@ -37906,7 +39081,8 @@
         removeDefaults(map, value) {
             for (const [key, val] of map) {
                 const config = this.config.properties[key];
-                if (config == null) {
+                // a default value that the syntax requires is written: `grid-template: none / 1fr` is not `/ 1fr`
+                if (config == null || config.keepDefault) {
                     continue;
                 }
                 const v = val.value.join(" ");
@@ -37933,7 +39109,7 @@
         }
     }
 
-    const propertiesConfig = getConfig();
+    const propertiesConfig$1 = getConfig();
     /**
      * the types of the configuration that a math function has, by type of its result
      */
@@ -38489,7 +39665,7 @@
         if (model !== undefined) {
             return model;
         }
-        const map = propertiesConfig.map;
+        const map = propertiesConfig$1.map;
         const grammar = new Grammar(map[shorthand]);
         const sides = {};
         for (const [name, definition] of Object.entries(map)) {
@@ -38498,13 +39674,11 @@
             }
         }
         const longhands = grammar.pattern;
-        const required = longhands.filter((name) => grammar.property(name).required === true);
         model = {
             shorthand,
             longhands,
             coordinator: grammar.list ? (grammar.config.coordinator ?? longhands[0]) : undefined,
             last: longhands.filter((name) => grammar.property(name).final === true),
-            required: required.length > 0 ? required : undefined,
             sides: Object.fromEntries(Object.entries(sides).map(([name, side]) => [name, side.pattern])),
             keywords: grammar.config.keywords ?? [],
             initial: Object.fromEntries(longhands.map((name) => [name, grammar.property(name).default?.[0] ?? ""])),
@@ -38538,6 +39712,7 @@
         return model;
     }
 
+    const propertiesConfig = getConfig();
     const renderOptions$1 = { minify: true };
     /**
      * the helpers of the models
@@ -38690,9 +39865,9 @@
      * shorthand, see {@link ShorthandModel}:
      *
      * - the shorthand overrides the declarations that precede it, a longhand overrides the longhand with the same name
-     * - the longhands are merged into the shorthand when every longhand is set, or the longhands required by the model
-     *   (the others are their initial value). they are not merged when a declaration that precedes them sets a property
-     *   that the shorthand resets ({@link ModelMap.reset})
+     * - the longhands are merged into the shorthand when every longhand is set: the default values are applied when the
+     *   shorthand is expanded, never when there are only longhands. they are not merged when a declaration that precedes
+     *   them sets a property that the shorthand resets ({@link ModelMap.reset})
      * - the items of the lists are repeated or truncated to the number of items of the coordinating longhand. the lists
      *   that have another number of items are not merged
      * - the shorthand is minified, in the order it is written, or in the canonical order when it is merged with longhands
@@ -38738,11 +39913,27 @@
                 // the declaration takes the place of the declaration it overrides
                 this.declarations.delete(name);
             }
-            this.declarations.set(name, declaration);
+            // a longhand defined by a set and its longhands are wrapped into the set, like border-width in border: the set
+            // expands, reduces and reconstructs the values, `view-timeline-inset: 10px 10px` is `view-timeline-inset: 10px`
+            const sets = propertiesConfig.properties;
+            const definition = sets[name];
+            if (definition?.map === this.config.shorthand) {
+                const value = this.declarations.get(definition.shorthand);
+                if (value instanceof PropertySet) {
+                    value.add(declaration);
+                }
+                else {
+                    this.declarations.set(definition.shorthand, new PropertySet(this.arena, sets[definition.shorthand]).add(declaration));
+                }
+            }
+            else {
+                this.declarations.set(name, declaration);
+            }
             return this;
         }
         [Symbol.iterator]() {
-            const declarations = [...this.declarations.values()];
+            // the values of a longhand defined by a set are reduced by the set
+            const declarations = [...this.declarations.values()].flatMap((value) => value instanceof PropertySet ? [...value] : [value]);
             const result = this.compute(declarations);
             if (result !== null && this.length(result) < this.length(declarations)) {
                 return result[Symbol.iterator]();
@@ -38866,8 +40057,9 @@
                 if (this.reset) {
                     return null;
                 }
-                const required = this.complete || model.required == null ? model.longhands : model.required;
-                for (const longhand of required) {
+                // the default values are applied when the shorthand is expanded, never when there are only longhands:
+                // every longhand is set. `font-size: 12px; font-family: serif` is kept
+                for (const longhand of model.longhands) {
                     if (!state.has(longhand)) {
                         return null;
                     }
@@ -38996,6 +40188,7 @@
         "animation-range",
         "font-synthesis",
         "offset",
+        "position-try",
     ]);
     /**
      * the model of a group of declarations
@@ -54335,6 +55528,57 @@
         return buffer.length > 0 ? result + buffer : result;
     }
     /**
+     * the line names of a grid property: the identifiers between `[` and `]` are a line names token
+     * ({@link EnumToken.LineNamesTokenType}), in the arguments of the functions too (`repeat(2, [a] 1fr)`)
+     * @param arena
+     * @param tokens
+     * @returns the tokens, with the line names
+     */
+    function parseLineNames(arena, tokens) {
+        let result = tokens;
+        for (let i = 0; i < result.length; i++) {
+            const token = result[i];
+            if (arena.dataTypes[token] === exports.EnumToken.AttrStartTokenType) {
+                let j = i + 1;
+                while (j < result.length &&
+                    (arena.dataTypes[result[j]] === exports.EnumToken.IdenTokenType ||
+                        arena.dataTypes[result[j]] === exports.EnumToken.WhitespaceTokenType ||
+                        arena.dataTypes[result[j]] === exports.EnumToken.CommentTokenType)) {
+                    j++;
+                }
+                if (j === result.length || arena.dataTypes[result[j]] !== exports.EnumToken.AttrEndTokenType) {
+                    continue;
+                }
+                const list = arena.createToken(exports.EnumToken.LineNamesTokenType);
+                arena.setSpan(list, arena.getSourceId(token), arena.getSpanStart(token), arena.getSpanEnd(result[j]));
+                // the identifiers, separated by a whitespace: `[a b]`
+                const names = [];
+                for (let k = i + 1; k < j; k++) {
+                    if (arena.dataTypes[result[k]] === exports.EnumToken.IdenTokenType) {
+                        if (names.length > 0) {
+                            names.push(arena.createToken(exports.EnumToken.WhitespaceTokenType));
+                        }
+                        names.push(result[k]);
+                    }
+                }
+                arena.setTokenList(list, names);
+                if (result === tokens) {
+                    result = tokens.slice();
+                }
+                result.splice(i, j - i + 1, list);
+                continue;
+            }
+            if (arena.firstToken[token] !== 0 && arena.dataTypes[token] !== exports.EnumToken.LineNamesTokenType) {
+                const children = arena.tokens(token);
+                const values = parseLineNames(arena, children);
+                if (values !== children) {
+                    arena.setTokenList(token, values);
+                }
+            }
+        }
+        return result;
+    }
+    /**
      * parse the color of an identifier or a color token, see {@link AstArena.visitValues}
      * @param arena
      * @param value
@@ -54928,6 +56172,11 @@
                     }
                 }
             }
+        }
+        // the line names of the grid properties: `[a b]` is `'[' <custom-ident>* ']'`, see
+        // {@link EnumToken.LineNamesTokenType}, matched by the type `<line-names>` of the validation
+        if (nam.startsWith("grid")) {
+            tokens = parseLineNames(arena, tokens);
         }
         // inlined: arena.typeOf(name)
         // an unknown declaration: the property, or the descriptor of the at-rule, has no syntax definition. it is looked up

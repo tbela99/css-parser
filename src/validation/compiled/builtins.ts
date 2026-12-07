@@ -18,6 +18,7 @@ export const builtinTypes: Set<string> = new Set([
     "display-legacy",
     "content-position",
     "mf-name",
+    "line-names",
     "dashed-ident",
     "extension-name",
     "custom-property-name",

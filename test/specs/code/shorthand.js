@@ -171,7 +171,7 @@ background-size: cover, contain;
         });
         it("font #9", function () {
             return transform(font1, options).then((result) =>
-                expect(result.code).equals("html,body{font:700 15px/1.5 Verdana,sans-serif}"),
+                expect(result.code).equals("html,body{font-family:Verdana,sans-serif;font-size:15px;line-height:1.5;font-weight:700}"),
             );
         });
         it("font #10", function () {
@@ -272,7 +272,7 @@ border: #333 solid 1px;
                 options,
             ).then((result) =>
                 expect(result.code).equals(
-                    'html{font:clamp(12px,.8rem + .25vw,20px)/1.7 Blanco,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol"}',
+                    'html{font-family:Blanco,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol";font-size:clamp(12px,.8rem + .25vw,20px);font-weight:400;line-height:1.7}',
                 ),
             );
         });
@@ -325,7 +325,10 @@ button.jetpack-instant-search__overlay-close {
                 options,
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`html {
- font: clamp(12px,.8rem + .25vw,20px)/1.7 Blanco,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol"
+ font-family: Blanco,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol";
+ font-size: clamp(12px,.8rem + .25vw,20px);
+ font-weight: 400;
+ line-height: 1.7
 }
 button.jetpack-instant-search__overlay-close {
  align-items: center;
@@ -1210,21 +1213,21 @@ border-block-start-width: 1px;
             ["a vendor prefixed alias", "a{-webkit-border-before:none}", "a{-webkit-border-before:0}"],
             ["an !important declaration", "a{border-top:none !important}", "a{border-top:0!important}"],
             ["the name and the value are case-insensitive", "a{BORDER-TOP:NONE}", "a{BORDER-TOP:0}"],
-            ["a declaration that sets the color follows it", "a{border-top:none;border-top-color:red}", "a{border-top:0;border-top-color:red}"],
+            ["a declaration that sets the color follows it", "a{border-top:none;border-top-color:red}", "a{border-top:red}"],
             ["a declaration that sets the style of another side follows it", "a{border-top:none;border-bottom-style:solid}", "a{border-top:0;border-bottom-style:solid}"],
-            ["a declaration that sets the style precedes it", "a{border-top-style:solid;border-top:none}", "a{border-top-style:solid;border-top:0}"],
+            ["a declaration that sets the style precedes it is overridden", "a{border-top-style:solid;border-top:none}", "a{border-top:0}"],
             ["an !important declaration that sets the style follows an !important declaration", "a{border-top:none !important;border-top-style:solid}", "a{border-top:0!important}"],
-            ["`none` is kept when a declaration that sets the style follows it", "a{border-top:none;border-top-style:solid}", "a{border-top:none;border-top-style:solid}"],
+            ["a side is merged with its style", "a{border-top:none;border-top-style:solid}", "a{border-top:solid}"],
             ["`none` is kept when a logical declaration that sets the style follows it", "a{border-top:none;border-block-start-style:solid}", "a{border-top:none;border-block-start-style:solid}"],
             ["`none` is kept when an !important declaration sets the style", "a{border-top-style:solid !important;border-top:none}", "a{border-top-style:solid!important;border-top:none}"],
             ["`none` is kept when an !important declaration sets the style of border", "a{border-style:solid !important;border:none}", "a{border-style:solid!important;border:none}"],
-            ["`none` is kept when an !important declaration that sets the style follows it", "a{border-top:none !important;border-top-style:solid !important}", "a{border-top:none!important;border-top-style:solid!important}"],
+            ["a side is merged with an !important style that follows it", "a{border-top:none !important;border-top-style:solid !important}", "a{border-top:solid!important}"],
             ["outline is merged with its style", "a{outline:none;outline-style:solid}", "a{outline:solid}"],
-            ["`none` is kept when the column rule style is set", "a{column-rule:none;column-rule-style:solid}", "a{column-rule:none;column-rule-style:solid}"],
+            ["column-rule is merged with its style", "a{column-rule:none;column-rule-style:solid}", "a{column-rule:solid}"],
             ["`flex: none` is not `flex: 0`", "a{flex:none}", "a{flex:none}"],
             ["`grid-template: 0` is invalid", "a{grid-template:none}", "a{grid-template:none}"],
             ["`list-style: 0` is invalid", "a{list-style:none}", "a{list-style:none}"],
-            ["`none` with other values is kept", "a{border-top:1px none red}", "a{border-top:1px none red}"],
+            ["the style `none` with other values is omitted", "a{border-top:1px none red}", "a{border-top:red 1px}"],
             ["the descriptors of @page are not changed", "@page{border-top:none}", "@page{border-top:none}"],
         ];
 
@@ -1877,9 +1880,9 @@ border-block-start-width: 1px;
                 "a{font:12px serif;font-variant-numeric:ordinal}",
             ],
             [
-                "the caps are merged into font with the size and the family",
+                "the caps, the size and the family are not merged into font: the other longhands are not set",
                 "a{font-variant-caps:small-caps;font-size:12px;font-family:serif}",
-                "a{font:small-caps 12px serif}",
+                "a{font-variant-caps:small-caps;font-size:12px;font-family:serif}",
             ],
             [
                 "an invalid value is kept as it is written",
@@ -2382,7 +2385,11 @@ border-block-start-width: 1px;
             ["a start span 1 is kept", "a{grid-area:span 1 / span 1}", "a{grid-area:span 1/span 1}"],
             ["a span of 1 of a named line is kept", "a{grid-row:2 / span 1 a}", "a{grid-row:2/span 1 a}"],
             ["the default values of font are removed", "a{font:normal normal 400 12px/normal serif}", "a{font:12px serif}"],
-            ["font-stretch is merged into font", "a{font-stretch:condensed;font-size:12px;font-family:serif}", "a{font:condensed 12px serif}"],
+            [
+                "font-stretch is not merged into font when the other longhands are not set",
+                "a{font-stretch:condensed;font-size:12px;font-family:serif}",
+                "a{font-width:condensed;font-size:12px;font-family:serif}",
+            ],
             [
                 "a property reset by font is kept",
                 "a{font-kerning:none;font-size:12px;font-family:serif}",

@@ -651,6 +651,21 @@ class PropertyMap {
                         result.shift();
                     }
                     arena.setTokenList(declaration, result);
+                    // the values separated by a whitespace are the key of the mapping, whatever whitespace is written:
+                    // `grid-template: none/none` is `none / none`, mapped to `none`
+                    if (this.config.mapping != null) {
+                        const key = arena
+                            .tokens(declaration)
+                            .filter((t) => arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+                            arena.dataTypes[t] !== EnumToken.CommentTokenType)
+                            .map((t) => renderValue(arena, t, { minify: true, removeComments: true }))
+                            .join(" ");
+                        if (key in this.config.mapping) {
+                            arena.setTokenList(declaration, this.memo == null
+                                ? parseString(this.arena, this.config.mapping[key])
+                                : this.memo.parse(this.arena, this.config.mapping[key]));
+                        }
+                    }
                     return declaration;
                 };
                 const values = [...declarations.values()].reduce((acc, curr) => {
@@ -799,39 +814,62 @@ class PropertyMap {
                 }
                 return acc;
             }, []);
-            // grid-template
+            // grid-template: `<rows> / <columns>` when there are no areas, the track size of each row follows its string
+            // otherwise (`'a' 10px 'b' 20px / 1fr`), the line names are kept where they are. the declarations are kept
+            // when the rows are not a track size by string
             if (this.config.shorthand === "grid-template" && patterns.length === Object.keys(tokens).length) {
-                const k = tokens[patterns[0]][0].length;
-                const l = tokens[patterns[1]][0].length;
-                const j = k < l ? k : l;
-                const result = [];
-                let i;
-                for (i = 0; i < j; i++) {
-                    if (i < k) {
-                        result.push(tokens[patterns[0]][0][i]);
-                    }
-                    if (i < l) {
-                        result.push(tokens[patterns[1]][0][i]);
-                    }
-                }
-                if (j < k) {
-                    result.push(...tokens[patterns[0]][0].slice(j));
-                }
-                if (j < l) {
-                    result.push(...tokens[patterns[1]][0].slice(j));
-                }
-                const separator = this.config.properties[patterns[2]]?.prefix;
-                result.push(configToken(arena, separator), ...tokens[patterns[2]][0].reduce((acc, curr) => {
+                const areas = tokens[patterns[0]][0];
+                const rows = tokens[patterns[1]][0];
+                const columns = tokens[patterns[2]][0];
+                const keyword = (values, value) => values.length === 1 &&
+                    arena.dataTypes[values[0]] === EnumToken.IdenTokenType &&
+                    arena.stringEqualsIgnoreCase(arena.stringValue[values[0]], value);
+                // the values of a track list separated by a whitespace, like the shorthands computed from their
+                // properties: `1fr 2fr`
+                const spaced = (values) => values.reduce((acc, curr) => {
                     if (acc.length > 0) {
                         acc.push(arena.createToken(EnumToken.WhitespaceTokenType));
                     }
                     acc.push(curr);
                     return acc;
-                }, []));
-                const declaration = arena.clone(declarations.get(patterns[0]));
-                arena.name[declaration] = arena.internString(this.config.shorthand);
-                arena.setTokenList(declaration, result.map((t) => this.take(t)));
-                return [declaration][Symbol.iterator]();
+                }, []);
+                const separator = this.config.properties[patterns[2]]?.prefix;
+                let result = null;
+                if (keyword(areas, "none")) {
+                    result =
+                        keyword(rows, "none") && keyword(columns, "none")
+                            ? [areas[0]]
+                            : [...spaced(rows), configToken(arena, separator), ...spaced(columns)];
+                }
+                else if (areas.every((token) => arena.dataTypes[token] === EnumToken.StringTokenType) &&
+                    !keyword(rows, "none")) {
+                    const sizes = rows.filter((token) => arena.dataTypes[token] !== EnumToken.LineNamesTokenType);
+                    // a track size by string, without repeat(). the strings without a track size are `auto`
+                    if (sizes.length <= areas.length &&
+                        !sizes.some((token) => lowercase(renderValue(arena, token, { minify: true })).startsWith("repeat("))) {
+                        const values = [];
+                        let index = 0;
+                        for (const token of rows) {
+                            if (arena.dataTypes[token] !== EnumToken.LineNamesTokenType) {
+                                values.push(areas[index++]);
+                            }
+                            values.push(token);
+                        }
+                        // a string and the values that surround it are not separated: `'a'10px[b]'c'`
+                        values.push(...areas.slice(index));
+                        result = values;
+                        if (!keyword(columns, "none")) {
+                            result.push(configToken(arena, separator), ...spaced(columns));
+                        }
+                    }
+                }
+                if (result !== null) {
+                    const declaration = arena.clone(declarations.get(patterns[0]));
+                    arena.name[declaration] = arena.internString(this.config.shorthand);
+                    arena.setTokenList(declaration, result.map((t) => this.take(t)));
+                    return [declaration][Symbol.iterator]();
+                }
+                isShorthand = false;
             }
             count++;
             if (!isShorthand ||
@@ -1123,7 +1161,8 @@ class PropertyMap {
     removeDefaults(map, value) {
         for (const [key, val] of map) {
             const config = this.config.properties[key];
-            if (config == null) {
+            // a default value that the syntax requires is written: `grid-template: none / 1fr` is not `/ 1fr`
+            if (config == null || config.keepDefault) {
                 continue;
             }
             const v = val.value.join(" ");

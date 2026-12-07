@@ -5,8 +5,14 @@ import { renderValue } from "../../../printer/render.ts";
 import { lowercase } from "../../utils/text.ts";
 import { parseString } from "../../parse.ts";
 import { PropertyMap } from "../map.ts";
+import { PropertySet } from "../set.ts";
+import { getConfig } from "../../utils/config.ts";
+import type { PropertiesConfig } from "../../../@types/config.d.ts";
+import type { ShorthandPropertyType } from "../../../@types/index.d.ts";
 import type { DeclarationMemo } from "../list.ts";
 import type { AstArena } from "../../../ast/arena.ts";
+
+const propertiesConfig: PropertiesConfig = getConfig();
 
 /**
  * the values of the longhands of an item of a shorthand: the tokens of each longhand, without the whitespace and the
@@ -53,11 +59,6 @@ export interface ShorthandModel {
      * the longhands of a list that are not lists: they are a value of the last item (`background-color`)
      */
     readonly last?: readonly string[];
-    /**
-     * the longhands that are required to merge the longhands into the shorthand, the others are their initial value
-     * (`font-size` and `font-family` in `font`). every longhand by default
-     */
-    readonly required?: readonly string[];
     /**
      * the shorthands of some longhands (`grid-row` and `grid-column` in `grid-area`)
      */
@@ -310,9 +311,9 @@ function isComputedLater(arena: AstArena, declaration: AstDeclaration): boolean 
  * shorthand, see {@link ShorthandModel}:
  *
  * - the shorthand overrides the declarations that precede it, a longhand overrides the longhand with the same name
- * - the longhands are merged into the shorthand when every longhand is set, or the longhands required by the model
- *   (the others are their initial value). they are not merged when a declaration that precedes them sets a property
- *   that the shorthand resets ({@link ModelMap.reset})
+ * - the longhands are merged into the shorthand when every longhand is set: the default values are applied when the
+ *   shorthand is expanded, never when there are only longhands. they are not merged when a declaration that precedes
+ *   them sets a property that the shorthand resets ({@link ModelMap.reset})
  * - the items of the lists are repeated or truncated to the number of items of the coordinating longhand. the lists
  *   that have another number of items are not merged
  * - the shorthand is minified, in the order it is written, or in the canonical order when it is merged with longhands
@@ -365,12 +366,36 @@ export class ModelMap extends PropertyMap {
             this.declarations.delete(name);
         }
 
-        this.declarations.set(name, declaration);
+        // a longhand defined by a set and its longhands are wrapped into the set, like border-width in border: the set
+        // expands, reduces and reconstructs the values, `view-timeline-inset: 10px 10px` is `view-timeline-inset: 10px`
+        const sets = propertiesConfig.properties as unknown as Record<string, ShorthandPropertyType | undefined>;
+        const definition: ShorthandPropertyType | undefined = sets[name];
+
+        if (definition?.map === this.config.shorthand) {
+            const value = this.declarations.get(definition.shorthand);
+
+            if (value instanceof PropertySet) {
+                value.add(declaration);
+            } else {
+                this.declarations.set(
+                    definition.shorthand,
+                    new PropertySet(this.arena, sets[definition.shorthand]!).add(declaration),
+                );
+            }
+        } else {
+            this.declarations.set(name, declaration);
+        }
+
         return this;
     }
 
     override [Symbol.iterator](): IterableIterator<AstDeclaration> {
-        const declarations: AstDeclaration[] = [...this.declarations.values()] as AstDeclaration[];
+        // the values of a longhand defined by a set are reduced by the set
+        const declarations: AstDeclaration[] = [...this.declarations.values()].flatMap(
+            (value: AstDeclaration | PropertySet | PropertyMap): AstDeclaration[] =>
+                value instanceof PropertySet ? [...value] : [value as AstDeclaration],
+        );
+
         const result: AstDeclaration[] | null = this.compute(declarations);
 
         if (result !== null && this.length(result) < this.length(declarations)) {
@@ -545,10 +570,9 @@ export class ModelMap extends PropertyMap {
                 return null;
             }
 
-            const required: readonly string[] =
-                this.complete || model.required == null ? model.longhands : model.required;
-
-            for (const longhand of required) {
+            // the default values are applied when the shorthand is expanded, never when there are only longhands:
+            // every longhand is set. `font-size: 12px; font-family: serif` is kept
+            for (const longhand of model.longhands) {
                 if (!state.has(longhand)) {
                     return null;
                 }

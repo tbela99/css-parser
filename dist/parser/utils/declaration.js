@@ -51,6 +51,57 @@ function parseGridTemplate(template) {
     return buffer.length > 0 ? result + buffer : result;
 }
 /**
+ * the line names of a grid property: the identifiers between `[` and `]` are a line names token
+ * ({@link EnumToken.LineNamesTokenType}), in the arguments of the functions too (`repeat(2, [a] 1fr)`)
+ * @param arena
+ * @param tokens
+ * @returns the tokens, with the line names
+ */
+function parseLineNames(arena, tokens) {
+    let result = tokens;
+    for (let i = 0; i < result.length; i++) {
+        const token = result[i];
+        if (arena.dataTypes[token] === EnumToken.AttrStartTokenType) {
+            let j = i + 1;
+            while (j < result.length &&
+                (arena.dataTypes[result[j]] === EnumToken.IdenTokenType ||
+                    arena.dataTypes[result[j]] === EnumToken.WhitespaceTokenType ||
+                    arena.dataTypes[result[j]] === EnumToken.CommentTokenType)) {
+                j++;
+            }
+            if (j === result.length || arena.dataTypes[result[j]] !== EnumToken.AttrEndTokenType) {
+                continue;
+            }
+            const list = arena.createToken(EnumToken.LineNamesTokenType);
+            arena.setSpan(list, arena.getSourceId(token), arena.getSpanStart(token), arena.getSpanEnd(result[j]));
+            // the identifiers, separated by a whitespace: `[a b]`
+            const names = [];
+            for (let k = i + 1; k < j; k++) {
+                if (arena.dataTypes[result[k]] === EnumToken.IdenTokenType) {
+                    if (names.length > 0) {
+                        names.push(arena.createToken(EnumToken.WhitespaceTokenType));
+                    }
+                    names.push(result[k]);
+                }
+            }
+            arena.setTokenList(list, names);
+            if (result === tokens) {
+                result = tokens.slice();
+            }
+            result.splice(i, j - i + 1, list);
+            continue;
+        }
+        if (arena.firstToken[token] !== 0 && arena.dataTypes[token] !== EnumToken.LineNamesTokenType) {
+            const children = arena.tokens(token);
+            const values = parseLineNames(arena, children);
+            if (values !== children) {
+                arena.setTokenList(token, values);
+            }
+        }
+    }
+    return result;
+}
+/**
  * parse the color of an identifier or a color token, see {@link AstArena.visitValues}
  * @param arena
  * @param value
@@ -644,6 +695,11 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                 }
             }
         }
+    }
+    // the line names of the grid properties: `[a b]` is `'[' <custom-ident>* ']'`, see
+    // {@link EnumToken.LineNamesTokenType}, matched by the type `<line-names>` of the validation
+    if (nam.startsWith("grid")) {
+        tokens = parseLineNames(arena, tokens);
     }
     // inlined: arena.typeOf(name)
     // an unknown declaration: the property, or the descriptor of the at-rule, has no syntax definition. it is looked up

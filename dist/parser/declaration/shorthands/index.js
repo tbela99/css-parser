@@ -28,6 +28,7 @@ const shorthands = new Set([
     "animation-range",
     "font-synthesis",
     "offset",
+    "position-try",
 ]);
 /**
  * the model of a group of declarations

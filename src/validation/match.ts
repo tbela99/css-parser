@@ -4009,6 +4009,21 @@ export function matchProperty(
 
             break;
 
+        case "line-names":
+            // the line names of a grid property are a token, see parseLineNames(): `[a b]`. the brackets are matched by
+            // the definition otherwise
+            if (arena.dataTypes[token as number] === EnumToken.LineNamesTokenType) {
+                success = true;
+                break;
+            }
+
+            return matchSyntax(
+                arena,
+                getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, property.val),
+                context,
+                options,
+            );
+
         case "dashed-ident":
         case "extension-name":
         case "custom-property-name":

@@ -713,6 +713,12 @@ export enum EnumToken {
      * value
      */
     AttrFunctionTokenType,
+
+    /**
+     * line names token type: the identifiers of `[a b]` in the value of a grid property (`'[' <custom-ident>* ']'`).
+     * the brackets are not tokens of the list: they are added when the token is rendered
+     */
+    LineNamesTokenType,
     /* aliases */
 
     /**
@@ -795,6 +801,10 @@ export enum EnumToken {
      * alias for identifier list token type
      */
     IdenList = IdenListTokenType,
+    /**
+     * alias for line names token type
+     */
+    LineNames = LineNamesTokenType,
     /**
      * alias for dashed identifier token type
      */
