@@ -5,6 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
+import { lowercase } from '../../parser/utils/text.js';
 import { EnumToken, ColorType } from '../../ast/types.js';
 import { color2srgbvalues, minmax, getNumber } from './color.js';
 import { srgb2rgb, cmyk2rgbvalues, hwb2rgbvalues, hsl2rgbvalues } from './rgb.js';
@@ -17,7 +18,7 @@ function toHexString(acc, value) {
 }
 function reduceHexValue(value) {
     if (value[0] !== "#") {
-        value = COLORS_NAMES[value.toLowerCase()] ?? value;
+        value = COLORS_NAMES[lowercase(value)] ?? value;
     }
     const named_color = NAMES_COLORS[expandHexValue(value)];
     if (value.length === 7) {

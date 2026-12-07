@@ -7,7 +7,6 @@
  */
 import { EnumAstNodeStatus, EnumToken } from '../../../ast/types.js';
 import { isSubstitutionType, colorFuncColorSpace } from '../../constants.js';
-import { lowercase } from '../../../parser/utils/text.js';
 
 /**
  * the result of the validation of a color, see {@link getColorStatus}
@@ -62,9 +61,9 @@ const colorSyntaxes = new Map([
 const commaColorFunctions = new Set(["rgb", "rgba", "hsl", "hsla"]);
 /**
  * the color spaces of `color()`: the predefined rgb color spaces, the xyz color spaces and the color spaces the library
- * supports (`lab`, `oklab`, see {@link colorFuncColorSpace})
+ * supports (`lab`, `oklab`), see {@link colorFuncColorSpace}
  */
-const colorSpaces = new Set([...colorFuncColorSpace, "rec2100-pq", "rec2100-hlg", "rec2100-linear"]);
+const colorSpaces = new Set(colorFuncColorSpace);
 /**
  * true if the arguments of the color function are checked by {@link checkColorArguments}
  * @param name the name of the color function, lowercase
@@ -133,7 +132,7 @@ function isChannel(arena, token, hue, keywords) {
         case EnumToken.AngleTokenType:
             return hue;
         case EnumToken.IdenTokenType: {
-            const value = lowercase(arena.resolveString(arena.stringValue[token]));
+            const value = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
             return value === "none" || (keywords != null && (value === "alpha" || keywords.includes(value)));
         }
     }
@@ -157,7 +156,7 @@ function colorSyntax(arena, colorSpace) {
             // the channel keywords of a custom color space are not known
             return { channels: 1, hue: -1, keywords: [], variadic: true };
         case EnumToken.IdenTokenType: {
-            const value = lowercase(arena.resolveString(arena.stringValue[colorSpace]));
+            const value = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
             if (!colorSpaces.has(value)) {
                 return null;
             }
@@ -224,7 +223,7 @@ function checkColorArguments(arena, token, name, isColorValue, errors) {
     }
     const relative = args.length > 0 &&
         arena.dataTypes[args[0]] === EnumToken.IdenTokenType &&
-        lowercase(arena.resolveString(arena.stringValue[args[0]])) === "from";
+        arena.resolveString(arena.lowerStringId(arena.stringValue[args[0]])) === "from";
     recordColorSyntax(arena, token, args, commas);
     // the color is written with the modern syntax: the commas come from an inlined variable.
     // `rgba(var(--rgb) .5)` is `rgba(0, 0, 0 .5)` with `--rgb: 0, 0, 0`

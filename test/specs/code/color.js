@@ -2078,11 +2078,11 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
             ],
             [
                 "@import url(a.css) supports(color: light-dark(white, white));",
-                "@import a.css supports(color: light-dark(white,white));",
+                "@import \"a.css\" supports(color: light-dark(white,white));",
             ],
             [
                 "@import url(a.css) supports(background-image: light-dark(none, none));",
-                "@import a.css supports(background-image: light-dark(none,none));",
+                "@import \"a.css\" supports(background-image: light-dark(none,none));",
             ],
             [
                 ".a{color: if(supports(color: light-dark(var(--a), var(--a))): light-dark(var(--a), var(--a)); else: blue)}",
@@ -2342,5 +2342,66 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
                 expect(convertColor(arena, token, ColorType.HEX) != null, color).equals(convertible);
             }
         });
+    });
+
+    // the color functions, the color spaces and the named colors are updated by the syntax update script
+    // (src/data/constants.json, see scripts/constants.ts)
+    describe("color constants", function () {
+        const cases = [
+            // the named colors have the values of CSS Color
+            [".a{color:mediumpurple}", {}, ".a{color:#9370db}", []],
+            [".a{color:palevioletred}", {}, ".a{color:#db7093}", []],
+            [".a{color:#9370db}", {}, ".a{color:#9370db}", []],
+            [".a{color:rgb(102 51 153)}", {}, ".a{color:#639}", []],
+            [".a{color:transparent}", {}, ".a{color:#0000}", []],
+            // the rec2100 color spaces of color() are valid, the colors are not converted
+            [".a{color:color(rec2100-pq 1 0 0)}", { validation: true }, ".a{color:color(rec2100-pq 1 0 0)}", []],
+            [".a{color:color(rec2100-hlg .5 .5 .5/.5)}", { validation: true }, ".a{color:color(rec2100-hlg .5 .5 .5/.5)}", []],
+            [".a{color:color(rec2100-linear 1 0 0)}", { validation: true }, ".a{color:color(rec2100-linear 1 0 0)}", []],
+            [".a{color:color(from red rec2100-pq r g b)}", { validation: true }, ".a{color:color(from red rec2100-pq r g b)}", []],
+            [
+                ".a{color:rgb(from color(rec2100-hlg 1 0 0) r g b)}",
+                { validation: true },
+                ".a{color:rgb(from color(rec2100-hlg 1 0 0) r g b)}",
+                [],
+            ],
+            [
+                ".a{color:color-mix(in srgb,color(rec2100-pq 1 0 0),blue)}",
+                { validation: true },
+                ".a{color:color-mix(in srgb,color(rec2100-pq 1 0 0),blue)}",
+                [],
+            ],
+            // the rec2100 color spaces are not interpolation color spaces
+            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true }, "", ["could not match syntax", "invalid color"]],
+            // the other color spaces are converted
+            [".a{color:color(display-p3-linear 1 0 0)}", {}, ".a{color:red}", []],
+            [".a{color:color(from red display-p3-linear r g b)}", {}, ".a{color:red}", []],
+            [".a{color:color-mix(in display-p3-linear,red,blue)}", {}, ".a{color:#bc00bc}", []],
+            [".a{color:color(xyz-d65 .2 .1 .05)}", {}, ".a{color:#b6003b}", []],
+            // the lab and oklab color spaces of color() are converted like lab() and oklab()
+            [".a{color:color(lab 50 20 30)}", {}, ".a{color:#a16945}", []],
+            [".a{color:color(lab 50% 16% 24% / .5)}", {}, ".a{color:#a1694580}", []],
+            [".a{color:color(oklab .5 .1 .1)}", {}, ".a{color:#a14203}", []],
+            // the hue is not interpolated in a rectangular color space: the b of lab is not a hue
+            [".a{color:color-mix(in lab,red,blue)}", {}, ".a{color:#c10088}", []],
+            [".a{color:color-mix(in lch,red,blue)}", {}, ".a{color:#f50086}", []],
+            // the color functions of <color> are colors, they are not converted
+            [".a{color:ictcp(.5 .1 .2)}", { validation: true }, ".a{color:ictcp(.5 .1 .2)}", []],
+            [".a{color:jzazbz(.5 .1 .2)}", { validation: true }, ".a{color:jzazbz(.5 .1 .2)}", []],
+            [".a{color:jzczhz(.5 .1 20)}", { validation: true }, ".a{color:jzczhz(.5 .1 20)}", []],
+            [".a{color:color-hdr(red,blue 2)}", { validation: true }, ".a{color:color-hdr(red,blue 2)}", []],
+            [".a{color:color-mix(in srgb,ictcp(.5 .1 .2),blue)}", { validation: true }, ".a{color:color-mix(in srgb,ictcp(.5 .1 .2),blue)}", []],
+            // color-layers() is a color function of the local patch
+            [".a{color:color-layers(red,blue)}", { validation: true }, ".a{color:color-layers(red,blue)}", []],
+        ];
+
+        for (const [css, options, expected, errors] of cases) {
+            it(`${css} ${JSON.stringify(options)}`, async function () {
+                const result = await transform(css, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+                expect(result.errors.map((error) => error.message)).deep.equals(errors);
+            });
+        }
     });
 }

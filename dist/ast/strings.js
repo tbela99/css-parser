@@ -92,6 +92,15 @@ var StringDerived;
      * true if the rules are allowed in the block of an at-rule (by name, without `@`), see `parseSelector()`
      */
     StringDerived[StringDerived["AtRuleAcceptsRules"] = 3] = "AtRuleAcceptsRules";
+    /**
+     * the pseudo class or pseudo element (`:name`, `::name`) is known, as a pseudo and as a pseudo function (`:name()`),
+     * see `knownPseudo()`
+     */
+    StringDerived[StringDerived["KnownPseudo"] = 4] = "KnownPseudo";
+    /**
+     * the unit of a dimension is known, see `isKnownUnit()`
+     */
+    StringDerived[StringDerived["KnownUnit"] = 5] = "KnownUnit";
 })(StringDerived || (StringDerived = {}));
 /**
  * builds a string from code units, strings and interned strings, then interns it: no string is created

@@ -3,8 +3,9 @@ import type { AstArena } from "../../ast/arena.ts";
 import { convertColor, getNumber } from "./color.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
 import { evaluate, evaluateFunc } from "../../ast/math/expression.ts";
-import { colorFuncColorSpace, colorRange, colorsFunc, mathFuncs } from "../constants.ts";
+import { colorFuncColorSpace, colorRange, colorsFunc, mathFuncs, predefinedRgbColorSpaces } from "../constants.ts";
 import { equalsIgnoreCase } from "../../parser/utils/text.ts";
+import { colorTypeKey } from "./utils/color-type.ts";
 import { getColorComponents } from "./utils/components.ts";
 import { ValueWalker } from "../../ast/walk.ts";
 
@@ -60,7 +61,7 @@ export function parseRelativeColorComponents(
     // colorFuncColorSpace x,y,z or r,g,b
     const names: string = relativeKeys.startsWith("xyz")
         ? "xyz"
-        : ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "rgb"].some((t) =>
+        : ["rgb", ...predefinedRgbColorSpaces].some((t) =>
                 equalsIgnoreCase(t, relativeKeys),
             )
           ? "rgb"
@@ -118,7 +119,7 @@ export function parseRelativeColorComponents(
             // inlined: arena.walkValues(arena.tokens(component))
             for (const value of new ValueWalker(arena, arena.tokens(component))) {
                 if (arena.dataTypes[value] === EnumToken.IdenTokenType) {
-                    val = arena.resolveString(arena.stringValue[value]).toLowerCase();
+                    val = arena.resolveString(arena.lowerStringId(arena.stringValue[value]));
 
                     if (
                         // @ts-expect-error
@@ -157,9 +158,9 @@ export function parseRelativeColorComponents(
         .tokens(converted)
         .filter(
             (t) =>
-                ![EnumToken.WhitespaceTokenType, EnumToken.LiteralTokenType, EnumToken.CommentTokenType].includes(
-                    arena.dataTypes[t],
-                ),
+                arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+                arena.dataTypes[t] !== EnumToken.LiteralTokenType &&
+                arena.dataTypes[t] !== EnumToken.CommentTokenType,
         );
     [r, g, b, alpha] = arena.colorType[converted] === ColorType.COLOR ? children.slice(1) : children;
 
@@ -228,7 +229,7 @@ function getValue(arena: AstArena, t: Token, converted?: Token, component?: stri
         let value: number = getNumber(arena, t);
 
         if (converted != null) {
-            let colorSpace: string = ColorType[arena.colorType[converted]].toLowerCase().replaceAll("-", "_");
+            let colorSpace: string = colorTypeKey(arena.colorType[converted]);
 
             if (colorSpace in colorRange) {
                 // @ts-ignore
@@ -268,12 +269,10 @@ function computeComponentValue(
 
     for (const [key, exp] of Object.entries(expr)) {
         if (
-            [
-                EnumToken.NumberTokenType,
-                EnumToken.PercentageTokenType,
-                EnumToken.AngleTokenType,
-                EnumToken.LengthTokenType,
-            ].includes(arena.dataTypes[exp])
+            arena.dataTypes[exp] === EnumToken.NumberTokenType ||
+            arena.dataTypes[exp] === EnumToken.PercentageTokenType ||
+            arena.dataTypes[exp] === EnumToken.AngleTokenType ||
+            arena.dataTypes[exp] === EnumToken.LengthTokenType
         ) {
         } else if (arena.dataTypes[exp] === EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[exp]) in values) {
             expr[<RelativeColorTypes>key] = values[<RelativeColorTypes>arena.resolveString(arena.stringValue[exp])] as Token;

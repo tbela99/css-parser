@@ -253,7 +253,7 @@ function factorSelector(optimized) {
     const members = [];
     for (const selector of optimized.selector) {
         // the parts that follow the prefix. the whitespace around the combinators is removed
-        const suffix = (selector[0] === "&" ? selector.slice(1) : selector.slice()).filter((part, index, parts) => part.trim() !== "" ||
+        const suffix = (selector[0] === "&" ? selector.slice(1) : selector).filter((part, index, parts) => part.trim() !== "" ||
             (!combinators.includes(parts[index - 1]) && !combinators.includes(parts[index + 1])));
         // the prefix itself
         if (suffix.length === 0) {
@@ -432,7 +432,8 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
                             arena.stringValue[node] = arena.internString(slice.reduce(renderPrelude, ""));
                         }
                     }
-                    if (["all", ""].includes(arena.resolveString(arena.stringValue[node]))) {
+                    if (arena.stringEquals(arena.stringValue[node], "all") ||
+                        arena.stringEquals(arena.stringValue[node], "")) {
                         // the node is replaced by its children
                         cursor = arena.firstChild[node] || arena.nextSibling[node];
                         arena.moveChildren(node, ast, node);
@@ -667,7 +668,7 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
                             else if (options.mergeRules !== false &&
                                 options.mergeRules !== MergeRulesEnum.None &&
                                 nodeType === previousType &&
-                                [EnumToken.KeyframesRuleNodeType, EnumToken.RuleNodeType].includes(nodeType)) {
+                                (nodeType === EnumToken.KeyframesRuleNodeType || nodeType === EnumToken.RuleNodeType)) {
                                 const intersect = diff(arena, previous, node, options, context);
                                 if (intersect != null) {
                                     // [result, node2] take the place of node1 (previous), node1 takes the place of node2 (node)
@@ -901,7 +902,7 @@ function optimizeSelector(selector) {
         selector: selector.reduce((acc, curr) => {
             let hasCompound = true;
             if (hasCompound && curr.length > 0) {
-                hasCompound = !["&"].concat(combinators).includes(curr[0].charAt(0));
+                hasCompound = curr[0].charAt(0) !== "&" && !combinators.includes(curr[0].charAt(0));
             }
             // @ts-ignore
             if (hasCompound && curr[0] === " ") {
@@ -920,7 +921,7 @@ function optimizeSelector(selector) {
             acc.push(hasCompound ? ["&"].concat(curr) : curr);
             return acc;
         }, []),
-        reducible: selector.every((selector) => ![">", "+", "~", "&"].includes(selector[0])),
+        reducible: selector.every((selector) => selector[0] !== ">" && selector[0] !== "+" && selector[0] !== "~" && selector[0] !== "&"),
     };
 }
 /**
@@ -1050,7 +1051,7 @@ function reduceSelector(acc, curr) {
         break;
     }
     if (hasCompoundSelector && curr.length > 0) {
-        hasCompoundSelector = !["&"].concat(combinators).includes(curr[0].charAt(0));
+        hasCompoundSelector = curr[0].charAt(0) !== "&" && !combinators.includes(curr[0].charAt(0));
     }
     if (curr[0] === ":is(") {
         let canReduce = true;
@@ -1243,6 +1244,11 @@ function wrapNodes(arena, previous, node, match, reducer) {
     // @ts-ignore
     let nSel = match.selector2.reduce(reducer, []).join(",");
     const wrapper = arena.cloneNode(previous);
+    // the selector of the wrapper is the common part of both selectors: it has no unknown pseudo (see diff()) when one
+    // of the selectors has none
+    if (!(arena.flags[node] & EnumAstNodeStatus.Unknown)) {
+        arena.flags[wrapper] &= ~EnumAstNodeStatus.Unknown;
+    }
     // inlined: arena.setSelector(wrapper, match.match.reduce(reducer, []).join(","))
     // @ts-ignore
     arena.name[wrapper] = arena.internString(match.match.reduce(reducer, []).join(","));
@@ -1421,6 +1427,12 @@ function diff(arena, n1, n2, options, context) {
     // the declarations of a rule that applies a mixin are not moved: `@apply` inserts declarations at its position,
     // the declarations that follow it override them
     if (hasAtRuleStatement(arena, n1) || hasAtRuleStatement(arena, n2)) {
+        return null;
+    }
+    // a rule whose selector contains an unknown pseudo class or pseudo element (preserved in lenient mode) is not
+    // merged: a browser that does not support the pseudo drops the whole selector list, the merged rule would not
+    // apply to the selectors of the other rule. `.a{color:red} b:foo{color:red}` is not `.a,b:foo{color:red}`
+    if ((arena.flags[n1] | arena.flags[n2]) & EnumAstNodeStatus.Unknown) {
         return null;
     }
     // only the rules that have the same declarations are merged: the rules that have a different number of

@@ -1,6 +1,6 @@
 import type { ErrorDescription, Token } from "../@types/index.d.ts";
 import { type AstArena, TokenField } from "../ast/arena.ts";
-import { StringFlag } from "../ast/strings.ts";
+import { StringDerived, StringFlag } from "../ast/strings.ts";
 import { isOkLabClose } from "./color/utils/distance.ts";
 import { ColorType, EnumAstNodeStatus, EnumToken, WalkerOptionEnum } from "../ast/types.ts";
 import { toDegrees } from "../parser/utils/angle.ts";
@@ -23,12 +23,16 @@ import {
     colorFuncColorSpace,
     colorPrecision,
     COLORS_NAMES,
+    colorFunctionNames,
     colorsFunc,
     deprecatedSystemColors,
     epsilon,
     isSubstitutionType,
+    convertibleColorSpaces,
     nonStandardColors,
+    rectangularColorSpaces,
     systemColors,
+    validationUnits,
 } from "./constants.ts";
 import { getSyntaxConfig } from "../validation/config.ts";
 import { ValueWalker } from "../ast/walk.ts";
@@ -95,436 +99,6 @@ export const dimensionUnits: Array<string> = [
     "vw",
 ];
 
-// https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
-// https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
-export const pseudoAliasMap: Record<string, string> = {
-    "-moz-center": "center",
-    "-webkit-center": "center",
-    "-ms-grid-columns": "grid-template-columns",
-    "-ms-grid-rows": "grid-template-rows",
-    "-ms-grid-row": "grid-row-start",
-    "-ms-grid-column": "grid-column-start",
-    "-ms-grid-row-align": "align-self",
-    "-ms-grid-row-span": "grid-row-end",
-    "-ms-grid-column-span": "grid-column-end",
-    "-ms-grid-column-align": "justify-self",
-    ":-ms-input-placeholder": "::placeholder",
-    "::-ms-input-placeholder": "::placeholder",
-    ":-moz-any()": ":is",
-    "-moz-user-modify": "user-modify",
-    "-webkit-match-parent": "match-parent",
-    "-moz-background-clip": "background-clip",
-    "-moz-background-origin": "background-origin",
-    "-ms-input-placeholder": "placeholder",
-    ":-webkit-autofill": ":autofill",
-    ":-webkit-any()": ":is",
-    "::-webkit-input-placeholder": "::placeholder",
-    "::-webkit-file-upload-button": "::file-selector-button",
-    "::-moz-placeholder": "::placeholder",
-    ":-webkit-any-link": ":any-link",
-    "-webkit-border-after": "border-block-end",
-    "-webkit-border-after-color": "border-block-end-color",
-    "-webkit-border-after-style": "border-block-end-style",
-    "-webkit-border-after-width": "border-block-end-width",
-    "-webkit-border-before": "border-block-start",
-    "-webkit-border-before-color": "border-block-start-color",
-    "-webkit-border-before-style": "border-block-start-style",
-    "-webkit-border-before-width": "border-block-start-width",
-    "-webkit-border-end": "border-inline-end",
-    "-webkit-border-end-color": "border-inline-end-color",
-    "-webkit-border-end-style": "border-inline-end-style",
-    "-webkit-border-end-width": "border-inline-end-width",
-    "-webkit-border-start": "border-inline-start",
-    "-webkit-border-start-color": "border-inline-start-color",
-    "-webkit-border-start-style": "border-inline-start-style",
-    "-webkit-border-start-width": "border-inline-start-width",
-    "-webkit-box-align": "align-items",
-    "-webkit-box-direction": "flex-direction",
-    "-webkit-box-flex": "flex-grow",
-    "-webkit-box-lines": "flex-flow",
-    "-webkit-box-ordinal-group": "order",
-    "-webkit-box-orient": "flex-direction",
-    "-webkit-box-pack": "justify-content",
-    "-webkit-column-break-after": "break-after",
-    "-webkit-column-break-before": "break-before",
-    "-webkit-column-break-inside": "break-inside",
-    "-webkit-font-feature-settings": "font-feature-settings",
-    "-webkit-hyphenate-character": "hyphenate-character",
-    "-webkit-initial-letter": "initial-letter",
-    "-webkit-margin-end": "margin-inline-end",
-    "-webkit-margin-start": "margin-inline-start",
-    "-webkit-padding-after": "padding-block-end",
-    "-webkit-padding-before": "padding-block-start",
-    "-webkit-padding-end": "padding-inline-end",
-    "-webkit-padding-start": "padding-inline-start",
-    "-webkit-min-device-pixel-ratio": "min-resolution",
-    "-webkit-max-device-pixel-ratio": "max-resolution",
-    "-webkit-font-smoothing": "font-smooth",
-    "-webkit-line-clamp": "line-clamp",
-    ":-webkit-autofill-strong-password": ":autofill",
-    ":-webkit-full-page-media": ":fullscreen",
-    ":-webkit-full-screen": ":fullscreen",
-    ":-webkit-full-screen-ancestor": ":fullscreen",
-    ":-webkit-full-screen-document": ":fullscreen",
-    ":-webkit-full-screen-controls-hidden": ":fullscreen",
-    "-moz-background-inline-policy": "box-decoration-break",
-    "-moz-background-size": "background-size",
-    "-moz-border-end": "border-inline-end",
-    "-moz-border-end-color": "border-inline-end-color",
-    "-moz-border-end-style": "border-inline-end-style",
-    "-moz-border-end-width": "border-inline-end-width",
-    "-moz-border-image": "border-image",
-    "-moz-border-start": "border-inline-start",
-    "-moz-border-start-color": "border-inline-start-color",
-    "-moz-border-start-style": "border-inline-start-style",
-    "-moz-border-start-width": "border-inline-start-width",
-    "-moz-column-count": "column-count",
-    "-moz-column-fill": "column-fill",
-    "-moz-column-gap": "column-gap",
-    "-moz-column-width": "column-width",
-    "-moz-column-rule": "column-rule",
-    "-moz-column-rule-width": "column-rule-width",
-    "-moz-column-rule-style": "column-rule-style",
-    "-moz-column-rule-color": "column-rule-color",
-    "-moz-margin-end": "margin-inline-end",
-    "-moz-margin-start": "margin-inline-start",
-    "-moz-opacity": "opacity",
-    "-moz-outline": "outline",
-    "-moz-outline-color": "outline-color",
-    "-moz-outline-offset": "outline-offset",
-    "-moz-outline-style": "outline-style",
-    "-moz-outline-width": "outline-width",
-    "-moz-padding-end": "padding-inline-end",
-    "-moz-padding-start": "padding-inline-start",
-    "-moz-tab-size": "tab-size",
-    "-moz-text-align-last": "text-align-last",
-    "-moz-text-decoration-color": "text-decoration-color",
-    "-moz-text-decoration-line": "text-decoration-line",
-    "-moz-text-decoration-style": "text-decoration-style",
-    "-moz-transition": "transition",
-    "-moz-transition-delay": "transition-delay",
-    "-moz-transition-duration": "transition-duration",
-    "-moz-transition-property": "transition-property",
-    "-moz-transition-timing-function": "transition-timing-function",
-    "-moz-user-select": "user-select",
-    "-moz-initial": "initial",
-    "-moz-linear-gradient()": "linear-gradient",
-    "-moz-radial-gradient()": "radial-gradient",
-    "-moz-element()": "element",
-    "-moz-crisp-edges": "crisp-edges",
-    "-moz-calc()": "calc",
-    "-moz-min-content": "min-content",
-    "-moz-fit-content": "fit-content",
-    "-moz-max-content": "max-content",
-    "-moz-available": "stretch",
-    ":-moz-any-link": ":any-link",
-    ":-moz-full-screen": ":fullscreen",
-    ":-moz-full-screen-ancestor": ":fullscreen",
-    ":-moz-placeholder": ":placeholder-shown",
-    ":-moz-read-only": ":read-only",
-    ":-moz-read-write": ":read-write",
-    ":-moz-submit-invalid": ":invalid",
-    ":-moz-ui-invalid": ":user-invalid",
-    ":-moz-ui-valid": ":user-valid",
-    "::-moz-selection": "::selection",
-};
-
-// https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
-// https://developer.mozilla.org/en-US/docs/Web/CSS/::-webkit-scrollbar
-// export const webkitExtensions = new Set([
-//     "-webkit-app-region",
-//     "-webkit-border-horizontal-spacing",
-//     "-webkit-border-vertical-spacing",
-//     "-webkit-box-reflect",
-//     "-webkit-column-axis",
-//     "-webkit-column-progression",
-//     "-webkit-cursor-visibility",
-//     "-webkit-font-smoothing",
-//     "-webkit-hyphenate-limit-after",
-//     "-webkit-hyphenate-limit-before",
-//     "-webkit-hyphenate-limit-lines",
-//     "-webkit-line-align",
-//     "-webkit-line-box-contain",
-//     "-webkit-line-clamp",
-//     "-webkit-line-grid",
-//     "-webkit-line-snap",
-//     "-webkit-locale",
-//     "-webkit-logical-height",
-//     "-webkit-logical-width",
-//     "-webkit-margin-after",
-//     "-webkit-margin-before",
-//     "-webkit-mask-box-image-outset",
-//     "-webkit-mask-box-image-repeat",
-//     "-webkit-mask-box-image-slice",
-//     "-webkit-mask-box-image-source",
-//     "-webkit-mask-box-image-width",
-//     "-webkit-mask-box-image",
-//     "-webkit-mask-composite",
-//     "-webkit-mask-position-x",
-//     "-webkit-mask-position-y",
-//     "-webkit-mask-repeat-x",
-//     "-webkit-mask-repeat-y",
-//     "-webkit-mask-source-type",
-//     "-webkit-max-logical-height",
-//     "-webkit-max-logical-width",
-//     "-webkit-min-logical-height",
-//     "-webkit-min-logical-width",
-//     "-webkit-nbsp-mode",
-//     "-webkit-match-parent",
-//     "-webkit-perspective-origin-x",
-//     "-webkit-perspective-origin-y",
-//     "-webkit-rtl-ordering",
-//     "-webkit-tap-highlight-color",
-//     "-webkit-text-decoration-skip",
-//     "-webkit-text-decorations-in-effect",
-//     "-webkit-text-fill-color",
-//     "-webkit-text-security",
-//     "-webkit-text-stroke-color",
-//     "-webkit-text-stroke-width",
-//     "-webkit-text-stroke",
-//     "-webkit-text-zoom",
-//     "-webkit-touch-callout",
-//     "-webkit-transform-origin-x",
-//     "-webkit-transform-origin-y",
-//     "-webkit-transform-origin-z",
-//     "-webkit-user-drag",
-//     "-webkit-user-modify",
-//     "-webkit-border-after",
-//     "-webkit-border-after-color",
-//     "-webkit-border-after-style",
-//     "-webkit-border-after-width",
-//     "-webkit-border-before",
-//     "-webkit-border-before-color",
-//     "-webkit-border-before-style",
-//     "-webkit-border-before-width",
-//     "-webkit-border-end",
-//     "-webkit-border-end-color",
-//     "-webkit-border-end-style",
-//     "-webkit-border-end-width",
-//     "-webkit-border-start",
-//     "-webkit-border-start-color",
-//     "-webkit-border-start-style",
-//     "-webkit-border-start-width",
-//     "-webkit-box-align",
-//     "-webkit-box-direction",
-//     "-webkit-box-flex-group",
-//     "-webkit-box-flex",
-//     "-webkit-box-lines",
-//     "-webkit-box-ordinal-group",
-//     "-webkit-box-orient",
-//     "-webkit-box-pack",
-//     "-webkit-column-break-after",
-//     "-webkit-column-break-before",
-//     "-webkit-column-break-inside",
-//     "-webkit-font-feature-settings",
-//     "-webkit-hyphenate-character",
-//     "-webkit-initial-letter",
-//     "-webkit-margin-end",
-//     "-webkit-margin-start",
-//     "-webkit-padding-after",
-//     "-webkit-padding-before",
-//     "-webkit-padding-end",
-//     "-webkit-padding-start",
-//     "-webkit-fill-available",
-//     ":-webkit-animating-full-screen-transition",
-//     ":-webkit-any",
-//     ":-webkit-any-link",
-//     ":-webkit-autofill",
-//     ":-webkit-autofill-strong-password",
-//     ":-webkit-drag",
-//     ":-webkit-full-page-media",
-//     ":-webkit-full-screen*",
-//     ":-webkit-full-screen-ancestor",
-//     ":-webkit-full-screen-document",
-//     ":-webkit-full-screen-controls-hidden",
-//     "::-webkit-file-upload-button*",
-//     "::-webkit-inner-spin-button",
-//     "::-webkit-input-placeholder",
-//     "::-webkit-meter-bar",
-//     "::-webkit-meter-even-less-good-value",
-//     "::-webkit-meter-inner-element",
-//     "::-webkit-meter-optimum-value",
-//     "::-webkit-meter-suboptimum-value",
-//     "::-webkit-progress-bar",
-//     "::-webkit-progress-inner-element",
-//     "::-webkit-progress-value",
-//     "::-webkit-search-cancel-button",
-//     "::-webkit-search-results-button",
-//     "::-webkit-slider-runnable-track",
-//     "::-webkit-slider-thumb",
-//     "-webkit-animation",
-//     "-webkit-device-pixel-ratio",
-//     "-webkit-transform-2d",
-//     "-webkit-transform-3d",
-//     "-webkit-transition",
-//     "::-webkit-scrollbar",
-//     "::-webkit-scrollbar-button",
-//     "::-webkit-scrollbar",
-//     "::-webkit-scrollbar-thumb",
-//     "::-webkit-scrollbar-track",
-//     "::-webkit-scrollbar-track-piece",
-//     "::-webkit-scrollbar:vertical",
-//     "::-webkit-scrollbar-corner ",
-//     "::-webkit-resizer",
-//     ":vertical",
-//     ":horizontal",
-// ]);
-
-// https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
-// export const mozExtensions = new Set([
-//     "-moz-box-align",
-//     "-moz-box-direction",
-//     "-moz-box-flex",
-//     "-moz-box-ordinal-group",
-//     "-moz-box-orient",
-//     "-moz-box-pack",
-//     "-moz-float-edge",
-//     "-moz-force-broken-image-icon",
-//     "-moz-image-region",
-//     "-moz-orient",
-//     "-moz-osx-font-smoothing",
-//     "-moz-user-focus",
-//     "-moz-user-input",
-//     "-moz-user-modify",
-//     "-moz-animation",
-//     "-moz-animation-delay",
-//     "-moz-animation-direction",
-//     "-moz-animation-duration",
-//     "-moz-animation-fill-mode",
-//     "-moz-animation-iteration-count",
-//     "-moz-animation-name",
-//     "-moz-animation-play-state",
-//     "-moz-animation-timing-function",
-//     "-moz-appearance",
-//     "-moz-backface-visibility",
-//     "-moz-background-clip",
-//     "-moz-background-origin",
-//     "-moz-background-inline-policy",
-//     "-moz-background-size",
-//     "-moz-border-end",
-//     "-moz-border-end-color",
-//     "-moz-border-end-style",
-//     "-moz-border-end-width",
-//     "-moz-border-image",
-//     "-moz-border-start",
-//     "-moz-border-start-color",
-//     "-moz-border-start-style",
-//     "-moz-border-start-width",
-//     "-moz-box-sizing",
-//     "clip-path",
-//     "-moz-column-count",
-//     "-moz-column-fill",
-//     "-moz-column-gap",
-//     "-moz-column-width",
-//     "-moz-column-rule",
-//     "-moz-column-rule-width",
-//     "-moz-column-rule-style",
-//     "-moz-column-rule-color",
-//     "filter",
-//     "-moz-font-feature-settings",
-//     "-moz-font-language-override",
-//     "-moz-hyphens",
-//     "-moz-margin-end",
-//     "-moz-margin-start",
-//     "mask",
-//     "-moz-opacity",
-//     "-moz-outline",
-//     "-moz-outline-color",
-//     "-moz-outline-offset",
-//     "-moz-outline-style",
-//     "-moz-outline-width",
-//     "-moz-padding-end",
-//     "-moz-padding-start",
-//     "-moz-perspective",
-//     "-moz-perspective-origin",
-//     "pointer-events",
-//     "-moz-tab-size",
-//     "-moz-text-align-last",
-//     "-moz-text-decoration-color",
-//     "-moz-text-decoration-line",
-//     "-moz-text-decoration-style",
-//     "-moz-text-size-adjust",
-//     "-moz-transform",
-//     "-moz-transform-origin",
-//     "-moz-transform-style",
-//     "-moz-transition",
-//     "-moz-transition-delay",
-//     "-moz-transition-duration",
-//     "-moz-transition-property",
-//     "-moz-transition-timing-function",
-//     "-moz-user-select",
-//     "-moz-initial",
-//     "-moz-appearance",
-//     "-moz-linear-gradient",
-//     "-moz-radial-gradient",
-//     "-moz-element",
-//     "-moz-image-rect",
-//     "::-moz-anonymous-block",
-//     "::-moz-anonymous-positioned-block",
-//     ":-moz-any",
-//     ":-moz-any-link",
-//     ":-moz-broken",
-//     "::-moz-canvas",
-//     "::-moz-color-swatch",
-//     "::-moz-cell-content",
-//     ":-moz-drag-over",
-//     ":-moz-first-node",
-//     "::-moz-focus-inner",
-//     "::-moz-focus-outer",
-//     ":-moz-full-screen",
-//     ":-moz-full-screen-ancestor",
-//     ":-moz-handler-blocked",
-//     ":-moz-handler-crashed",
-//     ":-moz-handler-disabled",
-//     "::-moz-inline-table",
-//     ":-moz-last-node",
-//     "::-moz-list-bullet",
-//     "::-moz-list-number",
-//     ":-moz-loading",
-//     ":-moz-locale-dir",
-//     ":-moz-locale-dir",
-//     ":-moz-lwtheme",
-//     ":-moz-lwtheme-brighttext",
-//     ":-moz-lwtheme-darktext",
-//     "::-moz-meter-bar",
-//     ":-moz-native-anonymous",
-//     ":-moz-only-whitespace",
-//     "::-moz-pagebreak",
-//     "::-moz-pagecontent",
-//     ":-moz-placeholder",
-//     "::-moz-placeholder",
-//     "::-moz-progress-bar",
-//     "::-moz-range-progress",
-//     "::-moz-range-thumb",
-//     "::-moz-range-track",
-//     ":-moz-read-only",
-//     ":-moz-read-write",
-//     "::-moz-scrolled-canvas",
-//     "::-moz-scrolled-content",
-//     "::-moz-selection",
-//     ":-moz-submit-invalid",
-//     ":-moz-suppressed",
-//     "::-moz-svg-foreign-content",
-//     "::-moz-table",
-//     "::-moz-table-cell",
-//     "::-moz-table-column",
-//     "::-moz-table-column-group",
-//     "::-moz-table-outer",
-//     "::-moz-table-row",
-//     "::-moz-table-row-group",
-//     ":-moz-ui-invalid",
-//     ":-moz-ui-valid",
-//     ":-moz-user-disabled",
-//     "::-moz-viewport",
-//     "::-moz-viewport-scroll",
-//     ":-moz-window-inactive",
-//     "-moz-device-pixel-ratio",
-//     "-moz-os-version",
-//     "-moz-touch-enabled",
-//     "-moz-windows-glass",
-//     "-moz-alt-content",
-// ]);
-
 // renamed standard properties: the legacy name aliases of webref that are not vendor prefixed (see scripts/webref.ts),
 // updated manually. the vendor prefixed aliases are not renamed: they use the syntax of the standard property (alias)
 export const renamedStandardProperties = new Map([
@@ -535,6 +109,110 @@ export const renamedStandardProperties = new Map([
     ["grid-row-gap", "row-gap"],
     ["word-wrap", "overflow-wrap"],
 ]);
+
+/**
+ * the known units, lower case: the units of the syntax definitions (`validationUnits`) and the units of the dimension
+ * tokens (lengths, angles, times, frequencies, resolutions, flex). created when it is used: the lists are initialized
+ */
+let knownUnits: Set<string> | null = null;
+
+/**
+ * true if a unit is known, ignoring the case: `px`, `PX`, `dB`, `cqw`. a declaration whose value contains a dimension
+ * with an unknown unit is unknown (`width: 10foo`): it is preserved in lenient mode, it is rejected otherwise
+ * @param unit
+ */
+export function isKnownUnit(unit: string): boolean {
+    knownUnits ??= new Set(
+        [
+            ...validationUnits,
+            ...dimensionUnits,
+            ...angleUnits,
+            ...timeUnits,
+            ...frequencyUnits,
+            ...resolutionUnits,
+            ...flexUnits,
+        ].map((unit: string) => unit.toLowerCase()),
+    );
+
+    return knownUnits.has(lowercase(unit));
+}
+
+/**
+ * the arena of the units read by {@link computeKnownUnit}: the function passed to the string table is not a closure
+ */
+let unitArena: AstArena | null = null;
+
+/**
+ * see {@link isKnownUnit}
+ * @param id the unit
+ */
+function computeKnownUnit(id: number): boolean {
+    return isKnownUnit((unitArena as AstArena).resolveString(id));
+}
+
+/**
+ * the first dimension whose unit is not known (see {@link isKnownUnit}) in the tokens and in the tokens they contain,
+ * 0 if there is none. the user defined units (`10--a`) are not unknown. the result is computed once per unit
+ * @param arena
+ * @param tokens
+ */
+export function findUnknownUnit(arena: AstArena, tokens: Token[]): Token {
+    for (let i: number = 0; i < tokens.length; i++) {
+        const found: Token = findUnknownUnitToken(arena, tokens[i]);
+
+        if (found !== 0) {
+            return found;
+        }
+    }
+
+    return 0;
+}
+
+/**
+ * see {@link findUnknownUnit}
+ * @param arena
+ * @param token
+ */
+function findUnknownUnitToken(arena: AstArena, token: Token): Token {
+    if (arena.dataTypes[token] === EnumToken.DimensionTokenType && arena.unit[token] !== 0) {
+        const previousUnitArena: AstArena | null = unitArena;
+        unitArena = arena;
+
+        const known: boolean = arena.stringDerived(arena.unit[token], StringDerived.KnownUnit, computeKnownUnit);
+
+        // the arena is not kept after the parse: the previous arena is restored (a nested call)
+        unitArena = previousUnitArena;
+
+        if (!known) {
+            return token;
+        }
+    }
+
+    for (let child: Token = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+        const found: Token = findUnknownUnitToken(arena, child);
+
+        if (found !== 0) {
+            return found;
+        }
+    }
+
+    // the tokens of the structured fields (`l`, `r` of an expression, a media feature) and the child tokens, see
+    // AstArena.subTokens(). the children of an ast node are nodes
+    if (!(arena.flags[token] & EnumAstNodeStatus.HasChildren)) {
+        for (let child: Token = arena.firstChild[token]; child !== 0; child = arena.nextSibling[child]) {
+            const found: Token =
+                arena.dataTypes[child] === EnumToken.ListTokenType
+                    ? findUnknownUnit(arena, arena.tokens(child))
+                    : findUnknownUnitToken(arena, child);
+
+            if (found !== 0) {
+                return found;
+            }
+        }
+    }
+
+    return 0;
+}
 
 /**
  * the units of each dimension, lower case: the units are case-insensitive (`Q`, `Hz`, `kHz`)
@@ -551,7 +229,7 @@ const flexUnitSet: Set<string> = new Set(flexUnits.map((unit: string) => unit.to
  * @param unit
  */
 export function isLengthUnit(unit: string): boolean {
-    return lengthUnitSet.has(unit.toLowerCase());
+    return lengthUnitSet.has(lowercase(unit));
 }
 
 /**
@@ -559,7 +237,7 @@ export function isLengthUnit(unit: string): boolean {
  * @param unit
  */
 export function isResolutionUnit(unit: string): boolean {
-    return resolutionUnitSet.has(unit.toLowerCase());
+    return resolutionUnitSet.has(lowercase(unit));
 }
 
 /**
@@ -567,7 +245,7 @@ export function isResolutionUnit(unit: string): boolean {
  * @param unit
  */
 export function isAngleUnit(unit: string): boolean {
-    return angleUnitSet.has(unit.toLowerCase());
+    return angleUnitSet.has(lowercase(unit));
 }
 
 /**
@@ -575,7 +253,7 @@ export function isAngleUnit(unit: string): boolean {
  * @param unit
  */
 export function isTimeUnit(unit: string): boolean {
-    return timeUnitSet.has(unit.toLowerCase());
+    return timeUnitSet.has(lowercase(unit));
 }
 
 /**
@@ -583,7 +261,7 @@ export function isTimeUnit(unit: string): boolean {
  * @param unit
  */
 export function isFrequencyUnit(unit: string): boolean {
-    return frequencyUnitSet.has(unit.toLowerCase());
+    return frequencyUnitSet.has(lowercase(unit));
 }
 
 /**
@@ -591,7 +269,7 @@ export function isFrequencyUnit(unit: string): boolean {
  * @param unit
  */
 export function isFlexUnit(unit: string): boolean {
-    return flexUnitSet.has(unit.toLowerCase());
+    return flexUnitSet.has(lowercase(unit));
 }
 
 export function isLength(arena: AstArena, dimension: Token): boolean {
@@ -850,9 +528,10 @@ export function reduceConicColorStops(arena: AstArena, stops: Token[]): Token[] 
  * @returns
  */
 export function isRectangularOrthogonalColorspace(arena: AstArena, token: Token): boolean {
+    // `<rectangular-color-space>`: the rec2100 color spaces of `color()` are not interpolation color spaces
     return (
         arena.dataTypes[token] === EnumToken.IdenTokenType &&
-        colorFuncColorSpace.some((t) => equalsIgnoreCase(t, arena.resolveString(arena.stringValue[token])))
+        rectangularColorSpaces.some((t) => equalsIgnoreCase(t, arena.resolveString(arena.stringValue[token])))
     );
 }
 
@@ -865,7 +544,10 @@ export function isRectangularOrthogonalColorspace(arena: AstArena, token: Token)
 export function isPolarColorspace(arena: AstArena, token: Token): boolean {
     return (
         arena.dataTypes[token] === EnumToken.IdenTokenType &&
-        ["hsl", "hwb", "lch", "oklch"].some((t) => equalsIgnoreCase(t, arena.resolveString(arena.stringValue[token])))
+        (arena.stringEqualsIgnoreCase(arena.stringValue[token], "hsl") ||
+            arena.stringEqualsIgnoreCase(arena.stringValue[token], "hwb") ||
+            arena.stringEqualsIgnoreCase(arena.stringValue[token], "lch") ||
+            arena.stringEqualsIgnoreCase(arena.stringValue[token], "oklch"))
     );
 }
 
@@ -879,7 +561,9 @@ export function isIdentColor(arena: AstArena, token: Token): boolean {
     return (
         arena.dataTypes[token] === EnumToken.ColorTokenType &&
         arena.colorType[token] !== ColorType.NONE &&
-        [ColorType.SYS, ColorType.DPSYS, ColorType.LIT].includes(arena.colorType[token]) &&
+        (arena.colorType[token] === ColorType.SYS ||
+            arena.colorType[token] === ColorType.DPSYS ||
+            arena.colorType[token] === ColorType.LIT) &&
         isIdent(arena.resolveString(arena.stringValue[token]))
     );
 }
@@ -998,7 +682,7 @@ export function getColorStatus(
                 arena.colorType[token] !== ColorType.NON_STD)) &&
         arena.stringValue[token] !== 0
     ) {
-        const name: string = lowercase(arena.resolveString(arena.stringValue[token]));
+        const name: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
 
         // a color that contains an invalid color is invalid: `color-mix(in srgb, red, rgb(1 2))`
         for (let child: Token = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
@@ -1084,7 +768,14 @@ function isConvertible(arena: AstArena, token: Token): boolean {
         return true;
     }
 
-    if (typ !== EnumToken.ColorTokenType || arena.colorType[token] === ColorType.CUSTOM_COLOR || hasWildCard(arena, token)) {
+    // a color function that the library does not convert (its color type is not known): `ictcp()`, `jzazbz()`,
+    // `color-hdr()`, the color functions added by the syntax update script
+    if (
+        typ !== EnumToken.ColorTokenType ||
+        arena.colorType[token] === ColorType.NONE ||
+        arena.colorType[token] === ColorType.CUSTOM_COLOR ||
+        hasWildCard(arena, token)
+    ) {
         return false;
     }
 
@@ -1096,7 +787,7 @@ function isConvertible(arena: AstArena, token: Token): boolean {
         }
     }
 
-    const name: string = lowercase(arena.resolveString(arena.stringValue[token]));
+    const name: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
 
     // a custom color space: `color(from red --custom a b c d)`
     if (
@@ -1104,6 +795,23 @@ function isConvertible(arena: AstArena, token: Token): boolean {
         children.some((child: Token) => arena.dataTypes[child] === EnumToken.DashedIdenTokenType)
     ) {
         return false;
+    }
+
+    // a color space that the library does not convert: `color(rec2100-pq 1 0 0)`, `color(from red rec2100-hlg r g b)`
+    if (name === "color") {
+        const relative: boolean =
+            children.length > 0 &&
+            arena.dataTypes[children[0]] === EnumToken.IdenTokenType &&
+            equalsIgnoreCase("from", arena.resolveString(arena.stringValue[children[0]]));
+        const colorSpace: Token | undefined = children[relative ? 2 : 0];
+
+        if (
+            colorSpace == null ||
+            arena.dataTypes[colorSpace] !== EnumToken.IdenTokenType ||
+            !convertibleColorSpaces.has(arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace])))
+        ) {
+            return false;
+        }
     }
 
     if (name === "light-dark") {
@@ -1200,6 +908,11 @@ function isColorSyntax(arena: AstArena, token: Token, errors?: ErrorDescription[
         if (arena.firstToken[token] !== 0) {
             const name: string = arena.resolveString(arena.stringValue[token]);
 
+            // a function is a color only when it is a color function: `color: foo(1)` does not match `<color>`
+            if (typ === EnumToken.FunctionTokenType && !colorFunctionNames.has(lowercase(name))) {
+                return false;
+            }
+
             if (name === "light-dark") {
                 const children: Token[] = filterChildren(arena, token, [
                     EnumToken.IdenTokenType,
@@ -1242,7 +955,7 @@ function isColorSyntax(arena: AstArena, token: Token, errors?: ErrorDescription[
                 ) {
                     for (const value of components) {
                         if (arena.dataTypes[value] === EnumToken.IdenTokenType) {
-                            const val = arena.resolveString(arena.stringValue[value]).toLowerCase();
+                            const val = arena.resolveString(arena.lowerStringId(arena.stringValue[value]));
 
                             if (
                                 // @ts-expect-error
@@ -1268,7 +981,7 @@ function isColorSyntax(arena: AstArena, token: Token, errors?: ErrorDescription[
                             // inlined: arena.walkValues(arena.tokens(value))
                             for (const v of new ValueWalker(arena, arena.tokens(value))) {
                                 if (arena.dataTypes[v] === EnumToken.IdenTokenType) {
-                                    val = arena.resolveString(arena.stringValue[v]).toLowerCase();
+                                    val = arena.resolveString(arena.lowerStringId(arena.stringValue[v]));
 
                                     if (
                                         // @ts-expect-error
@@ -1426,7 +1139,8 @@ function isColorSyntax(arena: AstArena, token: Token, errors?: ErrorDescription[
                     if (arena.dataTypes[t] === EnumToken.CommaTokenType) {
                         children.push([]);
                     } else if (
-                        ![EnumToken.WhitespaceTokenType, EnumToken.CommentTokenType].includes(arena.dataTypes[t])
+                        arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+                        arena.dataTypes[t] !== EnumToken.CommentTokenType
                     ) {
                         children[children.length - 1].push(t);
                     }
@@ -1444,6 +1158,18 @@ function isColorSyntax(arena: AstArena, token: Token, errors?: ErrorDescription[
 
                     if (k < children[j].length && arena.dataTypes[children[j][k]] === EnumToken.IdenTokenType) {
                         if (!isRectangularOrthogonalColorspace(arena, children[j][k])) {
+                            // the interpolation color space is a rectangular, a polar or a custom color space:
+                            // `color-mix(in rec2100-pq, red, blue)` is not valid
+                            if (!isPolarColorspace(arena, children[j][k])) {
+                                errors?.push({
+                                    action: "drop",
+                                    message: "invalid interpolation color space in color-mix()",
+                                    node: children[j][k],
+                                });
+
+                                return false;
+                            }
+
                             if (isPolarColorspace(arena, children[j][k++])) {
                                 if (k === children[j].length) {
                                 } else if (arena.dataTypes[children[j][k]] !== EnumToken.IdenTokenType) {
@@ -1504,7 +1230,7 @@ export function parseColor(arena: AstArena, token: Token): Token {
     const typ: EnumToken = arena.dataTypes[token];
 
     if (typ === EnumToken.IdenTokenType) {
-        const val: string = arena.resolveString(arena.stringValue[token]).toLowerCase();
+        const val: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
 
         if (nonStandardColors.has(val)) {
             arena.dataTypes[token] = EnumToken.ColorTokenType;
@@ -1857,7 +1583,7 @@ export function parseDimension(
         typ: EnumToken.DimensionTokenType,
         val: +name.slice(0, index),
         // @ts-ignore
-        unit: getSyntaxConfig().units.find((u) => equalsIgnoreCase(u, unit)) || unit.toLowerCase(),
+        unit: getSyntaxConfig().units.find((u) => equalsIgnoreCase(u, unit)) || lowercase(unit),
     };
 
     if (Number.isNaN(dimension.val)) {
@@ -1978,7 +1704,7 @@ export function length2Px(arena: AstArena, value: Token): number | null {
         result = val;
     } else {
         // the absolute length units: 1in = 2.54cm = 96px. the units are case-insensitive
-        switch (arena.resolveString(arena.unit[value])?.toLowerCase()) {
+        switch (arena.resolveString(arena.lowerStringId(arena.unit[value]))) {
             case "cm":
                 result = (val * 96) / 2.54;
                 break;

@@ -13,7 +13,6 @@ import { isLength } from '../../syntax/syntax.js';
 import { isOkLabClose } from '../../syntax/color/utils/distance.js';
 import { convertColor } from '../../syntax/color/color.js';
 import { getOKLABComponents } from '../../syntax/color/oklab.js';
-import { lowercase } from '../utils/text.js';
 import { renderValue } from '../../printer/render.js';
 
 /**
@@ -90,6 +89,20 @@ function dedup(arena, values) {
         }
     }
     return values;
+}
+/**
+ * the tokens of the components, in order. the tokens that are shared with the original declarations are cloned
+ * @param arena
+ * @param components
+ */
+function unshare(arena, components) {
+    const result = [];
+    for (const component of components) {
+        for (const token of component) {
+            result.push(arena.parents[token] !== 0 ? arena.clone(token, true) : token);
+        }
+    }
+    return result;
 }
 /**
  * the values of the sides that repeat the opposite sides are omitted, see {@link dedup}. a value is a list of tokens:
@@ -255,7 +268,7 @@ class PropertySet {
                     this.config.types.includes("Angle") ||
                     this.config.types.includes("Dimension"))) ||
             (typ === EnumToken.IdenTokenType &&
-                this.config.keywords.includes(lowercase(arena.resolveString(arena.stringValue[token])))));
+                this.config.keywords.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))));
     }
     /**
      * the values of the properties of a set with `modifiers`: a value is a modifier followed by a value, or a value.
@@ -275,7 +288,7 @@ class PropertySet {
                 continue;
             }
             if (typ === EnumToken.IdenTokenType &&
-                modifiers.includes(lowercase(arena.resolveString(arena.stringValue[token])))) {
+                modifiers.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))) {
                 if (modifier !== null) {
                     return null;
                 }
@@ -317,14 +330,17 @@ class PropertySet {
         const arena = this.arena;
         const declarations = this.declarations;
         // the !important declarations are not merged: `column-gap: 16px !important; row-gap: 40px !important`
-        if (!declarations.has(this.config.shorthand) &&
-            [...declarations.values()].some((declaration) => arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration)) {
-            return [...declarations.values()][Symbol.iterator]();
+        if (!declarations.has(this.config.shorthand)) {
+            for (const declaration of declarations.values()) {
+                if (arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration) {
+                    return declarations.values();
+                }
+            }
         }
         // the shorthand is not expanded (a value is not a length, a percentage or a keyword): the declarations are
         // rendered as they are written
         if (declarations.has(this.config.shorthand) && declarations.size > 1) {
-            return [...declarations.values()][Symbol.iterator]();
+            return declarations.values();
         }
         if (declarations.size < this.config.properties.length) {
             const values = [...declarations.values()];
@@ -368,7 +384,7 @@ class PropertySet {
             // `margin: var(--a)`, `margin-top: var(--a); margin-right: 1px; ...` is kept. the values of a set whose
             // properties have several values (`border-radius`) are kept: `var(--a)` may be one or two values of a corner
             if (this.config.separator != null) {
-                return [...declarations.values()][Symbol.iterator]();
+                return declarations.values();
             }
             const values = this.config.properties.map((property) => arena
                 .tokens(this.declarations.get(property))
@@ -377,7 +393,7 @@ class PropertySet {
             const render = (tokens) => tokens.map((token) => renderValue(arena, token, { minify: true })).join(" ");
             const value = render(values[0]);
             if (!values.every((tokens) => render(tokens) === value)) {
-                return [...declarations.values()][Symbol.iterator]();
+                return declarations.values();
             }
             iterator = [
                 arena.createDeclaration(EnumToken.DeclarationNodeType, this.config.shorthand, spaced(arena, values[0].map((token) => arena.clone(token, true))), null, null),
@@ -390,15 +406,12 @@ class PropertySet {
             for (const property of this.config.properties) {
                 const components = this.components(arena.tokens(this.declarations.get(property)), false);
                 if (components === null || components.length !== 1) {
-                    return [...declarations.values()][Symbol.iterator]();
+                    return declarations.values();
                 }
                 values.push(components[0]);
             }
             iterator = [
-                arena.createDeclaration(EnumToken.DeclarationNodeType, this.config.shorthand, spaced(arena, dedupComponents(arena, values)
-                    .flat()
-                    // tokens are shared with the original declarations
-                    .map((token) => (arena.parents[token] !== 0 ? arena.clone(token, true) : token))), null, null),
+                arena.createDeclaration(EnumToken.DeclarationNodeType, this.config.shorthand, spaced(arena, unshare(arena, dedupComponents(arena, values))), null, null),
             ][Symbol.iterator]();
         }
         else {

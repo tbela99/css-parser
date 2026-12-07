@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { interpreted, seq, kws, alt, leaf, kw, rep, list, unordered, fn, comma, occ, opt, rng, ref, slash, fndef, num, optGroup, closeParens, str, colon, openParens, optList, empty } from './runtime.js';
+import { interpreted, seq, kws, alt, leaf, kw, rep, list, num, unordered, fn, comma, occ, opt, rng, ref, slash, fndef, optGroup, closeParens, str, colon, openParens, optList, empty } from './runtime.js';
 
 /**
  * the compiled definitions, `group/name`, by index

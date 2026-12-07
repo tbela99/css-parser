@@ -126,7 +126,7 @@ export class DeclarationMemo {
         let groups: string[] | null | undefined = this.groups.get(id);
 
         if (groups === undefined) {
-            groups = closedBy.get(lowercase(arena.resolveString(id))) ?? null;
+            groups = closedBy.get(arena.resolveString(arena.lowerStringId(id))) ?? null;
             this.groups.set(id, groups);
         }
 
@@ -251,6 +251,24 @@ function groupOf(name: string): string | undefined {
 /**
  * Represents a list of property declarations, compute shorthand and remove duplicate declarations.
  */
+/**
+ * the properties whose last valid declaration is found by {@link PropertyList.removeOverridden}, by lowercase name id:
+ * 1 if it is not `!important`, 2 if it is `!important`. a state is set for the call whose generation is stored in
+ * {@link overriddenGenerations}: the arrays are not cleared between the calls
+ */
+let overriddenStates: Uint8Array = new Uint8Array(1024);
+
+/**
+ * the generation of the call of {@link PropertyList.removeOverridden} that set the state of a property, by lowercase
+ * name id
+ */
+let overriddenGenerations: Uint32Array = new Uint32Array(1024);
+
+/**
+ * the generation of the current call of {@link PropertyList.removeOverridden}
+ */
+let overriddenGeneration: number = 0;
+
 export class PropertyList {
     /**
      * options
@@ -434,7 +452,7 @@ export class PropertyList {
                 this.declarations.delete(key);
             }
 
-            this.closeGroupOf(name);
+            this.closeGroupOf(arena.resolveString(arena.lowerStringId(arena.name[declaration])));
             this.declarations.set(key, declaration);
             return this;
         }
@@ -447,7 +465,7 @@ export class PropertyList {
 
         // do not compute shorthand for invalid declarations
         if (!this.validate(declaration, name)) {
-            this.closeGroupOf(name);
+            this.closeGroupOf(arena.resolveString(arena.lowerStringId(arena.name[declaration])));
             this.declarations.set(this.memo.key(arena, declaration), declaration);
             return this;
         }
@@ -682,7 +700,7 @@ export class PropertyList {
                         default: {
                             for (const v of set) {
                                 if (arena.dataTypes[v] === EnumToken.IdenTokenType) {
-                                    const value: string = arena.resolveString(arena.stringValue[v]).toLowerCase();
+                                    const value: string = arena.resolveString(arena.lowerStringId(arena.stringValue[v]));
 
                                     if (value === pattern || new RegExp(`(^|\|)${pattern}(\||$)`).test(value)) {
                                         val.push(v);
@@ -712,7 +730,7 @@ export class PropertyList {
 
         for (const val of declarationValues) {
             if (arena.dataTypes[val] === EnumToken.IdenTokenType) {
-                name = arena.resolveString(arena.stringValue[val]).toLowerCase();
+                name = arena.resolveString(arena.lowerStringId(arena.stringValue[val]));
 
                 if (mapping.mapping?.[name] != null) {
                     const typ: EnumToken = EnumToken[mapping.mapping[name].typ as keyof typeof EnumToken] as EnumToken;
@@ -721,7 +739,7 @@ export class PropertyList {
                 }
             } else if (arena.dataTypes[val] === EnumToken.LengthTokenType && mapping.units != null) {
                 // a length whose unit has the meaning of another type: `stroke-width: 2px` is `stroke-width: 2`
-                const unit: string = arena.resolveString(arena.unit[val]).toLowerCase();
+                const unit: string = arena.resolveString(arena.lowerStringId(arena.unit[val]));
 
                 if (mapping.units[unit] != null) {
                     arena.resetToken(
@@ -777,7 +795,7 @@ export class PropertyList {
                 continue;
             }
 
-            const setters: string[] | undefined = config.zero[lowercase(arena.resolveString(arena.name[node]))];
+            const setters: string[] | undefined = config.zero[arena.resolveString(arena.lowerStringId(arena.name[node]))];
 
             if (setters === undefined) {
                 continue;
@@ -822,7 +840,7 @@ export class PropertyList {
                     (arena.flags[other] & EnumAstNodeStatus.ImportantDeclaration
                         ? !important || j > i
                         : !important && j > i) &&
-                    setters.includes(lowercase(arena.resolveString(arena.name[other])));
+                    setters.includes(arena.resolveString(arena.lowerStringId(arena.name[other])));
             }
 
             if (!overridden) {
@@ -924,6 +942,114 @@ export class PropertyList {
     }
 
     /**
+     * remove the declarations that are overridden by a valid declaration of the same property that follows them: a
+     * declaration that fails the validation never replaces a valid declaration, a valid declaration replaces every
+     * declaration that precedes it.
+     *
+     * the declarations are visited from the last to the first: the last valid declaration of a property is found
+     * lazily, the declarations that precede it are removed without being validated. the declarations that follow it
+     * are kept, they failed the validation:
+     *
+     * ```css
+     * width: 2px; width: foo(1); width: 1vh; width: bar
+     * ```
+     *
+     * is
+     *
+     * ```css
+     * width: 1vh; width: bar
+     * ```
+     *
+     * an `!important` declaration is removed by a valid `!important` declaration only. an unknown declaration (an unknown
+     * property, an unknown unit) is removed by a valid declaration that follows it, it does not replace the declarations
+     * that precede it. the custom properties (any value is valid) and the properties preserved by the option
+     * `removeDuplicateDeclarations` are not removed
+     * @param nodes the nodes of a segment of the declarations, in order. the removed declarations are replaced by 0
+     */
+    public removeOverridden(nodes: AstNode[]): void {
+        const arena: AstArena = this.arena;
+        const option: boolean | string | string[] | undefined = this.options.removeDuplicateDeclarations;
+
+        if (!this.styleDeclarations || !option || nodes.length < 2) {
+            return;
+        }
+
+        // the properties whose last valid declaration is found, by lowercase name id, see overriddenStates. the states
+        // of the previous calls are ignored
+        if (overriddenGeneration === 0xffffffff) {
+            // the generations are stored in a Uint32Array: they start again
+            overriddenGenerations.fill(0);
+            overriddenGeneration = 0;
+        }
+
+        const generation: number = ++overriddenGeneration;
+
+        for (let i = nodes.length - 1; i >= 0; i--) {
+            const node: AstNode = nodes[i];
+
+            if (arena.dataTypes[node] !== EnumToken.DeclarationNodeType || arena.flags[node] & EnumAstNodeStatus.Invalid) {
+                continue;
+            }
+
+            // the name is not created: the lowercase name id is cached
+            const id: number = arena.lowerStringId(arena.name[node]);
+
+            // a custom property: any value is valid
+            if (arena.stringCodeAt(id, 0) === 0x2d && arena.stringCodeAt(id, 1) === 0x2d) {
+                continue;
+            }
+
+            if (id >= overriddenStates.length) {
+                const size: number = Math.max(id + 1, overriddenStates.length * 2);
+                const states: Uint8Array = new Uint8Array(size);
+                const generations: Uint32Array = new Uint32Array(size);
+
+                states.set(overriddenStates);
+                generations.set(overriddenGenerations);
+                overriddenStates = states;
+                overriddenGenerations = generations;
+            }
+
+            const important: boolean = (arena.flags[node] & EnumAstNodeStatus.ImportantDeclaration) !== 0;
+            const state: number = overriddenGenerations[id] === generation ? overriddenStates[id] : 0;
+
+            // overridden: the declaration is not validated
+            if (state === 2 || (state === 1 && !important)) {
+                nodes[i] = 0;
+                continue;
+            }
+
+            // an unknown declaration (an unknown property, an unknown unit: `width: 10foo`) is removed by a valid
+            // declaration that follows it, it does not replace the declarations that precede it. `composes` (CSS
+            // modules) is not validated
+            if (arena.flags[node] & EnumAstNodeStatus.Unknown || arena.stringEquals(id, "composes")) {
+                continue;
+            }
+
+            // the properties preserved by the option are not removed
+            if (
+                option !== true &&
+                (typeof option === "string"
+                    ? option === arena.resolveString(id)
+                    : Array.isArray(option) && option.includes(arena.resolveString(id)))
+            ) {
+                continue;
+            }
+
+            // the declarations validated by the parser or by a previous list are not validated again: the name is not
+            // created. the result of the validation is kept by the declaration: the list does not validate it again
+            if (
+                arena.flags[node] & EnumAstNodeStatus.Validated ||
+                (!(arena.flags[node] & EnumAstNodeStatus.ValidationFailed) &&
+                    this.validate(node, arena.resolveString(id)))
+            ) {
+                overriddenStates[id] = important ? 2 : 1;
+                overriddenGenerations[id] = generation;
+            }
+        }
+    }
+
+    /**
      * validate a declaration that is not validated by the parser, with the syntax of the property or of the
      * descriptor. true if the declaration is valid
      * @param declaration
@@ -933,15 +1059,21 @@ export class PropertyList {
         const arena: AstArena = this.arena;
 
         if (arena.flags[declaration] & EnumAstNodeStatus.Unvalidated) {
+            // the lowercase name of the declaration: the cached lowercase id, the name is not read
+            const lower: string =
+                arena.name[declaration] !== 0
+                    ? arena.resolveString(arena.lowerStringId(arena.name[declaration]))
+                    : lowercase(name);
             const syntaxRules: ValidationToken[] | null =
-                this.descriptors?.[lowercase(name)] ??
-                getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(name));
+                this.descriptors?.[lower] ?? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lower);
 
             if (syntaxRules != null) {
-                arena.flags[declaration] |=
+                // the state replaces `Unvalidated`: `ValidationFailed`, not `Unvalidated | ValidationFailed`
+                arena.flags[declaration] =
+                    (arena.flags[declaration] & ~EnumAstNodeStatus.Unvalidated) |
                     (isValidDeclarationValue(arena, syntaxRules, declaration, this.options)
                         ? EnumAstNodeStatus.Validated
-                        : EnumAstNodeStatus.ValidationFailed) & ~EnumAstNodeStatus.Unvalidated;
+                        : EnumAstNodeStatus.ValidationFailed);
             }
         }
 
@@ -1024,10 +1156,10 @@ export class PropertyList {
      * preserved): the declarations of the group that follow it are not merged with the declarations that precede it,
      * they are not moved before it. `transition: opacity 1s; transition: foo(1) 2s; transition: color 3s` was
      * `transition: color 3s; transition: foo(1) 2s`, the declaration that is not valid for the validator was last
-     * @param name the name of the declaration
+     * @param name the lowercase name of the declaration
      */
     protected closeGroupOf(name: string): void {
-        const group: string | undefined = groupOf(lowercase(name));
+        const group: string | undefined = groupOf(name);
 
         if (group === undefined) {
             return;

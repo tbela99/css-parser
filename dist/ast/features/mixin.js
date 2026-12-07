@@ -8,6 +8,7 @@
 import { EnumToken, EnumAstNodeStatus } from '../types.js';
 import { FeatureWalkMode } from './type.js';
 import { splitRule } from '../minify.js';
+import { lowercase } from '../../parser/utils/text.js';
 import { parseRuleContent, parseDeclarations } from '../../parser/parse.js';
 import { collectDefinitions, isCustomProperty, isAtRule, finalizeDefinitions, resolveDefinitions, ruleProperties, firstToken, parseParameters, parseArguments, UNDEFINED, RuleScope, substitute, resolve, matchesType, render, declarationValue, splitArguments, trim } from '../mixins/variables.js';
 import { FunctionRegistry, evaluateFunctions, parseFunction, findCalls } from '../mixins/custom-function.js';
@@ -228,8 +229,9 @@ function initialValueOf(syntax) {
         if (match[2] != null) {
             return match[2];
         }
-        if (match[1].toLowerCase() in defaults) {
-            return defaults[match[1].toLowerCase()];
+        const key = lowercase(match[1]);
+        if (key in defaults) {
+            return defaults[key];
         }
     }
     return null;

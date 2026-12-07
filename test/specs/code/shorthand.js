@@ -2112,8 +2112,13 @@ border-block-start-width: 1px;
         const cases = [
             [
                 "a declaration of a shorthand that follows a declaration that is not valid is not moved before it",
+                "a{transition:opacity 1s;transition:foo(1) 2s;transition-duration:3s}",
+                "a{transition:opacity 1s;transition:foo(1)2s;transition-duration:3s}",
+            ],
+            [
+                "a declaration that is not valid is removed by a valid declaration of the same property that follows it",
                 "a{transition:opacity 1s;transition:foo(1) 2s;transition:color 3s}",
-                "a{transition:foo(1)2s;transition:color 3s}",
+                "a{transition:color 3s}",
             ],
             [
                 "a longhand that follows a declaration that is not valid is not moved before it",
@@ -2122,8 +2127,13 @@ border-block-start-width: 1px;
             ],
             [
                 "the longhands of a set that follow a declaration that is not valid are not moved before it",
+                "a{margin-top:1px;margin-left:foo(1);margin-right:1px;margin-bottom:1px}",
+                "a{margin-top:1px;margin-left:foo(1);margin-right:1px;margin-bottom:1px}",
+            ],
+            [
+                "a longhand that is not valid is removed by a valid longhand that follows it, the longhands are merged",
                 "a{margin-top:1px;margin-left:foo(1);margin-right:1px;margin-bottom:1px;margin-left:1px}",
-                "a{margin-top:1px;margin-left:foo(1);margin-right:1px;margin-bottom:1px;margin-left:1px}",
+                "a{margin:1px}",
             ],
             [
                 "a declaration whose duplicates are preserved",
@@ -2274,9 +2284,9 @@ border-block-start-width: 1px;
                 "a{margin:1px;margin-top:var(--a)}",
             ],
             [
-                "a longhand overrides the longhand that contains var()",
+                "a longhand overrides the longhand that contains var(): it is removed, the longhands are merged",
                 "a{margin:1px;margin-top:var(--a);margin-top:2px}",
-                "a{margin:1px;margin-top:2px}",
+                "a{margin:2px 1px 1px}",
             ],
             // a corner has one or two values: `var(--a)` may be two values
             [

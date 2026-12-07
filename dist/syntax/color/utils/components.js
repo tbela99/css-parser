@@ -8,7 +8,7 @@
 import { ColorType, EnumToken } from '../../../ast/types.js';
 import { COLORS_NAMES, isSubstitutionType } from '../../constants.js';
 import { expandHexValue } from '../hex.js';
-import { equalsIgnoreCase } from '../../../parser/utils/text.js';
+import { equalsIgnoreCase, lowercase } from '../../../parser/utils/text.js';
 
 function getColorComponents(arena, token) {
     if (arena.colorType[token] === ColorType.HEX || arena.colorType[token] === ColorType.LIT) {
@@ -16,7 +16,7 @@ function getColorComponents(arena, token) {
         if (equalsIgnoreCase("currentcolor", val)) {
             return null;
         }
-        const value = expandHexValue(arena.colorType[token] === ColorType.LIT ? COLORS_NAMES[val.toLowerCase()] : val);
+        const value = expandHexValue(arena.colorType[token] === ColorType.LIT ? COLORS_NAMES[lowercase(val)] : val);
         // @ts-ignore
         return value
             .slice(1)

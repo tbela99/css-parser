@@ -26,5 +26,28 @@ function getColorType(arena, color) {
     }
     return arena.colorType[color];
 }
+/**
+ * lowercase names of the color types, by color type, see {@link colorTypeKey}
+ */
+const colorTypeKeys = [];
+/**
+ * css names of the color types, by color type, see {@link colorTypeName}
+ */
+const colorTypeNames = [];
+/**
+ * the lowercase name of a color type, like `ColorType[type].toLowerCase()`: `prophoto_rgb`. the name is created once
+ * @param type
+ */
+function colorTypeKey(type) {
+    return (colorTypeKeys[type] ??= ColorType[type].toLowerCase());
+}
+/**
+ * the css name of a color type, like `ColorType[type].toLowerCase().replaceAll("_", "-")`: `prophoto-rgb`. the name
+ * is created once
+ * @param type
+ */
+function colorTypeName(type) {
+    return (colorTypeNames[type] ??= colorTypeKey(type).replaceAll("_", "-"));
+}
 
-export { getColorType };
+export { colorTypeKey, colorTypeName, getColorType };

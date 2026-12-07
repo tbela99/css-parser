@@ -3862,6 +3862,9 @@ var mediaFeatures = {
 	}
 };
 var selectors = {
+	":-moz-focusring": {
+		syntax: ":-moz-focusring"
+	},
 	":-webkit-any-link": {
 		syntax: ":-webkit-any-link"
 	},
@@ -3922,8 +3925,14 @@ var selectors = {
 	"::-ms-value": {
 		syntax: "::-ms-value"
 	},
+	"::-webkit-details-marker": {
+		syntax: "::-webkit-details-marker"
+	},
 	"::-webkit-input-placeholder": {
 		syntax: "::-webkit-input-placeholder"
+	},
+	"::-webkit-outer-spin-button": {
+		syntax: "::-webkit-outer-spin-button"
 	},
 	"::-webkit-progress-bar": {
 		syntax: "::-webkit-progress-bar"
@@ -3933,6 +3942,9 @@ var selectors = {
 	},
 	"::-webkit-progress-value": {
 		syntax: "::-webkit-progress-value"
+	},
+	"::-webkit-search-decoration": {
+		syntax: "::-webkit-search-decoration"
 	},
 	"::-webkit-slider-runnable-track": {
 		syntax: "::-webkit-slider-runnable-track"
@@ -6501,6 +6513,12 @@ var units = [
 	"cap",
 	"ch",
 	"cm",
+	"cqb",
+	"cqh",
+	"cqi",
+	"cqmax",
+	"cqmin",
+	"cqw",
 	"dB",
 	"deg",
 	"dpcm",

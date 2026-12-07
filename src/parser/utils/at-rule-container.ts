@@ -72,6 +72,8 @@ export function parseAtRuleContainerQueryList(
             let currentScope: Set<EnumToken> = new Set();
             const scopes: Array<Set<EnumToken>> = [currentScope];
             const stack: Token[] = [];
+            // the calc() expression that is closed is malformed, see below
+            let calcMalformed: boolean = false;
             const tokens: Token[] = [];
             let expectAndOr: boolean = false;
 
@@ -132,7 +134,7 @@ export function parseAtRuleContainerQueryList(
                     let valid: boolean = true;
 
                     // if (arena.dataTypes[stream[i]] === EnumToken.IdenTokenType) {
-                    //     const val: string = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                    //     const val: string = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                     //     valid = val === "and" || val === "or";
                     // } else {
                     valid = arena.dataTypes[stream[i]] !== EnumToken.CommaTokenType;
@@ -163,6 +165,87 @@ export function parseAtRuleContainerQueryList(
                     continue;
                 }
 
+                // the top of the stack is a calc() expression, an expression in parentheses in a calc() expression or an
+                // operator of the expression: the operators are checked. an operator is on the stack until the next operator
+                // or `)`, like `(` until `)`: one value follows the operator, or the start of the expression.
+                // `calc(1px +)`, `calc( + 1px)`, `calc(1px 2px)` are malformed
+                const expression: boolean =
+                    stack.length > 0 &&
+                    ((arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
+                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
+                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div ||
+                            (arena.dataTypes[stack[stack.length - 1]] === EnumToken.MathFunctionTokenDefType &&
+                                arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"))) ||
+                        (arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType &&
+                            stack.length > 1 &&
+                            (arena.dataTypes[stack[stack.length - 2]] === EnumToken.Add ||
+                                arena.dataTypes[stack[stack.length - 2]] === EnumToken.Sub ||
+                                arena.dataTypes[stack[stack.length - 2]] === EnumToken.Mul ||
+                                arena.dataTypes[stack[stack.length - 2]] === EnumToken.Div ||
+                                (arena.dataTypes[stack[stack.length - 2]] === EnumToken.MathFunctionTokenDefType &&
+                                    arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 2]], "calc")))));
+
+                if (expression) {
+                    if (arena.dataTypes[stream[i]] === EnumToken.Plus) {
+                        arena.dataTypes[stream[i]] = EnumToken.Add;
+                    } else if (arena.dataTypes[stream[i]] === EnumToken.Star) {
+                        arena.dataTypes[stream[i]] = EnumToken.Mul;
+                    } else if (arena.dataTypes[stream[i]] === EnumToken.LiteralTokenType) {
+                        if (arena.stringEquals(arena.stringValue[stream[i]], "-")) {
+                            arena.dataTypes[stream[i]] = EnumToken.Sub;
+                        } else if (arena.stringEquals(arena.stringValue[stream[i]], "/")) {
+                            arena.dataTypes[stream[i]] = EnumToken.Div;
+                        }
+                    }
+
+                    if (
+                        arena.dataTypes[stream[i]] === EnumToken.EndParensTokenType ||
+                        arena.dataTypes[stream[i]] === EnumToken.Add ||
+                        arena.dataTypes[stream[i]] === EnumToken.Sub ||
+                        arena.dataTypes[stream[i]] === EnumToken.Mul ||
+                        arena.dataTypes[stream[i]] === EnumToken.Div
+                    ) {
+                        let values: number = 0;
+
+                        for (let j = tokens.length - 2; tokens[j] !== stack[stack.length - 1]; j--) {
+                            if (
+                                arena.dataTypes[tokens[j]] !== EnumToken.WhitespaceTokenType &&
+                                arena.dataTypes[tokens[j]] !== EnumToken.CommentTokenType
+                            ) {
+                                values++;
+                            }
+                        }
+
+                        if (values !== 1) {
+                            calcMalformed = true;
+                        }
+
+                        if (
+                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
+                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
+                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div
+                        ) {
+                            stack.pop();
+                        }
+                    }
+
+                    // the operands and the operators are the arguments of calc(), they are not read as a query
+                    if (arena.dataTypes[stream[i]] !== EnumToken.EndParensTokenType) {
+                        if (
+                            arena.dataTypes[stream[i]] === EnumToken.Add ||
+                            arena.dataTypes[stream[i]] === EnumToken.Sub ||
+                            arena.dataTypes[stream[i]] === EnumToken.Mul ||
+                            arena.dataTypes[stream[i]] === EnumToken.Div
+                        ) {
+                            stack.push(stream[i]);
+                        }
+
+                        continue;
+                    }
+                }
+
                 switch (arena.dataTypes[stream[i]]) {
                     case EnumToken.ColonTokenType:
                     case EnumToken.LtTokenType:
@@ -175,7 +258,7 @@ export function parseAtRuleContainerQueryList(
 
                     case EnumToken.IdenTokenType:
                         {
-                            const val: string = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                            const val: string = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
 
                             if (val === "not") {
                                 arena.dataTypes[stream[i]] = EnumToken.NotTokenType;
@@ -360,15 +443,32 @@ export function parseAtRuleContainerQueryList(
                             );
                             arena.spanLocation(tokens[index], tokens[index], stream[i]);
 
-                            // the arguments of calc() are an expression, like in a declaration
-                            if (
-                                arena.dataTypes[tokens[index]] === EnumToken.MathFunctionTokenType &&
-                                equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]])) &&
-                                arena.tokenCount(tokens[index]) > 0
-                            ) {
-                                arena.setTokenList(tokens[index], [
-                                    buildExpression(arena, arena.tokens(tokens[index])),
-                                ]);
+                            // the arguments of calc() are an expression, like in a declaration. the expression is checked while its tokens
+                            // are read: a malformed expression is invalid
+                            if (expression && arena.dataTypes[tokens[index]] === EnumToken.MathFunctionTokenType) {
+                                if (calcMalformed) {
+                                    calcMalformed = false;
+                                    success = false;
+                                    errors.push({
+                                        action: "drop",
+                                        node: tokens[index],
+                                        message: "malformed calc() expression",
+                                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                        location: [
+                                            options.source!.file,
+                                            ...options.source!.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                        ],
+                                    });
+                                } else {
+                                    const expression: Token | null = buildExpression(
+                                        arena,
+                                        arena.tokens(tokens[index]),
+                                    );
+
+                                    if (expression != null) {
+                                        arena.setTokenList(tokens[index], [expression]);
+                                    }
+                                }
                             }
 
                             if (

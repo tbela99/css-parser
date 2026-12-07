@@ -49,7 +49,7 @@ class ModelContext {
      */
     keyword(token) {
         return token !== undefined && this.arena.dataTypes[token] === EnumToken.IdenTokenType
-            ? lowercase(this.arena.resolveString(this.arena.stringValue[token]))
+            ? this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]))
             : null;
     }
     /**
@@ -200,7 +200,7 @@ class ModelMap extends PropertyMap {
      * @param declaration
      */
     add(declaration) {
-        const name = lowercase(this.arena.resolveString(this.arena.name[declaration]));
+        const name = this.arena.resolveString(this.arena.lowerStringId(this.arena.name[declaration]));
         if (name === this.model.shorthand) {
             this.declarations.clear();
         }
@@ -252,7 +252,7 @@ class ModelMap extends PropertyMap {
             if (isComputedLater(arena, declaration)) {
                 return null;
             }
-            const name = lowercase(arena.resolveString(arena.name[declaration]));
+            const name = arena.resolveString(arena.lowerStringId(arena.name[declaration]));
             const tokens = arena.tokens(declaration);
             if (name === model.shorthand) {
                 const significant = context.significant(tokens);
@@ -390,8 +390,14 @@ class ModelMap extends PropertyMap {
         const result = [];
         const done = new Set();
         for (const declaration of declarations) {
-            const name = lowercase(arena.resolveString(arena.name[declaration]));
-            const side = Object.keys(model.sides ?? {}).find((side) => side === name || model.sides[side].includes(name));
+            const name = arena.resolveString(arena.lowerStringId(arena.name[declaration]));
+            let side;
+            for (const key in model.sides) {
+                if (key === name || model.sides[key].includes(name)) {
+                    side = key;
+                    break;
+                }
+            }
             if (side !== undefined) {
                 if (done.has(side)) {
                     continue;

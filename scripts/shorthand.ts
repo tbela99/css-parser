@@ -14,7 +14,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import process from "node:process";
 // the modules of the library are loaded in the order of the entry point: syntax.ts has circular imports
 import "../src/node.ts";
-import { pseudoAliasMap } from "../src/syntax/syntax.ts";
+import { pseudoAliasMap } from "../src/syntax/constants.ts";
 
 /**
  * the css definitions of the W3C Webref repository, see scripts/webref.ts (same version): the shorthands, the

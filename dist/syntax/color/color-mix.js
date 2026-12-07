@@ -74,7 +74,9 @@ function colorMix(arena, ...args) {
     let totalPercentage = 0;
     let leftOverPercentage = 0;
     let colorSpace = "oklab";
-    let hueInterpolationMethod = "shorter";
+    // the hue is interpolated in the polar color spaces only: the third channel of a rectangular color space (the `b`
+    // of lab) is not a hue. `color-mix(in lab, red, blue)` was interpolated with the shorter hue
+    let hueInterpolationMethod = null;
     let values = null;
     const percentages = [];
     const srgbComponentValues = [];
@@ -92,6 +94,7 @@ function colorMix(arena, ...args) {
         }
         else if (isPolarColorspace(arena, args[i])) {
             colorSpace = arena.resolveString(arena.stringValue[args[i++]]);
+            hueInterpolationMethod = "shorter";
             if (arena.dataTypes[args[i]] !== EnumToken.IdenTokenType &&
                 arena.dataTypes[args[i]] !== EnumToken.ColorTokenType) {
                 return null;

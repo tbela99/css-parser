@@ -2,7 +2,7 @@ import { numericTokenTypes } from "../arena.ts";
 import type { Token } from "../../@types/index.d.ts";
 import { equalsIgnoreCase } from "../../parser/utils/text.ts";
 import { mathFuncs } from "../../syntax/constants.ts";
-import { EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken } from "../types.ts";
 import { type AstArena, TokenField } from "../arena.ts";
 import { compute, type Fraction, rem } from "./math.ts";
 import { renderValue } from "../../printer/render.ts";
@@ -83,6 +83,12 @@ export function evaluate(arena: AstArena, tokens: Token[]): Token[] {
  */
 function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
     let nodes: Token[];
+
+    // a malformed expression that a substituted function may complete is not evaluated: `calc(1px var(--op) 2px)`,
+    // see parseDeclaration()
+    if (tokens.length === 1 && arena.flags[tokens[0]] & EnumAstNodeStatus.Malformed) {
+        return tokens;
+    }
 
     if (
         tokens.length === 1 &&
@@ -185,7 +191,14 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
         return result;
     }
 
-    nodes = inlineExpression(arena, evaluateExpression(arena, buildExpression(arena, tokens)));
+    const expression: Token | null = buildExpression(arena, tokens);
+
+    // a malformed expression is not evaluated: `calc(1px +)` in the value of a custom property
+    if (expression == null) {
+        return tokens;
+    }
+
+    nodes = inlineExpression(arena, evaluateExpression(arena, expression));
 
     if (nodes.length <= 1) {
         if (nodes.length === 1) {
@@ -882,10 +895,10 @@ function convertUnit(arena: AstArena, token: Token, target: Token): Token | null
     const unit: string = arena.resolveString(arena.unit[target]);
     const a: number | null = canonicalValue(
         typ,
-        arena.resolveString(arena.unit[token]).toLowerCase(),
+        arena.resolveString(arena.lowerStringId(arena.unit[token])),
         typeof value === "number" ? value : value[0] / value[1],
     );
-    const b: number | null = canonicalValue(typ, unit.toLowerCase(), 1);
+    const b: number | null = canonicalValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[target])), 1);
 
     return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
 }
@@ -911,8 +924,8 @@ function ratio(arena: AstArena, l: Token, r: Token): Token | null {
         return null;
     }
 
-    const lUnit: string = arena.resolveString(arena.unit[l]).toLowerCase();
-    const rUnit: string = arena.resolveString(arena.unit[r]).toLowerCase();
+    const lUnit: string = arena.resolveString(arena.lowerStringId(arena.unit[l]));
+    const rUnit: string = arena.resolveString(arena.lowerStringId(arena.unit[r]));
     let val: number | Fraction;
 
     if (lUnit === rUnit) {
@@ -1046,9 +1059,9 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
         case "hypot": {
             const chi = values.filter(
                 (t) =>
-                    ![EnumToken.WhitespaceTokenType, EnumToken.CommentTokenType, EnumToken.CommaTokenType].includes(
-                        arena.dataTypes[t],
-                    ),
+                    arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[t] !== EnumToken.CommentTokenType &&
+                    arena.dataTypes[t] !== EnumToken.CommaTokenType,
             );
 
             let all: number[] = [];
@@ -1104,7 +1117,9 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
                 }
             }
             const chi = values.filter(
-                (t) => ![EnumToken.WhitespaceTokenType, EnumToken.CommentTokenType].includes(arena.dataTypes[t]),
+                (t) =>
+                    arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[t] !== EnumToken.CommentTokenType,
             );
 
             if (name === "atan2") {
@@ -1356,7 +1371,10 @@ function isOperator(arena: AstArena, token: Token): boolean {
     return (
         operators.has(arena.dataTypes[token]) ||
         (arena.dataTypes[token] === EnumToken.LiteralTokenType &&
-            ["+", "-", "*", "/"].includes(arena.resolveString(arena.stringValue[token])))
+            (arena.stringEquals(arena.stringValue[token], "+") ||
+                arena.stringEquals(arena.stringValue[token], "-") ||
+                arena.stringEquals(arena.stringValue[token], "*") ||
+                arena.stringEquals(arena.stringValue[token], "/")))
     );
 }
 
@@ -1428,20 +1446,41 @@ function isScalarToken(arena: AstArena, token: Token): boolean {
 
 /**
  *
- * generate a binary expression tree
+ * generate a binary expression tree. the expression is well formed: the parser checks the operands and the operators
+ * while it reads the tokens, see parseDeclaration()
  * @param arena
  * @param tokens
  */
-export function buildExpression(arena: AstArena, tokens: Token[]): Token {
-    return factor(
-        arena,
-        factor(
-            arena,
-            tokens.filter((t) => arena.dataTypes[t] !== EnumToken.WhitespaceTokenType),
-            ["/", "*"],
-        ),
-        ["+", "-"],
-    )[0];
+export function buildExpression(arena: AstArena, tokens: Token[]): Token | null {
+    const operands: Token[] = [];
+
+    for (const token of tokens) {
+        // the comments are not operands: `calc(1px /* c */ + 2px)`
+        if (
+            arena.dataTypes[token] === EnumToken.WhitespaceTokenType ||
+            arena.dataTypes[token] === EnumToken.CommentTokenType
+        ) {
+            continue;
+        }
+
+        // the tokens of a list are the tokens of the expression, see factor()
+        if (arena.dataTypes[token] === EnumToken.ListToken) {
+            for (const t of arena.tokens(token)) {
+                if (
+                    arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[t] !== EnumToken.CommentTokenType
+                ) {
+                    operands.push(t);
+                }
+            }
+
+            continue;
+        }
+
+        operands.push(token);
+    }
+
+    return factor(arena, factor(arena, operands, ["/", "*"]), ["+", "-"])[0];
 }
 
 function getArithmeticOperation(
@@ -1476,7 +1515,7 @@ function factorToken(arena: AstArena, token: Token): Token {
         ((typ === EnumToken.MathFunctionTokenType || typ === EnumToken.FunctionTokenType) &&
             arena.resolveString(arena.stringValue[token]) === "calc")
     ) {
-        return buildExpression(arena, arena.tokens(token));
+        return buildExpression(arena, arena.tokens(token)) ?? token;
     }
 
     return token;

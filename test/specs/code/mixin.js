@@ -1549,6 +1549,8 @@ div {
         });
 
         it("the invalid declarations of a function body are not evaluated #16", function () {
+            // `--a: initial --b: 2px` is a custom property, it is valid: the result (`width: initial --b: 2px`) is not a
+            // declaration of the property, the call is not evaluated and the function is kept
             return transform(
                 `
 @function --f(--a: 1px) {
@@ -1559,8 +1561,12 @@ div {
 `,
                 { beautify: true, evaluateMixins: true },
             ).then((result) =>
-                expect(result.code).equals(`.x {
- width: 1px
+                expect(result.code).equals(`@function --f(--a:1px) {
+ --a: initial --b:2px;
+ result: var(--a)
+}
+.x {
+ width: --f()
 }`),
             );
         });

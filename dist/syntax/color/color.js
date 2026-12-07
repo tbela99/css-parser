@@ -9,9 +9,9 @@ import { ColorType, EnumToken } from '../../ast/types.js';
 import { color2RgbToken, lch2RgbToken, lab2RgbToken, oklch2RgbToken, oklab2RgbToken, cmyk2RgbToken, hwb2RgbToken, hsl2RgbToken, hex2RgbToken } from './rgb.js';
 import { color2HslToken, lch2HslToken, lab2HslToken, oklch2HslToken, oklab2HslToken, cmyk2HslToken, hwb2HslToken, hex2HslToken, rgb2HslToken } from './hsl.js';
 import { color2hwbToken, cmyk2hwbToken, lch2hwbToken, lab2hwbToken, oklch2hwbToken, oklab2hwbToken, hsl2hwbToken, rgb2hwbToken } from './hwb.js';
-import { color2labToken, oklch2labToken, oklab2labToken, lch2labToken, cmyk2labToken, hwb2labToken, hsl2labToken, rgb2labToken, hex2labToken } from './lab.js';
+import { color2labToken, oklch2labToken, oklab2labToken, lch2labToken, cmyk2labToken, hwb2labToken, hsl2labToken, rgb2labToken, hex2labToken, Lab_to_sRGB, lchvalues2labvalues } from './lab.js';
 import { color2lchToken, oklch2lchToken, oklab2lchToken, lab2lchToken, cmyk2lchToken, hwb2lchToken, hsl2lchToken, rgb2lchToken, hex2lchToken } from './lch.js';
-import { color2oklabToken, oklch2oklabToken, lch2oklabToken, lab2oklabToken, cmyk2oklabToken, hwb2oklabToken, hsl2oklabToken, rgb2oklabToken, hex2oklabToken } from './oklab.js';
+import { color2oklabToken, oklch2oklabToken, lch2oklabToken, lab2oklabToken, cmyk2oklabToken, hwb2oklabToken, hsl2oklabToken, rgb2oklabToken, hex2oklabToken, OKLab_to_sRGB } from './oklab.js';
 import { color2oklchToken, lch2oklchToken, oklab2oklchToken, lab2oklchToken, cmyk2oklchToken, hwb2oklchToken, hsl2oklchToken, rgb2oklchToken, hex2oklchToken } from './oklch.js';
 import { getColorComponents } from './utils/components.js';
 import { oklch2srgbvalues, lch2srgbvalues, oklab2srgbvalues, lab2srgbvalues, cmyk2srgbvalues, hwb2srgbvalues, hsl2srgb, rgb2srgb, hex2srgbvalues, xyz2srgb, lsrgb2srgbvalues, srgb2lsrgbvalues } from './srgb.js';
@@ -30,6 +30,7 @@ import { colorFuncColorSpace } from '../constants.js';
 import { trimArray } from '../../validation/match.js';
 import { alpha } from './alpha.js';
 import { equalsIgnoreCase } from '../../parser/utils/text.js';
+import { colorTypeName } from './utils/color-type.js';
 
 /**
  * Converts a color to another color space
@@ -125,9 +126,9 @@ function convertColor(arena, token, to) {
         return token;
     }
     if (arena.colorType[token] === ColorType.COLOR) {
-        const colorSpace = arena.findToken(token, (arena, t) => ![EnumToken.WhitespaceTokenType, EnumToken.CommentTokenType].includes(arena.dataTypes[t]));
+        const colorSpace = arena.findToken(token, (arena, t) => arena.dataTypes[t] !== EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== EnumToken.CommentTokenType);
         if (colorSpace != null &&
-            arena.resolveString(arena.stringValue[colorSpace]) === ColorType[to].toLowerCase().replaceAll("_", "-")) {
+            arena.resolveString(arena.stringValue[colorSpace]) === colorTypeName(to)) {
             for (const chi of arena.tokens(token)) {
                 if (arena.dataTypes[chi] === EnumToken.NumberTokenType && !arena.hasFraction(chi)) {
                     arena.numericValue[chi] = getNumber(arena, chi);
@@ -361,7 +362,7 @@ function convertColor(arena, token, to) {
                 return color2oklchToken(arena, token);
         }
     }
-    else if (colorFuncColorSpace.includes(ColorType[to].toLowerCase().replaceAll("_", "-").toLowerCase().replaceAll("_", "-"))) {
+    else if (colorFuncColorSpace.includes(colorTypeName(to))) {
         switch (arena.colorType[token]) {
             case ColorType.HEX:
             case ColorType.LIT:
@@ -494,7 +495,26 @@ function color2srgbvalues(arena, token) {
     }
     const colorSpace = components.shift();
     let values = components.map((val) => getNumber(arena, val));
-    switch (arena.resolveString(arena.stringValue[colorSpace])) {
+    const space = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
+    // the lab and lch color spaces: the channels have the ranges of lab(), oklab(), lch() and oklch()
+    if (space === "lab" || space === "oklab" || space === "lch" || space === "oklch") {
+        const ok = space === "oklab" || space === "oklch";
+        const polar = space === "lch" || space === "oklch";
+        // the value of 100% of each channel: lightness, a / chroma, b
+        const scale = (index, percentage) => values[index] * (arena.dataTypes[components[index]] === EnumToken.PercentageTokenType ? percentage : 1);
+        const l = scale(0, ok ? 1 : 100);
+        let a = scale(1, polar ? (ok ? 0.4 : 150) : ok ? 0.4 : 125);
+        let b = polar ? getAngle(arena, components[2]) * 360 : scale(2, ok ? 0.4 : 125);
+        if (polar) {
+            [a, b] = lchvalues2labvalues(l, a, b);
+        }
+        const rgb = ok ? OKLab_to_sRGB(l, a, b) : Lab_to_sRGB(l, a, b);
+        if (values.length === 4) {
+            rgb.push(values[3]);
+        }
+        return rgb;
+    }
+    switch (space) {
         case "display-p3":
             values = p32srgbvalues(values[0], values[1], values[2], values[3]);
             break;
@@ -540,7 +560,7 @@ function values2colortoken(arena, values, to) {
     if (values.length === 4) {
         chi.push(arena.createToken(EnumToken.LiteralTokenType, "/"), arena.createToken(EnumToken.PercentageTokenType, values[3] * 100));
     }
-    const colorSpace = ColorType[to].toLowerCase().replaceAll("_", "-");
+    const colorSpace = colorTypeName(to);
     return colorFuncColorSpace.includes(colorSpace)
         ? arena.createColor("color", ColorType.COLOR, [arena.createToken(EnumToken.IdenTokenType, colorSpace)].concat(chi))
         : arena.createColor(colorSpace, to, chi);

@@ -84,8 +84,11 @@ class ComputeCalcExpressionFeature {
                         set.add(value);
                         if (parent != null) {
                             const name = arena.resolveString(arena.stringValue[value]);
-                            const shouldEvaluate = typ === EnumToken.MathFunctionTokenType ||
-                                (typ === EnumToken.FunctionTokenType && mathFuncs.includes(name));
+                            // a malformed expression that a substituted function may complete is not evaluated:
+                            // `calc(1px var(--op) 2px)`, see parseDeclaration()
+                            const shouldEvaluate = (arena.flags[value] & EnumAstNodeStatus.Malformed) === 0 &&
+                                (typ === EnumToken.MathFunctionTokenType ||
+                                    (typ === EnumToken.FunctionTokenType && mathFuncs.includes(name)));
                             if (shouldEvaluate) {
                                 // the value is kept if the computed value is longer: calc(asin(2) * 1px)
                                 const length = renderedLength(arena, value);

@@ -1,8 +1,19 @@
 import type { AstDeclaration, AstNode, ErrorDescription, ParserOptions, Token } from "../../@types/index.d.ts";
 import { ColorType, EnumAstNodeStatus, EnumToken } from "../../ast/types.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
-import { COLORS_NAMES, deprecatedSystemColors, nonStandardColors, systemColors, tokensfuncDefMap, tokensMap, trimTokenSpace, isFunctionDefType } from "../../syntax/constants.ts";
 import {
+    COLORS_NAMES,
+    deprecatedSystemColors,
+    nonStandardColors,
+    systemColors,
+    tokensfuncDefMap,
+    tokensMap,
+    trimTokenSpace,
+    isFunctionDefType,
+    isSubstitutionType,
+} from "../../syntax/constants.ts";
+import {
+    findUnknownUnit,
     getColorStatus,
     isColor,
     isColorName,
@@ -209,8 +220,12 @@ export function parseDeclaration(
     const parentNam: string | null = isAtRule ? arena.resolveString(arena.name[parent as AstNode]) : null;
     let syntaxRules: ValidationToken[] | null = null;
     let success: boolean = true;
-    // the value contains a color whose arguments are invalid: the declaration is invalid
-    let invalidColor: boolean = false;
+    // the value contains a color whose arguments are invalid, or a malformed calc() expression: the declaration is
+    // invalid
+    let invalidValue: boolean = false;
+    // the value contains a malformed calc() expression: the declaration is malformed, it is always dropped, whatever the
+    // values of `validation` and `lenient`, a custom property included
+    let malformedValue: boolean = false;
     let hasImportantFlag: boolean = false;
 
     let validate: boolean = !!options.validation;
@@ -266,6 +281,14 @@ export function parseDeclaration(
 
     tokens = tokens.slice(start, end);
 
+    // a dimension whose unit is not known: the declaration is unknown, like a rule that contains an unknown pseudo
+    // (`width: 10foo`). it is preserved in lenient mode, rejected otherwise, whatever the value of `validation`: its
+    // syntax is not matched. the value of a custom property is any value
+    const unknownUnit: Token =
+        arena.dataTypes[name] === EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)
+            ? findUnknownUnit(arena, tokens)
+            : 0;
+
     // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
     // inlined: arena.typeOf(name)
     if (validate && arena.dataTypes[name] === EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)) {
@@ -291,12 +314,21 @@ export function parseDeclaration(
     }
 
     const stack: Token[] = [];
+    // the state of the open calc() expression, reset when it is closed: malformed (an operator without an operand,
+    // operands without an operator), or containing a substitution function that may complete it:
+    // `calc(1px var(--op) 2px)`
+    let calcMalformed: boolean = false;
+    let calcSubstitution: boolean = false;
 
     let result: ValidationMatch | null = null;
     let token: Token;
     let index: number;
+    // the errors of the validation of the value: they are removed when the value is malformed, the malformed
+    // expression is reported
+    const validationStart: number = errors.length;
+    let validationEnd: number = validationStart;
 
-    if (syntaxRules != null) {
+    if (syntaxRules != null && unknownUnit === 0) {
         const doNotValidate: boolean = options.validation === false;
         result = doNotValidate ? null : matchDeclarationSyntax(arena, syntaxRules, tokens, options);
 
@@ -311,6 +343,8 @@ export function parseDeclaration(
                 for (index = 0; index < result!.errors!.length; index++) {
                     errors.push(result!.errors![index]);
                 }
+
+                validationEnd = errors.length;
             }
         }
     }
@@ -318,16 +352,63 @@ export function parseDeclaration(
     for (i = 0; i < tokens.length; i++) {
         token = tokens[i];
 
+        // the top of the stack is a calc() expression, an expression in parentheses or an operator of the expression:
+        // the operators are checked. an operator is on the stack until the next operator or `)`, like `(` until `)`
+        let expression: boolean = false;
+
+        if (
+            stack.length > 0 &&
+            (arena.dataTypes[token] === EnumToken.EndParensTokenType ||
+                arena.dataTypes[token] === EnumToken.LiteralTokenType ||
+                arena.dataTypes[token] === EnumToken.Plus ||
+                arena.dataTypes[token] === EnumToken.Star ||
+                arena.dataTypes[token] === EnumToken.Add ||
+                arena.dataTypes[token] === EnumToken.Sub ||
+                arena.dataTypes[token] === EnumToken.Mul ||
+                arena.dataTypes[token] === EnumToken.Div ||
+                arena.dataTypes[token] === EnumToken.MathFunctionTokenDefType ||
+                isSubstitutionType(arena.dataTypes[token]))
+        ) {
+            expression =
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div ||
+                (arena.dataTypes[stack[stack.length - 1]] === EnumToken.MathFunctionTokenDefType &&
+                    arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"));
+        }
+
         if (
             isFunctionDefType(arena.dataTypes[token]) ||
             arena.dataTypes[token] === EnumToken.StartParensTokenType ||
             arena.dataTypes[token] === EnumToken.BlockStartTokenType
         ) {
+            // a substitution function may complete the calc() expression: `calc(1px var(--op) 2px)`
+            if (expression && isSubstitutionType(arena.dataTypes[token])) {
+                calcSubstitution = true;
+            }
+            // the outermost calc() expression
+            else if (
+                !expression &&
+                arena.dataTypes[token] === EnumToken.MathFunctionTokenDefType &&
+                arena.stringEqualsIgnoreCase(arena.stringValue[token], "calc")
+            ) {
+                calcMalformed = false;
+                calcSubstitution = false;
+            }
+
             stack.push(token);
             continue;
         }
 
-        if (arena.dataTypes[token] === EnumToken.ColonTokenType && stack.length === 0) {
+        // a colon that is not in a function is not balanced: the declaration is invalid. the value of a custom property
+        // is any value: `--a: b:c`
+        if (
+            arena.dataTypes[token] === EnumToken.ColonTokenType &&
+            stack.length === 0 &&
+            arena.dataTypes[name] !== EnumToken.DashedIdenTokenType
+        ) {
             stack.push(token);
             continue;
         }
@@ -337,13 +418,13 @@ export function parseDeclaration(
                 // inlined: arena.typeOf(stack.at(-1))
                 if (
                     arena.resolveString(arena.stringValue[token]) === "/" &&
-                    arena.dataTypes[stack.at(-1) as number] === EnumToken.MathFunctionTokenDefType
+                    (expression || arena.dataTypes[stack.at(-1) as number] === EnumToken.MathFunctionTokenDefType)
                 ) {
                     arena.dataTypes[token] = EnumToken.Div;
                 } else if (
                     arena.resolveString(arena.stringValue[token]) === "-" &&
                     // inlined: arena.typeOf(stack.at(-1))
-                    arena.dataTypes[stack.at(-1) as number] === EnumToken.MathFunctionTokenDefType
+                    (expression || arena.dataTypes[stack.at(-1) as number] === EnumToken.MathFunctionTokenDefType)
                 ) {
                     arena.dataTypes[token] = EnumToken.Sub;
                 }
@@ -373,6 +454,38 @@ export function parseDeclaration(
                 break;
 
             case EnumToken.EndParensTokenType:
+                // the end of a calc() expression or of its parentheses: one value follows the operator on the stack,
+                // or the start of the expression, and the operator is closed: `calc(1px +)`, `calc()`, `calc(1px 2px)`
+                // are malformed
+                if (expression) {
+                    let values: number = 0;
+
+                    for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
+                        if (
+                            arena.dataTypes[tokens[index]] !== EnumToken.WhitespaceTokenType &&
+                            arena.dataTypes[tokens[index]] !== EnumToken.CommentTokenType
+                        ) {
+                            values++;
+                        }
+                    }
+
+                    if (values !== 1) {
+                        calcMalformed = true;
+                    }
+
+                    if (
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div
+                    ) {
+                        stack.pop();
+                    }
+
+                    // the calc() expression is closed, not the parentheses
+                    expression = arena.dataTypes[stack[stack.length - 1]] === EnumToken.MathFunctionTokenDefType;
+                }
+
                 if (
                     stack.length > 0 &&
                     (arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType ||
@@ -496,12 +609,45 @@ export function parseDeclaration(
 
                     i = index;
 
-                    if (
-                        arena.dataTypes[tokens[index]] === EnumToken.MathFunctionTokenType &&
-                        equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]]))
-                    ) {
-                        // inlined: arena.setTokens(tokens[index], buildExpression(arena, arena.tokens(tokens[index])))
-                        arena.setTokenList(tokens[index], [buildExpression(arena, arena.tokens(tokens[index]))]);
+                    if (expression) {
+                        // the expression is checked while its tokens are read
+                        const expression: Token | null = calcMalformed
+                            ? null
+                            : buildExpression(arena, arena.tokens(tokens[index]));
+
+                        if (expression != null) {
+                            // inlined: arena.setTokens(tokens[index], buildExpression(arena, arena.tokens(tokens[index])))
+                            arena.setTokenList(tokens[index], [expression]);
+                        }
+                        // a substituted function may complete the expression: `calc(1px var(--op) 2px)`. the expression
+                        // is kept as it is, it is not evaluated
+                        else if (calcSubstitution) {
+                            arena.flags[tokens[index]] |= EnumAstNodeStatus.Malformed;
+                            calcMalformed = false;
+                        }
+                        // a malformed expression: `calc(1px +)`, `calc( / 1px)`, `calc( + )`. the declaration is
+                        // malformed, a custom property included
+                        else {
+                            // the errors of the validation are not reported: the value is malformed
+                            if (!malformedValue && validationEnd > validationStart) {
+                                errors.splice(validationStart, validationEnd - validationStart);
+                            }
+
+                            malformedValue = true;
+                            // the expressions that contain the expression are not reported
+                            calcMalformed = false;
+
+                            errors.push({
+                                action: "drop",
+                                message: "malformed calc() expression",
+                                node: tokens[index],
+                                // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                location: [
+                                    options.source!.file,
+                                    ...options.source!.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                ],
+                            });
+                        }
                     } else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
                         // the color type is set from the name of the function
                         const unit: number = arena.unit[tokens[index]];
@@ -516,7 +662,7 @@ export function parseDeclaration(
                         // property: its value is any value, it is validated where it is used
                         if (status === ColorStatus.Invalid) {
                             if (arena.dataTypes[name] !== EnumToken.DashedIdenTokenType) {
-                                invalidColor = true;
+                                invalidValue = true;
 
                                 errors.push({
                                     action: "drop",
@@ -578,7 +724,7 @@ export function parseDeclaration(
             case EnumToken.IdenTokenType:
                 // the identifiers that are not colors are skipped without reading the string (computed once per id)
                 if (arena.stringFlag(arena.stringValue[token], StringFlag.Color, isColorName)) {
-                    const val: string = lowercase(arena.resolveString(arena.stringValue[token]));
+                    const val: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
 
                     if (val in COLORS_NAMES || val === "currentcolor") {
                         // the lowercase string id: no string is created
@@ -606,6 +752,45 @@ export function parseDeclaration(
             case EnumToken.ImportantTokenType:
                 hasImportantFlag = true;
                 break;
+        }
+
+        // an operator of the calc() expression: one value follows the operator on the stack, or the start of the
+        // expression, and the operator is closed. the operator is on the stack until the next operator or `)`, like `(`
+        // until `)`: `calc( + 1px)`, `calc(1px + * 2px)`, `calc(1px 2px + 3px)` are malformed. the operator is read
+        // again when the whitespace that follows it is removed
+        if (
+            expression &&
+            token !== stack[stack.length - 1] &&
+            (arena.dataTypes[token] === EnumToken.Add ||
+                arena.dataTypes[token] === EnumToken.Sub ||
+                arena.dataTypes[token] === EnumToken.Mul ||
+                arena.dataTypes[token] === EnumToken.Div)
+        ) {
+            let values: number = 0;
+
+            for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
+                if (
+                    arena.dataTypes[tokens[index]] !== EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[tokens[index]] !== EnumToken.CommentTokenType
+                ) {
+                    values++;
+                }
+            }
+
+            if (values !== 1) {
+                calcMalformed = true;
+            }
+
+            if (
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div
+            ) {
+                stack.pop();
+            }
+
+            stack.push(token);
         }
 
         if (trimTokenSpace.has(arena.dataTypes[token])) {
@@ -693,7 +878,7 @@ export function parseDeclaration(
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
 
-        if (options.lenient === false && !invalidColor) {
+        if (options.lenient === false && !invalidValue && !malformedValue) {
             errors.push({
                 action: "drop",
                 message: "unknown declaration",
@@ -707,9 +892,39 @@ export function parseDeclaration(
             arena,
             name,
             tokens,
-            (invalidColor ? EnumAstNodeStatus.Invalid : EnumAstNodeStatus.Unknown) |
-                (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0),
+            (malformedValue
+                ? EnumAstNodeStatus.Malformed
+                : invalidValue
+                  ? EnumAstNodeStatus.Invalid
+                  : EnumAstNodeStatus.Unknown) | (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0),
             result?.errors ?? null,
+        );
+    }
+
+    // a dimension whose unit is not known, see above. an invalid or a malformed value is not unknown
+    if (unknownUnit !== 0 && !invalidValue && !malformedValue) {
+        if (tokens.length > 0) {
+            arena.spanLocation(name, name, tokens[tokens.length - 1]);
+        }
+
+        const error: ErrorDescription = {
+            action: options.lenient === false ? "drop" : "ignore",
+            message: "unknown unit",
+            node: unknownUnit,
+            // inlined: options.source!.getSourceLocation(arena.getSpanStart(unknownUnit))
+            location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(unknownUnit))],
+        };
+
+        if (options.lenient === false) {
+            errors.push(error);
+        }
+
+        return createDeclarationNode(
+            arena,
+            name,
+            tokens,
+            EnumAstNodeStatus.Unknown | (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0),
+            [error],
         );
     }
 
@@ -753,15 +968,17 @@ export function parseDeclaration(
 
     // a declaration that does not match its syntax is invalid when the declarations are validated (`validation: true`):
     // it is dropped, like the error says. a visitor may preserve it with the state `ValidationFailed`
-    let state: EnumAstNodeStatus = invalidColor
-        ? EnumAstNodeStatus.Invalid
-        : success
-          ? result == null
-              ? EnumAstNodeStatus.Unvalidated
-              : EnumAstNodeStatus.Validated
-          : validate
-            ? EnumAstNodeStatus.Invalid
-            : EnumAstNodeStatus.ValidationFailed;
+    let state: EnumAstNodeStatus = malformedValue
+        ? EnumAstNodeStatus.Malformed
+        : invalidValue
+          ? EnumAstNodeStatus.Invalid
+          : success
+            ? result == null
+                ? EnumAstNodeStatus.Unvalidated
+                : EnumAstNodeStatus.Validated
+            : validate
+              ? EnumAstNodeStatus.Invalid
+              : EnumAstNodeStatus.ValidationFailed;
 
     if (hasImportantFlag) {
         state |= EnumAstNodeStatus.ImportantDeclaration;

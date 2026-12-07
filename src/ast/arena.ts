@@ -368,6 +368,13 @@ export class Arena {
      * error cache
      */
     public errors: Map<number, ErrorDescription[]> = new Map();
+
+    /**
+     * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
+     * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
+     * removed from the map again when it is recycled
+     */
+    private errorMarks: Uint8Array = new Uint8Array(0);
     /**
      * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
      */
@@ -501,7 +508,8 @@ export class Arena {
         this.spans32[id << 1] = 0;
         this.spans32[(id << 1) + 1] = 0;
 
-        if (this.errors.size > 0) {
+        if (id < this.errorMarks.length && this.errorMarks[id] !== 0) {
+            this.errorMarks[id] = 0;
             this.errors.delete(id);
         }
 
@@ -2463,6 +2471,7 @@ export class Arena {
         this.spans = spans;
         this.spans32 = new Uint32Array(spans.buffer);
         this.errors = nodeErrors;
+        this.markAllErrors();
         this.current = next - 1;
         this.freeList = 0;
 
@@ -2551,6 +2560,34 @@ export class Arena {
     }
 
     /**
+     * store the errors of an id and mark it, see `errorMarks`
+     * @param id
+     * @param errors
+     */
+    protected setErrorList(id: number, errors: ErrorDescription[]): void {
+        if (id >= this.errorMarks.length) {
+            const marks: Uint8Array = new Uint8Array(Math.max(id + 1, this.errorMarks.length * 2, 1024));
+
+            marks.set(this.errorMarks);
+            this.errorMarks = marks;
+        }
+
+        this.errorMarks[id] = 1;
+        this.errors.set(id, errors);
+    }
+
+    /**
+     * mark every id of {@link errors}: the map is replaced
+     */
+    private markAllErrors(): void {
+        this.errorMarks = new Uint8Array(0);
+
+        for (const [id, errors] of this.errors) {
+            this.setErrorList(id, errors);
+        }
+    }
+
+    /**
      * Set the validation errors of a node. null or an empty list removes them
      *
      * @param id
@@ -2561,7 +2598,7 @@ export class Arena {
         if (errors == null || errors.length === 0) {
             this.errors.delete(id);
         } else {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
     }
 
@@ -2640,6 +2677,7 @@ export class Arena {
         this.current = properties.current;
         this.stringTable.import(properties.strings);
         this.errors = new Map(properties.errors);
+        this.markAllErrors();
     }
 
     /**
@@ -2943,7 +2981,7 @@ export class AstArena extends Arena {
         }
 
         if (errors != null && errors.length > 0) {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
 
         return id;
@@ -2983,7 +3021,7 @@ export class AstArena extends Arena {
         }
 
         if (errors != null && errors.length > 0) {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
 
         return id;
@@ -3016,7 +3054,7 @@ export class AstArena extends Arena {
         }
 
         if (errors != null && errors.length > 0) {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
 
         return id;
@@ -3556,7 +3594,7 @@ export class AstArena extends Arena {
         this.copySpan(target, id);
 
         if (this.errors.size > 0 && this.errors.has(id)) {
-            this.errors.set(target, this.errors.get(id)!);
+            this.setErrorList(target, this.errors.get(id)!);
         }
 
         return target;
@@ -3593,7 +3631,7 @@ export class AstArena extends Arena {
         }
 
         if (this.errors.size > 0 && this.errors.has(id)) {
-            this.errors.set(target, this.errors.get(id)!);
+            this.setErrorList(target, this.errors.get(id)!);
         }
 
         const isNode: boolean = (flags & (EnumAstNodeStatus.HasChildren | EnumAstNodeStatus.HasValues)) !== 0;
@@ -3661,7 +3699,7 @@ export class AstArena extends Arena {
         }
 
         if (source.errors.has(id)) {
-            this.errors.set(target, source.errors.get(id)!);
+            this.setErrorList(target, source.errors.get(id)!);
         }
 
         let token: number = source.firstToken[id];
@@ -4014,7 +4052,7 @@ export class AstArena extends Arena {
         const errors: ErrorDescription[] | null | undefined = node.errors;
 
         if (errors != null && errors.length > 0) {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
 
         if (Array.isArray(node.chi) && this.flags[id] & EnumAstNodeStatus.HasChildren) {

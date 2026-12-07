@@ -721,8 +721,8 @@ body {
  left: -45deg
 }
 p {
- font-size: 23.140693rem;
- color: #ff000080
+ color: #ff000080;
+ font-size: 23.140693rem
 }
 @container (width>=700px) {
  .container {

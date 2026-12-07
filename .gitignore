@@ -11,8 +11,7 @@
 /.DS_Store
 /ROADMAP.md
 /benchmark/pnpm-lock.yaml
-/
-édistbenchmark/pnpm-workspace.yaml
+/benchmark/pnpm-workspace.yaml
 /package-lock.json
 test/*.ts
 test/*.js

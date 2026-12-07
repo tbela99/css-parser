@@ -1,5 +1,14 @@
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import localPatch from "./local-patch.json" with { type: "json" };
+import {
+    buildConstants,
+    colorNamesUrl,
+    type ConstantsFile,
+    type ConstantsPatch,
+    parseColorNames,
+    splitTopLevelAlternatives,
+    summarizeConstantsChanges,
+} from "./constants.ts";
 
 // syntax definitions of the W3C Webref repository: the consolidated css definitions of the @webref/css package
 // (https://github.com/w3c/webref/tree/main/packages/css), pulled from the remote url. the definitions of the levels of a
@@ -261,55 +270,38 @@ const previousOrigins: Origins = await readFile(originsFile, "utf8").then(
     () => createOrigins(),
 );
 
+// the constants derived from the syntax file and from the local patch (color functions, color spaces, named colors,
+// vendor prefixed aliases), read by src/syntax/constants.ts. they are updated every time the syntax file is updated,
+// see scripts/constants.ts
+const constantsFile: string = outputDirectory + "/constants.json";
+const previousConstants: Partial<ConstantsFile> | null = await readFile(constantsFile, "utf8").then(
+    (content: string) => JSON.parse(content) as Partial<ConstantsFile>,
+    () => null,
+);
+const constants: ConstantsFile = buildConstants(
+    json,
+    localPatch as ConstantsPatch,
+    parseColorNames(await fetchText(colorNamesUrl)),
+);
+
 await writeFile(outputFile, JSON.stringify(json));
 await writeFile(originsFile, serializeOrigins(collectOrigins(json as SyntaxFile, origins)));
+await writeFile(constantsFile, JSON.stringify(constants, null, 2) + "\n");
 
-const summary: string = await summarizeChanges(previous, json as SyntaxFile, previousOrigins, renamed);
+const constantsChanges: string[] = summarizeConstantsChanges(previousConstants, constants);
+const summary: string = [
+    (await summarizeChanges(previous, json as SyntaxFile, previousOrigins, renamed)).replace(
+        /\nno changes$/,
+        constantsChanges.length > 0 ? "\nno syntax changes" : "\nno changes",
+    ),
+    ...constantsChanges,
+].join("\n");
 
 console.log(summary);
 
 if (previous != null && summary.includes("\n### ")) {
     await appendFile(changesFile, summary + "\n\n");
     console.error(`>> syntax changes appended to ${changesFile}`);
-}
-
-/**
- * split a syntax at its top level `|`: the `|` inside `[ ]`, `( )` and `{ }` are not separators
- * @param syntax
- */
-function splitTopLevelAlternatives(syntax: string): string[] {
-    const parts: string[] = [];
-    let depth: number = 0;
-    let start: number = 0;
-    let quote: string | null = null;
-
-    for (let i = 0; i < syntax.length; i++) {
-        const char: string = syntax.charAt(i);
-
-        if (quote != null) {
-            if (char === quote) {
-                quote = null;
-            }
-        } else if (char === "'" || char === '"') {
-            quote = char;
-        } else if (char === "[" || char === "(" || char === "{") {
-            depth++;
-        } else if (char === "]" || char === ")" || char === "}") {
-            depth--;
-        } else if (
-            char === "|" &&
-            depth === 0 &&
-            syntax.charAt(i - 1) !== "|" &&
-            syntax.charAt(i + 1) !== "|"
-        ) {
-            parts.push(syntax.slice(start, i).trim());
-            start = i + 1;
-        }
-    }
-
-    parts.push(syntax.slice(start).trim());
-
-    return parts;
 }
 
 /**
@@ -355,6 +347,20 @@ async function fetchJson(url: string): Promise<unknown> {
     }
 
     return response.json();
+}
+
+/**
+ * fetch a text file
+ * @param url
+ */
+async function fetchText(url: string): Promise<string> {
+    const response: Response = await fetch(url, fetchInit);
+
+    if (!response.ok) {
+        throw new Error(`${url}: ${response.status} ${response.statusText}`);
+    }
+
+    return response.text();
 }
 
 /**

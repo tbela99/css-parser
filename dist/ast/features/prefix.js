@@ -6,10 +6,9 @@
 	License: MIT
  */
 import { EnumAstNodeStatus, EnumToken } from '../types.js';
-import { pseudoAliasMap } from '../../syntax/syntax.js';
+import { funcLike, regMatchLinearGradient, regMatchRadialGradient, pseudoAliasMap } from '../../syntax/constants.js';
 import { splitRule } from '../minify.js';
 import { renderValue } from '../../printer/render.js';
-import { funcLike, regMatchLinearGradient, regMatchRadialGradient } from '../../syntax/constants.js';
 import { TokenField } from '../arena.js';
 import { FeatureWalkMode } from './type.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
@@ -255,7 +254,7 @@ class ComputePrefixFeature {
                         360;
             }
             else if (arena.dataTypes[tokens[i]] === EnumToken.IdenTokenType) {
-                key = arena.resolveString(arena.stringValue[tokens[i]]).toLowerCase();
+                key = arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[i]]));
                 switch (key) {
                     case "right":
                     case "left":

@@ -80,7 +80,7 @@ export class ComputeShorthandFeature {
         const styleDeclarations: boolean =
             arena.dataTypes[ast] === EnumToken.RuleNodeType ||
             (arena.dataTypes[ast] === EnumToken.AtRuleNodeType &&
-                styleAtRules.has(lowercase(arena.resolveString(arena.name[ast]))));
+                styleAtRules.has(arena.resolveString(arena.lowerStringId(arena.name[ast]))));
 
         if (arena.dataTypes[ast] === EnumToken.AtRuleNodeType) {
             switch (arena.resolveString(arena.name[ast])) {
@@ -108,6 +108,8 @@ export class ComputeShorthandFeature {
             let first: AstNode = 0;
             // at-rule without a block that ends the segment
             let boundary: AstNode = 0;
+            // the declarations of the segment and their leading comments, in order
+            const nodes: AstNode[] = [];
 
             // the declarations (with their leading comments) are moved into the property list,
             // the rules (with their leading comments) stay in place
@@ -141,7 +143,7 @@ export class ComputeShorthandFeature {
                         const nextNode: AstNode = arena.nextSibling[node];
 
                         arena.detach(node);
-                        list.addDeclaration(node);
+                        nodes.push(node);
                         node = nextNode;
                     }
                 } else if (first === 0) {
@@ -152,6 +154,18 @@ export class ComputeShorthandFeature {
             }
 
             if (hasDeclarations) {
+                // the declarations overridden by a valid declaration that follows them are removed, from the last to
+                // the first: the overridden declarations are not validated
+                if (!doNotSort) {
+                    list.removeOverridden(nodes);
+                }
+
+                for (const node of nodes) {
+                    if (node !== 0) {
+                        list.addDeclaration(node);
+                    }
+                }
+
                 // the declarations are inserted before the rules of the segment
                 const reference: AstNode = first !== 0 ? first : boundary;
 

@@ -182,7 +182,7 @@ function argumentOf(arena, tokens) {
     return {
         typed: tokenType(arena, tokens[0]),
         ident: arena.dataTypes[tokens[0]] === EnumToken.IdenTokenType
-            ? arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase()
+            ? arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[0]]))
             : null,
     };
 }
@@ -301,7 +301,7 @@ function functionType(name, args) {
  * @param token
  */
 function treeFunctionType(arena, token) {
-    const name = arena.resolveString(arena.stringValue[token]).toLowerCase();
+    const name = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
     if (notCalculations.has(name)) {
         return UNKNOWN;
     }
@@ -406,7 +406,7 @@ class RangeParser {
         }
         if (type === EnumToken.MathFunctionTokenDefType) {
             this.index++;
-            const name = this.arena.resolveString(this.arena.stringValue[token]).toLowerCase();
+            const name = this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]));
             const args = [];
             while (this.peek() !== null && this.peek() !== EndParens) {
                 args.push(this.sum());
@@ -431,7 +431,7 @@ class RangeParser {
         return {
             typed: tokenType(this.arena, token),
             ident: type === EnumToken.IdenTokenType
-                ? this.arena.resolveString(this.arena.stringValue[token]).toLowerCase()
+                ? this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]))
                 : null,
         };
     }
@@ -477,7 +477,7 @@ function tokenType(arena, token) {
         case EnumToken.NaNTokenType:
             return numberType();
         case EnumToken.IdenTokenType:
-            return numberKeywords.has(arena.resolveString(arena.stringValue[token]).toLowerCase())
+            return numberKeywords.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))
                 ? numberType()
                 : UNKNOWN;
         case EnumToken.BinaryExpressionTokenType: {

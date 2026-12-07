@@ -7,6 +7,7 @@
  */
 import { equalsIgnoreCase } from '../../../parser/utils/text.js';
 import { getColorComponents } from './components.js';
+import { predefinedRgbColorSpaces } from '../../constants.js';
 
 /**
  * Return the color space of the color
@@ -43,7 +44,7 @@ function getColorSpace(arena, color) {
         ? "cmyk"
         : name.startsWith("xyz")
             ? "xyz"
-            : ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "rgb"].some((t) => equalsIgnoreCase(t, name))
+            : ["rgb", ...predefinedRgbColorSpaces].some((t) => equalsIgnoreCase(t, name))
                 ? "rgb"
                 : name.slice(-3);
 }

@@ -86,7 +86,7 @@ function rgb2RgbToken(arena, values) {
 }
 function hex2rgbvalues(arena, token) {
     const value = expandHexValue(arena.colorType[token] === ColorType.LIT
-        ? COLORS_NAMES[arena.resolveString(arena.stringValue[token]).toLowerCase()]
+        ? COLORS_NAMES[arena.resolveString(arena.lowerStringId(arena.stringValue[token]))]
         : arena.resolveString(arena.stringValue[token]));
     const rgb = [];
     for (let i = 1; i < value.length; i += 2) {

@@ -26,3 +26,30 @@ export function getColorType(arena: AstArena, color: Token): ColorType | null {
 
     return arena.colorType[color];
 }
+
+/**
+ * lowercase names of the color types, by color type, see {@link colorTypeKey}
+ */
+const colorTypeKeys: string[] = [];
+
+/**
+ * css names of the color types, by color type, see {@link colorTypeName}
+ */
+const colorTypeNames: string[] = [];
+
+/**
+ * the lowercase name of a color type, like `ColorType[type].toLowerCase()`: `prophoto_rgb`. the name is created once
+ * @param type
+ */
+export function colorTypeKey(type: ColorType): string {
+    return (colorTypeKeys[type] ??= ColorType[type].toLowerCase());
+}
+
+/**
+ * the css name of a color type, like `ColorType[type].toLowerCase().replaceAll("_", "-")`: `prophoto-rgb`. the name
+ * is created once
+ * @param type
+ */
+export function colorTypeName(type: ColorType): string {
+    return (colorTypeNames[type] ??= colorTypeKey(type).replaceAll("_", "-"));
+}

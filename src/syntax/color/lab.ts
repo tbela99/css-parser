@@ -271,12 +271,10 @@ export function getLABComponents(arena: AstArena, token: Token): number[] | null
 
     for (let i = 0; i < components.length; i++) {
         if (
-            ![
-                EnumToken.NumberTokenType,
-                EnumToken.PercentageTokenType,
-                EnumToken.AngleTokenType,
-                EnumToken.IdenTokenType,
-            ].includes(arena.dataTypes[components[i]])
+            arena.dataTypes[components[i]] !== EnumToken.NumberTokenType &&
+            arena.dataTypes[components[i]] !== EnumToken.PercentageTokenType &&
+            arena.dataTypes[components[i]] !== EnumToken.AngleTokenType &&
+            arena.dataTypes[components[i]] !== EnumToken.IdenTokenType
         ) {
             return null;
         }

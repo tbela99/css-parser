@@ -8,14 +8,14 @@
 import { EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
 import { StringBuilder } from '../../ast/strings.js';
 import { renderValue } from '../../printer/render.js';
-import { isFunctionDefType, tokensfuncDefMap, pseudoElements, combinators } from '../../syntax/constants.js';
+import { isFunctionDefType, tokensfuncDefMap, pseudoElements, combinators, pseudoAliasMap } from '../../syntax/constants.js';
 import { isHash, isIdent } from '../../syntax/syntax.js';
-import { getParsedSyntax, getSyntaxRule } from '../../validation/config.js';
-import { matchAllSyntaxes, createValidationContext, trimArray, selectorFunctionSyntax, matchSimpleSelector, matchSelectorSyntax } from '../../validation/match.js';
+import { getParsedSyntax, getSyntaxRule, getSyntaxConfig } from '../../validation/config.js';
+import { matchAllSyntaxes, createValidationContext, trimArray, matchSimpleSelector, matchSelectorSyntax, selectorFunctionSyntax } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from '../../validation/parser/typedef.js';
 import { splitTokenList } from '../../validation/utils/list.js';
 import { trimWhiteSpace } from '../parse.js';
-import { equalsIgnoreCase } from './text.js';
+import { equalsIgnoreCase, lowercase } from './text.js';
 
 /**
  * minify the an+b expression of a pseudo class function
@@ -259,7 +259,7 @@ function parseSelector(arena, tokens, context, options, errors) {
                     arena.dataTypes[token] !== EnumToken.CommentTokenType);
                 if (filtered.length === 1) {
                     if (arena.dataTypes[filtered[0]] === EnumToken.IdenTokenType &&
-                        "from" === arena.resolveString(arena.stringValue[filtered[0]]).toLowerCase()) {
+                        arena.stringEqualsIgnoreCase(arena.stringValue[filtered[0]], "from")) {
                         arena.resetToken(filtered[0], EnumToken.PercentageTokenType, 0);
                     }
                     else if (arena.dataTypes[filtered[0]] === EnumToken.PercentageTokenType &&
@@ -328,6 +328,27 @@ function parseSelector(arena, tokens, context, options, errors) {
     }
     const all = new Array(tokens.length);
     let write = 0;
+    // the first pseudo class or pseudo element that is not known (see isKnownPseudo()): `b:foo`. 0 if none
+    let unknownPseudo = 0;
+    // the first known pseudo written in a form that is not defined (see pseudoStatus()): `:hover()`. 0 if none
+    let invalidPseudo = 0;
+    /**
+     * record the first unknown pseudo and the first invalid pseudo
+     * @param token
+     * @param isFunction
+     */
+    const checkPseudo = (token, isFunction) => {
+        if (unknownPseudo !== 0 && invalidPseudo !== 0) {
+            return;
+        }
+        const status = pseudoStatus(arena, token, isFunction);
+        if (status === EnumAstNodeStatus.Unknown) {
+            unknownPseudo ||= token;
+        }
+        else if (status === EnumAstNodeStatus.Invalid) {
+            invalidPseudo ||= token;
+        }
+    };
     for (let read = 0; read < tokens.length; read++) {
         let token = tokens[read];
         if (arena.dataTypes[token] === EnumToken.ColonTokenType) {
@@ -337,6 +358,7 @@ function parseSelector(arena, tokens, context, options, errors) {
                 // ":" + name, no string is created
                 arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), arena.stringValue[next]));
                 arena.spanLocation(token, token, next);
+                checkPseudo(token, false);
                 all[write++] = token;
                 read++;
                 continue;
@@ -344,11 +366,10 @@ function parseSelector(arena, tokens, context, options, errors) {
             if (arena.dataTypes[next] === EnumToken.FunctionTokenDefType) {
                 // ":" + name, no string is created. `:name()` is a selector function: looked up once per name
                 arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), arena.stringValue[next]));
-                arena.dataTypes[token] =
-                    selectorFunctionSyntax(arena, token) != null
-                        ? EnumToken.PseudoClassFunctionTokenDefType
-                        : arena.dataTypes[next];
+                // the arguments of a pseudo function that has no syntax are not validated: `:foo(1)`
+                arena.dataTypes[token] = EnumToken.PseudoClassFunctionTokenDefType;
                 arena.spanLocation(token, token, next);
+                checkPseudo(token, true);
                 all[write++] = token;
                 read++;
                 continue;
@@ -366,6 +387,7 @@ function parseSelector(arena, tokens, context, options, errors) {
                 }
                 arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder, arena.stringValue[next]));
                 arena.spanLocation(token, token, next);
+                checkPseudo(token, false);
                 all[write++] = token;
                 read++;
                 continue;
@@ -373,11 +395,10 @@ function parseSelector(arena, tokens, context, options, errors) {
             if (arena.dataTypes[next] === EnumToken.FunctionTokenDefType) {
                 // "::" + name, no string is created
                 arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a).appendCode(0x3a), arena.stringValue[next]));
-                arena.dataTypes[token] =
-                    selectorFunctionSyntax(arena, token) != null
-                        ? EnumToken.PseudoClassFunctionTokenDefType
-                        : EnumToken.FunctionTokenDefType;
+                // the arguments of a pseudo function that has no syntax are not validated: `::foo(1)`
+                arena.dataTypes[token] = EnumToken.PseudoClassFunctionTokenDefType;
                 arena.spanLocation(token, token, next);
+                checkPseudo(token, true);
                 all[write++] = token;
                 read++;
                 continue;
@@ -435,6 +456,29 @@ function parseSelector(arena, tokens, context, options, errors) {
                     }
                     break;
                 case EnumToken.PseudoClassFunctionTokenDefType:
+                    // the arguments of a pseudo function that has no syntax are not validated, they are kept as they
+                    // are: `:foo(a(b) c)`
+                    if (selectorFunctionSyntax(arena, token) == null) {
+                        let depth = 1;
+                        let end = i;
+                        while (depth > 0 && ++end < tokens.length) {
+                            if (isFunctionDefType(arena.dataTypes[tokens[end]]) ||
+                                arena.dataTypes[tokens[end]] === EnumToken.StartParensTokenType) {
+                                depth++;
+                            }
+                            else if (arena.dataTypes[tokens[end]] === EnumToken.EndParensTokenType) {
+                                depth--;
+                            }
+                        }
+                        // the parentheses are balanced, see matchSelectorSyntax()
+                        if (depth === 0) {
+                            arena.spanLocation(token, token, tokens[end]);
+                            tokens.splice(end, 1);
+                            arena.dataTypes[token] = tokensfuncDefMap.get(arena.dataTypes[token]);
+                            arena.setTokenList(token, trimArray(arena, tokens.splice(i + 1, end - i - 1)));
+                        }
+                        break;
+                    }
                     stack.push(token);
                     break;
                 case EnumToken.EndParensTokenType:
@@ -466,11 +510,55 @@ function parseSelector(arena, tokens, context, options, errors) {
             }
         }
     }
-    const node = arena.createRule(EnumToken.RuleNodeType, simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, result.success && allowed
-        ? EnumAstNodeStatus.Validated
-        : allowed
-            ? EnumAstNodeStatus.Invalid
-            : EnumAstNodeStatus.Disallowed, result.success ? [] : result.errors);
+    let state = !allowed
+        ? EnumAstNodeStatus.Disallowed
+        : result.success
+            ? EnumAstNodeStatus.Validated
+            : EnumAstNodeStatus.Invalid;
+    let nodeErrors = result.success ? [] : result.errors;
+    // a known pseudo written in a form that is not defined is invalid: `:hover()`, `:-webkit-any-link()`, `:not`. the
+    // rule is always dropped
+    if (invalidPseudo !== 0 && state === EnumAstNodeStatus.Validated) {
+        const name = arena.resolveString(arena.stringValue[invalidPseudo]);
+        const error = {
+            action: "drop",
+            message: arena.dataTypes[invalidPseudo] === EnumToken.PseudoClassFunctionTokenDefType ||
+                arena.dataTypes[invalidPseudo] === EnumToken.PseudoClassFuncTokenType
+                ? `unexpected arguments: ${name} is not a pseudo function`
+                : `missing arguments: ${name}() is a pseudo function`,
+            node: invalidPseudo,
+            // inlined: options.source!.getSourceLocation(arena.getSpanStart(invalidPseudo))
+            location: [
+                options.source.file,
+                ...options.source.lineStarts.getOffsets(arena.getSpanStart(invalidPseudo)),
+            ],
+        };
+        state = EnumAstNodeStatus.Invalid;
+        nodeErrors = [error];
+        errors.push(error);
+    }
+    // a selector that contains an unknown pseudo class or pseudo element is preserved in lenient mode, the rule is
+    // rejected otherwise (`lenient: false`), whatever the value of `validation`. a malformed selector is always dropped
+    if (unknownPseudo !== 0 && state === EnumAstNodeStatus.Validated) {
+        const error = {
+            action: options.lenient === false ? "drop" : "ignore",
+            message: arena.resolveString(arena.stringValue[unknownPseudo]).startsWith("::")
+                ? "unknown pseudo-element"
+                : "unknown pseudo-class",
+            node: unknownPseudo,
+            // inlined: options.source!.getSourceLocation(arena.getSpanStart(unknownPseudo))
+            location: [
+                options.source.file,
+                ...options.source.lineStarts.getOffsets(arena.getSpanStart(unknownPseudo)),
+            ],
+        };
+        state = EnumAstNodeStatus.Unknown;
+        nodeErrors = [error];
+        if (options.lenient === false) {
+            errors.push(error);
+        }
+    }
+    const node = arena.createRule(EnumToken.RuleNodeType, simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, state, nodeErrors);
     // inlined: arena.getSource(tokens[0])
     arena.setLocation(node, arena.sources[arena.getSourceId(tokens[0])] ?? 0, arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
     return node;
@@ -534,6 +622,67 @@ function isSingleColonPseudoElement(arena, id) {
         }
     }
     return false;
+}
+/**
+ * the pseudo is known as a pseudo class or a pseudo element: `:hover`, see {@link knownPseudo}
+ */
+const KNOWN_PSEUDO = 1;
+/**
+ * the pseudo is known as a pseudo function: `:not()`, see {@link knownPseudo}
+ */
+const KNOWN_PSEUDO_FUNCTION = 2;
+/**
+ * true if a pseudo class or a pseudo element is known, ignoring the case: it is defined by the syntaxes
+ * ({@link ValidationSyntaxGroupEnum.Selectors}), it is a vendor prefixed alias of a standard pseudo
+ * ({@link pseudoAliasMap}: `::-webkit-input-placeholder`), or its name without the vendor prefix is defined
+ * (`::-moz-selection` is `::selection`). an unknown pseudo is preserved in lenient mode (`lenient: true`), the rule
+ * that contains it is rejected otherwise
+ * @param name the pseudo, with its colons: `:hover`, `::before`, `:not()` for a pseudo function
+ */
+function isKnownPseudo(name) {
+    const key = lowercase(name);
+    const selectors = getSyntaxConfig().selectors;
+    if (selectors[key] != null || key in pseudoAliasMap) {
+        return true;
+    }
+    // the vendor prefixed pseudo of a known pseudo: `::-moz-selection`
+    const matches = key.match(/^(::?)-[a-z]+-(.+)$/);
+    return matches != null && selectors[matches[1] + matches[2]] != null;
+}
+/**
+ * the arena of the pseudo names read by {@link computeKnownPseudo}: the function passed to the string table is not a
+ * closure
+ */
+let pseudoArena = null;
+/**
+ * the known forms of a pseudo name (`:name`), see {@link KNOWN_PSEUDO} and {@link KNOWN_PSEUDO_FUNCTION}
+ * @param id the pseudo name, with its colons
+ */
+function computeKnownPseudo(id) {
+    const name = pseudoArena.resolveString(id);
+    return (isKnownPseudo(name) ? KNOWN_PSEUDO : 0) | (isKnownPseudo(name + "()") ? KNOWN_PSEUDO_FUNCTION : 0);
+}
+/**
+ * the status of a pseudo class, a pseudo element or a pseudo function (see {@link isKnownPseudo}), computed once per
+ * name:
+ * - {@link EnumAstNodeStatus.Validated}: the pseudo is known in the form it is written
+ * - {@link EnumAstNodeStatus.Invalid}: the pseudo is known in the other form only, with or without arguments: `:hover()`,
+ *   `:not`. the rule is always dropped
+ * - {@link EnumAstNodeStatus.Unknown}: the pseudo is not known. the rule is preserved in lenient mode
+ * @param arena
+ * @param token the pseudo token, its string is the name with its colons: `:hover`, `::before`, `:not`
+ * @param isFunction the token is a pseudo function: `:not()`
+ */
+function pseudoStatus(arena, token, isFunction) {
+    const previousPseudoArena = pseudoArena;
+    pseudoArena = arena;
+    const known = arena.stringDerived(arena.stringValue[token], 4 /* StringDerived.KnownPseudo */, computeKnownPseudo);
+    // the arena is not kept after the parse: the previous arena is restored (a nested call)
+    pseudoArena = previousPseudoArena;
+    if (known & (isFunction ? KNOWN_PSEUDO_FUNCTION : KNOWN_PSEUDO)) {
+        return EnumAstNodeStatus.Validated;
+    }
+    return known === 0 ? EnumAstNodeStatus.Unknown : EnumAstNodeStatus.Invalid;
 }
 /**
  * builder of the rendered tokens of the current selector
@@ -825,4 +974,4 @@ function renderSelector(arena, tokens) {
     return arena.internBuilder(selectorBuilder);
 }
 
-export { parseSelector };
+export { isKnownPseudo, minifyNthExpression, parseSelector };

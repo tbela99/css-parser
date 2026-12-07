@@ -198,9 +198,9 @@ column-wise in typed arrays (structure of arrays) and is read / written through 
 node or token objects:
 
 ```ts
-import {parse, render, EnumToken} from '@tbela99/css-parser';
+import {parseSync, render, EnumToken} from '@tbela99/css-parser';
 
-const {arena, ast} = await parse(`.foo { color: red }`);
+const {arena, ast} = parseSync(`.foo { color: red }`);
 const rule = arena.getFirstChild(ast);
 const declaration = arena.getFirstChild(rule);
 
@@ -278,7 +278,7 @@ for (const node of arena.walk(ast)) {
     console.log(EnumToken[arena.getType(node)], arena.getParent(node));
 }
 
-const result = await transform(css, {
+const result = transformSync(css, {
     visitor: {
 
         Declaration(arena: AstArena, id: number) {

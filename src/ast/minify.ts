@@ -381,7 +381,7 @@ function factorSelector(optimized: OptimizedSelector): string | null {
 
     for (const selector of optimized.selector) {
         // the parts that follow the prefix. the whitespace around the combinators is removed
-        const suffix: string[] = (selector[0] === "&" ? selector.slice(1) : selector.slice()).filter(
+        const suffix: string[] = (selector[0] === "&" ? selector.slice(1) : selector).filter(
             (part: string, index: number, parts: string[]): boolean =>
                 part.trim() !== "" ||
                 (!combinators.includes(parts[index - 1]) && !combinators.includes(parts[index + 1])),
@@ -616,7 +616,10 @@ function doMinify(
                         }
                     }
 
-                    if (["all", ""].includes(arena.resolveString(arena.stringValue[node]))) {
+                    if (
+                        arena.stringEquals(arena.stringValue[node], "all") ||
+                        arena.stringEquals(arena.stringValue[node], "")
+                    ) {
                         // the node is replaced by its children
                         cursor = arena.firstChild[node] || arena.nextSibling[node];
                         arena.moveChildren(node, ast, node);
@@ -925,7 +928,7 @@ function doMinify(
                                 options.mergeRules !== false &&
                                 options.mergeRules !== MergeRulesEnum.None &&
                                 nodeType === previousType &&
-                                [EnumToken.KeyframesRuleNodeType, EnumToken.RuleNodeType].includes(nodeType)
+                                (nodeType === EnumToken.KeyframesRuleNodeType || nodeType === EnumToken.RuleNodeType)
                             ) {
                                 const intersect = diff(arena, previous, node, options, context);
 
@@ -1222,7 +1225,7 @@ export function optimizeSelector(selector: string[][]): OptimizedSelector | null
                 let hasCompound: boolean = true;
 
                 if (hasCompound && curr.length > 0) {
-                    hasCompound = !["&"].concat(combinators).includes(curr[0].charAt(0));
+                    hasCompound = curr[0].charAt(0) !== "&" && !combinators.includes(curr[0].charAt(0));
                 }
 
                 // @ts-ignore
@@ -1247,7 +1250,10 @@ export function optimizeSelector(selector: string[][]): OptimizedSelector | null
             },
             <string[][]>[],
         ),
-        reducible: selector.every((selector: string[]) => ![">", "+", "~", "&"].includes(selector[0])),
+        reducible: selector.every(
+            (selector: string[]) =>
+                selector[0] !== ">" && selector[0] !== "+" && selector[0] !== "~" && selector[0] !== "&",
+        ),
     };
 }
 
@@ -1406,7 +1412,7 @@ function reduceSelector(acc: string[][], curr: string[]): string[][] | null {
     }
 
     if (hasCompoundSelector && curr.length > 0) {
-        hasCompoundSelector = !["&"].concat(combinators).includes(curr[0].charAt(0));
+        hasCompoundSelector = curr[0].charAt(0) !== "&" && !combinators.includes(curr[0].charAt(0));
     }
 
     if (curr[0] === ":is(") {
@@ -1663,6 +1669,12 @@ function wrapNodes(
 
     const wrapper: AstRule = arena.cloneNode(previous);
 
+    // the selector of the wrapper is the common part of both selectors: it has no unknown pseudo (see diff()) when one
+    // of the selectors has none
+    if (!(arena.flags[node] & EnumAstNodeStatus.Unknown)) {
+        arena.flags[wrapper] &= ~EnumAstNodeStatus.Unknown;
+    }
+
     // inlined: arena.setSelector(wrapper, match.match.reduce(reducer, []).join(","))
     // @ts-ignore
     arena.name[wrapper] = arena.internString(match.match.reduce(reducer, []).join(","));
@@ -1883,6 +1895,13 @@ function diff(
     // the declarations of a rule that applies a mixin are not moved: `@apply` inserts declarations at its position,
     // the declarations that follow it override them
     if (hasAtRuleStatement(arena, n1) || hasAtRuleStatement(arena, n2)) {
+        return null;
+    }
+
+    // a rule whose selector contains an unknown pseudo class or pseudo element (preserved in lenient mode) is not
+    // merged: a browser that does not support the pseudo drops the whole selector list, the merged rule would not
+    // apply to the selectors of the other rule. `.a{color:red} b:foo{color:red}` is not `.a,b:foo{color:red}`
+    if ((arena.flags[n1] | arena.flags[n2]) & EnumAstNodeStatus.Unknown) {
         return null;
     }
 

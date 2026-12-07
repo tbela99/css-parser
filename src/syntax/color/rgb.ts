@@ -119,7 +119,7 @@ function rgb2RgbToken(arena: AstArena, values: number[]): Token | null {
 export function hex2rgbvalues(arena: AstArena, token: Token): number[] {
     const value: string = expandHexValue(
         arena.colorType[token] === ColorType.LIT
-            ? COLORS_NAMES[arena.resolveString(arena.stringValue[token]).toLowerCase()]
+            ? COLORS_NAMES[arena.resolveString(arena.lowerStringId(arena.stringValue[token]))]
             : arena.resolveString(arena.stringValue[token]),
     );
     const rgb: number[] = [];

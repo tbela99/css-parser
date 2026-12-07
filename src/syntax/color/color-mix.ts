@@ -76,7 +76,9 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
     let totalPercentage: number = 0;
     let leftOverPercentage: number = 0;
     let colorSpace: string = "oklab";
-    let hueInterpolationMethod: string = "shorter";
+    // the hue is interpolated in the polar color spaces only: the third channel of a rectangular color space (the `b`
+    // of lab) is not a hue. `color-mix(in lab, red, blue)` was interpolated with the shorter hue
+    let hueInterpolationMethod: string | null = null;
     let values: number[] | null = null;
     const percentages: Array<number | null> = [];
     const srgbComponentValues: number[][] = [];
@@ -96,6 +98,7 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
             colorSpace = arena.resolveString(arena.stringValue[args[i++]]);
         } else if (isPolarColorspace(arena, args[i])) {
             colorSpace = arena.resolveString(arena.stringValue[args[i++]]);
+            hueInterpolationMethod = "shorter";
 
             if (
                 arena.dataTypes[args[i]] !== EnumToken.IdenTokenType &&

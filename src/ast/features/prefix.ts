@@ -1,6 +1,6 @@
 import { EnumAstNodeStatus, EnumToken } from "../types.ts";
 import type { AstNode, ParserOptions, Token } from "../../@types/index.d.ts";
-import { pseudoAliasMap } from "../../syntax/syntax.ts";
+import { pseudoAliasMap } from "../../syntax/constants.ts";
 import { splitRule } from "../minify.ts";
 import type { ValidationConfiguration } from "../../@types/validation.d.ts";
 import { renderValue } from "../../printer/render.ts";
@@ -319,7 +319,7 @@ export class ComputePrefixFeature {
                             : arena.numericValue[toDegrees(arena, tokens[i])])) %
                     360;
             } else if (arena.dataTypes[tokens[i]] === EnumToken.IdenTokenType) {
-                key = arena.resolveString(arena.stringValue[tokens[i]]).toLowerCase();
+                key = arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[i]]));
                 switch (key) {
                     case "right":
                     case "left":

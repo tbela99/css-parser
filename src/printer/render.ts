@@ -464,9 +464,9 @@ export function doRender(
 
     const expandNesting: boolean =
         (options.expandNestingRules as boolean) &&
-        [EnumToken.StyleSheetNodeType, EnumToken.AtRuleNodeType, EnumToken.RuleNodeType].includes(
-            arena.dataTypes[data],
-        ) &&
+        (arena.dataTypes[data] === EnumToken.StyleSheetNodeType ||
+            arena.dataTypes[data] === EnumToken.AtRuleNodeType ||
+            arena.dataTypes[data] === EnumToken.RuleNodeType) &&
         (arena.flags[data] & EnumAstNodeStatus.HasChildren) !== 0;
 
     // temporary stylesheet holding the rendered copy
@@ -1274,7 +1274,7 @@ function calculationContext(arena: AstArena, token: Token): CalculationContext {
             case EnumToken.BinaryExpressionTokenType:
                 return CalculationContext.Operand;
             case EnumToken.MathFunctionTokenType:
-                return notCalculationFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase())
+                return notCalculationFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[parent])))
                     ? CalculationContext.None
                     : CalculationContext.Argument;
             default:
@@ -1298,7 +1298,7 @@ function isFlexBasis(arena: AstArena, token: Token, percentage: boolean): boolea
 
     if (
         arena.dataTypes[parent] !== EnumToken.DeclarationNodeType ||
-        arena.resolveString(arena.name[parent]).toLowerCase() !== "flex"
+        !arena.stringEqualsIgnoreCase(arena.name[parent], "flex")
     ) {
         return false;
     }
@@ -1357,7 +1357,7 @@ function isUnitlessZeroAngle(arena: AstArena, token: Token): boolean {
     return (
         parent !== 0 &&
         isFunctionType(arena.dataTypes[parent]) &&
-        unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase())
+        unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[parent])))
     );
 }
 
@@ -1770,7 +1770,7 @@ function renderDeclarationValue(
     // the value of a custom property is kept as it is written
     const custom: boolean = name.startsWith("--");
     // a ratio whose denominator is 1 is a number: `aspect-ratio: 3/1` is `aspect-ratio: 3`
-    const ratio: boolean = name.toLowerCase() === "aspect-ratio";
+    const ratio: boolean = equalsIgnoreCase(name, "aspect-ratio");
     // the denominator that is skipped, see ratio
     let skipUntil: Token = 0;
 
@@ -2012,7 +2012,7 @@ function isRatioFeature(arena: AstArena, token: Token): boolean {
         token !== 0 &&
         (arena.dataTypes[token] === EnumToken.MediaFeatureTokenType ||
             arena.dataTypes[token] === EnumToken.IdenTokenType) &&
-        ratioFeatures.has(arena.resolveString(arena.stringValue[token]).toLowerCase())
+        ratioFeatures.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))
     );
 }
 
@@ -2580,7 +2580,7 @@ function renderToken(
 
                                     if (k < slice.length && arena.dataTypes[slice[k]] === EnumToken.IdenTokenType) {
                                         // convert keyword to angle
-                                        key = arena.resolveString(arena.stringValue[slice[k]]).toLowerCase();
+                                        key = arena.resolveString(arena.lowerStringId(arena.stringValue[slice[k]]));
                                         switch (key) {
                                             case "right":
                                                 slice.splice(
@@ -3175,7 +3175,7 @@ function renderToken(
 
                 // the angles of the gradients may be a unitless zero: the direction and the color stops are created by
                 // the minification, they are not attached to the gradient, see isUnitlessZeroAngle()
-                if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[token]).toLowerCase())) {
+                if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))) {
                     for (let i = 0; i < slice.length; i++) {
                         if (arena.dataTypes[slice[i]] === EnumToken.AngleTokenType && arena.numericValue[slice[i]] === 0) {
                             slice[i] = arena.createToken(EnumToken.NumberTokenType, 0);

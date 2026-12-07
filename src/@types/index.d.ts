@@ -70,23 +70,41 @@ export interface ValidationOptions {
     nestedRule?: boolean;
 
     /**
-     * the handling of the declarations that fail the syntax validation. the declarations used to compute a shorthand
-     * are always validated
+     * the handling of the declarations that fail the syntax validation. the declarations used to compute a shorthand,
+     * or to remove a duplicate, are always validated
      *
      * - `true`: every declaration is validated. a declaration that fails the validation is marked
      *   `EnumAstNodeStatus.Invalid` and dropped, an error is reported
      * - `false` (default): the other declarations are not validated. a declaration that fails the validation is marked
      *   `EnumAstNodeStatus.ValidationFailed` and preserved
+     *
+     * a declaration that fails the validation never replaces a valid declaration: `color: #321; color: foo(1)` is
+     * `color: #321; color: foo(1)` with `validation: false`, `color: #321` with `validation: true`. a valid declaration
+     * replaces the declarations of the same property that precede it, valid or not: they are removed from the last to
+     * the first without being validated. `width: 2px; width: foo(1); width: 1vh; width: bar` is
+     * `width: 1vh; width: bar` with `validation: false`.
+     *
+     * the custom properties are never dropped by the validation, whatever the values of `validation` and {@link lenient}.
+     * a malformed node is always dropped, a custom property included: `--a: calc(1px +)`.
+     *
+     * enabling the validation has a performance impact: every declaration is matched against the syntax of its
+     * property when it is parsed.
      */
     validation?: boolean;
 
     /**
-     * the handling of the unknown declarations and at-rules: the properties, the descriptors and the at-rules that have
-     * no syntax definition, whatever the value of `validation`
+     * the handling of the unknown nodes, whatever the value of `validation`: the declarations and the at-rules that have
+     * no syntax definition, the rules whose selector contains an unknown pseudo class or pseudo element, and the
+     * declarations and the at-rules whose value or prelude contains a dimension with an unknown unit (`10foo`)
      *
-     * - `true` (default): the unknown nodes are preserved (`foo: #333`, `@unknown {}`), marked
-     *   `EnumAstNodeStatus.Unknown`
-     * - `false`: the unknown nodes are rejected, an error is reported
+     * - `true` (default): the unknown nodes are preserved (`foo: #333`, `@unknown {}`, `b:foo {}`, `width: 10foo`,
+     *   `@media (width > 10foo) {}`), marked `EnumAstNodeStatus.Unknown`
+     * - `false`: the unknown nodes are rejected, an error is reported. a rule is dropped when its selector contains an
+     *   unknown pseudo: `.a, b:foo {}`
+     *
+     * the known pseudo classes and pseudo elements are listed in the selectors of the syntax definitions. the malformed
+     * nodes are always dropped (a malformed `calc()` expression: `calc(1px +)`), the custom properties that are not
+     * malformed are never dropped.
      */
     lenient?: boolean;
 

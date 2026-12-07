@@ -360,7 +360,9 @@ function doRender(arena, data, options = {}, mapping, memo) {
     // estimated from the node to render: the nodes rendered below may be copies
     const capacity = outputCapacity(arena, data);
     const expandNesting = options.expandNestingRules &&
-        [EnumToken.StyleSheetNodeType, EnumToken.AtRuleNodeType, EnumToken.RuleNodeType].includes(arena.dataTypes[data]) &&
+        (arena.dataTypes[data] === EnumToken.StyleSheetNodeType ||
+            arena.dataTypes[data] === EnumToken.AtRuleNodeType ||
+            arena.dataTypes[data] === EnumToken.RuleNodeType) &&
         (arena.flags[data] & EnumAstNodeStatus.HasChildren) !== 0;
     // temporary stylesheet holding the rendered copy
     let sheet = 0;
@@ -958,7 +960,7 @@ function calculationContext(arena, token) {
             case EnumToken.BinaryExpressionTokenType:
                 return 2 /* CalculationContext.Operand */;
             case EnumToken.MathFunctionTokenType:
-                return notCalculationFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase())
+                return notCalculationFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[parent])))
                     ? 0 /* CalculationContext.None */
                     : 1 /* CalculationContext.Argument */;
             default:
@@ -978,7 +980,7 @@ function calculationContext(arena, token) {
 function isFlexBasis(arena, token, percentage) {
     const parent = arena.getParent(token);
     if (arena.dataTypes[parent] !== EnumToken.DeclarationNodeType ||
-        arena.resolveString(arena.name[parent]).toLowerCase() !== "flex") {
+        !arena.stringEqualsIgnoreCase(arena.name[parent], "flex")) {
         return false;
     }
     let numbers = 0;
@@ -1028,7 +1030,7 @@ function isUnitlessZeroAngle(arena, token) {
     }
     return (parent !== 0 &&
         isFunctionType(arena.dataTypes[parent]) &&
-        unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase()));
+        unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[parent]))));
 }
 /**
  * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
@@ -1335,7 +1337,7 @@ function renderDeclarationValue(arena, node, minifyValues, reducer) {
     // the value of a custom property is kept as it is written
     const custom = name.startsWith("--");
     // a ratio whose denominator is 1 is a number: `aspect-ratio: 3/1` is `aspect-ratio: 3`
-    const ratio = name.toLowerCase() === "aspect-ratio";
+    const ratio = equalsIgnoreCase(name, "aspect-ratio");
     // the denominator that is skipped, see ratio
     let skipUntil = 0;
     for (; token !== 0; token = arena.nextSibling[token]) {
@@ -1514,7 +1516,7 @@ function isRatioFeature(arena, token) {
     return (token !== 0 &&
         (arena.dataTypes[token] === EnumToken.MediaFeatureTokenType ||
             arena.dataTypes[token] === EnumToken.IdenTokenType) &&
-        ratioFeatures.has(arena.resolveString(arena.stringValue[token]).toLowerCase()));
+        ratioFeatures.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token]))));
 }
 /**
  * the tokens of a ratio without the denominators that are 1: `3/1` is `3`, `3 / 1` is `3`
@@ -1933,7 +1935,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                                     }
                                     if (k < slice.length && arena.dataTypes[slice[k]] === EnumToken.IdenTokenType) {
                                         // convert keyword to angle
-                                        key = arena.resolveString(arena.stringValue[slice[k]]).toLowerCase();
+                                        key = arena.resolveString(arena.lowerStringId(arena.stringValue[slice[k]]));
                                         switch (key) {
                                             case "right":
                                                 slice.splice(i, k - i + 1, arena.createToken(EnumToken.AngleTokenType, 90, "deg"));
@@ -2338,7 +2340,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 }
                 // the angles of the gradients may be a unitless zero: the direction and the color stops are created by
                 // the minification, they are not attached to the gradient, see isUnitlessZeroAngle()
-                if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[token]).toLowerCase())) {
+                if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))) {
                     for (let i = 0; i < slice.length; i++) {
                         if (arena.dataTypes[slice[i]] === EnumToken.AngleTokenType && arena.numericValue[slice[i]] === 0) {
                             slice[i] = arena.createToken(EnumToken.NumberTokenType, 0);

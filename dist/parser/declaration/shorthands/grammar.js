@@ -505,10 +505,22 @@ class Grammar {
             }
         }
         // a keyword that is the whole value is written with another value: `font-variant: none small-caps`
-        if (written.size > 1 && [...written].some((name) => this.exclusive(context, name, values[name]))) {
-            return null;
+        if (written.size > 1) {
+            for (const name of written) {
+                if (this.exclusive(context, name, values[name])) {
+                    return null;
+                }
+            }
         }
-        const sequence = order !== null && [...written].every((name) => order.includes(name)) ? order : this.order;
+        let sequence = order ?? this.order;
+        if (order !== null) {
+            for (const name of written) {
+                if (!order.includes(name)) {
+                    sequence = this.order;
+                    break;
+                }
+            }
+        }
         const parts = [];
         for (const name of sequence) {
             if (written.has(name)) {

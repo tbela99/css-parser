@@ -512,7 +512,8 @@ function num(value, unit, unitText) {
             return c.arena.dataTypes[token] === EnumToken.NumberTokenType ? p + 1 : FAIL;
         }
         return c.arena.dataTypes[token] === unitType &&
-            c.arena.resolveString(c.arena.unit[token]).toLowerCase() === lowerUnit
+            lowerUnit !== null &&
+            c.arena.stringEqualsIgnoreCase(c.arena.unit[token], lowerUnit)
             ? p + 1
             : FAIL;
     };

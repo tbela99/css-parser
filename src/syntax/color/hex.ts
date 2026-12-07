@@ -1,4 +1,5 @@
 import type { Token } from "../../@types/index.d.ts";
+import { lowercase } from "../../parser/utils/text.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
 import { color2srgbvalues, getNumber, minmax } from "./color.ts";
@@ -13,7 +14,7 @@ function toHexString(acc: string, value: number): string {
 
 export function reduceHexValue(value: string): string {
     if (value[0] !== "#") {
-        value = COLORS_NAMES[value.toLowerCase()] ?? value;
+        value = COLORS_NAMES[lowercase(value)] ?? value;
     }
 
     const named_color: string = NAMES_COLORS[expandHexValue(value)];

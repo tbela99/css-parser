@@ -36,7 +36,7 @@ function matchAtRuleWhenElseSyntax(arena, stream, context, options = {}) {
         switch (arena.dataTypes[stream[i]]) {
             case EnumToken.IdenTokenType:
                 {
-                    const val = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                    const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                     if ("and" === val || "or" === val) {
                         arena.dataTypes[stream[i]] = "or" === val ? EnumToken.OrTokenType : EnumToken.AndTokenType;
                         // scope.add(arena.dataTypes[stream[i]]);
@@ -63,7 +63,7 @@ function matchAtRuleWhenElseSyntax(arena, stream, context, options = {}) {
                         }
                     }
                     const slice = stream.slice(i, j + 1);
-                    const funcName = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                    const funcName = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                     // the function token may be converted by the sub parsers
                     const isSupportsFunction = arena.dataTypes[stream[i]] === EnumToken.SupportsFunctionTokenDefType;
                     const funcType = tokensfuncDefMap.get(arena.dataTypes[stream[i]]);

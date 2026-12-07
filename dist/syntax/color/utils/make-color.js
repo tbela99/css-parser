@@ -7,6 +7,7 @@
  */
 import { EnumToken, ColorType } from '../../../ast/types.js';
 import { equalsIgnoreCase } from '../../../parser/utils/text.js';
+import { colorTypeKey } from './color-type.js';
 import { minmax, getNumber } from '../color.js';
 
 /**
@@ -55,7 +56,7 @@ function makeColor(arena, kind, components, alpha) {
     if (hasAlpha) {
         components[components.length - 2] = arena.createToken(EnumToken.LiteralTokenType, "/");
     }
-    return arena.createColor(ColorType[kind].toLowerCase(), kind, components);
+    return arena.createColor(colorTypeKey(kind), kind, components);
 }
 
 export { makeColor };

@@ -67,6 +67,7 @@ import { EnumAstNodeStatus, EnumToken } from "../types.ts";
 import { FeatureWalkMode } from "./type.ts";
 import type { AstArena } from "../arena.ts";
 import { splitRule } from "../minify.ts";
+import { lowercase } from "../../parser/utils/text.ts";
 import { parseDeclarations, parseRuleContent } from "../../parser/parse.ts";
 import {
     type FunctionEvaluator,
@@ -487,8 +488,10 @@ function initialValueOf(syntax: string): string | null {
             return match[2];
         }
 
-        if (match[1].toLowerCase() in defaults) {
-            return defaults[match[1].toLowerCase()];
+        const key: string = lowercase(match[1]);
+
+            if (key in defaults) {
+                return defaults[key];
         }
     }
 

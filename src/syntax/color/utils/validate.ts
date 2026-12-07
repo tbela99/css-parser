@@ -72,9 +72,9 @@ const commaColorFunctions: Set<string> = new Set(["rgb", "rgba", "hsl", "hsla"])
 
 /**
  * the color spaces of `color()`: the predefined rgb color spaces, the xyz color spaces and the color spaces the library
- * supports (`lab`, `oklab`, see {@link colorFuncColorSpace})
+ * supports (`lab`, `oklab`), see {@link colorFuncColorSpace}
  */
-const colorSpaces: Set<string> = new Set([...colorFuncColorSpace, "rec2100-pq", "rec2100-hlg", "rec2100-linear"]);
+const colorSpaces: Set<string> = new Set(colorFuncColorSpace);
 
 /**
  * true if the arguments of the color function are checked by {@link checkColorArguments}
@@ -157,7 +157,7 @@ function isChannel(arena: AstArena, token: Token, hue: boolean, keywords: string
             return hue;
 
         case EnumToken.IdenTokenType: {
-            const value: string = lowercase(arena.resolveString(arena.stringValue[token]));
+            const value: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
 
             return value === "none" || (keywords != null && (value === "alpha" || keywords.includes(value)));
         }
@@ -187,7 +187,7 @@ function colorSyntax(arena: AstArena, colorSpace: Token | undefined): ChannelSyn
             return { channels: 1, hue: -1, keywords: [], variadic: true };
 
         case EnumToken.IdenTokenType: {
-            const value: string = lowercase(arena.resolveString(arena.stringValue[colorSpace]));
+            const value: string = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
 
             if (!colorSpaces.has(value)) {
                 return null;
@@ -272,7 +272,7 @@ export function checkColorArguments(
     const relative: boolean =
         args.length > 0 &&
         arena.dataTypes[args[0]] === EnumToken.IdenTokenType &&
-        lowercase(arena.resolveString(arena.stringValue[args[0]])) === "from";
+        arena.resolveString(arena.lowerStringId(arena.stringValue[args[0]])) === "from";
 
     recordColorSyntax(arena, token, args, commas);
 

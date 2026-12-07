@@ -47,17 +47,31 @@ const files = [...fixtures].sort((a, b) => b.size - a.size);
 
 // one cell of the table: the final size, the reduction and the time
 function cell(original, size, ms, partial = false) {
-    return `<td>
+    // the values the rows are sorted by: empty when missing, a partial size is missing
+    return `<td data-size="${size == null || partial ? "" : size}" data-time="${ms == null ? "" : ms}">
             <div class="metric"><span class="metric-label">final:</span> ${partial ? fmtBytes(size) + " (partial)" : fmtBytes(size)}</div>
             <div class="metric reduction${size == null || partial ? " missing" : ""}">${partial ? "n/a" : fmtReduction(original, size)}</div>
             <div class="metric time"><span class="metric-label">time:</span> ${fmtMs(ms)}</div>
         </td>`;
 }
 
+// the buttons that sort the rows by the time or the size of a column. the rows are sorted by the total time first
+function sortButtons(column) {
+    return `<div class="sort">${["time", "size"]
+        .map(
+            (key) =>
+                `<button type="button" data-column="${column}" data-key="${key}"${column === 0 && key === "time" ? ' class="active asc"' : ""} title="sort by ${key}">${key}</button>`,
+        )
+        .join("")}</div>`;
+}
+
 // the files in the header, the total first
 const headerCells = [
-    `<th class="total-col">Total<br><span class="orig-size">original: ${totalOriginal.toLocaleString("en-US")} bytes</span></th>`,
-    ...files.map((fixture) => `<th>${fixture.name}<br><span class="orig-size">original: ${fixture.size.toLocaleString("en-US")} bytes</span></th>`),
+    `<th class="total-col">Total<br><span class="orig-size">original: ${totalOriginal.toLocaleString("en-US")} bytes</span>${sortButtons(0)}</th>`,
+    ...files.map(
+        (fixture, index) =>
+            `<th>${fixture.name}<br><span class="orig-size">original: ${fixture.size.toLocaleString("en-US")} bytes</span>${sortButtons(index + 1)}</th>`,
+    ),
 ].join("\n");
 
 // the total time of a minifier, null when it has no timing
@@ -163,6 +177,23 @@ const html = `<!DOCTYPE html>
     box-shadow: inset 0 1px 0 #388bfd, inset 0 -1px 0 #388bfd;
   }
   tbody tr.selected:hover td, tbody tr.selected:hover .minifier-cell { background: #24456f; }
+
+  /* the sort buttons of a column: the active one shows the direction */
+  .sort { display: flex; gap: 0.3rem; margin-top: 0.4rem; }
+  .sort button {
+    background: #21262d;
+    color: #8b949e;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 0.1rem 0.45rem;
+    font: inherit;
+    font-size: 0.72rem;
+    cursor: pointer;
+  }
+  .sort button:hover { color: #c9d1d9; border-color: #8b949e; }
+  .sort button.active { background: #1f3a5f; color: #c9d1d9; border-color: #388bfd; }
+  .sort button.active.asc::after { content: " \\25B2"; }
+  .sort button.active.desc::after { content: " \\25BC"; }
 </style>
 </head>
 <body>
@@ -183,6 +214,51 @@ const html = `<!DOCTYPE html>
     if (event.target.closest("a") == null) {
       event.target.closest("tr")?.classList.toggle("selected");
     }
+  });
+
+  // a click on a sort button sorts the rows by the time or the size of its column, from the smallest. a second click
+  // reverses the order. the rows without a value stay last
+  document.querySelector("thead").addEventListener("click", (event) => {
+    const button = event.target.closest(".sort button");
+
+    if (button == null) {
+      return;
+    }
+
+    const ascending = !(button.classList.contains("active") && button.classList.contains("asc"));
+    const column = Number(button.dataset.column);
+    const key = button.dataset.key;
+    const tbody = document.querySelector("tbody");
+    // equal values are sorted by the other metric of the column: the size in the same order, the time from the
+    // fastest
+    const other = key === "time" ? "size" : "time";
+    const value = (row, metric) => {
+      const data = row.querySelectorAll("td")[column].dataset[metric];
+
+      return data === "" ? null : Number(data);
+    };
+    const compare = (a, b, metric, ascending) => {
+      const x = value(a, metric);
+      const y = value(b, metric);
+
+      if (x === null || y === null) {
+        return x === y ? 0 : x === null ? 1 : -1;
+      }
+
+      return ascending ? x - y : y - x;
+    };
+
+    const rows = [...tbody.rows].sort(
+      (a, b) => compare(a, b, key, ascending) || compare(a, b, other, other === "time" || ascending),
+    );
+
+    tbody.append(...rows);
+
+    for (const other of document.querySelectorAll(".sort button")) {
+      other.classList.remove("active", "asc", "desc");
+    }
+
+    button.classList.add("active", ascending ? "asc" : "desc");
   });
 </script>
 <div class="meta">Generated: ${new Date().toUTCString()}

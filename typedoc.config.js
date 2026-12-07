@@ -20,7 +20,8 @@ export default {
         "typedoc-plugin-coverage",
         "typedoc-plugin-redirect",
         "typedoc-plugin-llms-txt",
-        "@boneskull/typedoc-plugin-mermaid",
+        // a search box in the header of the pages, see scripts/typedoc-search.js
+        "./scripts/typedoc-search.js",
     ],
     redirects: {
         "documents/Guide.html": "documents/Guide.Getting_started.html",

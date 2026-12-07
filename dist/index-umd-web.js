@@ -2058,6 +2058,61 @@
         return ta === tb;
     }
 
+    /**
+     *
+     * @param value
+     * @returns
+     */
+    function dasherize(value) {
+        return value.replace(/[A-Z]/g, (one) => `-${one.toLowerCase()}`);
+    }
+    /**
+     *
+     * @param value
+     * @returns
+     */
+    function camelize(value) {
+        return value.replace(/-[a-z]/g, (match) => match[1].toUpperCase());
+    }
+    /**
+     * lowercase string, like String.prototype.toLowerCase(). the string is returned when it has no ascii uppercase and
+     * no non ascii character: no new string is created
+     * @param value
+     */
+    function lowercase(value) {
+        for (let i = 0; i < value.length; i++) {
+            const code = value.charCodeAt(i);
+            if ((code >= 65 && code <= 90) || code > 0x7f) {
+                return value.toLowerCase();
+            }
+        }
+        return value;
+    }
+    /**
+     *
+     * @param a
+     * @param b
+     * @returns
+     */
+    function equalsIgnoreCase(a, b) {
+        if (a.length !== b.length)
+            return false;
+        let ca;
+        let cb;
+        for (let i = 0; i < a.length; i++) {
+            ca = a.charCodeAt(i);
+            cb = b.charCodeAt(i);
+            // Normalize A-Z to a-z
+            if (ca >= 65 && ca <= 90)
+                ca += 32;
+            if (cb >= 65 && cb <= 90)
+                cb += 32;
+            if (ca !== cb)
+                return false;
+        }
+        return true;
+    }
+
     var atRules = {
     	"@annotation": {
     		syntax: "@annotation { <declaration-list> }"
@@ -5915,6 +5970,9 @@
     	}
     };
     var selectors = {
+    	":-moz-focusring": {
+    		syntax: ":-moz-focusring"
+    	},
     	":-webkit-any-link": {
     		syntax: ":-webkit-any-link"
     	},
@@ -5975,8 +6033,14 @@
     	"::-ms-value": {
     		syntax: "::-ms-value"
     	},
+    	"::-webkit-details-marker": {
+    		syntax: "::-webkit-details-marker"
+    	},
     	"::-webkit-input-placeholder": {
     		syntax: "::-webkit-input-placeholder"
+    	},
+    	"::-webkit-outer-spin-button": {
+    		syntax: "::-webkit-outer-spin-button"
     	},
     	"::-webkit-progress-bar": {
     		syntax: "::-webkit-progress-bar"
@@ -5986,6 +6050,9 @@
     	},
     	"::-webkit-progress-value": {
     		syntax: "::-webkit-progress-value"
+    	},
+    	"::-webkit-search-decoration": {
+    		syntax: "::-webkit-search-decoration"
     	},
     	"::-webkit-slider-runnable-track": {
     		syntax: "::-webkit-slider-runnable-track"
@@ -8554,6 +8621,12 @@
     	"cap",
     	"ch",
     	"cm",
+    	"cqb",
+    	"cqh",
+    	"cqi",
+    	"cqmax",
+    	"cqmin",
+    	"cqw",
     	"dB",
     	"deg",
     	"dpcm",
@@ -8617,6 +8690,651 @@
     	syntaxes: syntaxes$1,
     	types: types,
     	units: units
+    };
+
+    var colorFunctions = [
+    	"rgb",
+    	"rgba",
+    	"hsl",
+    	"hsla",
+    	"hwb",
+    	"lab",
+    	"lch",
+    	"oklab",
+    	"oklch",
+    	"ictcp",
+    	"jzazbz",
+    	"jzczhz",
+    	"alpha",
+    	"color",
+    	"color-hdr",
+    	"color-mix",
+    	"contrast-color",
+    	"device-cmyk",
+    	"light-dark",
+    	"color-layers"
+    ];
+    var colorSpaces$1 = [
+    	"srgb",
+    	"srgb-linear",
+    	"display-p3",
+    	"display-p3-linear",
+    	"a98-rgb",
+    	"prophoto-rgb",
+    	"rec2020",
+    	"rec2100-pq",
+    	"rec2100-hlg",
+    	"rec2100-linear",
+    	"xyz",
+    	"xyz-d50",
+    	"xyz-d65",
+    	"lab",
+    	"oklab"
+    ];
+    var rectangularColorSpaces$1 = [
+    	"srgb",
+    	"srgb-linear",
+    	"display-p3",
+    	"display-p3-linear",
+    	"a98-rgb",
+    	"prophoto-rgb",
+    	"rec2020",
+    	"lab",
+    	"oklab",
+    	"xyz",
+    	"xyz-d50",
+    	"xyz-d65"
+    ];
+    var predefinedRgbColorSpaces$1 = [
+    	"srgb",
+    	"srgb-linear",
+    	"display-p3",
+    	"display-p3-linear",
+    	"a98-rgb",
+    	"prophoto-rgb",
+    	"rec2020",
+    	"rec2100-pq",
+    	"rec2100-hlg",
+    	"rec2100-linear"
+    ];
+    var namedColors = {
+    	aliceblue: "#f0f8ff",
+    	antiquewhite: "#faebd7",
+    	aqua: "#00ffff",
+    	aquamarine: "#7fffd4",
+    	azure: "#f0ffff",
+    	beige: "#f5f5dc",
+    	bisque: "#ffe4c4",
+    	black: "#000000",
+    	blanchedalmond: "#ffebcd",
+    	blue: "#0000ff",
+    	blueviolet: "#8a2be2",
+    	brown: "#a52a2a",
+    	burlywood: "#deb887",
+    	cadetblue: "#5f9ea0",
+    	chartreuse: "#7fff00",
+    	chocolate: "#d2691e",
+    	coral: "#ff7f50",
+    	cornflowerblue: "#6495ed",
+    	cornsilk: "#fff8dc",
+    	crimson: "#dc143c",
+    	cyan: "#00ffff",
+    	darkblue: "#00008b",
+    	darkcyan: "#008b8b",
+    	darkgoldenrod: "#b8860b",
+    	darkgray: "#a9a9a9",
+    	darkgreen: "#006400",
+    	darkgrey: "#a9a9a9",
+    	darkkhaki: "#bdb76b",
+    	darkmagenta: "#8b008b",
+    	darkolivegreen: "#556b2f",
+    	darkorange: "#ff8c00",
+    	darkorchid: "#9932cc",
+    	darkred: "#8b0000",
+    	darksalmon: "#e9967a",
+    	darkseagreen: "#8fbc8f",
+    	darkslateblue: "#483d8b",
+    	darkslategray: "#2f4f4f",
+    	darkslategrey: "#2f4f4f",
+    	darkturquoise: "#00ced1",
+    	darkviolet: "#9400d3",
+    	deeppink: "#ff1493",
+    	deepskyblue: "#00bfff",
+    	dimgray: "#696969",
+    	dimgrey: "#696969",
+    	dodgerblue: "#1e90ff",
+    	firebrick: "#b22222",
+    	floralwhite: "#fffaf0",
+    	forestgreen: "#228b22",
+    	fuchsia: "#ff00ff",
+    	gainsboro: "#dcdcdc",
+    	ghostwhite: "#f8f8ff",
+    	gold: "#ffd700",
+    	goldenrod: "#daa520",
+    	gray: "#808080",
+    	green: "#008000",
+    	greenyellow: "#adff2f",
+    	grey: "#808080",
+    	honeydew: "#f0fff0",
+    	hotpink: "#ff69b4",
+    	indianred: "#cd5c5c",
+    	indigo: "#4b0082",
+    	ivory: "#fffff0",
+    	khaki: "#f0e68c",
+    	lavender: "#e6e6fa",
+    	lavenderblush: "#fff0f5",
+    	lawngreen: "#7cfc00",
+    	lemonchiffon: "#fffacd",
+    	lightblue: "#add8e6",
+    	lightcoral: "#f08080",
+    	lightcyan: "#e0ffff",
+    	lightgoldenrodyellow: "#fafad2",
+    	lightgray: "#d3d3d3",
+    	lightgreen: "#90ee90",
+    	lightgrey: "#d3d3d3",
+    	lightpink: "#ffb6c1",
+    	lightsalmon: "#ffa07a",
+    	lightseagreen: "#20b2aa",
+    	lightskyblue: "#87cefa",
+    	lightslategray: "#778899",
+    	lightslategrey: "#778899",
+    	lightsteelblue: "#b0c4de",
+    	lightyellow: "#ffffe0",
+    	lime: "#00ff00",
+    	limegreen: "#32cd32",
+    	linen: "#faf0e6",
+    	magenta: "#ff00ff",
+    	maroon: "#800000",
+    	mediumaquamarine: "#66cdaa",
+    	mediumblue: "#0000cd",
+    	mediumorchid: "#ba55d3",
+    	mediumpurple: "#9370db",
+    	mediumseagreen: "#3cb371",
+    	mediumslateblue: "#7b68ee",
+    	mediumspringgreen: "#00fa9a",
+    	mediumturquoise: "#48d1cc",
+    	mediumvioletred: "#c71585",
+    	midnightblue: "#191970",
+    	mintcream: "#f5fffa",
+    	mistyrose: "#ffe4e1",
+    	moccasin: "#ffe4b5",
+    	navajowhite: "#ffdead",
+    	navy: "#000080",
+    	oldlace: "#fdf5e6",
+    	olive: "#808000",
+    	olivedrab: "#6b8e23",
+    	orange: "#ffa500",
+    	orangered: "#ff4500",
+    	orchid: "#da70d6",
+    	palegoldenrod: "#eee8aa",
+    	palegreen: "#98fb98",
+    	paleturquoise: "#afeeee",
+    	palevioletred: "#db7093",
+    	papayawhip: "#ffefd5",
+    	peachpuff: "#ffdab9",
+    	peru: "#cd853f",
+    	pink: "#ffc0cb",
+    	plum: "#dda0dd",
+    	powderblue: "#b0e0e6",
+    	purple: "#800080",
+    	rebeccapurple: "#663399",
+    	red: "#ff0000",
+    	rosybrown: "#bc8f8f",
+    	royalblue: "#4169e1",
+    	saddlebrown: "#8b4513",
+    	salmon: "#fa8072",
+    	sandybrown: "#f4a460",
+    	seagreen: "#2e8b57",
+    	seashell: "#fff5ee",
+    	sienna: "#a0522d",
+    	silver: "#c0c0c0",
+    	skyblue: "#87ceeb",
+    	slateblue: "#6a5acd",
+    	slategray: "#708090",
+    	slategrey: "#708090",
+    	snow: "#fffafa",
+    	springgreen: "#00ff7f",
+    	steelblue: "#4682b4",
+    	tan: "#d2b48c",
+    	teal: "#008080",
+    	thistle: "#d8bfd8",
+    	tomato: "#ff6347",
+    	turquoise: "#40e0d0",
+    	violet: "#ee82ee",
+    	wheat: "#f5deb3",
+    	white: "#ffffff",
+    	whitesmoke: "#f5f5f5",
+    	yellow: "#ffff00",
+    	yellowgreen: "#9acd32",
+    	transparent: "#00000000"
+    };
+    var pseudoAliases = {
+    	"-moz-center": "center",
+    	"-webkit-center": "center",
+    	"-ms-grid-columns": "grid-template-columns",
+    	"-ms-grid-rows": "grid-template-rows",
+    	"-ms-grid-row": "grid-row-start",
+    	"-ms-grid-column": "grid-column-start",
+    	"-ms-grid-row-align": "align-self",
+    	"-ms-grid-row-span": "grid-row-end",
+    	"-ms-grid-column-span": "grid-column-end",
+    	"-ms-grid-column-align": "justify-self",
+    	":-ms-input-placeholder": "::placeholder",
+    	"::-ms-input-placeholder": "::placeholder",
+    	":-moz-any()": ":is",
+    	"-moz-user-modify": "user-modify",
+    	"-webkit-match-parent": "match-parent",
+    	"-moz-background-clip": "background-clip",
+    	"-moz-background-origin": "background-origin",
+    	"-ms-input-placeholder": "placeholder",
+    	":-webkit-autofill": ":autofill",
+    	":-webkit-any()": ":is",
+    	"::-webkit-input-placeholder": "::placeholder",
+    	"::-webkit-file-upload-button": "::file-selector-button",
+    	"::-moz-placeholder": "::placeholder",
+    	":-webkit-any-link": ":any-link",
+    	"-webkit-border-after": "border-block-end",
+    	"-webkit-border-after-color": "border-block-end-color",
+    	"-webkit-border-after-style": "border-block-end-style",
+    	"-webkit-border-after-width": "border-block-end-width",
+    	"-webkit-border-before": "border-block-start",
+    	"-webkit-border-before-color": "border-block-start-color",
+    	"-webkit-border-before-style": "border-block-start-style",
+    	"-webkit-border-before-width": "border-block-start-width",
+    	"-webkit-border-end": "border-inline-end",
+    	"-webkit-border-end-color": "border-inline-end-color",
+    	"-webkit-border-end-style": "border-inline-end-style",
+    	"-webkit-border-end-width": "border-inline-end-width",
+    	"-webkit-border-start": "border-inline-start",
+    	"-webkit-border-start-color": "border-inline-start-color",
+    	"-webkit-border-start-style": "border-inline-start-style",
+    	"-webkit-border-start-width": "border-inline-start-width",
+    	"-webkit-box-align": "align-items",
+    	"-webkit-box-direction": "flex-direction",
+    	"-webkit-box-flex": "flex-grow",
+    	"-webkit-box-lines": "flex-flow",
+    	"-webkit-box-ordinal-group": "order",
+    	"-webkit-box-orient": "flex-direction",
+    	"-webkit-box-pack": "justify-content",
+    	"-webkit-column-break-after": "break-after",
+    	"-webkit-column-break-before": "break-before",
+    	"-webkit-column-break-inside": "break-inside",
+    	"-webkit-font-feature-settings": "font-feature-settings",
+    	"-webkit-hyphenate-character": "hyphenate-character",
+    	"-webkit-initial-letter": "initial-letter",
+    	"-webkit-margin-end": "margin-inline-end",
+    	"-webkit-margin-start": "margin-inline-start",
+    	"-webkit-padding-after": "padding-block-end",
+    	"-webkit-padding-before": "padding-block-start",
+    	"-webkit-padding-end": "padding-inline-end",
+    	"-webkit-padding-start": "padding-inline-start",
+    	"-webkit-min-device-pixel-ratio": "min-resolution",
+    	"-webkit-max-device-pixel-ratio": "max-resolution",
+    	"-webkit-font-smoothing": "font-smooth",
+    	"-webkit-line-clamp": "line-clamp",
+    	":-webkit-autofill-strong-password": ":autofill",
+    	":-webkit-full-page-media": ":fullscreen",
+    	":-webkit-full-screen": ":fullscreen",
+    	":-webkit-full-screen-ancestor": ":fullscreen",
+    	":-webkit-full-screen-document": ":fullscreen",
+    	":-webkit-full-screen-controls-hidden": ":fullscreen",
+    	"-moz-background-inline-policy": "box-decoration-break",
+    	"-moz-background-size": "background-size",
+    	"-moz-border-end": "border-inline-end",
+    	"-moz-border-end-color": "border-inline-end-color",
+    	"-moz-border-end-style": "border-inline-end-style",
+    	"-moz-border-end-width": "border-inline-end-width",
+    	"-moz-border-image": "border-image",
+    	"-moz-border-start": "border-inline-start",
+    	"-moz-border-start-color": "border-inline-start-color",
+    	"-moz-border-start-style": "border-inline-start-style",
+    	"-moz-border-start-width": "border-inline-start-width",
+    	"-moz-column-count": "column-count",
+    	"-moz-column-fill": "column-fill",
+    	"-moz-column-gap": "column-gap",
+    	"-moz-column-width": "column-width",
+    	"-moz-column-rule": "column-rule",
+    	"-moz-column-rule-width": "column-rule-width",
+    	"-moz-column-rule-style": "column-rule-style",
+    	"-moz-column-rule-color": "column-rule-color",
+    	"-moz-margin-end": "margin-inline-end",
+    	"-moz-margin-start": "margin-inline-start",
+    	"-moz-opacity": "opacity",
+    	"-moz-outline": "outline",
+    	"-moz-outline-color": "outline-color",
+    	"-moz-outline-offset": "outline-offset",
+    	"-moz-outline-style": "outline-style",
+    	"-moz-outline-width": "outline-width",
+    	"-moz-padding-end": "padding-inline-end",
+    	"-moz-padding-start": "padding-inline-start",
+    	"-moz-tab-size": "tab-size",
+    	"-moz-text-align-last": "text-align-last",
+    	"-moz-text-decoration-color": "text-decoration-color",
+    	"-moz-text-decoration-line": "text-decoration-line",
+    	"-moz-text-decoration-style": "text-decoration-style",
+    	"-moz-transition": "transition",
+    	"-moz-transition-delay": "transition-delay",
+    	"-moz-transition-duration": "transition-duration",
+    	"-moz-transition-property": "transition-property",
+    	"-moz-transition-timing-function": "transition-timing-function",
+    	"-moz-user-select": "user-select",
+    	"-moz-initial": "initial",
+    	"-moz-linear-gradient()": "linear-gradient",
+    	"-moz-radial-gradient()": "radial-gradient",
+    	"-moz-element()": "element",
+    	"-moz-crisp-edges": "crisp-edges",
+    	"-moz-calc()": "calc",
+    	"-moz-min-content": "min-content",
+    	"-moz-fit-content": "fit-content",
+    	"-moz-max-content": "max-content",
+    	"-moz-available": "stretch",
+    	":-moz-any-link": ":any-link",
+    	":-moz-full-screen": ":fullscreen",
+    	":-moz-full-screen-ancestor": ":fullscreen",
+    	":-moz-placeholder": ":placeholder-shown",
+    	":-moz-read-only": ":read-only",
+    	":-moz-read-write": ":read-write",
+    	":-moz-submit-invalid": ":invalid",
+    	":-moz-ui-invalid": ":user-invalid",
+    	":-moz-ui-valid": ":user-valid",
+    	"::-moz-selection": "::selection",
+    	"-webkit-grab": "grab",
+    	"-moz-grab": "grab"
+    };
+    var vendorExtensions = {
+    	webkit: [
+    		"-webkit-app-region",
+    		"-webkit-border-horizontal-spacing",
+    		"-webkit-border-vertical-spacing",
+    		"-webkit-box-reflect",
+    		"-webkit-column-axis",
+    		"-webkit-column-progression",
+    		"-webkit-cursor-visibility",
+    		"-webkit-font-smoothing",
+    		"-webkit-hyphenate-limit-after",
+    		"-webkit-hyphenate-limit-before",
+    		"-webkit-hyphenate-limit-lines",
+    		"-webkit-line-align",
+    		"-webkit-line-box-contain",
+    		"-webkit-line-clamp",
+    		"-webkit-line-grid",
+    		"-webkit-line-snap",
+    		"-webkit-locale",
+    		"-webkit-logical-height",
+    		"-webkit-logical-width",
+    		"-webkit-margin-after",
+    		"-webkit-margin-before",
+    		"-webkit-mask-box-image-outset",
+    		"-webkit-mask-box-image-repeat",
+    		"-webkit-mask-box-image-slice",
+    		"-webkit-mask-box-image-source",
+    		"-webkit-mask-box-image-width",
+    		"-webkit-mask-box-image",
+    		"-webkit-mask-composite",
+    		"-webkit-mask-position-x",
+    		"-webkit-mask-position-y",
+    		"-webkit-mask-repeat-x",
+    		"-webkit-mask-repeat-y",
+    		"-webkit-mask-source-type",
+    		"-webkit-max-logical-height",
+    		"-webkit-max-logical-width",
+    		"-webkit-min-logical-height",
+    		"-webkit-min-logical-width",
+    		"-webkit-nbsp-mode",
+    		"-webkit-match-parent",
+    		"-webkit-perspective-origin-x",
+    		"-webkit-perspective-origin-y",
+    		"-webkit-rtl-ordering",
+    		"-webkit-tap-highlight-color",
+    		"-webkit-text-decoration-skip",
+    		"-webkit-text-decorations-in-effect",
+    		"-webkit-text-fill-color",
+    		"-webkit-text-security",
+    		"-webkit-text-stroke-color",
+    		"-webkit-text-stroke-width",
+    		"-webkit-text-stroke",
+    		"-webkit-text-zoom",
+    		"-webkit-touch-callout",
+    		"-webkit-transform-origin-x",
+    		"-webkit-transform-origin-y",
+    		"-webkit-transform-origin-z",
+    		"-webkit-user-drag",
+    		"-webkit-user-modify",
+    		"-webkit-border-after",
+    		"-webkit-border-after-color",
+    		"-webkit-border-after-style",
+    		"-webkit-border-after-width",
+    		"-webkit-border-before",
+    		"-webkit-border-before-color",
+    		"-webkit-border-before-style",
+    		"-webkit-border-before-width",
+    		"-webkit-border-end",
+    		"-webkit-border-end-color",
+    		"-webkit-border-end-style",
+    		"-webkit-border-end-width",
+    		"-webkit-border-start",
+    		"-webkit-border-start-color",
+    		"-webkit-border-start-style",
+    		"-webkit-border-start-width",
+    		"-webkit-box-align",
+    		"-webkit-box-direction",
+    		"-webkit-box-flex-group",
+    		"-webkit-box-flex",
+    		"-webkit-box-lines",
+    		"-webkit-box-ordinal-group",
+    		"-webkit-box-orient",
+    		"-webkit-box-pack",
+    		"-webkit-column-break-after",
+    		"-webkit-column-break-before",
+    		"-webkit-column-break-inside",
+    		"-webkit-font-feature-settings",
+    		"-webkit-hyphenate-character",
+    		"-webkit-initial-letter",
+    		"-webkit-margin-end",
+    		"-webkit-margin-start",
+    		"-webkit-padding-after",
+    		"-webkit-padding-before",
+    		"-webkit-padding-end",
+    		"-webkit-padding-start",
+    		"-webkit-fill-available",
+    		":-webkit-animating-full-screen-transition",
+    		":-webkit-any",
+    		":-webkit-any-link",
+    		":-webkit-autofill",
+    		":-webkit-autofill-strong-password",
+    		":-webkit-drag",
+    		":-webkit-full-page-media",
+    		":-webkit-full-screen",
+    		":-webkit-full-screen-ancestor",
+    		":-webkit-full-screen-document",
+    		":-webkit-full-screen-controls-hidden",
+    		"::-webkit-file-upload-button",
+    		"::-webkit-inner-spin-button",
+    		"::-webkit-input-placeholder",
+    		"::-webkit-meter-bar",
+    		"::-webkit-meter-even-less-good-value",
+    		"::-webkit-meter-inner-element",
+    		"::-webkit-meter-optimum-value",
+    		"::-webkit-meter-suboptimum-value",
+    		"::-webkit-progress-bar",
+    		"::-webkit-progress-inner-element",
+    		"::-webkit-progress-value",
+    		"::-webkit-search-cancel-button",
+    		"::-webkit-search-results-button",
+    		"::-webkit-slider-runnable-track",
+    		"::-webkit-slider-thumb",
+    		"-webkit-animation",
+    		"-webkit-device-pixel-ratio",
+    		"-webkit-transform-2d",
+    		"-webkit-transform-3d",
+    		"-webkit-transition",
+    		"::-webkit-scrollbar",
+    		"::-webkit-scrollbar-button",
+    		"::-webkit-scrollbar-thumb",
+    		"::-webkit-scrollbar-track",
+    		"::-webkit-scrollbar-track-piece",
+    		"::-webkit-scrollbar:vertical",
+    		"::-webkit-scrollbar-corner",
+    		"::-webkit-resizer",
+    		":vertical",
+    		":horizontal"
+    	],
+    	moz: [
+    		"-moz-box-align",
+    		"-moz-box-direction",
+    		"-moz-box-flex",
+    		"-moz-box-ordinal-group",
+    		"-moz-box-orient",
+    		"-moz-box-pack",
+    		"-moz-float-edge",
+    		"-moz-force-broken-image-icon",
+    		"-moz-image-region",
+    		"-moz-orient",
+    		"-moz-osx-font-smoothing",
+    		"-moz-user-focus",
+    		"-moz-user-input",
+    		"-moz-user-modify",
+    		"-moz-animation",
+    		"-moz-animation-delay",
+    		"-moz-animation-direction",
+    		"-moz-animation-duration",
+    		"-moz-animation-fill-mode",
+    		"-moz-animation-iteration-count",
+    		"-moz-animation-name",
+    		"-moz-animation-play-state",
+    		"-moz-animation-timing-function",
+    		"-moz-appearance",
+    		"-moz-backface-visibility",
+    		"-moz-background-clip",
+    		"-moz-background-origin",
+    		"-moz-background-inline-policy",
+    		"-moz-background-size",
+    		"-moz-border-end",
+    		"-moz-border-end-color",
+    		"-moz-border-end-style",
+    		"-moz-border-end-width",
+    		"-moz-border-image",
+    		"-moz-border-start",
+    		"-moz-border-start-color",
+    		"-moz-border-start-style",
+    		"-moz-border-start-width",
+    		"-moz-box-sizing",
+    		"-moz-column-count",
+    		"-moz-column-fill",
+    		"-moz-column-gap",
+    		"-moz-column-width",
+    		"-moz-column-rule",
+    		"-moz-column-rule-width",
+    		"-moz-column-rule-style",
+    		"-moz-column-rule-color",
+    		"-moz-font-feature-settings",
+    		"-moz-font-language-override",
+    		"-moz-hyphens",
+    		"-moz-margin-end",
+    		"-moz-margin-start",
+    		"-moz-opacity",
+    		"-moz-outline",
+    		"-moz-outline-color",
+    		"-moz-outline-offset",
+    		"-moz-outline-style",
+    		"-moz-outline-width",
+    		"-moz-padding-end",
+    		"-moz-padding-start",
+    		"-moz-perspective",
+    		"-moz-perspective-origin",
+    		"-moz-tab-size",
+    		"-moz-text-align-last",
+    		"-moz-text-decoration-color",
+    		"-moz-text-decoration-line",
+    		"-moz-text-decoration-style",
+    		"-moz-text-size-adjust",
+    		"-moz-transform",
+    		"-moz-transform-origin",
+    		"-moz-transform-style",
+    		"-moz-transition",
+    		"-moz-transition-delay",
+    		"-moz-transition-duration",
+    		"-moz-transition-property",
+    		"-moz-transition-timing-function",
+    		"-moz-user-select",
+    		"-moz-initial",
+    		"-moz-linear-gradient",
+    		"-moz-radial-gradient",
+    		"-moz-element",
+    		"-moz-image-rect",
+    		"::-moz-anonymous-block",
+    		"::-moz-anonymous-positioned-block",
+    		":-moz-any",
+    		":-moz-any-link",
+    		":-moz-broken",
+    		"::-moz-canvas",
+    		"::-moz-color-swatch",
+    		"::-moz-cell-content",
+    		":-moz-drag-over",
+    		":-moz-first-node",
+    		"::-moz-focus-inner",
+    		"::-moz-focus-outer",
+    		":-moz-full-screen",
+    		":-moz-full-screen-ancestor",
+    		":-moz-handler-blocked",
+    		":-moz-handler-crashed",
+    		":-moz-handler-disabled",
+    		"::-moz-inline-table",
+    		":-moz-last-node",
+    		"::-moz-list-bullet",
+    		"::-moz-list-number",
+    		":-moz-loading",
+    		":-moz-locale-dir",
+    		":-moz-lwtheme",
+    		":-moz-lwtheme-brighttext",
+    		":-moz-lwtheme-darktext",
+    		"::-moz-meter-bar",
+    		":-moz-native-anonymous",
+    		":-moz-only-whitespace",
+    		"::-moz-pagebreak",
+    		"::-moz-pagecontent",
+    		":-moz-placeholder",
+    		"::-moz-placeholder",
+    		"::-moz-progress-bar",
+    		"::-moz-range-progress",
+    		"::-moz-range-thumb",
+    		"::-moz-range-track",
+    		":-moz-read-only",
+    		":-moz-read-write",
+    		"::-moz-scrolled-canvas",
+    		"::-moz-scrolled-content",
+    		"::-moz-selection",
+    		":-moz-submit-invalid",
+    		":-moz-suppressed",
+    		"::-moz-svg-foreign-content",
+    		"::-moz-table",
+    		"::-moz-table-cell",
+    		"::-moz-table-column",
+    		"::-moz-table-column-group",
+    		"::-moz-table-outer",
+    		"::-moz-table-row",
+    		"::-moz-table-row-group",
+    		":-moz-ui-invalid",
+    		":-moz-ui-valid",
+    		":-moz-user-disabled",
+    		"::-moz-viewport",
+    		"::-moz-viewport-scroll",
+    		":-moz-window-inactive",
+    		"-moz-device-pixel-ratio",
+    		"-moz-os-version",
+    		"-moz-touch-enabled",
+    		"-moz-windows-glass",
+    		"-moz-alt-content"
+    	]
+    };
+    var constants = {
+    	colorFunctions: colorFunctions,
+    	colorSpaces: colorSpaces$1,
+    	rectangularColorSpaces: rectangularColorSpaces$1,
+    	predefinedRgbColorSpaces: predefinedRgbColorSpaces$1,
+    	namedColors: namedColors,
+    	pseudoAliases: pseudoAliases,
+    	vendorExtensions: vendorExtensions
     };
 
     /**
@@ -8843,24 +9561,16 @@
         "steps",
         "cubic-bezier",
     ];
-    const colorsFunc = [
-        "rgb",
-        "rgba",
-        "hsl",
-        "hsla",
-        "hwb",
-        "device-cmyk",
-        "color-mix",
-        "color",
-        "oklab",
-        "lab",
-        "oklch",
-        "lch",
-        "alpha",
-        "light-dark",
-        "color-layers",
-        "contrast-color",
-    ];
+    /**
+     * the color functions: the functions referenced by the definition of `<color>` (`rgb()`, `color-mix()`, `light-dark()`)
+     * and the color functions of the local patch (`color-layers()`). updated by the syntax update script
+     */
+    const colorsFunc = constants.colorFunctions;
+    /**
+     * the names of the functions that are colors, see {@link colorsFunc}. the other functions are not colors:
+     * `color: foo(1)`
+     */
+    const colorFunctionNames = new Set(colorsFunc);
     const imageFunc = [
         "linear-gradient",
         "radial-gradient",
@@ -8915,20 +9625,42 @@
         exports.EnumToken.PseudoClassFuncTokenType,
         exports.EnumToken.GridTemplateFuncTokenType,
     ];
-    const colorFuncColorSpace = [
+    /**
+     * the color spaces of `color()` (`<predefined-rgb>`, `<xyz-space>`) and the rectangular color spaces (`lab`, `oklab`).
+     * updated by the syntax update script
+     */
+    const colorFuncColorSpace = constants.colorSpaces;
+    /**
+     * the color spaces of the interpolation method of `color-mix()`: `<rectangular-color-space>`. updated by the syntax
+     * update script
+     */
+    const rectangularColorSpaces = constants.rectangularColorSpaces;
+    /**
+     * the rgb color spaces of `color()`: `<predefined-rgb>`, their channels are `r`, `g` and `b`. updated by the syntax
+     * update script
+     */
+    const predefinedRgbColorSpaces = constants.predefinedRgbColorSpaces;
+    /**
+     * the color spaces of `color()` that the library converts (see `color2srgbvalues()`), maintained manually. a color in
+     * another color space is valid, it is kept as it is written: the rec2100 color spaces (`rec2100-pq`, `rec2100-hlg`,
+     * `rec2100-linear`) and the color spaces added by the syntax update script are not converted
+     */
+    const convertibleColorSpaces = new Set([
         "srgb",
         "srgb-linear",
         "display-p3",
         "display-p3-linear",
-        "prophoto-rgb",
         "a98-rgb",
+        "prophoto-rgb",
         "rec2020",
+        "xyz",
+        "xyz-d50",
+        "xyz-d65",
         "lab",
         "oklab",
-        "xyz",
-        "xyz-d65",
-        "xyz-d50",
-    ];
+        "lch",
+        "oklch",
+    ]);
     const D50 = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
     const k = Math.pow(29, 3) / Math.pow(3, 3);
     const e = Math.pow(6, 3) / Math.pow(29, 3);
@@ -8983,158 +9715,11 @@
         "WindowFrame",
         "WindowText",
     ].map((t) => t.toLowerCase()));
-    // name to color
-    const COLORS_NAMES = Object.seal({
-        aliceblue: "#f0f8ff",
-        antiquewhite: "#faebd7",
-        aqua: "#00ffff",
-        aquamarine: "#7fffd4",
-        azure: "#f0ffff",
-        beige: "#f5f5dc",
-        bisque: "#ffe4c4",
-        black: "#000000",
-        blanchedalmond: "#ffebcd",
-        blue: "#0000ff",
-        blueviolet: "#8a2be2",
-        brown: "#a52a2a",
-        burlywood: "#deb887",
-        cadetblue: "#5f9ea0",
-        chartreuse: "#7fff00",
-        chocolate: "#d2691e",
-        coral: "#ff7f50",
-        cornflowerblue: "#6495ed",
-        cornsilk: "#fff8dc",
-        crimson: "#dc143c",
-        cyan: "#00ffff",
-        darkblue: "#00008b",
-        darkcyan: "#008b8b",
-        darkgoldenrod: "#b8860b",
-        darkgray: "#a9a9a9",
-        darkgrey: "#a9a9a9",
-        darkgreen: "#006400",
-        darkkhaki: "#bdb76b",
-        darkmagenta: "#8b008b",
-        darkolivegreen: "#556b2f",
-        darkorange: "#ff8c00",
-        darkorchid: "#9932cc",
-        darkred: "#8b0000",
-        darksalmon: "#e9967a",
-        darkseagreen: "#8fbc8f",
-        darkslateblue: "#483d8b",
-        darkslategray: "#2f4f4f",
-        darkslategrey: "#2f4f4f",
-        darkturquoise: "#00ced1",
-        darkviolet: "#9400d3",
-        deeppink: "#ff1493",
-        deepskyblue: "#00bfff",
-        dimgray: "#696969",
-        dimgrey: "#696969",
-        dodgerblue: "#1e90ff",
-        firebrick: "#b22222",
-        floralwhite: "#fffaf0",
-        forestgreen: "#228b22",
-        fuchsia: "#ff00ff",
-        gainsboro: "#dcdcdc",
-        ghostwhite: "#f8f8ff",
-        gold: "#ffd700",
-        goldenrod: "#daa520",
-        gray: "#808080",
-        grey: "#808080",
-        green: "#008000",
-        greenyellow: "#adff2f",
-        honeydew: "#f0fff0",
-        hotpink: "#ff69b4",
-        indianred: "#cd5c5c",
-        indigo: "#4b0082",
-        ivory: "#fffff0",
-        khaki: "#f0e68c",
-        lavender: "#e6e6fa",
-        lavenderblush: "#fff0f5",
-        lawngreen: "#7cfc00",
-        lemonchiffon: "#fffacd",
-        lightblue: "#add8e6",
-        lightcoral: "#f08080",
-        lightcyan: "#e0ffff",
-        lightgoldenrodyellow: "#fafad2",
-        lightgray: "#d3d3d3",
-        lightgrey: "#d3d3d3",
-        lightgreen: "#90ee90",
-        lightpink: "#ffb6c1",
-        lightsalmon: "#ffa07a",
-        lightseagreen: "#20b2aa",
-        lightskyblue: "#87cefa",
-        lightslategray: "#778899",
-        lightslategrey: "#778899",
-        lightsteelblue: "#b0c4de",
-        lightyellow: "#ffffe0",
-        lime: "#00ff00",
-        limegreen: "#32cd32",
-        linen: "#faf0e6",
-        magenta: "#ff00ff",
-        maroon: "#800000",
-        mediumaquamarine: "#66cdaa",
-        mediumblue: "#0000cd",
-        mediumorchid: "#ba55d3",
-        mediumpurple: "#9370d8",
-        mediumseagreen: "#3cb371",
-        mediumslateblue: "#7b68ee",
-        mediumspringgreen: "#00fa9a",
-        mediumturquoise: "#48d1cc",
-        mediumvioletred: "#c71585",
-        midnightblue: "#191970",
-        mintcream: "#f5fffa",
-        mistyrose: "#ffe4e1",
-        moccasin: "#ffe4b5",
-        navajowhite: "#ffdead",
-        navy: "#000080",
-        oldlace: "#fdf5e6",
-        olive: "#808000",
-        olivedrab: "#6b8e23",
-        orange: "#ffa500",
-        orangered: "#ff4500",
-        orchid: "#da70d6",
-        palegoldenrod: "#eee8aa",
-        palegreen: "#98fb98",
-        paleturquoise: "#afeeee",
-        palevioletred: "#d87093",
-        papayawhip: "#ffefd5",
-        peachpuff: "#ffdab9",
-        peru: "#cd853f",
-        pink: "#ffc0cb",
-        plum: "#dda0dd",
-        powderblue: "#b0e0e6",
-        purple: "#800080",
-        red: "#ff0000",
-        rosybrown: "#bc8f8f",
-        royalblue: "#4169e1",
-        saddlebrown: "#8b4513",
-        salmon: "#fa8072",
-        sandybrown: "#f4a460",
-        seagreen: "#2e8b57",
-        seashell: "#fff5ee",
-        sienna: "#a0522d",
-        silver: "#c0c0c0",
-        skyblue: "#87ceeb",
-        slateblue: "#6a5acd",
-        slategray: "#708090",
-        slategrey: "#708090",
-        snow: "#fffafa",
-        springgreen: "#00ff7f",
-        steelblue: "#4682b4",
-        tan: "#d2b48c",
-        teal: "#008080",
-        thistle: "#d8bfd8",
-        tomato: "#ff6347",
-        turquoise: "#40e0d0",
-        violet: "#ee82ee",
-        wheat: "#f5deb3",
-        white: "#ffffff",
-        whitesmoke: "#f5f5f5",
-        yellow: "#ffff00",
-        yellowgreen: "#9acd32",
-        rebeccapurple: "#663399",
-        transparent: "#00000000",
-    });
+    /**
+     * the named colors (`<named-color>`, `transparent`) and their hex value, name to color. updated by the syntax update
+     * script
+     */
+    const COLORS_NAMES = Object.seal({ ...constants.namedColors });
     // color to name
     const NAMES_COLORS = Object.seal(Object.entries(COLORS_NAMES).reduce((acc, [key, value]) => {
         acc[value] = key;
@@ -9153,61 +9738,32 @@
         exports.EnumToken.SupportsQueryUnaryConditionTokenType,
     ]);
     const combinators = ["+", ">", "~", "||", "|"];
-
     /**
+     * the vendor prefixed aliases of the standard pseudo classes, pseudo elements, properties, values and functions:
+     * `::-moz-selection` is `::selection`, `-webkit-box-orient` is `flex-direction`. maintained in
+     * scripts/local-patch.json (`pseudoAliases`), copied by the syntax update script
      *
-     * @param value
-     * @returns
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
      */
-    function dasherize(value) {
-        return value.replace(/[A-Z]/g, (one) => `-${one.toLowerCase()}`);
-    }
+    const pseudoAliasMap = constants.pseudoAliases;
     /**
+     * the WebKit extensions documented by MDN: the vendor prefixed pseudo classes, pseudo elements, properties, values and
+     * media features. maintained in scripts/local-patch.json (`vendorExtensions.webkit`), copied by the syntax update
+     * script
      *
-     * @param value
-     * @returns
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/::-webkit-scrollbar
      */
-    function camelize(value) {
-        return value.replace(/-[a-z]/g, (match) => match[1].toUpperCase());
-    }
+    new Set(constants.vendorExtensions.webkit);
     /**
-     * lowercase string, like String.prototype.toLowerCase(). the string is returned when it has no ascii uppercase and
-     * no non ascii character: no new string is created
-     * @param value
-     */
-    function lowercase(value) {
-        for (let i = 0; i < value.length; i++) {
-            const code = value.charCodeAt(i);
-            if ((code >= 65 && code <= 90) || code > 0x7f) {
-                return value.toLowerCase();
-            }
-        }
-        return value;
-    }
-    /**
+     * the Mozilla extensions documented by MDN: the vendor prefixed pseudo classes, pseudo elements, properties, values
+     * and media features. maintained in scripts/local-patch.json (`vendorExtensions.moz`), copied by the syntax update
+     * script
      *
-     * @param a
-     * @param b
-     * @returns
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
      */
-    function equalsIgnoreCase(a, b) {
-        if (a.length !== b.length)
-            return false;
-        let ca;
-        let cb;
-        for (let i = 0; i < a.length; i++) {
-            ca = a.charCodeAt(i);
-            cb = b.charCodeAt(i);
-            // Normalize A-Z to a-z
-            if (ca >= 65 && ca <= 90)
-                ca += 32;
-            if (cb >= 65 && cb <= 90)
-                cb += 32;
-            if (ca !== cb)
-                return false;
-        }
-        return true;
-    }
+    new Set(constants.vendorExtensions.moz);
 
     function getColorComponents(arena, token) {
         if (arena.colorType[token] === exports.ColorType.HEX || arena.colorType[token] === exports.ColorType.LIT) {
@@ -9215,7 +9771,7 @@
             if (equalsIgnoreCase("currentcolor", val)) {
                 return null;
             }
-            const value = expandHexValue(arena.colorType[token] === exports.ColorType.LIT ? COLORS_NAMES[val.toLowerCase()] : val);
+            const value = expandHexValue(arena.colorType[token] === exports.ColorType.LIT ? COLORS_NAMES[lowercase(val)] : val);
             // @ts-ignore
             return value
                 .slice(1)
@@ -10077,12 +10633,10 @@
             return null;
         }
         for (let i = 0; i < components.length; i++) {
-            if (![
-                exports.EnumToken.NumberTokenType,
-                exports.EnumToken.PercentageTokenType,
-                exports.EnumToken.AngleTokenType,
-                exports.EnumToken.IdenTokenType,
-            ].includes(arena.dataTypes[components[i]])) {
+            if (arena.dataTypes[components[i]] !== exports.EnumToken.NumberTokenType &&
+                arena.dataTypes[components[i]] !== exports.EnumToken.PercentageTokenType &&
+                arena.dataTypes[components[i]] !== exports.EnumToken.AngleTokenType &&
+                arena.dataTypes[components[i]] !== exports.EnumToken.IdenTokenType) {
                 return null;
             }
         }
@@ -10408,7 +10962,7 @@
     // }
     function hex2srgbvalues(arena, token) {
         const value = expandHexValue(arena.colorType[token] === exports.ColorType.LIT
-            ? COLORS_NAMES[arena.resolveString(arena.stringValue[token]).toLowerCase()]
+            ? COLORS_NAMES[arena.resolveString(arena.lowerStringId(arena.stringValue[token]))]
             : arena.resolveString(arena.stringValue[token]));
         const rgb = [];
         for (let i = 1; i < value.length; i += 2) {
@@ -10672,7 +11226,7 @@
     }
     function reduceHexValue(value) {
         if (value[0] !== "#") {
-            value = COLORS_NAMES[value.toLowerCase()] ?? value;
+            value = COLORS_NAMES[lowercase(value)] ?? value;
         }
         const named_color = NAMES_COLORS[expandHexValue(value)];
         if (value.length === 7) {
@@ -10906,7 +11460,7 @@
     }
     function hex2rgbvalues(arena, token) {
         const value = expandHexValue(arena.colorType[token] === exports.ColorType.LIT
-            ? COLORS_NAMES[arena.resolveString(arena.stringValue[token]).toLowerCase()]
+            ? COLORS_NAMES[arena.resolveString(arena.lowerStringId(arena.stringValue[token]))]
             : arena.resolveString(arena.stringValue[token]));
         const rgb = [];
         for (let i = 1; i < value.length; i += 2) {
@@ -11457,7 +12011,9 @@
         let totalPercentage = 0;
         let leftOverPercentage = 0;
         let colorSpace = "oklab";
-        let hueInterpolationMethod = "shorter";
+        // the hue is interpolated in the polar color spaces only: the third channel of a rectangular color space (the `b`
+        // of lab) is not a hue. `color-mix(in lab, red, blue)` was interpolated with the shorter hue
+        let hueInterpolationMethod = null;
         let values = null;
         const percentages = [];
         const srgbComponentValues = [];
@@ -11475,6 +12031,7 @@
             }
             else if (isPolarColorspace(arena, args[i])) {
                 colorSpace = arena.resolveString(arena.stringValue[args[i++]]);
+                hueInterpolationMethod = "shorter";
                 if (arena.dataTypes[args[i]] !== exports.EnumToken.IdenTokenType &&
                     arena.dataTypes[args[i]] !== exports.EnumToken.ColorTokenType) {
                     return null;
@@ -12134,7 +12691,7 @@
         return {
             typed: tokenType$1(arena, tokens[0]),
             ident: arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType
-                ? arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase()
+                ? arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[0]]))
                 : null,
         };
     }
@@ -12253,7 +12810,7 @@
      * @param token
      */
     function treeFunctionType(arena, token) {
-        const name = arena.resolveString(arena.stringValue[token]).toLowerCase();
+        const name = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
         if (notCalculations.has(name)) {
             return UNKNOWN;
         }
@@ -12358,7 +12915,7 @@
             }
             if (type === exports.EnumToken.MathFunctionTokenDefType) {
                 this.index++;
-                const name = this.arena.resolveString(this.arena.stringValue[token]).toLowerCase();
+                const name = this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]));
                 const args = [];
                 while (this.peek() !== null && this.peek() !== EndParens) {
                     args.push(this.sum());
@@ -12383,7 +12940,7 @@
             return {
                 typed: tokenType$1(this.arena, token),
                 ident: type === exports.EnumToken.IdenTokenType
-                    ? this.arena.resolveString(this.arena.stringValue[token]).toLowerCase()
+                    ? this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]))
                     : null,
             };
         }
@@ -12429,7 +12986,7 @@
             case exports.EnumToken.NaNTokenType:
                 return numberType();
             case exports.EnumToken.IdenTokenType:
-                return numberKeywords.has(arena.resolveString(arena.stringValue[token]).toLowerCase())
+                return numberKeywords.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))
                     ? numberType()
                     : UNKNOWN;
             case exports.EnumToken.BinaryExpressionTokenType: {
@@ -12579,6 +13136,11 @@
      */
     function evaluateTokens(arena, tokens) {
         let nodes;
+        // a malformed expression that a substituted function may complete is not evaluated: `calc(1px var(--op) 2px)`,
+        // see parseDeclaration()
+        if (tokens.length === 1 && arena.flags[tokens[0]] & exports.EnumAstNodeStatus.Malformed) {
+            return tokens;
+        }
         if (tokens.length === 1 &&
             (arena.dataTypes[tokens[0]] === exports.EnumToken.MathFunctionTokenType ||
                 arena.dataTypes[tokens[0]] === exports.EnumToken.FunctionTokenType) &&
@@ -12647,7 +13209,12 @@
             }
             return result;
         }
-        nodes = inlineExpression$1(arena, evaluateExpression(arena, buildExpression(arena, tokens)));
+        const expression = buildExpression(arena, tokens);
+        // a malformed expression is not evaluated: `calc(1px +)` in the value of a custom property
+        if (expression == null) {
+            return tokens;
+        }
+        nodes = inlineExpression$1(arena, evaluateExpression(arena, expression));
         if (nodes.length <= 1) {
             if (nodes.length === 1) {
                 if (arena.dataTypes[nodes[0]] === exports.EnumToken.BinaryExpressionTokenType) {
@@ -13196,8 +13763,8 @@
             return null;
         }
         const unit = arena.resolveString(arena.unit[target]);
-        const a = canonicalValue(typ, arena.resolveString(arena.unit[token]).toLowerCase(), typeof value === "number" ? value : value[0] / value[1]);
-        const b = canonicalValue(typ, unit.toLowerCase(), 1);
+        const a = canonicalValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[token])), typeof value === "number" ? value : value[0] / value[1]);
+        const b = canonicalValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[target])), 1);
         return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
     }
     /**
@@ -13217,8 +13784,8 @@
         if (v1 == null || v2 == null) {
             return null;
         }
-        const lUnit = arena.resolveString(arena.unit[l]).toLowerCase();
-        const rUnit = arena.resolveString(arena.unit[r]).toLowerCase();
+        const lUnit = arena.resolveString(arena.lowerStringId(arena.unit[l]));
+        const rUnit = arena.resolveString(arena.lowerStringId(arena.unit[r]));
         let val;
         if (lUnit === rUnit) {
             // the same unit: the fraction is kept when it is shorter (`10px / 3px` is 10/3)
@@ -13323,7 +13890,9 @@
                 ];
             }
             case "hypot": {
-                const chi = values.filter((t) => ![exports.EnumToken.WhitespaceTokenType, exports.EnumToken.CommentTokenType, exports.EnumToken.CommaTokenType].includes(arena.dataTypes[t]));
+                const chi = values.filter((t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[t] !== exports.EnumToken.CommentTokenType &&
+                    arena.dataTypes[t] !== exports.EnumToken.CommaTokenType);
                 let all = [];
                 let ref = chi[0];
                 for (let i = 0; i < chi.length; i++) {
@@ -13361,7 +13930,8 @@
                         return null;
                     }
                 }
-                const chi = values.filter((t) => ![exports.EnumToken.WhitespaceTokenType, exports.EnumToken.CommentTokenType].includes(arena.dataTypes[t]));
+                const chi = values.filter((t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[t] !== exports.EnumToken.CommentTokenType);
                 if (name === "atan2") {
                     for (let i = 0; i < chi.length; i++) {
                         toRadians(arena, chi[i]);
@@ -13561,7 +14131,10 @@
     function isOperator(arena, token) {
         return (operators.has(arena.dataTypes[token]) ||
             (arena.dataTypes[token] === exports.EnumToken.LiteralTokenType &&
-                ["+", "-", "*", "/"].includes(arena.resolveString(arena.stringValue[token]))));
+                (arena.stringEquals(arena.stringValue[token], "+") ||
+                    arena.stringEquals(arena.stringValue[token], "-") ||
+                    arena.stringEquals(arena.stringValue[token], "*") ||
+                    arena.stringEquals(arena.stringValue[token], "/"))));
     }
     /**
      * true if tokens are a calculation: a value, or values separated by operators (`1px + 2px`). several values separated
@@ -13620,12 +14193,32 @@
     }
     /**
      *
-     * generate a binary expression tree
+     * generate a binary expression tree. the expression is well formed: the parser checks the operands and the operators
+     * while it reads the tokens, see parseDeclaration()
      * @param arena
      * @param tokens
      */
     function buildExpression(arena, tokens) {
-        return factor(arena, factor(arena, tokens.filter((t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType), ["/", "*"]), ["+", "-"])[0];
+        const operands = [];
+        for (const token of tokens) {
+            // the comments are not operands: `calc(1px /* c */ + 2px)`
+            if (arena.dataTypes[token] === exports.EnumToken.WhitespaceTokenType ||
+                arena.dataTypes[token] === exports.EnumToken.CommentTokenType) {
+                continue;
+            }
+            // the tokens of a list are the tokens of the expression, see factor()
+            if (arena.dataTypes[token] === exports.EnumToken.ListToken) {
+                for (const t of arena.tokens(token)) {
+                    if (arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
+                        arena.dataTypes[t] !== exports.EnumToken.CommentTokenType) {
+                        operands.push(t);
+                    }
+                }
+                continue;
+            }
+            operands.push(token);
+        }
+        return factor(arena, factor(arena, operands, ["/", "*"]), ["+", "-"])[0];
     }
     function getArithmeticOperation(op) {
         if (op === "+") {
@@ -13650,7 +14243,7 @@
         if (typ === exports.EnumToken.ParensTokenType ||
             ((typ === exports.EnumToken.MathFunctionTokenType || typ === exports.EnumToken.FunctionTokenType) &&
                 arena.resolveString(arena.stringValue[token]) === "calc")) {
-            return buildExpression(arena, arena.tokens(token));
+            return buildExpression(arena, arena.tokens(token)) ?? token;
         }
         return token;
     }
@@ -13690,6 +14283,49 @@
     }
 
     /**
+     * Return the color type of the color components
+     * @param arena
+     * @param color
+     */
+    function getColorType(arena, color) {
+        if (arena.colorType[color] === exports.ColorType.COLOR_MIX || arena.resolveString(arena.unit[color]) === "rel") {
+            const token = arena.getTokenAt(color, 2);
+            if (token == null) {
+                return null;
+            }
+            return arena.colorType[color] === exports.ColorType.COLOR_MIX
+                ? exports.ColorType[arena.resolveString(arena.stringValue[token])
+                    ?.toUpperCase?.()
+                    ?.replace?.("-", "_")]
+                : getColorType(arena, token);
+        }
+        return arena.colorType[color];
+    }
+    /**
+     * lowercase names of the color types, by color type, see {@link colorTypeKey}
+     */
+    const colorTypeKeys = [];
+    /**
+     * css names of the color types, by color type, see {@link colorTypeName}
+     */
+    const colorTypeNames = [];
+    /**
+     * the lowercase name of a color type, like `ColorType[type].toLowerCase()`: `prophoto_rgb`. the name is created once
+     * @param type
+     */
+    function colorTypeKey(type) {
+        return (colorTypeKeys[type] ??= exports.ColorType[type].toLowerCase());
+    }
+    /**
+     * the css name of a color type, like `ColorType[type].toLowerCase().replaceAll("_", "-")`: `prophoto-rgb`. the name
+     * is created once
+     * @param type
+     */
+    function colorTypeName(type) {
+        return (colorTypeNames[type] ??= colorTypeKey(type).replaceAll("_", "-"));
+    }
+
+    /**
      * Parse relative color components
      * @param arena
      * @param relativeKeys
@@ -13710,7 +14346,7 @@
         // colorFuncColorSpace x,y,z or r,g,b
         const names = relativeKeys.startsWith("xyz")
             ? "xyz"
-            : ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "rgb"].some((t) => equalsIgnoreCase(t, relativeKeys))
+            : ["rgb", ...predefinedRgbColorSpaces].some((t) => equalsIgnoreCase(t, relativeKeys))
                 ? "rgb"
                 : relativeKeys.slice(-3);
         const allComponents = aExp == null ? [rExp, gExp, bExp] : [rExp, gExp, bExp, aExp];
@@ -13755,7 +14391,7 @@
                 // inlined: arena.walkValues(arena.tokens(component))
                 for (const value of new ValueWalker(arena, arena.tokens(component))) {
                     if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType) {
-                        val = arena.resolveString(arena.stringValue[value]).toLowerCase();
+                        val = arena.resolveString(arena.lowerStringId(arena.stringValue[value]));
                         if (
                         // @ts-expect-error
                         typeof Math[val.toUpperCase()] !== "number" &&
@@ -13783,7 +14419,9 @@
         }
         const children = arena
             .tokens(converted)
-            .filter((t) => ![exports.EnumToken.WhitespaceTokenType, exports.EnumToken.LiteralTokenType, exports.EnumToken.CommentTokenType].includes(arena.dataTypes[t]));
+            .filter((t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
+            arena.dataTypes[t] !== exports.EnumToken.LiteralTokenType &&
+            arena.dataTypes[t] !== exports.EnumToken.CommentTokenType);
         [r, g, b, alpha] = arena.colorType[converted] === exports.ColorType.COLOR ? children.slice(1) : children;
         values = {
             [names[0]]: getValue(arena, r, converted, names[0]),
@@ -13840,7 +14478,7 @@
         if (arena.dataTypes[t] === exports.EnumToken.PercentageTokenType) {
             let value = getNumber(arena, t);
             if (converted != null) {
-                let colorSpace = exports.ColorType[arena.colorType[converted]].toLowerCase().replaceAll("-", "_");
+                let colorSpace = colorTypeKey(arena.colorType[converted]);
                 if (colorSpace in colorRange) {
                     // @ts-ignore
                     value *= colorRange[colorSpace][component].at(-1);
@@ -13870,12 +14508,10 @@
             }
         }
         for (const [key, exp] of Object.entries(expr)) {
-            if ([
-                exports.EnumToken.NumberTokenType,
-                exports.EnumToken.PercentageTokenType,
-                exports.EnumToken.AngleTokenType,
-                exports.EnumToken.LengthTokenType,
-            ].includes(arena.dataTypes[exp])) ;
+            if (arena.dataTypes[exp] === exports.EnumToken.NumberTokenType ||
+                arena.dataTypes[exp] === exports.EnumToken.PercentageTokenType ||
+                arena.dataTypes[exp] === exports.EnumToken.AngleTokenType ||
+                arena.dataTypes[exp] === exports.EnumToken.LengthTokenType) ;
             else if (arena.dataTypes[exp] === exports.EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[exp]) in values) {
                 expr[key] = values[arena.resolveString(arena.stringValue[exp])];
             }
@@ -18096,7 +18732,8 @@
                 return c.arena.dataTypes[token] === exports.EnumToken.NumberTokenType ? p + 1 : FAIL;
             }
             return c.arena.dataTypes[token] === unitType &&
-                c.arena.resolveString(c.arena.unit[token]).toLowerCase() === lowerUnit
+                lowerUnit !== null &&
+                c.arena.stringEqualsIgnoreCase(c.arena.unit[token], lowerUnit)
                 ? p + 1
                 : FAIL;
         };
@@ -18470,7 +19107,7 @@
      */
     function getMFInfo(featureName) {
         // @ts-expect-error
-        return config$3.mediaFeatures[featureName.toLowerCase()];
+        return config$3.mediaFeatures[lowercase(featureName)];
     }
     /**
      * the type of the math functions that are the value of a media feature, by type of media feature
@@ -18513,7 +19150,7 @@
                 return mfNumber(arena, token);
             case exports.EnumToken.LengthTokenType:
             case exports.EnumToken.ResolutionTokenType:
-                return canonicalValue(arena.dataTypes[token], arena.resolveString(arena.unit[token]).toLowerCase(), mfNumber(arena, token));
+                return canonicalValue(arena.dataTypes[token], arena.resolveString(arena.lowerStringId(arena.unit[token])), mfNumber(arena, token));
         }
         return null;
     }
@@ -18545,7 +19182,7 @@
         if (featureName.startsWith("--") || (isMFRange && /^((min)|(max))-/g.test(featureName))) {
             return { valid: true, success: false, isValueAllowed: false };
         }
-        featureName = featureName.toLowerCase();
+        featureName = lowercase(featureName);
         // @ts-expect-error
         if (config$3.mediaFeatures[featureName] == null) {
             return { valid: false, success: false };
@@ -18557,6 +19194,11 @@
         if (tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.MathFunctionTokenType) {
             const syntax = mediaFeatureCalcTypes.get(mediaFeature.type);
             return { valid: true, success: syntax !== undefined && matchesCalcType(arena, tokens[0], syntax) };
+        }
+        // a dimension whose unit is not known (`(width >= 10foo)`) is not matched: the prelude is kept, the at-rule is
+        // unknown (see checkUnknownUnit() in src/parser/parse.ts). it is preserved in lenient mode, rejected otherwise
+        if (findUnknownUnit(arena, tokens) !== 0) {
+            return { valid: true, success: true };
         }
         let success;
         switch (mediaFeature.type) {
@@ -18570,7 +19212,7 @@
                 success =
                     tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType &&
-                        mediaFeature.values.includes(arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase());
+                        mediaFeature.values.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[0]])));
                 break;
             case exports.MediaFeatureType.LengthType:
                 success =
@@ -18856,6 +19498,41 @@
                 if (stack.length > 0 && selectorNodeTypes.includes(arena.dataTypes[stack[stack.length - 1]])) {
                     stack.pop();
                 }
+                // the arguments of a pseudo function that has no syntax (an unknown pseudo function, see
+                // isKnownPseudo()) are not validated: the tokens are kept until the closing parenthesis. `:foo(1)`
+                if (arena.dataTypes[token] === exports.EnumToken.PseudoClassFunctionTokenDefType &&
+                    selectorFunctionSyntax(arena, token) == null) {
+                    let depth = 1;
+                    while (depth > 0 && ++i < stream.length) {
+                        const type = arena.dataTypes[stream[i]];
+                        tokens.push(stream[i]);
+                        if (isFunctionDefType(type) || type === exports.EnumToken.StartParensTokenType) {
+                            depth++;
+                        }
+                        else if (type === exports.EnumToken.EndParensTokenType) {
+                            depth--;
+                        }
+                    }
+                    // the parentheses are not balanced: the selector is malformed
+                    if (depth > 0) {
+                        return {
+                            success: false,
+                            errors: [
+                                {
+                                    action: "drop",
+                                    message: `Unmatched token ${exports.EnumToken[arena.dataTypes[token]]}`,
+                                    node: token,
+                                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
+                                    location: [
+                                        options.source.file,
+                                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(token)),
+                                    ],
+                                },
+                            ],
+                        };
+                    }
+                    continue;
+                }
                 stack.push(token);
                 continue;
             }
@@ -18869,7 +19546,8 @@
             }
             switch (arena.dataTypes[token]) {
                 case exports.EnumToken.PseudoClassFuncTokenType:
-                    {
+                    // the arguments of a pseudo function that has no syntax are not validated
+                    if (selectorFunctionSyntax(arena, token) != null) {
                         const result = matchAllSyntaxes(arena, selectorFunctionSyntax(arena, token)?.[0]?.chi ?? [], createValidationContext(arena, arena.tokens(token)), options);
                         if (!result.success) {
                             success = false;
@@ -20225,7 +20903,7 @@
                         return setMatch(out, false, true, token, context, syntaxes[i], noErrors);
                     case exports.ValidationTokenEnum.Keyword:
                         if (arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                            lowercase(arena.resolveString(arena.stringValue[token])) ===
+                            arena.resolveString(arena.lowerStringId(arena.stringValue[token])) ===
                                 lowercase(syntaxes[i].val)) {
                             success = true;
                             visitedSyntaxes[visit] = null;
@@ -20432,7 +21110,7 @@
                         if ((!isFunctionDefType(arena.dataTypes[token]) &&
                             !funcLike.includes(arena.dataTypes[token]) &&
                             !funcTypes.includes(arena.dataTypes[token])) ||
-                            !equalsIgnoreCase(syntaxes[i].val, arena.resolveString(arena.stringValue[token]).toLowerCase())) {
+                            !equalsIgnoreCase(syntaxes[i].val, arena.resolveString(arena.lowerStringId(arena.stringValue[token])))) {
                             return setMatch(out, false, true, token, context, syntaxes[i], [
                                 {
                                     action: "drop",
@@ -20790,7 +21468,7 @@
         // checked (see matchesCalcType()). minmax(), repeat() and fit-content() are not calculations
         let checkCalc = (t === exports.EnumToken.MathFunctionTokenDefType || t === exports.EnumToken.MathFunctionTokenType) &&
             calcTypes$1.has(property.val) &&
-            !notCalculationFunctions$1.has(arena.resolveString(arena.stringValue[token]).toLowerCase());
+            !notCalculationFunctions$1.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])));
         if (checkCalc) {
             let result;
             const syntax = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[token]) + "()")?.[0]?.chi;
@@ -21031,7 +21709,7 @@
                 // inlined: arena.typeOf(token)
                 success =
                     arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                        values.has(arena.resolveString(arena.stringValue[token]).toLowerCase());
+                        values.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])));
                 break;
             }
             case "mf-name":
@@ -21040,7 +21718,7 @@
                     success =
                         // inlined: arena.typeOf(token)
                         arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                            arena.resolveString(arena.stringValue[token]).toLowerCase() in config$3.mediaFeatures;
+                            arena.resolveString(arena.lowerStringId(arena.stringValue[token])) in config$3.mediaFeatures;
                 }
                 break;
             case "dashed-ident":
@@ -21061,7 +21739,7 @@
                         arena.dataTypes[token] === exports.EnumToken.DashedIdenTokenType;
                 // inlined: arena.typeOf(token)
                 if (success && arena.dataTypes[token] === exports.EnumToken.IdenTokenType) {
-                    const val = arena.resolveString(arena.stringValue[token]).toLowerCase();
+                    const val = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
                     success = "none" !== val && !allValues.includes(val);
                 }
                 break;
@@ -21281,7 +21959,7 @@
                     if (isFunctionDefType((token == null ? null : arena.dataTypes[token]))) {
                         const range = context.peekRange();
                         const newRange = range.map((t) => arena.clone(t, true));
-                        parseTokens(arena, newRange, { parseColor: true }, errors);
+                        parseTokens(arena, newRange, { parseColor: true, source: options.source ?? undefined }, errors);
                         success = newRange.length === 1 && isValidColor(arena, newRange[0], errors);
                         if (success) {
                             context.update(range.at(-1));
@@ -21695,27 +22373,7 @@
         if (hasAlpha) {
             components[components.length - 2] = arena.createToken(exports.EnumToken.LiteralTokenType, "/");
         }
-        return arena.createColor(exports.ColorType[kind].toLowerCase(), kind, components);
-    }
-
-    /**
-     * Return the color type of the color components
-     * @param arena
-     * @param color
-     */
-    function getColorType(arena, color) {
-        if (arena.colorType[color] === exports.ColorType.COLOR_MIX || arena.resolveString(arena.unit[color]) === "rel") {
-            const token = arena.getTokenAt(color, 2);
-            if (token == null) {
-                return null;
-            }
-            return arena.colorType[color] === exports.ColorType.COLOR_MIX
-                ? exports.ColorType[arena.resolveString(arena.stringValue[token])
-                    ?.toUpperCase?.()
-                    ?.replace?.("-", "_")]
-                : getColorType(arena, token);
-        }
-        return arena.colorType[color];
+        return arena.createColor(colorTypeKey(kind), kind, components);
     }
 
     /**
@@ -21906,9 +22564,9 @@
             return token;
         }
         if (arena.colorType[token] === exports.ColorType.COLOR) {
-            const colorSpace = arena.findToken(token, (arena, t) => ![exports.EnumToken.WhitespaceTokenType, exports.EnumToken.CommentTokenType].includes(arena.dataTypes[t]));
+            const colorSpace = arena.findToken(token, (arena, t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== exports.EnumToken.CommentTokenType);
             if (colorSpace != null &&
-                arena.resolveString(arena.stringValue[colorSpace]) === exports.ColorType[to].toLowerCase().replaceAll("_", "-")) {
+                arena.resolveString(arena.stringValue[colorSpace]) === colorTypeName(to)) {
                 for (const chi of arena.tokens(token)) {
                     if (arena.dataTypes[chi] === exports.EnumToken.NumberTokenType && !arena.hasFraction(chi)) {
                         arena.numericValue[chi] = getNumber(arena, chi);
@@ -22142,7 +22800,7 @@
                     return color2oklchToken(arena, token);
             }
         }
-        else if (colorFuncColorSpace.includes(exports.ColorType[to].toLowerCase().replaceAll("_", "-").toLowerCase().replaceAll("_", "-"))) {
+        else if (colorFuncColorSpace.includes(colorTypeName(to))) {
             switch (arena.colorType[token]) {
                 case exports.ColorType.HEX:
                 case exports.ColorType.LIT:
@@ -22275,7 +22933,26 @@
         }
         const colorSpace = components.shift();
         let values = components.map((val) => getNumber(arena, val));
-        switch (arena.resolveString(arena.stringValue[colorSpace])) {
+        const space = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
+        // the lab and lch color spaces: the channels have the ranges of lab(), oklab(), lch() and oklch()
+        if (space === "lab" || space === "oklab" || space === "lch" || space === "oklch") {
+            const ok = space === "oklab" || space === "oklch";
+            const polar = space === "lch" || space === "oklch";
+            // the value of 100% of each channel: lightness, a / chroma, b
+            const scale = (index, percentage) => values[index] * (arena.dataTypes[components[index]] === exports.EnumToken.PercentageTokenType ? percentage : 1);
+            const l = scale(0, ok ? 1 : 100);
+            let a = scale(1, polar ? (ok ? 0.4 : 150) : ok ? 0.4 : 125);
+            let b = polar ? getAngle(arena, components[2]) * 360 : scale(2, ok ? 0.4 : 125);
+            if (polar) {
+                [a, b] = lchvalues2labvalues(l, a, b);
+            }
+            const rgb = ok ? OKLab_to_sRGB(l, a, b) : Lab_to_sRGB(l, a, b);
+            if (values.length === 4) {
+                rgb.push(values[3]);
+            }
+            return rgb;
+        }
+        switch (space) {
             case "display-p3":
                 values = p32srgbvalues(values[0], values[1], values[2], values[3]);
                 break;
@@ -22321,7 +22998,7 @@
         if (values.length === 4) {
             chi.push(arena.createToken(exports.EnumToken.LiteralTokenType, "/"), arena.createToken(exports.EnumToken.PercentageTokenType, values[3] * 100));
         }
-        const colorSpace = exports.ColorType[to].toLowerCase().replaceAll("_", "-");
+        const colorSpace = colorTypeName(to);
         return colorFuncColorSpace.includes(colorSpace)
             ? arena.createColor("color", exports.ColorType.COLOR, [arena.createToken(exports.EnumToken.IdenTokenType, colorSpace)].concat(chi))
             : arena.createColor(colorSpace, to, chi);
@@ -22427,9 +23104,9 @@
     const commaColorFunctions = new Set(["rgb", "rgba", "hsl", "hsla"]);
     /**
      * the color spaces of `color()`: the predefined rgb color spaces, the xyz color spaces and the color spaces the library
-     * supports (`lab`, `oklab`, see {@link colorFuncColorSpace})
+     * supports (`lab`, `oklab`), see {@link colorFuncColorSpace}
      */
-    const colorSpaces = new Set([...colorFuncColorSpace, "rec2100-pq", "rec2100-hlg", "rec2100-linear"]);
+    const colorSpaces = new Set(colorFuncColorSpace);
     /**
      * true if the arguments of the color function are checked by {@link checkColorArguments}
      * @param name the name of the color function, lowercase
@@ -22498,7 +23175,7 @@
             case exports.EnumToken.AngleTokenType:
                 return hue;
             case exports.EnumToken.IdenTokenType: {
-                const value = lowercase(arena.resolveString(arena.stringValue[token]));
+                const value = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
                 return value === "none" || (keywords != null && (value === "alpha" || keywords.includes(value)));
             }
         }
@@ -22522,7 +23199,7 @@
                 // the channel keywords of a custom color space are not known
                 return { channels: 1, hue: -1, keywords: [], variadic: true };
             case exports.EnumToken.IdenTokenType: {
-                const value = lowercase(arena.resolveString(arena.stringValue[colorSpace]));
+                const value = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
                 if (!colorSpaces.has(value)) {
                     return null;
                 }
@@ -22589,7 +23266,7 @@
         }
         const relative = args.length > 0 &&
             arena.dataTypes[args[0]] === exports.EnumToken.IdenTokenType &&
-            lowercase(arena.resolveString(arena.stringValue[args[0]])) === "from";
+            arena.resolveString(arena.lowerStringId(arena.stringValue[args[0]])) === "from";
         recordColorSyntax(arena, token, args, commas);
         // the color is written with the modern syntax: the commas come from an inlined variable.
         // `rgba(var(--rgb) .5)` is `rgba(0, 0, 0 .5)` with `--rgb: 0, 0, 0`
@@ -24613,7 +25290,9 @@
         // estimated from the node to render: the nodes rendered below may be copies
         const capacity = outputCapacity(arena, data);
         const expandNesting = options.expandNestingRules &&
-            [exports.EnumToken.StyleSheetNodeType, exports.EnumToken.AtRuleNodeType, exports.EnumToken.RuleNodeType].includes(arena.dataTypes[data]) &&
+            (arena.dataTypes[data] === exports.EnumToken.StyleSheetNodeType ||
+                arena.dataTypes[data] === exports.EnumToken.AtRuleNodeType ||
+                arena.dataTypes[data] === exports.EnumToken.RuleNodeType) &&
             (arena.flags[data] & exports.EnumAstNodeStatus.HasChildren) !== 0;
         // temporary stylesheet holding the rendered copy
         let sheet = 0;
@@ -25211,7 +25890,7 @@
                 case exports.EnumToken.BinaryExpressionTokenType:
                     return 2 /* CalculationContext.Operand */;
                 case exports.EnumToken.MathFunctionTokenType:
-                    return notCalculationFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase())
+                    return notCalculationFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[parent])))
                         ? 0 /* CalculationContext.None */
                         : 1 /* CalculationContext.Argument */;
                 default:
@@ -25231,7 +25910,7 @@
     function isFlexBasis(arena, token, percentage) {
         const parent = arena.getParent(token);
         if (arena.dataTypes[parent] !== exports.EnumToken.DeclarationNodeType ||
-            arena.resolveString(arena.name[parent]).toLowerCase() !== "flex") {
+            !arena.stringEqualsIgnoreCase(arena.name[parent], "flex")) {
             return false;
         }
         let numbers = 0;
@@ -25281,7 +25960,7 @@
         }
         return (parent !== 0 &&
             isFunctionType(arena.dataTypes[parent]) &&
-            unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase()));
+            unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[parent]))));
     }
     /**
      * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
@@ -25588,7 +26267,7 @@
         // the value of a custom property is kept as it is written
         const custom = name.startsWith("--");
         // a ratio whose denominator is 1 is a number: `aspect-ratio: 3/1` is `aspect-ratio: 3`
-        const ratio = name.toLowerCase() === "aspect-ratio";
+        const ratio = equalsIgnoreCase(name, "aspect-ratio");
         // the denominator that is skipped, see ratio
         let skipUntil = 0;
         for (; token !== 0; token = arena.nextSibling[token]) {
@@ -25767,7 +26446,7 @@
         return (token !== 0 &&
             (arena.dataTypes[token] === exports.EnumToken.MediaFeatureTokenType ||
                 arena.dataTypes[token] === exports.EnumToken.IdenTokenType) &&
-            ratioFeatures.has(arena.resolveString(arena.stringValue[token]).toLowerCase()));
+            ratioFeatures.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token]))));
     }
     /**
      * the tokens of a ratio without the denominators that are 1: `3/1` is `3`, `3 / 1` is `3`
@@ -26186,7 +26865,7 @@
                                         }
                                         if (k < slice.length && arena.dataTypes[slice[k]] === exports.EnumToken.IdenTokenType) {
                                             // convert keyword to angle
-                                            key = arena.resolveString(arena.stringValue[slice[k]]).toLowerCase();
+                                            key = arena.resolveString(arena.lowerStringId(arena.stringValue[slice[k]]));
                                             switch (key) {
                                                 case "right":
                                                     slice.splice(i, k - i + 1, arena.createToken(exports.EnumToken.AngleTokenType, 90, "deg"));
@@ -26591,7 +27270,7 @@
                     }
                     // the angles of the gradients may be a unitless zero: the direction and the color stops are created by
                     // the minification, they are not attached to the gradient, see isUnitlessZeroAngle()
-                    if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.stringValue[token]).toLowerCase())) {
+                    if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))) {
                         for (let i = 0; i < slice.length; i++) {
                             if (arena.dataTypes[slice[i]] === exports.EnumToken.AngleTokenType && arena.numericValue[slice[i]] === 0) {
                                 slice[i] = arena.createToken(exports.EnumToken.NumberTokenType, 0);
@@ -27267,7 +27946,7 @@
                             360;
                 }
                 else if (arena.dataTypes[tokens[i]] === exports.EnumToken.IdenTokenType) {
-                    key = arena.resolveString(arena.stringValue[tokens[i]]).toLowerCase();
+                    key = arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[i]]));
                     switch (key) {
                         case "right":
                         case "left":
@@ -28877,7 +29556,16 @@
         if (nodes.length === 1) {
             arena.copyLocation(nodes[0], declaration);
             arena.replaceChild(declaration, nodes[0]);
+            return;
         }
+        // the value is not a declaration of the property (`width: initial --b: 2px`): the declaration is left as is, its
+        // calls are not evaluated. the functions they call are kept
+        for (const call of findCalls(arena, tokens)) {
+            for (const definition of resolveDefinitions(arena, registry.definitions.get(arena.resolveString(arena.stringValue[call])), declaration)) {
+                registry.pending.add(definition.node);
+            }
+        }
+        registry.failed++;
     }
 
     /**
@@ -29096,8 +29784,9 @@
             if (match[2] != null) {
                 return match[2];
             }
-            if (match[1].toLowerCase() in defaults) {
-                return defaults[match[1].toLowerCase()];
+            const key = lowercase(match[1]);
+            if (key in defaults) {
+                return defaults[key];
             }
         }
         return null;
@@ -29949,6 +30638,20 @@
         return values;
     }
     /**
+     * the tokens of the components, in order. the tokens that are shared with the original declarations are cloned
+     * @param arena
+     * @param components
+     */
+    function unshare(arena, components) {
+        const result = [];
+        for (const component of components) {
+            for (const token of component) {
+                result.push(arena.parents[token] !== 0 ? arena.clone(token, true) : token);
+            }
+        }
+        return result;
+    }
+    /**
      * the values of the sides that repeat the opposite sides are omitted, see {@link dedup}. a value is a list of tokens:
      * `auto 100px auto 100px` is `auto 100px`
      * @param arena
@@ -30112,7 +30815,7 @@
                         this.config.types.includes("Angle") ||
                         this.config.types.includes("Dimension"))) ||
                 (typ === exports.EnumToken.IdenTokenType &&
-                    this.config.keywords.includes(lowercase(arena.resolveString(arena.stringValue[token])))));
+                    this.config.keywords.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))));
         }
         /**
          * the values of the properties of a set with `modifiers`: a value is a modifier followed by a value, or a value.
@@ -30132,7 +30835,7 @@
                     continue;
                 }
                 if (typ === exports.EnumToken.IdenTokenType &&
-                    modifiers.includes(lowercase(arena.resolveString(arena.stringValue[token])))) {
+                    modifiers.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))) {
                     if (modifier !== null) {
                         return null;
                     }
@@ -30174,14 +30877,17 @@
             const arena = this.arena;
             const declarations = this.declarations;
             // the !important declarations are not merged: `column-gap: 16px !important; row-gap: 40px !important`
-            if (!declarations.has(this.config.shorthand) &&
-                [...declarations.values()].some((declaration) => arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration)) {
-                return [...declarations.values()][Symbol.iterator]();
+            if (!declarations.has(this.config.shorthand)) {
+                for (const declaration of declarations.values()) {
+                    if (arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration) {
+                        return declarations.values();
+                    }
+                }
             }
             // the shorthand is not expanded (a value is not a length, a percentage or a keyword): the declarations are
             // rendered as they are written
             if (declarations.has(this.config.shorthand) && declarations.size > 1) {
-                return [...declarations.values()][Symbol.iterator]();
+                return declarations.values();
             }
             if (declarations.size < this.config.properties.length) {
                 const values = [...declarations.values()];
@@ -30225,7 +30931,7 @@
                 // `margin: var(--a)`, `margin-top: var(--a); margin-right: 1px; ...` is kept. the values of a set whose
                 // properties have several values (`border-radius`) are kept: `var(--a)` may be one or two values of a corner
                 if (this.config.separator != null) {
-                    return [...declarations.values()][Symbol.iterator]();
+                    return declarations.values();
                 }
                 const values = this.config.properties.map((property) => arena
                     .tokens(this.declarations.get(property))
@@ -30234,7 +30940,7 @@
                 const render = (tokens) => tokens.map((token) => renderValue(arena, token, { minify: true })).join(" ");
                 const value = render(values[0]);
                 if (!values.every((tokens) => render(tokens) === value)) {
-                    return [...declarations.values()][Symbol.iterator]();
+                    return declarations.values();
                 }
                 iterator = [
                     arena.createDeclaration(exports.EnumToken.DeclarationNodeType, this.config.shorthand, spaced(arena, values[0].map((token) => arena.clone(token, true))), null, null),
@@ -30247,15 +30953,12 @@
                 for (const property of this.config.properties) {
                     const components = this.components(arena.tokens(this.declarations.get(property)), false);
                     if (components === null || components.length !== 1) {
-                        return [...declarations.values()][Symbol.iterator]();
+                        return declarations.values();
                     }
                     values.push(components[0]);
                 }
                 iterator = [
-                    arena.createDeclaration(exports.EnumToken.DeclarationNodeType, this.config.shorthand, spaced(arena, dedupComponents(arena, values)
-                        .flat()
-                        // tokens are shared with the original declarations
-                        .map((token) => (arena.parents[token] !== 0 ? arena.clone(token, true) : token))), null, null),
+                    arena.createDeclaration(exports.EnumToken.DeclarationNodeType, this.config.shorthand, spaced(arena, unshare(arena, dedupComponents(arena, values))), null, null),
                 ][Symbol.iterator]();
             }
             else {
@@ -36133,6 +36836,33 @@
      * map of declarations that can be merged into a single shorthand declaration.
      * declarations are arena node ids
      */
+    /**
+     * true if a required property is missing, or if a property does not have a value for each of the `count` values of the
+     * shorthand. the token groups that are a single comment do not count
+     * @param arena
+     * @param propertiesMapping
+     * @param tokens the token groups of each property
+     * @param count
+     */
+    function isIncomplete(arena, propertiesMapping, tokens, count) {
+        for (const name in propertiesMapping) {
+            if (propertiesMapping[name].required && !(name in tokens)) {
+                return true;
+            }
+        }
+        for (const name in tokens) {
+            let values = 0;
+            for (const group of tokens[name]) {
+                if (group.length !== 1 || arena.dataTypes[group[0]] !== exports.EnumToken.CommentTokenType) {
+                    values++;
+                }
+            }
+            if (values !== count) {
+                return true;
+            }
+        }
+        return false;
+    }
     class PropertyMap {
         declarations;
         config;
@@ -36520,7 +37250,7 @@
                 for (const longhand of longhands) {
                     const value = values.get(longhand);
                     if (value.length === 1 &&
-                        this.config.properties[longhand].default.includes(renderValue(arena, value[0], { minify: true }).toLowerCase())) {
+                        this.config.properties[longhand].default.includes(lowercase(renderValue(arena, value[0], { minify: true })))) {
                         continue;
                     }
                     for (const token of value) {
@@ -36888,15 +37618,7 @@
                 }
                 count++;
                 if (!isShorthand ||
-                    Object.entries(propertiesMapping).some((entry) => {
-                        // missing required property
-                        return entry[1].required && !(entry[0] in tokens);
-                    }) ||
-                    // @ts-ignore
-                    !Object.values(tokens).every((v) => 
-                    // `v` holds token groups: only single token groups were type checked by the former
-                    // `arena.dataTypes[group]` lookup (the group is converted to a string key)
-                    v.filter((t) => t.length !== 1 || arena.dataTypes[t[0]] !== exports.EnumToken.CommentTokenType).length === count)) {
+                    isIncomplete(arena, propertiesMapping, tokens, count)) {
                     // @ts-ignore
                     iterable = declarations.values();
                 }
@@ -36968,11 +37690,9 @@
                             let doFilterDefault = true;
                             if (curr[0] in propertiesConfig$1.properties) {
                                 for (let v of values) {
-                                    if (![
-                                        exports.EnumToken.WhitespaceTokenType,
-                                        exports.EnumToken.CommentTokenType,
-                                        exports.EnumToken.IdenTokenType,
-                                    ].includes(arena.dataTypes[v]) ||
+                                    if ((arena.dataTypes[v] !== exports.EnumToken.WhitespaceTokenType &&
+                                        arena.dataTypes[v] !== exports.EnumToken.CommentTokenType &&
+                                        arena.dataTypes[v] !== exports.EnumToken.IdenTokenType) ||
                                         (arena.dataTypes[v] === exports.EnumToken.IdenTokenType &&
                                             !propertiesMapping[curr[0]].default.includes(arena.resolveString(arena.stringValue[v])))) {
                                         doFilterDefault = false;
@@ -37066,7 +37786,7 @@
                             }), "");
                         if (val in this.config.mapping) {
                             values.length = 0;
-                            values.push(arena.createToken(['"', "'"].includes(val.charAt(0))
+                            values.push(arena.createToken(val.charCodeAt(0) === 0x22 || val.charCodeAt(0) === 0x27
                                 ? exports.EnumToken.StringTokenType
                                 : exports.EnumToken.IdenTokenType, 
                             // @ts-ignore
@@ -37076,8 +37796,8 @@
                     if (!this.exact &&
                         values.length === 1 &&
                         arena.stringValue[values[0]] !== 0 &&
-                        this.config.default.includes(arena.resolveString(arena.stringValue[values[0]]).toLowerCase()) &&
-                        this.initial() !== arena.resolveString(arena.stringValue[values[0]]).toLowerCase()) {
+                        this.config.default.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[values[0]]))) &&
+                        !arena.stringEqualsIgnoreCase(arena.stringValue[values[0]], this.initial())) {
                         // inlined: this.parse(this.initial())
                         values =
                             this.memo == null
@@ -37708,10 +38428,22 @@
                 }
             }
             // a keyword that is the whole value is written with another value: `font-variant: none small-caps`
-            if (written.size > 1 && [...written].some((name) => this.exclusive(context, name, values[name]))) {
-                return null;
+            if (written.size > 1) {
+                for (const name of written) {
+                    if (this.exclusive(context, name, values[name])) {
+                        return null;
+                    }
+                }
             }
-            const sequence = order !== null && [...written].every((name) => order.includes(name)) ? order : this.order;
+            let sequence = order ?? this.order;
+            if (order !== null) {
+                for (const name of written) {
+                    if (!order.includes(name)) {
+                        sequence = this.order;
+                        break;
+                    }
+                }
+            }
             const parts = [];
             for (const name of sequence) {
                 if (written.has(name)) {
@@ -37843,7 +38575,7 @@
          */
         keyword(token) {
             return token !== undefined && this.arena.dataTypes[token] === exports.EnumToken.IdenTokenType
-                ? lowercase(this.arena.resolveString(this.arena.stringValue[token]))
+                ? this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]))
                 : null;
         }
         /**
@@ -37994,7 +38726,7 @@
          * @param declaration
          */
         add(declaration) {
-            const name = lowercase(this.arena.resolveString(this.arena.name[declaration]));
+            const name = this.arena.resolveString(this.arena.lowerStringId(this.arena.name[declaration]));
             if (name === this.model.shorthand) {
                 this.declarations.clear();
             }
@@ -38046,7 +38778,7 @@
                 if (isComputedLater(arena, declaration)) {
                     return null;
                 }
-                const name = lowercase(arena.resolveString(arena.name[declaration]));
+                const name = arena.resolveString(arena.lowerStringId(arena.name[declaration]));
                 const tokens = arena.tokens(declaration);
                 if (name === model.shorthand) {
                     const significant = context.significant(tokens);
@@ -38184,8 +38916,14 @@
             const result = [];
             const done = new Set();
             for (const declaration of declarations) {
-                const name = lowercase(arena.resolveString(arena.name[declaration]));
-                const side = Object.keys(model.sides ?? {}).find((side) => side === name || model.sides[side].includes(name));
+                const name = arena.resolveString(arena.lowerStringId(arena.name[declaration]));
+                let side;
+                for (const key in model.sides) {
+                    if (key === name || model.sides[key].includes(name)) {
+                        side = key;
+                        break;
+                    }
+                }
                 if (side !== undefined) {
                     if (done.has(side)) {
                         continue;
@@ -38351,7 +39089,7 @@
             const id = arena.name[declaration];
             let groups = this.groups.get(id);
             if (groups === undefined) {
-                groups = closedBy.get(lowercase(arena.resolveString(id))) ?? null;
+                groups = closedBy.get(arena.resolveString(arena.lowerStringId(id))) ?? null;
                 this.groups.set(id, groups);
             }
             return groups ?? undefined;
@@ -38451,6 +39189,21 @@
     /**
      * Represents a list of property declarations, compute shorthand and remove duplicate declarations.
      */
+    /**
+     * the properties whose last valid declaration is found by {@link PropertyList.removeOverridden}, by lowercase name id:
+     * 1 if it is not `!important`, 2 if it is `!important`. a state is set for the call whose generation is stored in
+     * {@link overriddenGenerations}: the arrays are not cleared between the calls
+     */
+    let overriddenStates = new Uint8Array(1024);
+    /**
+     * the generation of the call of {@link PropertyList.removeOverridden} that set the state of a property, by lowercase
+     * name id
+     */
+    let overriddenGenerations = new Uint32Array(1024);
+    /**
+     * the generation of the current call of {@link PropertyList.removeOverridden}
+     */
+    let overriddenGeneration = 0;
     class PropertyList {
         /**
          * options
@@ -38595,7 +39348,7 @@
                 if (this.declarations.has(key)) {
                     this.declarations.delete(key);
                 }
-                this.closeGroupOf(name);
+                this.closeGroupOf(arena.resolveString(arena.lowerStringId(arena.name[declaration])));
                 this.declarations.set(key, declaration);
                 return this;
             }
@@ -38606,7 +39359,7 @@
             }
             // do not compute shorthand for invalid declarations
             if (!this.validate(declaration, name)) {
-                this.closeGroupOf(name);
+                this.closeGroupOf(arena.resolveString(arena.lowerStringId(arena.name[declaration])));
                 this.declarations.set(this.memo.key(arena, declaration), declaration);
                 return this;
             }
@@ -38796,7 +39549,7 @@
                             default: {
                                 for (const v of set) {
                                     if (arena.dataTypes[v] === exports.EnumToken.IdenTokenType) {
-                                        const value = arena.resolveString(arena.stringValue[v]).toLowerCase();
+                                        const value = arena.resolveString(arena.lowerStringId(arena.stringValue[v]));
                                         if (value === pattern || new RegExp(`(^|\|)${pattern}(\||$)`).test(value)) {
                                             val.push(v);
                                             set.delete(v);
@@ -38820,7 +39573,7 @@
             }
             for (const val of declarationValues) {
                 if (arena.dataTypes[val] === exports.EnumToken.IdenTokenType) {
-                    name = arena.resolveString(arena.stringValue[val]).toLowerCase();
+                    name = arena.resolveString(arena.lowerStringId(arena.stringValue[val]));
                     if (mapping.mapping?.[name] != null) {
                         const typ = exports.EnumToken[mapping.mapping[name].typ];
                         arena.resetToken(val, typ, mapping.mapping[name].val);
@@ -38828,7 +39581,7 @@
                 }
                 else if (arena.dataTypes[val] === exports.EnumToken.LengthTokenType && mapping.units != null) {
                     // a length whose unit has the meaning of another type: `stroke-width: 2px` is `stroke-width: 2`
-                    const unit = arena.resolveString(arena.unit[val]).toLowerCase();
+                    const unit = arena.resolveString(arena.lowerStringId(arena.unit[val]));
                     if (mapping.units[unit] != null) {
                         arena.resetToken(val, exports.EnumToken[mapping.units[unit].typ], arena.numericValue[val]);
                     }
@@ -38870,7 +39623,7 @@
                 if (arena.dataTypes[node] !== exports.EnumToken.DeclarationNodeType) {
                     continue;
                 }
-                const setters = config.zero[lowercase(arena.resolveString(arena.name[node]))];
+                const setters = config.zero[arena.resolveString(arena.lowerStringId(arena.name[node]))];
                 if (setters === undefined) {
                     continue;
                 }
@@ -38903,7 +39656,7 @@
                             (arena.flags[other] & exports.EnumAstNodeStatus.ImportantDeclaration
                                 ? !important || j > i
                                 : !important && j > i) &&
-                            setters.includes(lowercase(arena.resolveString(arena.name[other])));
+                            setters.includes(arena.resolveString(arena.lowerStringId(arena.name[other])));
                 }
                 if (!overridden) {
                     arena.replaceToken(none, ...this.memo.parse(arena, "0"));
@@ -38990,6 +39743,95 @@
             return true;
         }
         /**
+         * remove the declarations that are overridden by a valid declaration of the same property that follows them: a
+         * declaration that fails the validation never replaces a valid declaration, a valid declaration replaces every
+         * declaration that precedes it.
+         *
+         * the declarations are visited from the last to the first: the last valid declaration of a property is found
+         * lazily, the declarations that precede it are removed without being validated. the declarations that follow it
+         * are kept, they failed the validation:
+         *
+         * ```css
+         * width: 2px; width: foo(1); width: 1vh; width: bar
+         * ```
+         *
+         * is
+         *
+         * ```css
+         * width: 1vh; width: bar
+         * ```
+         *
+         * an `!important` declaration is removed by a valid `!important` declaration only. an unknown declaration (an unknown
+         * property, an unknown unit) is removed by a valid declaration that follows it, it does not replace the declarations
+         * that precede it. the custom properties (any value is valid) and the properties preserved by the option
+         * `removeDuplicateDeclarations` are not removed
+         * @param nodes the nodes of a segment of the declarations, in order. the removed declarations are replaced by 0
+         */
+        removeOverridden(nodes) {
+            const arena = this.arena;
+            const option = this.options.removeDuplicateDeclarations;
+            if (!this.styleDeclarations || !option || nodes.length < 2) {
+                return;
+            }
+            // the properties whose last valid declaration is found, by lowercase name id, see overriddenStates. the states
+            // of the previous calls are ignored
+            if (overriddenGeneration === 0xffffffff) {
+                // the generations are stored in a Uint32Array: they start again
+                overriddenGenerations.fill(0);
+                overriddenGeneration = 0;
+            }
+            const generation = ++overriddenGeneration;
+            for (let i = nodes.length - 1; i >= 0; i--) {
+                const node = nodes[i];
+                if (arena.dataTypes[node] !== exports.EnumToken.DeclarationNodeType || arena.flags[node] & exports.EnumAstNodeStatus.Invalid) {
+                    continue;
+                }
+                // the name is not created: the lowercase name id is cached
+                const id = arena.lowerStringId(arena.name[node]);
+                // a custom property: any value is valid
+                if (arena.stringCodeAt(id, 0) === 0x2d && arena.stringCodeAt(id, 1) === 0x2d) {
+                    continue;
+                }
+                if (id >= overriddenStates.length) {
+                    const size = Math.max(id + 1, overriddenStates.length * 2);
+                    const states = new Uint8Array(size);
+                    const generations = new Uint32Array(size);
+                    states.set(overriddenStates);
+                    generations.set(overriddenGenerations);
+                    overriddenStates = states;
+                    overriddenGenerations = generations;
+                }
+                const important = (arena.flags[node] & exports.EnumAstNodeStatus.ImportantDeclaration) !== 0;
+                const state = overriddenGenerations[id] === generation ? overriddenStates[id] : 0;
+                // overridden: the declaration is not validated
+                if (state === 2 || (state === 1 && !important)) {
+                    nodes[i] = 0;
+                    continue;
+                }
+                // an unknown declaration (an unknown property, an unknown unit: `width: 10foo`) is removed by a valid
+                // declaration that follows it, it does not replace the declarations that precede it. `composes` (CSS
+                // modules) is not validated
+                if (arena.flags[node] & exports.EnumAstNodeStatus.Unknown || arena.stringEquals(id, "composes")) {
+                    continue;
+                }
+                // the properties preserved by the option are not removed
+                if (option !== true &&
+                    (typeof option === "string"
+                        ? option === arena.resolveString(id)
+                        : Array.isArray(option) && option.includes(arena.resolveString(id)))) {
+                    continue;
+                }
+                // the declarations validated by the parser or by a previous list are not validated again: the name is not
+                // created. the result of the validation is kept by the declaration: the list does not validate it again
+                if (arena.flags[node] & exports.EnumAstNodeStatus.Validated ||
+                    (!(arena.flags[node] & exports.EnumAstNodeStatus.ValidationFailed) &&
+                        this.validate(node, arena.resolveString(id)))) {
+                    overriddenStates[id] = important ? 2 : 1;
+                    overriddenGenerations[id] = generation;
+                }
+            }
+        }
+        /**
          * validate a declaration that is not validated by the parser, with the syntax of the property or of the
          * descriptor. true if the declaration is valid
          * @param declaration
@@ -38998,13 +39840,18 @@
         validate(declaration, name) {
             const arena = this.arena;
             if (arena.flags[declaration] & exports.EnumAstNodeStatus.Unvalidated) {
-                const syntaxRules = this.descriptors?.[lowercase(name)] ??
-                    getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(name));
+                // the lowercase name of the declaration: the cached lowercase id, the name is not read
+                const lower = arena.name[declaration] !== 0
+                    ? arena.resolveString(arena.lowerStringId(arena.name[declaration]))
+                    : lowercase(name);
+                const syntaxRules = this.descriptors?.[lower] ?? getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lower);
                 if (syntaxRules != null) {
-                    arena.flags[declaration] |=
-                        (isValidDeclarationValue(arena, syntaxRules, declaration, this.options)
-                            ? exports.EnumAstNodeStatus.Validated
-                            : exports.EnumAstNodeStatus.ValidationFailed) & ~exports.EnumAstNodeStatus.Unvalidated;
+                    // the state replaces `Unvalidated`: `ValidationFailed`, not `Unvalidated | ValidationFailed`
+                    arena.flags[declaration] =
+                        (arena.flags[declaration] & ~exports.EnumAstNodeStatus.Unvalidated) |
+                            (isValidDeclarationValue(arena, syntaxRules, declaration, this.options)
+                                ? exports.EnumAstNodeStatus.Validated
+                                : exports.EnumAstNodeStatus.ValidationFailed);
                 }
             }
             return (arena.flags[declaration] & exports.EnumAstNodeStatus.Validated) !== 0;
@@ -39072,10 +39919,10 @@
          * preserved): the declarations of the group that follow it are not merged with the declarations that precede it,
          * they are not moved before it. `transition: opacity 1s; transition: foo(1) 2s; transition: color 3s` was
          * `transition: color 3s; transition: foo(1) 2s`, the declaration that is not valid for the validator was last
-         * @param name the name of the declaration
+         * @param name the lowercase name of the declaration
          */
         closeGroupOf(name) {
-            const group = groupOf(lowercase(name));
+            const group = groupOf(name);
             if (group === undefined) {
                 return;
             }
@@ -39190,7 +40037,7 @@
             // declarations are ignored, `animation-timing-function` has a special meaning in a keyframe
             const styleDeclarations = arena.dataTypes[ast] === exports.EnumToken.RuleNodeType ||
                 (arena.dataTypes[ast] === exports.EnumToken.AtRuleNodeType &&
-                    styleAtRules.has(lowercase(arena.resolveString(arena.name[ast]))));
+                    styleAtRules.has(arena.resolveString(arena.lowerStringId(arena.name[ast]))));
             if (arena.dataTypes[ast] === exports.EnumToken.AtRuleNodeType) {
                 switch (arena.resolveString(arena.name[ast])) {
                     case "function":
@@ -39214,6 +40061,8 @@
                 let first = 0;
                 // at-rule without a block that ends the segment
                 let boundary = 0;
+                // the declarations of the segment and their leading comments, in order
+                const nodes = [];
                 // the declarations (with their leading comments) are moved into the property list,
                 // the rules (with their leading comments) stay in place
                 while (child !== 0) {
@@ -39238,7 +40087,7 @@
                         for (let node = child; node !== next;) {
                             const nextNode = arena.nextSibling[node];
                             arena.detach(node);
-                            list.addDeclaration(node);
+                            nodes.push(node);
                             node = nextNode;
                         }
                     }
@@ -39248,6 +40097,16 @@
                     child = next;
                 }
                 if (hasDeclarations) {
+                    // the declarations overridden by a valid declaration that follows them are removed, from the last to
+                    // the first: the overridden declarations are not validated
+                    if (!doNotSort) {
+                        list.removeOverridden(nodes);
+                    }
+                    for (const node of nodes) {
+                        if (node !== 0) {
+                            list.addDeclaration(node);
+                        }
+                    }
                     // the declarations are inserted before the rules of the segment
                     const reference = first !== 0 ? first : boundary;
                     for (const node of list) {
@@ -39338,8 +40197,11 @@
                             set.add(value);
                             if (parent != null) {
                                 const name = arena.resolveString(arena.stringValue[value]);
-                                const shouldEvaluate = typ === exports.EnumToken.MathFunctionTokenType ||
-                                    (typ === exports.EnumToken.FunctionTokenType && mathFuncs.includes(name));
+                                // a malformed expression that a substituted function may complete is not evaluated:
+                                // `calc(1px var(--op) 2px)`, see parseDeclaration()
+                                const shouldEvaluate = (arena.flags[value] & exports.EnumAstNodeStatus.Malformed) === 0 &&
+                                    (typ === exports.EnumToken.MathFunctionTokenType ||
+                                        (typ === exports.EnumToken.FunctionTokenType && mathFuncs.includes(name)));
                                 if (shouldEvaluate) {
                                     // the value is kept if the computed value is longer: calc(asin(2) * 1px)
                                     const length = renderedLength$1(arena, value);
@@ -41887,6 +42749,15 @@
          * true if the rules are allowed in the block of an at-rule (by name, without `@`), see `parseSelector()`
          */
         StringDerived[StringDerived["AtRuleAcceptsRules"] = 3] = "AtRuleAcceptsRules";
+        /**
+         * the pseudo class or pseudo element (`:name`, `::name`) is known, as a pseudo and as a pseudo function (`:name()`),
+         * see `knownPseudo()`
+         */
+        StringDerived[StringDerived["KnownPseudo"] = 4] = "KnownPseudo";
+        /**
+         * the unit of a dimension is known, see `isKnownUnit()`
+         */
+        StringDerived[StringDerived["KnownUnit"] = 5] = "KnownUnit";
     })(StringDerived || (StringDerived = {}));
     /**
      * builds a string from code units, strings and interned strings, then interns it: no string is created
@@ -43011,7 +43882,7 @@
         const members = [];
         for (const selector of optimized.selector) {
             // the parts that follow the prefix. the whitespace around the combinators is removed
-            const suffix = (selector[0] === "&" ? selector.slice(1) : selector.slice()).filter((part, index, parts) => part.trim() !== "" ||
+            const suffix = (selector[0] === "&" ? selector.slice(1) : selector).filter((part, index, parts) => part.trim() !== "" ||
                 (!combinators.includes(parts[index - 1]) && !combinators.includes(parts[index + 1])));
             // the prefix itself
             if (suffix.length === 0) {
@@ -43190,7 +44061,8 @@
                                 arena.stringValue[node] = arena.internString(slice.reduce(renderPrelude, ""));
                             }
                         }
-                        if (["all", ""].includes(arena.resolveString(arena.stringValue[node]))) {
+                        if (arena.stringEquals(arena.stringValue[node], "all") ||
+                            arena.stringEquals(arena.stringValue[node], "")) {
                             // the node is replaced by its children
                             cursor = arena.firstChild[node] || arena.nextSibling[node];
                             arena.moveChildren(node, ast, node);
@@ -43425,7 +44297,7 @@
                                 else if (options.mergeRules !== false &&
                                     options.mergeRules !== exports.MergeRulesEnum.None &&
                                     nodeType === previousType &&
-                                    [exports.EnumToken.KeyframesRuleNodeType, exports.EnumToken.RuleNodeType].includes(nodeType)) {
+                                    (nodeType === exports.EnumToken.KeyframesRuleNodeType || nodeType === exports.EnumToken.RuleNodeType)) {
                                     const intersect = diff(arena, previous, node, options, context);
                                     if (intersect != null) {
                                         // [result, node2] take the place of node1 (previous), node1 takes the place of node2 (node)
@@ -43659,7 +44531,7 @@
             selector: selector.reduce((acc, curr) => {
                 let hasCompound = true;
                 if (hasCompound && curr.length > 0) {
-                    hasCompound = !["&"].concat(combinators).includes(curr[0].charAt(0));
+                    hasCompound = curr[0].charAt(0) !== "&" && !combinators.includes(curr[0].charAt(0));
                 }
                 // @ts-ignore
                 if (hasCompound && curr[0] === " ") {
@@ -43678,7 +44550,7 @@
                 acc.push(hasCompound ? ["&"].concat(curr) : curr);
                 return acc;
             }, []),
-            reducible: selector.every((selector) => ![">", "+", "~", "&"].includes(selector[0])),
+            reducible: selector.every((selector) => selector[0] !== ">" && selector[0] !== "+" && selector[0] !== "~" && selector[0] !== "&"),
         };
     }
     /**
@@ -43808,7 +44680,7 @@
             break;
         }
         if (hasCompoundSelector && curr.length > 0) {
-            hasCompoundSelector = !["&"].concat(combinators).includes(curr[0].charAt(0));
+            hasCompoundSelector = curr[0].charAt(0) !== "&" && !combinators.includes(curr[0].charAt(0));
         }
         if (curr[0] === ":is(") {
             let canReduce = true;
@@ -44001,6 +44873,11 @@
         // @ts-ignore
         let nSel = match.selector2.reduce(reducer, []).join(",");
         const wrapper = arena.cloneNode(previous);
+        // the selector of the wrapper is the common part of both selectors: it has no unknown pseudo (see diff()) when one
+        // of the selectors has none
+        if (!(arena.flags[node] & exports.EnumAstNodeStatus.Unknown)) {
+            arena.flags[wrapper] &= ~exports.EnumAstNodeStatus.Unknown;
+        }
         // inlined: arena.setSelector(wrapper, match.match.reduce(reducer, []).join(","))
         // @ts-ignore
         arena.name[wrapper] = arena.internString(match.match.reduce(reducer, []).join(","));
@@ -44179,6 +45056,12 @@
         // the declarations of a rule that applies a mixin are not moved: `@apply` inserts declarations at its position,
         // the declarations that follow it override them
         if (hasAtRuleStatement(arena, n1) || hasAtRuleStatement(arena, n2)) {
+            return null;
+        }
+        // a rule whose selector contains an unknown pseudo class or pseudo element (preserved in lenient mode) is not
+        // merged: a browser that does not support the pseudo drops the whole selector list, the merged rule would not
+        // apply to the selectors of the other rule. `.a{color:red} b:foo{color:red}` is not `.a,b:foo{color:red}`
+        if ((arena.flags[n1] | arena.flags[n2]) & exports.EnumAstNodeStatus.Unknown) {
             return null;
         }
         // only the rules that have the same declarations are merged: the rules that have a different number of
@@ -45197,6 +46080,12 @@
          */
         errors = new Map();
         /**
+         * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
+         * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
+         * removed from the map again when it is recycled
+         */
+        errorMarks = new Uint8Array(0);
+        /**
          * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
          */
         freeList = 0;
@@ -45311,7 +46200,8 @@
             // the 32 bits view: no bigint
             this.spans32[id << 1] = 0;
             this.spans32[(id << 1) + 1] = 0;
-            if (this.errors.size > 0) {
+            if (id < this.errorMarks.length && this.errorMarks[id] !== 0) {
+                this.errorMarks[id] = 0;
                 this.errors.delete(id);
             }
             this.nextSibling[id] = this.freeList;
@@ -46978,6 +47868,7 @@
             this.spans = spans;
             this.spans32 = new Uint32Array(spans.buffer);
             this.errors = nodeErrors;
+            this.markAllErrors();
             this.current = next - 1;
             this.freeList = 0;
             return mapping;
@@ -47051,6 +47942,29 @@
             return this.compact(errors);
         }
         /**
+         * store the errors of an id and mark it, see `errorMarks`
+         * @param id
+         * @param errors
+         */
+        setErrorList(id, errors) {
+            if (id >= this.errorMarks.length) {
+                const marks = new Uint8Array(Math.max(id + 1, this.errorMarks.length * 2, 1024));
+                marks.set(this.errorMarks);
+                this.errorMarks = marks;
+            }
+            this.errorMarks[id] = 1;
+            this.errors.set(id, errors);
+        }
+        /**
+         * mark every id of {@link errors}: the map is replaced
+         */
+        markAllErrors() {
+            this.errorMarks = new Uint8Array(0);
+            for (const [id, errors] of this.errors) {
+                this.setErrorList(id, errors);
+            }
+        }
+        /**
          * Set the validation errors of a node. null or an empty list removes them
          *
          * @param id
@@ -47062,7 +47976,7 @@
                 this.errors.delete(id);
             }
             else {
-                this.errors.set(id, errors);
+                this.setErrorList(id, errors);
             }
         }
         /**
@@ -47128,6 +48042,7 @@
             this.current = properties.current;
             this.stringTable.import(properties.strings);
             this.errors = new Map(properties.errors);
+            this.markAllErrors();
         }
         /**
          * link a node before a reference node of the given parent
@@ -47374,7 +48289,7 @@
                 this.appendTokenList(id, tokens);
             }
             if (errors != null && errors.length > 0) {
-                this.errors.set(id, errors);
+                this.setErrorList(id, errors);
             }
             return id;
         }
@@ -47400,7 +48315,7 @@
                 this.appendTokenList(id, tokens);
             }
             if (errors != null && errors.length > 0) {
-                this.errors.set(id, errors);
+                this.setErrorList(id, errors);
             }
             return id;
         }
@@ -47422,7 +48337,7 @@
                 this.appendTokenList(id, val);
             }
             if (errors != null && errors.length > 0) {
-                this.errors.set(id, errors);
+                this.setErrorList(id, errors);
             }
             return id;
         }
@@ -47875,7 +48790,7 @@
             this.flags[target] = this.flags[id];
             this.copySpan(target, id);
             if (this.errors.size > 0 && this.errors.has(id)) {
-                this.errors.set(target, this.errors.get(id));
+                this.setErrorList(target, this.errors.get(id));
             }
             return target;
         }
@@ -47905,7 +48820,7 @@
                 this.optimized.set(target, this.optimized.get(id));
             }
             if (this.errors.size > 0 && this.errors.has(id)) {
-                this.errors.set(target, this.errors.get(id));
+                this.setErrorList(target, this.errors.get(id));
             }
             const isNode = (flags & (exports.EnumAstNodeStatus.HasChildren | exports.EnumAstNodeStatus.HasValues)) !== 0;
             // declaration values are cloned only when requested
@@ -47955,7 +48870,7 @@
                 this.setLocation(target, source.sources[source.getSourceId(id)] ?? 0, source.getSpanStart(id), source.getSpanEnd(id));
             }
             if (source.errors.has(id)) {
-                this.errors.set(target, source.errors.get(id));
+                this.setErrorList(target, source.errors.get(id));
             }
             let token = source.firstToken[id];
             while (token !== 0) {
@@ -48240,7 +49155,7 @@
             }
             const errors = node.errors;
             if (errors != null && errors.length > 0) {
-                this.errors.set(id, errors);
+                this.setErrorList(id, errors);
             }
             if (Array.isArray(node.chi) && this.flags[id] & exports.EnumAstNodeStatus.HasChildren) {
                 for (const child of node.chi) {
@@ -48636,7 +49551,7 @@
             ? "cmyk"
             : name.startsWith("xyz")
                 ? "xyz"
-                : ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "rgb"].some((t) => equalsIgnoreCase(t, name))
+                : ["rgb", ...predefinedRgbColorSpaces].some((t) => equalsIgnoreCase(t, name))
                     ? "rgb"
                     : name.slice(-3);
     }
@@ -48701,433 +49616,6 @@
         "vmin",
         "vw",
     ];
-    // https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
-    // https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
-    const pseudoAliasMap = {
-        "-moz-center": "center",
-        "-webkit-center": "center",
-        "-ms-grid-columns": "grid-template-columns",
-        "-ms-grid-rows": "grid-template-rows",
-        "-ms-grid-row": "grid-row-start",
-        "-ms-grid-column": "grid-column-start",
-        "-ms-grid-row-align": "align-self",
-        "-ms-grid-row-span": "grid-row-end",
-        "-ms-grid-column-span": "grid-column-end",
-        "-ms-grid-column-align": "justify-self",
-        ":-ms-input-placeholder": "::placeholder",
-        "::-ms-input-placeholder": "::placeholder",
-        ":-moz-any()": ":is",
-        "-moz-user-modify": "user-modify",
-        "-webkit-match-parent": "match-parent",
-        "-moz-background-clip": "background-clip",
-        "-moz-background-origin": "background-origin",
-        "-ms-input-placeholder": "placeholder",
-        ":-webkit-autofill": ":autofill",
-        ":-webkit-any()": ":is",
-        "::-webkit-input-placeholder": "::placeholder",
-        "::-webkit-file-upload-button": "::file-selector-button",
-        "::-moz-placeholder": "::placeholder",
-        ":-webkit-any-link": ":any-link",
-        "-webkit-border-after": "border-block-end",
-        "-webkit-border-after-color": "border-block-end-color",
-        "-webkit-border-after-style": "border-block-end-style",
-        "-webkit-border-after-width": "border-block-end-width",
-        "-webkit-border-before": "border-block-start",
-        "-webkit-border-before-color": "border-block-start-color",
-        "-webkit-border-before-style": "border-block-start-style",
-        "-webkit-border-before-width": "border-block-start-width",
-        "-webkit-border-end": "border-inline-end",
-        "-webkit-border-end-color": "border-inline-end-color",
-        "-webkit-border-end-style": "border-inline-end-style",
-        "-webkit-border-end-width": "border-inline-end-width",
-        "-webkit-border-start": "border-inline-start",
-        "-webkit-border-start-color": "border-inline-start-color",
-        "-webkit-border-start-style": "border-inline-start-style",
-        "-webkit-border-start-width": "border-inline-start-width",
-        "-webkit-box-align": "align-items",
-        "-webkit-box-direction": "flex-direction",
-        "-webkit-box-flex": "flex-grow",
-        "-webkit-box-lines": "flex-flow",
-        "-webkit-box-ordinal-group": "order",
-        "-webkit-box-orient": "flex-direction",
-        "-webkit-box-pack": "justify-content",
-        "-webkit-column-break-after": "break-after",
-        "-webkit-column-break-before": "break-before",
-        "-webkit-column-break-inside": "break-inside",
-        "-webkit-font-feature-settings": "font-feature-settings",
-        "-webkit-hyphenate-character": "hyphenate-character",
-        "-webkit-initial-letter": "initial-letter",
-        "-webkit-margin-end": "margin-inline-end",
-        "-webkit-margin-start": "margin-inline-start",
-        "-webkit-padding-after": "padding-block-end",
-        "-webkit-padding-before": "padding-block-start",
-        "-webkit-padding-end": "padding-inline-end",
-        "-webkit-padding-start": "padding-inline-start",
-        "-webkit-min-device-pixel-ratio": "min-resolution",
-        "-webkit-max-device-pixel-ratio": "max-resolution",
-        "-webkit-font-smoothing": "font-smooth",
-        "-webkit-line-clamp": "line-clamp",
-        ":-webkit-autofill-strong-password": ":autofill",
-        ":-webkit-full-page-media": ":fullscreen",
-        ":-webkit-full-screen": ":fullscreen",
-        ":-webkit-full-screen-ancestor": ":fullscreen",
-        ":-webkit-full-screen-document": ":fullscreen",
-        ":-webkit-full-screen-controls-hidden": ":fullscreen",
-        "-moz-background-inline-policy": "box-decoration-break",
-        "-moz-background-size": "background-size",
-        "-moz-border-end": "border-inline-end",
-        "-moz-border-end-color": "border-inline-end-color",
-        "-moz-border-end-style": "border-inline-end-style",
-        "-moz-border-end-width": "border-inline-end-width",
-        "-moz-border-image": "border-image",
-        "-moz-border-start": "border-inline-start",
-        "-moz-border-start-color": "border-inline-start-color",
-        "-moz-border-start-style": "border-inline-start-style",
-        "-moz-border-start-width": "border-inline-start-width",
-        "-moz-column-count": "column-count",
-        "-moz-column-fill": "column-fill",
-        "-moz-column-gap": "column-gap",
-        "-moz-column-width": "column-width",
-        "-moz-column-rule": "column-rule",
-        "-moz-column-rule-width": "column-rule-width",
-        "-moz-column-rule-style": "column-rule-style",
-        "-moz-column-rule-color": "column-rule-color",
-        "-moz-margin-end": "margin-inline-end",
-        "-moz-margin-start": "margin-inline-start",
-        "-moz-opacity": "opacity",
-        "-moz-outline": "outline",
-        "-moz-outline-color": "outline-color",
-        "-moz-outline-offset": "outline-offset",
-        "-moz-outline-style": "outline-style",
-        "-moz-outline-width": "outline-width",
-        "-moz-padding-end": "padding-inline-end",
-        "-moz-padding-start": "padding-inline-start",
-        "-moz-tab-size": "tab-size",
-        "-moz-text-align-last": "text-align-last",
-        "-moz-text-decoration-color": "text-decoration-color",
-        "-moz-text-decoration-line": "text-decoration-line",
-        "-moz-text-decoration-style": "text-decoration-style",
-        "-moz-transition": "transition",
-        "-moz-transition-delay": "transition-delay",
-        "-moz-transition-duration": "transition-duration",
-        "-moz-transition-property": "transition-property",
-        "-moz-transition-timing-function": "transition-timing-function",
-        "-moz-user-select": "user-select",
-        "-moz-initial": "initial",
-        "-moz-linear-gradient()": "linear-gradient",
-        "-moz-radial-gradient()": "radial-gradient",
-        "-moz-element()": "element",
-        "-moz-crisp-edges": "crisp-edges",
-        "-moz-calc()": "calc",
-        "-moz-min-content": "min-content",
-        "-moz-fit-content": "fit-content",
-        "-moz-max-content": "max-content",
-        "-moz-available": "stretch",
-        ":-moz-any-link": ":any-link",
-        ":-moz-full-screen": ":fullscreen",
-        ":-moz-full-screen-ancestor": ":fullscreen",
-        ":-moz-placeholder": ":placeholder-shown",
-        ":-moz-read-only": ":read-only",
-        ":-moz-read-write": ":read-write",
-        ":-moz-submit-invalid": ":invalid",
-        ":-moz-ui-invalid": ":user-invalid",
-        ":-moz-ui-valid": ":user-valid",
-        "::-moz-selection": "::selection",
-    };
-    // https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
-    // https://developer.mozilla.org/en-US/docs/Web/CSS/::-webkit-scrollbar
-    // export const webkitExtensions = new Set([
-    //     "-webkit-app-region",
-    //     "-webkit-border-horizontal-spacing",
-    //     "-webkit-border-vertical-spacing",
-    //     "-webkit-box-reflect",
-    //     "-webkit-column-axis",
-    //     "-webkit-column-progression",
-    //     "-webkit-cursor-visibility",
-    //     "-webkit-font-smoothing",
-    //     "-webkit-hyphenate-limit-after",
-    //     "-webkit-hyphenate-limit-before",
-    //     "-webkit-hyphenate-limit-lines",
-    //     "-webkit-line-align",
-    //     "-webkit-line-box-contain",
-    //     "-webkit-line-clamp",
-    //     "-webkit-line-grid",
-    //     "-webkit-line-snap",
-    //     "-webkit-locale",
-    //     "-webkit-logical-height",
-    //     "-webkit-logical-width",
-    //     "-webkit-margin-after",
-    //     "-webkit-margin-before",
-    //     "-webkit-mask-box-image-outset",
-    //     "-webkit-mask-box-image-repeat",
-    //     "-webkit-mask-box-image-slice",
-    //     "-webkit-mask-box-image-source",
-    //     "-webkit-mask-box-image-width",
-    //     "-webkit-mask-box-image",
-    //     "-webkit-mask-composite",
-    //     "-webkit-mask-position-x",
-    //     "-webkit-mask-position-y",
-    //     "-webkit-mask-repeat-x",
-    //     "-webkit-mask-repeat-y",
-    //     "-webkit-mask-source-type",
-    //     "-webkit-max-logical-height",
-    //     "-webkit-max-logical-width",
-    //     "-webkit-min-logical-height",
-    //     "-webkit-min-logical-width",
-    //     "-webkit-nbsp-mode",
-    //     "-webkit-match-parent",
-    //     "-webkit-perspective-origin-x",
-    //     "-webkit-perspective-origin-y",
-    //     "-webkit-rtl-ordering",
-    //     "-webkit-tap-highlight-color",
-    //     "-webkit-text-decoration-skip",
-    //     "-webkit-text-decorations-in-effect",
-    //     "-webkit-text-fill-color",
-    //     "-webkit-text-security",
-    //     "-webkit-text-stroke-color",
-    //     "-webkit-text-stroke-width",
-    //     "-webkit-text-stroke",
-    //     "-webkit-text-zoom",
-    //     "-webkit-touch-callout",
-    //     "-webkit-transform-origin-x",
-    //     "-webkit-transform-origin-y",
-    //     "-webkit-transform-origin-z",
-    //     "-webkit-user-drag",
-    //     "-webkit-user-modify",
-    //     "-webkit-border-after",
-    //     "-webkit-border-after-color",
-    //     "-webkit-border-after-style",
-    //     "-webkit-border-after-width",
-    //     "-webkit-border-before",
-    //     "-webkit-border-before-color",
-    //     "-webkit-border-before-style",
-    //     "-webkit-border-before-width",
-    //     "-webkit-border-end",
-    //     "-webkit-border-end-color",
-    //     "-webkit-border-end-style",
-    //     "-webkit-border-end-width",
-    //     "-webkit-border-start",
-    //     "-webkit-border-start-color",
-    //     "-webkit-border-start-style",
-    //     "-webkit-border-start-width",
-    //     "-webkit-box-align",
-    //     "-webkit-box-direction",
-    //     "-webkit-box-flex-group",
-    //     "-webkit-box-flex",
-    //     "-webkit-box-lines",
-    //     "-webkit-box-ordinal-group",
-    //     "-webkit-box-orient",
-    //     "-webkit-box-pack",
-    //     "-webkit-column-break-after",
-    //     "-webkit-column-break-before",
-    //     "-webkit-column-break-inside",
-    //     "-webkit-font-feature-settings",
-    //     "-webkit-hyphenate-character",
-    //     "-webkit-initial-letter",
-    //     "-webkit-margin-end",
-    //     "-webkit-margin-start",
-    //     "-webkit-padding-after",
-    //     "-webkit-padding-before",
-    //     "-webkit-padding-end",
-    //     "-webkit-padding-start",
-    //     "-webkit-fill-available",
-    //     ":-webkit-animating-full-screen-transition",
-    //     ":-webkit-any",
-    //     ":-webkit-any-link",
-    //     ":-webkit-autofill",
-    //     ":-webkit-autofill-strong-password",
-    //     ":-webkit-drag",
-    //     ":-webkit-full-page-media",
-    //     ":-webkit-full-screen*",
-    //     ":-webkit-full-screen-ancestor",
-    //     ":-webkit-full-screen-document",
-    //     ":-webkit-full-screen-controls-hidden",
-    //     "::-webkit-file-upload-button*",
-    //     "::-webkit-inner-spin-button",
-    //     "::-webkit-input-placeholder",
-    //     "::-webkit-meter-bar",
-    //     "::-webkit-meter-even-less-good-value",
-    //     "::-webkit-meter-inner-element",
-    //     "::-webkit-meter-optimum-value",
-    //     "::-webkit-meter-suboptimum-value",
-    //     "::-webkit-progress-bar",
-    //     "::-webkit-progress-inner-element",
-    //     "::-webkit-progress-value",
-    //     "::-webkit-search-cancel-button",
-    //     "::-webkit-search-results-button",
-    //     "::-webkit-slider-runnable-track",
-    //     "::-webkit-slider-thumb",
-    //     "-webkit-animation",
-    //     "-webkit-device-pixel-ratio",
-    //     "-webkit-transform-2d",
-    //     "-webkit-transform-3d",
-    //     "-webkit-transition",
-    //     "::-webkit-scrollbar",
-    //     "::-webkit-scrollbar-button",
-    //     "::-webkit-scrollbar",
-    //     "::-webkit-scrollbar-thumb",
-    //     "::-webkit-scrollbar-track",
-    //     "::-webkit-scrollbar-track-piece",
-    //     "::-webkit-scrollbar:vertical",
-    //     "::-webkit-scrollbar-corner ",
-    //     "::-webkit-resizer",
-    //     ":vertical",
-    //     ":horizontal",
-    // ]);
-    // https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
-    // export const mozExtensions = new Set([
-    //     "-moz-box-align",
-    //     "-moz-box-direction",
-    //     "-moz-box-flex",
-    //     "-moz-box-ordinal-group",
-    //     "-moz-box-orient",
-    //     "-moz-box-pack",
-    //     "-moz-float-edge",
-    //     "-moz-force-broken-image-icon",
-    //     "-moz-image-region",
-    //     "-moz-orient",
-    //     "-moz-osx-font-smoothing",
-    //     "-moz-user-focus",
-    //     "-moz-user-input",
-    //     "-moz-user-modify",
-    //     "-moz-animation",
-    //     "-moz-animation-delay",
-    //     "-moz-animation-direction",
-    //     "-moz-animation-duration",
-    //     "-moz-animation-fill-mode",
-    //     "-moz-animation-iteration-count",
-    //     "-moz-animation-name",
-    //     "-moz-animation-play-state",
-    //     "-moz-animation-timing-function",
-    //     "-moz-appearance",
-    //     "-moz-backface-visibility",
-    //     "-moz-background-clip",
-    //     "-moz-background-origin",
-    //     "-moz-background-inline-policy",
-    //     "-moz-background-size",
-    //     "-moz-border-end",
-    //     "-moz-border-end-color",
-    //     "-moz-border-end-style",
-    //     "-moz-border-end-width",
-    //     "-moz-border-image",
-    //     "-moz-border-start",
-    //     "-moz-border-start-color",
-    //     "-moz-border-start-style",
-    //     "-moz-border-start-width",
-    //     "-moz-box-sizing",
-    //     "clip-path",
-    //     "-moz-column-count",
-    //     "-moz-column-fill",
-    //     "-moz-column-gap",
-    //     "-moz-column-width",
-    //     "-moz-column-rule",
-    //     "-moz-column-rule-width",
-    //     "-moz-column-rule-style",
-    //     "-moz-column-rule-color",
-    //     "filter",
-    //     "-moz-font-feature-settings",
-    //     "-moz-font-language-override",
-    //     "-moz-hyphens",
-    //     "-moz-margin-end",
-    //     "-moz-margin-start",
-    //     "mask",
-    //     "-moz-opacity",
-    //     "-moz-outline",
-    //     "-moz-outline-color",
-    //     "-moz-outline-offset",
-    //     "-moz-outline-style",
-    //     "-moz-outline-width",
-    //     "-moz-padding-end",
-    //     "-moz-padding-start",
-    //     "-moz-perspective",
-    //     "-moz-perspective-origin",
-    //     "pointer-events",
-    //     "-moz-tab-size",
-    //     "-moz-text-align-last",
-    //     "-moz-text-decoration-color",
-    //     "-moz-text-decoration-line",
-    //     "-moz-text-decoration-style",
-    //     "-moz-text-size-adjust",
-    //     "-moz-transform",
-    //     "-moz-transform-origin",
-    //     "-moz-transform-style",
-    //     "-moz-transition",
-    //     "-moz-transition-delay",
-    //     "-moz-transition-duration",
-    //     "-moz-transition-property",
-    //     "-moz-transition-timing-function",
-    //     "-moz-user-select",
-    //     "-moz-initial",
-    //     "-moz-appearance",
-    //     "-moz-linear-gradient",
-    //     "-moz-radial-gradient",
-    //     "-moz-element",
-    //     "-moz-image-rect",
-    //     "::-moz-anonymous-block",
-    //     "::-moz-anonymous-positioned-block",
-    //     ":-moz-any",
-    //     ":-moz-any-link",
-    //     ":-moz-broken",
-    //     "::-moz-canvas",
-    //     "::-moz-color-swatch",
-    //     "::-moz-cell-content",
-    //     ":-moz-drag-over",
-    //     ":-moz-first-node",
-    //     "::-moz-focus-inner",
-    //     "::-moz-focus-outer",
-    //     ":-moz-full-screen",
-    //     ":-moz-full-screen-ancestor",
-    //     ":-moz-handler-blocked",
-    //     ":-moz-handler-crashed",
-    //     ":-moz-handler-disabled",
-    //     "::-moz-inline-table",
-    //     ":-moz-last-node",
-    //     "::-moz-list-bullet",
-    //     "::-moz-list-number",
-    //     ":-moz-loading",
-    //     ":-moz-locale-dir",
-    //     ":-moz-locale-dir",
-    //     ":-moz-lwtheme",
-    //     ":-moz-lwtheme-brighttext",
-    //     ":-moz-lwtheme-darktext",
-    //     "::-moz-meter-bar",
-    //     ":-moz-native-anonymous",
-    //     ":-moz-only-whitespace",
-    //     "::-moz-pagebreak",
-    //     "::-moz-pagecontent",
-    //     ":-moz-placeholder",
-    //     "::-moz-placeholder",
-    //     "::-moz-progress-bar",
-    //     "::-moz-range-progress",
-    //     "::-moz-range-thumb",
-    //     "::-moz-range-track",
-    //     ":-moz-read-only",
-    //     ":-moz-read-write",
-    //     "::-moz-scrolled-canvas",
-    //     "::-moz-scrolled-content",
-    //     "::-moz-selection",
-    //     ":-moz-submit-invalid",
-    //     ":-moz-suppressed",
-    //     "::-moz-svg-foreign-content",
-    //     "::-moz-table",
-    //     "::-moz-table-cell",
-    //     "::-moz-table-column",
-    //     "::-moz-table-column-group",
-    //     "::-moz-table-outer",
-    //     "::-moz-table-row",
-    //     "::-moz-table-row-group",
-    //     ":-moz-ui-invalid",
-    //     ":-moz-ui-valid",
-    //     ":-moz-user-disabled",
-    //     "::-moz-viewport",
-    //     "::-moz-viewport-scroll",
-    //     ":-moz-window-inactive",
-    //     "-moz-device-pixel-ratio",
-    //     "-moz-os-version",
-    //     "-moz-touch-enabled",
-    //     "-moz-windows-glass",
-    //     "-moz-alt-content",
-    // ]);
     // renamed standard properties: the legacy name aliases of webref that are not vendor prefixed (see scripts/webref.ts),
     // updated manually. the vendor prefixed aliases are not renamed: they use the syntax of the standard property (alias)
     const renamedStandardProperties = new Map([
@@ -49138,6 +49626,90 @@
         ["grid-row-gap", "row-gap"],
         ["word-wrap", "overflow-wrap"],
     ]);
+    /**
+     * the known units, lower case: the units of the syntax definitions (`validationUnits`) and the units of the dimension
+     * tokens (lengths, angles, times, frequencies, resolutions, flex). created when it is used: the lists are initialized
+     */
+    let knownUnits = null;
+    /**
+     * true if a unit is known, ignoring the case: `px`, `PX`, `dB`, `cqw`. a declaration whose value contains a dimension
+     * with an unknown unit is unknown (`width: 10foo`): it is preserved in lenient mode, it is rejected otherwise
+     * @param unit
+     */
+    function isKnownUnit(unit) {
+        knownUnits ??= new Set([
+            ...validationUnits,
+            ...dimensionUnits,
+            ...angleUnits,
+            ...timeUnits,
+            ...frequencyUnits,
+            ...resolutionUnits,
+            ...flexUnits,
+        ].map((unit) => unit.toLowerCase()));
+        return knownUnits.has(lowercase(unit));
+    }
+    /**
+     * the arena of the units read by {@link computeKnownUnit}: the function passed to the string table is not a closure
+     */
+    let unitArena = null;
+    /**
+     * see {@link isKnownUnit}
+     * @param id the unit
+     */
+    function computeKnownUnit(id) {
+        return isKnownUnit(unitArena.resolveString(id));
+    }
+    /**
+     * the first dimension whose unit is not known (see {@link isKnownUnit}) in the tokens and in the tokens they contain,
+     * 0 if there is none. the user defined units (`10--a`) are not unknown. the result is computed once per unit
+     * @param arena
+     * @param tokens
+     */
+    function findUnknownUnit(arena, tokens) {
+        for (let i = 0; i < tokens.length; i++) {
+            const found = findUnknownUnitToken(arena, tokens[i]);
+            if (found !== 0) {
+                return found;
+            }
+        }
+        return 0;
+    }
+    /**
+     * see {@link findUnknownUnit}
+     * @param arena
+     * @param token
+     */
+    function findUnknownUnitToken(arena, token) {
+        if (arena.dataTypes[token] === exports.EnumToken.DimensionTokenType && arena.unit[token] !== 0) {
+            const previousUnitArena = unitArena;
+            unitArena = arena;
+            const known = arena.stringDerived(arena.unit[token], 5 /* StringDerived.KnownUnit */, computeKnownUnit);
+            // the arena is not kept after the parse: the previous arena is restored (a nested call)
+            unitArena = previousUnitArena;
+            if (!known) {
+                return token;
+            }
+        }
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            const found = findUnknownUnitToken(arena, child);
+            if (found !== 0) {
+                return found;
+            }
+        }
+        // the tokens of the structured fields (`l`, `r` of an expression, a media feature) and the child tokens, see
+        // AstArena.subTokens(). the children of an ast node are nodes
+        if (!(arena.flags[token] & exports.EnumAstNodeStatus.HasChildren)) {
+            for (let child = arena.firstChild[token]; child !== 0; child = arena.nextSibling[child]) {
+                const found = arena.dataTypes[child] === exports.EnumToken.ListTokenType
+                    ? findUnknownUnit(arena, arena.tokens(child))
+                    : findUnknownUnitToken(arena, child);
+                if (found !== 0) {
+                    return found;
+                }
+            }
+        }
+        return 0;
+    }
     /**
      * the units of each dimension, lower case: the units are case-insensitive (`Q`, `Hz`, `kHz`)
      */
@@ -49152,42 +49724,42 @@
      * @param unit
      */
     function isLengthUnit(unit) {
-        return lengthUnitSet.has(unit.toLowerCase());
+        return lengthUnitSet.has(lowercase(unit));
     }
     /**
      * true if the unit is a resolution unit
      * @param unit
      */
     function isResolutionUnit(unit) {
-        return resolutionUnitSet.has(unit.toLowerCase());
+        return resolutionUnitSet.has(lowercase(unit));
     }
     /**
      * true if the unit is an angle unit
      * @param unit
      */
     function isAngleUnit(unit) {
-        return angleUnitSet.has(unit.toLowerCase());
+        return angleUnitSet.has(lowercase(unit));
     }
     /**
      * true if the unit is a time unit
      * @param unit
      */
     function isTimeUnit(unit) {
-        return timeUnitSet.has(unit.toLowerCase());
+        return timeUnitSet.has(lowercase(unit));
     }
     /**
      * true if the unit is a frequency unit
      * @param unit
      */
     function isFrequencyUnit(unit) {
-        return frequencyUnitSet.has(unit.toLowerCase());
+        return frequencyUnitSet.has(lowercase(unit));
     }
     /**
      * true if the unit is a flex unit
      * @param unit
      */
     function isFlexUnit(unit) {
-        return flexUnitSet.has(unit.toLowerCase());
+        return flexUnitSet.has(lowercase(unit));
     }
     function isLength(arena, dimension) {
         return arena.unit[dimension] !== 0 && isLengthUnit(arena.resolveString(arena.unit[dimension]));
@@ -49375,8 +49947,9 @@
      * @returns
      */
     function isRectangularOrthogonalColorspace(arena, token) {
+        // `<rectangular-color-space>`: the rec2100 color spaces of `color()` are not interpolation color spaces
         return (arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-            colorFuncColorSpace.some((t) => equalsIgnoreCase(t, arena.resolveString(arena.stringValue[token]))));
+            rectangularColorSpaces.some((t) => equalsIgnoreCase(t, arena.resolveString(arena.stringValue[token]))));
     }
     /**
      * Is polar colorspace
@@ -49386,7 +49959,10 @@
      */
     function isPolarColorspace(arena, token) {
         return (arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-            ["hsl", "hwb", "lch", "oklch"].some((t) => equalsIgnoreCase(t, arena.resolveString(arena.stringValue[token]))));
+            (arena.stringEqualsIgnoreCase(arena.stringValue[token], "hsl") ||
+                arena.stringEqualsIgnoreCase(arena.stringValue[token], "hwb") ||
+                arena.stringEqualsIgnoreCase(arena.stringValue[token], "lch") ||
+                arena.stringEqualsIgnoreCase(arena.stringValue[token], "oklch")));
     }
     /**
      * Is ident color
@@ -49397,7 +49973,9 @@
     function isIdentColor(arena, token) {
         return (arena.dataTypes[token] === exports.EnumToken.ColorTokenType &&
             arena.colorType[token] !== exports.ColorType.NONE &&
-            [exports.ColorType.SYS, exports.ColorType.DPSYS, exports.ColorType.LIT].includes(arena.colorType[token]) &&
+            (arena.colorType[token] === exports.ColorType.SYS ||
+                arena.colorType[token] === exports.ColorType.DPSYS ||
+                arena.colorType[token] === exports.ColorType.LIT) &&
             isIdent(arena.resolveString(arena.stringValue[token])));
     }
     /**
@@ -49495,7 +50073,7 @@
                     arena.colorType[token] !== exports.ColorType.DPSYS &&
                     arena.colorType[token] !== exports.ColorType.NON_STD)) &&
             arena.stringValue[token] !== 0) {
-            const name = lowercase(arena.resolveString(arena.stringValue[token]));
+            const name = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
             // a color that contains an invalid color is invalid: `color-mix(in srgb, red, rgb(1 2))`
             for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
                 if (arena.dataTypes[child] === exports.EnumToken.ColorTokenType &&
@@ -49563,7 +50141,12 @@
         if (typ === exports.EnumToken.IdenTokenType || (typ === exports.EnumToken.ColorTokenType && arena.firstToken[token] === 0)) {
             return true;
         }
-        if (typ !== exports.EnumToken.ColorTokenType || arena.colorType[token] === exports.ColorType.CUSTOM_COLOR || hasWildCard(arena, token)) {
+        // a color function that the library does not convert (its color type is not known): `ictcp()`, `jzazbz()`,
+        // `color-hdr()`, the color functions added by the syntax update script
+        if (typ !== exports.EnumToken.ColorTokenType ||
+            arena.colorType[token] === exports.ColorType.NONE ||
+            arena.colorType[token] === exports.ColorType.CUSTOM_COLOR ||
+            hasWildCard(arena, token)) {
             return false;
         }
         const children = [];
@@ -49572,11 +50155,23 @@
                 children.push(t);
             }
         }
-        const name = lowercase(arena.resolveString(arena.stringValue[token]));
+        const name = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
         // a custom color space: `color(from red --custom a b c d)`
         if (name === "color" &&
             children.some((child) => arena.dataTypes[child] === exports.EnumToken.DashedIdenTokenType)) {
             return false;
+        }
+        // a color space that the library does not convert: `color(rec2100-pq 1 0 0)`, `color(from red rec2100-hlg r g b)`
+        if (name === "color") {
+            const relative = children.length > 0 &&
+                arena.dataTypes[children[0]] === exports.EnumToken.IdenTokenType &&
+                equalsIgnoreCase("from", arena.resolveString(arena.stringValue[children[0]]));
+            const colorSpace = children[relative ? 2 : 0];
+            if (colorSpace == null ||
+                arena.dataTypes[colorSpace] !== exports.EnumToken.IdenTokenType ||
+                !convertibleColorSpaces.has(arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace])))) {
+                return false;
+            }
         }
         if (name === "light-dark") {
             return children.every((child) => arena.dataTypes[child] === exports.EnumToken.CommaTokenType || isColor(arena, child));
@@ -49648,6 +50243,10 @@
         if (typ === exports.EnumToken.FunctionTokenType || typ === exports.EnumToken.ColorTokenType) {
             if (arena.firstToken[token] !== 0) {
                 const name = arena.resolveString(arena.stringValue[token]);
+                // a function is a color only when it is a color function: `color: foo(1)` does not match `<color>`
+                if (typ === exports.EnumToken.FunctionTokenType && !colorFunctionNames.has(lowercase(name))) {
+                    return false;
+                }
                 if (name === "light-dark") {
                     const children = filterChildren(arena, token, [
                         exports.EnumToken.IdenTokenType,
@@ -49682,7 +50281,7 @@
                         !components.some((component) => arena.dataTypes[component] === exports.EnumToken.DashedIdenTokenType)) {
                         for (const value of components) {
                             if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType) {
-                                const val = arena.resolveString(arena.stringValue[value]).toLowerCase();
+                                const val = arena.resolveString(arena.lowerStringId(arena.stringValue[value]));
                                 if (
                                 // @ts-expect-error
                                 typeof Math[val.toUpperCase()] !== "number" &&
@@ -49704,7 +50303,7 @@
                                 // inlined: arena.walkValues(arena.tokens(value))
                                 for (const v of new ValueWalker(arena, arena.tokens(value))) {
                                     if (arena.dataTypes[v] === exports.EnumToken.IdenTokenType) {
-                                        val = arena.resolveString(arena.stringValue[v]).toLowerCase();
+                                        val = arena.resolveString(arena.lowerStringId(arena.stringValue[v]));
                                         if (
                                         // @ts-expect-error
                                         typeof Math[val.toUpperCase()] !== "number" &&
@@ -49831,7 +50430,8 @@
                         if (arena.dataTypes[t] === exports.EnumToken.CommaTokenType) {
                             children.push([]);
                         }
-                        else if (![exports.EnumToken.WhitespaceTokenType, exports.EnumToken.CommentTokenType].includes(arena.dataTypes[t])) {
+                        else if (arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
+                            arena.dataTypes[t] !== exports.EnumToken.CommentTokenType) {
                             children[children.length - 1].push(t);
                         }
                     }
@@ -49843,6 +50443,16 @@
                         k++;
                         if (k < children[j].length && arena.dataTypes[children[j][k]] === exports.EnumToken.IdenTokenType) {
                             if (!isRectangularOrthogonalColorspace(arena, children[j][k])) {
+                                // the interpolation color space is a rectangular, a polar or a custom color space:
+                                // `color-mix(in rec2100-pq, red, blue)` is not valid
+                                if (!isPolarColorspace(arena, children[j][k])) {
+                                    errors?.push({
+                                        action: "drop",
+                                        message: "invalid interpolation color space in color-mix()",
+                                        node: children[j][k],
+                                    });
+                                    return false;
+                                }
                                 if (isPolarColorspace(arena, children[j][k++])) {
                                     if (k === children[j].length) ;
                                     else if (arena.dataTypes[children[j][k]] !== exports.EnumToken.IdenTokenType) {
@@ -49896,7 +50506,7 @@
         }
         const typ = arena.dataTypes[token];
         if (typ === exports.EnumToken.IdenTokenType) {
-            const val = arena.resolveString(arena.stringValue[token]).toLowerCase();
+            const val = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
             if (nonStandardColors.has(val)) {
                 arena.dataTypes[token] = exports.EnumToken.ColorTokenType;
                 // inlined: arena.setColorType(token, ColorType.NON_STD)
@@ -50099,7 +50709,7 @@
             typ: exports.EnumToken.DimensionTokenType,
             val: +name.slice(0, index),
             // @ts-ignore
-            unit: getSyntaxConfig().units.find((u) => equalsIgnoreCase(u, unit)) || unit.toLowerCase(),
+            unit: getSyntaxConfig().units.find((u) => equalsIgnoreCase(u, unit)) || lowercase(unit),
         };
         if (Number.isNaN(dimension.val)) {
             return null;
@@ -50211,7 +50821,7 @@
         }
         else {
             // the absolute length units: 1in = 2.54cm = 96px. the units are case-insensitive
-            switch (arena.resolveString(arena.unit[value])?.toLowerCase()) {
+            switch (arena.resolveString(arena.lowerStringId(arena.unit[value]))) {
                 case "cm":
                     result = (val * 96) / 2.54;
                     break;
@@ -52976,7 +53586,7 @@
                         arena.dataTypes[token] !== exports.EnumToken.CommentTokenType);
                     if (filtered.length === 1) {
                         if (arena.dataTypes[filtered[0]] === exports.EnumToken.IdenTokenType &&
-                            "from" === arena.resolveString(arena.stringValue[filtered[0]]).toLowerCase()) {
+                            arena.stringEqualsIgnoreCase(arena.stringValue[filtered[0]], "from")) {
                             arena.resetToken(filtered[0], exports.EnumToken.PercentageTokenType, 0);
                         }
                         else if (arena.dataTypes[filtered[0]] === exports.EnumToken.PercentageTokenType &&
@@ -53045,6 +53655,27 @@
         }
         const all = new Array(tokens.length);
         let write = 0;
+        // the first pseudo class or pseudo element that is not known (see isKnownPseudo()): `b:foo`. 0 if none
+        let unknownPseudo = 0;
+        // the first known pseudo written in a form that is not defined (see pseudoStatus()): `:hover()`. 0 if none
+        let invalidPseudo = 0;
+        /**
+         * record the first unknown pseudo and the first invalid pseudo
+         * @param token
+         * @param isFunction
+         */
+        const checkPseudo = (token, isFunction) => {
+            if (unknownPseudo !== 0 && invalidPseudo !== 0) {
+                return;
+            }
+            const status = pseudoStatus(arena, token, isFunction);
+            if (status === exports.EnumAstNodeStatus.Unknown) {
+                unknownPseudo ||= token;
+            }
+            else if (status === exports.EnumAstNodeStatus.Invalid) {
+                invalidPseudo ||= token;
+            }
+        };
         for (let read = 0; read < tokens.length; read++) {
             let token = tokens[read];
             if (arena.dataTypes[token] === exports.EnumToken.ColonTokenType) {
@@ -53054,6 +53685,7 @@
                     // ":" + name, no string is created
                     arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), arena.stringValue[next]));
                     arena.spanLocation(token, token, next);
+                    checkPseudo(token, false);
                     all[write++] = token;
                     read++;
                     continue;
@@ -53061,11 +53693,10 @@
                 if (arena.dataTypes[next] === exports.EnumToken.FunctionTokenDefType) {
                     // ":" + name, no string is created. `:name()` is a selector function: looked up once per name
                     arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), arena.stringValue[next]));
-                    arena.dataTypes[token] =
-                        selectorFunctionSyntax(arena, token) != null
-                            ? exports.EnumToken.PseudoClassFunctionTokenDefType
-                            : arena.dataTypes[next];
+                    // the arguments of a pseudo function that has no syntax are not validated: `:foo(1)`
+                    arena.dataTypes[token] = exports.EnumToken.PseudoClassFunctionTokenDefType;
                     arena.spanLocation(token, token, next);
+                    checkPseudo(token, true);
                     all[write++] = token;
                     read++;
                     continue;
@@ -53083,6 +53714,7 @@
                     }
                     arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder, arena.stringValue[next]));
                     arena.spanLocation(token, token, next);
+                    checkPseudo(token, false);
                     all[write++] = token;
                     read++;
                     continue;
@@ -53090,11 +53722,10 @@
                 if (arena.dataTypes[next] === exports.EnumToken.FunctionTokenDefType) {
                     // "::" + name, no string is created
                     arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a).appendCode(0x3a), arena.stringValue[next]));
-                    arena.dataTypes[token] =
-                        selectorFunctionSyntax(arena, token) != null
-                            ? exports.EnumToken.PseudoClassFunctionTokenDefType
-                            : exports.EnumToken.FunctionTokenDefType;
+                    // the arguments of a pseudo function that has no syntax are not validated: `::foo(1)`
+                    arena.dataTypes[token] = exports.EnumToken.PseudoClassFunctionTokenDefType;
                     arena.spanLocation(token, token, next);
+                    checkPseudo(token, true);
                     all[write++] = token;
                     read++;
                     continue;
@@ -53152,6 +53783,29 @@
                         }
                         break;
                     case exports.EnumToken.PseudoClassFunctionTokenDefType:
+                        // the arguments of a pseudo function that has no syntax are not validated, they are kept as they
+                        // are: `:foo(a(b) c)`
+                        if (selectorFunctionSyntax(arena, token) == null) {
+                            let depth = 1;
+                            let end = i;
+                            while (depth > 0 && ++end < tokens.length) {
+                                if (isFunctionDefType(arena.dataTypes[tokens[end]]) ||
+                                    arena.dataTypes[tokens[end]] === exports.EnumToken.StartParensTokenType) {
+                                    depth++;
+                                }
+                                else if (arena.dataTypes[tokens[end]] === exports.EnumToken.EndParensTokenType) {
+                                    depth--;
+                                }
+                            }
+                            // the parentheses are balanced, see matchSelectorSyntax()
+                            if (depth === 0) {
+                                arena.spanLocation(token, token, tokens[end]);
+                                tokens.splice(end, 1);
+                                arena.dataTypes[token] = tokensfuncDefMap.get(arena.dataTypes[token]);
+                                arena.setTokenList(token, trimArray(arena, tokens.splice(i + 1, end - i - 1)));
+                            }
+                            break;
+                        }
                         stack.push(token);
                         break;
                     case exports.EnumToken.EndParensTokenType:
@@ -53183,11 +53837,55 @@
                 }
             }
         }
-        const node = arena.createRule(exports.EnumToken.RuleNodeType, simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, result.success && allowed
-            ? exports.EnumAstNodeStatus.Validated
-            : allowed
-                ? exports.EnumAstNodeStatus.Invalid
-                : exports.EnumAstNodeStatus.Disallowed, result.success ? [] : result.errors);
+        let state = !allowed
+            ? exports.EnumAstNodeStatus.Disallowed
+            : result.success
+                ? exports.EnumAstNodeStatus.Validated
+                : exports.EnumAstNodeStatus.Invalid;
+        let nodeErrors = result.success ? [] : result.errors;
+        // a known pseudo written in a form that is not defined is invalid: `:hover()`, `:-webkit-any-link()`, `:not`. the
+        // rule is always dropped
+        if (invalidPseudo !== 0 && state === exports.EnumAstNodeStatus.Validated) {
+            const name = arena.resolveString(arena.stringValue[invalidPseudo]);
+            const error = {
+                action: "drop",
+                message: arena.dataTypes[invalidPseudo] === exports.EnumToken.PseudoClassFunctionTokenDefType ||
+                    arena.dataTypes[invalidPseudo] === exports.EnumToken.PseudoClassFuncTokenType
+                    ? `unexpected arguments: ${name} is not a pseudo function`
+                    : `missing arguments: ${name}() is a pseudo function`,
+                node: invalidPseudo,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(invalidPseudo))
+                location: [
+                    options.source.file,
+                    ...options.source.lineStarts.getOffsets(arena.getSpanStart(invalidPseudo)),
+                ],
+            };
+            state = exports.EnumAstNodeStatus.Invalid;
+            nodeErrors = [error];
+            errors.push(error);
+        }
+        // a selector that contains an unknown pseudo class or pseudo element is preserved in lenient mode, the rule is
+        // rejected otherwise (`lenient: false`), whatever the value of `validation`. a malformed selector is always dropped
+        if (unknownPseudo !== 0 && state === exports.EnumAstNodeStatus.Validated) {
+            const error = {
+                action: options.lenient === false ? "drop" : "ignore",
+                message: arena.resolveString(arena.stringValue[unknownPseudo]).startsWith("::")
+                    ? "unknown pseudo-element"
+                    : "unknown pseudo-class",
+                node: unknownPseudo,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(unknownPseudo))
+                location: [
+                    options.source.file,
+                    ...options.source.lineStarts.getOffsets(arena.getSpanStart(unknownPseudo)),
+                ],
+            };
+            state = exports.EnumAstNodeStatus.Unknown;
+            nodeErrors = [error];
+            if (options.lenient === false) {
+                errors.push(error);
+            }
+        }
+        const node = arena.createRule(exports.EnumToken.RuleNodeType, simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, state, nodeErrors);
         // inlined: arena.getSource(tokens[0])
         arena.setLocation(node, arena.sources[arena.getSourceId(tokens[0])] ?? 0, arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
         return node;
@@ -53251,6 +53949,67 @@
             }
         }
         return false;
+    }
+    /**
+     * the pseudo is known as a pseudo class or a pseudo element: `:hover`, see {@link knownPseudo}
+     */
+    const KNOWN_PSEUDO = 1;
+    /**
+     * the pseudo is known as a pseudo function: `:not()`, see {@link knownPseudo}
+     */
+    const KNOWN_PSEUDO_FUNCTION = 2;
+    /**
+     * true if a pseudo class or a pseudo element is known, ignoring the case: it is defined by the syntaxes
+     * ({@link ValidationSyntaxGroupEnum.Selectors}), it is a vendor prefixed alias of a standard pseudo
+     * ({@link pseudoAliasMap}: `::-webkit-input-placeholder`), or its name without the vendor prefix is defined
+     * (`::-moz-selection` is `::selection`). an unknown pseudo is preserved in lenient mode (`lenient: true`), the rule
+     * that contains it is rejected otherwise
+     * @param name the pseudo, with its colons: `:hover`, `::before`, `:not()` for a pseudo function
+     */
+    function isKnownPseudo(name) {
+        const key = lowercase(name);
+        const selectors = getSyntaxConfig().selectors;
+        if (selectors[key] != null || key in pseudoAliasMap) {
+            return true;
+        }
+        // the vendor prefixed pseudo of a known pseudo: `::-moz-selection`
+        const matches = key.match(/^(::?)-[a-z]+-(.+)$/);
+        return matches != null && selectors[matches[1] + matches[2]] != null;
+    }
+    /**
+     * the arena of the pseudo names read by {@link computeKnownPseudo}: the function passed to the string table is not a
+     * closure
+     */
+    let pseudoArena = null;
+    /**
+     * the known forms of a pseudo name (`:name`), see {@link KNOWN_PSEUDO} and {@link KNOWN_PSEUDO_FUNCTION}
+     * @param id the pseudo name, with its colons
+     */
+    function computeKnownPseudo(id) {
+        const name = pseudoArena.resolveString(id);
+        return (isKnownPseudo(name) ? KNOWN_PSEUDO : 0) | (isKnownPseudo(name + "()") ? KNOWN_PSEUDO_FUNCTION : 0);
+    }
+    /**
+     * the status of a pseudo class, a pseudo element or a pseudo function (see {@link isKnownPseudo}), computed once per
+     * name:
+     * - {@link EnumAstNodeStatus.Validated}: the pseudo is known in the form it is written
+     * - {@link EnumAstNodeStatus.Invalid}: the pseudo is known in the other form only, with or without arguments: `:hover()`,
+     *   `:not`. the rule is always dropped
+     * - {@link EnumAstNodeStatus.Unknown}: the pseudo is not known. the rule is preserved in lenient mode
+     * @param arena
+     * @param token the pseudo token, its string is the name with its colons: `:hover`, `::before`, `:not`
+     * @param isFunction the token is a pseudo function: `:not()`
+     */
+    function pseudoStatus(arena, token, isFunction) {
+        const previousPseudoArena = pseudoArena;
+        pseudoArena = arena;
+        const known = arena.stringDerived(arena.stringValue[token], 4 /* StringDerived.KnownPseudo */, computeKnownPseudo);
+        // the arena is not kept after the parse: the previous arena is restored (a nested call)
+        pseudoArena = previousPseudoArena;
+        if (known & (isFunction ? KNOWN_PSEUDO_FUNCTION : KNOWN_PSEUDO)) {
+            return exports.EnumAstNodeStatus.Validated;
+        }
+        return known === 0 ? exports.EnumAstNodeStatus.Unknown : exports.EnumAstNodeStatus.Invalid;
     }
     /**
      * builder of the rendered tokens of the current selector
@@ -53691,8 +54450,12 @@
         const parentNam = isAtRule ? arena.resolveString(arena.name[parent]) : null;
         let syntaxRules = null;
         let success = true;
-        // the value contains a color whose arguments are invalid: the declaration is invalid
-        let invalidColor = false;
+        // the value contains a color whose arguments are invalid, or a malformed calc() expression: the declaration is
+        // invalid
+        let invalidValue = false;
+        // the value contains a malformed calc() expression: the declaration is malformed, it is always dropped, whatever the
+        // values of `validation` and `lenient`, a custom property included
+        let malformedValue = false;
         let hasImportantFlag = false;
         let validate = !!options.validation;
         if (renamedStandardProperties.has(nam)) {
@@ -53732,6 +54495,12 @@
             end--;
         }
         tokens = tokens.slice(start, end);
+        // a dimension whose unit is not known: the declaration is unknown, like a rule that contains an unknown pseudo
+        // (`width: 10foo`). it is preserved in lenient mode, rejected otherwise, whatever the value of `validation`: its
+        // syntax is not matched. the value of a custom property is any value
+        const unknownUnit = arena.dataTypes[name] === exports.EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)
+            ? findUnknownUnit(arena, tokens)
+            : 0;
         // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
         // inlined: arena.typeOf(name)
         if (validate && arena.dataTypes[name] === exports.EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)) {
@@ -53752,10 +54521,19 @@
             return createDeclarationNode(arena, name, tokens, exports.EnumAstNodeStatus.Invalid, [errors[errors.length - 1]]);
         }
         const stack = [];
+        // the state of the open calc() expression, reset when it is closed: malformed (an operator without an operand,
+        // operands without an operator), or containing a substitution function that may complete it:
+        // `calc(1px var(--op) 2px)`
+        let calcMalformed = false;
+        let calcSubstitution = false;
         let result = null;
         let token;
         let index;
-        if (syntaxRules != null) {
+        // the errors of the validation of the value: they are removed when the value is malformed, the malformed
+        // expression is reported
+        const validationStart = errors.length;
+        let validationEnd = validationStart;
+        if (syntaxRules != null && unknownUnit === 0) {
             const doNotValidate = options.validation === false;
             result = doNotValidate ? null : matchDeclarationSyntax(arena, syntaxRules, tokens, options);
             if (doNotValidate || result != null) {
@@ -53767,18 +54545,57 @@
                     for (index = 0; index < result.errors.length; index++) {
                         errors.push(result.errors[index]);
                     }
+                    validationEnd = errors.length;
                 }
             }
         }
         for (i = 0; i < tokens.length; i++) {
             token = tokens[i];
+            // the top of the stack is a calc() expression, an expression in parentheses or an operator of the expression:
+            // the operators are checked. an operator is on the stack until the next operator or `)`, like `(` until `)`
+            let expression = false;
+            if (stack.length > 0 &&
+                (arena.dataTypes[token] === exports.EnumToken.EndParensTokenType ||
+                    arena.dataTypes[token] === exports.EnumToken.LiteralTokenType ||
+                    arena.dataTypes[token] === exports.EnumToken.Plus ||
+                    arena.dataTypes[token] === exports.EnumToken.Star ||
+                    arena.dataTypes[token] === exports.EnumToken.Add ||
+                    arena.dataTypes[token] === exports.EnumToken.Sub ||
+                    arena.dataTypes[token] === exports.EnumToken.Mul ||
+                    arena.dataTypes[token] === exports.EnumToken.Div ||
+                    arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenDefType ||
+                    isSubstitutionType(arena.dataTypes[token]))) {
+                expression =
+                    arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType ||
+                        arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
+                        arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Sub ||
+                        arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Mul ||
+                        arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Div ||
+                        (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.MathFunctionTokenDefType &&
+                            arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"));
+            }
             if (isFunctionDefType(arena.dataTypes[token]) ||
                 arena.dataTypes[token] === exports.EnumToken.StartParensTokenType ||
                 arena.dataTypes[token] === exports.EnumToken.BlockStartTokenType) {
+                // a substitution function may complete the calc() expression: `calc(1px var(--op) 2px)`
+                if (expression && isSubstitutionType(arena.dataTypes[token])) {
+                    calcSubstitution = true;
+                }
+                // the outermost calc() expression
+                else if (!expression &&
+                    arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenDefType &&
+                    arena.stringEqualsIgnoreCase(arena.stringValue[token], "calc")) {
+                    calcMalformed = false;
+                    calcSubstitution = false;
+                }
                 stack.push(token);
                 continue;
             }
-            if (arena.dataTypes[token] === exports.EnumToken.ColonTokenType && stack.length === 0) {
+            // a colon that is not in a function is not balanced: the declaration is invalid. the value of a custom property
+            // is any value: `--a: b:c`
+            if (arena.dataTypes[token] === exports.EnumToken.ColonTokenType &&
+                stack.length === 0 &&
+                arena.dataTypes[name] !== exports.EnumToken.DashedIdenTokenType) {
                 stack.push(token);
                 continue;
             }
@@ -53786,12 +54603,12 @@
                 case exports.EnumToken.Literal:
                     // inlined: arena.typeOf(stack.at(-1))
                     if (arena.resolveString(arena.stringValue[token]) === "/" &&
-                        arena.dataTypes[stack.at(-1)] === exports.EnumToken.MathFunctionTokenDefType) {
+                        (expression || arena.dataTypes[stack.at(-1)] === exports.EnumToken.MathFunctionTokenDefType)) {
                         arena.dataTypes[token] = exports.EnumToken.Div;
                     }
                     else if (arena.resolveString(arena.stringValue[token]) === "-" &&
                         // inlined: arena.typeOf(stack.at(-1))
-                        arena.dataTypes[stack.at(-1)] === exports.EnumToken.MathFunctionTokenDefType) {
+                        (expression || arena.dataTypes[stack.at(-1)] === exports.EnumToken.MathFunctionTokenDefType)) {
                         arena.dataTypes[token] = exports.EnumToken.Sub;
                     }
                     break;
@@ -53812,6 +54629,29 @@
                     }
                     break;
                 case exports.EnumToken.EndParensTokenType:
+                    // the end of a calc() expression or of its parentheses: one value follows the operator on the stack,
+                    // or the start of the expression, and the operator is closed: `calc(1px +)`, `calc()`, `calc(1px 2px)`
+                    // are malformed
+                    if (expression) {
+                        let values = 0;
+                        for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
+                            if (arena.dataTypes[tokens[index]] !== exports.EnumToken.WhitespaceTokenType &&
+                                arena.dataTypes[tokens[index]] !== exports.EnumToken.CommentTokenType) {
+                                values++;
+                            }
+                        }
+                        if (values !== 1) {
+                            calcMalformed = true;
+                        }
+                        if (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
+                            arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Sub ||
+                            arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Mul ||
+                            arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Div) {
+                            stack.pop();
+                        }
+                        // the calc() expression is closed, not the parentheses
+                        expression = arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.MathFunctionTokenDefType;
+                    }
                     if (stack.length > 0 &&
                         (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType ||
                             isFunctionDefType(arena.dataTypes[stack[stack.length - 1]]))) {
@@ -53883,10 +54723,42 @@
                             }
                         }
                         i = index;
-                        if (arena.dataTypes[tokens[index]] === exports.EnumToken.MathFunctionTokenType &&
-                            equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]]))) {
-                            // inlined: arena.setTokens(tokens[index], buildExpression(arena, arena.tokens(tokens[index])))
-                            arena.setTokenList(tokens[index], [buildExpression(arena, arena.tokens(tokens[index]))]);
+                        if (expression) {
+                            // the expression is checked while its tokens are read
+                            const expression = calcMalformed
+                                ? null
+                                : buildExpression(arena, arena.tokens(tokens[index]));
+                            if (expression != null) {
+                                // inlined: arena.setTokens(tokens[index], buildExpression(arena, arena.tokens(tokens[index])))
+                                arena.setTokenList(tokens[index], [expression]);
+                            }
+                            // a substituted function may complete the expression: `calc(1px var(--op) 2px)`. the expression
+                            // is kept as it is, it is not evaluated
+                            else if (calcSubstitution) {
+                                arena.flags[tokens[index]] |= exports.EnumAstNodeStatus.Malformed;
+                                calcMalformed = false;
+                            }
+                            // a malformed expression: `calc(1px +)`, `calc( / 1px)`, `calc( + )`. the declaration is
+                            // malformed, a custom property included
+                            else {
+                                // the errors of the validation are not reported: the value is malformed
+                                if (!malformedValue && validationEnd > validationStart) {
+                                    errors.splice(validationStart, validationEnd - validationStart);
+                                }
+                                malformedValue = true;
+                                // the expressions that contain the expression are not reported
+                                calcMalformed = false;
+                                errors.push({
+                                    action: "drop",
+                                    message: "malformed calc() expression",
+                                    node: tokens[index],
+                                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                    location: [
+                                        options.source.file,
+                                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                    ],
+                                });
+                            }
                         }
                         else if (arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType) {
                             // the color type is set from the name of the function
@@ -53900,7 +54772,7 @@
                             // property: its value is any value, it is validated where it is used
                             if (status === ColorStatus.Invalid) {
                                 if (arena.dataTypes[name] !== exports.EnumToken.DashedIdenTokenType) {
-                                    invalidColor = true;
+                                    invalidValue = true;
                                     errors.push({
                                         action: "drop",
                                         message: colorErrors.at(-1)?.message ?? "invalid color",
@@ -53947,7 +54819,7 @@
                 case exports.EnumToken.IdenTokenType:
                     // the identifiers that are not colors are skipped without reading the string (computed once per id)
                     if (arena.stringFlag(arena.stringValue[token], 0 /* StringFlag.Color */, isColorName)) {
-                        const val = lowercase(arena.resolveString(arena.stringValue[token]));
+                        const val = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
                         if (val in COLORS_NAMES || val === "currentcolor") {
                             // the lowercase string id: no string is created
                             arena.stringValue[token] = arena.lowerStringId(arena.stringValue[token]);
@@ -53975,6 +54847,34 @@
                 case exports.EnumToken.ImportantTokenType:
                     hasImportantFlag = true;
                     break;
+            }
+            // an operator of the calc() expression: one value follows the operator on the stack, or the start of the
+            // expression, and the operator is closed. the operator is on the stack until the next operator or `)`, like `(`
+            // until `)`: `calc( + 1px)`, `calc(1px + * 2px)`, `calc(1px 2px + 3px)` are malformed. the operator is read
+            // again when the whitespace that follows it is removed
+            if (expression &&
+                token !== stack[stack.length - 1] &&
+                (arena.dataTypes[token] === exports.EnumToken.Add ||
+                    arena.dataTypes[token] === exports.EnumToken.Sub ||
+                    arena.dataTypes[token] === exports.EnumToken.Mul ||
+                    arena.dataTypes[token] === exports.EnumToken.Div)) {
+                let values = 0;
+                for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
+                    if (arena.dataTypes[tokens[index]] !== exports.EnumToken.WhitespaceTokenType &&
+                        arena.dataTypes[tokens[index]] !== exports.EnumToken.CommentTokenType) {
+                        values++;
+                    }
+                }
+                if (values !== 1) {
+                    calcMalformed = true;
+                }
+                if (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
+                    arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Sub ||
+                    arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Mul ||
+                    arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Div) {
+                    stack.pop();
+                }
+                stack.push(token);
             }
             if (trimTokenSpace$1.has(arena.dataTypes[token])) {
                 if (arena.dataTypes[tokens[i + 1]] === exports.EnumToken.WhitespaceTokenType) {
@@ -54041,7 +54941,7 @@
             if (tokens.length > 0) {
                 arena.spanLocation(name, name, tokens[tokens.length - 1]);
             }
-            if (options.lenient === false && !invalidColor) {
+            if (options.lenient === false && !invalidValue && !malformedValue) {
                 errors.push({
                     action: "drop",
                     message: "unknown declaration",
@@ -54050,8 +54950,28 @@
                     location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(name))],
                 });
             }
-            return createDeclarationNode(arena, name, tokens, (invalidColor ? exports.EnumAstNodeStatus.Invalid : exports.EnumAstNodeStatus.Unknown) |
-                (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
+            return createDeclarationNode(arena, name, tokens, (malformedValue
+                ? exports.EnumAstNodeStatus.Malformed
+                : invalidValue
+                    ? exports.EnumAstNodeStatus.Invalid
+                    : exports.EnumAstNodeStatus.Unknown) | (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
+        }
+        // a dimension whose unit is not known, see above. an invalid or a malformed value is not unknown
+        if (unknownUnit !== 0 && !invalidValue && !malformedValue) {
+            if (tokens.length > 0) {
+                arena.spanLocation(name, name, tokens[tokens.length - 1]);
+            }
+            const error = {
+                action: options.lenient === false ? "drop" : "ignore",
+                message: "unknown unit",
+                node: unknownUnit,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(unknownUnit))
+                location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(unknownUnit))],
+            };
+            if (options.lenient === false) {
+                errors.push(error);
+            }
+            return createDeclarationNode(arena, name, tokens, exports.EnumAstNodeStatus.Unknown | (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), [error]);
         }
         if (equalsIgnoreCase("composes", nam)) {
             let index = -1;
@@ -54083,15 +55003,17 @@
         }
         // a declaration that does not match its syntax is invalid when the declarations are validated (`validation: true`):
         // it is dropped, like the error says. a visitor may preserve it with the state `ValidationFailed`
-        let state = invalidColor
-            ? exports.EnumAstNodeStatus.Invalid
-            : success
-                ? result == null
-                    ? exports.EnumAstNodeStatus.Unvalidated
-                    : exports.EnumAstNodeStatus.Validated
-                : validate
-                    ? exports.EnumAstNodeStatus.Invalid
-                    : exports.EnumAstNodeStatus.ValidationFailed;
+        let state = malformedValue
+            ? exports.EnumAstNodeStatus.Malformed
+            : invalidValue
+                ? exports.EnumAstNodeStatus.Invalid
+                : success
+                    ? result == null
+                        ? exports.EnumAstNodeStatus.Unvalidated
+                        : exports.EnumAstNodeStatus.Validated
+                    : validate
+                        ? exports.EnumAstNodeStatus.Invalid
+                        : exports.EnumAstNodeStatus.ValidationFailed;
         if (hasImportantFlag) {
             state |= exports.EnumAstNodeStatus.ImportantDeclaration;
         }
@@ -54129,6 +55051,8 @@
                 let currentScope = new Set();
                 const scopes = [currentScope];
                 const stack = [];
+                // the calc() expression that is closed is malformed, see below
+                let calcMalformed = false;
                 const tokens = [];
                 i = 0;
                 while (i < stream.length &&
@@ -54140,7 +55064,7 @@
                 // [not | only] <media-type> [ and <media-condition-without-or>  ]?
                 let modifier = null;
                 if (i < stream.length && arena.dataTypes[stream[i]] === exports.EnumToken.IdenTokenType) {
-                    const val = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                    const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                     if (val === "not" || val === "only") {
                         modifier = val;
                         tokens.push(stream[i]);
@@ -54180,7 +55104,7 @@
                 }
                 else if (i < stream.length) {
                     if (arena.dataTypes[stream[i]] === exports.EnumToken.IdenTokenType) {
-                        const val = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                        const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                         if (mediaTypes.includes(val)) {
                             tokens.push(stream[i]);
                             i++;
@@ -54225,6 +55149,73 @@
                         stack.push(stream[i]);
                         continue;
                     }
+                    // the top of the stack is a calc() expression, an expression in parentheses in a calc() expression or an
+                    // operator of the expression: the operators are checked. an operator is on the stack until the next operator
+                    // or `)`, like `(` until `)`: one value follows the operator, or the start of the expression.
+                    // `calc(1px +)`, `calc( + 1px)`, `calc(1px 2px)` are malformed
+                    const expression = stack.length > 0 &&
+                        ((arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
+                            arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Sub ||
+                            arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Mul ||
+                            arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Div ||
+                            (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.MathFunctionTokenDefType &&
+                                arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"))) ||
+                            (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType &&
+                                stack.length > 1 &&
+                                (arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Add ||
+                                    arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Sub ||
+                                    arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Mul ||
+                                    arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Div ||
+                                    (arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.MathFunctionTokenDefType &&
+                                        arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 2]], "calc")))));
+                    if (expression) {
+                        if (arena.dataTypes[stream[i]] === exports.EnumToken.Plus) {
+                            arena.dataTypes[stream[i]] = exports.EnumToken.Add;
+                        }
+                        else if (arena.dataTypes[stream[i]] === exports.EnumToken.Star) {
+                            arena.dataTypes[stream[i]] = exports.EnumToken.Mul;
+                        }
+                        else if (arena.dataTypes[stream[i]] === exports.EnumToken.LiteralTokenType) {
+                            if (arena.stringEquals(arena.stringValue[stream[i]], "-")) {
+                                arena.dataTypes[stream[i]] = exports.EnumToken.Sub;
+                            }
+                            else if (arena.stringEquals(arena.stringValue[stream[i]], "/")) {
+                                arena.dataTypes[stream[i]] = exports.EnumToken.Div;
+                            }
+                        }
+                        if (arena.dataTypes[stream[i]] === exports.EnumToken.EndParensTokenType ||
+                            arena.dataTypes[stream[i]] === exports.EnumToken.Add ||
+                            arena.dataTypes[stream[i]] === exports.EnumToken.Sub ||
+                            arena.dataTypes[stream[i]] === exports.EnumToken.Mul ||
+                            arena.dataTypes[stream[i]] === exports.EnumToken.Div) {
+                            let values = 0;
+                            for (let j = tokens.length - 2; tokens[j] !== stack[stack.length - 1]; j--) {
+                                if (arena.dataTypes[tokens[j]] !== exports.EnumToken.WhitespaceTokenType &&
+                                    arena.dataTypes[tokens[j]] !== exports.EnumToken.CommentTokenType) {
+                                    values++;
+                                }
+                            }
+                            if (values !== 1) {
+                                calcMalformed = true;
+                            }
+                            if (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
+                                arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Sub ||
+                                arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Mul ||
+                                arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Div) {
+                                stack.pop();
+                            }
+                        }
+                        // the operands and the operators are the arguments of calc(), they are not read as a query
+                        if (arena.dataTypes[stream[i]] !== exports.EnumToken.EndParensTokenType) {
+                            if (arena.dataTypes[stream[i]] === exports.EnumToken.Add ||
+                                arena.dataTypes[stream[i]] === exports.EnumToken.Sub ||
+                                arena.dataTypes[stream[i]] === exports.EnumToken.Mul ||
+                                arena.dataTypes[stream[i]] === exports.EnumToken.Div) {
+                                stack.push(stream[i]);
+                            }
+                            continue;
+                        }
+                    }
                     // `<` and `>` are the operators of a range: `(width < 400px)`, `(400px > width)`
                     if (arena.dataTypes[stream[i]] === exports.EnumToken.LiteralTokenType) {
                         const value = arena.resolveString(arena.stringValue[stream[i]]);
@@ -54246,7 +55237,7 @@
                             break;
                         case exports.EnumToken.IdenTokenType:
                             {
-                                const val = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                                const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                                 if (val === "and" || val === "or") {
                                     arena.dataTypes[stream[i]] =
                                         val === "and" ? exports.EnumToken.AndTokenType : exports.EnumToken.OrTokenType;
@@ -54292,13 +55283,29 @@
                                 arena.dataTypes[tokens[index]] = tokensfuncDefMap.get(arena.dataTypes[tokens[index]]);
                                 arena.setTokenList(tokens[index], withoutCommaWhitespace(arena, trimArray(arena, tokens.slice(index + 1, tokens.length - 1))));
                                 tokens.length = index + 1;
-                                // the arguments of calc() are an expression, like in a declaration
-                                if (arena.dataTypes[tokens[index]] === exports.EnumToken.MathFunctionTokenType &&
-                                    equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]])) &&
-                                    arena.tokenCount(tokens[index]) > 0) {
-                                    arena.setTokenList(tokens[index], [
-                                        buildExpression(arena, arena.tokens(tokens[index])),
-                                    ]);
+                                // the arguments of calc() are an expression, like in a declaration. the expression is checked while its tokens
+                                // are read: a malformed expression is invalid
+                                if (expression && arena.dataTypes[tokens[index]] === exports.EnumToken.MathFunctionTokenType) {
+                                    if (calcMalformed) {
+                                        calcMalformed = false;
+                                        success = false;
+                                        errors.push({
+                                            action: "drop",
+                                            node: tokens[index],
+                                            message: "malformed calc() expression",
+                                            // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                            location: [
+                                                options.source.file,
+                                                ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                            ],
+                                        });
+                                    }
+                                    else {
+                                        const expression = buildExpression(arena, arena.tokens(tokens[index]));
+                                        if (expression != null) {
+                                            arena.setTokenList(tokens[index], [expression]);
+                                        }
+                                    }
                                 }
                                 const result = matchAllSyntaxes(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
                                 stack.pop();
@@ -54750,7 +55757,9 @@
                             // match declaration
                             const index = tokens.indexOf(stack[stack.length - 2]);
                             const slice = trimArray(arena, tokens.splice(index + 1, tokens.length - index - 2));
-                            const declaration = parseDeclaration(arena, slice, context, { ...options, validation: false }, errors);
+                            // a supports condition tests the support of a declaration: it is not validated, an unknown
+                            // declaration or an unknown unit (`@supports (width: 10foo)`) is not reported
+                            const declaration = parseDeclaration(arena, slice, context, { ...options, validation: false, lenient: true }, errors);
                             tokens.splice(index + 1, 0, declaration);
                             stack.pop();
                         }
@@ -54784,6 +55793,14 @@
                                         success: false,
                                         errors: result.errors,
                                     };
+                                }
+                                // the an+b expression: the sign of the offset is kept, `2n+1` was written `2n1`
+                                const name = arena.resolveString(arena.stringValue[tokens[index]]);
+                                if (name === ":nth-child" ||
+                                    name === ":nth-last-child" ||
+                                    name === ":nth-of-type" ||
+                                    name === ":nth-last-of-type") {
+                                    minifyNthExpression(arena, tokens[index]);
                                 }
                                 stack.pop();
                                 tokens.pop();
@@ -54833,7 +55850,7 @@
                     break;
                 case exports.EnumToken.IdenTokenType:
                     {
-                        const val = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                        const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                         if ("not" === val) {
                             stack.push(stream[i]);
                             arena.dataTypes[stream[i]] = exports.EnumToken.NotTokenType;
@@ -55089,7 +56106,7 @@
             switch (arena.dataTypes[stream[i]]) {
                 case exports.EnumToken.IdenTokenType:
                     {
-                        const val = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                        const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                         if ("and" === val || "or" === val) {
                             arena.dataTypes[stream[i]] = "or" === val ? exports.EnumToken.OrTokenType : exports.EnumToken.AndTokenType;
                             // scope.add(arena.dataTypes[stream[i]]);
@@ -55116,7 +56133,7 @@
                             }
                         }
                         const slice = stream.slice(i, j + 1);
-                        const funcName = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                        const funcName = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                         // the function token may be converted by the sub parsers
                         const isSupportsFunction = arena.dataTypes[stream[i]] === exports.EnumToken.SupportsFunctionTokenDefType;
                         const funcType = tokensfuncDefMap.get(arena.dataTypes[stream[i]]);
@@ -55275,6 +56292,8 @@
                 let currentScope = new Set();
                 const scopes = [currentScope];
                 const stack = [];
+                // the calc() expression that is closed is malformed, see below
+                let calcMalformed = false;
                 const tokens = [];
                 let expectAndOr = false;
                 i = 0;
@@ -55318,7 +56337,7 @@
                     if (expectAndOr) {
                         let valid = true;
                         // if (arena.dataTypes[stream[i]] === EnumToken.IdenTokenType) {
-                        //     const val: string = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                        //     const val: string = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                         //     valid = val === "and" || val === "or";
                         // } else {
                         valid = arena.dataTypes[stream[i]] !== exports.EnumToken.CommaTokenType;
@@ -55344,6 +56363,73 @@
                         stack.push(stream[i]);
                         continue;
                     }
+                    // the top of the stack is a calc() expression, an expression in parentheses in a calc() expression or an
+                    // operator of the expression: the operators are checked. an operator is on the stack until the next operator
+                    // or `)`, like `(` until `)`: one value follows the operator, or the start of the expression.
+                    // `calc(1px +)`, `calc( + 1px)`, `calc(1px 2px)` are malformed
+                    const expression = stack.length > 0 &&
+                        ((arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
+                            arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Sub ||
+                            arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Mul ||
+                            arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Div ||
+                            (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.MathFunctionTokenDefType &&
+                                arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"))) ||
+                            (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType &&
+                                stack.length > 1 &&
+                                (arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Add ||
+                                    arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Sub ||
+                                    arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Mul ||
+                                    arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Div ||
+                                    (arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.MathFunctionTokenDefType &&
+                                        arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 2]], "calc")))));
+                    if (expression) {
+                        if (arena.dataTypes[stream[i]] === exports.EnumToken.Plus) {
+                            arena.dataTypes[stream[i]] = exports.EnumToken.Add;
+                        }
+                        else if (arena.dataTypes[stream[i]] === exports.EnumToken.Star) {
+                            arena.dataTypes[stream[i]] = exports.EnumToken.Mul;
+                        }
+                        else if (arena.dataTypes[stream[i]] === exports.EnumToken.LiteralTokenType) {
+                            if (arena.stringEquals(arena.stringValue[stream[i]], "-")) {
+                                arena.dataTypes[stream[i]] = exports.EnumToken.Sub;
+                            }
+                            else if (arena.stringEquals(arena.stringValue[stream[i]], "/")) {
+                                arena.dataTypes[stream[i]] = exports.EnumToken.Div;
+                            }
+                        }
+                        if (arena.dataTypes[stream[i]] === exports.EnumToken.EndParensTokenType ||
+                            arena.dataTypes[stream[i]] === exports.EnumToken.Add ||
+                            arena.dataTypes[stream[i]] === exports.EnumToken.Sub ||
+                            arena.dataTypes[stream[i]] === exports.EnumToken.Mul ||
+                            arena.dataTypes[stream[i]] === exports.EnumToken.Div) {
+                            let values = 0;
+                            for (let j = tokens.length - 2; tokens[j] !== stack[stack.length - 1]; j--) {
+                                if (arena.dataTypes[tokens[j]] !== exports.EnumToken.WhitespaceTokenType &&
+                                    arena.dataTypes[tokens[j]] !== exports.EnumToken.CommentTokenType) {
+                                    values++;
+                                }
+                            }
+                            if (values !== 1) {
+                                calcMalformed = true;
+                            }
+                            if (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
+                                arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Sub ||
+                                arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Mul ||
+                                arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Div) {
+                                stack.pop();
+                            }
+                        }
+                        // the operands and the operators are the arguments of calc(), they are not read as a query
+                        if (arena.dataTypes[stream[i]] !== exports.EnumToken.EndParensTokenType) {
+                            if (arena.dataTypes[stream[i]] === exports.EnumToken.Add ||
+                                arena.dataTypes[stream[i]] === exports.EnumToken.Sub ||
+                                arena.dataTypes[stream[i]] === exports.EnumToken.Mul ||
+                                arena.dataTypes[stream[i]] === exports.EnumToken.Div) {
+                                stack.push(stream[i]);
+                            }
+                            continue;
+                        }
+                    }
                     switch (arena.dataTypes[stream[i]]) {
                         case exports.EnumToken.ColonTokenType:
                         case exports.EnumToken.LtTokenType:
@@ -55355,7 +56441,7 @@
                             break;
                         case exports.EnumToken.IdenTokenType:
                             {
-                                const val = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                                const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                                 if (val === "not") {
                                     arena.dataTypes[stream[i]] = exports.EnumToken.NotTokenType;
                                     stack.push(stream[i]);
@@ -55496,13 +56582,29 @@
                                 arena.dataTypes[tokens[index]] = tokensfuncDefMap.get(arena.dataTypes[tokens[index]]);
                                 arena.setTokenList(tokens[index], withoutCommaWhitespace(arena, trimArray(arena, tokens.slice(index + 1, tokens.length - 1))));
                                 arena.spanLocation(tokens[index], tokens[index], stream[i]);
-                                // the arguments of calc() are an expression, like in a declaration
-                                if (arena.dataTypes[tokens[index]] === exports.EnumToken.MathFunctionTokenType &&
-                                    equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]])) &&
-                                    arena.tokenCount(tokens[index]) > 0) {
-                                    arena.setTokenList(tokens[index], [
-                                        buildExpression(arena, arena.tokens(tokens[index])),
-                                    ]);
+                                // the arguments of calc() are an expression, like in a declaration. the expression is checked while its tokens
+                                // are read: a malformed expression is invalid
+                                if (expression && arena.dataTypes[tokens[index]] === exports.EnumToken.MathFunctionTokenType) {
+                                    if (calcMalformed) {
+                                        calcMalformed = false;
+                                        success = false;
+                                        errors.push({
+                                            action: "drop",
+                                            node: tokens[index],
+                                            message: "malformed calc() expression",
+                                            // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                            location: [
+                                                options.source.file,
+                                                ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                            ],
+                                        });
+                                    }
+                                    else {
+                                        const expression = buildExpression(arena, arena.tokens(tokens[index]));
+                                        if (expression != null) {
+                                            arena.setTokenList(tokens[index], [expression]);
+                                        }
+                                    }
                                 }
                                 if (arena
                                     .tokens(tokens[index])
@@ -55851,6 +56953,56 @@
         return { success, errors };
     }
 
+    /**
+     * the grid properties whose idents are scoped by the css modules
+     */
+    const gridProperties = new Set([
+        "grid-column",
+        "grid-column-start",
+        "grid-column-end",
+        "grid-row",
+        "grid-row-start",
+        "grid-row-end",
+        "grid-template",
+        "grid-template-columns",
+        "grid-template-rows",
+    ]);
+    /**
+     * the animation keywords that are not scoped by the css modules
+     */
+    const animationKeywords = new Set([
+        "none",
+        "infinite",
+        "normal",
+        "reverse",
+        "alternate",
+        "alternate-reverse",
+        "forwards",
+        "backwards",
+        "both",
+        "running",
+        "paused",
+        "linear",
+        "ease",
+        "ease-in",
+        "ease-out",
+        "ease-in-out",
+        "step-start",
+        "step-end",
+        "jump-start",
+        "jump-end",
+        "jump-none",
+        "jump-both",
+        "start",
+        "end",
+        "inherit",
+        "initial",
+        "unset",
+    ]);
+    /**
+     * the at-rules whose prelude is a condition
+     */
+    const conditionalAtRules = new Set(["media", "supports", "container", "layer", "when", "else"]);
     function renderTokens(arena, tokens, options) {
         if (tokens == null || tokens.length === 0)
             return "";
@@ -55987,6 +57139,33 @@
         arena.dataTypes[item] = exports.EnumToken.WhitespaceTokenType;
         arena.setTokenLocation(item, sourceIndex, start, end);
         return item;
+    }
+    /**
+     * true if the statement is the declaration of a custom property: `--a:`, followed by a block. the value of a custom
+     * property may contain blocks (`--a: {b: c}`), the statement is not a rule. a statement of the stylesheet is a rule
+     * @param arena
+     * @param tokens the tokens of the statement
+     * @param context
+     */
+    function isCustomPropertyStatement(arena, tokens, context) {
+        if (arena.dataTypes[context] === exports.EnumToken.StyleSheetNodeType) {
+            return false;
+        }
+        let index = 0;
+        const skip = () => {
+            while (index < tokens.length &&
+                (arena.dataTypes[tokens[index]] === exports.EnumToken.WhitespaceTokenType ||
+                    arena.dataTypes[tokens[index]] === exports.EnumToken.CommentTokenType)) {
+                index++;
+            }
+        };
+        skip();
+        if (index >= tokens.length || arena.dataTypes[tokens[index]] !== exports.EnumToken.DashedIdenTokenType) {
+            return false;
+        }
+        index++;
+        skip();
+        return index < tokens.length && arena.dataTypes[tokens[index]] === exports.EnumToken.ColonTokenType;
     }
     /**
      * true if the token ends a statement or a block: the whitespace that precedes it is not significant
@@ -56555,6 +57734,9 @@
         let curlyBracketMatch = 0;
         // '{' opened inside parentheses and not closed yet: `@apply --mixin({a, b})`. their '}' does not end a block
         let parensBlockMatch = 0;
+        // '{' opened in the value of a custom property and not closed yet: `--a: {b: c}`. their '{', ';' and '}' do not end
+        // the statement
+        let valueBlockMatch = 0;
         // the current '{' or '}' belongs to a block opened inside parentheses
         let parensBlock;
         // tokens are located in the tokenizer source (the imported file when parsing an @import)
@@ -56623,6 +57805,16 @@
                 parensBlockMatch--;
                 parensBlock = true;
             }
+            else if (itemType === exports.EnumToken.BlockStartTokenType &&
+                (valueBlockMatch > 0 || isCustomPropertyStatement(arena, tokens, context))) {
+                // the value of a custom property may contain blocks: `--a: {b: c}` is a declaration, not a rule
+                valueBlockMatch++;
+                parensBlock = true;
+            }
+            else if (valueBlockMatch > 0 && itemType === exports.EnumToken.BlockEndTokenType) {
+                valueBlockMatch--;
+                parensBlock = true;
+            }
             else if (itemType === exports.EnumToken.BlockStartTokenType) {
                 curlyBracketMatch++;
             }
@@ -56632,6 +57824,8 @@
             tokens.push(item);
             statement.push(item);
             if (parensMatch === 0 &&
+                valueBlockMatch === 0 &&
+                !parensBlock &&
                 (itemType === exports.EnumToken.SemiColonTokenType ||
                     itemType === exports.EnumToken.BlockStartTokenType ||
                     itemType === exports.EnumToken.EOFTokenType)) {
@@ -56702,6 +57896,7 @@
                 invalidStart = invalidNodes.length;
                 parensMatch = 0;
                 parensBlockMatch = 0;
+                valueBlockMatch = 0;
                 curlyBracketMatch = 0;
             }
         }
@@ -57154,17 +58349,7 @@
                         }
                         arena.detach(node);
                     }
-                    if ([
-                        "grid-column",
-                        "grid-column-start",
-                        "grid-column-end",
-                        "grid-row",
-                        "grid-row-start",
-                        "grid-row-end",
-                        "grid-template",
-                        "grid-template-columns",
-                        "grid-template-rows",
-                    ].includes(arena.resolveString(arena.name[node]))) {
+                    if (gridProperties.has(arena.resolveString(arena.name[node]))) {
                         // inlined: arena.walkValues(node as AstNode)
                         for (const value of new ValueWalker(arena, node)) {
                             if (arena.dataTypes[value] !== exports.EnumToken.IdenTokenType) {
@@ -57233,35 +58418,7 @@
                         // inlined: arena.walkValues(node as AstNode)
                         for (const value of new ValueWalker(arena, node)) {
                             if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType &&
-                                ![
-                                    "none",
-                                    "infinite",
-                                    "normal",
-                                    "reverse",
-                                    "alternate",
-                                    "alternate-reverse",
-                                    "forwards",
-                                    "backwards",
-                                    "both",
-                                    "running",
-                                    "paused",
-                                    "linear",
-                                    "ease",
-                                    "ease-in",
-                                    "ease-out",
-                                    "ease-in-out",
-                                    "step-start",
-                                    "step-end",
-                                    "jump-start",
-                                    "jump-end",
-                                    "jump-none",
-                                    "jump-both",
-                                    "start",
-                                    "end",
-                                    "inherit",
-                                    "initial",
-                                    "unset",
-                                ].includes(arena.resolveString(arena.stringValue[value]))) {
+                                !animationKeywords.has(arena.resolveString(arena.stringValue[value]))) {
                                 if (!(arena.resolveString(arena.stringValue[value]) in mapping)) {
                                     mapping[arena.resolveString(arena.stringValue[value])] =
                                         moduleSettings.scoped & exports.ModuleScopeEnumOptions.Global
@@ -57302,7 +58459,7 @@
                     for (const value of new ValueWalker(arena, node, (arena, value) => {
                         if (arena.dataTypes[value] === exports.EnumToken.PseudoClassTokenType ||
                             arena.dataTypes[value] === exports.EnumToken.PseudoElementTokenType) {
-                            const val = arena.resolveString(arena.stringValue[value]).toLowerCase();
+                            const val = arena.resolveString(arena.lowerStringId(arena.stringValue[value]));
                             switch (val) {
                                 case ":local":
                                 case ":global":
@@ -57320,7 +58477,7 @@
                             }
                         }
                         else if (arena.dataTypes[value] === exports.EnumToken.PseudoClassFuncTokenType) {
-                            switch (arena.resolveString(arena.stringValue[value]).toLowerCase()) {
+                            switch (arena.resolveString(arena.lowerStringId(arena.stringValue[value]))) {
                                 case ":global":
                                     for (const token of arena.tokens(value)) {
                                         global.add(token);
@@ -57381,7 +58538,7 @@
                         .reduce((acc, token) => acc + renderValue(arena, token), ""));
                 }
                 else if (nodeType === exports.EnumToken.AtRuleNodeType || nodeType === exports.EnumToken.KeyframesAtRuleNodeType) {
-                    const val = arena.resolveString(arena.name[node]).toLowerCase();
+                    const val = arena.resolveString(arena.lowerStringId(arena.name[node]));
                     if (arena.firstToken[node] === 0) {
                         // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])))
                         arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])));
@@ -57523,6 +58680,9 @@
         let curlyBracketMatch = 0;
         // '{' opened inside parentheses and not closed yet: `@apply --mixin({a, b})`. their '}' does not end a block
         let parensBlockMatch = 0;
+        // '{' opened in the value of a custom property and not closed yet: `--a: {b: c}`. their '{', ';' and '}' do not end
+        // the statement
+        let valueBlockMatch = 0;
         // the current '{' or '}' belongs to a block opened inside parentheses
         let parensBlock;
         // tokens are located in the tokenizer source (the imported file when parsing an @import)
@@ -57598,6 +58758,16 @@
                 parensBlockMatch--;
                 parensBlock = true;
             }
+            else if (itemType === exports.EnumToken.BlockStartTokenType &&
+                (valueBlockMatch > 0 || isCustomPropertyStatement(arena, tokens, context))) {
+                // the value of a custom property may contain blocks: `--a: {b: c}` is a declaration, not a rule
+                valueBlockMatch++;
+                parensBlock = true;
+            }
+            else if (valueBlockMatch > 0 && itemType === exports.EnumToken.BlockEndTokenType) {
+                valueBlockMatch--;
+                parensBlock = true;
+            }
             else if (itemType === exports.EnumToken.BlockStartTokenType) {
                 curlyBracketMatch++;
             }
@@ -57607,6 +58777,8 @@
             tokens.push(item);
             statement.push(item);
             if (parensMatch === 0 &&
+                valueBlockMatch === 0 &&
+                !parensBlock &&
                 (itemType === exports.EnumToken.SemiColonTokenType ||
                     itemType === exports.EnumToken.BlockStartTokenType ||
                     itemType === exports.EnumToken.EOFTokenType)) {
@@ -57686,6 +58858,7 @@
                 invalidStart = invalidNodes.length;
                 parensMatch = 0;
                 parensBlockMatch = 0;
+                valueBlockMatch = 0;
                 curlyBracketMatch = 0;
             }
         }
@@ -58270,17 +59443,7 @@
                         }
                         arena.detach(node);
                     }
-                    if ([
-                        "grid-column",
-                        "grid-column-start",
-                        "grid-column-end",
-                        "grid-row",
-                        "grid-row-start",
-                        "grid-row-end",
-                        "grid-template",
-                        "grid-template-columns",
-                        "grid-template-rows",
-                    ].includes(arena.resolveString(arena.name[node]))) {
+                    if (gridProperties.has(arena.resolveString(arena.name[node]))) {
                         // inlined: arena.walkValues(node as AstNode)
                         for (const value of new ValueWalker(arena, node)) {
                             if (arena.dataTypes[value] !== exports.EnumToken.IdenTokenType) {
@@ -58357,35 +59520,7 @@
                         // inlined: arena.walkValues(node as AstNode)
                         for (const value of new ValueWalker(arena, node)) {
                             if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType &&
-                                ![
-                                    "none",
-                                    "infinite",
-                                    "normal",
-                                    "reverse",
-                                    "alternate",
-                                    "alternate-reverse",
-                                    "forwards",
-                                    "backwards",
-                                    "both",
-                                    "running",
-                                    "paused",
-                                    "linear",
-                                    "ease",
-                                    "ease-in",
-                                    "ease-out",
-                                    "ease-in-out",
-                                    "step-start",
-                                    "step-end",
-                                    "jump-start",
-                                    "jump-end",
-                                    "jump-none",
-                                    "jump-both",
-                                    "start",
-                                    "end",
-                                    "inherit",
-                                    "initial",
-                                    "unset",
-                                ].includes(arena.resolveString(arena.stringValue[value]))) {
+                                !animationKeywords.has(arena.resolveString(arena.stringValue[value]))) {
                                 if (!(arena.resolveString(arena.stringValue[value]) in mapping)) {
                                     const result = moduleSettings.scoped & exports.ModuleScopeEnumOptions.Global
                                         ? arena.resolveString(arena.stringValue[value])
@@ -58428,7 +59563,7 @@
                     for (const value of new ValueWalker(arena, node, (arena, value) => {
                         if (arena.dataTypes[value] === exports.EnumToken.PseudoClassTokenType ||
                             arena.dataTypes[value] === exports.EnumToken.PseudoElementTokenType) {
-                            const val = arena.resolveString(arena.stringValue[value]).toLowerCase();
+                            const val = arena.resolveString(arena.lowerStringId(arena.stringValue[value]));
                             switch (val) {
                                 case ":local":
                                 case ":global":
@@ -58446,7 +59581,7 @@
                             }
                         }
                         else if (arena.dataTypes[value] === exports.EnumToken.PseudoClassFuncTokenType) {
-                            switch (arena.resolveString(arena.stringValue[value]).toLowerCase()) {
+                            switch (arena.resolveString(arena.lowerStringId(arena.stringValue[value]))) {
                                 case ":global":
                                     for (const token of arena.tokens(value)) {
                                         global.add(token);
@@ -58509,7 +59644,7 @@
                         .reduce((acc, token) => acc + renderValue(arena, token), ""));
                 }
                 else if (nodeType === exports.EnumToken.AtRuleNodeType || nodeType === exports.EnumToken.KeyframesAtRuleNodeType) {
-                    const val = arena.resolveString(arena.name[node]).toLowerCase();
+                    const val = arena.resolveString(arena.lowerStringId(arena.name[node]));
                     if (arena.firstToken[node] === 0) {
                         // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])))
                         arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])));
@@ -58687,6 +59822,7 @@
             if (node == null) {
                 return null;
             }
+            checkUnknownUnit(arena, node, options, errors);
             if (arena.flags[node] &
                 (exports.EnumAstNodeStatus.Invalid |
                     exports.EnumAstNodeStatus.Disallowed |
@@ -58721,9 +59857,10 @@
                 const node = parseDeclaration(arena, tokens, context, options, errors);
                 if (contextType === exports.EnumToken.StyleSheetNodeType &&
                     arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType) {
-                    arena.flags[node] |=
-                        exports.EnumAstNodeStatus.Invalid &
-                            ~(exports.EnumAstNodeStatus.Validated | exports.EnumAstNodeStatus.Unvalidated | exports.EnumAstNodeStatus.Unparsed);
+                    arena.flags[node] =
+                        (arena.flags[node] &
+                            ~(exports.EnumAstNodeStatus.Validated | exports.EnumAstNodeStatus.Unvalidated | exports.EnumAstNodeStatus.Unparsed)) |
+                            exports.EnumAstNodeStatus.Invalid;
                     errors.push({
                         message: "<declaration> not allowed in <stylesheet>",
                         action: "drop",
@@ -58750,6 +59887,66 @@
             }
         }
         return null;
+    }
+    /**
+     * an at-rule whose prelude contains a dimension with an unknown unit (see {@link isKnownUnit}) is unknown, like a rule
+     * whose selector contains an unknown pseudo: `@media (min-width: 10foo)`. it is preserved in lenient mode, rejected
+     * otherwise. the prelude is unknown when it is valid, or when its errors are the errors of the dimensions with an
+     * unknown unit: the validation of the prelude does not match the unknown unit. `@supports` tests the support of a
+     * feature: its conditions are not checked
+     * @param arena
+     * @param node
+     * @param options
+     * @param errors
+     */
+    function checkUnknownUnit(arena, node, options, errors) {
+        if (arena.dataTypes[node] !== exports.EnumToken.AtRuleNodeType ||
+            arena.flags[node] & (exports.EnumAstNodeStatus.Unknown | exports.EnumAstNodeStatus.Disallowed | exports.EnumAstNodeStatus.Malformed) ||
+            arena.stringEquals(arena.lowerStringId(arena.name[node]), "supports")) {
+            return;
+        }
+        // the errors of some at-rules contain undefined entries
+        const nodeErrors = (arena.getErrors(node) ?? []).filter((error) => error != null);
+        let unknownUnit = findUnknownUnit(arena, arena.tokens(node));
+        // the tokens of a prelude that is not valid may not be kept: the unknown unit is the node of an error
+        for (let i = 0; unknownUnit === 0 && i < nodeErrors.length; i++) {
+            if (nodeErrors[i].node != null) {
+                unknownUnit = findUnknownUnit(arena, [nodeErrors[i].node]);
+            }
+        }
+        if (unknownUnit === 0) {
+            return;
+        }
+        // the prelude is not valid for another reason
+        if (arena.flags[node] & (exports.EnumAstNodeStatus.Invalid | exports.EnumAstNodeStatus.ValidationFailed) &&
+            nodeErrors.some((error) => error.node == null || findUnknownUnit(arena, [error.node]) === 0)) {
+            return;
+        }
+        // the errors of the unknown units are not reported: the at-rule is unknown
+        for (const error of nodeErrors) {
+            const index = errors.indexOf(error);
+            if (index !== -1) {
+                errors.splice(index, 1);
+            }
+        }
+        const error = {
+            action: options.lenient === false ? "drop" : "ignore",
+            message: "unknown unit",
+            node: unknownUnit,
+            // inlined: options.source!.getSourceLocation(arena.getSpanStart(unknownUnit))
+            location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(unknownUnit))],
+        };
+        if (options.lenient === false) {
+            errors.push(error);
+        }
+        arena.flags[node] =
+            (arena.flags[node] &
+                ~(exports.EnumAstNodeStatus.Validated |
+                    exports.EnumAstNodeStatus.Invalid |
+                    exports.EnumAstNodeStatus.ValidationFailed |
+                    exports.EnumAstNodeStatus.Unvalidated)) |
+                exports.EnumAstNodeStatus.Unknown;
+        arena.setErrors(node, [error]);
     }
     /**
      * detach the invalid nodes: the nodes that are not valid, not parsed, malformed or not allowed. the unknown nodes are
@@ -58794,7 +59991,7 @@
     function isMixinScope(arena, node) {
         while (node !== 0 && arena.dataTypes[node] !== exports.EnumToken.StyleSheetNodeType) {
             if (arena.dataTypes[node] !== exports.EnumToken.AtRuleNodeType ||
-                !["media", "supports", "container", "layer", "when", "else"].includes(arena.resolveString(arena.name[node]))) {
+                !conditionalAtRules.has(arena.resolveString(arena.name[node]))) {
                 return false;
             }
             node = arena.parents[node];
@@ -58823,7 +60020,7 @@
         let atRuleErrors = [];
         let atRuleEnd = atRule;
         if (atRuleName.startsWith("-")) {
-            atRuleName = atRuleName.replace(/^-[a-z]+-/, "").toLowerCase();
+            atRuleName = lowercase(atRuleName.replace(/^-[a-z]+-/, ""));
         }
         const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + nam);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
@@ -58843,7 +60040,7 @@
             atRuleErrors = result.success ? [errors[errors.length - 1]] : [errors[errors.length - 1], ...result.errors];
             return createAtRuleNode(arena, atRule, exports.EnumToken.AtRuleNodeType, atRuleTokens, atRuleState, atRuleErrors, atRuleEnd, renderTokens(arena, trimArray(arena, stream), options), !!parseAsBlock);
         }
-        else if (contextName === "page" && pageMarginBoxType.has(atRuleName.toLowerCase())) {
+        else if (contextName === "page" && pageMarginBoxType.has(lowercase(atRuleName))) {
             if (parseAsBlock === false && syntaxRules.optionalBody === false) {
                 errors.push({
                     action: "drop",
@@ -59122,6 +60319,17 @@
                             .some((t) => arena.dataTypes[t] === exports.EnumToken.StringTokenType ||
                             arena.dataTypes[t] === exports.EnumToken.UrlTokenTokenType)) {
                         stream.splice(0, 1, ...arena.tokens(stream[0]));
+                        // the url is written as a string: `@import url(a.css)` is `@import "a.css"`. a url token is written
+                        // without url(): `@import a.css` is not valid
+                        for (const t of stream) {
+                            if (arena.dataTypes[t] === exports.EnumToken.UrlTokenTokenType) {
+                                arena.dataTypes[t] = exports.EnumToken.StringTokenType;
+                                // the value of a url token is its source text: it does not contain a quote, a whitespace or a
+                                // newline that is not escaped
+                                arena.stringValue[t] = arena.internString('"' + arena.resolveString(arena.stringValue[t]) + '"');
+                                break;
+                            }
+                        }
                     }
                 }
                 atRuleEnd = stream.at(-1) ?? atRule;
@@ -59274,7 +60482,7 @@
                         ;
                     if (index < stream.length) {
                         if (arena.dataTypes[stream[index]] !== exports.EnumToken.IdenTokenType ||
-                            "to" !== arena.resolveString(arena.stringValue[stream[index]]).toLowerCase()) {
+                            !arena.stringEqualsIgnoreCase(arena.stringValue[stream[index]], "to")) {
                             errors.push({
                                 action: "drop",
                                 node: stream[index],
@@ -59701,6 +60909,19 @@
         return result;
     }
     /**
+     * the location of an error in the source. undefined when the source is not known: `parseTokens()` may be called
+     * without the parser options (the validation of a color)
+     * @param arena
+     * @param node
+     * @param options
+     */
+    function errorLocation(arena, node, options) {
+        const source = options?.source;
+        return source == null
+            ? undefined
+            : [source.file, ...source.lineStarts.getOffsets(arena.getSpanStart(node))];
+    }
+    /**
      * Parse function tokens in a token array
      * @param arena
      * @param tokens
@@ -59767,11 +60988,7 @@
                         action: "drop",
                         message: `Unbalanced token ')'`,
                         node,
-                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(node))
-                        location: [
-                            options.source.file,
-                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(node)),
-                        ],
+                        location: errorLocation(arena, node, options),
                     });
                     // return [];
                     continue;
@@ -59803,11 +61020,7 @@
                         action: "drop",
                         message: `Unbalanced token ']'`,
                         node,
-                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(node))
-                        location: [
-                            options.source.file,
-                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(node)),
-                        ],
+                        location: errorLocation(arena, node, options),
                     });
                     continue;
                 }
@@ -59894,12 +61107,10 @@
             if (typ === exports.EnumToken.WhitespaceTokenType &&
                 (i === 0 ||
                     i + 1 === tokens.length ||
-                    [
-                        exports.EnumToken.CommaTokenType,
-                        exports.EnumToken.GteTokenType,
-                        exports.EnumToken.LteTokenType,
-                        exports.EnumToken.ColumnCombinatorTokenType,
-                    ].includes(arena.dataTypes[tokens[i + 1]]) ||
+                    arena.dataTypes[tokens[i + 1]] === exports.EnumToken.CommaTokenType ||
+                    arena.dataTypes[tokens[i + 1]] === exports.EnumToken.GteTokenType ||
+                    arena.dataTypes[tokens[i + 1]] === exports.EnumToken.LteTokenType ||
+                    arena.dataTypes[tokens[i + 1]] === exports.EnumToken.ColumnCombinatorTokenType ||
                     (i > 0 && trimWhiteSpace.includes(arena.dataTypes[tokens[i - 1]])))) {
                 tokens.splice(i--, 1);
                 continue;
@@ -59937,8 +61148,7 @@
                 action: "drop",
                 message: `Unbalanced token. Expecting ${arena.dataTypes[node] === exports.EnumToken.AttrStartTokenType ? "']'" : ")"}'`,
                 node,
-                // inlined: options.source!.getSourceLocation(arena.getSpanStart(node))
-                location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(node))],
+                location: errorLocation(arena, node, options),
             });
         }
         return tokens;

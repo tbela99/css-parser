@@ -3,7 +3,7 @@ import type { AstArena } from "../../../ast/arena.ts";
 import { ColorType, EnumToken } from "../../../ast/types.ts";
 import { COLORS_NAMES, isSubstitutionType } from "../../constants.ts";
 import { expandHexValue } from "../hex.ts";
-import { equalsIgnoreCase } from "../../../parser/utils/text.ts";
+import { equalsIgnoreCase, lowercase } from "../../../parser/utils/text.ts";
 
 export function getColorComponents(arena: AstArena, token: Token): Token[] | null {
     if (arena.colorType[token] === ColorType.HEX || arena.colorType[token] === ColorType.LIT) {
@@ -14,7 +14,7 @@ export function getColorComponents(arena: AstArena, token: Token): Token[] | nul
         }
 
         const value: string = expandHexValue(
-            arena.colorType[token] === ColorType.LIT ? COLORS_NAMES[val.toLowerCase()] : val,
+            arena.colorType[token] === ColorType.LIT ? COLORS_NAMES[lowercase(val)] : val,
         );
         // @ts-ignore
         return value

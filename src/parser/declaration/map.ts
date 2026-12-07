@@ -1,4 +1,5 @@
 import { isWildCardType } from "../../syntax/constants.ts";
+import { lowercase } from "../utils/text.ts";
 import type {
     AstDeclaration,
     PropertyMapType,
@@ -76,6 +77,43 @@ function matchConfigToken(arena: AstArena, token: Token, config: TokenConfig | n
  * map of declarations that can be merged into a single shorthand declaration.
  * declarations are arena node ids
  */
+/**
+ * true if a required property is missing, or if a property does not have a value for each of the `count` values of the
+ * shorthand. the token groups that are a single comment do not count
+ * @param arena
+ * @param propertiesMapping
+ * @param tokens the token groups of each property
+ * @param count
+ */
+function isIncomplete(
+    arena: AstArena,
+    propertiesMapping: Record<string, PropertyMapType>,
+    tokens: { [key: string]: Token[][] },
+    count: number,
+): boolean {
+    for (const name in propertiesMapping) {
+        if (propertiesMapping[name].required && !(name in tokens)) {
+            return true;
+        }
+    }
+
+    for (const name in tokens) {
+        let values: number = 0;
+
+        for (const group of tokens[name]) {
+            if (group.length !== 1 || arena.dataTypes[group[0]] !== EnumToken.CommentTokenType) {
+                values++;
+            }
+        }
+
+        if (values !== count) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 export class PropertyMap {
     public declarations: Map<string, AstDeclaration | PropertySet | PropertyMap>;
     protected config: ShorthandMapType;
@@ -600,7 +638,7 @@ export class PropertyMap {
                 if (
                     value.length === 1 &&
                     this.config.properties[longhand].default.includes(
-                        renderValue(arena, value[0], { minify: true }).toLowerCase(),
+                        lowercase(renderValue(arena, value[0], { minify: true })),
                     )
                 ) {
                     continue;
@@ -1115,20 +1153,7 @@ export class PropertyMap {
 
             if (
                 !isShorthand ||
-                Object.entries(propertiesMapping).some((entry: [string, PropertyMapType]) => {
-                    // missing required property
-                    return entry[1].required && !(entry[0] in tokens);
-                }) ||
-                // @ts-ignore
-                !Object.values(tokens).every(
-                    (v: Token[][]): boolean =>
-                        // `v` holds token groups: only single token groups were type checked by the former
-                        // `arena.dataTypes[group]` lookup (the group is converted to a string key)
-                        v.filter(
-                            (t: Token[]): boolean =>
-                                t.length !== 1 || arena.dataTypes[t[0]] !== EnumToken.CommentTokenType,
-                        ).length === count,
-                )
+                isIncomplete(arena, propertiesMapping, tokens, count)
             ) {
                 // @ts-ignore
                 iterable = declarations.values();
@@ -1232,11 +1257,9 @@ export class PropertyMap {
                                 if (curr[0] in propertiesConfig.properties) {
                                     for (let v of values) {
                                         if (
-                                            ![
-                                                EnumToken.WhitespaceTokenType,
-                                                EnumToken.CommentTokenType,
-                                                EnumToken.IdenTokenType,
-                                            ].includes(arena.dataTypes[v]) ||
+                                            (arena.dataTypes[v] !== EnumToken.WhitespaceTokenType &&
+                                                arena.dataTypes[v] !== EnumToken.CommentTokenType &&
+                                                arena.dataTypes[v] !== EnumToken.IdenTokenType) ||
                                             (arena.dataTypes[v] === EnumToken.IdenTokenType &&
                                                 !propertiesMapping[curr[0]].default.includes(
                                                     arena.resolveString(arena.stringValue[v]),
@@ -1383,7 +1406,7 @@ export class PropertyMap {
                         values.length = 0;
                         values.push(
                             arena.createToken(
-                                ['"', "'"].includes(val.charAt(0))
+                                val.charCodeAt(0) === 0x22 || val.charCodeAt(0) === 0x27
                                     ? EnumToken.StringTokenType
                                     : EnumToken.IdenTokenType,
                                 // @ts-ignore
@@ -1397,8 +1420,8 @@ export class PropertyMap {
                     !this.exact &&
                     values.length === 1 &&
                     arena.stringValue[values[0]] !== 0 &&
-                    this.config.default.includes(arena.resolveString(arena.stringValue[values[0]]).toLowerCase()) &&
-                    this.initial() !== arena.resolveString(arena.stringValue[values[0]]).toLowerCase()
+                    this.config.default.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[values[0]]))) &&
+                    !arena.stringEqualsIgnoreCase(arena.stringValue[values[0]], this.initial())
                 ) {
                     // inlined: this.parse(this.initial())
                     values =

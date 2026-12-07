@@ -11,7 +11,6 @@ import { FeatureWalkMode } from './type.js';
 import { moveResult } from '../mixins/utils.js';
 import { getSyntaxRule } from '../../validation/config.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
-import { lowercase } from '../../parser/utils/text.js';
 
 /**
  * the at-rules whose declarations are the properties of the style rule that contains them: `a { @media print { ... } }`
@@ -69,7 +68,7 @@ class ComputeShorthandFeature {
         // declarations are ignored, `animation-timing-function` has a special meaning in a keyframe
         const styleDeclarations = arena.dataTypes[ast] === EnumToken.RuleNodeType ||
             (arena.dataTypes[ast] === EnumToken.AtRuleNodeType &&
-                styleAtRules.has(lowercase(arena.resolveString(arena.name[ast]))));
+                styleAtRules.has(arena.resolveString(arena.lowerStringId(arena.name[ast]))));
         if (arena.dataTypes[ast] === EnumToken.AtRuleNodeType) {
             switch (arena.resolveString(arena.name[ast])) {
                 case "function":
@@ -93,6 +92,8 @@ class ComputeShorthandFeature {
             let first = 0;
             // at-rule without a block that ends the segment
             let boundary = 0;
+            // the declarations of the segment and their leading comments, in order
+            const nodes = [];
             // the declarations (with their leading comments) are moved into the property list,
             // the rules (with their leading comments) stay in place
             while (child !== 0) {
@@ -117,7 +118,7 @@ class ComputeShorthandFeature {
                     for (let node = child; node !== next;) {
                         const nextNode = arena.nextSibling[node];
                         arena.detach(node);
-                        list.addDeclaration(node);
+                        nodes.push(node);
                         node = nextNode;
                     }
                 }
@@ -127,6 +128,16 @@ class ComputeShorthandFeature {
                 child = next;
             }
             if (hasDeclarations) {
+                // the declarations overridden by a valid declaration that follows them are removed, from the last to
+                // the first: the overridden declarations are not validated
+                if (!doNotSort) {
+                    list.removeOverridden(nodes);
+                }
+                for (const node of nodes) {
+                    if (node !== 0) {
+                        list.addDeclaration(node);
+                    }
+                }
                 // the declarations are inserted before the rules of the segment
                 const reference = first !== 0 ? first : boundary;
                 for (const node of list) {

@@ -169,7 +169,7 @@ export class ModelContext {
      */
     keyword(token: Token | undefined): string | null {
         return token !== undefined && this.arena.dataTypes[token] === EnumToken.IdenTokenType
-            ? lowercase(this.arena.resolveString(this.arena.stringValue[token]))
+            ? this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]))
             : null;
     }
 
@@ -351,7 +351,7 @@ export class ModelMap extends PropertyMap {
      * @param declaration
      */
     override add(declaration: AstDeclaration): this {
-        const name: string = lowercase(this.arena.resolveString(this.arena.name[declaration]));
+        const name: string = this.arena.resolveString(this.arena.lowerStringId(this.arena.name[declaration]));
 
         if (name === this.model.shorthand) {
             this.declarations.clear();
@@ -414,7 +414,7 @@ export class ModelMap extends PropertyMap {
                 return null;
             }
 
-            const name: string = lowercase(arena.resolveString(arena.name[declaration]));
+            const name: string = arena.resolveString(arena.lowerStringId(arena.name[declaration]));
             const tokens: Token[] = arena.tokens(declaration);
 
             if (name === model.shorthand) {
@@ -615,10 +615,15 @@ export class ModelMap extends PropertyMap {
         const done: Set<string> = new Set();
 
         for (const declaration of declarations) {
-            const name: string = lowercase(arena.resolveString(arena.name[declaration]));
-            const side: string | undefined = Object.keys(model.sides ?? {}).find(
-                (side: string): boolean => side === name || model.sides![side].includes(name),
-            );
+            const name: string = arena.resolveString(arena.lowerStringId(arena.name[declaration]));
+            let side: string | undefined;
+
+            for (const key in model.sides) {
+                if (key === name || model.sides[key].includes(name)) {
+                    side = key;
+                    break;
+                }
+            }
 
             if (side !== undefined) {
                 if (done.has(side)) {

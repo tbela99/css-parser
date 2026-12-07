@@ -8,8 +8,9 @@
 import { convertColor, getNumber } from './color.js';
 import { EnumToken, ColorType } from '../../ast/types.js';
 import { evaluateFunc, evaluate } from '../../ast/math/expression.js';
-import { colorsFunc, colorFuncColorSpace, colorRange, mathFuncs } from '../constants.js';
+import { predefinedRgbColorSpaces, colorsFunc, colorFuncColorSpace, colorRange, mathFuncs } from '../constants.js';
 import { equalsIgnoreCase } from '../../parser/utils/text.js';
+import { colorTypeKey } from './utils/color-type.js';
 import { getColorComponents } from './utils/components.js';
 import { ValueWalker } from '../../ast/walk.js';
 
@@ -34,7 +35,7 @@ function parseRelativeColorComponents(arena, relativeKeys, original, rExp, gExp,
     // colorFuncColorSpace x,y,z or r,g,b
     const names = relativeKeys.startsWith("xyz")
         ? "xyz"
-        : ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "rgb"].some((t) => equalsIgnoreCase(t, relativeKeys))
+        : ["rgb", ...predefinedRgbColorSpaces].some((t) => equalsIgnoreCase(t, relativeKeys))
             ? "rgb"
             : relativeKeys.slice(-3);
     const allComponents = aExp == null ? [rExp, gExp, bExp] : [rExp, gExp, bExp, aExp];
@@ -79,7 +80,7 @@ function parseRelativeColorComponents(arena, relativeKeys, original, rExp, gExp,
             // inlined: arena.walkValues(arena.tokens(component))
             for (const value of new ValueWalker(arena, arena.tokens(component))) {
                 if (arena.dataTypes[value] === EnumToken.IdenTokenType) {
-                    val = arena.resolveString(arena.stringValue[value]).toLowerCase();
+                    val = arena.resolveString(arena.lowerStringId(arena.stringValue[value]));
                     if (
                     // @ts-expect-error
                     typeof Math[val.toUpperCase()] !== "number" &&
@@ -107,7 +108,9 @@ function parseRelativeColorComponents(arena, relativeKeys, original, rExp, gExp,
     }
     const children = arena
         .tokens(converted)
-        .filter((t) => ![EnumToken.WhitespaceTokenType, EnumToken.LiteralTokenType, EnumToken.CommentTokenType].includes(arena.dataTypes[t]));
+        .filter((t) => arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+        arena.dataTypes[t] !== EnumToken.LiteralTokenType &&
+        arena.dataTypes[t] !== EnumToken.CommentTokenType);
     [r, g, b, alpha] = arena.colorType[converted] === ColorType.COLOR ? children.slice(1) : children;
     values = {
         [names[0]]: getValue(arena, r, converted, names[0]),
@@ -164,7 +167,7 @@ function getValue(arena, t, converted, component) {
     if (arena.dataTypes[t] === EnumToken.PercentageTokenType) {
         let value = getNumber(arena, t);
         if (converted != null) {
-            let colorSpace = ColorType[arena.colorType[converted]].toLowerCase().replaceAll("-", "_");
+            let colorSpace = colorTypeKey(arena.colorType[converted]);
             if (colorSpace in colorRange) {
                 // @ts-ignore
                 value *= colorRange[colorSpace][component].at(-1);
@@ -194,12 +197,10 @@ function computeComponentValue(arena, expr, values) {
         }
     }
     for (const [key, exp] of Object.entries(expr)) {
-        if ([
-            EnumToken.NumberTokenType,
-            EnumToken.PercentageTokenType,
-            EnumToken.AngleTokenType,
-            EnumToken.LengthTokenType,
-        ].includes(arena.dataTypes[exp])) ;
+        if (arena.dataTypes[exp] === EnumToken.NumberTokenType ||
+            arena.dataTypes[exp] === EnumToken.PercentageTokenType ||
+            arena.dataTypes[exp] === EnumToken.AngleTokenType ||
+            arena.dataTypes[exp] === EnumToken.LengthTokenType) ;
         else if (arena.dataTypes[exp] === EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[exp]) in values) {
             expr[key] = values[arena.resolveString(arena.stringValue[exp])];
         }
