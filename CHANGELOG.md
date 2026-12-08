@@ -2,6 +2,15 @@
 
 # v2.5.0
 
+This release adds 30 features and fixes 51 bugs.
+
+- **HDR colors (CSS Color HDR 1)**: `ictcp()`, `jzazbz()`, `jzczhz()` and the `rec2100-pq`, `rec2100-hlg` and `rec2100-linear` color spaces are validated. They are converted without loss through the new `xyz-d65` conversion hub and mixed in the xyz color spaces. They can be lowered to fallback declarations with `Features.HDR_COLORS`.
+- **Feature flags**: the new `features` option (`Features` enum) replaces the boolean options of the syntax lowering and minification features. The boolean options still work but are deprecated: each one reports a warning with the flag that replaces it.
+- **Shorthands**: 18 shorthands are new or now computed from their grammar, among them `border-image`, `mask`, `mask-border`, `view-timeline`, `animation-range`, `font-variant`, `font-synthesis`, `offset` and `contain-intrinsic-size`. The items of a list are minified separately.
+- **Media queries**: the new media feature `horizontal-viewport-segments` is supported.
+- **Syntax update script**: the color functions, the color spaces and the named colors are now regenerated from the syntax definitions each time the script runs.
+- **Fixes**: 13 validation fixes, 11 shorthand fixes, 10 color fixes (including the D50→D65 matrix), 5 minifier fixes, plus fixes to math, the parser, at-rules, lenient mode, prefix removal, CSS variable inlining and custom functions.
+
 ## Feature
 - [x] syntax update script: the color functions (`colorsFunc`), the color spaces (`colorFuncColorSpace`) and the named colors (`COLORS_NAMES`) are updated every time the script is executed (`npm run syntax-update`), from the definitions of `<color>`, `<predefined-rgb>`, `<xyz-space>`, `<rectangular-color-space>` and `<named-color>`. the value of a named color is resolved from the pinned `color-name` package, a named color whose value is not resolved is not added. they are written to `src/data/constants.json` with the vendor prefixed aliases (`pseudoAliasMap`) and the vendor extensions (`webkitExtensions`, `mozExtensions`), which are moved to `scripts/local-patch.json` (`pseudoAliases`, `vendorExtensions`). the other color functions and named colors are added by the local patch (`color-layers()`, `transparent`). the changes are reported in the summary. `npm run constants-update` regenerates the constants without updating the syntax file
 - [x] support new media feature `horizontal-viewport-segments`
