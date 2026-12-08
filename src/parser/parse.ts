@@ -1,4 +1,4 @@
-import { findUnknownUnit, getColorStatus, isIdentColor, isValidColor, parseColor } from "../syntax/syntax.ts";
+import { findUnknownUnit, isIdentColor, isValidColor, parseColor } from "../syntax/syntax.ts";
 import { camelize, dasherize, equalsIgnoreCase, lowercase } from "./utils/text.ts";
 import { renderValue } from "../printer/render.ts";
 import {
@@ -50,7 +50,7 @@ import { pageMarginBoxType, tokensfuncDefMap, isFunctionDefType } from "../synta
 import { aliasColorSpace } from "../syntax/color/utils/color-type.ts";
 import { hash, hashAlgorithms, syncHash } from "../parser/utils/hash.ts";
 import { parseSelector } from "./utils/selector.ts";
-import { parseDeclaration } from "./utils/declaration.ts";
+import { checkColor, parseDeclaration } from "./utils/declaration.ts";
 import { getSyntaxRule } from "../validation/config.ts";
 import { createValidationContext, matchAllSyntaxes, matchSelectorSyntax, trimArray } from "../validation/match.ts";
 import { ValidationSyntaxGroupEnum } from "../validation/parser/typedef.ts";
@@ -221,7 +221,8 @@ function clearArray(array: unknown[]): void {
 /**
  * initial arena capacity: one node for every 4 bytes of css. the statement tokens that are not attached to the tree
  * are recycled, so a parse + minify allocates 0.07 to 0.22 node per byte (up to 0.5 for keyframes heavy stylesheets
- * or when nesting rules are expanded): the arena seldom grows. the length of a stream is unknown: 4096 nodes
+ * or when nesting rules are expanded): the arena seldom grows. the length of a stream is unknown: 4096 nodes. a small
+ * input starts with 64 more nodes, not 1024: the arena of each call of a small input is allocated and cleared
  * @param tokenizer
  */
 function arenaCapacity(tokenizer: Tokenizer): number {
@@ -229,7 +230,7 @@ function arenaCapacity(tokenizer: Tokenizer): number {
     const length: number = Math.max(tokenizer.streamLength, tokenizer.expectedLength);
 
     // small inputs (css modules, inline styles, ...) do not allocate a large arena, the arena grows when needed
-    return length === 0 ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 1024);
+    return length === 0 && tokenizer.isStreaming ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 64);
 }
 
 /**
@@ -5578,7 +5579,7 @@ export function parseTokens(
 
             if (arena.dataTypes[func] === EnumToken.ColorTokenType && options?.parseColor) {
                 // the arguments of the color are checked: an invalid color is marked, it is not parsed
-                getColorStatus(arena, func, undefined, true);
+                checkColor(arena, func);
                 parseColor(arena, func);
             }
 

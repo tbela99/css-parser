@@ -360,5 +360,77 @@ function grow(buffer, size) {
     result.set(buffer);
     return result;
 }
+/**
+ * The memos of an arena, shared by everything that uses the arena (the parser, the minifier, the shorthands, the
+ * validation and the renderer) and by the calls that use the same arena. The registry is static, keyed by arena: no
+ * memo is passed with the options or the contexts, the options are not altered.
+ *
+ * The memo keys contain interned string ids: every memo is dropped when the strings of the arena are renumbered
+ * ({@link AstArena.stringEpoch}). The memos that hold node ids (detached template tokens) are dropped when the nodes are
+ * renumbered too ({@link AstArena.nodeEpoch}). The memos are reclaimed with their arena.
+ *
+ * @internal
+ */
+class ArenaMemos {
+    strings;
+    nodes;
+    /**
+     * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
+     * collection when no instance is alive, and the optimized code that depends on it discarded (deoptimized)
+     */
+    static shape = new ArenaMemos({}, {});
+    /**
+     * the memos, by arena
+     */
+    static arenas = new WeakMap();
+    /**
+     * rendered values, by signature of the options that change them (see `renderMemo()` in the printer)
+     */
+    render = new Map();
+    /**
+     * the options of the last render memo lookup and their memo: the tokens of a render are rendered with the same
+     * options object
+     */
+    renderOptions = null;
+    lastRender = null;
+    /**
+     * declaration validations, see {@link ValidationCache}
+     */
+    validation = null;
+    /**
+     * keys, templates and computed shorthands of the declarations: holds node ids, see {@link DeclarationMemo}
+     */
+    declarations = null;
+    /**
+     * minified transform values: holds node ids, see {@link TransformMemo}
+     */
+    transforms = null;
+    /**
+     * @param strings the string ids the memos are valid for
+     * @param nodes the node ids the memos are valid for
+     */
+    constructor(strings, nodes) {
+        this.strings = strings;
+        this.nodes = nodes;
+    }
+    /**
+     * the memos of an arena
+     * @param arena
+     */
+    static of(arena) {
+        let memos = ArenaMemos.arenas.get(arena);
+        if (memos === undefined || memos.strings !== arena.stringEpoch) {
+            memos = new ArenaMemos(arena.stringEpoch, arena.nodeEpoch);
+            ArenaMemos.arenas.set(arena, memos);
+        }
+        else if (memos.nodes !== arena.nodeEpoch) {
+            // the node ids are no longer valid
+            memos.declarations = null;
+            memos.transforms = null;
+            memos.nodes = arena.nodeEpoch;
+        }
+        return memos;
+    }
+}
 
-export { StructuralMemo };
+export { ArenaMemos, StructuralMemo };

@@ -21,7 +21,12 @@
  * @module
  * @internal
  */
-import type { Arena } from "./arena.ts";
+import type { Arena, AstArena } from "./arena.ts";
+import type { RenderMemo } from "../printer/render.ts";
+import type { RenderOptions } from "../@types/index.d.ts";
+import type { DeclarationMemo } from "../parser/declaration/list.ts";
+import type { TransformMemo } from "./features/transform.ts";
+import type { ValidationCache } from "../validation/match.ts";
 import { EnumAstNodeStatus, EnumToken } from "./types.ts";
 
 /**
@@ -437,4 +442,80 @@ function grow(buffer: Int32Array, size: number): Int32Array {
 
     result.set(buffer);
     return result;
+}
+
+/**
+ * The memos of an arena, shared by everything that uses the arena (the parser, the minifier, the shorthands, the
+ * validation and the renderer) and by the calls that use the same arena. The registry is static, keyed by arena: no
+ * memo is passed with the options or the contexts, the options are not altered.
+ *
+ * The memo keys contain interned string ids: every memo is dropped when the strings of the arena are renumbered
+ * ({@link AstArena.stringEpoch}). The memos that hold node ids (detached template tokens) are dropped when the nodes are
+ * renumbered too ({@link AstArena.nodeEpoch}). The memos are reclaimed with their arena.
+ *
+ * @internal
+ */
+export class ArenaMemos {
+    /**
+     * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
+     * collection when no instance is alive, and the optimized code that depends on it discarded (deoptimized)
+     */
+    static readonly shape: ArenaMemos = new ArenaMemos({}, {});
+
+    /**
+     * the memos, by arena
+     */
+    private static readonly arenas: WeakMap<Arena, ArenaMemos> = new WeakMap();
+
+    /**
+     * rendered values, by signature of the options that change them (see `renderMemo()` in the printer)
+     */
+    readonly render: Map<string, RenderMemo> = new Map();
+    /**
+     * the options of the last render memo lookup and their memo: the tokens of a render are rendered with the same
+     * options object
+     */
+    renderOptions: RenderOptions | null = null;
+    lastRender: RenderMemo | null = null;
+    /**
+     * declaration validations, see {@link ValidationCache}
+     */
+    validation: ValidationCache | null = null;
+    /**
+     * keys, templates and computed shorthands of the declarations: holds node ids, see {@link DeclarationMemo}
+     */
+    declarations: DeclarationMemo | null = null;
+    /**
+     * minified transform values: holds node ids, see {@link TransformMemo}
+     */
+    transforms: TransformMemo | null = null;
+
+    /**
+     * @param strings the string ids the memos are valid for
+     * @param nodes the node ids the memos are valid for
+     */
+    private constructor(
+        private readonly strings: object,
+        private nodes: object,
+    ) {}
+
+    /**
+     * the memos of an arena
+     * @param arena
+     */
+    static of(arena: AstArena): ArenaMemos {
+        let memos: ArenaMemos | undefined = ArenaMemos.arenas.get(arena);
+
+        if (memos === undefined || memos.strings !== arena.stringEpoch) {
+            memos = new ArenaMemos(arena.stringEpoch, arena.nodeEpoch);
+            ArenaMemos.arenas.set(arena, memos);
+        } else if (memos.nodes !== arena.nodeEpoch) {
+            // the node ids are no longer valid
+            memos.declarations = null;
+            memos.transforms = null;
+            memos.nodes = arena.nodeEpoch;
+        }
+
+        return memos;
+    }
 }

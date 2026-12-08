@@ -2057,6 +2057,10 @@ declare class Arena {
      */
     protected stringTable: StringTable;
     /**
+     * identity of the node ids, see {@link nodeEpoch}
+     */
+    private nodeIdentity;
+    /**
      * root node
      */
     readonly root: number;
@@ -2351,6 +2355,11 @@ declare class Arena {
      * {@link compactStrings}). the caches keyed by string ids use it as a key
      */
     get stringEpoch(): object;
+    /**
+     * identity of the node ids: a new object when the nodes are renumbered ({@link compact}, an import of exported
+     * columns). the caches that hold node ids (detached template tokens) use it as a key
+     */
+    get nodeEpoch(): object;
     /**
      * Type of a node or a token, see {@link EnumToken}
      *

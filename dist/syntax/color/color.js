@@ -114,10 +114,15 @@ function convertColor(arena, token, to) {
     }
     if (arena.colorType[token] === to) {
         if (arena.colorType[token] === ColorType.HEX || arena.colorType[token] === ColorType.LIT) {
-            const val = reduceHexValue(arena.resolveString(arena.stringValue[token]));
-            // inlined: arena.setStr(token, val)
-            arena.stringValue[token] = arena.internString(val);
-            arena.colorType[token] = val[0] === "#" ? ColorType.HEX : ColorType.LIT;
+            const value = arena.resolveString(arena.stringValue[token]);
+            const val = reduceHexValue(value);
+            // the shortest form is a new token: the color is not modified, it may be rendered again with other options
+            // (`convertColor: false` renders it as it is written)
+            if (val !== value) {
+                const tk = arena.createColor(val, val[0] === "#" ? ColorType.HEX : ColorType.LIT);
+                arena.copyLocation(tk, token);
+                return tk;
+            }
         }
         return token;
     }

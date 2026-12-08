@@ -3,6 +3,9 @@ import { type AstArena, TokenField } from "../ast/arena.ts";
 import { matchesCalcType } from "./calc-type.ts";
 import { canonicalValue } from "../ast/math/expression.ts";
 import { StringDerived } from "../ast/strings.ts";
+import { ArenaMemos } from "../ast/cache.ts";
+import type { StructuralMemo } from "../ast/cache.ts";
+import type { ColorCheck } from "../parser/utils/declaration.ts";
 import { getParsedSyntax, getSyntax, getSyntaxConfig, hasSyntax } from "./config.ts";
 import { ColorType, EnumToken } from "../ast/types.ts";
 import type {
@@ -1281,16 +1284,13 @@ interface CachedValidation {
 }
 
 /**
- * declaration validations (successful and failed), by string table of the arena, by syntax and by hash of the value
- * encoding (see {@link encodeToken}). the encoding contains interned string ids: the identity of the string ids is the
- * key, it is replaced when the arena is compacted and the ids change (see {@link AstArena.stringEpoch})
+ * declaration validations (successful and failed) of an arena, by syntax and by hash of the value encoding (see
+ * {@link encodeToken}). the encoding contains interned string ids: the cache is a memo of the arena, dropped when the
+ * string ids change (see {@link ArenaMemos})
+ *
+ * @internal
  */
-const declarationValidations: WeakMap<object, ValidationCache> = new WeakMap();
-
-/**
- * the validations cached for the string table of an arena, see {@link declarationValidations}
- */
-interface ValidationCache {
+export interface ValidationCache {
     /**
      * the cached validations, by syntax and by hash of the value encoding
      */
@@ -1304,26 +1304,27 @@ interface ValidationCache {
      * used length of the pool
      */
     used: number;
+    /**
+     * the colors checked by the parser, by structure (see {@link ColorCheck}): created on first use
+     */
+    colors: StructuralMemo<ColorCheck> | null;
 }
 
 /**
  * the validation cache of the string table of an arena
  * @param arena
  * @param create create the cache when missing
+ *
+ * @internal
  */
-function validationCache(arena: AstArena, create: boolean): ValidationCache | null {
-    let cache: ValidationCache | undefined = declarationValidations.get(arena.stringEpoch);
+export function validationCache(arena: AstArena, create: boolean): ValidationCache | null {
+    const memos: ArenaMemos = ArenaMemos.of(arena);
 
-    if (cache === undefined) {
-        if (!create) {
-            return null;
-        }
-
-        cache = { bySyntax: new Map(), pool: new Float64Array(1024), used: 0 };
-        declarationValidations.set(arena.stringEpoch, cache);
+    if (memos.validation === null && create) {
+        memos.validation = { bySyntax: new Map(), pool: new Float64Array(1024), used: 0, colors: null };
     }
 
-    return cache;
+    return memos.validation;
 }
 
 /**

@@ -142,4 +142,40 @@ width: 10px;
             }
         });
     });
+
+    describe("arena memos", function () {
+        it("the renders of an arena with different options are the renders of a new arena #1", function () {
+            const css = `a { border-color: #fffff0; color: rgb(255 0 0 / 50%); background: linear-gradient(to right, #ff0000, blue) }
+/*! license */
+b { margin: 0px 0px; width: calc(1px + 2px) }`;
+            const options = [{}, { minify: false }, { beautify: true }, { convertColor: false }, { convertColor: ColorType.OKLCH }, { removeComments: true }, { removeComments: true, preserveLicense: true }, { minifyValues: false }, {}];
+            const shared = parseSync(css, { minify: false });
+
+            for (const option of options) {
+                const fresh = parseSync(css, { minify: false });
+
+                expect(render(shared.arena, shared.ast, option).code).equals(render(fresh.arena, fresh.ast, option).code);
+            }
+        });
+
+        it("a converted color is not modified #2", function () {
+            const result = parseSync(`a { border-color: #fffff0 }`, { minify: false });
+
+            expect(render(result.arena, result.ast, {}).code).equals("a{border-color:ivory}");
+            expect(render(result.arena, result.ast, { convertColor: false }).code).equals("a{border-color:#fffff0}");
+        });
+
+        it("the identical colors are checked once, the errors are reported for each of them #3", function () {
+            const result = transformSync(`a { color: rgb(300 0 0 / 2 3) } b { color: rgb(300 0 0 / 2 3) } c { background: color-mix(in srgb, red, rgb(1 2)) } d { background: color-mix(in srgb, red, rgb(1 2)) }`);
+
+            expect(result.errors.map((error) => error.message)).deep.equals([
+                "invalid number of arguments in rgb()",
+                "invalid number of arguments in rgb()",
+                "invalid number of arguments in rgb()",
+                "invalid color in color-mix()",
+                "invalid number of arguments in rgb()",
+                "invalid color in color-mix()",
+            ]);
+        });
+    });
 }

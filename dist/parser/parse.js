@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { isIdentColor, getColorStatus, parseColor, isValidColor, findUnknownUnit } from '../syntax/syntax.js';
+import { isIdentColor, parseColor, isValidColor, findUnknownUnit } from '../syntax/syntax.js';
 import { camelize, equalsIgnoreCase, dasherize, lowercase } from './utils/text.js';
 import { renderValue } from '../printer/render.js';
 import { EnumToken, Features, EnumAstNodeStatus, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, WalkerEvent } from '../ast/types.js';
@@ -20,7 +20,7 @@ import { isFunctionDefType, tokensfuncDefMap, pageMarginBoxType } from '../synta
 import { aliasColorSpace } from '../syntax/color/utils/color-type.js';
 import { hashAlgorithms, syncHash, hash } from './utils/hash.js';
 import { parseSelector } from './utils/selector.js';
-import { parseDeclaration } from './utils/declaration.js';
+import { checkColor, parseDeclaration } from './utils/declaration.js';
 import { getSyntaxRule } from '../validation/config.js';
 import { matchSelectorSyntax, trimArray, matchAllSyntaxes, createValidationContext } from '../validation/match.js';
 import { ValidationSyntaxGroupEnum } from '../validation/parser/typedef.js';
@@ -166,14 +166,15 @@ function clearArray(array) {
 /**
  * initial arena capacity: one node for every 4 bytes of css. the statement tokens that are not attached to the tree
  * are recycled, so a parse + minify allocates 0.07 to 0.22 node per byte (up to 0.5 for keyframes heavy stylesheets
- * or when nesting rules are expanded): the arena seldom grows. the length of a stream is unknown: 4096 nodes
+ * or when nesting rules are expanded): the arena seldom grows. the length of a stream is unknown: 4096 nodes. a small
+ * input starts with 64 more nodes, not 1024: the arena of each call of a small input is allocated and cleared
  * @param tokenizer
  */
 function arenaCapacity(tokenizer) {
     // a stream: the size of the css when it is known, the arena is allocated as for an ArrayBuffer
     const length = Math.max(tokenizer.streamLength, tokenizer.expectedLength);
     // small inputs (css modules, inline styles, ...) do not allocate a large arena, the arena grows when needed
-    return length === 0 ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 1024);
+    return length === 0 && tokenizer.isStreaming ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 64);
 }
 /**
  * allocate the current tokenizer token in the arena
@@ -4111,7 +4112,7 @@ function parseTokens(arena, tokens, options, errors) {
             }
             if (arena.dataTypes[func] === EnumToken.ColorTokenType && options?.parseColor) {
                 // the arguments of the color are checked: an invalid color is marked, it is not parsed
-                getColorStatus(arena, func, undefined, true);
+                checkColor(arena, func);
                 parseColor(arena, func);
             }
             stack.pop();

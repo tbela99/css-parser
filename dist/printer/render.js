@@ -21,7 +21,7 @@ import { LineMap } from '../parser/linesmap.js';
 import { dirname } from '../fs/resolve.js';
 import { SourceFile } from '../parser/source.js';
 import { TokenField } from '../ast/arena.js';
-import { StructuralMemo } from '../ast/cache.js';
+import { ArenaMemos, StructuralMemo } from '../ast/cache.js';
 import { Writer, DEFAULT_CAPACITY } from './writer.js';
 import { RenderResult } from './result.js';
 
@@ -49,13 +49,6 @@ class RenderMemo {
      */
     static shape = new RenderMemo();
     /**
-     * cleared memos, reused by the next renders: their buffers are not allocated again. read by the library
-     * (see {@link acquire})
-     *
-     * @internal
-     */
-    static free = [];
-    /**
      * rendered declarations (`name:value`), by name and value tokens
      */
     declarations = new StructuralMemo();
@@ -74,20 +67,6 @@ class RenderMemo {
      * buffer is not rendered again
      */
     values = [];
-    /**
-     * clear a memo that is no longer used and keep it for the next renders. the large memos (more than 4 MB) are not
-     * kept: they are reclaimed by the garbage collector
-     * @param memo
-     */
-    static release(memo) {
-        if (RenderMemo.free.length < 4 && memo.declarations.footprint + memo.constructs.footprint <= 1 << 20) {
-            memo.declarations.clear();
-            memo.constructs.clear();
-            memo.values.length = 0;
-            // the writer ids are never reused: the locations are not cleared
-            RenderMemo.free.push(memo);
-        }
-    }
     /**
      * record the location of a declaration in a render buffer
      * @param slot declaration slot
@@ -140,13 +119,53 @@ class RenderCache {
     }
 }
 /**
- * render memo of the cache, if the tokens are rendered with the options the memo was created for. the memo is not used
- * when a token is rendered with other options (a copy of the options, the default options, ...)
+ * the options that change the rendered value of a token: the values rendered with options that have the same
+ * signature are identical. the other options (indentation of the nodes, source maps, ...) only change the rendering of
+ * the nodes. `minifyValues` defaults to `minify`, `convertColor` to `true`, see {@link renderValue}
+ * @param options
+ */
+function renderSignature(options) {
+    return (((options.minifyValues ?? options.minify) ? "1" : "0") +
+        (options.minify ? "1" : "0") +
+        (options.removeComments ? "1" : "0") +
+        (options.preserveLicense ? "1" : "0") +
+        (options.convertColor === false ? "f" : String(options.convertColor ?? true)) +
+        "|" +
+        (options.indent ?? ""));
+}
+/**
+ * the memo of the values of an arena rendered with options, shared by everything that renders the tokens of the arena
+ * (the parser, the minifier, the shorthands and the renderer), see {@link ArenaMemos}. One memo per signature of the
+ * options that change the rendered values (see {@link renderSignature}): the options are not altered
+ * @param arena
+ * @param options
+ *
+ * @internal
+ */
+function renderMemo(arena, options) {
+    const memos = ArenaMemos.of(arena);
+    if (memos.renderOptions === options) {
+        return memos.lastRender;
+    }
+    const signature = renderSignature(options);
+    let memo = memos.render.get(signature);
+    if (memo === undefined) {
+        memo = new RenderMemo();
+        memos.render.set(signature, memo);
+    }
+    memos.renderOptions = options;
+    memos.lastRender = memo;
+    return memo;
+}
+/**
+ * render memo of the tokens: the memo of the cache if the tokens are rendered with the options of the cache, the memo of
+ * the arena otherwise (see {@link renderMemo})
+ * @param arena
  * @param cache
  * @param options
  */
-function getRenderMemo(cache, options) {
-    return cache instanceof RenderCache && cache.options === options ? cache.memo : null;
+function getRenderMemo(arena, cache, options) {
+    return cache instanceof RenderCache && cache.options === options ? cache.memo : renderMemo(arena, options);
 }
 /**
  * legacy color functions: comma separated values and an alias with the `a` suffix
@@ -280,12 +299,17 @@ class NodeRenderer {
      */
     writer = new Writer();
     /**
+     * the string ids the memo of the renderer is valid for, see {@link AstArena.stringEpoch}
+     */
+    epoch = null;
+    /**
      * @param options render options
      */
     constructor(options) {
         this.options = options;
         this.resolved = resolveRenderOptions(options);
-        this.cache = new RenderCache(new RenderMemo(), this.resolved);
+        // replaced by the memo of the arena on first use, see size()
+        this.cache = RenderCache.shape;
         this.direct =
             (this.resolved.features & Features.EXPAND_NESTING_RULES) === 0 &&
                 !this.resolved.withParents &&
@@ -298,11 +322,11 @@ class NodeRenderer {
      * @param node
      */
     size(arena, node) {
-        if (this.arena !== arena) {
-            if (this.arena != null) {
-                this.cache = new RenderCache(new RenderMemo(), this.resolved);
-            }
+        if (this.arena !== arena || this.epoch !== arena.stringEpoch) {
+            // the memo of the arena (see ArenaMemos): replaced when the strings of the arena are renumbered
+            this.cache = new RenderCache(renderMemo(arena, this.resolved), this.resolved);
             this.arena = arena;
+            this.epoch = arena.stringEpoch;
             this.reducer = createReducer(arena, this.resolved, this.cache);
         }
         if (!this.direct) {
@@ -394,11 +418,9 @@ function doRender(arena, data, options = {}, mapping, memo) {
     const sourcemaps = options.sourcemap
         ? { sources: [], sourceIds: new Set(), maps: [] }
         : null;
-    // identical values are rendered once. the memo is valid for these options only. a memo that is not provided is
-    // reused by the next renders
-    const ownMemo = memo == null;
-    // inlined: RenderMemo.acquire()
-    const cache = new RenderCache(memo ?? RenderMemo.free.pop() ?? new RenderMemo(), options);
+    // identical values are rendered once. the memo is valid for these options only: by default, the memo of the arena
+    // shared by the parser, the minifier and the renderer (see ArenaMemos)
+    const cache = new RenderCache(memo ?? renderMemo(arena, options), options);
     const sourceLocation = {
         end: 0,
     };
@@ -431,9 +453,6 @@ function doRender(arena, data, options = {}, mapping, memo) {
     const stats = {
         total: `${(performance.now() - startTime).toFixed(2)}ms`,
     };
-    if (ownMemo) {
-        RenderMemo.release(cache.memo);
-    }
     if (sheet !== 0) {
         // drop the temporary stylesheet. the tokens allocated while rendering (color conversion, gradients, ...)
         // are not attached to the tree either: the memory is not reclaimed, the ids are never reused
@@ -1102,10 +1121,7 @@ function isUnminifiedDeclaration(arena, node) {
  * @param reducer
  */
 function renderDeclaration(arena, node, options, cache, reducer) {
-    const memo = getRenderMemo(cache, options);
-    if (memo == null) {
-        return renderDeclarationString(arena, node, options, cache, reducer);
-    }
+    const memo = getRenderMemo(arena, cache, options);
     // the name is part of the key
     const slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
     // inlined: memo.declarations.get(slot)
@@ -1127,16 +1143,14 @@ function renderDeclaration(arena, node, options, cache, reducer) {
  * @param slot the memo slot of the declaration when it has been looked up, -1 otherwise
  */
 function declarationValue(arena, node, options, cache, reducer, slot = -1) {
-    const memo = getRenderMemo(cache, options);
-    if (memo !== null) {
-        if (slot === -1) {
-            // the name is part of the key
-            slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
-        }
-        const value = memo.values[slot];
-        if (value !== undefined) {
-            return value;
-        }
+    const memo = getRenderMemo(arena, cache, options);
+    if (slot === -1) {
+        // the name is part of the key
+        slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
+    }
+    const cached = memo.values[slot];
+    if (cached !== undefined) {
+        return cached;
     }
     if (options.minifyValues && isUnminifiedDeclaration(arena, node)) {
         // override options to avoid minifying values for custom properties
@@ -1145,23 +1159,18 @@ function declarationValue(arena, node, options, cache, reducer, slot = -1) {
         reducer = createReducer(arena, options, cache);
     }
     const value = renderDeclarationValue(arena, node, options.minifyValues, reducer).trimEnd();
-    if (memo !== null) {
-        memo.values[slot] = value;
-    }
+    memo.values[slot] = value;
     return value;
 }
 function writeDeclaration(arena, node, options, cache, reducer, writer) {
-    const memo = getRenderMemo(cache, options);
-    let slot = -1;
-    if (memo !== null) {
-        // the name is part of the key
-        slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
-        const index = slot << 2;
-        // an identical declaration is already written to the buffer: its bytes are copied
-        if (index < memo.locations.length && memo.locations[index] === writer.id) {
-            writer.copy(memo.locations[index + 1], memo.locations[index + 2], memo.locations[index + 3]);
-            return;
-        }
+    const memo = getRenderMemo(arena, cache, options);
+    // the name is part of the key
+    const slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
+    const index = slot << 2;
+    // an identical declaration is already written to the buffer: its bytes are copied
+    if (index < memo.locations.length && memo.locations[index] === writer.id) {
+        writer.copy(memo.locations[index + 1], memo.locations[index + 2], memo.locations[index + 3]);
+        return;
     }
     const start = writer.length;
     const extra = writer.extra;
@@ -1174,9 +1183,7 @@ function writeDeclaration(arena, node, options, cache, reducer, writer) {
         writer.write(options.indent);
     }
     writer.write(value);
-    if (memo !== null) {
-        memo.locate(slot, writer, start, extra);
-    }
+    memo.locate(slot, writer, start, extra);
 }
 /**
  * the size of a rendered node, computed without rendering it: the declarations are measured from their rendered values
@@ -1715,18 +1722,16 @@ function renderValue(arena, token, options = defaultRenderOptions, cache = defau
     if (arena.dataTypes[token] === EnumToken.ColorTokenType ||
         arena.firstToken[token] !== 0 ||
         arena.firstChild[token] !== 0) {
-        const memo = getRenderMemo(cache, options);
-        if (memo != null) {
-            const slot = memo.constructs.token(arena, token);
-            // inlined: memo.constructs.get(slot)
-            let rendered = memo.constructs.values[slot];
-            if (rendered === undefined) {
-                rendered = renderToken(arena, token, options, cache, reducer);
-                // inlined: memo.constructs.set(slot, rendered)
-                memo.constructs.values[slot] = rendered;
-            }
-            return rendered;
+        const memo = getRenderMemo(arena, cache, options);
+        const slot = memo.constructs.token(arena, token);
+        // inlined: memo.constructs.get(slot)
+        let rendered = memo.constructs.values[slot];
+        if (rendered === undefined) {
+            rendered = renderToken(arena, token, options, cache, reducer);
+            // inlined: memo.constructs.set(slot, rendered)
+            memo.constructs.values[slot] = rendered;
         }
+        return rendered;
     }
     return renderToken(arena, token, options, cache, reducer);
 }
@@ -2763,4 +2768,4 @@ function filterValues(arena, values) {
     return values;
 }
 
-export { NodeRenderer, RenderMemo, doRender, filterValues, move, outputCapacity, renderValue };
+export { NodeRenderer, RenderMemo, doRender, filterValues, move, outputCapacity, renderMemo, renderValue };

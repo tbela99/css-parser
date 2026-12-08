@@ -10,7 +10,7 @@ import { transformKind, compute } from '../transform/compute.js';
 import { filterValues, renderValue } from '../../printer/render.js';
 import { minifyTransformFunctions, eqMatrix } from '../transform/minify.js';
 import { FeatureWalkMode } from './type.js';
-import { StructuralMemo } from '../cache.js';
+import { ArenaMemos, StructuralMemo } from '../cache.js';
 
 /**
  * outcome of the minification of a transform value that is not a list of new tokens, see {@link TransformMemo}
@@ -74,9 +74,9 @@ class TransformCssFeature {
      * @param ast
      * @param _options
      * @param _parent
-     * @param context minification context: the results are shared by the rules of the minification
+     * @param _context minification context. the results are shared by the arena, see {@link ArenaMemos}
      */
-    run(arena, ast, _options, _parent, context) {
+    run(arena, ast, _options, _parent, _context) {
         if (!(arena.flags[ast] & EnumAstNodeStatus.HasChildren)) {
             return null;
         }
@@ -90,24 +90,20 @@ class TransformCssFeature {
                 (transformKind(arena, arena.name[node]) & 255 /* TransformKind.KindMask */) !== 22 /* TransformKind.Property */) {
                 continue;
             }
-            let slot = -1;
-            let outcome;
-            if (context != null) {
-                // created with the first transform declaration of the minification
-                if (memo === null) {
-                    memo = (context.transforms ??= new TransformMemo()).values;
+            // the memo of the arena (see ArenaMemos), looked up with the first transform declaration
+            if (memo === null) {
+                memo = (ArenaMemos.of(arena).transforms ??= new TransformMemo()).values;
+            }
+            const slot = memo.list(arena, arena.firstToken[node]);
+            // inlined: memo.get(slot)
+            const outcome = memo.values[slot];
+            if (Array.isArray(outcome)) {
+                const tokens = new Array(outcome.length);
+                for (let i = 0; i < outcome.length; i++) {
+                    tokens[i] = arena.clone(outcome[i], true);
                 }
-                slot = memo.list(arena, arena.firstToken[node]);
-                // inlined: memo.get(slot)
-                outcome = memo.values[slot];
-                if (Array.isArray(outcome)) {
-                    const tokens = new Array(outcome.length);
-                    for (let i = 0; i < outcome.length; i++) {
-                        tokens[i] = arena.clone(outcome[i], true);
-                    }
-                    arena.setTokenList(node, tokens);
-                    continue;
-                }
+                arena.setTokenList(node, tokens);
+                continue;
             }
             const children = [];
             for (let child = arena.firstToken[node]; child !== 0; child = arena.nextSibling[child]) {
@@ -125,9 +121,7 @@ class TransformCssFeature {
             }
             const computed = compute(arena, children);
             if (computed == null) {
-                if (slot !== -1) {
-                    memo.values[slot] = 0 /* Outcome.Failed */;
-                }
+                memo.values[slot] = 0 /* Outcome.Failed */;
                 arena.setTokenList(node, children);
                 continue;
             }
@@ -146,21 +140,19 @@ class TransformCssFeature {
                 renderedLength(arena, computed.minified) < length) {
                 result = computed.minified;
             }
-            if (slot !== -1) {
-                if (result === children) {
-                    memo.values[slot] = 1 /* Outcome.Functions */;
+            if (result === children) {
+                memo.values[slot] = 1 /* Outcome.Functions */;
+            }
+            else if (result === computed.cumulative && !computed.created) {
+                memo.values[slot] = 2 /* Outcome.Uncached */;
+            }
+            else {
+                // detached copies: the tokens of the declaration may be modified by the next features
+                const template = result === null ? [arena.clone(computed.matrix, true)] : new Array(result.length);
+                for (let i = 0; result !== null && i < result.length; i++) {
+                    template[i] = arena.clone(result[i], true);
                 }
-                else if (result === computed.cumulative && !computed.created) {
-                    memo.values[slot] = 2 /* Outcome.Uncached */;
-                }
-                else {
-                    // detached copies: the tokens of the declaration may be modified by the next features
-                    const template = result === null ? [arena.clone(computed.matrix, true)] : new Array(result.length);
-                    for (let i = 0; result !== null && i < result.length; i++) {
-                        template[i] = arena.clone(result[i], true);
-                    }
-                    memo.values[slot] = template;
-                }
+                memo.values[slot] = template;
             }
             if (result === null) {
                 arena.setTokenList(node, [computed.matrix]);

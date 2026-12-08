@@ -880,6 +880,13 @@ export class Tokenizer {
      * true when the whole css is in {@link ParseInfo.codes}: the input is not a stream, or the stream is read to its end
      */
     private streamDone: boolean = true;
+
+    /**
+     * true while the input is a stream that is not read to its end
+     */
+    get isStreaming(): boolean {
+        return !this.streamDone;
+    }
     /**
      * the last call of {@link next} reached the end of the code units read from the stream: the token may continue in
      * the next chunk. no token is returned, the stream must be read ({@link read}) before {@link next} is called again

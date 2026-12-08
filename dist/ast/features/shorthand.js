@@ -6,6 +6,7 @@
 	License: MIT
  */
 import { DeclarationMemo, PropertyList } from '../../parser/declaration/list.js';
+import { ArenaMemos } from '../cache.js';
 import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
 import { FeatureWalkMode } from './type.js';
 import { moveResult } from '../mixins/utils.js';
@@ -49,14 +50,15 @@ class ComputeShorthandFeature {
      * @param ast
      * @param options
      * @param _parent
-     * @param context
+     * @param _context minification context. the memos are shared by the arena, see {@link ArenaMemos}
      */
-    run(arena, ast, options, _parent, context) {
+    run(arena, ast, options, _parent, _context) {
         if (!(arena.flags[ast] & EnumAstNodeStatus.HasChildren) || arena.firstChild[ast] === 0) {
             return null;
         }
-        // the keys of the declarations are shared by the rules of the minification
-        const memo = context == null ? null : (context.declarations ??= new DeclarationMemo());
+        // the keys, the templates and the computed shorthands of the declarations are shared by the arena, see
+        // ArenaMemos
+        const memo = (ArenaMemos.of(arena).declarations ??= new DeclarationMemo());
         let doNotSort = false;
         // the descriptors of a custom function: the `result` descriptors are deduplicated when the declarations are
         // not validated by the parser

@@ -25,8 +25,10 @@ import {
 import { ColorStatus } from "../../syntax/color/utils/validate.ts";
 import { aliasColorSpace, isHdrColor } from "../../syntax/color/utils/color-type.ts";
 import { StringFlag } from "../../ast/strings.ts";
+import { StructuralMemo } from "../../ast/cache.ts";
 import { getParsedSyntax, getSyntaxRule, ValidationSyntaxRule } from "../../validation/config.ts";
-import { matchDeclarationSyntax, trimArray } from "../../validation/match.ts";
+import { matchDeclarationSyntax, trimArray, validationCache } from "../../validation/match.ts";
+import type { ValidationCache } from "../../validation/match.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationPropertyToken, ValidationToken } from "../../validation/parser/types.d.ts";
@@ -139,6 +141,61 @@ function parseLineNames(arena: AstArena, tokens: Token[]): Token[] {
     }
 
     return result;
+}
+
+/**
+ * the flags set by the check of the arguments of a color, see {@link checkColor}
+ */
+const colorCheckFlags: number =
+    EnumAstNodeStatus.LegacyColorSyntax | EnumAstNodeStatus.ModernColorSyntax | EnumAstNodeStatus.ValidationFailed;
+
+/**
+ * the status of a color whose arguments are checked (see {@link getColorStatus}), the flags the check sets on the
+ * color and the message of the last error
+ *
+ * @internal
+ */
+export interface ColorCheck {
+    status: ColorStatus;
+    flags: number;
+    message: string | undefined;
+}
+
+/**
+ * check a color and its arguments when it is parsed, see {@link getColorStatus}. the check only depends on the
+ * structure of the color (its tokens and the invalid colors it contains): identical colors are checked once per arena
+ * (a memo of the validation cache of the arena, see {@link validationCache}), the flags of the check are set on the
+ * other occurrences. a color already checked (a flag
+ * of the check is set) is checked again
+ * @param arena
+ * @param token
+ *
+ * @internal
+ */
+export function checkColor(arena: AstArena, token: Token): ColorCheck {
+    const memo: StructuralMemo<ColorCheck> | null =
+        (arena.flags[token] & colorCheckFlags) === 0
+            ? ((validationCache(arena, true) as ValidationCache).colors ??= new StructuralMemo())
+            : null;
+    const slot: number = memo === null ? -1 : memo.token(arena, token);
+    // inlined: memo.get(slot)
+    let check: ColorCheck | undefined = memo === null ? undefined : memo.values[slot];
+
+    if (check !== undefined) {
+        arena.flags[token] |= check.flags;
+        return check;
+    }
+
+    const errors: ErrorDescription[] = [];
+    const status: ColorStatus = getColorStatus(arena, token, errors, true);
+
+    check = { status, flags: arena.flags[token] & colorCheckFlags, message: errors.at(-1)?.message };
+
+    if (memo !== null) {
+        memo.values[slot] = check;
+    }
+
+    return check;
 }
 
 /**
@@ -735,9 +792,9 @@ export function parseDeclaration(
                     } else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
                         // the color type is set from the name of the function
                         const unit: number = arena.unit[tokens[index]];
-                        const colorErrors: ErrorDescription[] = [];
                         // a valid color may not be converted: `rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`
-                        const status: ColorStatus = getColorStatus(arena, tokens[index], colorErrors, true);
+                        const check: ColorCheck = checkColor(arena, tokens[index]);
+                        const status: ColorStatus = check.status;
 
                         parseColor(arena, tokens[index]);
 
@@ -750,7 +807,7 @@ export function parseDeclaration(
 
                                 errors.push({
                                     action: "drop",
-                                    message: colorErrors.at(-1)?.message ?? "invalid color",
+                                    message: check.message ?? "invalid color",
                                     node: tokens[index],
                                     // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
                                     location: [

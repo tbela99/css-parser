@@ -5,7 +5,7 @@ import { filterValues, renderValue } from "../../printer/render.ts";
 import { eqMatrix, minifyTransformFunctions } from "../transform/minify.ts";
 import { FeatureWalkMode } from "./type.ts";
 import type { AstArena } from "../arena.ts";
-import { StructuralMemo } from "../cache.ts";
+import { ArenaMemos, StructuralMemo } from "../cache.ts";
 
 /**
  * outcome of the minification of a transform value that is not a list of new tokens, see {@link TransformMemo}
@@ -46,6 +46,8 @@ class TransformMemo {
     readonly values: StructuralMemo<Outcome | Token[]> = new StructuralMemo();
 }
 
+export type { TransformMemo };
+
 export class TransformCssFeature {
     public accept: Set<EnumToken> = new Set([
         EnumToken.RuleNodeType,
@@ -75,14 +77,14 @@ export class TransformCssFeature {
      * @param ast
      * @param _options
      * @param _parent
-     * @param context minification context: the results are shared by the rules of the minification
+     * @param _context minification context. the results are shared by the arena, see {@link ArenaMemos}
      */
     run(
         arena: AstArena,
         ast: AstRule | AstAtRule,
         _options?: unknown,
         _parent?: AstNode,
-        context?: {
+        _context?: {
             [key: string]: any;
         },
     ): AstNode | null {
@@ -105,29 +107,24 @@ export class TransformCssFeature {
                 continue;
             }
 
-            let slot: number = -1;
-            let outcome: Outcome | Token[] | undefined;
+            // the memo of the arena (see ArenaMemos), looked up with the first transform declaration
+            if (memo === null) {
+                memo = (ArenaMemos.of(arena).transforms ??= new TransformMemo()).values;
+            }
 
-            if (context != null) {
-                // created with the first transform declaration of the minification
-                if (memo === null) {
-                    memo = (context.transforms ??= new TransformMemo()).values as StructuralMemo<Outcome | Token[]>;
+            const slot: number = memo.list(arena, arena.firstToken[node]);
+            // inlined: memo.get(slot)
+            const outcome: Outcome | Token[] | undefined = memo.values[slot];
+
+            if (Array.isArray(outcome)) {
+                const tokens: Token[] = new Array(outcome.length);
+
+                for (let i = 0; i < outcome.length; i++) {
+                    tokens[i] = arena.clone(outcome[i], true);
                 }
 
-                slot = memo.list(arena, arena.firstToken[node]);
-                // inlined: memo.get(slot)
-                outcome = memo.values[slot];
-
-                if (Array.isArray(outcome)) {
-                    const tokens: Token[] = new Array(outcome.length);
-
-                    for (let i = 0; i < outcome.length; i++) {
-                        tokens[i] = arena.clone(outcome[i], true);
-                    }
-
-                    arena.setTokenList(node, tokens);
-                    continue;
-                }
+                arena.setTokenList(node, tokens);
+                continue;
             }
 
             const children: Token[] = [];
@@ -153,9 +150,7 @@ export class TransformCssFeature {
             const computed: ComputedTransform | null = compute(arena, children);
 
             if (computed == null) {
-                if (slot !== -1) {
-                    memo!.values[slot] = Outcome.Failed;
-                }
+                memo.values[slot] = Outcome.Failed;
 
                 arena.setTokenList(node, children);
                 continue;
@@ -184,22 +179,20 @@ export class TransformCssFeature {
                 result = computed.minified;
             }
 
-            if (slot !== -1) {
-                if (result === children) {
-                    memo!.values[slot] = Outcome.Functions;
-                } else if (result === computed.cumulative && !computed.created) {
-                    memo!.values[slot] = Outcome.Uncached;
-                } else {
-                    // detached copies: the tokens of the declaration may be modified by the next features
-                    const template: Token[] =
-                        result === null ? [arena.clone(computed.matrix, true)] : new Array(result.length);
+            if (result === children) {
+                memo.values[slot] = Outcome.Functions;
+            } else if (result === computed.cumulative && !computed.created) {
+                memo.values[slot] = Outcome.Uncached;
+            } else {
+                // detached copies: the tokens of the declaration may be modified by the next features
+                const template: Token[] =
+                    result === null ? [arena.clone(computed.matrix, true)] : new Array(result.length);
 
-                    for (let i = 0; result !== null && i < result.length; i++) {
-                        template[i] = arena.clone(result[i], true);
-                    }
-
-                    memo!.values[slot] = template;
+                for (let i = 0; result !== null && i < result.length; i++) {
+                    template[i] = arena.clone(result[i], true);
                 }
+
+                memo.values[slot] = template;
             }
 
             if (result === null) {

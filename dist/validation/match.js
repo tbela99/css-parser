@@ -8,6 +8,7 @@
 import { TokenField } from '../ast/arena.js';
 import { matchesCalcType } from './calc-type.js';
 import { canonicalValue } from '../ast/math/expression.js';
+import { ArenaMemos } from '../ast/cache.js';
 import { getParsedSyntax, syntaxKey, hasSyntax, getSyntax, getSyntaxConfig } from './config.js';
 import { EnumToken, ColorType } from '../ast/types.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum, MediaFeatureType } from './parser/typedef.js';
@@ -924,26 +925,18 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
     return { success, errors };
 }
 /**
- * declaration validations (successful and failed), by string table of the arena, by syntax and by hash of the value
- * encoding (see {@link encodeToken}). the encoding contains interned string ids: the identity of the string ids is the
- * key, it is replaced when the arena is compacted and the ids change (see {@link AstArena.stringEpoch})
- */
-const declarationValidations = new WeakMap();
-/**
  * the validation cache of the string table of an arena
  * @param arena
  * @param create create the cache when missing
+ *
+ * @internal
  */
 function validationCache(arena, create) {
-    let cache = declarationValidations.get(arena.stringEpoch);
-    if (cache === undefined) {
-        if (!create) {
-            return null;
-        }
-        cache = { bySyntax: new Map(), pool: new Float64Array(1024), used: 0 };
-        declarationValidations.set(arena.stringEpoch, cache);
+    const memos = ArenaMemos.of(arena);
+    if (memos.validation === null && create) {
+        memos.validation = { bySyntax: new Map(), pool: new Float64Array(1024), used: 0, colors: null };
     }
-    return cache;
+    return memos.validation;
 }
 /**
  * copy the current encoding into the pool of the cache (see {@link ValidationCache.pool})
@@ -3402,4 +3395,4 @@ function matchRepeatableSyntax(arena, syntax, context, options) {
     };
 }
 
-export { ValidationTokenContext, createValidationContext, funcTypes, getMFInfo, isCssWideKeyword, isMFValue, isValidDeclarationValue, matchAllSyntaxes, matchDeclarationSyntax, matchOccurenceSyntax, matchProperty, matchSelectorSyntax, matchSimpleSelector, selectorFunctionSyntax, trimArray, withoutCommaWhitespace };
+export { ValidationTokenContext, createValidationContext, funcTypes, getMFInfo, isCssWideKeyword, isMFValue, isValidDeclarationValue, matchAllSyntaxes, matchDeclarationSyntax, matchOccurenceSyntax, matchProperty, matchSelectorSyntax, matchSimpleSelector, selectorFunctionSyntax, trimArray, validationCache, withoutCommaWhitespace };

@@ -20935,6 +20935,432 @@
     }
 
     /**
+     * flags of the header of a serialized token: the fields that follow the header. the header is never negative
+     * (8 bits type, 8 bits color type, flags)
+     */
+    var Field;
+    (function (Field) {
+        Field[Field["Name"] = 65536] = "Name";
+        Field[Field["String"] = 131072] = "String";
+        Field[Field["Unit"] = 262144] = "Unit";
+        // 32 bits integer numeric value, other than 0
+        Field[Field["Integer"] = 524288] = "Integer";
+        // raw bits of the numeric value (2 values)
+        Field[Field["Number"] = 1048576] = "Number";
+        // token list, terminated by an end marker
+        Field[Field["Tokens"] = 2097152] = "Tokens";
+        // children list, terminated by an end marker
+        Field[Field["Children"] = 4194304] = "Children";
+        // a color token that did not pass validation: a color function whose arguments do not match its syntax is
+        // rendered as written, a valid one is converted
+        Field[Field["ValidationFailed"] = 8388608] = "ValidationFailed";
+    })(Field || (Field = {}));
+    /**
+     * end of a token list or of a children list
+     */
+    const End = -1;
+    /**
+     * numeric value conversion buffer
+     */
+    const f64 = new Float64Array(1);
+    /**
+     * raw bits of the numeric value conversion buffer
+     */
+    const bits = new Int32Array(f64.buffer);
+    /**
+     * canonical value: 0 for -0, NaN for all the NaN values
+     * @param value
+     */
+    function normalize$1(value) {
+        return value !== value ? NaN : value;
+    }
+    /**
+     * Memoize values by token structure. Lookups return a slot, the value of a slot is `undefined` until it is set.
+     *
+     * The keys are stored in a typed array pool (one allocation, grown by doubling): a miss copies the key into the pool.
+     *
+     * ```ts
+     * const memo = new StructuralMemo<string>();
+     * const slot = memo.list(arena, arena.getFirstToken(declaration));
+     * let value = memo.get(slot);
+     *
+     * if (value === undefined) {
+     *     value = expensiveRender(declaration);
+     *     memo.set(slot, value);
+     * }
+     * ```
+     *
+     * @internal
+     */
+    class StructuralMemo {
+        numericEquality;
+        /**
+         * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
+         * collection when no instance is alive, and the optimized code that depends on it discarded (deoptimized)
+         */
+        static shape = new StructuralMemo();
+        /**
+         * values by slot. read and written by the library (see {@link get} and {@link set})
+         *
+         * @internal
+         */
+        values = [];
+        /**
+         * number of distinct structures (lookups that inserted a new entry)
+         */
+        size = 0;
+        /**
+         * number of lookups that found an existing entry
+         */
+        hits = 0;
+        /**
+         * key hash, key offset in the pool and key length of each slot (3 values per slot)
+         */
+        slots = new Int32Array(64 * 3);
+        /**
+         * serialized keys. the key being looked up is serialized after the last key: it is kept when it is inserted
+         */
+        pool = new Int32Array(1024);
+        /**
+         * length of the pool: the length of a typed array is a getter
+         */
+        poolLength = 1024;
+        /**
+         * used length of the pool
+         */
+        poolSize = 0;
+        /**
+         * open addressing hash table: slot + 1, 0 when empty
+         */
+        table = new Int32Array(128);
+        /**
+         * end of the key being looked up in the pool
+         */
+        used = 0;
+        // hash of the key being serialized, see serialize() and lookup()
+        hash = 0x811c9dc5;
+        /**
+         * @param numericEquality compare the numeric values with `==` semantics (`0` and `-0` are equal) and consider
+         * all the `NaN` values equal. the raw bits are compared otherwise
+         */
+        constructor(numericEquality = false) {
+            this.numericEquality = numericEquality;
+        }
+        /**
+         * number of int32 values allocated by the memo
+         */
+        get footprint() {
+            return this.slots.length + this.pool.length + this.table.length;
+        }
+        /**
+         * slot of a token list (the token and its next siblings)
+         * @param arena
+         * @param first first token of the list. 0 for an empty list
+         * @param prefix extra key component, not negative (an interned name id for instance)
+         */
+        list(arena, first, prefix = 0) {
+            let used = this.poolSize;
+            if (used + 1 > this.poolLength) {
+                this.growPool(used + 1);
+            }
+            this.pool[used++] = prefix;
+            this.hash = Math.imul(0x811c9dc5 ^ prefix, 0x01000193);
+            for (let token = first; token !== 0; token = arena.nextSibling[token]) {
+                used = this.serialize(arena, token, used);
+            }
+            this.used = used;
+            return this.lookup();
+        }
+        /**
+         * slot of a single token (its next siblings are ignored)
+         * @param arena
+         * @param token
+         */
+        token(arena, token) {
+            this.hash = 0x811c9dc5;
+            this.used = this.serialize(arena, token, this.poolSize);
+            return this.lookup();
+        }
+        /**
+         * value of a slot. `undefined` if the value has not been set
+         * @param slot
+         */
+        get(slot) {
+            return this.values[slot];
+        }
+        /**
+         * set the value of a slot
+         * @param slot
+         * @param value
+         */
+        set(slot, value) {
+            this.values[slot] = value;
+        }
+        /**
+         * drop the entries. the allocated buffers are kept
+         */
+        clear() {
+            this.values.length = 0;
+            this.table.fill(0);
+            this.poolSize = 0;
+            this.used = 0;
+            this.size = 0;
+            this.hits = 0;
+        }
+        /**
+         * serialize a token after the used part of the pool: a header, the fields that are not empty, then its token list
+         * and its children list
+         * @param arena
+         * @param token
+         * @param used end of the serialized key
+         * @returns the new end of the serialized key
+         */
+        serialize(arena, token, used) {
+            // header, 5 fields, end marker
+            let buffer = used + 7 > this.poolLength ? this.growPool(used + 7) : this.pool;
+            const name = arena.name[token];
+            const str = arena.stringValue[token];
+            const unit = arena.unit[token];
+            const firstToken = arena.firstToken[token];
+            const firstChild = arena.firstChild[token];
+            let value = arena.numericValue[token];
+            // type and color type are 8 bits values. the header is computed before its fields are written: the key is
+            // hashed while it is written, in order (see lookup())
+            let header = arena.dataTypes[token] | (arena.colorType[token] << 8);
+            let hash = this.hash;
+            if (name !== 0) {
+                header |= 65536 /* Field.Name */;
+            }
+            if (str !== 0) {
+                header |= 131072 /* Field.String */;
+            }
+            if (unit !== 0) {
+                header |= 262144 /* Field.Unit */;
+            }
+            if (this.numericEquality) {
+                value = normalize$1(value);
+            }
+            // 0 is not serialized. -0 is not an integer: its raw bits are serialized
+            const numeric = value !== 0 || 1 / value < 0 ? ((value | 0) === value && value !== 0 ? 524288 /* Field.Integer */ : 1048576 /* Field.Number */) : 0;
+            header |= numeric;
+            if (firstToken !== 0) {
+                header |= 2097152 /* Field.Tokens */;
+            }
+            if (firstChild !== 0) {
+                header |= 4194304 /* Field.Children */;
+            }
+            // the validation state of the other tokens and of the nodes is not part of the key
+            if (arena.dataTypes[token] === exports.EnumToken.ColorTokenType &&
+                (arena.flags[token] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
+                header |= 8388608 /* Field.ValidationFailed */;
+            }
+            buffer[used++] = header;
+            hash = Math.imul(hash ^ header, 0x01000193);
+            if (name !== 0) {
+                buffer[used++] = name;
+                hash = Math.imul(hash ^ name, 0x01000193);
+            }
+            if (str !== 0) {
+                buffer[used++] = str;
+                hash = Math.imul(hash ^ str, 0x01000193);
+            }
+            if (unit !== 0) {
+                buffer[used++] = unit;
+                hash = Math.imul(hash ^ unit, 0x01000193);
+            }
+            if (numeric === 524288 /* Field.Integer */) {
+                buffer[used++] = value;
+                hash = Math.imul(hash ^ value, 0x01000193);
+            }
+            else if (numeric === 1048576 /* Field.Number */) {
+                f64[0] = value;
+                buffer[used++] = bits[0];
+                buffer[used++] = bits[1];
+                hash = Math.imul(Math.imul(hash ^ bits[0], 0x01000193) ^ bits[1], 0x01000193);
+            }
+            this.hash = hash;
+            if (firstToken !== 0) {
+                for (let child = firstToken; child !== 0; child = arena.nextSibling[child]) {
+                    used = this.serialize(arena, child, used);
+                }
+                buffer = used + 1 > this.poolLength ? this.growPool(used + 1) : this.pool;
+                buffer[used++] = End;
+                this.hash = Math.imul(this.hash ^ End, 0x01000193);
+            }
+            if (firstChild !== 0) {
+                for (let child = firstChild; child !== 0; child = arena.nextSibling[child]) {
+                    used = this.serialize(arena, child, used);
+                }
+                buffer = used + 1 > this.poolLength ? this.growPool(used + 1) : this.pool;
+                buffer[used++] = End;
+                this.hash = Math.imul(this.hash ^ End, 0x01000193);
+            }
+            return used;
+        }
+        /**
+         * grow the pool
+         * @param size minimum size
+         */
+        growPool(size) {
+            this.pool = grow(this.pool, size);
+            this.poolLength = this.pool.length;
+            return this.pool;
+        }
+        /**
+         * find or insert the key serialized after the used part of the pool
+         */
+        lookup() {
+            const pool = this.pool;
+            const base = this.poolSize;
+            const length = this.used - base;
+            // the key was hashed while it was serialized: the length is mixed in
+            let hash = Math.imul(this.hash ^ length, 0x01000193);
+            // the multiplications only propagate the bits upwards: the low bits, used as the table index, are mixed with
+            // the high bits (murmur3 finalizer)
+            hash ^= hash >>> 16;
+            hash = Math.imul(hash, 0x85ebca6b);
+            hash ^= hash >>> 13;
+            hash = Math.imul(hash, 0xc2b2ae35);
+            hash ^= hash >>> 16;
+            const table = this.table;
+            const mask = table.length - 1;
+            let index = hash & mask;
+            let slot;
+            while ((slot = table[index]) !== 0) {
+                slot--;
+                const meta = slot * 3;
+                if (this.slots[meta] === hash && this.slots[meta + 2] === length) {
+                    const offset = this.slots[meta + 1];
+                    let i = 0;
+                    while (i < length && pool[offset + i] === pool[base + i]) {
+                        i++;
+                    }
+                    if (i === length) {
+                        this.hits++;
+                        return slot;
+                    }
+                }
+                index = (index + 1) & mask;
+            }
+            // insert: the serialized key is kept in the pool
+            slot = this.size++;
+            if (slot * 3 === this.slots.length) {
+                this.slots = grow(this.slots, slot * 3 + 3);
+            }
+            this.slots[slot * 3] = hash;
+            this.slots[slot * 3 + 1] = base;
+            this.slots[slot * 3 + 2] = length;
+            this.values.push(undefined);
+            this.poolSize = this.used;
+            table[index] = slot + 1;
+            // load factor <= 0.5
+            if (this.size * 2 > table.length) {
+                this.rehash();
+            }
+            return slot;
+        }
+        rehash() {
+            // the table grows by 4: fewer reallocations
+            const table = new Int32Array(this.table.length * 4);
+            const mask = table.length - 1;
+            for (let slot = 0; slot < this.size; slot++) {
+                let index = this.slots[slot * 3] & mask;
+                while (table[index] !== 0) {
+                    index = (index + 1) & mask;
+                }
+                table[index] = slot + 1;
+            }
+            this.table = table;
+        }
+    }
+    /**
+     * grow an int32 buffer: its size is multiplied by 4 (fewer reallocations)
+     * @param buffer
+     * @param size minimum size
+     */
+    function grow(buffer, size) {
+        let length = buffer.length * 4;
+        while (length < size) {
+            length *= 4;
+        }
+        const result = new Int32Array(length);
+        result.set(buffer);
+        return result;
+    }
+    /**
+     * The memos of an arena, shared by everything that uses the arena (the parser, the minifier, the shorthands, the
+     * validation and the renderer) and by the calls that use the same arena. The registry is static, keyed by arena: no
+     * memo is passed with the options or the contexts, the options are not altered.
+     *
+     * The memo keys contain interned string ids: every memo is dropped when the strings of the arena are renumbered
+     * ({@link AstArena.stringEpoch}). The memos that hold node ids (detached template tokens) are dropped when the nodes are
+     * renumbered too ({@link AstArena.nodeEpoch}). The memos are reclaimed with their arena.
+     *
+     * @internal
+     */
+    class ArenaMemos {
+        strings;
+        nodes;
+        /**
+         * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
+         * collection when no instance is alive, and the optimized code that depends on it discarded (deoptimized)
+         */
+        static shape = new ArenaMemos({}, {});
+        /**
+         * the memos, by arena
+         */
+        static arenas = new WeakMap();
+        /**
+         * rendered values, by signature of the options that change them (see `renderMemo()` in the printer)
+         */
+        render = new Map();
+        /**
+         * the options of the last render memo lookup and their memo: the tokens of a render are rendered with the same
+         * options object
+         */
+        renderOptions = null;
+        lastRender = null;
+        /**
+         * declaration validations, see {@link ValidationCache}
+         */
+        validation = null;
+        /**
+         * keys, templates and computed shorthands of the declarations: holds node ids, see {@link DeclarationMemo}
+         */
+        declarations = null;
+        /**
+         * minified transform values: holds node ids, see {@link TransformMemo}
+         */
+        transforms = null;
+        /**
+         * @param strings the string ids the memos are valid for
+         * @param nodes the node ids the memos are valid for
+         */
+        constructor(strings, nodes) {
+            this.strings = strings;
+            this.nodes = nodes;
+        }
+        /**
+         * the memos of an arena
+         * @param arena
+         */
+        static of(arena) {
+            let memos = ArenaMemos.arenas.get(arena);
+            if (memos === undefined || memos.strings !== arena.stringEpoch) {
+                memos = new ArenaMemos(arena.stringEpoch, arena.nodeEpoch);
+                ArenaMemos.arenas.set(arena, memos);
+            }
+            else if (memos.nodes !== arena.nodeEpoch) {
+                // the node ids are no longer valid
+                memos.declarations = null;
+                memos.transforms = null;
+                memos.nodes = arena.nodeEpoch;
+            }
+            return memos;
+        }
+    }
+
+    /**
      * type of a validation token: a node of the parsed value definition syntax, see {@link parseSyntax}
      */
     exports.ValidationTokenEnum = void 0;
@@ -26113,26 +26539,18 @@
         return { success, errors };
     }
     /**
-     * declaration validations (successful and failed), by string table of the arena, by syntax and by hash of the value
-     * encoding (see {@link encodeToken}). the encoding contains interned string ids: the identity of the string ids is the
-     * key, it is replaced when the arena is compacted and the ids change (see {@link AstArena.stringEpoch})
-     */
-    const declarationValidations = new WeakMap();
-    /**
      * the validation cache of the string table of an arena
      * @param arena
      * @param create create the cache when missing
+     *
+     * @internal
      */
     function validationCache(arena, create) {
-        let cache = declarationValidations.get(arena.stringEpoch);
-        if (cache === undefined) {
-            if (!create) {
-                return null;
-            }
-            cache = { bySyntax: new Map(), pool: new Float64Array(1024), used: 0 };
-            declarationValidations.set(arena.stringEpoch, cache);
+        const memos = ArenaMemos.of(arena);
+        if (memos.validation === null && create) {
+            memos.validation = { bySyntax: new Map(), pool: new Float64Array(1024), used: 0, colors: null };
         }
-        return cache;
+        return memos.validation;
     }
     /**
      * copy the current encoding into the pool of the cache (see {@link ValidationCache.pool})
@@ -28821,10 +29239,15 @@
         }
         if (arena.colorType[token] === to) {
             if (arena.colorType[token] === exports.ColorType.HEX || arena.colorType[token] === exports.ColorType.LIT) {
-                const val = reduceHexValue(arena.resolveString(arena.stringValue[token]));
-                // inlined: arena.setStr(token, val)
-                arena.stringValue[token] = arena.internString(val);
-                arena.colorType[token] = val[0] === "#" ? exports.ColorType.HEX : exports.ColorType.LIT;
+                const value = arena.resolveString(arena.stringValue[token]);
+                const val = reduceHexValue(value);
+                // the shortest form is a new token: the color is not modified, it may be rendered again with other options
+                // (`convertColor: false` renders it as it is written)
+                if (val !== value) {
+                    const tk = arena.createColor(val, val[0] === "#" ? exports.ColorType.HEX : exports.ColorType.LIT);
+                    arena.copyLocation(tk, token);
+                    return tk;
+                }
             }
             return token;
         }
@@ -30102,7 +30525,7 @@
      * @param path
      * @private
      */
-    const normalize$1 = memoize(function (path) {
+    const normalize = memoize(function (path) {
         let parts = [];
         let i = 0;
         if (path.includes("\\")) {
@@ -30176,12 +30599,12 @@
         }
         cwd ??= "";
         currentDirectory ??= "";
-        url = normalize$1(url);
+        url = normalize(url);
         if (cwd !== "") {
-            cwd = normalize$1(cwd);
+            cwd = normalize(cwd);
         }
         if (currentDirectory !== "") {
-            currentDirectory = normalize$1(currentDirectory);
+            currentDirectory = normalize(currentDirectory);
         }
         let dir = cwd || currentDirectory;
         if (windowsPathnameRegexp.test(dir)) {
@@ -30298,360 +30721,6 @@
         getInputSourceMap() {
             return this.inputSourceMap;
         }
-    }
-
-    /**
-     * flags of the header of a serialized token: the fields that follow the header. the header is never negative
-     * (8 bits type, 8 bits color type, flags)
-     */
-    var Field;
-    (function (Field) {
-        Field[Field["Name"] = 65536] = "Name";
-        Field[Field["String"] = 131072] = "String";
-        Field[Field["Unit"] = 262144] = "Unit";
-        // 32 bits integer numeric value, other than 0
-        Field[Field["Integer"] = 524288] = "Integer";
-        // raw bits of the numeric value (2 values)
-        Field[Field["Number"] = 1048576] = "Number";
-        // token list, terminated by an end marker
-        Field[Field["Tokens"] = 2097152] = "Tokens";
-        // children list, terminated by an end marker
-        Field[Field["Children"] = 4194304] = "Children";
-        // a color token that did not pass validation: a color function whose arguments do not match its syntax is
-        // rendered as written, a valid one is converted
-        Field[Field["ValidationFailed"] = 8388608] = "ValidationFailed";
-    })(Field || (Field = {}));
-    /**
-     * end of a token list or of a children list
-     */
-    const End = -1;
-    /**
-     * numeric value conversion buffer
-     */
-    const f64 = new Float64Array(1);
-    /**
-     * raw bits of the numeric value conversion buffer
-     */
-    const bits = new Int32Array(f64.buffer);
-    /**
-     * canonical value: 0 for -0, NaN for all the NaN values
-     * @param value
-     */
-    function normalize(value) {
-        return value !== value ? NaN : value;
-    }
-    /**
-     * Memoize values by token structure. Lookups return a slot, the value of a slot is `undefined` until it is set.
-     *
-     * The keys are stored in a typed array pool (one allocation, grown by doubling): a miss copies the key into the pool.
-     *
-     * ```ts
-     * const memo = new StructuralMemo<string>();
-     * const slot = memo.list(arena, arena.getFirstToken(declaration));
-     * let value = memo.get(slot);
-     *
-     * if (value === undefined) {
-     *     value = expensiveRender(declaration);
-     *     memo.set(slot, value);
-     * }
-     * ```
-     *
-     * @internal
-     */
-    class StructuralMemo {
-        numericEquality;
-        /**
-         * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
-         * collection when no instance is alive, and the optimized code that depends on it discarded (deoptimized)
-         */
-        static shape = new StructuralMemo();
-        /**
-         * values by slot. read and written by the library (see {@link get} and {@link set})
-         *
-         * @internal
-         */
-        values = [];
-        /**
-         * number of distinct structures (lookups that inserted a new entry)
-         */
-        size = 0;
-        /**
-         * number of lookups that found an existing entry
-         */
-        hits = 0;
-        /**
-         * key hash, key offset in the pool and key length of each slot (3 values per slot)
-         */
-        slots = new Int32Array(64 * 3);
-        /**
-         * serialized keys. the key being looked up is serialized after the last key: it is kept when it is inserted
-         */
-        pool = new Int32Array(1024);
-        /**
-         * length of the pool: the length of a typed array is a getter
-         */
-        poolLength = 1024;
-        /**
-         * used length of the pool
-         */
-        poolSize = 0;
-        /**
-         * open addressing hash table: slot + 1, 0 when empty
-         */
-        table = new Int32Array(128);
-        /**
-         * end of the key being looked up in the pool
-         */
-        used = 0;
-        // hash of the key being serialized, see serialize() and lookup()
-        hash = 0x811c9dc5;
-        /**
-         * @param numericEquality compare the numeric values with `==` semantics (`0` and `-0` are equal) and consider
-         * all the `NaN` values equal. the raw bits are compared otherwise
-         */
-        constructor(numericEquality = false) {
-            this.numericEquality = numericEquality;
-        }
-        /**
-         * number of int32 values allocated by the memo
-         */
-        get footprint() {
-            return this.slots.length + this.pool.length + this.table.length;
-        }
-        /**
-         * slot of a token list (the token and its next siblings)
-         * @param arena
-         * @param first first token of the list. 0 for an empty list
-         * @param prefix extra key component, not negative (an interned name id for instance)
-         */
-        list(arena, first, prefix = 0) {
-            let used = this.poolSize;
-            if (used + 1 > this.poolLength) {
-                this.growPool(used + 1);
-            }
-            this.pool[used++] = prefix;
-            this.hash = Math.imul(0x811c9dc5 ^ prefix, 0x01000193);
-            for (let token = first; token !== 0; token = arena.nextSibling[token]) {
-                used = this.serialize(arena, token, used);
-            }
-            this.used = used;
-            return this.lookup();
-        }
-        /**
-         * slot of a single token (its next siblings are ignored)
-         * @param arena
-         * @param token
-         */
-        token(arena, token) {
-            this.hash = 0x811c9dc5;
-            this.used = this.serialize(arena, token, this.poolSize);
-            return this.lookup();
-        }
-        /**
-         * value of a slot. `undefined` if the value has not been set
-         * @param slot
-         */
-        get(slot) {
-            return this.values[slot];
-        }
-        /**
-         * set the value of a slot
-         * @param slot
-         * @param value
-         */
-        set(slot, value) {
-            this.values[slot] = value;
-        }
-        /**
-         * drop the entries. the allocated buffers are kept
-         */
-        clear() {
-            this.values.length = 0;
-            this.table.fill(0);
-            this.poolSize = 0;
-            this.used = 0;
-            this.size = 0;
-            this.hits = 0;
-        }
-        /**
-         * serialize a token after the used part of the pool: a header, the fields that are not empty, then its token list
-         * and its children list
-         * @param arena
-         * @param token
-         * @param used end of the serialized key
-         * @returns the new end of the serialized key
-         */
-        serialize(arena, token, used) {
-            // header, 5 fields, end marker
-            let buffer = used + 7 > this.poolLength ? this.growPool(used + 7) : this.pool;
-            const name = arena.name[token];
-            const str = arena.stringValue[token];
-            const unit = arena.unit[token];
-            const firstToken = arena.firstToken[token];
-            const firstChild = arena.firstChild[token];
-            let value = arena.numericValue[token];
-            // type and color type are 8 bits values. the header is computed before its fields are written: the key is
-            // hashed while it is written, in order (see lookup())
-            let header = arena.dataTypes[token] | (arena.colorType[token] << 8);
-            let hash = this.hash;
-            if (name !== 0) {
-                header |= 65536 /* Field.Name */;
-            }
-            if (str !== 0) {
-                header |= 131072 /* Field.String */;
-            }
-            if (unit !== 0) {
-                header |= 262144 /* Field.Unit */;
-            }
-            if (this.numericEquality) {
-                value = normalize(value);
-            }
-            // 0 is not serialized. -0 is not an integer: its raw bits are serialized
-            const numeric = value !== 0 || 1 / value < 0 ? ((value | 0) === value && value !== 0 ? 524288 /* Field.Integer */ : 1048576 /* Field.Number */) : 0;
-            header |= numeric;
-            if (firstToken !== 0) {
-                header |= 2097152 /* Field.Tokens */;
-            }
-            if (firstChild !== 0) {
-                header |= 4194304 /* Field.Children */;
-            }
-            // the validation state of the other tokens and of the nodes is not part of the key
-            if (arena.dataTypes[token] === exports.EnumToken.ColorTokenType &&
-                (arena.flags[token] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
-                header |= 8388608 /* Field.ValidationFailed */;
-            }
-            buffer[used++] = header;
-            hash = Math.imul(hash ^ header, 0x01000193);
-            if (name !== 0) {
-                buffer[used++] = name;
-                hash = Math.imul(hash ^ name, 0x01000193);
-            }
-            if (str !== 0) {
-                buffer[used++] = str;
-                hash = Math.imul(hash ^ str, 0x01000193);
-            }
-            if (unit !== 0) {
-                buffer[used++] = unit;
-                hash = Math.imul(hash ^ unit, 0x01000193);
-            }
-            if (numeric === 524288 /* Field.Integer */) {
-                buffer[used++] = value;
-                hash = Math.imul(hash ^ value, 0x01000193);
-            }
-            else if (numeric === 1048576 /* Field.Number */) {
-                f64[0] = value;
-                buffer[used++] = bits[0];
-                buffer[used++] = bits[1];
-                hash = Math.imul(Math.imul(hash ^ bits[0], 0x01000193) ^ bits[1], 0x01000193);
-            }
-            this.hash = hash;
-            if (firstToken !== 0) {
-                for (let child = firstToken; child !== 0; child = arena.nextSibling[child]) {
-                    used = this.serialize(arena, child, used);
-                }
-                buffer = used + 1 > this.poolLength ? this.growPool(used + 1) : this.pool;
-                buffer[used++] = End;
-                this.hash = Math.imul(this.hash ^ End, 0x01000193);
-            }
-            if (firstChild !== 0) {
-                for (let child = firstChild; child !== 0; child = arena.nextSibling[child]) {
-                    used = this.serialize(arena, child, used);
-                }
-                buffer = used + 1 > this.poolLength ? this.growPool(used + 1) : this.pool;
-                buffer[used++] = End;
-                this.hash = Math.imul(this.hash ^ End, 0x01000193);
-            }
-            return used;
-        }
-        /**
-         * grow the pool
-         * @param size minimum size
-         */
-        growPool(size) {
-            this.pool = grow(this.pool, size);
-            this.poolLength = this.pool.length;
-            return this.pool;
-        }
-        /**
-         * find or insert the key serialized after the used part of the pool
-         */
-        lookup() {
-            const pool = this.pool;
-            const base = this.poolSize;
-            const length = this.used - base;
-            // the key was hashed while it was serialized: the length is mixed in
-            let hash = Math.imul(this.hash ^ length, 0x01000193);
-            // the multiplications only propagate the bits upwards: the low bits, used as the table index, are mixed with
-            // the high bits (murmur3 finalizer)
-            hash ^= hash >>> 16;
-            hash = Math.imul(hash, 0x85ebca6b);
-            hash ^= hash >>> 13;
-            hash = Math.imul(hash, 0xc2b2ae35);
-            hash ^= hash >>> 16;
-            const table = this.table;
-            const mask = table.length - 1;
-            let index = hash & mask;
-            let slot;
-            while ((slot = table[index]) !== 0) {
-                slot--;
-                const meta = slot * 3;
-                if (this.slots[meta] === hash && this.slots[meta + 2] === length) {
-                    const offset = this.slots[meta + 1];
-                    let i = 0;
-                    while (i < length && pool[offset + i] === pool[base + i]) {
-                        i++;
-                    }
-                    if (i === length) {
-                        this.hits++;
-                        return slot;
-                    }
-                }
-                index = (index + 1) & mask;
-            }
-            // insert: the serialized key is kept in the pool
-            slot = this.size++;
-            if (slot * 3 === this.slots.length) {
-                this.slots = grow(this.slots, slot * 3 + 3);
-            }
-            this.slots[slot * 3] = hash;
-            this.slots[slot * 3 + 1] = base;
-            this.slots[slot * 3 + 2] = length;
-            this.values.push(undefined);
-            this.poolSize = this.used;
-            table[index] = slot + 1;
-            // load factor <= 0.5
-            if (this.size * 2 > table.length) {
-                this.rehash();
-            }
-            return slot;
-        }
-        rehash() {
-            // the table grows by 4: fewer reallocations
-            const table = new Int32Array(this.table.length * 4);
-            const mask = table.length - 1;
-            for (let slot = 0; slot < this.size; slot++) {
-                let index = this.slots[slot * 3] & mask;
-                while (table[index] !== 0) {
-                    index = (index + 1) & mask;
-                }
-                table[index] = slot + 1;
-            }
-            this.table = table;
-        }
-    }
-    /**
-     * grow an int32 buffer: its size is multiplied by 4 (fewer reallocations)
-     * @param buffer
-     * @param size minimum size
-     */
-    function grow(buffer, size) {
-        let length = buffer.length * 4;
-        while (length < size) {
-            length *= 4;
-        }
-        const result = new Int32Array(length);
-        result.set(buffer);
-        return result;
     }
 
     /**
@@ -31064,13 +31133,6 @@
          */
         static shape = new RenderMemo();
         /**
-         * cleared memos, reused by the next renders: their buffers are not allocated again. read by the library
-         * (see {@link acquire})
-         *
-         * @internal
-         */
-        static free = [];
-        /**
          * rendered declarations (`name:value`), by name and value tokens
          */
         declarations = new StructuralMemo();
@@ -31089,20 +31151,6 @@
          * buffer is not rendered again
          */
         values = [];
-        /**
-         * clear a memo that is no longer used and keep it for the next renders. the large memos (more than 4 MB) are not
-         * kept: they are reclaimed by the garbage collector
-         * @param memo
-         */
-        static release(memo) {
-            if (RenderMemo.free.length < 4 && memo.declarations.footprint + memo.constructs.footprint <= 1 << 20) {
-                memo.declarations.clear();
-                memo.constructs.clear();
-                memo.values.length = 0;
-                // the writer ids are never reused: the locations are not cleared
-                RenderMemo.free.push(memo);
-            }
-        }
         /**
          * record the location of a declaration in a render buffer
          * @param slot declaration slot
@@ -31155,13 +31203,53 @@
         }
     }
     /**
-     * render memo of the cache, if the tokens are rendered with the options the memo was created for. the memo is not used
-     * when a token is rendered with other options (a copy of the options, the default options, ...)
+     * the options that change the rendered value of a token: the values rendered with options that have the same
+     * signature are identical. the other options (indentation of the nodes, source maps, ...) only change the rendering of
+     * the nodes. `minifyValues` defaults to `minify`, `convertColor` to `true`, see {@link renderValue}
+     * @param options
+     */
+    function renderSignature(options) {
+        return (((options.minifyValues ?? options.minify) ? "1" : "0") +
+            (options.minify ? "1" : "0") +
+            (options.removeComments ? "1" : "0") +
+            (options.preserveLicense ? "1" : "0") +
+            (options.convertColor === false ? "f" : String(options.convertColor ?? true)) +
+            "|" +
+            (options.indent ?? ""));
+    }
+    /**
+     * the memo of the values of an arena rendered with options, shared by everything that renders the tokens of the arena
+     * (the parser, the minifier, the shorthands and the renderer), see {@link ArenaMemos}. One memo per signature of the
+     * options that change the rendered values (see {@link renderSignature}): the options are not altered
+     * @param arena
+     * @param options
+     *
+     * @internal
+     */
+    function renderMemo(arena, options) {
+        const memos = ArenaMemos.of(arena);
+        if (memos.renderOptions === options) {
+            return memos.lastRender;
+        }
+        const signature = renderSignature(options);
+        let memo = memos.render.get(signature);
+        if (memo === undefined) {
+            memo = new RenderMemo();
+            memos.render.set(signature, memo);
+        }
+        memos.renderOptions = options;
+        memos.lastRender = memo;
+        return memo;
+    }
+    /**
+     * render memo of the tokens: the memo of the cache if the tokens are rendered with the options of the cache, the memo of
+     * the arena otherwise (see {@link renderMemo})
+     * @param arena
      * @param cache
      * @param options
      */
-    function getRenderMemo(cache, options) {
-        return cache instanceof RenderCache && cache.options === options ? cache.memo : null;
+    function getRenderMemo(arena, cache, options) {
+        return cache instanceof RenderCache && cache.options === options ? cache.memo : renderMemo(arena, options);
     }
     /**
      * legacy color functions: comma separated values and an alias with the `a` suffix
@@ -31295,12 +31383,17 @@
          */
         writer = new Writer();
         /**
+         * the string ids the memo of the renderer is valid for, see {@link AstArena.stringEpoch}
+         */
+        epoch = null;
+        /**
          * @param options render options
          */
         constructor(options) {
             this.options = options;
             this.resolved = resolveRenderOptions(options);
-            this.cache = new RenderCache(new RenderMemo(), this.resolved);
+            // replaced by the memo of the arena on first use, see size()
+            this.cache = RenderCache.shape;
             this.direct =
                 (this.resolved.features & exports.Features.EXPAND_NESTING_RULES) === 0 &&
                     !this.resolved.withParents &&
@@ -31313,11 +31406,11 @@
          * @param node
          */
         size(arena, node) {
-            if (this.arena !== arena) {
-                if (this.arena != null) {
-                    this.cache = new RenderCache(new RenderMemo(), this.resolved);
-                }
+            if (this.arena !== arena || this.epoch !== arena.stringEpoch) {
+                // the memo of the arena (see ArenaMemos): replaced when the strings of the arena are renumbered
+                this.cache = new RenderCache(renderMemo(arena, this.resolved), this.resolved);
                 this.arena = arena;
+                this.epoch = arena.stringEpoch;
                 this.reducer = createReducer(arena, this.resolved, this.cache);
             }
             if (!this.direct) {
@@ -31409,11 +31502,9 @@
         const sourcemaps = options.sourcemap
             ? { sources: [], sourceIds: new Set(), maps: [] }
             : null;
-        // identical values are rendered once. the memo is valid for these options only. a memo that is not provided is
-        // reused by the next renders
-        const ownMemo = memo == null;
-        // inlined: RenderMemo.acquire()
-        const cache = new RenderCache(memo ?? RenderMemo.free.pop() ?? new RenderMemo(), options);
+        // identical values are rendered once. the memo is valid for these options only: by default, the memo of the arena
+        // shared by the parser, the minifier and the renderer (see ArenaMemos)
+        const cache = new RenderCache(memo ?? renderMemo(arena, options), options);
         const sourceLocation = {
             end: 0,
         };
@@ -31446,9 +31537,6 @@
         const stats = {
             total: `${(performance.now() - startTime).toFixed(2)}ms`,
         };
-        if (ownMemo) {
-            RenderMemo.release(cache.memo);
-        }
         if (sheet !== 0) {
             // drop the temporary stylesheet. the tokens allocated while rendering (color conversion, gradients, ...)
             // are not attached to the tree either: the memory is not reclaimed, the ids are never reused
@@ -32117,10 +32205,7 @@
      * @param reducer
      */
     function renderDeclaration(arena, node, options, cache, reducer) {
-        const memo = getRenderMemo(cache, options);
-        if (memo == null) {
-            return renderDeclarationString(arena, node, options, cache, reducer);
-        }
+        const memo = getRenderMemo(arena, cache, options);
         // the name is part of the key
         const slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
         // inlined: memo.declarations.get(slot)
@@ -32142,16 +32227,14 @@
      * @param slot the memo slot of the declaration when it has been looked up, -1 otherwise
      */
     function declarationValue$1(arena, node, options, cache, reducer, slot = -1) {
-        const memo = getRenderMemo(cache, options);
-        if (memo !== null) {
-            if (slot === -1) {
-                // the name is part of the key
-                slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
-            }
-            const value = memo.values[slot];
-            if (value !== undefined) {
-                return value;
-            }
+        const memo = getRenderMemo(arena, cache, options);
+        if (slot === -1) {
+            // the name is part of the key
+            slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
+        }
+        const cached = memo.values[slot];
+        if (cached !== undefined) {
+            return cached;
         }
         if (options.minifyValues && isUnminifiedDeclaration(arena, node)) {
             // override options to avoid minifying values for custom properties
@@ -32160,23 +32243,18 @@
             reducer = createReducer(arena, options, cache);
         }
         const value = renderDeclarationValue(arena, node, options.minifyValues, reducer).trimEnd();
-        if (memo !== null) {
-            memo.values[slot] = value;
-        }
+        memo.values[slot] = value;
         return value;
     }
     function writeDeclaration(arena, node, options, cache, reducer, writer) {
-        const memo = getRenderMemo(cache, options);
-        let slot = -1;
-        if (memo !== null) {
-            // the name is part of the key
-            slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
-            const index = slot << 2;
-            // an identical declaration is already written to the buffer: its bytes are copied
-            if (index < memo.locations.length && memo.locations[index] === writer.id) {
-                writer.copy(memo.locations[index + 1], memo.locations[index + 2], memo.locations[index + 3]);
-                return;
-            }
+        const memo = getRenderMemo(arena, cache, options);
+        // the name is part of the key
+        const slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
+        const index = slot << 2;
+        // an identical declaration is already written to the buffer: its bytes are copied
+        if (index < memo.locations.length && memo.locations[index] === writer.id) {
+            writer.copy(memo.locations[index + 1], memo.locations[index + 2], memo.locations[index + 3]);
+            return;
         }
         const start = writer.length;
         const extra = writer.extra;
@@ -32189,9 +32267,7 @@
             writer.write(options.indent);
         }
         writer.write(value);
-        if (memo !== null) {
-            memo.locate(slot, writer, start, extra);
-        }
+        memo.locate(slot, writer, start, extra);
     }
     /**
      * the size of a rendered node, computed without rendering it: the declarations are measured from their rendered values
@@ -32730,18 +32806,16 @@
         if (arena.dataTypes[token] === exports.EnumToken.ColorTokenType ||
             arena.firstToken[token] !== 0 ||
             arena.firstChild[token] !== 0) {
-            const memo = getRenderMemo(cache, options);
-            if (memo != null) {
-                const slot = memo.constructs.token(arena, token);
-                // inlined: memo.constructs.get(slot)
-                let rendered = memo.constructs.values[slot];
-                if (rendered === undefined) {
-                    rendered = renderToken(arena, token, options, cache, reducer);
-                    // inlined: memo.constructs.set(slot, rendered)
-                    memo.constructs.values[slot] = rendered;
-                }
-                return rendered;
+            const memo = getRenderMemo(arena, cache, options);
+            const slot = memo.constructs.token(arena, token);
+            // inlined: memo.constructs.get(slot)
+            let rendered = memo.constructs.values[slot];
+            if (rendered === undefined) {
+                rendered = renderToken(arena, token, options, cache, reducer);
+                // inlined: memo.constructs.set(slot, rendered)
+                memo.constructs.values[slot] = rendered;
             }
+            return rendered;
         }
         return renderToken(arena, token, options, cache, reducer);
     }
@@ -37500,11 +37574,43 @@
         [Symbol.iterator]() {
             // the values of a longhand defined by a set are reduced by the set
             const declarations = [...this.declarations.values()].flatMap((value) => value instanceof PropertySet ? [...value] : [value]);
-            const result = this.compute(declarations);
-            if (result !== null && this.length(result) < this.length(declarations)) {
-                return result[Symbol.iterator]();
+            return this.computed(declarations)[Symbol.iterator]();
+        }
+        /**
+         * the minified declarations, or the declarations as they are written. the declarations computed from declarations
+         * with the same structure are reused (see {@link DeclarationMemo.computed}): the kept declarations are taken by
+         * position, the new declarations are cloned. the result is not stored when the computation changed the tokens of
+         * the declarations (a remapped value): the reused result would not change them
+         * @param declarations
+         */
+        computed(declarations) {
+            const arena = this.arena;
+            const memo = this.memo;
+            let key = null;
+            let shapes = null;
+            if (memo !== null) {
+                shapes = declarations.map((declaration) => memo.shape(arena, declaration));
+                key = `${this.model.shorthand}\0${this.closed ? 1 : 0}${this.minify ? 1 : 0}\0${shapes.join(",")}`;
+                const cached = memo.computed(key);
+                if (cached !== undefined) {
+                    return cached === null
+                        ? declarations
+                        : cached.map((entry) => entry < 0 ? declarations[-entry - 1] : arena.clone(entry, true));
+                }
             }
-            return declarations[Symbol.iterator]();
+            let result = this.compute(declarations);
+            if (result !== null && this.length(result) >= this.length(declarations)) {
+                result = null;
+            }
+            if (memo !== null && shapes !== null && declarations.every((declaration, i) => memo.shape(arena, declaration) === shapes[i])) {
+                memo.store(key, result === null
+                    ? null
+                    : result.map((declaration) => {
+                        const index = declarations.indexOf(declaration);
+                        return index !== -1 ? -index - 1 : arena.clone(declaration, true);
+                    }));
+            }
+            return result ?? declarations;
         }
         /**
          * the length of the minified declarations
@@ -38803,6 +38909,42 @@
          */
         keys = new StructuralMemo(true);
         /**
+         * exact structural slots (0 and -0 are distinct), see {@link DeclarationMemo.shape}
+         */
+        shapes = new StructuralMemo();
+        /**
+         * the declarations computed by the shorthands, by shorthand and structure of the declarations, see
+         * {@link DeclarationMemo.computed}
+         */
+        results = new Map();
+        /**
+         * the exact structural slot of a node (type, name, values, tokens and children): identical nodes have the same
+         * slot. unlike {@link DeclarationMemo.key}, 0 and -0 are distinct
+         * @param arena
+         * @param node
+         */
+        shape(arena, node) {
+            const slot = this.shapes.token(arena, node);
+            // inlined: this.shapes.set(slot, true)
+            this.shapes.values[slot] = true;
+            return slot;
+        }
+        /**
+         * the declarations computed from declarations with the same structure, see {@link PropertyMap}
+         * @param key the shorthand, its state and the shapes of the declarations
+         */
+        computed(key) {
+            return this.results.get(key);
+        }
+        /**
+         * store the declarations computed by a shorthand, see {@link DeclarationMemo.computed}
+         * @param key
+         * @param result
+         */
+        store(key, result) {
+            this.results.set(key, result);
+        }
+        /**
          * parsed values: detached tokens that are cloned, never attached to the tree
          */
         parsed = new Map();
@@ -39018,7 +39160,7 @@
          * create an empty declaration list
          * @param arena the arena the declarations are stored in
          * @param options
-         * @param memo keys shared by the lists that use the same arena
+         * @param memo keys shared by the lists that use the same arena, the memo of the arena by default (see {@link ArenaMemos})
          * @param descriptors syntaxes of the descriptors of the at-rule that contains the declarations
          * @param styleDeclarations the declarations are the properties of a style rule: `all` discards the declarations
          * that precede it, an `!important` declaration discards the declarations that follow it and set the same
@@ -39028,7 +39170,7 @@
             this.arena = arena;
             this.options = options;
             this.declarations = new Map();
-            this.memo = memo ?? new DeclarationMemo();
+            this.memo = memo ?? (ArenaMemos.of(arena).declarations ??= new DeclarationMemo());
             this.descriptors = descriptors;
             this.styleDeclarations = styleDeclarations;
         }
@@ -39760,14 +39902,15 @@
          * @param ast
          * @param options
          * @param _parent
-         * @param context
+         * @param _context minification context. the memos are shared by the arena, see {@link ArenaMemos}
          */
-        run(arena, ast, options, _parent, context) {
+        run(arena, ast, options, _parent, _context) {
             if (!(arena.flags[ast] & exports.EnumAstNodeStatus.HasChildren) || arena.firstChild[ast] === 0) {
                 return null;
             }
-            // the keys of the declarations are shared by the rules of the minification
-            const memo = context == null ? null : (context.declarations ??= new DeclarationMemo());
+            // the keys, the templates and the computed shorthands of the declarations are shared by the arena, see
+            // ArenaMemos
+            const memo = (ArenaMemos.of(arena).declarations ??= new DeclarationMemo());
             let doNotSort = false;
             // the descriptors of a custom function: the `result` descriptors are deduplicated when the declarations are
             // not validated by the parser
@@ -41548,9 +41691,9 @@
          * @param ast
          * @param _options
          * @param _parent
-         * @param context minification context: the results are shared by the rules of the minification
+         * @param _context minification context. the results are shared by the arena, see {@link ArenaMemos}
          */
-        run(arena, ast, _options, _parent, context) {
+        run(arena, ast, _options, _parent, _context) {
             if (!(arena.flags[ast] & exports.EnumAstNodeStatus.HasChildren)) {
                 return null;
             }
@@ -41564,24 +41707,20 @@
                     (transformKind(arena, arena.name[node]) & 255 /* TransformKind.KindMask */) !== 22 /* TransformKind.Property */) {
                     continue;
                 }
-                let slot = -1;
-                let outcome;
-                if (context != null) {
-                    // created with the first transform declaration of the minification
-                    if (memo === null) {
-                        memo = (context.transforms ??= new TransformMemo()).values;
+                // the memo of the arena (see ArenaMemos), looked up with the first transform declaration
+                if (memo === null) {
+                    memo = (ArenaMemos.of(arena).transforms ??= new TransformMemo()).values;
+                }
+                const slot = memo.list(arena, arena.firstToken[node]);
+                // inlined: memo.get(slot)
+                const outcome = memo.values[slot];
+                if (Array.isArray(outcome)) {
+                    const tokens = new Array(outcome.length);
+                    for (let i = 0; i < outcome.length; i++) {
+                        tokens[i] = arena.clone(outcome[i], true);
                     }
-                    slot = memo.list(arena, arena.firstToken[node]);
-                    // inlined: memo.get(slot)
-                    outcome = memo.values[slot];
-                    if (Array.isArray(outcome)) {
-                        const tokens = new Array(outcome.length);
-                        for (let i = 0; i < outcome.length; i++) {
-                            tokens[i] = arena.clone(outcome[i], true);
-                        }
-                        arena.setTokenList(node, tokens);
-                        continue;
-                    }
+                    arena.setTokenList(node, tokens);
+                    continue;
                 }
                 const children = [];
                 for (let child = arena.firstToken[node]; child !== 0; child = arena.nextSibling[child]) {
@@ -41599,9 +41738,7 @@
                 }
                 const computed = compute(arena, children);
                 if (computed == null) {
-                    if (slot !== -1) {
-                        memo.values[slot] = 0 /* Outcome.Failed */;
-                    }
+                    memo.values[slot] = 0 /* Outcome.Failed */;
                     arena.setTokenList(node, children);
                     continue;
                 }
@@ -41620,21 +41757,19 @@
                     renderedLength(arena, computed.minified) < length) {
                     result = computed.minified;
                 }
-                if (slot !== -1) {
-                    if (result === children) {
-                        memo.values[slot] = 1 /* Outcome.Functions */;
+                if (result === children) {
+                    memo.values[slot] = 1 /* Outcome.Functions */;
+                }
+                else if (result === computed.cumulative && !computed.created) {
+                    memo.values[slot] = 2 /* Outcome.Uncached */;
+                }
+                else {
+                    // detached copies: the tokens of the declaration may be modified by the next features
+                    const template = result === null ? [arena.clone(computed.matrix, true)] : new Array(result.length);
+                    for (let i = 0; result !== null && i < result.length; i++) {
+                        template[i] = arena.clone(result[i], true);
                     }
-                    else if (result === computed.cumulative && !computed.created) {
-                        memo.values[slot] = 2 /* Outcome.Uncached */;
-                    }
-                    else {
-                        // detached copies: the tokens of the declaration may be modified by the next features
-                        const template = result === null ? [arena.clone(computed.matrix, true)] : new Array(result.length);
-                        for (let i = 0; result !== null && i < result.length; i++) {
-                            template[i] = arena.clone(result[i], true);
-                        }
-                        memo.values[slot] = template;
-                    }
+                    memo.values[slot] = template;
                 }
                 if (result === null) {
                     arena.setTokenList(node, [computed.matrix]);
@@ -45724,6 +45859,10 @@
          */
         stringTable = new StringTable();
         /**
+         * identity of the node ids, see {@link nodeEpoch}
+         */
+        nodeIdentity = {};
+        /**
          * root node
          */
         root = 1;
@@ -46118,6 +46257,13 @@
          */
         get stringEpoch() {
             return this.stringTable.epoch;
+        }
+        /**
+         * identity of the node ids: a new object when the nodes are renumbered ({@link compact}, an import of exported
+         * columns). the caches that hold node ids (detached template tokens) use it as a key
+         */
+        get nodeEpoch() {
+            return this.nodeIdentity;
         }
         /**
          * Type of a node or a token, see {@link EnumToken}
@@ -47588,6 +47734,7 @@
             this.markAllErrors();
             this.current = next - 1;
             this.freeList = 0;
+            this.nodeIdentity = {};
             return mapping;
         }
         /**
@@ -47757,6 +47904,7 @@
             this.spans32 = new Uint32Array(this.spans.buffer);
             this.capacity = this.dataTypes.length;
             this.current = properties.current;
+            this.nodeIdentity = {};
             this.stringTable.import(properties.strings);
             this.errors = new Map(properties.errors);
             this.markAllErrors();
@@ -51569,6 +51717,12 @@
          */
         streamDone = true;
         /**
+         * true while the input is a stream that is not read to its end
+         */
+        get isStreaming() {
+            return !this.streamDone;
+        }
+        /**
          * the last call of {@link next} reached the end of the code units read from the stream: the token may continue in
          * the next chunk. no token is returned, the stream must be read ({@link read}) before {@link next} is called again
          */
@@ -54297,6 +54451,40 @@
         return result;
     }
     /**
+     * the flags set by the check of the arguments of a color, see {@link checkColor}
+     */
+    const colorCheckFlags = exports.EnumAstNodeStatus.LegacyColorSyntax | exports.EnumAstNodeStatus.ModernColorSyntax | exports.EnumAstNodeStatus.ValidationFailed;
+    /**
+     * check a color and its arguments when it is parsed, see {@link getColorStatus}. the check only depends on the
+     * structure of the color (its tokens and the invalid colors it contains): identical colors are checked once per arena
+     * (a memo of the validation cache of the arena, see {@link validationCache}), the flags of the check are set on the
+     * other occurrences. a color already checked (a flag
+     * of the check is set) is checked again
+     * @param arena
+     * @param token
+     *
+     * @internal
+     */
+    function checkColor(arena, token) {
+        const memo = (arena.flags[token] & colorCheckFlags) === 0
+            ? (validationCache(arena, true).colors ??= new StructuralMemo())
+            : null;
+        const slot = memo === null ? -1 : memo.token(arena, token);
+        // inlined: memo.get(slot)
+        let check = memo === null ? undefined : memo.values[slot];
+        if (check !== undefined) {
+            arena.flags[token] |= check.flags;
+            return check;
+        }
+        const errors = [];
+        const status = getColorStatus(arena, token, errors, true);
+        check = { status, flags: arena.flags[token] & colorCheckFlags, message: errors.at(-1)?.message };
+        if (memo !== null) {
+            memo.values[slot] = check;
+        }
+        return check;
+    }
+    /**
      * parse the color of an identifier or a color token, see {@link AstArena.visitValues}
      * @param arena
      * @param value
@@ -54738,9 +54926,9 @@
                         else if (arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType) {
                             // the color type is set from the name of the function
                             const unit = arena.unit[tokens[index]];
-                            const colorErrors = [];
                             // a valid color may not be converted: `rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`
-                            const status = getColorStatus(arena, tokens[index], colorErrors, true);
+                            const check = checkColor(arena, tokens[index]);
+                            const status = check.status;
                             parseColor(arena, tokens[index]);
                             // the arguments of the color are invalid (see checkColorArguments()): `rgb(300 0 0 / 2 3)`.
                             // the color is kept, it is not converted. the declaration is invalid, except a custom
@@ -54750,7 +54938,7 @@
                                     invalidValue = true;
                                     errors.push({
                                         action: "drop",
-                                        message: colorErrors.at(-1)?.message ?? "invalid color",
+                                        message: check.message ?? "invalid color",
                                         node: tokens[index],
                                         // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
                                         location: [
@@ -57074,14 +57262,15 @@
     /**
      * initial arena capacity: one node for every 4 bytes of css. the statement tokens that are not attached to the tree
      * are recycled, so a parse + minify allocates 0.07 to 0.22 node per byte (up to 0.5 for keyframes heavy stylesheets
-     * or when nesting rules are expanded): the arena seldom grows. the length of a stream is unknown: 4096 nodes
+     * or when nesting rules are expanded): the arena seldom grows. the length of a stream is unknown: 4096 nodes. a small
+     * input starts with 64 more nodes, not 1024: the arena of each call of a small input is allocated and cleared
      * @param tokenizer
      */
     function arenaCapacity(tokenizer) {
         // a stream: the size of the css when it is known, the arena is allocated as for an ArrayBuffer
         const length = Math.max(tokenizer.streamLength, tokenizer.expectedLength);
         // small inputs (css modules, inline styles, ...) do not allocate a large arena, the arena grows when needed
-        return length === 0 ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 1024);
+        return length === 0 && tokenizer.isStreaming ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 64);
     }
     /**
      * allocate the current tokenizer token in the arena
@@ -61019,7 +61208,7 @@
                 }
                 if (arena.dataTypes[func] === exports.EnumToken.ColorTokenType && options?.parseColor) {
                     // the arguments of the color are checked: an invalid color is marked, it is not parsed
-                    getColorStatus(arena, func, undefined, true);
+                    checkColor(arena, func);
                     parseColor(arena, func);
                 }
                 stack.pop();

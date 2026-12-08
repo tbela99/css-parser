@@ -1,4 +1,5 @@
 import { DeclarationMemo, PropertyList } from "../../parser/declaration/list.ts";
+import { ArenaMemos } from "../cache.ts";
 import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import type { AstAtRule, AstNode, AstRule, ParserOptions, PropertyListOptions } from "../../@types/index.d.ts";
 import { FeatureWalkMode } from "./type.ts";
@@ -51,14 +52,14 @@ export class ComputeShorthandFeature {
      * @param ast
      * @param options
      * @param _parent
-     * @param context
+     * @param _context minification context. the memos are shared by the arena, see {@link ArenaMemos}
      */
     run(
         arena: AstArena,
         ast: AstRule | AstAtRule,
         options: PropertyListOptions,
         _parent?: AstNode,
-        context?: {
+        _context?: {
             [key: string]: any;
         },
     ): AstNode | null {
@@ -66,8 +67,9 @@ export class ComputeShorthandFeature {
             return null;
         }
 
-        // the keys of the declarations are shared by the rules of the minification
-        const memo: DeclarationMemo | null = context == null ? null : (context.declarations ??= new DeclarationMemo());
+        // the keys, the templates and the computed shorthands of the declarations are shared by the arena, see
+        // ArenaMemos
+        const memo: DeclarationMemo = (ArenaMemos.of(arena).declarations ??= new DeclarationMemo());
         let doNotSort: boolean = false;
         // the descriptors of a custom function: the `result` descriptors are deduplicated when the declarations are
         // not validated by the parser

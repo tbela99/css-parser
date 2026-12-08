@@ -19,7 +19,7 @@ import { isValidDeclarationValue } from "../../validation/match.ts";
 import type { ValidationToken } from "../../validation/parser/types.d.ts";
 import { equalsIgnoreCase, lowercase } from "../utils/text.ts";
 import type { AstArena } from "../../ast/arena.ts";
-import { StructuralMemo } from "../../ast/cache.ts";
+import { ArenaMemos, StructuralMemo } from "../../ast/cache.ts";
 import { StringFlag } from "../../ast/strings.ts";
 import { parseString } from "../parse.ts";
 
@@ -113,6 +113,47 @@ export class DeclarationMemo {
      * key by structure. same equality as the structural signature: 0 and -0 are equal
      */
     private readonly keys: StructuralMemo<string> = new StructuralMemo(true);
+
+    /**
+     * exact structural slots (0 and -0 are distinct), see {@link DeclarationMemo.shape}
+     */
+    private readonly shapes: StructuralMemo<true> = new StructuralMemo();
+
+    /**
+     * the declarations computed by the shorthands, by shorthand and structure of the declarations, see
+     * {@link DeclarationMemo.computed}
+     */
+    private readonly results: Map<string, ComputedDeclarations> = new Map();
+
+    /**
+     * the exact structural slot of a node (type, name, values, tokens and children): identical nodes have the same
+     * slot. unlike {@link DeclarationMemo.key}, 0 and -0 are distinct
+     * @param arena
+     * @param node
+     */
+    shape(arena: AstArena, node: AstNode): number {
+        const slot: number = this.shapes.token(arena, node);
+        // inlined: this.shapes.set(slot, true)
+        this.shapes.values[slot] = true;
+        return slot;
+    }
+
+    /**
+     * the declarations computed from declarations with the same structure, see {@link PropertyMap}
+     * @param key the shorthand, its state and the shapes of the declarations
+     */
+    computed(key: string): ComputedDeclarations | undefined {
+        return this.results.get(key);
+    }
+
+    /**
+     * store the declarations computed by a shorthand, see {@link DeclarationMemo.computed}
+     * @param key
+     * @param result
+     */
+    store(key: string, result: ComputedDeclarations): void {
+        this.results.set(key, result);
+    }
 
     /**
      * parsed values: detached tokens that are cloned, never attached to the tree
@@ -219,6 +260,16 @@ export class DeclarationMemo {
         return key;
     }
 }
+
+/**
+ * the declarations computed by a shorthand from declarations with the same structure: null when the declarations are
+ * kept as they are written. otherwise, for each declaration of the result: `-(index + 1)` for a declaration that is
+ * kept (its index in the declarations), the id of a detached template for a new declaration (cloned for each use). the
+ * node ids are positive
+ *
+ * @internal
+ */
+export type ComputedDeclarations = number[] | null;
 
 /**
  * true if the value of a declaration contains var(), env(), if() or attr()
@@ -377,7 +428,7 @@ export class PropertyList {
      * create an empty declaration list
      * @param arena the arena the declarations are stored in
      * @param options
-     * @param memo keys shared by the lists that use the same arena
+     * @param memo keys shared by the lists that use the same arena, the memo of the arena by default (see {@link ArenaMemos})
      * @param descriptors syntaxes of the descriptors of the at-rule that contains the declarations
      * @param styleDeclarations the declarations are the properties of a style rule: `all` discards the declarations
      * that precede it, an `!important` declaration discards the declarations that follow it and set the same
@@ -393,7 +444,7 @@ export class PropertyList {
         this.arena = arena;
         this.options = options;
         this.declarations = new Map<string, AstNode | PropertySet | PropertyMap>();
-        this.memo = memo ?? new DeclarationMemo();
+        this.memo = memo ?? (ArenaMemos.of(arena).declarations ??= new DeclarationMemo());
         this.descriptors = descriptors;
         this.styleDeclarations = styleDeclarations;
     }

@@ -273,11 +273,43 @@ class PropertyMap {
     [Symbol.iterator]() {
         // the values of a longhand defined by a set are reduced by the set
         const declarations = [...this.declarations.values()].flatMap((value) => value instanceof PropertySet ? [...value] : [value]);
-        const result = this.compute(declarations);
-        if (result !== null && this.length(result) < this.length(declarations)) {
-            return result[Symbol.iterator]();
+        return this.computed(declarations)[Symbol.iterator]();
+    }
+    /**
+     * the minified declarations, or the declarations as they are written. the declarations computed from declarations
+     * with the same structure are reused (see {@link DeclarationMemo.computed}): the kept declarations are taken by
+     * position, the new declarations are cloned. the result is not stored when the computation changed the tokens of
+     * the declarations (a remapped value): the reused result would not change them
+     * @param declarations
+     */
+    computed(declarations) {
+        const arena = this.arena;
+        const memo = this.memo;
+        let key = null;
+        let shapes = null;
+        if (memo !== null) {
+            shapes = declarations.map((declaration) => memo.shape(arena, declaration));
+            key = `${this.model.shorthand}\0${this.closed ? 1 : 0}${this.minify ? 1 : 0}\0${shapes.join(",")}`;
+            const cached = memo.computed(key);
+            if (cached !== undefined) {
+                return cached === null
+                    ? declarations
+                    : cached.map((entry) => entry < 0 ? declarations[-entry - 1] : arena.clone(entry, true));
+            }
         }
-        return declarations[Symbol.iterator]();
+        let result = this.compute(declarations);
+        if (result !== null && this.length(result) >= this.length(declarations)) {
+            result = null;
+        }
+        if (memo !== null && shapes !== null && declarations.every((declaration, i) => memo.shape(arena, declaration) === shapes[i])) {
+            memo.store(key, result === null
+                ? null
+                : result.map((declaration) => {
+                    const index = declarations.indexOf(declaration);
+                    return index !== -1 ? -index - 1 : arena.clone(declaration, true);
+                }));
+        }
+        return result ?? declarations;
     }
     /**
      * the length of the minified declarations

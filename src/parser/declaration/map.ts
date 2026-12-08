@@ -15,7 +15,7 @@ import { lowercase } from "../utils/text.ts";
 import { getConfig } from "../utils/config.ts";
 import { matchType } from "../utils/type.ts";
 import { parseString } from "../parse.ts";
-import type { DeclarationMemo } from "./list.ts";
+import type { ComputedDeclarations, DeclarationMemo } from "./list.ts";
 import { PropertySet } from "./set.ts";
 import { remapUnits } from "./remap.ts";
 
@@ -453,13 +453,58 @@ export class PropertyMap {
                 value instanceof PropertySet ? [...value] : [value as AstDeclaration],
         );
 
-        const result: AstDeclaration[] | null = this.compute(declarations);
+        return this.computed(declarations)[Symbol.iterator]();
+    }
 
-        if (result !== null && this.length(result) < this.length(declarations)) {
-            return result[Symbol.iterator]();
+    /**
+     * the minified declarations, or the declarations as they are written. the declarations computed from declarations
+     * with the same structure are reused (see {@link DeclarationMemo.computed}): the kept declarations are taken by
+     * position, the new declarations are cloned. the result is not stored when the computation changed the tokens of
+     * the declarations (a remapped value): the reused result would not change them
+     * @param declarations
+     */
+    protected computed(declarations: AstDeclaration[]): AstDeclaration[] {
+        const arena: AstArena = this.arena;
+        const memo: DeclarationMemo | null = this.memo;
+        let key: string | null = null;
+        let shapes: number[] | null = null;
+
+        if (memo !== null) {
+            shapes = declarations.map((declaration: AstDeclaration): number => memo.shape(arena, declaration));
+            key = `${this.model.shorthand}\0${this.closed ? 1 : 0}${this.minify ? 1 : 0}\0${shapes.join(",")}`;
+
+            const cached: ComputedDeclarations | undefined = memo.computed(key);
+
+            if (cached !== undefined) {
+                return cached === null
+                    ? declarations
+                    : cached.map(
+                          (entry: number): AstDeclaration =>
+                              entry < 0 ? declarations[-entry - 1] : arena.clone(entry, true),
+                      );
+            }
         }
 
-        return declarations[Symbol.iterator]();
+        let result: AstDeclaration[] | null = this.compute(declarations);
+
+        if (result !== null && this.length(result) >= this.length(declarations)) {
+            result = null;
+        }
+
+        if (memo !== null && shapes !== null && declarations.every((declaration: AstDeclaration, i: number): boolean => memo.shape(arena, declaration) === shapes![i])) {
+            memo.store(
+                key!,
+                result === null
+                    ? null
+                    : result.map((declaration: AstDeclaration): number => {
+                          const index: number = declarations.indexOf(declaration);
+
+                          return index !== -1 ? -index - 1 : arena.clone(declaration, true);
+                      }),
+            );
+        }
+
+        return result ?? declarations;
     }
 
     /**

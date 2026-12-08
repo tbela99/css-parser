@@ -185,6 +185,10 @@ class Arena {
      */
     stringTable = new StringTable();
     /**
+     * identity of the node ids, see {@link nodeEpoch}
+     */
+    nodeIdentity = {};
+    /**
      * root node
      */
     root = 1;
@@ -579,6 +583,13 @@ class Arena {
      */
     get stringEpoch() {
         return this.stringTable.epoch;
+    }
+    /**
+     * identity of the node ids: a new object when the nodes are renumbered ({@link compact}, an import of exported
+     * columns). the caches that hold node ids (detached template tokens) use it as a key
+     */
+    get nodeEpoch() {
+        return this.nodeIdentity;
     }
     /**
      * Type of a node or a token, see {@link EnumToken}
@@ -2049,6 +2060,7 @@ class Arena {
         this.markAllErrors();
         this.current = next - 1;
         this.freeList = 0;
+        this.nodeIdentity = {};
         return mapping;
     }
     /**
@@ -2218,6 +2230,7 @@ class Arena {
         this.spans32 = new Uint32Array(this.spans.buffer);
         this.capacity = this.dataTypes.length;
         this.current = properties.current;
+        this.nodeIdentity = {};
         this.stringTable.import(properties.strings);
         this.errors = new Map(properties.errors);
         this.markAllErrors();
