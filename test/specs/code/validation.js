@@ -999,7 +999,7 @@ html, body, div, span, applet, object, iframe,
 
         it("removePrefix renames to the non standard property #43", function () {
             return transform(`.a{-webkit-box-orient:horizontal;-webkit-box-direction:normal;-webkit-font-smoothing:antialiased}`, {
-features: Features.DEFAULT | Features.PREFIXES,
+features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             }).then((result) =>
                 expect(result.code).equals(`.a{box-orient:horizontal;box-direction:normal;font-smooth:antialiased}`),
             );
@@ -1340,7 +1340,7 @@ features: Features.DEFAULT | Features.PREFIXES,
             ["@supports selector(:nth-child(-n+3)){.a{color:red}}", {}, "@supports selector(:nth-child(-n+3)){.a{color:red}}", []],
             ["@supports selector(:nth-child(2n+1)){.a{color:red}}", {}, "@supports selector(:nth-child(odd)){.a{color:red}}", []],
             // the vendor prefixed values of cursor are aliases of grab
-            [".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", { features: Features.DEFAULT | Features.PREFIXES }, ".a,.b{cursor:grab}", []],
+            [".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", { features: Features.DEFAULT | Features.REMOVE_PREFIXES }, ".a,.b{cursor:grab}", []],
             [".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", { lenient: false, validation: true }, ".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", []],
             // the declarations of the CSS modules and of the custom functions are not unknown declarations
             [".a{composes:b from './b.css';color:red}", { validation: true, lenient: false }, ".a{composes:b from './b.css';color:red}", []],

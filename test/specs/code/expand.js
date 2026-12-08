@@ -548,7 +548,7 @@ body {
 
 `;
             return transform(nesting1, {
-                features: Features.DEFAULT | Features.PREFIXES,
+                features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 beautify: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`body {
@@ -572,7 +572,7 @@ div {
 }
 `;
             return transform(nesting1, {
-                features: Features.DEFAULT | Features.PREFIXES,
+                features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 beautify: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`div {

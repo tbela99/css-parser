@@ -1190,7 +1190,7 @@ export enum Features {
     /**
      * remove the vendor prefixes. replaces the deprecated option `removePrefix`
      */
-    PREFIXES = 1 << 3,
+    REMOVE_PREFIXES = 1 << 3,
     /**
      * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
      * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
@@ -1225,7 +1225,7 @@ export enum Features {
     ALL = EXPAND_NESTING_RULES |
         IF_SYNTAX |
         MIXINS |
-        PREFIXES |
+        REMOVE_PREFIXES |
         HDR_COLORS |
         COMPUTE_CALC_EXPRESSION |
         COMPUTE_SHORTHAND |
@@ -1259,9 +1259,9 @@ export enum SyntaxLoweredEnum {
      */
     MixinsLowered = Features.MIXINS << SYNTAX_LOWERED_SHIFT,
     /**
-     * the vendor prefixes of the node are removed, see {@link Features.PREFIXES}
+     * the vendor prefixes of the node are removed, see {@link Features.REMOVE_PREFIXES}
      */
-    PrefixesLowered = Features.PREFIXES << SYNTAX_LOWERED_SHIFT,
+    PrefixesLowered = Features.REMOVE_PREFIXES << SYNTAX_LOWERED_SHIFT,
     /**
      * the converted copy of the declaration is inserted before it, see {@link Features.HDR_COLORS}
      */

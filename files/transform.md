@@ -476,7 +476,7 @@ const css = `
    `;
 
 const result = await transform(css, {
-    features: Features.DEFAULT | Features.PREFIXES,
+    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
     beautify: true,
     visitor: {
         KeyframesAtRule: {

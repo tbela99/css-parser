@@ -213,7 +213,7 @@ html,body {
 }
 `;
             const options = {
-                features: Features.DEFAULT | Features.PREFIXES,
+                features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 beautify: true,
                 visitor: {
                     KeyframesAtRule: {
@@ -464,7 +464,7 @@ html,body {
 }
 `;
             const options = {
-                features: Features.DEFAULT | Features.PREFIXES,
+                features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 beautify: true,
                 visitor: {
                     Rule: {
@@ -612,7 +612,7 @@ html,body {
 }
 `;
             const options = {
-                features: Features.DEFAULT | Features.PREFIXES,
+                features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 beautify: true,
                 visitor: [
                     {
@@ -676,7 +676,7 @@ html,body {
             }
 `;
             const options = {
-                features: Features.DEFAULT | Features.PREFIXES,
+                features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 beautify: true,
                 visitor: function Rule(arena, node) {
                     arena.setSelector(node, ".ruled");

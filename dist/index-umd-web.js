@@ -1147,7 +1147,7 @@
         /**
          * remove the vendor prefixes. replaces the deprecated option `removePrefix`
          */
-        Features[Features["PREFIXES"] = 8] = "PREFIXES";
+        Features[Features["REMOVE_PREFIXES"] = 8] = "REMOVE_PREFIXES";
         /**
          * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
          * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
@@ -1207,9 +1207,9 @@
          */
         SyntaxLoweredEnum[SyntaxLoweredEnum["MixinsLowered"] = exports.Features.MIXINS << SYNTAX_LOWERED_SHIFT] = "MixinsLowered";
         /**
-         * the vendor prefixes of the node are removed, see {@link Features.PREFIXES}
+         * the vendor prefixes of the node are removed, see {@link Features.REMOVE_PREFIXES}
          */
-        SyntaxLoweredEnum[SyntaxLoweredEnum["PrefixesLowered"] = exports.Features.PREFIXES << SYNTAX_LOWERED_SHIFT] = "PrefixesLowered";
+        SyntaxLoweredEnum[SyntaxLoweredEnum["PrefixesLowered"] = exports.Features.REMOVE_PREFIXES << SYNTAX_LOWERED_SHIFT] = "PrefixesLowered";
         /**
          * the converted copy of the declaration is inserted before it, see {@link Features.HDR_COLORS}
          */
@@ -29520,7 +29520,7 @@
         ["expandNestingRules", exports.Features.EXPAND_NESTING_RULES, "EXPAND_NESTING_RULES"],
         ["expandIfSyntax", exports.Features.IF_SYNTAX, "IF_SYNTAX"],
         ["evaluateMixins", exports.Features.MIXINS, "MIXINS"],
-        ["removePrefix", exports.Features.PREFIXES, "PREFIXES"],
+        ["removePrefix", exports.Features.REMOVE_PREFIXES, "REMOVE_PREFIXES"],
         ["computeCalcExpression", exports.Features.COMPUTE_CALC_EXPRESSION, "COMPUTE_CALC_EXPRESSION"],
         ["computeShorthand", exports.Features.COMPUTE_SHORTHAND, "COMPUTE_SHORTHAND"],
         ["computeTransform", exports.Features.COMPUTE_TRANSFORM, "COMPUTE_TRANSFORM"],
@@ -33918,7 +33918,7 @@
         }
         static register(options) {
             // the deprecated option is read when the ast is minified directly
-            if ((options.features ?? exports.Features.DEFAULT) & exports.Features.PREFIXES) {
+            if ((options.features ?? exports.Features.DEFAULT) & exports.Features.REMOVE_PREFIXES) {
                 // @ts-ignore
                 options.featureList.push(new ComputePrefixFeature(options));
             }

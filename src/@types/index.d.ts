@@ -318,7 +318,7 @@ export interface MinifyOptions {
     /**
      * Remove css prefix
      *
-     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.PREFIXES}
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_PREFIXES}
      */
     removePrefix?: boolean;
     /**

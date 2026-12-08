@@ -69,7 +69,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -88,7 +88,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -107,7 +107,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -126,7 +126,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -145,7 +145,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -164,7 +164,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -183,7 +183,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -202,7 +202,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -221,7 +221,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -240,7 +240,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -260,7 +260,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -280,7 +280,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -300,7 +300,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -320,7 +320,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -340,7 +340,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -360,7 +360,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -380,7 +380,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -400,7 +400,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -420,7 +420,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -440,7 +440,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -460,7 +460,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -480,7 +480,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -500,7 +500,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -520,7 +520,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -541,7 +541,7 @@ background: conic-gradient(in hsl longer hue, red 0deg, red 90deg, yellow 180deg
 
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -561,7 +561,7 @@ background: conic-gradient(red 40grad, 80grad, blue 360grad);
 
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -581,7 +581,7 @@ background: conic-gradient(red 40grad, 80grad, blue 360grad, black 400grad, blac
 
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -601,7 +601,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
 
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -621,7 +621,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -641,7 +641,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -661,7 +661,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -681,7 +681,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -701,7 +701,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -721,7 +721,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -741,7 +741,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -761,7 +761,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -781,7 +781,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -801,7 +801,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },
@@ -821,7 +821,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                     pass: 2,
                 },

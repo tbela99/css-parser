@@ -93,7 +93,7 @@ CSS-Parser can transform these modern CSS features into lower-level CSS syntax:
 * **Nested CSS transpilation** to legacy-compatible syntax (`Features.EXPAND_NESTING_RULES`).
 * **`if()` function transpilation** for broader browser compatibility (`Features.IF_SYNTAX`).
 * **CSS mixins and custom functions evaluation** (experimental, `Features.MIXINS`) the `@apply` rules are replaced by the mixin body, the custom function calls are replaced by their result.
-* **Vendor prefix removal** (`Features.PREFIXES`).
+* **Vendor prefix removal** (`Features.REMOVE_PREFIXES`).
 * **HDR colors conversion** (`Features.HDR_COLORS`) a copy of each declaration that contains an HDR color is inserted before it, with the HDR colors converted to `xyz-d65`, for the browsers that do not support them, see [HDR colors](#hdr-colors).
 * **`color-mix()` function conversion** convert new color-mix() syntax to any of the supported colors.
 

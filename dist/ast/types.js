@@ -1141,7 +1141,7 @@ var Features;
     /**
      * remove the vendor prefixes. replaces the deprecated option `removePrefix`
      */
-    Features[Features["PREFIXES"] = 8] = "PREFIXES";
+    Features[Features["REMOVE_PREFIXES"] = 8] = "REMOVE_PREFIXES";
     /**
      * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
      * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
@@ -1201,9 +1201,9 @@ var SyntaxLoweredEnum;
      */
     SyntaxLoweredEnum[SyntaxLoweredEnum["MixinsLowered"] = Features.MIXINS << SYNTAX_LOWERED_SHIFT] = "MixinsLowered";
     /**
-     * the vendor prefixes of the node are removed, see {@link Features.PREFIXES}
+     * the vendor prefixes of the node are removed, see {@link Features.REMOVE_PREFIXES}
      */
-    SyntaxLoweredEnum[SyntaxLoweredEnum["PrefixesLowered"] = Features.PREFIXES << SYNTAX_LOWERED_SHIFT] = "PrefixesLowered";
+    SyntaxLoweredEnum[SyntaxLoweredEnum["PrefixesLowered"] = Features.REMOVE_PREFIXES << SYNTAX_LOWERED_SHIFT] = "PrefixesLowered";
     /**
      * the converted copy of the declaration is inserted before it, see {@link Features.HDR_COLORS}
      */

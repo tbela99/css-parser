@@ -28,7 +28,7 @@ export function run(
     }
 }
 `,
-                { features: Features.DEFAULT | Features.PREFIXES },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:autofill:not(:hover) {
@@ -50,7 +50,7 @@ export function run(
     }
 }
 `,
-                { features: Features.DEFAULT | Features.PREFIXES, nestingRules: false },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES, nestingRules: false },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:is(:autofill:not(:hover),a,b) {
@@ -71,7 +71,7 @@ export function run(
     }
 }
 `,
-                { features: Features.DEFAULT | Features.PREFIXES },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:autofill:not(:hover) {
@@ -92,7 +92,7 @@ export function run(
     }
 }
 `,
-                { features: Features.DEFAULT | Features.PREFIXES },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -123,7 +123,7 @@ a:-webkit-any-link {
     }
 }
 `,
-                { features: Features.DEFAULT | Features.PREFIXES, beautify: true },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`a:any-link {
  border: 1px solid blue;
@@ -266,7 +266,7 @@ a {
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     removeDuplicateDeclarations: false,
                     beautify: true,
                 },
@@ -419,7 +419,7 @@ a {
 }
 `,
                 {
-                    features: Features.DEFAULT | Features.PREFIXES,
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
                 },
             );

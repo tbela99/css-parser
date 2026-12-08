@@ -248,7 +248,7 @@ result.
 | `expandNestingRules: true`    | `Features.DEFAULT \| Features.EXPAND_NESTING_RULES`             |
 | `expandIfSyntax: true`        | `Features.DEFAULT \| Features.IF_SYNTAX`                 |
 | `evaluateMixins: true`        | `Features.DEFAULT \| Features.MIXINS`                    |
-| `removePrefix: true`          | `Features.DEFAULT \| Features.PREFIXES`                  |
+| `removePrefix: true`          | `Features.DEFAULT \| Features.REMOVE_PREFIXES`                  |
 | `inlineCssVariables: true`    | `Features.DEFAULT \| Features.INLINE_CSS_VARIABLES`      |
 | `computeCalcExpression: false` | `Features.DEFAULT & ~Features.COMPUTE_CALC_EXPRESSION`  |
 | `computeShorthand: false`     | `Features.DEFAULT & ~Features.COMPUTE_SHORTHAND`         |
@@ -259,7 +259,7 @@ import {transform, Features} from '@tbela99/css-parser';
 
 // 1.x: {expandNestingRules: true, removePrefix: true, computeShorthand: false}
 const result = await transform(css, {
-    features: (Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.PREFIXES) & ~Features.COMPUTE_SHORTHAND
+    features: (Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.REMOVE_PREFIXES) & ~Features.COMPUTE_SHORTHAND
 });
 ```
 

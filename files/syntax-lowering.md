@@ -14,7 +14,7 @@ computed, the other features are opt-in.
 | `Features.EXPAND_NESTING_RULES`    | expand the nested rules                      |         | `expandNestingRules`    |
 | `Features.IF_SYNTAX`               | convert the `if()` function                  |         | `expandIfSyntax`        |
 | `Features.MIXINS`                  | evaluate the mixins and the custom functions |         | `evaluateMixins`        |
-| `Features.PREFIXES`                | remove the vendor prefixes                   |         | `removePrefix`          |
+| `Features.REMOVE_PREFIXES`                | remove the vendor prefixes                   |         | `removePrefix`          |
 | `Features.HDR_COLORS`              | convert the HDR colors                       |         |                         |
 | `Features.COMPUTE_CALC_EXPRESSION` | compute the math functions (`calc()`, ...)   | yes     | `computeCalcExpression` |
 | `Features.COMPUTE_SHORTHAND`       | compute the shorthand properties             | yes     | `computeShorthand`      |

@@ -635,7 +635,7 @@ grid-template-areas:
 
 `,
             {
-                features: Features.DEFAULT | Features.PREFIXES,
+                features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 beautify: true,
             },
         ).then((result) =>
@@ -1043,7 +1043,7 @@ border-block-start-width: 1px;
             ["a sum of zero keeps the unit in a calculation", "a{width:max(1px,calc(0% + 0px) * 2)}", "a{width:1px}"],
             ["a longhand is not moved before an alias", "a{flex-wrap:nowrap;-webkit-flex-direction:column;flex-direction:column}", "a{flex-wrap:nowrap;-webkit-flex-direction:column;flex-direction:column}"],
             ["a CSS-wide keyword is not merged into font", "a{font-family:inherit;font-size:100%;line-height:1.15}", "a{font-family:inherit;font-size:100%;line-height:1.15}"],
-            ["-webkit-margin-end is margin-inline-end", "a{-webkit-margin-end:1px}", "a{margin-inline-end:1px}", { features: Features.DEFAULT | Features.PREFIXES }],
+            ["-webkit-margin-end is margin-inline-end", "a{-webkit-margin-end:1px}", "a{margin-inline-end:1px}", { features: Features.DEFAULT | Features.REMOVE_PREFIXES }],
         ];
 
         for (const [description, input, expected, options] of cases) {

@@ -1119,7 +1119,7 @@ declare enum Features {
     /**
      * remove the vendor prefixes. replaces the deprecated option `removePrefix`
      */
-    PREFIXES = 8,
+    REMOVE_PREFIXES = 8,
     /**
      * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
      * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
@@ -9304,7 +9304,7 @@ interface MinifyOptions {
     /**
      * Remove css prefix
      *
-     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.PREFIXES}
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_PREFIXES}
      */
     removePrefix?: boolean;
     /**

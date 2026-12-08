@@ -146,7 +146,7 @@ export class ComputePrefixFeature {
 
     static register(options: ParserOptions) {
         // the deprecated option is read when the ast is minified directly
-        if ((options.features ?? Features.DEFAULT) & Features.PREFIXES) {
+        if ((options.features ?? Features.DEFAULT) & Features.REMOVE_PREFIXES) {
             // @ts-ignore
             options.featureList.push(new ComputePrefixFeature(options));
         }

@@ -437,13 +437,13 @@ export function run(describe, expect, it, transform, parse, render) {
                 ],
                 [
                     "ignore",
-                    "deprecated option 'removePrefix': add the flag to 'features' instead: 'features: Features.DEFAULT | Features.PREFIXES'",
+                    "deprecated option 'removePrefix': add the flag to 'features' instead: 'features: Features.DEFAULT | Features.REMOVE_PREFIXES'",
                 ],
             ]);
             // the deprecated options are removed: a copy of the options (an imported stylesheet) is not reported again
             // the flags start from Features.DEFAULT when features is not set
             expect(options).deep.equals({
-                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.PREFIXES,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.REMOVE_PREFIXES,
             });
             expect(resolveFeatures({ ...options })).deep.equals([]);
 

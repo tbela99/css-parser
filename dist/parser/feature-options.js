@@ -14,7 +14,7 @@ const deprecatedOptions = [
     ["expandNestingRules", Features.EXPAND_NESTING_RULES, "EXPAND_NESTING_RULES"],
     ["expandIfSyntax", Features.IF_SYNTAX, "IF_SYNTAX"],
     ["evaluateMixins", Features.MIXINS, "MIXINS"],
-    ["removePrefix", Features.PREFIXES, "PREFIXES"],
+    ["removePrefix", Features.REMOVE_PREFIXES, "REMOVE_PREFIXES"],
     ["computeCalcExpression", Features.COMPUTE_CALC_EXPRESSION, "COMPUTE_CALC_EXPRESSION"],
     ["computeShorthand", Features.COMPUTE_SHORTHAND, "COMPUTE_SHORTHAND"],
     ["computeTransform", Features.COMPUTE_TRANSFORM, "COMPUTE_TRANSFORM"],
