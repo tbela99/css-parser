@@ -17,6 +17,7 @@ import { parseSyntax, trimSyntaxArray } from "../src/validation/parser/parse.ts"
 import { ValidationTokenEnum } from "../src/validation/parser/typedef.ts";
 import { isNullable } from "../src/validation/first.ts";
 import { builtinTypes } from "../src/validation/compiled/builtins.ts";
+import { error, success, warn } from "./terminal.ts";
 import type {
     ValidationAmpersandToken,
     ValidationBracketToken,
@@ -514,10 +515,10 @@ await writeFile(reportFile, JSON.stringify(sortedReport, null, 1) + "\n");
 
 const compiled: number = keys.length - Object.keys(report.unsupported).length - Object.values(report.unresolved).flat().length;
 
-console.log(`>> ${compiled}/${keys.length} definitions compiled, see ${outputFile}`);
+success(`>> ${compiled}/${keys.length} definitions compiled, see ${outputFile}`);
 
 for (const [name, construct] of Object.entries(sortedReport.unsupported)) {
-    console.error(`>> not compiled (unsupported ${construct}) >> ${name}`);
+    warn(`>> not compiled (unsupported ${construct}) >> ${name}`);
 }
 
 const errors: string[] = [];
@@ -525,7 +526,8 @@ const errors: string[] = [];
 for (const [type, names] of Object.entries(sortedReport.unresolved)) {
     const allowed: boolean = allowedUnresolved.has(type.replace(/^'|'$/g, ""));
 
-    console.error(`>> ${allowed ? "unresolved" : "ERROR unresolved"} <${type}> >> ${names.join(", ")}`);
+    // an allowed unresolved type is a warning, the other unresolved types fail the script
+    (allowed ? warn : error)(`>> ${allowed ? "unresolved" : "ERROR unresolved"} <${type}> >> ${names.join(", ")}`);
 
     if (!allowed) {
         errors.push(type);
@@ -533,7 +535,7 @@ for (const [type, names] of Object.entries(sortedReport.unresolved)) {
 }
 
 if (errors.length > 0) {
-    console.error(
+    error(
         `>> ${errors.length} unresolved type(s): a definition was renamed or removed upstream. define it in scripts/local-patch.json, or allow it in scripts/compile-syntax.ts`,
     );
     process.exit(1);

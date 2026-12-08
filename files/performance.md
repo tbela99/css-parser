@@ -38,7 +38,7 @@ is up to 1.9 times faster than the TypeScript library.
 ## Minification vs execution speed
 
 The default settings apply the safe [minifications](./minification.md); the others are opt-in
-(`inlineCssVariables`, `removePrefix`, `evaluateMixins`, ...). The fast mode does not minify the ast and does not merge
+(`Features.INLINE_CSS_VARIABLES`, `Features.PREFIXES`, `Features.MIXINS`, ..., see [Features](./syntax-lowering.md)). The fast mode does not minify the ast and does not merge
 the rules: the values are minified when they are rendered. The output is larger, the
 minification is faster. See
 [Minification performance vs execution speed](./usage.md#minification-performance-vs-execution-speed).

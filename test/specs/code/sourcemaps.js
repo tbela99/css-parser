@@ -1,4 +1,4 @@
-import { ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions } from "../../../dist/ast/types.js";
+import { ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, Features } from "../../../dist/ast/types.js";
 
 export function run(
     describe,
@@ -23,6 +23,7 @@ export function run(
         const url = new URL(dirname(import.meta.url) + "/../../files/css/nested.css"); // const file = `@import '${dir}/files/css/line-awesome.css`;
 
         const options = {
+            features: Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.IF_SYNTAX,
             input: `
 @import '${url.pathname.replace(root.pathname, "")}';
 h1 {
@@ -38,8 +39,6 @@ button {
     `,
             beautify: true,
             sourcemap: "inline",
-            expandNestingRules: true,
-            expandIfSyntax: true,
             resolveImport: true,
             output: "test/sourcemap.html",
         };

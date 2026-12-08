@@ -7,9 +7,12 @@ import {
     MergeRulesEnum,
     ModuleCaseTransformEnum,
     ModuleScopeEnumOptions,
+    Features,
     WalkerEvent,
 } from "../ast/types.ts";
 import { mergeRules, minify } from "../ast/minify.ts";
+import { lowerHdrColors } from "./lowering.ts";
+import { resolveFeatures } from "./feature-options.ts";
 import { createParseInfo, Tokenizer, TokenValueField } from "./tokenize.ts";
 import type { CssInput } from "./input.ts";
 import { ResponseType } from "../types.ts";
@@ -44,6 +47,7 @@ import type {
     VisitorNodeMap,
 } from "../@types/index.d.ts";
 import { pageMarginBoxType, tokensfuncDefMap, isFunctionDefType } from "../syntax/constants.ts";
+import { aliasColorSpace } from "../syntax/color/utils/color-type.ts";
 import { hash, hashAlgorithms, syncHash } from "../parser/utils/hash.ts";
 import { parseSelector } from "./utils/selector.ts";
 import { parseDeclaration } from "./utils/declaration.ts";
@@ -439,10 +443,6 @@ export const getShortNameGenerator = memoize((): string => {
     return value;
 });
 
-function reject(reason?: any) {
-    throw new Error(reason ?? "Parsing aborted");
-}
-
 /**
  * Transform case of key name
  * @param key
@@ -789,7 +789,12 @@ function parseVisitors(
 
                 valuesHandlers.get(EnumToken[key as keyof typeof EnumToken] as EnumToken)!.push(value);
             } else if (typeof value === "object") {
-                if ("type" in value && "handler" in value && typeof value!.type == "number" && (value!.type & (WalkerEvent.Enter | WalkerEvent.Leave)) != 0) {
+                if (
+                    "type" in value &&
+                    "handler" in value &&
+                    typeof value!.type == "number" &&
+                    (value!.type & (WalkerEvent.Enter | WalkerEvent.Leave)) != 0
+                ) {
                     if (value!.type & WalkerEvent.Enter) {
                         if (!preValuesHandlers.has(EnumToken[key as keyof typeof EnumToken] as EnumToken)) {
                             preValuesHandlers.set(EnumToken[key as keyof typeof EnumToken] as EnumToken, []);
@@ -834,7 +839,12 @@ function parseVisitors(
                     .get(key as "Declaration" | "Rule" | "AtRule" | "KeyframesRule" | "KeyframesAtRule")!
                     .push(value);
             } else if (typeof value === "object") {
-                if ("type" in value && "handler" in value && typeof value!.type == "number" && (value!.type & (WalkerEvent.Enter | WalkerEvent.Leave)) != 0) {
+                if (
+                    "type" in value &&
+                    "handler" in value &&
+                    typeof value!.type == "number" &&
+                    (value!.type & (WalkerEvent.Enter | WalkerEvent.Leave)) != 0
+                ) {
                     if (value!.type & WalkerEvent.Enter) {
                         if (
                             !preVisitorsHandlersMap.has(
@@ -891,7 +901,12 @@ function parseVisitors(
             if (typeof value === "function") {
                 allVisitorsHandlers.add(value);
             } else if (typeof value === "object") {
-                if ("type" in value && "handler" in value && typeof value!.type == "number" && (value!.type & (WalkerEvent.Enter | WalkerEvent.Leave)) != 0) {
+                if (
+                    "type" in value &&
+                    "handler" in value &&
+                    typeof value!.type == "number" &&
+                    (value!.type & (WalkerEvent.Enter | WalkerEvent.Leave)) != 0
+                ) {
                     if (value!.type & WalkerEvent.Enter) {
                         preAllVisitorsHandlers.add(value!.handler);
                     }
@@ -990,32 +1005,23 @@ export const fastModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
  * @private
  */
 export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {}): ParseResult {
-    if (options.signal != null) {
-        // an aborted signal does not dispatch the abort event
-        options.signal.throwIfAborted();
-        options.signal.addEventListener("abort", reject);
-    }
+    // the synchronous parsing is not interrupted: the signal is checked once
+    options.signal?.throwIfAborted();
 
     options = {
         src: "",
         sourcemap: false,
         minify: true,
         pass: 1,
-        expandIfSyntax: false,
+        features: Features.DEFAULT,
         parseColor: true,
         nestingRules: true,
         resolveUrls: false,
         removeCharset: true,
         removeEmpty: true,
         removeDuplicateDeclarations: true,
-        computeTransform: true,
-        computeShorthand: true,
-        computeCalcExpression: true,
-        inlineCssVariables: false,
-        evaluateMixins: false,
         keepMixins: false,
         setParent: true,
-        removePrefix: false,
         validation: false,
         lenient: true,
         ...(options.fastMode ? fastModeOptions : null),
@@ -1023,19 +1029,21 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
     };
 
     options.validation = !!options.validation;
+    // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
+    const deprecations: ErrorDescription[] = resolveFeatures(options);
 
     if (options.module) {
-        options.expandNestingRules = true;
+        options.features! |= Features.EXPAND_NESTING_RULES;
     }
 
-    if (options.expandNestingRules) {
+    if (options.features! & Features.EXPAND_NESTING_RULES) {
         options.nestingRules = false;
     }
 
     options.minifyAST ??= options.minify;
 
     const startTime: number = performance.now();
-    const errors: ErrorDescription[] = [];
+    const errors: ErrorDescription[] = deprecations;
     const stack: Array<AstNode | AstComment> = [];
     const stats: ParseResultStats = {
         src: options.src ?? "",
@@ -1295,15 +1303,18 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
     // the mixins are evaluated before the nesting rules are expanded: the mixin body is nested in the rule it is
     // applied to. the imported stylesheets are evaluated with the stylesheet that imports them
     // the mixins are evaluated once
-    const minifyOptions: ParserOptions = options.evaluateMixins ? { ...options, evaluateMixins: false } : options;
+    const minifyOptions: ParserOptions =
+        options.features! & Features.MIXINS
+            ? { ...options, features: options.features! & ~Features.MIXINS }
+            : options;
 
-    if (options.evaluateMixins) {
+    if (options.features! & Features.MIXINS) {
         // the invalid nodes are not evaluated
         dropInvalidNodes(arena, invalidNodes, options);
         EvaluateMixinFeature.evaluate(arena, ast, options);
     }
 
-    if (options.expandNestingRules) {
+    if (options.features! & Features.EXPAND_NESTING_RULES) {
         ast = arena.expand(ast) as AstStyleSheet;
     }
 
@@ -1504,6 +1515,11 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         mergeRules(arena, ast, minifyOptions);
     }
 
+    // the converted copies of the declarations that contain an hdr color, after the minification: they are not merged
+    if (options.features! & Features.HDR_COLORS) {
+        lowerHdrColors(arena, ast, options.hdrColorType);
+    }
+
     // the render buffer is allocated from the input length, in bytes
     arena.inputLengths[ast] = stats.bytesIn + stats.importedBytesIn;
     // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
@@ -1645,9 +1661,9 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                             }
 
                             result.cssModuleVariables ??= {};
-                            result.cssModuleVariables[arena.resolveString(arena.stringValue[token])] = importedCssVariables[
-                                arena.resolveString(arena.stringValue[token])
-                            ] = cssVariablesMap[from.val][arena.resolveString(arena.stringValue[token])];
+                            result.cssModuleVariables[arena.resolveString(arena.stringValue[token])] =
+                                importedCssVariables[arena.resolveString(arena.stringValue[token])] =
+                                    cssVariablesMap[from.val][arena.resolveString(arena.stringValue[token])];
                         }
                     }
                 }
@@ -1692,8 +1708,9 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                             moduleSettings.naming! & ModuleCaseTransformEnum.CamelCaseOnly
                                 ? getKeyName(value, moduleSettings.naming as ModuleCaseTransformEnum)
                                 : value);
-                        revMapping[arena.resolveString(arena.name[node as AstNode])] =
-                            arena.resolveString(arena.name[node as AstNode]);
+                        revMapping[arena.resolveString(arena.name[node as AstNode])] = arena.resolveString(
+                            arena.name[node as AstNode],
+                        );
                     }
 
                     // inlined: arena.setNameString(node as AstNode, mapping[arena.resolveString(arena.name[node as AstNode])])
@@ -1810,7 +1827,9 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
 
                                                 for (const curr of arena.fieldTokens(token, TokenField.L)) {
                                                     if (arena.dataTypes[curr] === EnumToken.IdenTokenType) {
-                                                        composedNames.push(arena.resolveString(arena.stringValue[curr]));
+                                                        composedNames.push(
+                                                            arena.resolveString(arena.stringValue[curr]),
+                                                        );
                                                     }
                                                 }
 
@@ -1834,9 +1853,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                     arena.detach(node as AstNode);
                 }
 
-                if (
-                    gridProperties.has(arena.resolveString(arena.name[node as AstNode]))
-                ) {
+                if (gridProperties.has(arena.resolveString(arena.name[node as AstNode]))) {
                     // inlined: arena.walkValues(node as AstNode)
                     for (const value of new ValueWalker(arena, node as AstNode)) {
                         if (arena.dataTypes[value] !== EnumToken.IdenTokenType) {
@@ -2184,10 +2201,6 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         result.stats.total = `${(endTime - startTime).toFixed(2)}ms`;
     }
 
-    if (options.signal != null) {
-        options.signal.removeEventListener("abort", reject);
-    }
-
     return result;
 }
 
@@ -2200,10 +2213,10 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
  * @private
  */
 export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: ParserOptions = {}): Promise<ParseResult> {
-    if (options.signal != null) {
-        // an aborted signal does not dispatch the abort event
-        options.signal.throwIfAborted();
-        options.signal.addEventListener("abort", reject);
+    // the signal is checked before the parsing, after the stream chunks are read and before the result is returned:
+    // the promise is rejected with the reason of the signal, nothing is thrown
+    if (options.signal?.aborted) {
+        return Promise.reject(options.signal.reason);
     }
 
     options = {
@@ -2211,7 +2224,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         sourcemap: false,
         minify: true,
         pass: 1,
-        expandIfSyntax: false,
+        features: Features.DEFAULT,
         parseColor: true,
         nestingRules: true,
         resolveImport: false,
@@ -2219,14 +2232,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         removeCharset: true,
         removeEmpty: true,
         removeDuplicateDeclarations: true,
-        computeTransform: true,
-        computeShorthand: true,
-        computeCalcExpression: true,
-        inlineCssVariables: false,
-        evaluateMixins: false,
         keepMixins: false,
         setParent: true,
-        removePrefix: false,
         validation: false,
         lenient: true,
         ...(options.fastMode ? fastModeOptions : null),
@@ -2236,12 +2243,14 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     options.minifyAST ??= options.minify;
 
     options.validation = !!options.validation;
+    // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
+    const deprecations: ErrorDescription[] = resolveFeatures(options);
 
     if (options.module) {
-        options.expandNestingRules = true;
+        options.features! |= Features.EXPAND_NESTING_RULES;
     }
 
-    if (options.expandNestingRules) {
+    if (options.features! & Features.EXPAND_NESTING_RULES) {
         options.nestingRules = false;
     }
 
@@ -2250,7 +2259,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     }
 
     const startTime: number = performance.now();
-    const errors: ErrorDescription[] = [];
+    const errors: ErrorDescription[] = deprecations;
     const stack: Array<AstNode | AstComment> = [];
     const stats: ParseResultStats = {
         src: options.src ?? "",
@@ -2273,6 +2282,10 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     const statement: Token[] = [];
 
     let tokenizer: Tokenizer = iter instanceof Promise ? await iter : iter;
+
+    if (options.signal?.aborted) {
+        return Promise.reject(options.signal.reason);
+    }
 
     // nested parses share the arena of the parent
     const arena: AstArena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer)));
@@ -2318,6 +2331,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         // a stream: the token may continue in the next chunk, the chunk is read and the token is read again
         if (tokenizer.waiting) {
             await tokenizer.read();
+            if (options.signal?.aborted) {
+                return Promise.reject(options.signal.reason);
+            }
             // the strings of the tokens are ranges of the content read so far
             arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
             continue;
@@ -2443,6 +2459,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
                     if (tokenizer.waiting) {
                         await tokenizer.read();
+                        if (options.signal?.aborted) {
+                            return Promise.reject(options.signal.reason);
+                        }
                         arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
                         continue;
                     }
@@ -2570,7 +2589,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                             minify: false,
                             setParent: false,
                             // the mixins are evaluated once the imported stylesheet is merged
-                            evaluateMixins: false,
+                            features: options.features! & ~Features.MIXINS,
                             src: options.resolve!(url, options.src || (options.cwd as string)).relative,
                         }) as ParserOptions,
                     );
@@ -2603,15 +2622,18 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     // the mixins are evaluated before the nesting rules are expanded: the mixin body is nested in the rule it is
     // applied to. the imported stylesheets are evaluated with the stylesheet that imports them
     // the mixins are evaluated once
-    const minifyOptions: ParserOptions = options.evaluateMixins ? { ...options, evaluateMixins: false } : options;
+    const minifyOptions: ParserOptions =
+        options.features! & Features.MIXINS
+            ? { ...options, features: options.features! & ~Features.MIXINS }
+            : options;
 
-    if (options.evaluateMixins) {
+    if (options.features! & Features.MIXINS) {
         // the invalid nodes are not evaluated
         dropInvalidNodes(arena, invalidNodes, options);
         EvaluateMixinFeature.evaluate(arena, ast, options);
     }
 
-    if (options.expandNestingRules) {
+    if (options.features! & Features.EXPAND_NESTING_RULES) {
         ast = arena.expand(ast) as AstStyleSheet;
     }
 
@@ -2817,6 +2839,11 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         mergeRules(arena, ast, minifyOptions);
     }
 
+    // the converted copies of the declarations that contain an hdr color, after the minification: they are not merged
+    if (options.features! & Features.HDR_COLORS) {
+        lowerHdrColors(arena, ast, options.hdrColorType);
+    }
+
     // the render buffer is allocated from the input length, in bytes
     arena.inputLengths[ast] = stats.bytesIn + stats.importedBytesIn;
     // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
@@ -2920,14 +2947,16 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
             const nodeType: EnumToken = arena.dataTypes[node as AstNode];
 
             if (nodeType === EnumToken.CssVariableImportTokenType) {
-                const url: string = arena.resolveString(
-                    arena.stringValue[
-                        arena.findToken(
-                            node as AstNode,
-                            (arena: AstArena, t: Token) => arena.dataTypes[t] === EnumToken.StringTokenType,
-                        ) as Token
-                    ]
-                ).slice(1, -1);
+                const url: string = arena
+                    .resolveString(
+                        arena.stringValue[
+                            arena.findToken(
+                                node as AstNode,
+                                (arena: AstArena, t: Token) => arena.dataTypes[t] === EnumToken.StringTokenType,
+                            ) as Token
+                        ],
+                    )
+                    .slice(1, -1);
                 const src = options.resolve!(url, options.dirname!(options.src as string), options.cwd);
                 const result = options.load!(src, "", ResponseType.ArrayBuffer) as LoadResult;
                 const stream =
@@ -2948,7 +2977,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                         source,
                         minify: false,
                         setParent: false,
-                        evaluateMixins: false,
+                        features: options.features! & ~Features.MIXINS,
                         src: src.relative,
                     }) as ParserOptions,
                 );
@@ -2989,9 +3018,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                             }
 
                             result.cssModuleVariables ??= {};
-                            result.cssModuleVariables[arena.resolveString(arena.stringValue[token])] = importedCssVariables[
-                                arena.resolveString(arena.stringValue[token])
-                            ] = cssVariablesMap[from.val][arena.resolveString(arena.stringValue[token])];
+                            result.cssModuleVariables[arena.resolveString(arena.stringValue[token])] =
+                                importedCssVariables[arena.resolveString(arena.stringValue[token])] =
+                                    cssVariablesMap[from.val][arena.resolveString(arena.stringValue[token])];
                         }
                     }
                 }
@@ -3038,8 +3067,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                             moduleSettings.naming! & ModuleCaseTransformEnum.CamelCaseOnly
                                 ? getKeyName(value, moduleSettings.naming as ModuleCaseTransformEnum)
                                 : value);
-                        revMapping[arena.resolveString(arena.name[node as AstNode])] =
-                            arena.resolveString(arena.name[node as AstNode]);
+                        revMapping[arena.resolveString(arena.name[node as AstNode])] = arena.resolveString(
+                            arena.name[node as AstNode],
+                        );
                     }
 
                     // inlined: arena.setNameString(node as AstNode, mapping[arena.resolveString(arena.name[node as AstNode])])
@@ -3134,9 +3164,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
                         // composes: a b c from 'file.css';
                         else if (arena.dataTypes[arena.field(token, TokenField.R)] === EnumToken.StringTokenType) {
-                            const url: string = arena.resolveString(
-                                arena.stringValue[arena.field(token, TokenField.R)]
-                            ).slice(1, -1);
+                            const url: string = arena
+                                .resolveString(arena.stringValue[arena.field(token, TokenField.R)])
+                                .slice(1, -1);
                             const src = options.resolve!(url, options.dirname!(options.src as string), options.cwd);
                             const result = options.load!(src, "", ResponseType.ArrayBuffer) as LoadResult;
                             const stream =
@@ -3157,7 +3187,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                                 Object.assign({}, options, {
                                     minify: false,
                                     setParent: false,
-                                    evaluateMixins: false,
+                                    features: options.features! & ~Features.MIXINS,
                                     src: src.relative,
                                 }) as ParserOptions,
                             );
@@ -3219,7 +3249,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
                                                 importMapping[srcIndex][arena.resolveString(arena.stringValue[iden])] =
                                                     root.mapping![arena.resolveString(arena.stringValue[iden])];
-                                                values.push(root.mapping![arena.resolveString(arena.stringValue[iden])]);
+                                                values.push(
+                                                    root.mapping![arena.resolveString(arena.stringValue[iden])],
+                                                );
                                             }
 
                                             mapping[key] = [...new Set([...mapping[key].split(" "), ...values])].join(
@@ -3251,7 +3283,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
                                                 for (const curr of arena.fieldTokens(token, TokenField.L)) {
                                                     if (arena.dataTypes[curr] === EnumToken.IdenTokenType) {
-                                                        composedNames.push(arena.resolveString(arena.stringValue[curr]));
+                                                        composedNames.push(
+                                                            arena.resolveString(arena.stringValue[curr]),
+                                                        );
                                                     }
                                                 }
 
@@ -3275,9 +3309,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                     arena.detach(node as AstNode);
                 }
 
-                if (
-                    gridProperties.has(arena.resolveString(arena.name[node as AstNode]))
-                ) {
+                if (gridProperties.has(arena.resolveString(arena.name[node as AstNode]))) {
                     // inlined: arena.walkValues(node as AstNode)
                     for (const value of new ValueWalker(arena, node as AstNode)) {
                         if (arena.dataTypes[value] !== EnumToken.IdenTokenType) {
@@ -3644,8 +3676,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         result.stats.total = `${(endTime - startTime).toFixed(2)}ms`;
     }
 
-    if (options.signal != null) {
-        options.signal.removeEventListener("abort", reject);
+    if (options.signal?.aborted) {
+        return Promise.reject(options.signal.reason);
     }
 
     return result;
@@ -4591,7 +4623,9 @@ export function parseAtRule(
                             arena.dataTypes[t] = EnumToken.StringTokenType;
                             // the value of a url token is its source text: it does not contain a quote, a whitespace or a
                             // newline that is not escaped
-                            arena.stringValue[t] = arena.internString('"' + arena.resolveString(arena.stringValue[t]) + '"');
+                            arena.stringValue[t] = arena.internString(
+                                '"' + arena.resolveString(arena.stringValue[t]) + '"',
+                            );
                             break;
                         }
                     }
@@ -5291,7 +5325,7 @@ export function parseDeclarations(
     const rule: AstNode = result.arena.firstChild[result.ast];
     const nodes: Array<AstDeclaration | AstComment> = [];
 
-    for (let node: AstNode = rule === 0 ? 0 : result.arena.firstChild[rule]; node !== 0; ) {
+    for (let node: AstNode = rule === 0 ? 0 : result.arena.firstChild[rule]; node !== 0;) {
         const next: AstNode = result.arena.nextSibling[node];
 
         if (
@@ -5329,8 +5363,7 @@ export function parseRuleContent(
         validation: false,
         lenient: true,
         nestingRules: true,
-        expandNestingRules: false,
-        evaluateMixins: false,
+        features: Features.DEFAULT,
         parseColor: options.parseColor ?? true,
         arena,
         source,
@@ -5340,7 +5373,7 @@ export function parseRuleContent(
     const rule: AstNode = arena.firstChild[result.ast];
     const nodes: AstNode[] = [];
 
-    for (let node: AstNode = rule === 0 ? 0 : arena.firstChild[rule]; node !== 0; ) {
+    for (let node: AstNode = rule === 0 ? 0 : arena.firstChild[rule]; node !== 0;) {
         const next: AstNode = arena.nextSibling[node];
 
         if (arena.dataTypes[node] !== EnumToken.CommentNodeType) {
@@ -5432,7 +5465,7 @@ function errorLocation(
 
     return source == null
         ? undefined
-        : [source.file, ...source.lineStarts.getOffsets(arena.getSpanStart(node))] as [string | null, number, number];
+        : ([source.file, ...source.lineStarts.getOffsets(arena.getSpanStart(node))] as [string | null, number, number]);
 }
 
 /**
@@ -5501,11 +5534,7 @@ export function parseTokens(
             }
         }
 
-        if (
-            typ === EnumToken.AttrStartTokenType ||
-            typ === EnumToken.StartParensTokenType ||
-            isFunctionDefType(typ)
-        ) {
+        if (typ === EnumToken.AttrStartTokenType || typ === EnumToken.StartParensTokenType || isFunctionDefType(typ)) {
             stack.push(t);
             continue;
         }
@@ -5542,6 +5571,10 @@ export function parseTokens(
             // inlined: arena.setSpanEnd(func, arena.getSpanEnd(t))
             arena.setSpan(func, arena.getSourceId(func), arena.getSpanStart(func), arena.getSpanEnd(t));
             i = index;
+
+            if (arena.dataTypes[func] === EnumToken.ColorTokenType) {
+                aliasColorSpace(arena, func);
+            }
 
             if (arena.dataTypes[func] === EnumToken.ColorTokenType && options?.parseColor) {
                 // the arguments of the color are checked: an invalid color is marked, it is not parsed

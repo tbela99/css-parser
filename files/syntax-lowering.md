@@ -4,15 +4,195 @@ group: Documents
 category: Guides
 ---
 
-New CSS syntax is lowered to legacy syntax.
+The parser features are enabled with the flags of the `features` option (`Features`). The syntax lowering
+features convert the modern CSS syntax into a syntax that the older browsers support, the minification features compute
+the values. The default is `Features.DEFAULT`: the math functions, the shorthands and the transform functions are
+computed, the other features are opt-in.
 
+| Flag                               | Feature                                      | Default | Deprecated option       |
+|------------------------------------|----------------------------------------------|---------|-------------------------|
+| `Features.EXPAND_NESTING_RULES`    | expand the nested rules                      |         | `expandNestingRules`    |
+| `Features.IF_SYNTAX`               | convert the `if()` function                  |         | `expandIfSyntax`        |
+| `Features.MIXINS`                  | evaluate the mixins and the custom functions |         | `evaluateMixins`        |
+| `Features.PREFIXES`                | remove the vendor prefixes                   |         | `removePrefix`          |
+| `Features.HDR_COLORS`              | convert the HDR colors                       |         |                         |
+| `Features.COMPUTE_CALC_EXPRESSION` | compute the math functions (`calc()`, ...)   | yes     | `computeCalcExpression` |
+| `Features.COMPUTE_SHORTHAND`       | compute the shorthand properties             | yes     | `computeShorthand`      |
+| `Features.COMPUTE_TRANSFORM`       | compute the transform functions              | yes     | `computeTransform`      |
+| `Features.INLINE_CSS_VARIABLES`    | inline the css variables                     |         | `inlineCssVariables`    |
+| `Features.DEFAULT`                 | the features enabled by default              |         |                         |
+| `Features.ALL`                     | every feature                                |         |                         |
+
+A flag is added with `|` and removed with `& ~`. Setting `features` replaces the default: start from
+`Features.DEFAULT` to keep the default features.
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+// the default features, and the nested rules are expanded for the browsers that do not support css nesting
+await transform(css, {features: Features.DEFAULT | Features.EXPAND_NESTING_RULES});
+
+// the default features, but the shorthands are not computed: the longhand properties are kept
+await transform(css, {features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND});
+```
+
+Every feature but the nested rules: the variables are inlined, the HDR colors are lowered, the output keeps the css
+nesting.
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const css = `
+:root { --accent: color(rec2100-pq .58 .58 .58) }
+.card {
+    margin: 0 calc(2 * 4px) 0 0;
+    border-color: var(--accent);
+    & .title { margin-top: 1px; margin-left: 1px; margin-right: 1px; margin-bottom: 1px }
+}
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    features: Features.ALL & ~Features.EXPAND_NESTING_RULES
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+.card {
+ margin: 0 8px 0 0;
+ border-color: color(xyz .9442113 .99342986 1.08190249);
+ border-color: color(rec2100-pq .58 .58 .58);
+ & .title {
+  margin: 1px
+ }
+}
+```
+
+The deprecated options still work: `true` sets their flag, `false` clears it, and a warning with the fix is added to
+the errors of the result.
+
+## HDR colors
+
+The HDR colors (`jzazbz()`, `jzczhz()`, `ictcp()`, `color(rec2100-pq …)`, `color(rec2100-hlg …)`,
+`color(rec2100-linear …)`) are not supported by the browsers yet. With `Features.HDR_COLORS`, a copy of each
+declaration that contains an HDR color is inserted before it, with the HDR colors converted to `xyz-d65`: the browsers
+that do not support the HDR colors use the copy, the others use the HDR color.
+
+`xyz-d65` does not lose information: the values are not clamped, the colors brighter than the HDR reference white
+(203 cd/m²) and out of the sRGB gamut are kept. The converted colors are rendered with 8 decimals, the precision
+required by CSS Color HDR 1. The option `hdrColorType` converts them to another color space: the colors converted to
+sRGB (hex, `rgb()`, `hsl()`, `hwb()`) are clamped.
+
+The copy is not removed as a duplicate declaration, and its colors are not converted by the option `convertColor`.
+A declaration whose HDR colors cannot be converted is not copied.
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const css = `
+a {
+    color: color(rec2100-pq .58 .58 .58);
+    background: linear-gradient(jzczhz(.2 .1 30), red);
+}
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    features: Features.DEFAULT | Features.HDR_COLORS
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+a {
+ color: color(xyz .9442113 .99342986 1.08190249);
+ color: color(rec2100-pq .58 .58 .58);
+ background: linear-gradient(color(xyz .92135697 .64897042 .44803775),red);
+ background: linear-gradient(jzczhz(.2 .1 30),red)
+}
+```
+
+
+### HDR colors in color-mix()
+
+A `color-mix()` that mixes HDR colors is converted when it is interpolated in an xyz color space (`xyz`, `xyz-d65`,
+`xyz-d50`): the colors are converted to xyz without losing information. The mixes interpolated in the other color
+spaces are kept as they are.
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const css = `
+a {
+    color: color-mix(in xyz-d65, color(rec2100-pq .58 .58 .58) 40%, jzczhz(.2 .1 30));
+    border-color: color-mix(in oklab, ictcp(.5 0 0), red);
+}
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    features: Features.DEFAULT | Features.HDR_COLORS
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+a {
+ color: color(xyz .9304987 .7867542 .70158365);
+ color: color-mix(in xyz,color(rec2100-pq .58 .58 .58) 40%,jzczhz(.2 .1 30));
+ border-color: color-mix(in oklab,ictcp(.5 0 0),red)
+}
+```
+
+### HDR colors and convertColor
+
+Without `Features.HDR_COLORS`, the HDR colors are converted by the option `convertColor` when it is
+`ColorType.XYZ_D65` or an HDR color space only, they are replaced instead of copied. The other color spaces would clamp
+the values: the HDR colors are kept as they are.
+
+```ts
+import {transform, ColorType} from '@tbela99/css-parser';
+
+const css = `
+a {
+    color: color-mix(in xyz-d65, color(rec2100-pq .58 .58 .58) 40%, jzczhz(.2 .1 30));
+    background: jzazbz(.2 .01 -.02);
+}
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    convertColor: ColorType.XYZ_D65
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+a {
+ color: color(xyz .9304987 .7867542 .70158365);
+ background: color(xyz .75816594 .74222483 .99478721)
+}
+```
 
 ## CSS if() syntax
 
 Expand CSS if() syntax into legacy syntax.
 
 ```ts
-import {transform} from '@tbela99/css-parser';
+import {transform, Features} from '@tbela99/css-parser';
 
 const css = `
 button {
@@ -25,8 +205,8 @@ button {
 `;
 
 const result = await transform(css, {
-    beautify: true,
-    expandIfSyntax: true
+    features: Features.DEFAULT | Features.IF_SYNTAX,
+    beautify: true
 }); 
 
 console.debug(rendered.code);
@@ -67,16 +247,16 @@ const result = await transform(css, {
     convertColor: ColorType.SRGB
 }); 
 
-console.debug(rendered.code);
-````
+console.debug(result.code);
+```
 
 result:
 
 ```css
 table.colortable {
- color: color(srgb .787974 .417034 .141379)
+ color: color(srgb .787974 .417033 .141376)
 }
-````
+```
 
 ## CSS nesting
 
@@ -137,7 +317,7 @@ table.colortable th {
 ## CSS mixins (experimental)
 
 Evaluate [CSS mixins](https://drafts.csswg.org/css-mixins-1/#mixin-rule): the `@apply` rules are replaced by the body of the mixin they reference.
-This feature is disabled by default. It is enabled using `{evaluateMixins: true}`.
+This feature is disabled by default. It is enabled using `{features: Features.DEFAULT | Features.MIXINS}`.
 
 The custom properties visible to the mixin body are private variables, they are substituted with a copy of their value. By order of precedence:
 - the custom properties declared with `@private` inside the mixin body
@@ -182,7 +362,7 @@ Example
 Typescript code
 
 ```ts
-import {transform} from '@tbela99/css-parser';
+import {transform, Features} from '@tbela99/css-parser';
 
 const css = `
 @mixin --shadowed-values(--color2: green, --color3: green) {
@@ -209,9 +389,8 @@ p {
 `;
 
 const result = await transform(css, {
-    beautify: true,
-    evaluateMixins: true,
-    expandNestingRules: true
+    features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES,
+    beautify: true
 });
 
 console.debug(result.code);
@@ -329,10 +508,10 @@ result:
 
 The width of `.parent > .child` is `100px`: `--same-size-size-1` is computed on `.parent`.
 
-## CSS custom functions
+## CSS custom functions (experimental)
 
 Evaluate [CSS custom functions](https://drafts.csswg.org/css-mixins-1/#defining-custom-functions): a custom function call is replaced by the result of the function, like `var()` is replaced by the value of a custom property.
-This feature is enabled using `{evaluateMixins: true}`.
+This feature is enabled using `{features: Features.DEFAULT | Features.MIXINS}`.
 
 The `var()` functions of the function body reference, by order of precedence:
 - the local variables: the custom properties declared in the function body. A local variable declared with `initial` has the value of the parameter with the same name (the argument or the default value), a local variable declared with `inherit` (or `unset`) has the value of the variable with the same name in the calling context
@@ -405,7 +584,7 @@ div {
 The evaluated functions are dropped and replaced with a comment. They are kept using `{keepMixins: true}`.
 
 ```ts
-import {transform} from '@tbela99/css-parser';
+import {transform, Features} from '@tbela99/css-parser';
 
 const css = `
 @function --double(--v <length>: 1px) returns <length> {
@@ -422,8 +601,8 @@ const css = `
 `;
 
 const result = await transform(css, {
-    beautify: true,
-    evaluateMixins: true
+    features: Features.DEFAULT | Features.MIXINS,
+    beautify: true
 });
 
 console.debug(result.code);

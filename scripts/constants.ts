@@ -16,6 +16,8 @@
 // the module has no side effect: it is used by scripts/webref.ts (`npm run syntax-update`) and by
 // scripts/update-constants.ts (`npm run constants-update`)
 
+import { warn as terminalWarn } from "./terminal.ts";
+
 /**
  * the values of the named colors (name -> [r, g, b]), a module of the color-name package, which follows the named
  * colors of CSS Color. the version is pinned: the generated file must not change when a new version is published
@@ -305,7 +307,7 @@ export function buildConstants(
     json: ConstantsSyntaxFile,
     patch: ConstantsPatch,
     colorValues: Record<string, string>,
-    warn: (message: string) => void = console.error,
+    warn: (message: string) => void = terminalWarn,
 ): ConstantsFile {
     const colorFunctions: string[] = functionsOf(json, "color", warn);
 

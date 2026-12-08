@@ -1,3 +1,6 @@
+import { minify } from "../../../dist/ast/minify.js";
+import { Features } from "../../../dist/ast/types.js";
+
 export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync) {
     describe("evaluate mixins", function () {
         it("private variables shadowing #1", function () {
@@ -14,7 +17,7 @@ p {
   @apply --shadowed-values();
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`p {
  --color1: red;
@@ -36,7 +39,7 @@ p {
   @apply --only-descs(green);
 }
 `,
-                { beautify: true, evaluateMixins: true, expandNestingRules: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --only-descs(--arg) */
 .foo {
@@ -62,7 +65,7 @@ p {
   @apply --only-descs(green);
 }
 `,
-                { beautify: true, evaluateMixins: true, expandNestingRules: true },
+                { features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo {
  color: green
@@ -91,7 +94,7 @@ p {
   @apply --only-descs(green);
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo {
  color: green;
@@ -120,7 +123,7 @@ p {
 }
 .b { @apply --m(); }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.a {
  @apply --m
@@ -161,7 +164,7 @@ h2 {
   @apply --gradient-text;
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`h1 {
  color: pink;
@@ -187,7 +190,7 @@ h2 {
 .a { @apply --font; }
 .b { @apply --font({Times, serif}); }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.a {
  font-family: Arial,sans-serif
@@ -212,7 +215,7 @@ h2 {
 }
 .a { @apply --m; }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --m(--a:red) */
 .a {
@@ -236,7 +239,7 @@ h2 {
 }
 .a { --color: red !important; --color: blue; @apply --m; }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --m */
 .a {
@@ -265,7 +268,7 @@ h2 {
 }
 .a { @apply --m; }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --m(--a:red) */
 .a {
@@ -292,7 +295,7 @@ h2 {
 .a { @apply --outer(); }
 .b { @apply --loop; }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@mixin --loop {
  color: red;
@@ -319,7 +322,7 @@ h2 {
 .c { @apply --m(red, blue); width: 1px }
 .d { @apply --m; width: 1px }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@mixin --image(--i <image>) {
  &>* {
@@ -372,7 +375,7 @@ h2 {
 }
 .a { @apply --m; }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.a {
  width: 3px;
@@ -409,7 +412,7 @@ h2 {
 @mixin --m(--a: 2px) { width: var(--a) }
 .a { width: var(--a) }
 `,
-                { beautify: true, inlineCssVariables: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@mixin --m(--a:2px) {
  width: var(--a)
@@ -463,7 +466,7 @@ h2 {
                 `
 .foo { color: red; @apply --m(blue); & .b { color: blue } }
 `,
-                { beautify: true, expandNestingRules: true },
+                { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo {
  color: red;
@@ -481,7 +484,7 @@ h2 {
 @mixin --m(--a: red) { color: var(--a); & .c { color: var(--a) } }
 .a { .b { @apply --m(blue); } }
 `,
-                { beautify: true, evaluateMixins: true, expandNestingRules: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --m(--a:red) */
 .a .b {
@@ -499,7 +502,7 @@ h2 {
 @mixin --m(--a: red) { color: var(--a) }
 .a { @apply --m; }
 `,
-                { beautify: true, evaluateMixins: true, keepMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, keepMixins: true },
             ).then((result) =>
                 expect(result.code).equals(`@mixin --m(--a:red) {
  color: var(--a)
@@ -520,7 +523,7 @@ h2 {
 }
 .a { @apply --m; }
 `,
-                { beautify: true, evaluateMixins: true, removeComments: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, removeComments: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --m(--a:red) */
 @layer base {
@@ -548,7 +551,7 @@ h2 {
 .c { @apply --m(red, red); }
 .d { @apply --m(var(--color)); }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@mixin --m(--a <color>,--b type(<length>|auto):auto) {
  color: var(--a);
@@ -578,7 +581,7 @@ h2 {
 .a { @apply --m(/* no argument */); }
 .b { @apply --m( /* a */ blue /* b */ ); }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.a {
  color: red
@@ -598,7 +601,7 @@ h2 {
 }
 .a { @apply --m; }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@media (width>=100px) {
  .b {
@@ -618,7 +621,7 @@ h2 {
 @mixin --b { width: 1px; @apply --a; }
 .a { @apply --a; }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@mixin --a {
  color: red;
@@ -649,7 +652,7 @@ h2 {
   }
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.a {
  @media (width<=800px) {
@@ -677,7 +680,7 @@ h2 {
   @apply --just-contents { color: blue };
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo {
  color: red
@@ -704,7 +707,7 @@ h2 {
 .b { @apply --m(blue); }
 .c { @apply --outer(blue); }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --m(--c:green) */
 /* @mixin --inner */
@@ -749,7 +752,7 @@ h2 {
   @apply --same-size(2px);
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@property --same-size-size-1 {
  syntax: "<length>";
@@ -792,7 +795,7 @@ h2 {
 @mixin --m(--s <length>, --a <angle>: 0deg) { & > * { width: var(--s); rotate: var(--a) } }
 .a { --m-s-1: 0; @apply --m(1em, var(--angle)); }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@property --m-s-2 {
  syntax: "<length>";
@@ -839,7 +842,7 @@ h2 {
 .a { @apply --bad; @apply --ok; }
 .b { @apply --bad(1px, 2px); }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`@mixin --ok {
  color: red
@@ -875,7 +878,7 @@ h2 {
 }
 .a { @apply --m; }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --m(--a:red) */
 .a {
@@ -926,7 +929,7 @@ section > h1 > small {
   --size: 3px;
 }
 `,
-                { beautify: true, evaluateMixins: true, removeComments: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, removeComments: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --untyped(--size) */
 /* @mixin --typed(--size <length>) */
@@ -967,7 +970,7 @@ section {
   @apply --c;
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.a {
  color: pink;
@@ -1013,7 +1016,7 @@ section {
   }
 }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @mixin --m */
 @media (width>=10px) {
@@ -1077,7 +1080,7 @@ section {
     @apply --only-descs(brown);
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@media (width>=100px) {
  .foo {
@@ -1114,7 +1117,7 @@ section {
   @apply --only-descs(green);
 }
 `,
-                    { beautify: true, evaluateMixins: true, expandNestingRules: true },
+                    { features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES, beautify: true },
                 ).code,
             ).equals(`.foo {
  color: green
@@ -1143,7 +1146,7 @@ section {
   margin: 1px --negative(2px) 3px;
 }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @function --negative(--value) */
 .x {
@@ -1169,7 +1172,7 @@ section {
   height: --quad(3px);
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.x {
  width: 2px;
@@ -1188,7 +1191,7 @@ section {
   left: --uses-caller();
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.x {
  top: 5px;
@@ -1219,7 +1222,7 @@ section {
   --j: --t(3px);
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@function --t(--v <length>)returns <length> {
  result: var(--v)
@@ -1265,7 +1268,7 @@ section {
   width: --cycle();
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@function --none() {
  --a: 1px
@@ -1296,7 +1299,7 @@ section {
   @apply --m;
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.x {
  font-family: Arial,serif;
@@ -1318,7 +1321,7 @@ section {
   @apply --m;
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@function --neg(--v) {
  result: calc(-1*var(--v))
@@ -1339,7 +1342,7 @@ section {
 @function --neg(--v) { result: calc(-1 * var(--v)); }
 .a { top: --neg(1px) }
 `,
-                { beautify: true, evaluateMixins: true, keepMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, keepMixins: true },
             ).then((result) =>
                 expect(result.code).equals(`@function --neg(--v) {
  result: calc(-1*var(--v))
@@ -1357,7 +1360,7 @@ section {
 @function --neg(--v) { result: calc(-1 * var(--v)); }
 .a { top: var(--v) }
 `,
-                { beautify: true, inlineCssVariables: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@function --neg(--v) {
  result: calc(-1*var(--v))
@@ -1375,7 +1378,7 @@ section {
 @function --g(--a, --b: {x, --a}) { result: var(--a) }
 .x { top: --f(1px); left: --g(1px); }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.x {
  top: --f(1px);
@@ -1402,7 +1405,7 @@ div {
   width: calc(var(--a) * 1px);
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`div {
  --a: 1;
@@ -1496,7 +1499,7 @@ div {
   width: --body(5px);
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo {
  --one: 1px;
@@ -1526,7 +1529,7 @@ div {
   e: --u();
 }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`@function --a() {
  --x: initial;
@@ -1559,7 +1562,7 @@ div {
 }
 .x { width: --f(); }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@function --f(--a:1px) {
  --a: initial --b:2px;
@@ -1591,7 +1594,7 @@ div {
   right: --plain();
 }
 `,
-                { beautify: true, evaluateMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@function --suitable-font-size() {
  --size: 16px;
@@ -1641,7 +1644,7 @@ div {
   bottom: calc(--ok(1px) + --bad());
 }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`@function --bad() {
  result: 1px;
@@ -1685,7 +1688,7 @@ div {
 .r { --a: 7px; @apply --m; }
 .s { @apply --m; }
 `,
-                { beautify: true, evaluateMixins: true, minify: false },
+                { features: Features.DEFAULT | Features.MIXINS, beautify: true, minify: false },
             ).then((result) =>
                 expect(result.code).equals(`/* @function --f() */
 /* @function --g(--x) */
@@ -1721,11 +1724,30 @@ p {
 
             expect(parsed.errors.map((error) => error.message)).deep.equals(["unexpected token"]);
 
-            const evaluated = transformSync(css, { validation: true, evaluateMixins: true });
+            const evaluated = transformSync(css, { validation: true, features: Features.DEFAULT | Features.MIXINS });
 
             // the declaration that is not valid is dropped: its call is not evaluated
             expect(evaluated.code).equals("div{width:10px;margin:3px}");
             expect(evaluated.errors.map((error) => error.message)).deep.equals(["unexpected token"]);
+        });
+    });
+
+    describe("opt-in feature", function () {
+        const css = `@mixin --pad(--x) { padding: var(--x); }
+.foo { @apply --pad(2px); color: red }`;
+
+        it("minify() evaluates the mixins when evaluateMixins is set #1", async function () {
+            const result = await parse(css, { minify: false });
+
+            minify(result.arena, result.ast, { features: Features.DEFAULT | Features.MIXINS });
+            expect(render(result.arena, result.ast).code).equals(".foo{padding:2px;color:red}");
+        });
+
+        it("minify() keeps the mixins when evaluateMixins is not set #2", async function () {
+            const result = await parse(css, { minify: false });
+
+            minify(result.arena, result.ast, {});
+            expect(render(result.arena, result.ast).code).equals("@mixin --pad(--x){padding:var(--x)}.foo{@apply --pad(2px);color:red}");
         });
     });
 }

@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { EnumToken, EnumAstNodeStatus } from '../types.js';
+import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
 import { FeatureWalkMode } from './type.js';
 import { splitRule } from '../minify.js';
 import { lowercase } from '../../parser/utils/text.js';
@@ -926,9 +926,10 @@ class EvaluateMixinFeature {
         return FeatureWalkMode.Pre;
     }
     static register(options) {
-        if (options.evaluateMixins) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.MIXINS) {
             // @ts-ignore
-            options.features.push(new EvaluateMixinFeature());
+            options.featureList.push(new EvaluateMixinFeature());
         }
     }
     /**

@@ -24,6 +24,7 @@ methods of the arena. This page lists every breaking change and how to update th
 | [enums](#enums) | `ValidationLevel`, `EnumToken.Invalid*` | removed, `EnumToken` renumbered from 1 |
 | [types](#types) | `WalkResult`, `WalkAttributesResult`, `TokenSearchResult`, `AstInvalid*`, ... | removed or changed |
 | [memory](#memory) | garbage collected node objects | the arena keeps the detached nodes until it is compacted |
+| [features](#features) | boolean options (`expandNestingRules`, `removePrefix`, `computeShorthand`, ...) | the flags of the `features` option (`Features`), the boolean options are deprecated |
 
 ### Module format
 
@@ -115,7 +116,7 @@ Differences with the 1.x node objects and with the plain copies returned by `toO
   argument or in a new arena.
 - the `validation` option is a boolean (the `ValidationLevel` enum is removed).
 - `parseFile(file)` and `transformFile(file)` are removed: use `parse({file})` and `transform({file})`.
-- `render()` renders the copies it needs (`withParents`, `expandNestingRules`) in the same arena, under a temporary
+- `render()` renders the copies it needs (`withParents`, `Features.EXPAND_NESTING_RULES`) in the same arena, under a temporary
   stylesheet node that is detached after the render.
 
 ### Visitors
@@ -233,6 +234,33 @@ A callback that does not capture variables can be declared once, outside the loo
 ```ts
 arena.replaceToken(token, replacement);
 arena.replaceToken(token, firstReplacement, secondReplacement);
+```
+
+### Features
+
+The boolean options of the features are replaced by the flags of the `features` option (`Features`). The default
+is `Features.DEFAULT` (the math functions, the shorthands and the transform functions are computed): a flag is added
+with `|`, removed with `& ~`. The boolean options still work, a warning with the fix is added to the errors of the
+result.
+
+| deprecated option             | flag                               |
+|-------------------------------|------------------------------------|
+| `expandNestingRules: true`    | `Features.DEFAULT \| Features.EXPAND_NESTING_RULES`             |
+| `expandIfSyntax: true`        | `Features.DEFAULT \| Features.IF_SYNTAX`                 |
+| `evaluateMixins: true`        | `Features.DEFAULT \| Features.MIXINS`                    |
+| `removePrefix: true`          | `Features.DEFAULT \| Features.PREFIXES`                  |
+| `inlineCssVariables: true`    | `Features.DEFAULT \| Features.INLINE_CSS_VARIABLES`      |
+| `computeCalcExpression: false` | `Features.DEFAULT & ~Features.COMPUTE_CALC_EXPRESSION`  |
+| `computeShorthand: false`     | `Features.DEFAULT & ~Features.COMPUTE_SHORTHAND`         |
+| `computeTransform: false`     | `Features.DEFAULT & ~Features.COMPUTE_TRANSFORM`         |
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+// 1.x: {expandNestingRules: true, removePrefix: true, computeShorthand: false}
+const result = await transform(css, {
+    features: (Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.PREFIXES) & ~Features.COMPUTE_SHORTHAND
+});
 ```
 
 ### Enums

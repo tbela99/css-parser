@@ -84,6 +84,33 @@ export enum EnumAstNodeStatus {
      * flag
      */
     ModernColorSyntax = 1 << 22,
+
+    /**
+     * a channel of a color converted from an hdr color space: it is rendered with {@link hdrColorPrecision} decimals
+     * and the values close to 0 are kept (the dark hdr colors need more precision than the sdr colors)
+     */
+    HdrPrecision = 1 << 23,
+
+    /**
+     * a declaration whose value contains an hdr color, see {@link hdrColorTypes}: a converted copy is inserted before
+     * it when the hdr colors are converted (`Features.HDR_COLORS`)
+     */
+    HdrColor = 1 << 24,
+
+    /**
+     * a color converted by the syntax lowering (`Features.HDR_COLORS`): it is not converted again when it is
+     * rendered (`convertColor`)
+     */
+    ColorFallback = 1 << 25,
+
+    /**
+     * a declaration that is preserved: it is not removed as a duplicate or an overridden declaration. the declarations
+     * inserted by the syntax lowering are preserved (the converted copy of a declaration that contains an hdr color,
+     * `Features.HDR_COLORS`)
+     */
+    Preserve = 1 << 26,
+
+    /* bits 27 - 31: the syntax lowering features applied to the node, see SyntaxLoweredEnum */
 }
 
 /**
@@ -962,6 +989,30 @@ export enum ColorType {
      */
     COLOR_LAYERS,
     /**
+     * color using rec2100-pq (hdr, `color(rec2100-pq r g b)`), see {@link hdrColorTypes}
+     */
+    REC2100_PQ,
+    /**
+     * color using rec2100-hlg (hdr, `color(rec2100-hlg r g b)`), see {@link hdrColorTypes}
+     */
+    REC2100_HLG,
+    /**
+     * color using rec2100-linear (hdr, `color(rec2100-linear r g b)`), see {@link hdrColorTypes}
+     */
+    REC2100_LINEAR,
+    /**
+     * jzazbz() color function (hdr), see {@link hdrColorTypes}
+     */
+    JZAZBZ,
+    /**
+     * jzczhz() color function (hdr), see {@link hdrColorTypes}
+     */
+    JZCZHZ,
+    /**
+     * ictcp() color function (hdr), see {@link hdrColorTypes}
+     */
+    ICTCP,
+    /**
      * alias for rgba
      */
     RGB = RGBA,
@@ -1102,4 +1153,117 @@ export enum MergeRulesEnum {
      * the rules that share declarations are merged when the output is smaller
      */
     All = 2,
+}
+
+/**
+ * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern
+ * css syntax into a syntax that the older browsers support, the minification features compute the values. the flags are
+ * combined: {@link Features.DEFAULT} is the default value, a flag is added with `|` and removed with `& ~`
+ *
+ * ```ts
+ * import {transform, Features} from '@tbela99/css-parser';
+ *
+ * // the default features and the hdr colors
+ * await transform(css, {features: Features.DEFAULT | Features.HDR_COLORS});
+ * // every feature but the nested rules, they are kept
+ * await transform(css, {features: Features.ALL & ~Features.EXPAND_NESTING_RULES});
+ * ```
+ */
+export enum Features {
+    /**
+     * no feature
+     */
+    NONE = 0,
+    /**
+     * expand the nested rules (`.a { .b { color: red } }` is `.a .b { color: red }`). replaces the deprecated option
+     * `expandNestingRules`
+     */
+    EXPAND_NESTING_RULES = 1 << 0,
+    /**
+     * convert the `if()` function into legacy syntax. replaces the deprecated option `expandIfSyntax`
+     */
+    IF_SYNTAX = 1 << 1,
+    /**
+     * evaluate the mixins and the custom functions. replaces the deprecated option `evaluateMixins`
+     */
+    MIXINS = 1 << 2,
+    /**
+     * remove the vendor prefixes. replaces the deprecated option `removePrefix`
+     */
+    PREFIXES = 1 << 3,
+    /**
+     * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
+     * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
+     */
+    HDR_COLORS = 1 << 4,
+    /**
+     * compute the math functions (`calc()`, `min()`, `clamp()`, ...). set by default. replaces the deprecated option
+     * `computeCalcExpression`
+     */
+    COMPUTE_CALC_EXPRESSION = 1 << 5,
+    /**
+     * compute the shorthand properties (`margin-top`, `margin-right`, ... are `margin`). set by default. replaces the
+     * deprecated option `computeShorthand`
+     */
+    COMPUTE_SHORTHAND = 1 << 6,
+    /**
+     * compute the css transform functions. set by default. replaces the deprecated option `computeTransform`
+     */
+    COMPUTE_TRANSFORM = 1 << 7,
+    /**
+     * replace the css variables with their value when it can be done safely. replaces the deprecated option
+     * `inlineCssVariables`
+     */
+    INLINE_CSS_VARIABLES = 1 << 8,
+    /**
+     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM}
+     */
+    DEFAULT = COMPUTE_CALC_EXPRESSION | COMPUTE_SHORTHAND | COMPUTE_TRANSFORM,
+    /**
+     * every feature
+     */
+    ALL = EXPAND_NESTING_RULES |
+        IF_SYNTAX |
+        MIXINS |
+        PREFIXES |
+        HDR_COLORS |
+        COMPUTE_CALC_EXPRESSION |
+        COMPUTE_SHORTHAND |
+        COMPUTE_TRANSFORM |
+        INLINE_CSS_VARIABLES,
+}
+
+/**
+ * the bit of the arena `flags` column of the first syntax lowering feature, see {@link SyntaxLoweredEnum}
+ * @private
+ */
+export const SYNTAX_LOWERED_SHIFT: number = 27;
+
+/**
+ * the syntax lowering features applied to a node, stored in the arena `flags` column (bits 27 - 31): a node is lowered
+ * once by each feature, a node may be lowered by several features. each flag is the flag of the feature in
+ * {@link Features} shifted by {@link SYNTAX_LOWERED_SHIFT}. for internal use
+ * @private
+ */
+export enum SyntaxLoweredEnum {
+    /**
+     * the nested rules of the node are expanded, see {@link Features.EXPAND_NESTING_RULES}
+     */
+    ExpandNestingRulesLowered = Features.EXPAND_NESTING_RULES << SYNTAX_LOWERED_SHIFT,
+    /**
+     * the `if()` functions of the node are converted, see {@link Features.IF_SYNTAX}
+     */
+    IfSyntaxLowered = Features.IF_SYNTAX << SYNTAX_LOWERED_SHIFT,
+    /**
+     * the mixins of the node are evaluated, see {@link Features.MIXINS}
+     */
+    MixinsLowered = Features.MIXINS << SYNTAX_LOWERED_SHIFT,
+    /**
+     * the vendor prefixes of the node are removed, see {@link Features.PREFIXES}
+     */
+    PrefixesLowered = Features.PREFIXES << SYNTAX_LOWERED_SHIFT,
+    /**
+     * the converted copy of the declaration is inserted before it, see {@link Features.HDR_COLORS}
+     */
+    HdrColorLowered = Features.HDR_COLORS << SYNTAX_LOWERED_SHIFT,
 }

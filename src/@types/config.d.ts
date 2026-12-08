@@ -21,6 +21,12 @@ export declare interface PropertiesConfig {
      */
     overrides: Record<string, string[]>;
     /**
+     * the shorthands closed by a property, by property: the shorthand resets the property without setting it
+     * (`border-image` closes `border`). a closed shorthand is not constructed from the longhands that follow the
+     * property
+     */
+    resets: Record<string, string[]>;
+    /**
      * the longhands set by a standard shorthand, expanded recursively, by shorthand. the longhands that are only reset,
      * the legacy aliases and the vendor prefixed properties are not included
      */

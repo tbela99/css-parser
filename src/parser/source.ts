@@ -65,14 +65,6 @@ export class SourceFile {
     }
 
     /**
-     * Update source content
-     * @param content
-     */
-    append(content: string): void {
-        this.content += content;
-    }
-
-    /**
      * set input source map
      * @param inputSourceMap
      */

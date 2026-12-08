@@ -1,4 +1,4 @@
-import { MergeRulesEnum } from "../../../dist/ast/types.js";
+import { MergeRulesEnum, Features } from "../../../dist/ast/types.js";
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync, parseSync) {
     const css = `
@@ -27,8 +27,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
     describe("minify passes", function () {
         it("single pass #1", function () {
             return transform(css, {
+                features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                 beautify: true,
-                inlineCssVariables: true,
                 pass: 1,
             }).then((result) =>
                 expect(result.code).equals(`._19_u :focus {
@@ -47,8 +47,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
         it("multiple passes #2", function () {
             return transform(css, {
+                features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                 beautify: true,
-                inlineCssVariables: true,
                 pass: 2,
             }).then((result) =>
                 expect(result.code).equals(`._19_u :focus {
@@ -69,8 +69,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -88,8 +88,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -107,8 +107,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -126,8 +126,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -145,8 +145,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -164,8 +164,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -183,8 +183,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -202,8 +202,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -221,8 +221,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -240,8 +240,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -260,8 +260,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -280,8 +280,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -300,8 +300,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -320,8 +320,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -340,8 +340,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -360,8 +360,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -380,8 +380,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -400,8 +400,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -420,8 +420,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -440,8 +440,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -460,8 +460,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -480,8 +480,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -500,8 +500,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -520,8 +520,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -541,8 +541,8 @@ background: conic-gradient(in hsl longer hue, red 0deg, red 90deg, yellow 180deg
 
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -561,8 +561,8 @@ background: conic-gradient(red 40grad, 80grad, blue 360grad);
 
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -581,8 +581,8 @@ background: conic-gradient(red 40grad, 80grad, blue 360grad, black 400grad, blac
 
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -601,8 +601,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
 
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -621,8 +621,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -641,8 +641,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -661,8 +661,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -681,8 +681,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -701,8 +701,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -721,8 +721,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -741,8 +741,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -761,8 +761,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -781,8 +781,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -801,8 +801,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -821,8 +821,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
   }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                     pass: 2,
                 },
             ).then((result) =>
@@ -895,7 +895,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             // text-emphasis-color has no keyword: the minifier threw `Cannot read properties of undefined`
             expect(transformSync(".a{text-emphasis:none}").code).equals(".a{text-emphasis:none}");
             expect(transformSync(".a{text-emphasis-style:dot;text-emphasis-color:red}").code).equals(
-                ".a{text-emphasis:dot red}",
+                ".a{text-emphasis:red dot}",
             );
             expect(transformSync(".a{text-emphasis-color:red;text-emphasis-style:none}").code).equals(
                 ".a{text-emphasis:red}",
@@ -975,7 +975,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
     });
 
     describe("mergeRules and optimizeSelectors", function () {
-        const options = { nestingRules: false, computeShorthand: false, computeTransform: false, computeCalcExpression: false };
+        const options = { features: (((Features.DEFAULT) & ~Features.COMPUTE_SHORTHAND) & ~Features.COMPUTE_TRANSFORM) & ~Features.COMPUTE_CALC_EXPRESSION, nestingRules: false };
 
         it("mergeRules: MergeRulesEnum.Identical merges the rules that have the same declarations #1", function () {
             expect(

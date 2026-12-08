@@ -1,5 +1,6 @@
 import { SourceFile } from "../parser/source.ts";
 import type { Utf8Text } from "../parser/input.ts";
+import type { Features } from "../ast/types.ts";
 
 /**
  * property list options
@@ -10,9 +11,20 @@ export declare interface PropertyListOptions {
      */
     removeDuplicateDeclarations?: boolean | string | string[];
     /**
+     * the features, see {@link Features}: the shorthands are computed with
+     * {@link Features.COMPUTE_SHORTHAND}
+     */
+    features?: Features;
+    /**
      * compute shorthand
+     * @deprecated use {@link Features.COMPUTE_SHORTHAND}
      */
     computeShorthand?: boolean;
+    /**
+     * the declarations are minified: the values that are the equivalent values of another token type are replaced
+     * when they are not longer (`opacity: 50%` is `opacity: .5`)
+     */
+    minify?: boolean;
 }
 
 /**

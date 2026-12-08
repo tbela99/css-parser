@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { EnumToken } from '../ast/types.js';
+import { ColorType, EnumToken } from '../ast/types.js';
 import config from '../data/validation.json.js';
 import constants from '../data/constants.json.js';
 
@@ -81,6 +81,12 @@ const colorDistancePrecision = epsilon;
  * Color precision
  */
 const colorPrecision = 6;
+/**
+ * the precision of a color converted from an hdr color space, when it is rendered: 8 decimals keep the bit depth
+ * required by css color hdr 1 (10 bits for rec2100-pq and rec2100-hlg, 16 bits for rec2100-linear, jzazbz and ictcp)
+ * down to the black of the hdr color spaces
+ */
+const hdrColorPrecision = 8;
 /**
  * Angle precision
  */
@@ -313,9 +319,10 @@ const rectangularColorSpaces = constants.rectangularColorSpaces;
  */
 const predefinedRgbColorSpaces = constants.predefinedRgbColorSpaces;
 /**
- * the color spaces of `color()` that the library converts (see `color2srgbvalues()`), maintained manually. a color in
- * another color space is valid, it is kept as it is written: the rec2100 color spaces (`rec2100-pq`, `rec2100-hlg`,
- * `rec2100-linear`) and the color spaces added by the syntax update script are not converted
+ * the color spaces of `color()` that the library converts (see `convertValues()`), maintained manually. a color in
+ * another color space is valid, it is kept as it is written: the color spaces added by the syntax update script. the
+ * rec2100 color spaces (`rec2100-pq`, `rec2100-hlg`, `rec2100-linear`) are validated like the other color spaces, their
+ * conversion is opt-in: see `hdrColorTypes` and `Features.HDR_COLORS`
  */
 const convertibleColorSpaces = new Set([
     "srgb",
@@ -325,6 +332,9 @@ const convertibleColorSpaces = new Set([
     "a98-rgb",
     "prophoto-rgb",
     "rec2020",
+    "rec2100-pq",
+    "rec2100-hlg",
+    "rec2100-linear",
     "xyz",
     "xyz-d50",
     "xyz-d65",
@@ -334,8 +344,6 @@ const convertibleColorSpaces = new Set([
     "oklch",
 ]);
 const D50 = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
-const k = Math.pow(29, 3) / Math.pow(3, 3);
-const e = Math.pow(6, 3) / Math.pow(29, 3);
 const nonStandardColors = new Set(config.syntaxes["-non-standard-color"].syntax.split(/[\s|]+/g).map((m) => m.toLowerCase()));
 // color module v4
 const systemColors = new Set([
@@ -436,5 +444,22 @@ new Set(constants.vendorExtensions.webkit);
  * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
  */
 new Set(constants.vendorExtensions.moz);
+/**
+ * the hdr color types (css-color-hdr-1). their conversion is opt-in: the colors are kept as they are written, see
+ * {@link hdrConversionColorType}
+ */
+const hdrColorTypes = new Set([
+    ColorType.REC2100_PQ,
+    ColorType.REC2100_HLG,
+    ColorType.REC2100_LINEAR,
+    ColorType.JZAZBZ,
+    ColorType.JZCZHZ,
+    ColorType.ICTCP,
+]);
+/**
+ * the color type the hdr colors are converted to when their conversion is enabled, unless another one is given:
+ * xyz-d65 is the conversion hub of the color spaces, it keeps the hdr values (no gamut mapping)
+ */
+const hdrConversionColorType = ColorType.XYZ_D65;
 
-export { COLORS_NAMES, D50, LOC, NAMES_COLORS, anglePrecision, attrFuncs, colorDistancePrecision, colorFuncColorSpace, colorFunctionNames, colorPrecision, colorRange, colorsFunc, combinators, containerFunc, convertibleColorSpaces, deprecatedSystemColors, e, epsilon, funcLike, gridTemplateFunc, imageFunc, isFunctionDefType, isFunctionType, isSubstitutionType, isWildCardType, k, mFGT, mFLT, mathFuncs, mediaTypes, nonStandardColors, pageMarginBoxType, predefinedRgbColorSpaces, pseudoAliasMap, pseudoElements, rectangularColorSpaces, regMatchLinearGradient, regMatchRadialGradient, supportFunc, systemColors, timelineFunc, timingFunc, tokensMap, tokensfuncDefMap, tokensfuncSet, transformFunctions, trimTokenSpace, urlFunc, urlTokenMatcher, validationUnits, whenElseFunc, wildCardFuncs };
+export { COLORS_NAMES, D50, LOC, NAMES_COLORS, anglePrecision, attrFuncs, colorDistancePrecision, colorFuncColorSpace, colorFunctionNames, colorPrecision, colorRange, colorsFunc, combinators, containerFunc, convertibleColorSpaces, deprecatedSystemColors, epsilon, funcLike, gridTemplateFunc, hdrColorPrecision, hdrColorTypes, hdrConversionColorType, imageFunc, isFunctionDefType, isFunctionType, isSubstitutionType, isWildCardType, mFGT, mFLT, mathFuncs, mediaTypes, nonStandardColors, pageMarginBoxType, predefinedRgbColorSpaces, pseudoAliasMap, pseudoElements, rectangularColorSpaces, regMatchLinearGradient, regMatchRadialGradient, supportFunc, systemColors, timelineFunc, timingFunc, tokensMap, tokensfuncDefMap, tokensfuncSet, transformFunctions, trimTokenSpace, urlFunc, urlTokenMatcher, validationUnits, whenElseFunc, wildCardFuncs };

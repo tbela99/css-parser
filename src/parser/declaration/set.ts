@@ -11,6 +11,7 @@ import { getOKLABComponents } from "../../syntax/color/oklab.ts";
 import { ColorType } from "../../ast/types.ts";
 import { lowercase } from "../utils/text.ts";
 import { renderValue } from "../../printer/render.ts";
+import { remapUnits } from "./remap.ts";
 
 /**
  * the alpha of a color
@@ -189,6 +190,18 @@ export class PropertySet {
     protected arena: AstArena;
     public declarations: Map<string, AstDeclaration>;
 
+    /**
+     * a declaration that precedes the set sets a property that the shorthand resets without setting it, see
+     * {@link close}
+     */
+    protected closed: boolean = false;
+
+    /**
+     * the declarations are minified: the values of the shorthand and its longhands are replaced by their equivalent values of another
+     * token type when they are not longer, see {@link remapUnits}
+     */
+    public minify: boolean = false;
+
     constructor(arena: AstArena, config: ShorthandPropertyType) {
         this.arena = arena;
         this.config = config;
@@ -205,6 +218,11 @@ export class PropertySet {
     add(declaration: AstDeclaration): this {
         const arena: AstArena = this.arena;
         const nam: string = arena.resolveString(arena.name[declaration]);
+
+        // the longhands of a set have the same syntax: the values of the shorthand are remapped like their values
+        if (this.minify) {
+            remapUnits(arena, arena.tokens(declaration), this.config.remapUnits);
+        }
 
         if (nam === this.config.shorthand) {
             this.declarations = new Map<string, AstDeclaration>();
@@ -430,10 +448,32 @@ export class PropertySet {
         return this.config.properties.length === this.declarations.size;
     }
 
+    /**
+     * close the shorthand: a declaration that precedes the set sets a property that the shorthand resets without
+     * setting it. the shorthand is not constructed from the longhands, it would reset the declaration. a shorthand that
+     * is written is kept, see the `resets` of the configuration (scripts/shorthand.ts) and {@link PropertyList.add}
+     */
+    close(): this {
+        this.closed = true;
+        return this;
+    }
+
+    /**
+     * true if the shorthand is not constructed from the longhands, see {@link close}
+     */
+    isClosed(): boolean {
+        return this.closed;
+    }
+
     [Symbol.iterator](): IterableIterator<AstDeclaration> {
         let iterator: IterableIterator<AstDeclaration>;
         const arena: AstArena = this.arena;
         const declarations: Map<string, AstDeclaration> = this.declarations;
+
+        // the shorthand is not constructed from the longhands: it would reset a declaration that precedes them
+        if (this.closed && !declarations.has(this.config.shorthand)) {
+            return declarations.values();
+        }
 
         // the !important declarations are not merged: `column-gap: 16px !important; row-gap: 40px !important`
         if (!declarations.has(this.config.shorthand)) {

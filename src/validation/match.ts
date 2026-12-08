@@ -597,37 +597,6 @@ export class ValidationTokenContext implements ValidationContext {
         return tokens;
     }
 
-    // 2
-    split(split: EnumToken = EnumToken.CommaTokenType): Token[][] {
-        let index: number = this.index;
-        let token: Token = this.tokens[index];
-        // track balanced parens
-        let matchCount: number = 0;
-        const tokens: Token[][] = [[]];
-
-        while (index + 1 < this.tokens.length) {
-            token = this.tokens[++index];
-
-            if (
-                this.arena.dataTypes[token] === EnumToken.StartParensTokenType ||
-                isFunctionDefType(this.arena.dataTypes[token])
-            ) {
-                matchCount++;
-            } else if (this.arena.dataTypes[token] === EnumToken.EndParensTokenType) {
-                matchCount--;
-            }
-
-            if (matchCount === 0 && this.arena.dataTypes[token] === split) {
-                (tokens.at(-1) as number[]).push(token);
-                tokens.push([]);
-            } else {
-                (tokens.at(-1) as number[]).push(token);
-            }
-        }
-
-        return tokens;
-    }
-
     getRemainingTokens(): Token[] {
         return this.tokens.slice(this.index + 1);
     }

@@ -8,11 +8,11 @@
 import { TokenField } from '../ast/arena.js';
 import { matchesCalcType } from './calc-type.js';
 import { canonicalValue } from '../ast/math/expression.js';
-import { syntaxKey, getParsedSyntax, hasSyntax, getSyntax, getSyntaxConfig } from './config.js';
+import { getParsedSyntax, syntaxKey, hasSyntax, getSyntax, getSyntaxConfig } from './config.js';
 import { EnumToken, ColorType } from '../ast/types.js';
-import { ValidationTokenEnum, ValidationSyntaxGroupEnum, MediaFeatureType } from './parser/typedef.js';
+import { ValidationSyntaxGroupEnum, ValidationTokenEnum, MediaFeatureType } from './parser/typedef.js';
 import { isFunctionDefType, isFunctionType, funcLike, tokensfuncDefMap, mFLT, mFGT, isWildCardType } from '../syntax/constants.js';
-import { isValidColor, findUnknownUnit } from '../syntax/syntax.js';
+import { findUnknownUnit, isValidColor } from '../syntax/syntax.js';
 import { equalsIgnoreCase, lowercase } from '../parser/utils/text.js';
 import { parseTokens } from '../parser/parse.js';
 import { matchingAlternatives, isNullable, mayStartWith } from './first.js';
@@ -437,32 +437,6 @@ class ValidationTokenContext {
             }
             if (matchCount <= 0 && counter <= 0) {
                 break;
-            }
-        }
-        return tokens;
-    }
-    // 2
-    split(split = EnumToken.CommaTokenType) {
-        let index = this.index;
-        let token = this.tokens[index];
-        // track balanced parens
-        let matchCount = 0;
-        const tokens = [[]];
-        while (index + 1 < this.tokens.length) {
-            token = this.tokens[++index];
-            if (this.arena.dataTypes[token] === EnumToken.StartParensTokenType ||
-                isFunctionDefType(this.arena.dataTypes[token])) {
-                matchCount++;
-            }
-            else if (this.arena.dataTypes[token] === EnumToken.EndParensTokenType) {
-                matchCount--;
-            }
-            if (matchCount === 0 && this.arena.dataTypes[token] === split) {
-                tokens.at(-1).push(token);
-                tokens.push([]);
-            }
-            else {
-                tokens.at(-1).push(token);
             }
         }
         return tokens;

@@ -97,7 +97,7 @@ not necessarily a string object: the string table stores where its code units ar
 | `parse()`                                                 | the nodes and the tokens of the tree. statement tokens are recycled            |
 | minification                                              | the rules created when rules are merged or split, the shorthand declarations. the replaced nodes are detached, not freed |
 | `render()`                                                | the tokens created by the color conversion and the gradient minification. identical colors and values are rendered once per render: a render allocates few nodes |
-| `render()` with `withParents` or `expandNestingRules`     | a copy of the rendered node (and of its parents), under a temporary stylesheet node that is detached after the render |
+| `render()` with `withParents` or `Features.EXPAND_NESTING_RULES`     | a copy of the rendered node (and of its parents), under a temporary stylesheet node that is detached after the render |
 | visitors, `arena.create*()`, `arena.clone()`              | the created nodes                                                               |
 | `arena.detach()`, `arena.replaceChild()`, ...             | nothing: the detached node keeps its memory                                    |
 
@@ -140,7 +140,7 @@ node = mapping[node]; // 0 if the node has been dropped
 
 #### When to compact
 
-- a long lived arena that is rendered many times with `withParents` or `expandNestingRules`: every render allocates a
+- a long lived arena that is rendered many times with `withParents` or `Features.EXPAND_NESTING_RULES`: every render allocates a
   copy of the rendered nodes
 - after removing a large part of the tree
 - before sending the arena to a worker (see [Transferring an arena to a worker](./ast.md)): only the reachable nodes are
@@ -160,7 +160,7 @@ tailwind.css (2.4 MB), `transform()` with the default settings, node v22:
 |----------------------------------------------|----------------:|--------------:|-------------------:|--------:|
 | after `transform()`                          |         621,937 |       304,289 |             35,869 | 36.8 MB |
 | after 10 more `render()`                     |         621,937 |       305,319 |             35,869 | 36.8 MB |
-| after a `render()` with `expandNestingRules` |         621,937 |       537,055 |             36,863 | 36.8 MB |
+| after a `render()` with `Features.EXPAND_NESTING_RULES` |         621,937 |       537,055 |             36,863 | 36.8 MB |
 | after `arena.compact()`                      |         226,604 |       219,737 |             27,559 | 13.4 MB |
 
 ### Caches and compaction

@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(describe, expect, it, transform, parse, render, dirname, readFile) {
 
     describe('CSS Nesting', function () {
@@ -396,7 +397,7 @@ table.colortable {
 }
 `;
             return transform(file, {
-                expandNestingRules: true,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
                 minify: false
             }).then(result => expect(result.code).equals(`table.colortable {
  width: 100%;
@@ -444,7 +445,7 @@ table.colortable :is(td,th) {
 }
 `;
             return transform(file, {
-                expandNestingRules: true,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
                 minify: false
             }).then(result => expect(result.code).equals(`.a .foo {
  color: blue
@@ -462,7 +463,7 @@ a .foo {
 }
 `;
             return transform(file, {
-                expandNestingRules: true,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
                 minify: false
             }).then(result => expect(result.code).equals(`a .foo {
  color: blue
@@ -481,7 +482,7 @@ Bar:is(a .foo) {
 }
 `;
             return transform(file, {
-                expandNestingRules: true,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
                 minify: false
             }).then(result => expect(result.code).equals(`span,a *,*~a {
  color: blue
@@ -524,7 +525,7 @@ table.colortable {
 `;
             return parse(file, {
                 minify: true, nestingRules: true, validation: true
-            }).then(result => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`table.colortable :is(td,th) {
+            }).then(result => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`table.colortable :is(td,th) {
  border: 1px solid #d9dadd;
  padding: 5px
 }`));
@@ -554,7 +555,7 @@ table.colortable {
 `;
             return parse(file, {
                 minify: true, nestingRules: true, validation: true
-            }).then(result => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`.foo-bar b,.foo-bar:is(>a,+a,~a b) {
+            }).then(result => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo-bar b,.foo-bar:is(>a,+a,~a b) {
  color: #fff
 }`));
         });
@@ -570,9 +571,7 @@ article {
 }
 `;
 
-            return transform(css, {
-                expandNestingRules: true
-            }).then(result => expect(result.code).equals(`article{color:green}`));
+            return transform(css, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).then(result => expect(result.code).equals(`article{color:green}`));
         });
 
 
@@ -587,9 +586,7 @@ article {
 }
 `;
 
-            return transform(css, {
-                expandNestingRules: false
-            }).then(result => expect(result.code).equals(`article{color:red;&{color:blue}&{color:green}}`));
+            return transform(css, { features: Features.DEFAULT & ~Features.EXPAND_NESTING_RULES }).then(result => expect(result.code).equals(`article{color:red;&{color:blue}&{color:green}}`));
         });
 
         it('no nested rules #25', function () {

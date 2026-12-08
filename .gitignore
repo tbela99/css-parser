@@ -1,6 +1,7 @@
 /errors.txt
 /syntax.txt
 /deno.lock
+/bun.lock
 /.repl_history
 /ROADMAP.draft.md
 /SYNTAX-CHANGELOG.md

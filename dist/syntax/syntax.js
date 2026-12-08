@@ -16,9 +16,10 @@ import { splitTokenList } from '../validation/utils/list.js';
 import { getColorSpace } from './color/utils/colorspace.js';
 import { getColorComponents } from './color/utils/components.js';
 import { ColorStatus, invalidColor, hasCheckedArguments, checkColorArguments, checkColorMixItem, hasWildCard } from './color/utils/validate.js';
-import { colorPrecision, epsilon, anglePrecision, isSubstitutionType, rectangularColorSpaces, nonStandardColors, systemColors, deprecatedSystemColors, COLORS_NAMES, colorFunctionNames, colorsFunc, colorFuncColorSpace, convertibleColorSpaces, validationUnits } from './constants.js';
+import { colorPrecision, epsilon, anglePrecision, isSubstitutionType, rectangularColorSpaces, nonStandardColors, systemColors, deprecatedSystemColors, COLORS_NAMES, colorFunctionNames, colorsFunc, colorFuncColorSpace, convertibleColorSpaces, validationUnits, hdrColorPrecision } from './constants.js';
 import { getSyntaxConfig } from '../validation/config.js';
 import { ValueWalker } from '../ast/walk.js';
+import { colorTypeOf, isHdrColor } from './color/utils/color-type.js';
 
 // https://www.w3.org/TR/CSS21/syndata.html#syntax
 // https://www.w3.org/TR/2021/CRD-css-syntax-3-20211224/#typedef-ident-token
@@ -469,17 +470,7 @@ function filterChildren(arena, token, types) {
     }
     return children;
 }
-const colorKeywords = [
-    "in",
-    "hue",
-    "from",
-    "alpha",
-    "none",
-    "shorter",
-    "longer",
-    "increasing",
-    "decreasing",
-];
+const colorKeywords = ["in", "hue", "from", "alpha", "none", "shorter", "longer", "increasing", "decreasing"];
 /**
  * true if the token is a valid color that can be converted by {@link convertColor}. a color that is valid but cannot be
  * converted (`rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`) is not a color for this function, see
@@ -574,7 +565,8 @@ function checkColorMixItems(arena, token, errors) {
         if (arena.dataTypes[t] === EnumToken.CommaTokenType) {
             items.push([]);
         }
-        else if (arena.dataTypes[t] !== EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== EnumToken.CommentTokenType) {
+        else if (arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+            arena.dataTypes[t] !== EnumToken.CommentTokenType) {
             items[items.length - 1].push(t);
         }
     }
@@ -605,8 +597,9 @@ function isConvertible(arena, token) {
     if (typ === EnumToken.IdenTokenType || (typ === EnumToken.ColorTokenType && arena.firstToken[token] === 0)) {
         return true;
     }
-    // a color function that the library does not convert (its color type is not known): `ictcp()`, `jzazbz()`,
-    // `color-hdr()`, the color functions added by the syntax update script
+    // a color function that the library does not convert (its color type is not known): `color-hdr()`, the color
+    // functions added by the syntax update script. the hdr colors (`ictcp()`, `jzazbz()`, `jzczhz()`) are validated
+    // like the other colors, their conversion is opt-in: see convertColor() and Features.HDR_COLORS
     if (typ !== EnumToken.ColorTokenType ||
         arena.colorType[token] === ColorType.NONE ||
         arena.colorType[token] === ColorType.CUSTOM_COLOR ||
@@ -621,8 +614,7 @@ function isConvertible(arena, token) {
     }
     const name = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
     // a custom color space: `color(from red --custom a b c d)`
-    if (name === "color" &&
-        children.some((child) => arena.dataTypes[child] === EnumToken.DashedIdenTokenType)) {
+    if (name === "color" && children.some((child) => arena.dataTypes[child] === EnumToken.DashedIdenTokenType)) {
         return false;
     }
     // a color space that the library does not convert: `color(rec2100-pq 1 0 0)`, `color(from red rec2100-hlg r g b)`
@@ -637,8 +629,10 @@ function isConvertible(arena, token) {
             return false;
         }
     }
+    // the conversion of the hdr colors is opt-in
     if (name === "light-dark") {
-        return children.every((child) => arena.dataTypes[child] === EnumToken.CommaTokenType || isColor(arena, child));
+        return children.every((child) => arena.dataTypes[child] === EnumToken.CommaTokenType ||
+            (isColor(arena, child) && !isHdrColor(arena, child)));
     }
     // rgb(from <color> r g b): the origin is a color that can be converted
     if (children.length > 1 &&
@@ -647,8 +641,14 @@ function isConvertible(arena, token) {
         return isConvertibleColorArgument(arena, children[1]);
     }
     // the items of color-mix() are a color and an optional percentage that follows it (see colorMix()):
-    // `color-mix(in srgb, 10% red, blue)` cannot be converted
+    // `color-mix(in srgb, 10% red, blue)` cannot be converted. the hdr colors are mixed in the xyz color spaces only:
+    // the colors are converted to them without losing information, see convertColor()
     if (name === "color-mix") {
+        const hdr = children.length > 1 &&
+            arena.dataTypes[children[0]] === EnumToken.IdenTokenType &&
+            equalsIgnoreCase("in", arena.resolveString(arena.stringValue[children[0]])) &&
+            arena.dataTypes[children[1]] === EnumToken.IdenTokenType &&
+            xyzColorSpaces.has(arena.resolveString(arena.lowerStringId(arena.stringValue[children[1]])));
         let item = [];
         for (let i = 0; i <= children.length; i++) {
             if (i < children.length && arena.dataTypes[children[i]] !== EnumToken.CommaTokenType) {
@@ -661,7 +661,7 @@ function isConvertible(arena, token) {
                 equalsIgnoreCase("in", arena.resolveString(arena.stringValue[item[0]]))) &&
                 !(item.length > 0 &&
                     item.length <= 2 &&
-                    isConvertibleColorArgument(arena, item[0]) &&
+                    isConvertibleColorArgument(arena, item[0], hdr) &&
                     (item.length === 1 ||
                         arena.dataTypes[item[1]] === EnumToken.PercentageTokenType ||
                         (arena.dataTypes[item[1]] === EnumToken.NumberTokenType && arena.numericValue[item[1]] === 0)))) {
@@ -673,13 +673,20 @@ function isConvertible(arena, token) {
     return true;
 }
 /**
+ * the color spaces of `color-mix()` that mix the hdr colors, see {@link isConvertible}
+ */
+const xyzColorSpaces = new Set(["xyz", "xyz-d65", "xyz-d50"]);
+/**
  * true if a color that is the argument of another color can be converted: the origin of a relative color, a color of
  * `color-mix()`. `currentcolor` and the system colors cannot be converted
  * @param arena
  * @param token
+ * @param hdr the color may be an hdr color: it is mixed in an xyz color space
  */
-function isConvertibleColorArgument(arena, token) {
+function isConvertibleColorArgument(arena, token, hdr = false) {
     return (arena.dataTypes[token] === EnumToken.ColorTokenType &&
+        // the hdr colors would lose information: the color that contains them is not converted
+        (hdr || !isHdrColor(arena, token)) &&
         arena.colorType[token] !== ColorType.SYS &&
         arena.colorType[token] !== ColorType.DPSYS &&
         arena.colorType[token] !== ColorType.NON_STD &&
@@ -1001,9 +1008,8 @@ function parseColor(arena, token) {
     if (typ === EnumToken.ColorTokenType) {
         const val = arena.resolveString(arena.stringValue[token]);
         if (arena.colorType[token] === ColorType.NONE && arena.stringValue[token] !== 0) {
-            // inlined: arena.setColorType(token, ColorType[val.replaceAll("-", "_").toUpperCase()] ?? 0)
-            // @ts-expect-error
-            arena.colorType[token] = (ColorType[val.replaceAll("-", "_").toUpperCase()] ?? 0);
+            // inlined: arena.setColorType(token, colorTypeOf(val) ?? ColorType.NONE)
+            arena.colorType[token] = colorTypeOf(val) ?? ColorType.NONE;
         }
         if (arena.firstToken[token] !== 0) {
             const tk = arena.findToken(token, (arena, t) => arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
@@ -1156,6 +1162,94 @@ function isPseudo(name) {
 function isHash(name) {
     return name.charAt(0) === "#" && isIdentStart(name.charCodeAt(1));
 }
+// export const isNumber = memoize(function (name: string): boolean {
+//     let codepoint: number = name.charCodeAt(0) as number;
+//     let i: number = 0;
+//     const j: number = name.length;
+//
+//     if (j == 1 && !isDigit(codepoint)) {
+//         return false;
+//     }
+//
+//     // '+' '-'
+//     if ([0x2b, 0x2d].includes(codepoint)) {
+//         i++;
+//     }
+//
+//     // consume digits
+//     while (i < j) {
+//         codepoint = name.charCodeAt(i) as number;
+//
+//         if (isDigit(codepoint)) {
+//             i++;
+//             continue;
+//         }
+//
+//         // '.' 'E' 'e'
+//         if (codepoint == 0x2e || codepoint == 0x45 || codepoint == 0x65) {
+//             break;
+//         }
+//
+//         return false;
+//     }
+//
+//     // '.'
+//     if (codepoint == 0x2e) {
+//         if (!isDigit(name.charCodeAt(++i) as number)) {
+//             return false;
+//         }
+//     }
+//
+//     while (i < j) {
+//         codepoint = name.charCodeAt(i) as number;
+//
+//         if (isDigit(codepoint)) {
+//             i++;
+//             continue;
+//         }
+//
+//         // 'E' 'e'
+//         if (codepoint == 0x45 || codepoint == 0x65) {
+//             i++;
+//             break;
+//         }
+//
+//         return false;
+//     }
+//
+//     // 'E' 'e'
+//     if (codepoint == 0x45 || codepoint == 0x65) {
+//         // if (i == j) {
+//         //     return false;
+//         // }
+//
+//         codepoint = name.charCodeAt(i + 1) as number;
+//
+//         // '+' '-'
+//         // if ([0x2b, 0x2d].includes(codepoint)) {
+//         //     i++;
+//         // }
+//
+//         codepoint = name.charCodeAt(i + 1) as number;
+//
+//         if (!isDigit(codepoint)) {
+//             return false;
+//         }
+//     }
+//
+//     // while (++i < j) {
+//     //     codepoint = name.charCodeAt(i) as number;
+//
+//     //     if (!isDigit(codepoint)) {
+//     //         return false;
+//     //     }
+//     // }
+//
+//     return true;
+// }) as (name: string) => boolean;
+// export function isPercentage(name: string) {
+//     return name.endsWith("%") && isNumber(name.slice(0, -1));
+// }
 function parseDimension(name) {
     let index = name.length;
     while (index--) {
@@ -1351,7 +1445,25 @@ const colorPrecisionFactor = Math.pow(10, colorPrecision);
  * @param val
  */
 function minifyNumberValue(val) {
-    val = String(toPrecisionValue(val));
+    return stripLeadingZero(String(toPrecisionValue(val)));
+}
+/**
+ * 10 ** hdrColorPrecision, see {@link minifyHdrNumber}
+ */
+const hdrColorPrecisionFactor = Math.pow(10, hdrColorPrecision);
+/**
+ * minify a channel of a color converted from an hdr color space: the number is rounded to {@link hdrColorPrecision}
+ * decimals and the values close to 0 are kept, see {@link EnumAstNodeStatus.HdrPrecision}
+ * @param val
+ */
+function minifyHdrNumber(val) {
+    return stripLeadingZero(String(Math.round(val * hdrColorPrecisionFactor) / hdrColorPrecisionFactor));
+}
+/**
+ * remove the leading zero of a number: `0.5` is `.5`, `-0.5` is `-.5`
+ * @param val
+ */
+function stripLeadingZero(val) {
     if (val === "0") {
         return "0";
     }
@@ -1371,7 +1483,7 @@ function toPrecisionValue(value, precision = colorPrecision) {
     const div = precision === colorPrecision ? colorPrecisionFactor : Math.pow(10, precision);
     // @ts-ignore
     value = Math.round(value * div) / div;
-    return Math.abs(value) < epsilon ? 0 : value;
+    return -epsilon < value && value < epsilon ? 0 : value;
 }
 function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true) {
     angle = toPrecisionValue(angle, precision);
@@ -1384,4 +1496,4 @@ function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true
     return angle;
 }
 
-export { angleUnits, dimensionUnits, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, length2Px, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };
+export { angleUnits, dimensionUnits, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };

@@ -7,7 +7,7 @@
  */
 import { TokenField } from '../../ast/arena.js';
 import { evaluate, buildExpression } from '../../ast/math/expression.js';
-import { EnumToken } from '../../ast/types.js';
+import { EnumToken, Features } from '../../ast/types.js';
 import { isFunctionDefType, mFGT, mFLT, tokensfuncDefMap } from '../../syntax/constants.js';
 import { matchAllSyntaxes, createValidationContext, trimArray, withoutCommaWhitespace } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
@@ -293,7 +293,7 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
                             }
                             // calc() is computed, like in a media query: `(width >= calc(100px * 4))` is
                             // `(width>=400px)`
-                            if (options.computeCalcExpression) {
+                            if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                 for (let l = 0; l < values.length; l++) {
                                     if (arena.dataTypes[values[l]] === EnumToken.MathFunctionTokenType &&
                                         equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[values[l]]))) {

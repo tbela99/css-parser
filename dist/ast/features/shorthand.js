@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { DeclarationMemo, PropertyList } from '../../parser/declaration/list.js';
-import { EnumToken, EnumAstNodeStatus } from '../types.js';
+import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
 import { FeatureWalkMode } from './type.js';
 import { moveResult } from '../mixins/utils.js';
 import { getSyntaxRule } from '../../validation/config.js';
@@ -38,9 +38,9 @@ class ComputeShorthandFeature {
         return FeatureWalkMode.Post;
     }
     static register(options) {
-        if (options.computeShorthand) {
+        if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_SHORTHAND) {
             // @ts-ignore
-            options.features.push(new ComputeShorthandFeature(options));
+            options.featureList.push(new ComputeShorthandFeature(options));
         }
     }
     /**

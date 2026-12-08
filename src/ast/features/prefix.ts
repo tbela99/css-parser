@@ -1,4 +1,4 @@
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import type { AstNode, ParserOptions, Token } from "../../@types/index.d.ts";
 import { pseudoAliasMap } from "../../syntax/constants.ts";
 import { splitRule } from "../minify.ts";
@@ -89,7 +89,8 @@ function replaceAstNodes(arena: AstArena, tokens: Token[]): boolean {
             typ === EnumToken.PseudoElementTokenType
         ) {
             let key: string =
-                arena.resolveString(arena.stringValue[value]) + (typ === EnumToken.PseudoClassFuncTokenType ? "()" : "");
+                arena.resolveString(arena.stringValue[value]) +
+                (typ === EnumToken.PseudoClassFuncTokenType ? "()" : "");
 
             if (key in pseudoAliasMap) {
                 const isPseudClass: boolean = pseudoAliasMap[key].startsWith("::");
@@ -144,9 +145,10 @@ export class ComputePrefixFeature {
     }
 
     static register(options: ParserOptions) {
-        if (options.removePrefix) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.PREFIXES) {
             // @ts-ignore
-            options.features.push(new ComputePrefixFeature(options));
+            options.featureList.push(new ComputePrefixFeature(options));
         }
     }
 
@@ -544,16 +546,12 @@ export class ComputePrefixFeature {
                         ...arena
                             .tokens(tokens[i])
                             .reverse()
-                            .map(
-                                (t: Token): Token =>
-                                    arena.dataTypes[t] === EnumToken.CommaTokenType
-                                        ? arena.createToken(EnumToken.WhitespaceTokenType)
-                                        : arena.dataTypes[t] === EnumToken.NumberTokenType
-                                          ? arena.createToken(
-                                                EnumToken.PercentageTokenType,
-                                                arena.numericValue[t] * 100,
-                                            )
-                                          : t,
+                            .map((t: Token): Token =>
+                                arena.dataTypes[t] === EnumToken.CommaTokenType
+                                    ? arena.createToken(EnumToken.WhitespaceTokenType)
+                                    : arena.dataTypes[t] === EnumToken.NumberTokenType
+                                      ? arena.createToken(EnumToken.PercentageTokenType, arena.numericValue[t] * 100)
+                                      : t,
                             ),
                     );
                     i += k;

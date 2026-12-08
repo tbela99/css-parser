@@ -28,6 +28,7 @@ A non-exhaustive list of features is provided below:
 * **Typed tokens and AST** — parsed CSS is exposed as strongly typed tokens and nodes for safer plugin and transform logic.
 * **High-performance minification** with safe optimizations and no unsafe transforms.
 * **Advanced color processing** with support for modern color spaces and functions, including `color()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color-mix()`, `light-dark()`, system colors, and relative colors.
+* **HDR colors** — `jzazbz()`, `jzczhz()`, `ictcp()` and the `rec2100-pq`, `rec2100-hlg`, `rec2100-linear` color spaces of CSS Color HDR 1 are validated and converted to `xyz-d65` without losing information, see [Syntax Lowering](./syntax-lowering.md#hdr-colors).
 * **Color conversion engine** capable of transforming colors between all supported formats.
 * **Automatic CSS nesting generation** from compatible selectors.
 * **Nested CSS transpilation** to legacy-compatible syntax.
@@ -95,7 +96,7 @@ It can be imported as an umd module.
 ```html
 <script type="module">
 
-    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/css-parser@2.3.3/web';
+    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/css-parser@2.5.0/web';
 
     const css = `
 
@@ -132,7 +133,7 @@ It can be imported as a module in the browser.
 
 ```html
 
-<script src="https://unpkg.com/@tbela99/css-parser@2.3.3/dist/index-umd-web.js"></script>
+<script src="https://unpkg.com/@tbela99/css-parser@2.5.0/dist/index-umd-web.js"></script>
 <script>
 
     const css = `
@@ -205,7 +206,7 @@ Load as javascript module
 ```html
 <script type="module">
 
-    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/css-parser@2.3.3/web';
+    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/css-parser@2.5.0/web';
 
 const css = `
 
@@ -232,7 +233,7 @@ Load as an UMD module
 
 ```html
 
-<script src="https://unpkg.com/@tbela99/css-parser@2.3.3/dist/index-umd-web.js"></script>
+<script src="https://unpkg.com/@tbela99/css-parser@2.5.0/dist/index-umd-web.js"></script>
 <script>
 
     const css = `

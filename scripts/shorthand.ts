@@ -12,6 +12,7 @@ import type {
 } from "../src/@types/index.d.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import process from "node:process";
+import { info, warn } from "./terminal.ts";
 // the modules of the library are loaded in the order of the entry point: syntax.ts has circular imports
 import "../src/node.ts";
 import { pseudoAliasMap } from "../src/syntax/constants.ts";
@@ -64,6 +65,19 @@ function createMap(data: ShorthandDef, fields: Array<ShorthandType>) {
     );
 }
 
+/**
+ * the mapped shorthands: the shorthands whose longhands are different properties (`font`, `background`, `border`,
+ * `grid-area`), handled by PropertyMap (src/parser/declaration/map.ts), or by ModelMap when their values are lists or
+ * positional. the json `map` key contains two kinds of entries:
+ * - the definition of a shorthand, by shorthand name: its pattern, keywords and `default`: the values of the shorthand
+ *   that set the initial values of every longhand, the shortest first. a value of the shorthand that is one of them is
+ *   the first (`columns: auto auto` is `columns: auto`). in `properties` the
+ *   definition of each longhand (types, default values, keywords, mapping, `remapUnits`...)
+ * - a longhand, or a shorthand merged into a shorthand, by name: `{shorthand, map}`, the shorthand it belongs to and the
+ *   parent shorthand (`grid-row-start` is `{shorthand: "grid-row", map: "grid-area"}`)
+ *
+ * PropertyList.add() routes the declarations of these properties to the PropertyMap of their group
+ */
 export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     [
         {
@@ -463,9 +477,11 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             shorthand: "flex",
             pattern: `flex-grow flex-shrink flex-basis`,
             keywords: ["auto", "none", "initial"],
-            default: [],
+            // the values omitted from the shorthand: `1 1 0%`
+            default: ["1"],
+            // the well known values that have a shorter equivalent value
             mapping: {
-                "0 1 auto": "initial",
+                initial: "0 auto",
                 "0 0 auto": "none",
                 "1 1 auto": "auto",
             },
@@ -474,9 +490,9 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             {
                 shorthand: "flex-grow",
                 properties: {
-                    required: true,
                     keywords: [],
-                    default: [],
+                    // the value when it is omitted from the shorthand: `flex: 10px` is `flex: 1 1 10px`
+                    default: ["1"],
                     types: ["Number"],
                 },
             },
@@ -484,7 +500,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "flex-shrink",
                 properties: {
                     keywords: [],
-                    default: [],
+                    // the value when it is omitted from the shorthand: `flex: 2` is `flex: 2 1 0%`
+                    default: ["1"],
                     types: ["Number"],
                 },
             },
@@ -492,10 +509,11 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                 shorthand: "flex-basis",
                 properties: {
                     keywords: ["max-content", "min-content", "fit-content", "fit-content", "content", "auto"],
-                    default: [],
-                    // `flex: 1` is `flex: 1 1 0%`, the initial value is `auto`: `flex-grow: 1` is not `flex: 1`
-                    required: true,
+                    // the value when it is omitted from the shorthand: `flex: 1` is `flex: 1 1 0%`
+                    default: ["0%"],
                     types: ["Length", "Perc"],
+                    // a zero percentage is not a zero length: the percentage of an indefinite size is `content`
+                    keepZeroUnit: ["Perc"],
                 },
             },
         ],
@@ -772,7 +790,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             shorthand: "border",
             pattern: "border-color border-style border-width",
             keywords: ["none"],
-            default: ["0", "none"],
+            default: ["none"],
         },
         [
             {
@@ -960,7 +978,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             shorthand: "border-block",
             pattern: "border-block-color border-block-style border-block-width",
             keywords: ["none"],
-            default: ["0", "none"],
+            default: ["none"],
         },
         [
             {
@@ -1065,7 +1083,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             shorthand: "border-inline",
             pattern: "border-inline-color border-inline-style border-inline-width",
             keywords: ["none"],
-            default: ["0", "none"],
+            default: ["none"],
         },
         [
             {
@@ -1171,7 +1189,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             shorthand: "-webkit-border-before",
             pattern: "-webkit-border-before-width -webkit-border-before-color -webkit-border-before-style",
             keywords: ["none"],
-            default: ["0", "none"],
+            default: ["none"],
         },
         [
             {
@@ -1205,7 +1223,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             shorthand: "list-style",
             pattern: "list-style-type list-style-position list-style-image",
             keywords: ["none", "outside"],
-            default: ["none", "outside"],
+            // `list-style: none` is not the initial value: `none` sets list-style-type and list-style-image
+            default: ["disc", "outside"],
         },
         [
             {
@@ -1252,7 +1271,7 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             shorthand: "outline",
             pattern: "outline-color outline-style outline-width",
             keywords: ["none"],
-            default: ["0", "none", "currentcolor"],
+            default: ["none", "currentcolor"],
         },
         [
             {
@@ -1982,7 +2001,9 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             pattern:
                 "background-image background-attachment background-origin background-clip background-color background-repeat background-position background-size",
             keywords: ["none"],
-            default: ["0 0", "none", "auto", "repeat", "transparent", "#0000", "scroll", "padding-box", "border-box"],
+            // the initial values of the longhands are omitted, a layer without a value is `0 0`. `background:
+            // padding-box` sets background-origin and background-clip: it is not the initial value
+            default: ["0 0", "none"],
             multiple: true,
             set: {
                 "background-origin": ["background-clip"],
@@ -2482,11 +2503,6 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             keywords: ["none"],
             default: ["none"],
             multiple: false,
-            mapping: {
-                "none none": "none",
-                "none / none": "none",
-                "none none / none": "none",
-            },
         },
         [
             {
@@ -2511,6 +2527,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
                     keywords: [
                         "none", "auto", "subgrid", "masonry", "auto-fit", "auto-fill", "min-content", "max-content",
                     ],
+                    // the size of a row follows its string: `'a' 10px 'b' 20px`. repeat() is not a size of a row
+                    interleave: { with: "grid-template-areas", exclude: ["repeat"] },
                 },
             },
             {
@@ -2549,15 +2567,16 @@ for (const definition of Object.values(map)) {
     }
 }
 
-/*
-
-
-            shorthand,
-            properties,
-            types,
-            multiple,
-            separator: separator == undefined ? null : separator,
-            keywords
+/**
+ * the property sets: the shorthands whose longhands are the same property for different sides or axes (`margin`,
+ * `padding`, `gap`, `border-width`), handled by PropertySet (src/parser/declaration/set.ts). the json `properties` key
+ * contains two kinds of entries:
+ * - the definition of a shorthand, by shorthand name: its longhands in order, the token types and keywords of the
+ *   values, whether the values are a list and their separator, `remapUnits` (the longhands share their syntax)
+ * - a longhand, by name: `{shorthand}`, the shorthand it belongs to, and `map` when the set is itself a longhand of a
+ *   mapped shorthand (`border-width` in `border`)
+ *
+ * PropertyList.add() routes the declarations of these properties to the PropertySet of their group
  */
 export const properties: PropertySetType = [
     {
@@ -2882,9 +2901,20 @@ export const properties: PropertySetType = [
 );
 
 /**
- * minify individual properties to be minified
+ * the properties that are not a part of any shorthand but whose values have a special handling, by property name,
+ * applied by PropertyList.mapValues() (src/parser/declaration/list.ts):
+ * - `pattern`: the orders of the values, the values are reordered by the first pattern they match (`transform-origin`)
+ * - `mapping`: the keywords replaced by an equivalent value (`transform-origin: left top` is `transform-origin: 0 0`)
+ * - `units`: the lengths whose unit has the meaning of another token type (`stroke-width: 2px` is `stroke-width: 2`)
+ * - `keepZeroUnit`: the token types whose zero keeps its unit (`["Perc"]`: `0%` is not `0`)
+ * - `remapUnits`: the token types whose values are the equivalent values of another token type
+ *   (`{"Perc": {"typ": "Number"}}`): a percentage is divided by 100 (`50%` is `.5`), `keepValue` keeps the value
+ *   (`{"Perc": {"typ": "Number", "keepValue": true}}`: `50%` is `50`), generated below from
+ *   the specifications, applied when the declarations are minified (`opacity: 50%` is `opacity: .5`)
+ *
+ * the special handling of a longhand of a shorthand belongs to the definition of the longhand in `map`, or to the
+ * definition of its set in `properties`
  */
-// @ts-expect-error
 export const property = {
     // a number is a length in px: `stroke-width: 2px` is `stroke-width: 2`
     "stroke-width": {
@@ -2928,13 +2958,23 @@ export const property = {
  */
 interface WebrefProperty {
     name: string;
+    syntax?: string;
+    computedValue?: string;
     longhands?: string[];
     resetLonghands?: string[];
     legacyAliasOf?: string;
     logicalPropertyGroup?: string;
 }
 
-const webref: { properties: WebrefProperty[] } = JSON.parse(
+/**
+ * webref type definition
+ */
+interface WebrefType {
+    name: string;
+    syntax?: string;
+}
+
+const webref: { properties: WebrefProperty[]; types?: WebrefType[] } = JSON.parse(
     /^https?:/.test(webrefUrl)
         ? await fetch(webrefUrl).then((response: Response) => {
               if (!response.ok) {
@@ -3113,6 +3153,193 @@ for (const definition of Object.values(map) as Array<{ shorthand: string; patter
 }
 
 /**
+ * the shorthands closed by a property, by property: the shorthand resets the property without setting it. the reset
+ * properties are the longhands that the shorthand, or a property of its group, resets (`resetLonghands`: `border`
+ * resets `border-image`, `font` resets `font-kerning`), and the properties that set the same values (the vendor
+ * prefixed aliases). a closed shorthand is not constructed from the longhands that follow the property, it would reset
+ * it: `border-image: url(a.png); border-width: 1px; border-style: solid; border-color: red` is not
+ * `border-image: url(a.png); border: 1px solid red`, see PropertyList.add(), PropertyMap.close() and
+ * PropertySet.close(). a property that closes a shorthand overrides its group (`overrides`): PropertyList.add() looks
+ * it up only for the declarations that close groups
+ */
+export const resets: Record<string, string[]> = {};
+
+for (const [group, groupMembers] of members) {
+    // @ts-ignore
+    const definition: { properties?: string[] | Record<string, unknown> } | undefined =
+        // @ts-ignore
+        map[group] ?? properties[group];
+
+    if (definition == null) {
+        continue;
+    }
+
+    // the properties of the group and the properties of the shorthand: `grid-template` is a property of `grid`
+    const own: Set<string> = new Set([
+        ...groupMembers,
+        ...(Array.isArray(definition.properties) ? definition.properties : Object.keys(definition.properties ?? {})),
+    ]);
+    const set: Set<string> = new Set();
+    const reset: Set<string> = new Set();
+
+    for (const property of own) {
+        const values: Set<string> = setLonghands(aliases.get(property) ?? property);
+
+        // the values of the shorthand are the values of the other properties of the group: the shorthand resets the
+        // values that they do not set (`-webkit-mask-box-image` resets `-webkit-mask-box-image-width`)
+        if (property !== group) {
+            for (const value of values) {
+                set.add(value);
+            }
+        }
+
+        for (const value of affected(property)) {
+            if (property === group || !values.has(value)) {
+                reset.add(value);
+            }
+        }
+    }
+
+    // the values that a property of the group sets are not reset: `font` sets `font-variant-caps`, a property of its
+    // group
+    const values: string[] = [...reset].filter((value: string): boolean => !set.has(value));
+
+    if (values.length === 0) {
+        continue;
+    }
+
+    for (const name of names) {
+        if (
+            name !== "all" &&
+            !own.has(name) &&
+            [...affected(name)].some((value: string): boolean =>
+                values.some((longhand: string): boolean => overlap(value, longhand)),
+            )
+        ) {
+            (resets[name] ??= []).push(group);
+        }
+    }
+}
+
+/**
+ * the types and the properties referenced by a syntax, expanded recursively: `<opacity-value>` is `number`,
+ * `percentage`. the ranges are ignored: `<number [0,∞]>` is `number`
+ * @param syntax
+ * @param visited
+ */
+function referencedTypes(syntax: string, visited: Set<string> = new Set()): Set<string> {
+    const result: Set<string> = new Set();
+
+    for (const [, quoted, type] of syntax.matchAll(/<(?:'([a-z-]+)'|([a-z-]+(?:\(\))?))(?:\s+\[[^\]]*\])?>/g)) {
+        const key: string = quoted == null ? type : `'${quoted}'`;
+
+        if (visited.has(key)) {
+            continue;
+        }
+
+        visited.add(key);
+        result.add(key);
+
+        const referenced: string | undefined =
+            quoted == null
+                ? webrefTypes.get(type)
+                : definitions.get(aliases.get(quoted) ?? quoted)?.syntax;
+
+        if (referenced != null) {
+            for (const value of referencedTypes(referenced, visited)) {
+                result.add(value);
+            }
+        }
+    }
+
+    return result;
+}
+
+const webrefTypes: Map<string, string> = new Map(
+    (webref.types ?? [])
+        .filter((type: WebrefType): boolean => type.syntax != null)
+        .map((type: WebrefType): [string, string] => [type.name, type.syntax as string]),
+);
+
+/**
+ * the computed value of a property: the computed value of the property its syntax is when it has none
+ * (`stop-opacity: <'opacity'>`)
+ * @param name
+ */
+function computedValueOf(name: string): string | undefined {
+    const definition: WebrefProperty | undefined = definitions.get(aliases.get(name) ?? name);
+    const reference: string | undefined = definition?.syntax?.match(/^<'([a-z-]+)'>$/)?.[1];
+
+    return definition?.computedValue ?? (reference == null ? undefined : computedValueOf(reference));
+}
+
+// a percentage is the equivalent number for the properties whose syntax accepts a number and a percentage and whose
+// computed value is a number, as their specifications define it (webref `computedValue`): `opacity: 50%` is
+// `opacity: .5`, `zoom: 150%` is `zoom: 1.5`. `line-height: 150%` is not `line-height: 1.5`: the computed value of a
+// percentage is a length, which is inherited, a number is inherited as a factor. the lengths of the computed value
+// exclude the property
+for (const name of names) {
+    const syntax: string | undefined = definitions.get(aliases.get(name) ?? name)?.syntax;
+    const computed: string | undefined = computedValueOf(name);
+
+    if (syntax == null || computed == null) {
+        continue;
+    }
+
+    const types: Set<string> = referencedTypes(syntax);
+
+    if (
+        types.has("number") &&
+        types.has("percentage") &&
+        /\bnumbers?\b|<number>/.test(computed) &&
+        // the percentage is converted to a number: `<percentage> converted to the equivalent <number>`
+        !/length|percentage/.test(computed.replace(/<percentage>s? converted to [^,.;]*<number>/g, ""))
+    ) {
+        // the information belongs to the configuration that handles the property: the definition of the longhand in
+        // its mapped shorthand (PropertyMap), the property set (PropertySet), `property` for the properties that are
+        // not a part of a shorthand (PropertyList)
+        // @ts-ignore
+        const mapped: { shorthand: string } | undefined = map[name];
+        // @ts-ignore
+        const set: { shorthand: string } | undefined = properties[name];
+        let target: { remapUnits?: Record<string, { typ: string; keepValue?: boolean }> };
+
+        if (mapped != null) {
+            if (mapped.shorthand === name) {
+                continue;
+            }
+
+            // @ts-ignore
+            target = map[mapped.shorthand].properties[name];
+        } else if (set != null) {
+            if (set.shorthand === name) {
+                continue;
+            }
+
+            // the longhands of a set have the same syntax
+            // @ts-ignore
+            target = properties[set.shorthand];
+        } else {
+            // @ts-ignore
+            target = property[name] ??= {};
+        }
+
+        // the equivalent number of a percentage: `100%` is `1`, the default conversion
+        target.remapUnits = { ...target.remapUnits, Perc: { typ: "Number" } };
+        info(`>> a percentage is the equivalent number >> ${name}`);
+    }
+}
+
+// PropertyList.add() looks up the shorthands closed by a property only when the property overrides a group
+for (const [name, groups] of Object.entries(resets)) {
+    for (const group of groups) {
+        if (!overrides[group]?.includes(name)) {
+            warn(`>> a property that closes a shorthand does not override its group >> ${name} >> ${group}`);
+        }
+    }
+}
+
+/**
  * the shorthands of a width, a style and a color (`border`, `border-top`, `border-block-start`, `outline`,
  * `column-rule`), with the properties that set their style. `none` is minified into `0`: the shorthand accepts `none`
  * and its width accepts `0`, a border, an outline or a column rule whose style is `none` is not drawn. `none` is
@@ -3140,7 +3367,7 @@ for (const name of names) {
     }
 }
 
-const result = JSON.stringify({ properties, map, property, overrides, longhands, zero });
+const result = JSON.stringify({ properties, map, property, overrides, resets, longhands, zero });
 
 const outputDirectory = process.env.CSS_DATA_OUTPUT_DIR ?? import.meta.dirname + "/../src/data";
 await writeFile(outputDirectory + "/properties.json", result);

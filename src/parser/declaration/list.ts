@@ -12,8 +12,7 @@ import type { PropertiesConfig } from "../../@types/config.d.ts";
 import { PropertySet } from "./set.ts";
 import { getConfig } from "../utils/config.ts";
 import { PropertyMap } from "./map.ts";
-import { ModelMap, modelFor } from "./shorthands/index.ts";
-import { EnumAstNodeStatus, EnumToken } from "../../ast/types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../../ast/types.ts";
 import { getParsedSyntax } from "../../validation/config.ts";
 import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
 import { isValidDeclarationValue } from "../../validation/match.ts";
@@ -76,13 +75,23 @@ function isCssWideKeyword(arena: AstArena, declaration: AstNode): boolean {
         token = arena.nextSibling[token];
     }
 
-    return (
-        token !== 0 &&
-        arena.dataTypes[token] === EnumToken.IdenTokenType &&
-        arena.stringFlag(arena.stringValue[token], StringFlag.CssWideKeyword, (value: string): boolean =>
+    if (
+        token === 0 ||
+        arena.dataTypes[token] !== EnumToken.IdenTokenType ||
+        !arena.stringFlag(arena.stringValue[token], StringFlag.CssWideKeyword, (value: string): boolean =>
             cssWideKeywords.has(lowercase(value)),
         )
-    );
+    ) {
+        return false;
+    }
+
+    // a well known value of a shorthand with an equivalent value (`mapping`): `flex: initial` is `flex: 0 auto`
+    // @ts-ignore
+    const mapping: Record<string, string> | undefined = (config.map as Record<string, ShorthandMapType | undefined>)[
+        arena.resolveString(arena.lowerStringId(arena.name[declaration]))
+    ]?.mapping;
+
+    return mapping?.[arena.resolveString(arena.lowerStringId(arena.stringValue[token]))] === undefined;
 }
 
 /**
@@ -128,6 +137,30 @@ export class DeclarationMemo {
         if (groups === undefined) {
             groups = closedBy.get(arena.resolveString(arena.lowerStringId(id))) ?? null;
             this.groups.set(id, groups);
+        }
+
+        return groups ?? undefined;
+    }
+
+    /**
+     * the groups whose shorthand is closed by a property, by string id of the property name, see
+     * {@link DeclarationMemo.closes}
+     */
+    private readonly closings: Map<number, string[] | null> = new Map();
+
+    /**
+     * the groups whose shorthand is closed by the property of a declaration: the shorthand resets the property
+     * without setting it, see {@link PropertyMap.close}
+     * @param arena
+     * @param declaration
+     */
+    closes(arena: AstArena, declaration: AstNode): string[] | undefined {
+        const id: number = arena.name[declaration];
+        let groups: string[] | null | undefined = this.closings.get(id);
+
+        if (groups === undefined) {
+            groups = config.resets[arena.resolveString(arena.lowerStringId(id))] ?? null;
+            this.closings.set(id, groups);
         }
 
         return groups ?? undefined;
@@ -273,7 +306,10 @@ export class PropertyList {
     /**
      * options
      */
-    protected options: PropertyListOptions = { removeDuplicateDeclarations: true, computeShorthand: true };
+    protected options: PropertyListOptions = {
+        removeDuplicateDeclarations: true,
+        features: Features.DEFAULT,
+    };
 
     /**
      * the number of closed groups, by group key, see {@link PropertyList.close}
@@ -286,14 +322,10 @@ export class PropertyList {
     protected hasImportant: boolean = false;
 
     /**
-     * the groups whose shorthand resets a property set by a declaration, see {@link ModelMap.reset}
+     * the groups whose shorthand is closed by a declaration: the shorthand resets the property of the declaration
+     * without setting it, the groups that follow it are closed, see {@link PropertyMap.close}
      */
-    protected resets: Set<string> | null = null;
-
-    /**
-     * the groups whose properties are set by an `!important` declaration, see {@link PropertyMap.exact}
-     */
-    protected exact: Set<string> | null = null;
+    protected closed: Set<string> | null = null;
 
     /**
      * the positions of the closed groups and of the declarations that are not merged, by group key: they are
@@ -402,15 +434,23 @@ export class PropertyList {
 
         if (groups !== undefined) {
             for (const group of groups) {
-                (this.resets ??= new Set()).add(group);
                 this.close(group);
 
                 if (this.hasImportant) {
                     this.close(importantKey(group));
                 }
+            }
 
-                if (arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration) {
-                    this.setExact(group);
+            // the declaration closes the shorthand of groups: the shorthand is not constructed from the longhands that
+            // follow it, it would reset the declaration. `border-image: url(a.png); border-width: 1px; border-style:
+            // solid; border-color: red` is not `border-image: url(a.png); border: 1px solid red`. the properties that
+            // close a shorthand set or reset a longhand of its group: they are looked up when the declaration closes
+            // groups, the other declarations are not looked up
+            const closes: string[] | undefined = this.memo.closes(arena, declaration);
+
+            if (closes !== undefined) {
+                for (const group of closes) {
+                    (this.closed ??= new Set()).add(group);
                 }
             }
         }
@@ -440,6 +480,8 @@ export class PropertyList {
             arena.flags[declaration] &
                 (EnumAstNodeStatus.Invalid | EnumAstNodeStatus.Unknown | EnumAstNodeStatus.ValidationFailed) ||
             equalsIgnoreCase("composes", name as string) ||
+            // a preserved declaration is not removed: the declarations inserted by the syntax lowering
+            arena.flags[declaration] & EnumAstNodeStatus.Preserve ||
             (typeof this.options.removeDuplicateDeclarations === "string" &&
                 this.options.removeDuplicateDeclarations === name) ||
             (Array.isArray(this.options.removeDuplicateDeclarations)
@@ -457,7 +499,12 @@ export class PropertyList {
             return this;
         }
 
-        if (!this.options.computeShorthand) {
+        // the deprecated option computeShorthand is read when the flags are not set
+        if (
+            this.options.features == null
+                ? this.options.computeShorthand === false
+                : (this.options.features & Features.COMPUTE_SHORTHAND) === 0
+        ) {
             this.declarations.delete(name);
             this.declarations.set(name, declaration);
             return this;
@@ -487,14 +534,12 @@ export class PropertyList {
         let shorthand: any = null;
 
         // the definition of the property in a set (`margin-top`, `border-top-width`), or in a map (`outline-color`)
-        const definition: ShorthandPropertyType | undefined = (
-            // @ts-ignore
-            config.properties as Record<string, ShorthandPropertyType | undefined>
-        )[propertyName];
+        const definition: ShorthandPropertyType | undefined = // @ts-ignore
+            (config.properties as Record<string, ShorthandPropertyType | undefined>)[propertyName];
         const mapping: { map?: string; shorthand: string } | undefined =
             definition === undefined
-            // @ts-ignore
-                ? (config.map as Record<string, { map?: string; shorthand: string } | undefined>)[propertyName]
+                ? // @ts-ignore
+                  (config.map as Record<string, { map?: string; shorthand: string } | undefined>)[propertyName]
                 : undefined;
 
         if (definition !== undefined) {
@@ -568,7 +613,6 @@ export class PropertyList {
 
         if (important && (shortHandType! === "map" || shortHandType! === "set")) {
             this.hasImportant = true;
-            this.setExact(group);
 
             // merged without !important, see [Symbol.iterator]()
             const tokens: Token[] = arena
@@ -589,32 +633,18 @@ export class PropertyList {
                 // @ts-ignore
                 const definition: ShorthandMapType = <ShorthandMapType>config.map[group];
 
-                // the shorthands whose values are lists or positional are computed with their grammar, see ModelMap
-                const model = modelFor(group);
-                const map: PropertyMap =
-                    model === undefined
-                        ? new PropertyMap(arena, definition, this.memo)
-                        : new ModelMap(arena, definition, this.memo, model);
+                // the shorthand is computed with the grammar of its definition, see PropertyMap
+                const map: PropertyMap = new PropertyMap(arena, definition, this.memo);
 
-                // a declaration that precedes the group sets a property that the shorthand resets: `font-kerning:
-                // none; font-size: 12px; font-family: serif` is not `font-kerning: none; font: 12px serif`
-                if (map instanceof ModelMap && this.resets?.has(group)) {
-                    map.reset = true;
+                map.minify = Boolean(this.options.minify);
+
+                // a declaration that precedes the group sets a property that the shorthand resets without setting it:
+                // `font-kerning: none; font-size: 12px; font-family: serif` is not `font-kerning: none; font: 12px serif`
+                if (this.closed?.has(group)) {
+                    map.close();
                 }
 
                 this.declarations.set(key, map);
-            }
-
-            // an !important declaration sets the properties of the group
-            if (!important && this.exact?.has(group)) {
-                (this.declarations.get(key) as PropertyMap).exact = true;
-            }
-
-            // the omitted properties of a shorthand are not set to their initial value: the group is !important, or a
-            // declaration that precedes the group sets its properties, a closed group or a declaration that is not
-            // merged (`flex: var(--x); flex-grow: 1; flex-basis: auto` is not `flex: 1 auto`)
-            if (important || this.previous?.has(base)) {
-                (this.declarations.get(key) as PropertyMap).complete = true;
             }
 
             // the shorthands merged into the group are added by the group: `grid-row` in `grid-area`
@@ -624,11 +654,17 @@ export class PropertyList {
         // @ts-ignore
         else if (shortHandType === "set") {
             if (!this.declarations.has(key)) {
-                this.declarations.set(
-                    key,
-                    // @ts-ignore
-                    new PropertySet(arena, <ShorthandPropertyType>config.properties[shorthand]),
-                );
+                // @ts-ignore
+                const set: PropertySet = new PropertySet(arena, <ShorthandPropertyType>config.properties[shorthand]);
+
+                set.minify = Boolean(this.options.minify);
+
+                // a declaration that precedes the group sets a property that the shorthand resets without setting it
+                if (this.closed?.has(group)) {
+                    set.close();
+                }
+
+                this.declarations.set(key, set);
             }
 
             // @ts-ignore
@@ -700,7 +736,9 @@ export class PropertyList {
                         default: {
                             for (const v of set) {
                                 if (arena.dataTypes[v] === EnumToken.IdenTokenType) {
-                                    const value: string = arena.resolveString(arena.lowerStringId(arena.stringValue[v]));
+                                    const value: string = arena.resolveString(
+                                        arena.lowerStringId(arena.stringValue[v]),
+                                    );
 
                                     if (value === pattern || new RegExp(`(^|\|)${pattern}(\||$)`).test(value)) {
                                         val.push(v);
@@ -795,7 +833,8 @@ export class PropertyList {
                 continue;
             }
 
-            const setters: string[] | undefined = config.zero[arena.resolveString(arena.lowerStringId(arena.name[node]))];
+            const setters: string[] | undefined =
+                config.zero[arena.resolveString(arena.lowerStringId(arena.name[node]))];
 
             if (setters === undefined) {
                 continue;
@@ -987,7 +1026,12 @@ export class PropertyList {
         for (let i = nodes.length - 1; i >= 0; i--) {
             const node: AstNode = nodes[i];
 
-            if (arena.dataTypes[node] !== EnumToken.DeclarationNodeType || arena.flags[node] & EnumAstNodeStatus.Invalid) {
+            // the converted copy of a declaration that contains an hdr color is not removed, it does not override the
+            // declarations that precede it, see Features.HDR_COLORS
+            if (
+                arena.dataTypes[node] !== EnumToken.DeclarationNodeType ||
+                arena.flags[node] & (EnumAstNodeStatus.Invalid | EnumAstNodeStatus.Preserve)
+            ) {
                 continue;
             }
 
@@ -1112,21 +1156,6 @@ export class PropertyList {
     }
 
     /**
-     * an `!important` declaration sets the properties of a group: the group that is not `!important` sets the initial
-     * values exactly, see {@link PropertyMap.exact}
-     * @param group
-     */
-    protected setExact(group: string): void {
-        (this.exact ??= new Set()).add(group);
-
-        const value: AstNode | PropertySet | PropertyMap | undefined = this.declarations.get(this.position(group));
-
-        if (value instanceof PropertyMap) {
-            value.exact = true;
-        }
-    }
-
-    /**
      * close a group of declarations: the declarations that follow are not merged with the declarations that precede.
      * the declarations of the closed group are still merged together, at their position
      *
@@ -1140,10 +1169,6 @@ export class PropertyList {
 
         if (group === undefined) {
             return;
-        }
-
-        if (group instanceof PropertyMap) {
-            group.exact = true;
         }
 
         // the group keeps its position, the declarations that follow are merged into a new group

@@ -1,4 +1,4 @@
-import { EnumToken } from "../../../dist/ast/types.js";
+import { EnumToken, Features } from "../../../dist/ast/types.js";
 
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile) {
@@ -171,8 +171,7 @@ color:
 ;
 `;
 
-            return transform(css, {minify: transform,
-                computeTransform: true, resolveImport: true}).then(result => expect(render(result.arena, result.ast, {
+            return transform(css, { features: Features.DEFAULT, minify: transform, resolveImport: true }).then(result => expect(render(result.arena, result.ast, {
                 minify: false,
                 removeComments: false,
                 preserveLicense: true
@@ -192,8 +191,7 @@ color:
 ;
 `;
 
-            return transform(css, {minify: transform,
-                computeTransform: true, resolveImport: true}).then(result => expect(render(result.arena, result.ast, {
+            return transform(css, { features: Features.DEFAULT, minify: transform, resolveImport: true }).then(result => expect(render(result.arena, result.ast, {
                 minify: false,
                 removeComments: false,
                 preserveLicense: true
@@ -210,8 +208,7 @@ color:
 ;
 `;
 
-            return transform(css, {minify: transform,
-                computeTransform: true, resolveImport: true}).then(result => expect(render(result.arena, result.ast, {
+            return transform(css, { features: Features.DEFAULT, minify: transform, resolveImport: true }).then(result => expect(render(result.arena, result.ast, {
                 minify: false,
                 removeComments: false,
                 preserveLicense: true

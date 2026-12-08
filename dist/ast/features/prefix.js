@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { EnumAstNodeStatus, EnumToken } from '../types.js';
+import { Features, EnumAstNodeStatus, EnumToken } from '../types.js';
 import { funcLike, regMatchLinearGradient, regMatchRadialGradient, pseudoAliasMap } from '../../syntax/constants.js';
 import { splitRule } from '../minify.js';
 import { renderValue } from '../../printer/render.js';
@@ -74,7 +74,8 @@ function replaceAstNodes(arena, tokens) {
             typ === EnumToken.PseudoClassFuncTokenType ||
             typ === EnumToken.PseudoClassTokenType ||
             typ === EnumToken.PseudoElementTokenType) {
-            let key = arena.resolveString(arena.stringValue[value]) + (typ === EnumToken.PseudoClassFuncTokenType ? "()" : "");
+            let key = arena.resolveString(arena.stringValue[value]) +
+                (typ === EnumToken.PseudoClassFuncTokenType ? "()" : "");
             if (key in pseudoAliasMap) {
                 const isPseudClass = pseudoAliasMap[key].startsWith("::");
                 // inlined: arena.setStr(value, pseudoAliasMap[key])
@@ -115,9 +116,10 @@ class ComputePrefixFeature {
         return FeatureWalkMode.Pre;
     }
     static register(options) {
-        if (options.removePrefix) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.PREFIXES) {
             // @ts-ignore
-            options.features.push(new ComputePrefixFeature(options));
+            options.featureList.push(new ComputePrefixFeature(options));
         }
     }
     /**

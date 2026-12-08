@@ -2,7 +2,7 @@ import { okLabDistance } from "../../../dist/syntax/color/utils/distance.js";
 import { parseString } from "../../../dist/parser/parse.js";
 import { AstArena } from "../../../dist/ast/arena.js";
 import { convertColor } from "../../../dist/syntax/color/color.js";
-import { EnumAstNodeStatus } from "../../../dist/ast/types.js";
+import { EnumAstNodeStatus, Features } from "../../../dist/ast/types.js";
 import { isColor, isValidColor } from "../../../dist/syntax/syntax.js";
 
 // arena used by the color distance tests
@@ -315,7 +315,7 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
 
 `,
                 {
-                    inlineCssVariables: true,
+features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                 },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`:root {
@@ -340,7 +340,7 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
 
 `,
                 {
-                    inlineCssVariables: true,
+features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                 },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`:root {
@@ -778,7 +778,7 @@ color: lab(from lch(50% 130 20) l a b)  ;
 color: lab(from hwb(346 0 0) l a b)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -800,7 +800,7 @@ color: lab(from oklab(100% 0.4 0.4)   l a b);
 color: lab(from hwb(346 0 0) l a b)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -855,7 +855,7 @@ color: lch(from hsl(346.1 100% 50%) l c h)  ;
 color: lch(from hwb(346 0 0) l c h)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -932,7 +932,7 @@ color: oklab(from hsl(346.1 100% 50%) l a b)  ;
 color: oklab(from hwb(346 0 0) l a b)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -1009,7 +1009,7 @@ color: oklch(from hsl(346.1 100% 50%) l c h)  ;
 color: oklch(from hwb(346 0 0) l c h)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -1374,7 +1374,7 @@ html { --color: green; }
   --darker-accent: lch(from var(--color) calc(l / 2) c h);
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(
                 render(result.arena, result.ast, {
@@ -1399,7 +1399,7 @@ html { --base:  oklch(52.6% 0.115 44.6deg) }
   background:  oklch(from var(--base) l c  calc(h + 90));
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`html {
  /* --base: oklch(52.6% .115 44.6deg) */
@@ -1421,7 +1421,7 @@ html {
 background: var(--darker-accent);
 }
 `,
-            { inlineCssVariables: true, removeComments: false, beautify: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, removeComments: false, beautify: true },
         ).then((result) =>
             expect(result.code).equals(`html {
  /* --color: green */
@@ -1440,7 +1440,7 @@ background: var(--darker-accent);
 background: color(from color(srgb 0 0 0 / 60%) srgb alpha 0.6 0.6 / 0.9);
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`.foo {
  background: #999999e6
@@ -1455,7 +1455,7 @@ background: color(from color(srgb 0 0 0 / 60%) srgb alpha 0.6 0.6 / 0.9);
 background: rgb(from rgb(0 0 0 / 60%) alpha 153 153 / 0.9);
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`.foo {
  background: #019999e6
@@ -1471,7 +1471,7 @@ html { --bluegreen:  oklab(54.3% -22.5% -5%); }
   background:  oklab(from var(--bluegreen) calc(1.0 - l) calc(a * 0.8) b);
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`html {
  /* --bluegreen: oklab(54.3% -22.5% -5%) */
@@ -1489,7 +1489,7 @@ html { --bluegreen:  oklab(54.3% -22.5% -5%); }
   background: color(from color(xyz-d50 0.9642 1.0000 0.8249) srgb r 0 b)
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`.overlay {
  background: #f0f
@@ -1504,7 +1504,7 @@ html { --bluegreen:  oklab(54.3% -22.5% -5%); }
   background: color(from color(xyz-d50 0.9642 1.0000 0.8249) xyz-d65 x 0 z)
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`.overlay {
  background: #f0f
@@ -1541,7 +1541,7 @@ color: light-dark(rgb(0 0 0), rgb(255 255 255));
     line-height:1
     }
 `,
-            { inlineCssVariables: true, beautify: true, removeComments: false },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true, removeComments: false },
         ).then((result) =>
             expect(result.code).equals(`:root {
  /* --light: #fff */
@@ -1731,7 +1731,7 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
 }}
 `,
             {
-                computeCalcExpression: true,
+                features: Features.DEFAULT,
                 beautify: true,
             },
         ).then((result) =>
@@ -1898,8 +1898,8 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
 
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).code,
         ).equals(`.s {

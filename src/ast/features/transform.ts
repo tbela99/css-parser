@@ -1,5 +1,5 @@
 import type { AstAtRule, AstDeclaration, AstNode, AstRule, ParserOptions, Token } from "../../@types/index.d.ts";
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import { compute, type ComputedTransform, TransformKind, transformKind } from "../transform/compute.ts";
 import { filterValues, renderValue } from "../../printer/render.ts";
 import { eqMatrix, minifyTransformFunctions } from "../transform/minify.ts";
@@ -63,9 +63,9 @@ export class TransformCssFeature {
 
     static register(options: ParserOptions): void {
         // @ts-ignore
-        if (options.computeTransform) {
+        if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_TRANSFORM) {
             // @ts-ignore
-            options.features.push(new TransformCssFeature());
+            options.featureList.push(new TransformCssFeature());
         }
     }
 

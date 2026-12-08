@@ -1,4 +1,9 @@
-import { ColorType } from "../../../dist/ast/types.js";
+import { ColorType, Features } from "../../../dist/ast/types.js";
+import { AstArena } from "../../../dist/ast/arena.js";
+import { parseDeclarations } from "../../../dist/parser/parse.js";
+import { PropertySet } from "../../../dist/parser/declaration/set.js";
+import { properties } from "../../../dist/data/properties.json.js";
+import { renderValue } from "../../../dist/printer/render.js";
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile) {
     const options = {
@@ -181,18 +186,18 @@ background-size: cover, contain;
         });
         it("background #11", function () {
             return transform(background1, options).then((result) =>
-                expect(result.code).equals("p{background:no-repeat red url(images/bg.gif)}"),
+                expect(result.code).equals("p{background:url(images/bg.gif)red no-repeat}"),
             );
         });
         it("background #12", function () {
             return transform(background2, options).then((result) =>
-                expect(result.code).equals("a:focus{background:repeat-x url(../../media/examples/star.png)0 5%/cover}"),
+                expect(result.code).equals("a:focus{background:url(../../media/examples/star.png)repeat-x 0 5%/cover}"),
             );
         });
         it("background #13", function () {
             return transform(background3, options).then((result) =>
                 expect(result.code).equals(
-                    "a{background:no-repeat url(../../media/examples/firefox-logo.svg)50%/cover,#eee url(../../media/examples/lizard.png)35%/contain}",
+                    "a{background:url(../../media/examples/firefox-logo.svg)no-repeat 50%/cover,url(../../media/examples/lizard.png)#eee 35%/contain}",
                 ),
             );
         });
@@ -630,8 +635,8 @@ grid-template-areas:
 
 `,
             {
+                features: Features.DEFAULT | Features.PREFIXES,
                 beautify: true,
-                removePrefix: true,
             },
         ).then((result) =>
             expect(result.code).equals(`.footer {
@@ -842,9 +847,7 @@ border-block-end-style: solid;
                 },
             ).then((result) =>
                 expect(result.code).equals(`.b {
- border-block-end-color: red;
- border-block-end-width: 2px;
- border-block-end-style: solid;
+ border-block-end: red solid 2px;
  border-inline: 1px solid
 }`),
             ),
@@ -879,9 +882,7 @@ border-block-start-color: red !important;
  border-block-start: blue solid 1px!important
 }
 .c {
- border-block-start-width: 1px!important;
- border-block-start-style: solid!important;
- border-block-start-color: red!important
+ border-block-start: red solid 1px!important
 }`),
         );
     });
@@ -968,7 +969,7 @@ border-block-start-width: 1px;
             ["a shorthand overrides a CSS-wide keyword longhand", "a{padding-bottom:unset;position:relative;padding:16px}", "a{position:relative;padding:16px}"],
             ["a longhand is not moved before a shorthand that overrides it", "a{margin-inline-start:1px;margin:0;margin-inline-end:2px}", "a{margin-inline-start:1px;margin:0;margin-inline-end:2px}"],
             ["a declaration is not moved before `all`", "a{color:red;all:unset;color:blue}", "a{all:unset;color:blue}"],
-            ["the longhands of a side are not merged into `border`", "a{border-top-width:1px;border-top-style:solid;border-top-color:red}", "a{border-top-width:1px;border-top-style:solid;border-top-color:red}"],
+            ["the longhands of a side are merged into the side, not into `border`", "a{border-top-width:1px;border-top-style:solid;border-top-color:red}", "a{border-top:red solid 1px}"],
             ["`border` has a single width", "a{border:#333 solid 1px;border-width:2px thin}", "a{border:#333 solid 1px;border-width:2px thin}"],
             ["`border` has a single color", "a{border-color:red blue;border-style:solid;border-width:1px}", "a{border-color:red blue;border-style:solid;border-width:1px}"],
             ["`border` is computed", "a{border-width:1px;border-style:solid;border-color:red}", "a{border:red solid 1px}"],
@@ -983,7 +984,7 @@ border-block-start-width: 1px;
             ["flex is not computed without flex-basis", "a{flex-grow:1;flex-shrink:0}", "a{flex-grow:1;flex-shrink:0}"],
             ["an !important flex-grow is not flex", "a{flex-grow:0 !important}", "a{flex-grow:0!important}"],
             ["flex is merged with its longhands", "a{flex:auto;flex-grow:2}", "a{flex:2 auto}"],
-            ["flex is kept when its omitted values are not known", "a{flex:1;flex-grow:2}", "a{flex:1;flex-grow:2}"],
+            ["the omitted values of flex are known: `flex: 1` is `flex: 1 1 0%`", "a{flex:1;flex-grow:2}", "a{flex:2}"],
             ["a longhand is not moved before an alias with another value", "a{flex-wrap:nowrap;-webkit-flex-direction:row;flex-direction:column}", "a{flex-wrap:nowrap;-webkit-flex-direction:row;flex-direction:column}"],
             ["the sides of border-block are merged", "a{border-block-start:1px solid red;border-block-end:1px solid red}", "a{border-block:red solid 1px}"],
             ["a side of border-block is merged with the longhands", "a{border-block-start-width:1px;border-block-start-style:solid;border-block-start-color:red;border-block-end:1px solid red}", "a{border-block:red solid 1px}"],
@@ -994,8 +995,43 @@ border-block-start-width: 1px;
             ["a longhand that follows grid-area is merged", "a{grid-area:1/2/3/4;grid-row-start:5}", "a{grid-area:5/2/3/4}"],
             ["grid-row that follows grid-area is merged", "a{grid-area:1/2/3/4;grid-row:5}", "a{grid-area:5/2/auto/4}"],
             ["grid-row and grid-column are merged into grid-area", "a{grid-row:1/3;grid-column:2/4}", "a{grid-area:1/2/3/4}"],
-            ["a zero basis of flex keeps its unit", "a{flex:1 0%}", "a{flex:1 0%}"],
-            ["a zero basis of flex keeps its unit in a three values flex", "a{flex:1 1 0%}", "a{flex:1 1 0%}"],
+            ["a zero percentage basis of flex is the omitted basis", "a{flex:1 0%}", "a{flex:1}"],
+            ["a zero percentage basis of flex is the omitted basis in a three values flex", "a{flex:1 1 0%}", "a{flex:1}"],
+            // keepZeroUnit: a zero percentage is not a zero length
+            ["a zero percentage of flex-basis keeps its unit", "a{flex-basis:0%}", "a{flex-basis:0%}"],
+            ["a zero length basis is not the omitted basis", "a{flex:none;flex-basis:0px}", "a{flex:0 0 0}"],
+            // mapping: the well known values with a shorter equivalent value
+            ["flex: initial is its equivalent value", "a{flex:initial}", "a{flex:0 auto}"],
+            ["flex: initial is merged with its longhands", "a{flex:initial;flex-grow:2}", "a{flex:2 auto}"],
+            ["the other css-wide keywords of flex are kept", "a{flex:inherit}", "a{flex:inherit}"],
+            // default: a value that sets the initial values of every longhand is the first default value
+            ["a default value of a shorthand is the first default value", "a{background:none}", "a{background:0 0}"],
+            ["a shorthand of initial values is the first default value", "a{columns:auto auto}", "a{columns:auto}"],
+            ["a value that sets a longhand that is not initial is kept", "a{background:padding-box}", "a{background:padding-box}"],
+            ["list-style: none is not the initial value", "a{list-style:none}", "a{list-style:none}"],
+            ["the initial values of list-style", "a{list-style-type:disc;list-style-position:outside;list-style-image:none}", "a{list-style:disc}"],
+            ["flex: none is folded", "a{flex-grow:0;flex-shrink:0;flex-basis:auto}", "a{flex:none}"],
+            // interleave: the size of a row follows its string
+            [
+                "the row sizes of grid-template follow their strings",
+                "a{grid-template-areas:'a b' 'c d';grid-template-rows:10px 20px;grid-template-columns:1fr 1fr}",
+                "a{grid-template:'a b'10px'c d'20px/1fr 1fr}",
+            ],
+            [
+                "the line names of the rows are kept where they are",
+                "a{grid-template-areas:'a' 'b';grid-template-rows:[x] 10px;grid-template-columns:1fr}",
+                "a{grid-template:[x]'a'10px'b'/1fr}",
+            ],
+            [
+                "the areas of grid-template are omitted when they are none",
+                "a{grid-template-areas:none;grid-template-rows:10px 20px;grid-template-columns:1fr}",
+                "a{grid-template:10px 20px/1fr}",
+            ],
+            [
+                "repeat() is not a size of a row of the areas",
+                "a{grid-template-areas:'a' 'b';grid-template-rows:repeat(2,1fr);grid-template-columns:1fr}",
+                "a{grid-template-areas:'a''b';grid-template-rows:repeat(2,1fr);grid-template-columns:1fr}",
+            ],
             ["the sides of border-block are merged with its sets", "a{border-block-start:1px solid blue;border-block-end:1px solid;border-block-width:2px}", "a{border-block-start:blue solid 2px;border-block-end:solid 2px}"],
             ["a side of border-block is merged with its longhands", "a{border-block-start:1px solid red;border-block-start-color:blue}", "a{border-block-start:blue solid 1px}"],
             ["a longhand of a side with var() is not merged into the side", "a{border-block-start:solid;border-block-start-style:var(--x)}", "a{border-block-start:solid;border-block-start-style:var(--x)}"],
@@ -1007,7 +1043,7 @@ border-block-start-width: 1px;
             ["a sum of zero keeps the unit in a calculation", "a{width:max(1px,calc(0% + 0px) * 2)}", "a{width:1px}"],
             ["a longhand is not moved before an alias", "a{flex-wrap:nowrap;-webkit-flex-direction:column;flex-direction:column}", "a{flex-wrap:nowrap;-webkit-flex-direction:column;flex-direction:column}"],
             ["a CSS-wide keyword is not merged into font", "a{font-family:inherit;font-size:100%;line-height:1.15}", "a{font-family:inherit;font-size:100%;line-height:1.15}"],
-            ["-webkit-margin-end is margin-inline-end", "a{-webkit-margin-end:1px}", "a{margin-inline-end:1px}", { removePrefix: true }],
+            ["-webkit-margin-end is margin-inline-end", "a{-webkit-margin-end:1px}", "a{margin-inline-end:1px}", { features: Features.DEFAULT | Features.PREFIXES }],
         ];
 
         for (const [description, input, expected, options] of cases) {
@@ -1025,7 +1061,7 @@ border-block-start-width: 1px;
             ["border-inline is merged with its longhands", "a{border-inline:1px solid red;border-inline-color:blue}", "a{border-inline:blue solid 1px}"],
             ["border-inline has a single width", "a{border-inline:1px solid red;border-inline-end-width:2px}", "a{border-inline:1px solid red;border-inline-end-width:2px}"],
             ["border-inline has a single color", "a{border-inline:1px solid red;border-inline-end-color:blue}", "a{border-inline:1px solid red;border-inline-end-color:blue}"],
-            ["the longhands of a side are not merged into border-inline", "a{border-inline-start-width:1px;border-inline-start-style:solid;border-inline-start-color:red}", "a{border-inline-start-width:1px;border-inline-start-style:solid;border-inline-start-color:red}"],
+            ["the longhands of a side are merged into the side, not into border-inline", "a{border-inline-start-width:1px;border-inline-start-style:solid;border-inline-start-color:red}", "a{border-inline-start:red solid 1px}"],
             ["the sides of border-inline are merged", "a{border-inline-start:1px solid red;border-inline-end:1px solid red}", "a{border-inline:red solid 1px}"],
             ["a side of border-inline is merged with the longhands", "a{border-inline-start-width:1px;border-inline-start-style:solid;border-inline-start-color:red;border-inline-end:1px solid red}", "a{border-inline:red solid 1px}"],
             ["a side of border-inline is merged with border-inline", "a{border-inline:1px solid red;border-inline-end:1px solid red}", "a{border-inline:red solid 1px}"],
@@ -1042,7 +1078,7 @@ border-block-start-width: 1px;
             ["an !important side of border-inline is not overridden", "a{border-inline-end-color:blue !important;border-inline-end:1px solid red}", "a{border-inline-end-color:blue!important;border-inline-end:1px solid red}"],
             ["border-inline longhands are not moved before border", "a{border-inline-start-color:red;border:0;border-inline-start-width:1px}", "a{border-inline-start-color:red;border:0;border-inline-start-width:1px}"],
             ["border-inline longhands are not moved before a physical side", "a{border-inline-end-color:red;border-right-color:blue;border-inline-end-width:2px;border-inline-end-style:solid}", "a{border-inline-end-color:red;border-right-color:blue;border-inline-end-width:2px;border-inline-end-style:solid}"],
-            ["border-block never sets border-inline", "a{border-inline-end-color:red;border-block:1px solid;border-inline-end-width:2px;border-inline-end-style:solid}", "a{border-inline-end-color:red;border-inline-end-width:2px;border-inline-end-style:solid;border-block:1px solid}"],
+            ["border-block never sets border-inline", "a{border-inline-end-color:red;border-block:1px solid;border-inline-end-width:2px;border-inline-end-style:solid}", "a{border-inline-end:red solid 2px;border-block:1px solid}"],
         ];
 
         for (const [description, input, expected, options] of cases) {
@@ -1244,6 +1280,22 @@ border-block-start-width: 1px;
         // [description, input, expected, options]
         const cases = [
             [
+                // `border` resets `border-image`: the shorthand is closed, it is not constructed from the longhands
+                "the border longhands that follow border-image are not merged into border",
+                "a{border-image:url(a.png);border-width:1px;border-style:solid;border-color:red}",
+                "a{border-image:url(a.png);border-width:1px;border-style:solid;border-color:red}",
+            ],
+            [
+                "the border longhands that precede border-image are merged into border",
+                "a{border-width:1px;border-style:solid;border-color:red;border-image:url(a.png)}",
+                "a{border:red solid 1px;border-image:url(a.png)}",
+            ],
+            [
+                "a border shorthand that is written is kept",
+                "a{border-image:url(a.png);border:1px solid red}",
+                "a{border-image:url(a.png);border:1px solid red}",
+            ],
+            [
                 "the longhands are merged, the initial values are omitted",
                 "a{border-image-source:url(a.png);border-image-slice:30;border-image-width:1;border-image-outset:0;border-image-repeat:stretch}",
                 "a{border-image:url(a.png)30}",
@@ -1325,6 +1377,38 @@ border-block-start-width: 1px;
         }
     });
 
+    describe("percentages that are numbers", function () {
+        // [description, input, expected, options]: the properties whose computed value is a number (remapUnits)
+        const cases = [
+            ["opacity", "a{opacity:50%}", "a{opacity:.5}"],
+            ["a number that is not shorter is kept as a percentage", "a{opacity:1%}", "a{opacity:1%}"],
+            ["a property defined by another property", "a{stop-opacity:75%}", "a{stop-opacity:.75}"],
+            ["scale", "a{scale:50% 150%}", "a{scale:.5 1.5}"],
+            ["zoom", "a{zoom:150%}", "a{zoom:1.5}"],
+            ["!important", "a{opacity:50% !important}", "a{opacity:.5!important}"],
+            // the computed value of a percentage is a length: it is not the number
+            ["line-height", "a{line-height:150%}", "a{line-height:150%}"],
+            ["var()", "a{opacity:var(--x, 50%)}", "a{opacity:var(--x,50%)}"],
+            // only when the declarations are minified
+            [
+                "not minified",
+                "a{opacity:50%;zoom:150%}",
+                "a{opacity:50%;zoom:150%}",
+                { minify: false, minifyAST: true },
+            ],
+            // the values are minified when they are parsed: the shorthands are not computed
+            ["computeShorthand: false", "a{opacity:50%}", "a{opacity:.5}", { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND }],
+        ];
+
+        for (const [description, input, expected, options] of cases) {
+            it(description, function () {
+                return transform(input, { beautify: false, ...options }).then((result) =>
+                    expect(result.code).equals(expected),
+                );
+            });
+        }
+    });
+
     describe("view-timeline and scroll-timeline", function () {
         // [description, input, expected, options]
         const cases = [
@@ -1374,7 +1458,7 @@ border-block-start-width: 1px;
                 "the whitespace after a dashed ident is kept",
                 "a{scroll-timeline:--a inline}",
                 "a {\n scroll-timeline: --a inline\n}",
-                { computeShorthand: false, minify: false, beautify: true },
+                { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND, minify: false, beautify: true },
             ],
         ];
 
@@ -1447,9 +1531,9 @@ border-block-start-width: 1px;
                 "a{-webkit-border-before-color:red;border-block-start:1px solid;-webkit-border-before-width:2px;-webkit-border-before-style:dashed}",
             ],
             [
-                "the longhands are not merged into the standard property",
+                "the longhands are merged into the standard side, not into the prefixed property",
                 "a{-webkit-border-before:1px solid red;border-block-start-width:1px;border-block-start-style:solid;border-block-start-color:red}",
-                "a{-webkit-border-before:1px solid red;border-block-start-width:1px;border-block-start-style:solid;border-block-start-color:red}",
+                "a{-webkit-border-before:1px solid red;border-block-start:red solid 1px}",
             ],
             [
                 "a shorthand that contains var() is not merged",
@@ -1478,12 +1562,12 @@ border-block-start-width: 1px;
             [
                 "every value",
                 "a{mask-image:url(a.png);mask-position:center;mask-size:10px;mask-repeat:no-repeat;mask-origin:content-box;mask-clip:padding-box;mask-composite:subtract;mask-mode:luminance}",
-                "a{mask:url(a.png)50%/10px no-repeat content-box padding-box subtract luminance}",
+                "a{mask:url(a.png)luminance subtract content-box padding-box no-repeat 50%/10px}",
             ],
             [
                 "a box is the origin and the clip",
                 "a{mask-image:url(a.png);mask-position:0 0;mask-size:auto;mask-repeat:no-repeat;mask-origin:content-box;mask-clip:content-box;mask-composite:add;mask-mode:alpha}",
-                "a{mask:url(a.png)no-repeat content-box alpha}",
+                "a{mask:url(a.png)alpha content-box no-repeat}",
             ],
             [
                 "the initial values of the shorthand are omitted",
@@ -1500,14 +1584,14 @@ border-block-start-width: 1px;
             [
                 "a longhand that follows the shorthand is merged",
                 "a{mask:url(a.png) no-repeat;mask-mode:luminance}",
-                "a{mask:url(a.png)no-repeat luminance}",
+                "a{mask:url(a.png)luminance no-repeat}",
             ],
             [
                 "a longhand is merged into every layer",
                 "a{mask:url(a.png), linear-gradient(red, blue) 0 0 / 10px;mask-composite:exclude}",
-                "a{mask:url(a.png)exclude,linear-gradient(red,blue)0 0/10px exclude}",
+                "a{mask:url(a.png)exclude,linear-gradient(red,blue)exclude 0 0/10px}",
             ],
-            ["a single keyword is kept", "a{mask:none}", "a{mask:none}"],
+            ["a value that sets the initial values is the first default value", "a{mask:none}", "a{mask:0 0}"],
             [
                 "the longhands are not merged when a declaration that precedes them sets mask-border, which mask resets",
                 "a{mask-border-source:url(b.png);mask-image:url(a.png);mask-position:0 0;mask-size:auto;mask-repeat:repeat;mask-origin:border-box;mask-clip:border-box;mask-composite:add;mask-mode:match-source}",
@@ -1526,7 +1610,7 @@ border-block-start-width: 1px;
             [
                 "light-dark() of images is an image",
                 "a{mask:light-dark(url(a.png),url(b.png)) no-repeat;mask-mode:alpha}",
-                "a{mask:light-dark(url(a.png),url(b.png))no-repeat alpha}",
+                "a{mask:light-dark(url(a.png),url(b.png))alpha no-repeat}",
             ],
         ];
 
@@ -1585,7 +1669,7 @@ border-block-start-width: 1px;
             [
                 "the longhands that follow mask are not merged",
                 "a{mask-border:url(a.png) 30;mask:none;mask-border-width:3px}",
-                "a{mask-border:url(a.png)30;mask:none;mask-border-width:3px}",
+                "a{mask-border:url(a.png)30;mask:0 0;mask-border-width:3px}",
             ],
             [
                 "a shorthand that contains var() is not merged",
@@ -2344,7 +2428,7 @@ border-block-start-width: 1px;
             [
                 "the items of the lists are minified separately",
                 `.s{background:url(a.png) 0 0 / 10px;transition:all 0s ease 0s, opacity 1s;animation:none, a 1s;background-repeat:repeat no-repeat;view-timeline-name:--x, none;view-timeline-inset:auto, auto;view-timeline-axis:x, y}`,
-                ".s{background:repeat-x url(a.png)0 0/10px;transition:0s,opacity 1s;animation:1,a 1s;view-timeline:--x x,none y}",
+                ".s{background:url(a.png)repeat-x 0 0/10px;transition:0s,opacity 1s;animation:1,a 1s;view-timeline:--x x,none y}",
             ],
             ["the default values of every item are removed", "a{animation:a 1s 0s, b 1s 0s}", "a{animation:a 1s,b 1s}"],
             ["the items of transition", "a{transition:color 1s ease 0s, width 2s ease 0s}", "a{transition:color 1s,width 2s}"],
@@ -2355,18 +2439,18 @@ border-block-start-width: 1px;
             ["the timeline is not merged into animation", "a{animation:a 1s;animation-timeline:--t}", "a{animation:a 1s;animation-timeline:--t}"],
             ["a list with another number of items is not merged", "a{transition-property:color,width;transition-duration:1s,2s,3s;transition-timing-function:ease;transition-delay:0s;transition-behavior:normal}", "a{transition-property:color,width;transition-duration:1s,2s,3s;transition-timing-function:ease;transition-delay:0s;transition-behavior:normal}"],
             ["the boxes of background", "a{background:url(a.png) padding-box content-box}", "a{background:url(a.png)padding-box content-box}"],
-            ["a box is kept when background is merged", "a{background:url(a.png) padding-box;background-repeat:repeat-x}", "a{background:repeat-x url(a.png)padding-box}"],
+            ["a box is kept when background is merged", "a{background:url(a.png) padding-box;background-repeat:repeat-x}", "a{background:url(a.png)padding-box repeat-x}"],
             ["a single box", "a{background:url(a.png) content-box}", "a{background:url(a.png)content-box}"],
             ["the size of background", "a{background:url(a) 0 0 / auto 10px red}", "a{background:url(a)0 0/auto 10px red}"],
             [
                 "the position is kept before the size",
                 "a{background-image:url(a);background-size:cover;background-position:0 0;background-repeat:repeat;background-color:red;background-attachment:scroll;background-origin:padding-box;background-clip:border-box}",
-                "a{background:red url(a)0 0/cover}",
+                "a{background:url(a)red 0 0/cover}",
             ],
             [
                 "a keyword of a position is converted on its axis",
                 "a{background-position:top;background-image:url(a);background-size:auto;background-repeat:repeat;background-color:red;background-attachment:scroll;background-origin:padding-box;background-clip:border-box}",
-                "a{background:red url(a)50% 0}",
+                "a{background:url(a)red 50% 0}",
             ],
             ["the layers are kept", "a{background:none, url(b)}", "a{background:0 0,url(b)}"],
             ["the trailing lines of grid-area", "a{grid-area:1 / 2 / auto / auto}", "a{grid-area:1/2}"],
@@ -2408,5 +2492,36 @@ border-block-start-width: 1px;
                 );
             });
         }
+    });
+
+    describe("closed set", function () {
+        const css = "margin-top: 1px; margin-right: 2px; margin-bottom: 1px; margin-left: 2px";
+        const merge = (closed) => {
+            const { arena, nodes } = parseDeclarations(css, new AstArena(64));
+            const set = new PropertySet(arena, properties.margin);
+
+            if (closed) {
+                set.close();
+            }
+
+            for (const node of nodes) {
+                set.add(node);
+            }
+
+            return {
+                closed: set.isClosed(),
+                code: [...set]
+                    .map((node) => `${arena.resolveString(arena.name[node])}:${arena.tokens(node).map((token) => renderValue(arena, token)).join("")}`)
+                    .join(";"),
+            };
+        };
+
+        it("the longhands are merged into the shorthand #1", function () {
+            expect(merge(false)).deep.equals({ closed: false, code: "margin:1px 2px" });
+        });
+
+        it("a closed set keeps the longhands #2", function () {
+            expect(merge(true)).deep.equals({ closed: true, code: "margin-top:1px;margin-right:2px;margin-bottom:1px;margin-left:2px" });
+        });
     });
 }

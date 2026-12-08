@@ -9,7 +9,7 @@ import type {
     Token,
     VariableScopeInfo,
 } from "../../@types/index.d.ts";
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import { renderValue } from "../../printer/render.ts";
 import { splitRule } from "../minify.ts";
 import { FeatureWalkMode } from "./type.ts";
@@ -142,6 +142,8 @@ function replace(
 
         if (info != null) {
             arena.replaceToken(value, ...arena.tokens(info.node).map((t: Token): Token => arena.clone(t, true)));
+            // the value of the variable contains an hdr color: the declaration is lowered, see Features.HDR_COLORS
+            arena.flags[node] |= arena.flags[info.node] & EnumAstNodeStatus.HdrColor;
             replacedVariables?.add(info);
             replaced = true;
         }
@@ -216,9 +218,9 @@ export class InlineCssVariablesFeature {
     }
 
     static register(options: ParserOptions): void {
-        if (options.inlineCssVariables) {
+        if ((options.features ?? Features.DEFAULT) & Features.INLINE_CSS_VARIABLES) {
             // @ts-ignore
-            options.features.push(new InlineCssVariablesFeature());
+            options.featureList.push(new InlineCssVariablesFeature());
         }
     }
 

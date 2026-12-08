@@ -12,7 +12,7 @@ import { getAngle, getNumber } from '../../syntax/color/color.js';
 import { rotate, rotate3D } from './rotate.js';
 import { scale3d, scale, scaleX, scaleY, scaleZ } from './scale.js';
 import { minify } from './minify.js';
-import { skew, skewX, skewY } from './skew.js';
+import { skewY, skew } from './skew.js';
 import { serialize, setMatrixValues } from './matrix.js';
 import { perspective } from './perspective.js';
 import { length2Px } from '../../syntax/syntax.js';
@@ -329,14 +329,12 @@ function computeTransform(arena, token, matrixVar) {
             if (count === 0 || count > (kind === 16 /* TransformKind.Skew */ ? 2 : 1)) {
                 return false;
             }
-            if (kind === 16 /* TransformKind.Skew */) {
-                skew(args[0], count > 1 ? args[1] : undefined, matrixVar);
-            }
-            else if (kind === 17 /* TransformKind.SkewX */) {
-                skewX(args[0], matrixVar);
+            // `skewX(a)` is `skew(a)`, see minifyTransformFunctions()
+            if (kind === 18 /* TransformKind.SkewY */) {
+                skewY(args[0], matrixVar);
             }
             else {
-                skewY(args[0], matrixVar);
+                skew(args[0], count > 1 ? args[1] : undefined, matrixVar);
             }
             return true;
         case 19 /* TransformKind.Perspective */: {

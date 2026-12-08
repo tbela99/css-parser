@@ -14,6 +14,7 @@ import { isOkLabClose } from '../../syntax/color/utils/distance.js';
 import { convertColor } from '../../syntax/color/color.js';
 import { getOKLABComponents } from '../../syntax/color/oklab.js';
 import { renderValue } from '../../printer/render.js';
+import { remapUnits } from './remap.js';
 
 /**
  * the alpha of a color
@@ -162,6 +163,16 @@ class PropertySet {
     config;
     arena;
     declarations;
+    /**
+     * a declaration that precedes the set sets a property that the shorthand resets without setting it, see
+     * {@link close}
+     */
+    closed = false;
+    /**
+     * the declarations are minified: the values of the shorthand and its longhands are replaced by their equivalent values of another
+     * token type when they are not longer, see {@link remapUnits}
+     */
+    minify = false;
     constructor(arena, config) {
         this.arena = arena;
         this.config = config;
@@ -176,6 +187,10 @@ class PropertySet {
     add(declaration) {
         const arena = this.arena;
         const nam = arena.resolveString(arena.name[declaration]);
+        // the longhands of a set have the same syntax: the values of the shorthand are remapped like their values
+        if (this.minify) {
+            remapUnits(arena, arena.tokens(declaration), this.config.remapUnits);
+        }
         if (nam === this.config.shorthand) {
             this.declarations = new Map();
         }
@@ -334,10 +349,29 @@ class PropertySet {
         }
         return this.config.properties.length === this.declarations.size;
     }
+    /**
+     * close the shorthand: a declaration that precedes the set sets a property that the shorthand resets without
+     * setting it. the shorthand is not constructed from the longhands, it would reset the declaration. a shorthand that
+     * is written is kept, see the `resets` of the configuration (scripts/shorthand.ts) and {@link PropertyList.add}
+     */
+    close() {
+        this.closed = true;
+        return this;
+    }
+    /**
+     * true if the shorthand is not constructed from the longhands, see {@link close}
+     */
+    isClosed() {
+        return this.closed;
+    }
     [Symbol.iterator]() {
         let iterator;
         const arena = this.arena;
         const declarations = this.declarations;
+        // the shorthand is not constructed from the longhands: it would reset a declaration that precedes them
+        if (this.closed && !declarations.has(this.config.shorthand)) {
+            return declarations.values();
+        }
         // the !important declarations are not merged: `column-gap: 16px !important; row-gap: 40px !important`
         if (!declarations.has(this.config.shorthand)) {
             for (const declaration of declarations.values()) {

@@ -78,6 +78,30 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
         it("a signal that is not aborted #2", async function () {
             expect((await transform(".a { color: red }", { signal: new AbortController().signal })).code).equals(".a{color:red}");
         });
+
+        it("a signal aborted while a stream is read stops the parsing #3", async function () {
+            const encoder = new TextEncoder();
+            const aborted = () => {
+                const controller = new AbortController();
+                let count = 0;
+                const stream = new ReadableStream({
+                    pull(reader) {
+                        if (count++ < 3) {
+                            reader.enqueue(encoder.encode(`.a${count} { color: red }`));
+                        } else {
+                            controller.abort();
+                            reader.enqueue(encoder.encode(".z { color: blue }"));
+                            reader.close();
+                        }
+                    },
+                });
+
+                return [stream, { signal: controller.signal }];
+            };
+
+            await expect(transform(...aborted())).to.be.rejectedWith("aborted");
+            await expect(parse(...aborted())).to.be.rejectedWith("aborted");
+        });
     });
 
     describe("visitor results", function () {

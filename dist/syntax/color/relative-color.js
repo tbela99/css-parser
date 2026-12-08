@@ -10,7 +10,7 @@ import { EnumToken, ColorType } from '../../ast/types.js';
 import { evaluateFunc, evaluate } from '../../ast/math/expression.js';
 import { predefinedRgbColorSpaces, colorsFunc, colorFuncColorSpace, colorRange, mathFuncs } from '../constants.js';
 import { equalsIgnoreCase } from '../../parser/utils/text.js';
-import { colorTypeKey } from './utils/color-type.js';
+import { colorTypeOf, colorTypeKey } from './utils/color-type.js';
 import { getColorComponents } from './utils/components.js';
 import { ValueWalker } from '../../ast/walk.js';
 
@@ -102,7 +102,7 @@ function parseRelativeColorComponents(arena, relativeKeys, original, rExp, gExp,
             }
         }
     }
-    const converted = convertColor(arena, original, ColorType[relativeKeys.toUpperCase().replaceAll("-", "_")]);
+    const converted = convertColor(arena, original, colorTypeOf(relativeKeys) ?? ColorType.NONE);
     if (converted == null) {
         return null;
     }

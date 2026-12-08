@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { EnumToken, EnumAstNodeStatus } from '../types.js';
+import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
 import { renderValue } from '../../printer/render.js';
 import { splitRule } from '../minify.js';
 import { FeatureWalkMode } from './type.js';
@@ -101,6 +101,8 @@ function replace(arena, node, variableScope, replacedVariables = null) {
         const info = getReplaceableVariable(arena, value, variableScope);
         if (info != null) {
             arena.replaceToken(value, ...arena.tokens(info.node).map((t) => arena.clone(t, true)));
+            // the value of the variable contains an hdr color: the declaration is lowered, see Features.HDR_COLORS
+            arena.flags[node] |= arena.flags[info.node] & EnumAstNodeStatus.HdrColor;
             replacedVariables?.add(info);
             replaced = true;
         }
@@ -157,9 +159,9 @@ class InlineCssVariablesFeature {
         return FeatureWalkMode.Post;
     }
     static register(options) {
-        if (options.inlineCssVariables) {
+        if ((options.features ?? Features.DEFAULT) & Features.INLINE_CSS_VARIABLES) {
             // @ts-ignore
-            options.features.push(new InlineCssVariablesFeature());
+            options.featureList.push(new InlineCssVariablesFeature());
         }
     }
     /**

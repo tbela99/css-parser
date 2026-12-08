@@ -9,7 +9,7 @@ import type {
     ParserSyncOptions,
     RenderOptions,
     TransformOptions,
-    TransformSyncOptions
+    TransformSyncOptions,
 } from "./@types/index.d.ts";
 
 import { doParse, doParseSync } from "./parser/parse.ts";
@@ -23,6 +23,7 @@ import { dirname, matchUrl, resolve } from "./fs/resolve.ts";
 import { ResponseType } from "./types.ts";
 import { SourceFile } from "./parser/source.ts";
 import { parseResult, validateSyncArguments } from "./utils/sync.ts";
+import { renderFeatures } from "./parser/feature-options.ts";
 
 export type * from "./@types/index.d.ts";
 export type * from "./@types/ast.d.ts";
@@ -30,13 +31,7 @@ export type * from "./@types/token.d.ts";
 export type * from "./@types/parse.d.ts";
 export type * from "./@types/validation.d.ts";
 export type * from "./@types/walker.d.ts";
-export type {
-    AstNode,
-    ParseResult,
-    ParserOptions,
-    RenderOptions,
-    TransformOptions,
-} from "./@types/index.d.ts";
+export type { AstNode, ParseResult, ParserOptions, RenderOptions, TransformOptions } from "./@types/index.d.ts";
 export { RenderResult, TransformResult } from "./printer/result.ts";
 
 export { minify } from "./ast/minify.ts";
@@ -49,7 +44,6 @@ export { Arena, AstArena, TokenField, arenaColumns } from "./ast/arena.ts";
 export type { ArenaProperties, ArenaTransferables } from "./ast/arena.ts";
 export { AstArenaNode, ARENAID, ARENA } from "./ast/arena-node.ts";
 export type { AstArenaNodeInput } from "./ast/arena-node.ts";
-export { PropertyList } from "./parser/declaration/list.ts";
 export {
     EnumToken,
     ColorType,
@@ -57,6 +51,7 @@ export {
     ModuleScopeEnumOptions,
     ModuleCaseTransformEnum,
     MergeRulesEnum,
+    Features,
     WalkerEvent,
     WalkerOptionEnum,
 } from "./ast/types.ts";
@@ -70,7 +65,7 @@ export type {
     Position,
 } from "./validation/parser/types.d.ts";
 export { MediaFeatureType, ValidationSyntaxGroupEnum, ValidationTokenEnum } from "./validation/parser/typedef.ts";
-export { LOC } from "./syntax/constants.ts";
+export { LOC, hdrColorTypes, hdrConversionColorType } from "./syntax/constants.ts";
 export type { CodeUnits } from "./parser/utils/codes.ts";
 export type { StringTableData } from "./ast/strings.ts";
 export type { CssInput } from "./parser/input.ts";
@@ -430,10 +425,7 @@ export function transformSync(
     const rendered: RenderResult = render(
         parseResult.arena,
         parseResult.ast,
-        {
-            ...options,
-            expandNestingRules: false,
-        },
+        renderFeatures(options),
         mapping != null ? { mapping, importMapping } : null,
     );
 
@@ -474,7 +466,10 @@ export function transformSync(
  * ```
  */
 
-export async function parse(stream: CssInput | ReadableStream<Uint8Array>, options?: ParserOptions): Promise<ParseResult>;
+export async function parse(
+    stream: CssInput | ReadableStream<Uint8Array>,
+    options?: ParserOptions,
+): Promise<ParseResult>;
 
 /**
  * Parse CSS
@@ -584,7 +579,7 @@ export async function parse(
         options = opt;
         if (file != null) {
             return Promise.resolve(
-                (options.load != null
+                options.load != null
                     ? (options.load as (file: string, currentFile: string, asStream: boolean) => LoadResult)(
                           file,
                           "",
@@ -594,12 +589,12 @@ export async function parse(
                       load(
                           file,
                           "",
-                          (options as ParseInputFileOptions).asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer,
-                      )),
+                          (options as ParseInputFileOptions).asStream
+                              ? ResponseType.ReadableStream
+                              : ResponseType.ArrayBuffer,
+                      ),
                 // @ts-expect-error
-            ).then((stream: CssInput | ReadableStream<Uint8Array>) =>
-                parse(stream, { src: file, ...options }),
-            );
+            ).then((stream: CssInput | ReadableStream<Uint8Array>) => parse(stream, { src: file, ...options }));
         } else {
             stream = input;
         }
@@ -769,7 +764,7 @@ export async function transform(
         options = opt;
         if (file != null) {
             return Promise.resolve(
-                (options.load != null
+                options.load != null
                     ? (options.load as (file: string, currentFile: string, asStream: boolean) => LoadResult)(
                           file,
                           "",
@@ -779,12 +774,12 @@ export async function transform(
                       load(
                           file,
                           "",
-                          (options as ParseInputFileOptions).asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer,
-                      )),
+                          (options as ParseInputFileOptions).asStream
+                              ? ResponseType.ReadableStream
+                              : ResponseType.ArrayBuffer,
+                      ),
                 // @ts-expect-error
-            ).then((stream: CssInput | ReadableStream<Uint8Array>) =>
-                transform(stream, { src: file, ...options }),
-            );
+            ).then((stream: CssInput | ReadableStream<Uint8Array>) => transform(stream, { src: file, ...options }));
         } else {
             stream = input;
         }
@@ -812,10 +807,7 @@ export async function transform(
         const rendered: RenderResult = render(
             parseResult.arena,
             parseResult.ast,
-            {
-                ...options,
-                expandNestingRules: false,
-            },
+            renderFeatures(options),
             mapping != null ? { mapping, importMapping } : null,
         );
 

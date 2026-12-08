@@ -445,7 +445,7 @@ The keyframes at-rule visitor is called on each keyframes at-rule node. The visi
 
 ```ts
 
-import {transform} from "@tbela99/css-parser";
+import {transform, Features} from "@tbela99/css-parser";
 const css = `
 @keyframes slide-in {
   from {
@@ -476,7 +476,7 @@ const css = `
    `;
 
 const result = await transform(css, {
-    removePrefix: true,
+    features: Features.DEFAULT | Features.PREFIXES,
     beautify: true,
     visitor: {
         KeyframesAtRule: {
@@ -515,10 +515,9 @@ Generic token visitor is a function whose name is a keyof [EnumToken](../docs/en
 
 ```ts
 
-import {transform, parse, parseDeclarations} from "@tbela99/css-parser";
+import {transform, parse, parseDeclarations, Features} from "@tbela99/css-parser";
 const options: ParserOptions = {
-
-    inlineCssVariables: true,
+    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
     visitor: {
 
         // Stylesheet node visitor

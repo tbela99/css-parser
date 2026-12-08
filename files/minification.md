@@ -56,12 +56,12 @@ Output:
 ### CSS variables inlining
 
 This feature is disabled by default.
-It is enabled using `{inlineCssVariables: true}`.
+It is enabled using `{features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES}`, see [Features](./syntax-lowering.md).
 The CSS variables must be defined only once, and they must be defined in 'html' or ':root' selectors.
 
 ```ts
 
-import {transform, ColorType} from '@tbela99/css-parser';
+import {transform, ColorType, Features} from '@tbela99/css-parser';
 
 const css = `
 :root {
@@ -72,10 +72,9 @@ const css = `
 }
 `;
 const result = await transform(css, {
+    features: (Features.DEFAULT | Features.INLINE_CSS_VARIABLES) & ~Features.COMPUTE_CALC_EXPRESSION,
     beautify: true,
-    convertColor: true,
-    inlineCssVariables: true,
-    computeCalcExpression: false
+    convertColor: true
 });
 
 console.log(result.code);
@@ -92,17 +91,17 @@ Output:
 ### Mixins
 
 A mixin applied without arguments is referenced by its name: `@apply --mixin()` is minified to `@apply --mixin`.
-The mixins are evaluated using `{evaluateMixins: true}`, see [syntax lowering](./syntax-lowering.md).
+The mixins are evaluated using `{features: Features.DEFAULT | Features.MIXINS}`, see [syntax lowering](./syntax-lowering.md).
 
 ### Math functions
 
-This feature is enabled by default. It is disabled using `{computeCalcExpression: false}`.
-Math functions such as `calc()` are evaluated when enabled using `{computeCalcExpression: true}`.
-The math functions of a mixin body are not evaluated: they are evaluated when the mixin is applied, see `{evaluateMixins: true}`.
+This feature is enabled by default (`Features.COMPUTE_CALC_EXPRESSION`). It is disabled using `{features: Features.DEFAULT & ~Features.COMPUTE_CALC_EXPRESSION}`.
+Math functions such as `calc()` are evaluated when it is enabled.
+The math functions of a mixin body are not evaluated: they are evaluated when the mixin is applied, see `Features.MIXINS`.
 
 ```ts
 
-import {transform, ColorType} from '@tbela99/css-parser';
+import {transform, ColorType, Features} from '@tbela99/css-parser';
 
 const css = `
 
@@ -129,9 +128,8 @@ const css = `
 }
 `;
 const result = await transform(css, {
-    beautify: true,
-    inlineCssVariables: true,
-    computeCalcExpression: true
+    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
+    beautify: true
 });
 
 console.log(result.code);
@@ -276,7 +274,7 @@ Output:
 
 ### CSS transform functions
 
-This feature is enabled by default. It computes CSS transform functions and preserve the shortest value. It is disabled using `{computeTransform: false}`.
+This feature is enabled by default. It computes CSS transform functions and preserve the shortest value. It is disabled using `{features: Features.DEFAULT & ~Features.COMPUTE_TRANSFORM}`.
 
 ```ts
 
@@ -454,7 +452,7 @@ This feature is disabled by default.
 
 ```javascript
 
-import {parse, render} from '@tbela99/css-parser';
+import {parse, render, Features} from '@tbela99/css-parser';
 
 const css = `
 
@@ -464,7 +462,7 @@ html { --bluegreen:  oklab(54.3% -22.5% -5%); }
 }
 `
 
-const prettyPrint = await parse(css, {inlineCssVariables: true}).then(result => render(result.ast, {minify: false}).code);
+const prettyPrint = await parse(css, { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES }).then(result => render(result.ast, {minify: false}).code);
 
 ```
 

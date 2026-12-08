@@ -23,6 +23,7 @@ import {
     renamedStandardProperties,
 } from "../../syntax/syntax.ts";
 import { ColorStatus } from "../../syntax/color/utils/validate.ts";
+import { aliasColorSpace, isHdrColor } from "../../syntax/color/utils/color-type.ts";
 import { StringFlag } from "../../ast/strings.ts";
 import { getParsedSyntax, getSyntaxRule, ValidationSyntaxRule } from "../../validation/config.ts";
 import { matchDeclarationSyntax, trimArray } from "../../validation/match.ts";
@@ -31,6 +32,7 @@ import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "../../validation
 import type { ValidationPropertyToken, ValidationToken } from "../../validation/parser/types.d.ts";
 import { equalsIgnoreCase, lowercase } from "./text.ts";
 import { buildExpression } from "../../ast/math/expression.ts";
+import { remapUnits, remapUnitsOf } from "../declaration/remap.ts";
 import { splitTokenList } from "../../validation/utils/list.ts";
 
 /**
@@ -156,6 +158,11 @@ function parseColorToken(arena: AstArena, value: Token): void {
 }
 
 /**
+ * the value visited by {@link parseColorIdent} contains an hdr color, see {@link EnumAstNodeStatus.HdrColor}
+ */
+let hasHdrColor: boolean = false;
+
+/**
  * parse the color of an identifier, see {@link AstArena.visitValues}
  * @param arena
  * @param value
@@ -163,6 +170,9 @@ function parseColorToken(arena: AstArena, value: Token): void {
 function parseColorIdent(arena: AstArena, value: Token): void {
     if (arena.dataTypes[value] === EnumToken.IdenTokenType && isColor(arena, value)) {
         parseColor(arena, value);
+    } else if (!hasHdrColor && isHdrColor(arena, value) && isColor(arena, value)) {
+        // the hdr colors are validated like the other colors: the colors that have a valid syntax are lowered
+        hasHdrColor = true;
     }
 }
 
@@ -395,6 +405,8 @@ export function parseDeclaration(
     // expression is reported
     const validationStart: number = errors.length;
     let validationEnd: number = validationStart;
+    // the value contains an hdr color, see EnumAstNodeStatus.HdrColor
+    let hdrColor: boolean = false;
 
     if (syntaxRules != null && unknownUnit === 0) {
         const doNotValidate: boolean = options.validation === false;
@@ -568,6 +580,10 @@ export function parseDeclaration(
                             ? EnumToken.ParensTokenType
                             : (tokensfuncDefMap.get(arena.dataTypes[stack[stack.length - 1]]) as EnumToken);
                     arena.setTokenList(tokens[index], trimArray(arena, tokens.splice(index + 1, i - index - 1)));
+
+                    if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
+                        aliasColorSpace(arena, tokens[index]);
+                    }
 
                     if (
                         arena.dataTypes[tokens[index]] === EnumToken.WildCardFunctionTokenType &&
@@ -902,7 +918,9 @@ export function parseDeclaration(
         return createDeclarationNode(arena, name, tokens, EnumAstNodeStatus.Invalid, result?.errors ?? null);
     }
 
+    hasHdrColor = false;
     arena.visitValues(tokens, parseColorIdent);
+    hdrColor = hasHdrColor;
 
     if (
         nam === "grid" ||
@@ -1054,9 +1072,26 @@ export function parseDeclaration(
               ? EnumAstNodeStatus.Invalid
               : EnumAstNodeStatus.ValidationFailed;
 
+    // a value that is the equivalent value of another token type is replaced when it is not longer (`remapUnits`):
+    // `opacity: 50%` is `opacity: .5`. the values that do not match the syntax are kept
+    if (options.minify && (state === EnumAstNodeStatus.Validated || state === EnumAstNodeStatus.Unvalidated)) {
+        remapUnits(arena, tokens, remapUnitsOf(lowercase(nam)));
+    }
+
+    // the hdr colors of a valid declaration are lowered, see Features.HDR_COLORS
+    const lowersHdrColor: boolean =
+        hdrColor && (state === EnumAstNodeStatus.Validated || state === EnumAstNodeStatus.Unvalidated);
+
     if (hasImportantFlag) {
         state |= EnumAstNodeStatus.ImportantDeclaration;
     }
 
-    return createDeclarationNode(arena, name, tokens, state, result?.errors ?? null);
+    const node: AstDeclaration = createDeclarationNode(arena, name, tokens, state, result?.errors ?? null);
+
+    // the flag is not a state: it is set on the node
+    if (lowersHdrColor) {
+        arena.flags[node] |= EnumAstNodeStatus.HdrColor;
+    }
+
+    return node;
 }

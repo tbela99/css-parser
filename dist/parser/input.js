@@ -6,7 +6,6 @@
 	License: MIT
  */
 import { nativeBufferClass } from '../printer/writer.js';
-import { fromCodes } from './utils/codes.js';
 
 const encoder = new TextEncoder();
 /**
@@ -152,7 +151,7 @@ function scanUtf8(bytes, content) {
 /**
  * the text of a utf-8 css that is not ascii, read from its bytes: the tokenizer reads the bytes, the offsets of the
  * tokens are byte offsets. the values of the tokens that are interned as ranges of the source are ascii (see
- * `Tokenizer.internValue()`): {@link charCodeAt} and {@link slice} read the bytes like the methods of a string. the
+ * `Tokenizer.internValue()`): they are read from the bytes. the
  * locations of the nodes and the columns of the source maps are utf-16 offsets, see {@link utf16}
  */
 class Utf8Text {
@@ -186,27 +185,6 @@ class Utf8Text {
      */
     get isAscii() {
         return this.positions.length === 0;
-    }
-    /**
-     * the number of bytes
-     */
-    get length() {
-        return this.bytes.length;
-    }
-    /**
-     * the byte at an offset, NaN after the end
-     * @param offset
-     */
-    charCodeAt(offset) {
-        return this.bytes[offset] ?? NaN;
-    }
-    /**
-     * the string of a range of ascii bytes
-     * @param start
-     * @param end
-     */
-    slice(start, end) {
-        return fromCodes(this.bytes, start, end);
     }
     /**
      * the text of the css

@@ -765,7 +765,7 @@ console.log(renderToken(arena, token), arena.getValueParent(token)); // 30px, th
 ### arena.expand()
 
 `arena.expand(node)` expands the css nesting rules of a stylesheet, a rule or an at-rule in place. It is called by the
-parser and the renderer when the `expandNestingRules` option is set.
+parser and the renderer when the `Features.EXPAND_NESTING_RULES` flag is set.
 
 ```ts
 import {parse, render} from "@tbela99/css-parser";

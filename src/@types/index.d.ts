@@ -7,7 +7,14 @@ import type {
 import type { AstAtRule, AstDeclaration, AstNode, AstRule, AstStyleSheet } from "./ast.d.ts";
 import { SourceMap } from "../printer/sourcemap.ts";
 import type { ParseInfo, PropertyListOptions } from "./parse.d.ts";
-import { ColorType, EnumToken, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions } from "../ast/types.ts";
+import {
+    ColorType,
+    EnumToken,
+    MergeRulesEnum,
+    ModuleCaseTransformEnum,
+    ModuleScopeEnumOptions,
+    Features,
+} from "../ast/types.ts";
 import type { Token } from "./token.d.ts";
 import type { AstArenaNode } from "../ast/arena-node.ts";
 import { FeatureWalkMode } from "../ast/features/type.ts";
@@ -247,18 +254,26 @@ export interface MinifyOptions {
     removeDuplicateDeclarations?: boolean | string | string[];
     /**
      * Compute shorthand properties
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.COMPUTE_SHORTHAND}
      */
     computeShorthand?: boolean;
     /**
      * Compute css transform functions
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.COMPUTE_TRANSFORM}
      */
     computeTransform?: boolean;
     /**
      * Compute css math functions
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.COMPUTE_CALC_EXPRESSION}
      */
     computeCalcExpression?: boolean;
     /**
      * Inline css variables
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.INLINE_CSS_VARIABLES}
      */
     inlineCssVariables?: boolean;
     /**
@@ -286,6 +301,8 @@ export interface MinifyOptions {
      * console.log(result.code);
      * // .foo,.foo *{color:green}
      * ```
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.MIXINS}
      */
     evaluateMixins?: boolean;
     /**
@@ -300,6 +317,8 @@ export interface MinifyOptions {
     removeEmpty?: boolean;
     /**
      * Remove css prefix
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.PREFIXES}
      */
     removePrefix?: boolean;
     /**
@@ -623,13 +642,59 @@ export declare interface ParserSyncOptions
     cwd?: string;
     /**
      * Expand nested rules
+     *
+     * @deprecated use {@link features} with {@link Features.EXPAND_NESTING_RULES}
      */
     expandNestingRules?: boolean;
 
     /**
      * Experimental, convert css if() function into legacy syntax.
+     *
+     * @deprecated use {@link features} with {@link Features.IF_SYNTAX}
      */
     expandIfSyntax?: boolean;
+
+    /**
+     * The features of the parser, see {@link Features}: the syntax lowering features (nested rules, `if()`, mixins,
+     * vendor prefixes, hdr colors) and the minification features (math functions, shorthands, transform functions,
+     * css variables). the default is {@link Features.DEFAULT}: the math functions, the shorthands and the transform
+     * functions are computed, the other features are opt-in. a flag is added with `|`, removed with `& ~`. the
+     * deprecated options `expandNestingRules`, `expandIfSyntax`, `evaluateMixins`, `removePrefix`,
+     * `computeCalcExpression`, `computeShorthand`, `computeTransform` and `inlineCssVariables` set or clear their flag.
+     *
+     * {@link Features.HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
+     * `color(rec2100-pq …)`, `color(rec2100-hlg …)`, `color(rec2100-linear …)`): a copy of each declaration that contains
+     * an hdr color is inserted before it, its hdr colors converted to {@link hdrColorType}. the browsers that do not
+     * support the hdr colors use the copy. the copy is not removed as a duplicate declaration and its colors are not
+     * converted by {@link RenderOptions.convertColor}. a `color-mix()` that mixes hdr colors is converted when it is
+     * interpolated in an xyz color space: `color-mix(in xyz-d65, jzazbz(.2 .01 -.02), red)`
+     *
+     * ```ts
+     * import {transform, Features} from '@tbela99/css-parser';
+     *
+     * // every feature but the nested rules: the output keeps the css nesting
+     * const result = await transform(`
+     * :root { --accent: color(rec2100-pq .58 .58 .58) }
+     * .card {
+     *     margin: 0 calc(2 * 4px) 0 0;
+     *     border-color: var(--accent);
+     *     & .title { margin-top: 1px; margin-left: 1px; margin-right: 1px; margin-bottom: 1px }
+     * }`, {
+     *     features: Features.ALL & ~Features.EXPAND_NESTING_RULES
+     * });
+     *
+     * console.log(result.code);
+     * // .card{margin:0 8px 0 0;border-color:color(xyz .9442113 .99342986 1.08190249);border-color:color(rec2100-pq .58 .58 .58);& .title{margin:1px}}
+     * ```
+     */
+    features?: Features;
+
+    /**
+     * The color space of the hdr colors converted by {@link Features.HDR_COLORS}. the default is `xyz-d65`
+     * ({@link hdrConversionColorType}): the values are not clamped, the colors brighter than the hdr reference white and
+     * out of the srgb gamut are kept. the colors converted to srgb (hex, `rgb()`, `hsl()`, `hwb()`) are clamped
+     */
+    hdrColorType?: ColorType;
 
     /**
      * Get directory name
@@ -747,11 +812,11 @@ export declare interface ParserOptions extends Omit<ParserSyncOptions, "visitor"
  */
 export declare interface MinifyFeatureOptions {
     /**
-     * Minify features
+     * the registered minify features
      *
      * @private
      */
-    features?: MinifyFeature[];
+    featureList?: MinifyFeature[];
 }
 
 /**
@@ -858,8 +923,15 @@ export declare interface RenderOptions {
     removeEmpty?: boolean;
     /**
      * Expand nesting rules
+     *
+     * @deprecated use {@link features} with {@link Features.EXPAND_NESTING_RULES}
      */
     expandNestingRules?: boolean;
+    /**
+     * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
+     * {@link Features.EXPAND_NESTING_RULES}. the other features are applied by the parser
+     */
+    features?: Features;
     /**
      * Preserve license comments. License comments are comments that start with '/*!'
      */
@@ -881,7 +953,9 @@ export declare interface RenderOptions {
      */
     removeComments?: boolean;
     /**
-     * Convert color to the specified color space. 'true' will convert to HEX
+     * Convert color to the specified color space. 'true' will convert to HEX. the hdr colors (`jzazbz()`, `jzczhz()`,
+     * `ictcp()`, `color(rec2100-pq …)`, …) are converted to {@link ColorType.XYZ_D65} and to the hdr color spaces only:
+     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}
      */
     convertColor?: boolean | ColorType;
     /**

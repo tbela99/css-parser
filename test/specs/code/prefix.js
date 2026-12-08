@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(
     describe,
     expect,
@@ -27,7 +28,7 @@ export function run(
     }
 }
 `,
-                { removePrefix: true },
+                { features: Features.DEFAULT | Features.PREFIXES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:autofill:not(:hover) {
@@ -49,7 +50,7 @@ export function run(
     }
 }
 `,
-                { removePrefix: true, nestingRules: false },
+                { features: Features.DEFAULT | Features.PREFIXES, nestingRules: false },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:is(:autofill:not(:hover),a,b) {
@@ -70,7 +71,7 @@ export function run(
     }
 }
 `,
-                { removePrefix: true },
+                { features: Features.DEFAULT | Features.PREFIXES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:autofill:not(:hover) {
@@ -91,7 +92,7 @@ export function run(
     }
 }
 `,
-                { removePrefix: true },
+                { features: Features.DEFAULT | Features.PREFIXES },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -122,7 +123,7 @@ a:-webkit-any-link {
     }
 }
 `,
-                { removePrefix: true, beautify: true },
+                { features: Features.DEFAULT | Features.PREFIXES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`a:any-link {
  border: 1px solid blue;
@@ -265,7 +266,7 @@ a {
   }
 `,
                 {
-                    removePrefix: true,
+                    features: Features.DEFAULT | Features.PREFIXES,
                     removeDuplicateDeclarations: false,
                     beautify: true,
                 },
@@ -418,8 +419,8 @@ a {
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                 },
             );
 

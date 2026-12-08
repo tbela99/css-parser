@@ -1518,18 +1518,19 @@ var map = {
 			"initial"
 		],
 		"default": [
+			"1"
 		],
 		mapping: {
-			"0 1 auto": "initial",
+			initial: "0 auto",
 			"0 0 auto": "none",
 			"1 1 auto": "auto"
 		},
 		properties: {
 			"flex-grow": {
-				required: true,
 				keywords: [
 				],
 				"default": [
+					"1"
 				],
 				types: [
 					"Number"
@@ -1539,6 +1540,7 @@ var map = {
 				keywords: [
 				],
 				"default": [
+					"1"
 				],
 				types: [
 					"Number"
@@ -1554,10 +1556,13 @@ var map = {
 					"auto"
 				],
 				"default": [
+					"0%"
 				],
-				required: true,
 				types: [
 					"Length",
+					"Perc"
+				],
+				keepZeroUnit: [
 					"Perc"
 				]
 			}
@@ -2046,7 +2051,6 @@ var map = {
 			"none"
 		],
 		"default": [
-			"0",
 			"none"
 		],
 		properties: {
@@ -2358,7 +2362,6 @@ var map = {
 			"none"
 		],
 		"default": [
-			"0",
 			"none"
 		],
 		properties: {
@@ -2548,7 +2551,6 @@ var map = {
 			"none"
 		],
 		"default": [
-			"0",
 			"none"
 		],
 		properties: {
@@ -2738,7 +2740,6 @@ var map = {
 			"none"
 		],
 		"default": [
-			"0",
 			"none"
 		],
 		properties: {
@@ -2807,7 +2808,7 @@ var map = {
 			"outside"
 		],
 		"default": [
-			"none",
+			"disc",
 			"outside"
 		],
 		properties: {
@@ -2878,7 +2879,6 @@ var map = {
 			"none"
 		],
 		"default": [
-			"0",
 			"none",
 			"currentcolor"
 		],
@@ -3980,14 +3980,7 @@ var map = {
 		],
 		"default": [
 			"0 0",
-			"none",
-			"auto",
-			"repeat",
-			"transparent",
-			"#0000",
-			"scroll",
-			"padding-box",
-			"border-box"
+			"none"
 		],
 		multiple: true,
 		set: {
@@ -4753,11 +4746,6 @@ var map = {
 			"none"
 		],
 		multiple: false,
-		mapping: {
-			"none none": "none",
-			"none / none": "none",
-			"none none / none": "none"
-		},
 		properties: {
 			"grid-template-areas": {
 				types: [
@@ -4793,7 +4781,13 @@ var map = {
 					"auto-fill",
 					"min-content",
 					"max-content"
-				]
+				],
+				interleave: {
+					"with": "grid-template-areas",
+					exclude: [
+						"repeat"
+					]
+				}
 			},
 			"grid-template-columns": {
 				types: [
@@ -4921,6 +4915,69 @@ var property = {
 			bottom: {
 				typ: "Perc",
 				val: 100
+			}
+		}
+	},
+	"-moz-opacity": {
+		remapUnits: {
+			Perc: {
+				typ: "Number"
+			}
+		}
+	},
+	"fill-opacity": {
+		remapUnits: {
+			Perc: {
+				typ: "Number"
+			}
+		}
+	},
+	"flood-opacity": {
+		remapUnits: {
+			Perc: {
+				typ: "Number"
+			}
+		}
+	},
+	opacity: {
+		remapUnits: {
+			Perc: {
+				typ: "Number"
+			}
+		}
+	},
+	scale: {
+		remapUnits: {
+			Perc: {
+				typ: "Number"
+			}
+		}
+	},
+	"shape-image-threshold": {
+		remapUnits: {
+			Perc: {
+				typ: "Number"
+			}
+		}
+	},
+	"stop-opacity": {
+		remapUnits: {
+			Perc: {
+				typ: "Number"
+			}
+		}
+	},
+	"stroke-opacity": {
+		remapUnits: {
+			Perc: {
+				typ: "Number"
+			}
+		}
+	},
+	zoom: {
+		remapUnits: {
+			Perc: {
+				typ: "Number"
 			}
 		}
 	}
@@ -5532,6 +5589,126 @@ var overrides = {
 		"-ms-grid-columns",
 		"-ms-grid-rows",
 		"grid"
+	]
+};
+var resets = {
+	"-moz-border-image": [
+		"border"
+	],
+	"border-image": [
+		"border"
+	],
+	"border-image-outset": [
+		"border"
+	],
+	"border-image-repeat": [
+		"border"
+	],
+	"border-image-slice": [
+		"border"
+	],
+	"border-image-source": [
+		"border"
+	],
+	"border-image-width": [
+		"border"
+	],
+	"-webkit-mask": [
+		"-webkit-mask-box-image",
+		"mask"
+	],
+	"-webkit-mask-box-image-outset": [
+		"-webkit-mask-box-image",
+		"mask"
+	],
+	"-webkit-mask-box-image-width": [
+		"-webkit-mask-box-image",
+		"mask"
+	],
+	mask: [
+		"-webkit-mask-box-image"
+	],
+	"mask-border": [
+		"-webkit-mask-box-image",
+		"mask"
+	],
+	"mask-border-mode": [
+		"-webkit-mask-box-image",
+		"mask"
+	],
+	"mask-border-outset": [
+		"-webkit-mask-box-image",
+		"mask"
+	],
+	"mask-border-width": [
+		"-webkit-mask-box-image",
+		"mask"
+	],
+	"column-height": [
+		"columns"
+	],
+	"-webkit-animation": [
+		"animation"
+	],
+	"animation-range": [
+		"animation"
+	],
+	"animation-range-end": [
+		"animation"
+	],
+	"animation-range-start": [
+		"animation"
+	],
+	"animation-timeline": [
+		"animation"
+	],
+	"animation-trigger": [
+		"animation"
+	],
+	"-webkit-font-feature-settings": [
+		"font"
+	],
+	"font-feature-settings": [
+		"font"
+	],
+	"font-kerning": [
+		"font"
+	],
+	"font-language-override": [
+		"font"
+	],
+	"font-optical-sizing": [
+		"font"
+	],
+	"font-size-adjust": [
+		"font"
+	],
+	"font-variation-settings": [
+		"font"
+	],
+	"background-blend-mode": [
+		"background"
+	],
+	"-webkit-mask-box-image": [
+		"mask"
+	],
+	"-webkit-mask-box-image-repeat": [
+		"mask"
+	],
+	"-webkit-mask-box-image-slice": [
+		"mask"
+	],
+	"-webkit-mask-box-image-source": [
+		"mask"
+	],
+	"mask-border-repeat": [
+		"mask"
+	],
+	"mask-border-slice": [
+		"mask"
+	],
+	"mask-border-source": [
+		"mask"
 	]
 };
 var longhands = {
@@ -6815,8 +6992,9 @@ var config = {
 	map: map,
 	property: property,
 	overrides: overrides,
+	resets: resets,
 	longhands: longhands,
 	zero: zero
 };
 
-export { config as default, longhands, map, overrides, properties, property, zero };
+export { config as default, longhands, map, overrides, properties, property, resets, zero };

@@ -5,32 +5,27 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { ColorType, EnumToken } from '../../ast/types.js';
-import { color2RgbToken, lch2RgbToken, lab2RgbToken, oklch2RgbToken, oklab2RgbToken, cmyk2RgbToken, hwb2RgbToken, hsl2RgbToken, hex2RgbToken } from './rgb.js';
-import { color2HslToken, lch2HslToken, lab2HslToken, oklch2HslToken, oklab2HslToken, cmyk2HslToken, hwb2HslToken, hex2HslToken, rgb2HslToken } from './hsl.js';
-import { color2hwbToken, cmyk2hwbToken, lch2hwbToken, lab2hwbToken, oklch2hwbToken, oklab2hwbToken, hsl2hwbToken, rgb2hwbToken } from './hwb.js';
-import { color2labToken, oklch2labToken, oklab2labToken, lch2labToken, cmyk2labToken, hwb2labToken, hsl2labToken, rgb2labToken, hex2labToken, Lab_to_sRGB, lchvalues2labvalues } from './lab.js';
-import { color2lchToken, oklch2lchToken, oklab2lchToken, lab2lchToken, cmyk2lchToken, hwb2lchToken, hsl2lchToken, rgb2lchToken, hex2lchToken } from './lch.js';
-import { color2oklabToken, oklch2oklabToken, lch2oklabToken, lab2oklabToken, cmyk2oklabToken, hwb2oklabToken, hsl2oklabToken, rgb2oklabToken, hex2oklabToken, OKLab_to_sRGB } from './oklab.js';
-import { color2oklchToken, lch2oklchToken, oklab2oklchToken, lab2oklchToken, cmyk2oklchToken, hwb2oklchToken, hsl2oklchToken, rgb2oklchToken, hex2oklchToken } from './oklch.js';
+import { ColorType, EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
+import { hdrColorTypes, colorFuncColorSpace } from '../constants.js';
+import { rgb2RgbToken, srgb2rgb } from './rgb.js';
+import { hslToken } from './hsl.js';
+import { hwbvalues, hwbToken } from './hwb.js';
+import { getLABComponents, labToken } from './lab.js';
+import { getLCHComponents, lchToken } from './lch.js';
+import { getOKLABComponents, oklabToken } from './oklab.js';
+import { getOKLCHComponents, oklchToken } from './oklch.js';
+import { cmyktoken } from './cmyk.js';
 import { getColorComponents } from './utils/components.js';
-import { oklch2srgbvalues, lch2srgbvalues, oklab2srgbvalues, lab2srgbvalues, cmyk2srgbvalues, hwb2srgbvalues, hsl2srgb, rgb2srgb, hex2srgbvalues, xyz2srgb, lsrgb2srgbvalues, srgb2lsrgbvalues } from './srgb.js';
-import { prophotorgb2srgbvalues, srgb2prophotorgbvalues } from './prophotorgb.js';
-import { rec20202srgb, srgb2rec2020values } from './rec2020.js';
-import { srgb2xyz_d65, srgb2xyz } from './xyz.js';
-import { lp32srgbvalues, p32srgbvalues, srgb2lp3values, srgb2p3values } from './p3.js';
-import { xyzd502srgb } from './xyzd50.js';
+import { hslvalues, rgb2srgb, hex2srgbvalues } from './srgb.js';
 import { colorMix } from './color-mix.js';
-import { reduceHexValue, rgb2HexToken, color2HexToken, lch2HexToken, lab2HexToken, oklch2HexToken, oklab2HexToken, cmyk2HexToken, hwb2HexToken, hsl2HexToken } from './hex.js';
+import { reduceHexValue, hexToken } from './hex.js';
 import { parseRelativeColorComponents } from './relative-color.js';
 import { isColor, isIdentColor } from '../syntax.js';
-import { color2cmykToken, lch2cmykToken, lab2cmykToken, oklch2cmykToken, oklab2cmyk, hwb2cmykToken, hsl2cmykToken, rgb2cmykToken } from './cmyk.js';
-import { a98rgb2srgbvalues, srgb2a98values } from './a98rgb.js';
-import { colorFuncColorSpace } from '../constants.js';
 import { trimArray } from '../../validation/match.js';
 import { alpha } from './alpha.js';
 import { equalsIgnoreCase } from '../../parser/utils/text.js';
-import { colorTypeName } from './utils/color-type.js';
+import { isHdrColor, colorTypeOf, colorTypeName } from './utils/color-type.js';
+import { convertValues, isConvertibleColorType } from './hub.js';
 
 /**
  * Converts a color to another color space
@@ -47,8 +42,9 @@ import { colorTypeName } from './utils/color-type.js';
  */
 function convertColor(arena, token, to) {
     // the color is invalid (`rgb(300 0 0 / 2 3)`), or it cannot be converted (`rgb(var(--a) 0 0)`, `rgb(from
-    // currentcolor r g b)`), see isColor()
-    if (!isColor(arena, token)) {
+    // currentcolor r g b)`), see isColor(). the hdr colors are converted to xyz-d65 and to the other hdr color spaces
+    // only: they do not lose information, the conversion to the other color spaces would clamp the values
+    if (!isColor(arena, token) || (to !== ColorType.XYZ_D65 && !hdrColorTypes.has(to) && isHdrColor(arena, token))) {
         return null;
     }
     if (arena.colorType[token] === ColorType.SYS ||
@@ -104,7 +100,7 @@ function convertColor(arena, token, to) {
                 return null;
             }
             const name = arena.resolveString(arena.stringValue[token]);
-            const tk = arena.createColor(name, ColorType[name.toUpperCase().replaceAll("-", "_")], name === "color" ? [arena.clone(chi[offset])] : []);
+            const tk = arena.createColor(name, colorTypeOf(name) ?? ColorType.NONE, name === "color" ? [arena.clone(chi[offset])] : []);
             const seen = new Set();
             for (const t of Object.values(components)) {
                 // a component token may be used more than once: rgb(from #ff0 r g r)
@@ -126,9 +122,9 @@ function convertColor(arena, token, to) {
         return token;
     }
     if (arena.colorType[token] === ColorType.COLOR) {
-        const colorSpace = arena.findToken(token, (arena, t) => arena.dataTypes[t] !== EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== EnumToken.CommentTokenType);
-        if (colorSpace != null &&
-            arena.resolveString(arena.stringValue[colorSpace]) === colorTypeName(to)) {
+        const colorSpace = arena.findToken(token, (arena, t) => arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+            arena.dataTypes[t] !== EnumToken.CommentTokenType);
+        if (colorSpace != null && arena.resolveString(arena.stringValue[colorSpace]) === colorTypeName(to)) {
             for (const chi of arena.tokens(token)) {
                 if (arena.dataTypes[chi] === EnumToken.NumberTokenType && !arena.hasFraction(chi)) {
                     arena.numericValue[chi] = getNumber(arena, chi);
@@ -137,431 +133,207 @@ function convertColor(arena, token, to) {
             return token;
         }
     }
-    if (to === ColorType.HSL) {
-        switch (arena.colorType[token]) {
-            case ColorType.RGB:
-            case ColorType.RGBA:
-                return rgb2HslToken(arena, token);
-            case ColorType.HEX:
-            case ColorType.LIT:
-                return hex2HslToken(arena, token);
-            case ColorType.HWB:
-                return hwb2HslToken(arena, token);
-            case ColorType.DEVICE_CMYK:
-                return cmyk2HslToken(arena, token);
-            case ColorType.OKLAB:
-                return oklab2HslToken(arena, token);
-            case ColorType.OKLCH:
-                return oklch2HslToken(arena, token);
-            case ColorType.LAB:
-                return lab2HslToken(arena, token);
-            case ColorType.LCH:
-                return lch2HslToken(arena, token);
-            case ColorType.COLOR:
-                return color2HslToken(arena, token);
-        }
-    }
-    else if (to === ColorType.HWB) {
-        switch (arena.colorType[token]) {
-            case ColorType.RGB:
-            case ColorType.RGBA:
-                return rgb2hwbToken(arena, token);
-            case ColorType.HEX:
-            case ColorType.LIT:
-                return rgb2hwbToken(arena, token);
-            case ColorType.HSL:
-            case ColorType.HSLA:
-                return hsl2hwbToken(arena, token);
-            case ColorType.OKLAB:
-                return oklab2hwbToken(arena, token);
-            case ColorType.OKLCH:
-                return oklch2hwbToken(arena, token);
-            case ColorType.LAB:
-                return lab2hwbToken(arena, token);
-            case ColorType.LCH:
-                return lch2hwbToken(arena, token);
-            case ColorType.DEVICE_CMYK:
-                return cmyk2hwbToken(arena, token);
-            case ColorType.COLOR:
-                return color2hwbToken(arena, token);
-        }
-    }
-    else if (to === ColorType.DEVICE_CMYK) {
-        switch (arena.colorType[token]) {
-            case ColorType.RGB:
-            case ColorType.RGBA:
-                return rgb2cmykToken(arena, token);
-            case ColorType.HEX:
-            case ColorType.LIT:
-                return rgb2cmykToken(arena, token);
-            case ColorType.HSL:
-            case ColorType.HSLA:
-                return hsl2cmykToken(arena, token);
-            case ColorType.HWB:
-                return hwb2cmykToken(arena, token);
-            case ColorType.OKLAB:
-                return oklab2cmyk(arena, token);
-            case ColorType.OKLCH:
-                return oklch2cmykToken(arena, token);
-            case ColorType.LAB:
-                return lab2cmykToken(arena, token);
-            case ColorType.LCH:
-                return lch2cmykToken(arena, token);
-            case ColorType.COLOR:
-                return color2cmykToken(arena, token);
-        }
-    }
-    else if (to === ColorType.HEX || to === ColorType.LIT) {
-        switch (arena.colorType[token]) {
-            case ColorType.HEX:
-            case ColorType.LIT: {
-                const val = reduceHexValue(arena.resolveString(arena.stringValue[token]));
-                return arena.createColor(val, val[0] === "#" ? ColorType.HEX : ColorType.LIT);
-            }
-            case ColorType.HSL:
-                return hsl2HexToken(arena, token);
-            case ColorType.HWB:
-                return hwb2HexToken(arena, token);
-            case ColorType.DEVICE_CMYK:
-                return cmyk2HexToken(arena, token);
-            case ColorType.OKLAB:
-                return oklab2HexToken(arena, token);
-            case ColorType.OKLCH:
-                return oklch2HexToken(arena, token);
-            case ColorType.LAB:
-                return lab2HexToken(arena, token);
-            case ColorType.LCH:
-                return lch2HexToken(arena, token);
-            case ColorType.COLOR:
-                return color2HexToken(arena, token);
-            case ColorType.RGB:
-            case ColorType.RGBA:
-                return rgb2HexToken(arena, token);
-        }
-    }
-    else if (to === ColorType.RGB) {
-        switch (arena.colorType[token]) {
-            case ColorType.HEX:
-            case ColorType.LIT:
-                return hex2RgbToken(arena, token);
-            case ColorType.HSL:
-                return hsl2RgbToken(arena, token);
-            case ColorType.HWB:
-                return hwb2RgbToken(arena, token);
-            case ColorType.DEVICE_CMYK:
-                return cmyk2RgbToken(arena, token);
-            case ColorType.OKLAB:
-                return oklab2RgbToken(arena, token);
-            case ColorType.OKLCH:
-                return oklch2RgbToken(arena, token);
-            case ColorType.LAB:
-                return lab2RgbToken(arena, token);
-            case ColorType.LCH:
-                return lch2RgbToken(arena, token);
-            case ColorType.COLOR:
-                return color2RgbToken(arena, token);
-        }
-    }
-    else if (to === ColorType.LAB) {
-        switch (arena.colorType[token]) {
-            case ColorType.HEX:
-            case ColorType.LIT:
-                return hex2labToken(arena, token);
-            case ColorType.RGB:
-            case ColorType.RGBA:
-                return rgb2labToken(arena, token);
-            case ColorType.HSL:
-            case ColorType.HSLA:
-                return hsl2labToken(arena, token);
-            case ColorType.HWB:
-                return hwb2labToken(arena, token);
-            case ColorType.DEVICE_CMYK:
-                return cmyk2labToken(arena, token);
-            case ColorType.LCH:
-                return lch2labToken(arena, token);
-            case ColorType.OKLAB:
-                return oklab2labToken(arena, token);
-            case ColorType.OKLCH:
-                return oklch2labToken(arena, token);
-            case ColorType.COLOR:
-                return color2labToken(arena, token);
-        }
-    }
-    else if (to === ColorType.LCH) {
-        switch (arena.colorType[token]) {
-            case ColorType.HEX:
-            case ColorType.LIT:
-                return hex2lchToken(arena, token);
-            case ColorType.RGB:
-            case ColorType.RGBA:
-                return rgb2lchToken(arena, token);
-            case ColorType.HSL:
-            case ColorType.HSLA:
-                return hsl2lchToken(arena, token);
-            case ColorType.HWB:
-                return hwb2lchToken(arena, token);
-            case ColorType.DEVICE_CMYK:
-                return cmyk2lchToken(arena, token);
-            case ColorType.LAB:
-                return lab2lchToken(arena, token);
-            case ColorType.OKLAB:
-                return oklab2lchToken(arena, token);
-            case ColorType.OKLCH:
-                return oklch2lchToken(arena, token);
-            case ColorType.COLOR:
-                return color2lchToken(arena, token);
-        }
-    }
-    else if (to === ColorType.OKLAB) {
-        switch (arena.colorType[token]) {
-            case ColorType.HEX:
-            case ColorType.LIT:
-                return hex2oklabToken(arena, token);
-            case ColorType.RGB:
-            case ColorType.RGBA:
-                return rgb2oklabToken(arena, token);
-            case ColorType.HSL:
-            case ColorType.HSLA:
-                return hsl2oklabToken(arena, token);
-            case ColorType.HWB:
-                return hwb2oklabToken(arena, token);
-            case ColorType.DEVICE_CMYK:
-                return cmyk2oklabToken(arena, token);
-            case ColorType.LAB:
-                return lab2oklabToken(arena, token);
-            case ColorType.LCH:
-                return lch2oklabToken(arena, token);
-            case ColorType.OKLCH:
-                return oklch2oklabToken(arena, token);
-            case ColorType.COLOR:
-                return color2oklabToken(arena, token);
-        }
-    }
-    else if (to === ColorType.OKLCH) {
-        switch (arena.colorType[token]) {
-            case ColorType.HEX:
-            case ColorType.LIT:
-                return hex2oklchToken(arena, token);
-            case ColorType.RGB:
-            case ColorType.RGBA:
-                return rgb2oklchToken(arena, token);
-            case ColorType.HSL:
-            case ColorType.HSLA:
-                return hsl2oklchToken(arena, token);
-            case ColorType.HWB:
-                return hwb2oklchToken(arena, token);
-            case ColorType.DEVICE_CMYK:
-                return cmyk2oklchToken(arena, token);
-            case ColorType.LAB:
-                return lab2oklchToken(arena, token);
-            case ColorType.OKLAB:
-                return oklab2oklchToken(arena, token);
-            case ColorType.LCH:
-                return lch2oklchToken(arena, token);
-            case ColorType.COLOR:
-                return color2oklchToken(arena, token);
-        }
-    }
-    else if (colorFuncColorSpace.includes(colorTypeName(to))) {
-        switch (arena.colorType[token]) {
-            case ColorType.HEX:
-            case ColorType.LIT:
-                return hex2colorToken(arena, token, to);
-            case ColorType.RGB:
-            case ColorType.RGBA:
-                return rgb2colorToken(arena, token, to);
-            case ColorType.HSL:
-            case ColorType.HSLA:
-                return hsl2colorToken(arena, token, to);
-            case ColorType.HWB:
-                return hwb2colorToken(arena, token, to);
-            case ColorType.DEVICE_CMYK:
-                return cmyk2colorToken(arena, token, to);
-            case ColorType.LAB:
-                return lab2colorToken(arena, token, to);
-            case ColorType.OKLAB:
-                return oklab2colorToken(arena, token, to);
-            case ColorType.LCH:
-                return lch2colorToken(arena, token, to);
-            case ColorType.OKLCH:
-                return oklch2colorToken(arena, token, to);
-            case ColorType.COLOR:
-                return color2colorToken(arena, token, to);
-        }
-    }
-    return null;
-}
-function hex2colorToken(arena, token, to) {
-    const values = hex2srgbvalues(arena, token);
-    if (values == null) {
+    // the color is converted through xyz-d65, see convertValues()
+    const color = colorValues(arena, token);
+    if (color == null) {
         return null;
     }
-    return values2colortoken(arena, values, to);
-}
-function rgb2colorToken(arena, token, to) {
-    const values = rgb2srgb(arena, token);
-    if (values == null) {
-        return null;
-    }
-    return values2colortoken(arena, values, to);
-}
-function hsl2colorToken(arena, token, to) {
-    const values = hsl2srgb(arena, token);
-    if (values == null) {
-        return null;
-    }
-    return values2colortoken(arena, values, to);
-}
-function hwb2colorToken(arena, token, to) {
-    const values = hwb2srgbvalues(arena, token);
-    if (values == null) {
-        return null;
-    }
-    return values2colortoken(arena, values, to);
-}
-function cmyk2colorToken(arena, token, to) {
-    const values = cmyk2srgbvalues(arena, token);
-    if (values == null) {
-        return null;
-    }
-    return values2colortoken(arena, values, to);
-}
-function lab2colorToken(arena, token, to) {
-    const values = lab2srgbvalues(arena, token);
-    if (values == null) {
-        return null;
-    }
-    return values2colortoken(arena, values, to);
-}
-function oklab2colorToken(arena, token, to) {
-    const values = oklab2srgbvalues(arena, token);
-    if (values == null) {
-        return null;
-    }
-    return values2colortoken(arena, values, to);
-}
-function lch2colorToken(arena, token, to) {
-    const values = lch2srgbvalues(arena, token);
-    if (values == null) {
-        return null;
-    }
-    return values2colortoken(arena, values, to);
-}
-function oklch2colorToken(arena, token, to) {
-    const values = oklch2srgbvalues(arena, token);
-    if (values == null) {
-        return null;
-    }
-    return values2colortoken(arena, values, to);
-}
-function color2colorToken(arena, token, to) {
-    const values = color2srgbvalues(arena, token);
-    if (values == null) {
-        return null;
-    }
-    return values2colortoken(arena, values, to);
-}
-function srgb2srgbcolorspace(val, to) {
-    switch (to) {
-        case ColorType.SRGB:
-            return val;
-        case ColorType.SRGB_LINEAR:
-            return srgb2lsrgbvalues(val[0], val[1], val[2], val[3]);
-        case ColorType.DISPLAY_P3:
-            return srgb2p3values(val[0], val[1], val[2], val[3]);
-        case ColorType.DISPLAY_P3_LINEAR:
-            return srgb2lp3values(val[0], val[1], val[2], val[3]);
-        case ColorType.PROPHOTO_RGB:
-            return srgb2prophotorgbvalues(val[0], val[1], val[2], val[3]);
-        case ColorType.A98_RGB:
-            return srgb2a98values(val[0], val[1], val[2], val[3]);
-        case ColorType.REC2020:
-            return srgb2rec2020values(val[0], val[1], val[2], val[3]);
-        case ColorType.XYZ:
-        case ColorType.XYZ_D65:
-            return srgb2xyz(val[0], val[1], val[2], val[3]);
-        case ColorType.XYZ_D50:
-            return srgb2xyz_d65(val[0], val[1], val[2], val[3]);
-    }
-    return null;
+    const values = convertValues(color.type, to, color.values);
+    return values == null
+        ? null
+        : valuesToken(arena, to, values, color.alpha, hdrColorTypes.has(color.type) || hdrColorTypes.has(to));
 }
 function minmax(value, min, max) {
     return value < min ? min : value > max ? max : value;
 }
-function color2srgbvalues(arena, token) {
+/**
+ * the value of 100% of the channels of the hdr color functions (css-color-hdr-1)
+ */
+const hdrPercentages = new Map([
+    [ColorType.JZAZBZ, [1, 0.21, 0.21]],
+    [ColorType.JZCZHZ, [1, 0.26, 1]],
+    [ColorType.ICTCP, [1, 0.5, 0.5]],
+]);
+/**
+ * the channels of a color in its color space: the rgb colors (`rgb()`, hex and named colors) are srgb, the channels of
+ * `color()` are in its color space. see {@link convertValues}
+ * @param arena
+ * @param token
+ */
+function colorValues(arena, token) {
+    let values = null;
+    let type = arena.colorType[token];
+    let alpha = null;
+    switch (type) {
+        case ColorType.LIT:
+        case ColorType.HEX:
+            values = hex2srgbvalues(arena, token);
+            type = ColorType.SRGB;
+            break;
+        case ColorType.RGB: {
+            const components = getColorComponents(arena, token);
+            values = rgb2srgb(arena, token);
+            type = ColorType.SRGB;
+            // the alpha `none` is 0: `rgb(255 255 0 / none)` is `#ff00`
+            if (values != null && components != null && components.length > 3) {
+                values[3] = getNumber(arena, components[3]);
+            }
+            break;
+        }
+        case ColorType.HSL: {
+            const hsl = hslvalues(arena, token);
+            values = hsl == null ? null : [hsl.h, hsl.s, hsl.l].concat(hsl.a == null ? [] : [hsl.a]);
+            break;
+        }
+        case ColorType.HWB: {
+            const hwb = hwbvalues(arena, token);
+            values = hwb == null ? null : [hwb.h, hwb.w, hwb.b].concat(hwb.a == null ? [] : [hwb.a]);
+            break;
+        }
+        case ColorType.DEVICE_CMYK: {
+            const components = getColorComponents(arena, token);
+            if (components == null || components.length < 4) {
+                return null;
+            }
+            values = components.map((component) => getNumber(arena, component));
+            if (values.length > 4) {
+                alpha = values[4];
+            }
+            return { type, values: values.slice(0, 4), alpha };
+        }
+        case ColorType.LAB:
+            values = getLABComponents(arena, token);
+            break;
+        case ColorType.LCH:
+            values = getLCHComponents(arena, token);
+            break;
+        case ColorType.OKLAB:
+            values = getOKLABComponents(arena, token);
+            break;
+        case ColorType.OKLCH:
+            values = getOKLCHComponents(arena, token);
+            break;
+        case ColorType.JZAZBZ:
+        case ColorType.JZCZHZ:
+        case ColorType.ICTCP: {
+            const components = getColorComponents(arena, token);
+            const percentages = hdrPercentages.get(type);
+            if (components == null || components.length < 3) {
+                return null;
+            }
+            values = components.map((component, index) => index === 2 && type === ColorType.JZCZHZ
+                ? getAngle(arena, component) * 360
+                : getNumber(arena, component) *
+                    (index < 3 && arena.dataTypes[component] === EnumToken.PercentageTokenType
+                        ? percentages[index]
+                        : 1));
+            break;
+        }
+        case ColorType.COLOR:
+            return colorFunctionValues(arena, token);
+    }
+    if (values == null) {
+        return null;
+    }
+    if (values.length > 3) {
+        alpha = values[3];
+    }
+    return { type, values: values.slice(0, 3), alpha };
+}
+/**
+ * the channels of a `color()` color in its color space
+ * @param arena
+ * @param token
+ */
+function colorFunctionValues(arena, token) {
     const components = getColorComponents(arena, token);
-    if (components == null) {
+    if (components == null || components.length < 4) {
         return null;
     }
     const colorSpace = components.shift();
-    let values = components.map((val) => getNumber(arena, val));
+    const values = components.map((val) => getNumber(arena, val));
     const space = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
+    const alpha = values.length > 3 ? values[3] : null;
     // the lab and lch color spaces: the channels have the ranges of lab(), oklab(), lch() and oklch()
     if (space === "lab" || space === "oklab" || space === "lch" || space === "oklch") {
         const ok = space === "oklab" || space === "oklch";
         const polar = space === "lch" || space === "oklch";
         // the value of 100% of each channel: lightness, a / chroma, b
         const scale = (index, percentage) => values[index] * (arena.dataTypes[components[index]] === EnumToken.PercentageTokenType ? percentage : 1);
-        const l = scale(0, ok ? 1 : 100);
-        let a = scale(1, polar ? (ok ? 0.4 : 150) : ok ? 0.4 : 125);
-        let b = polar ? getAngle(arena, components[2]) * 360 : scale(2, ok ? 0.4 : 125);
-        if (polar) {
-            [a, b] = lchvalues2labvalues(l, a, b);
-        }
-        const rgb = ok ? OKLab_to_sRGB(l, a, b) : Lab_to_sRGB(l, a, b);
-        if (values.length === 4) {
-            rgb.push(values[3]);
-        }
-        return rgb;
+        return {
+            type: polar ? (ok ? ColorType.OKLCH : ColorType.LCH) : ok ? ColorType.OKLAB : ColorType.LAB,
+            values: [
+                scale(0, ok ? 1 : 100),
+                scale(1, polar ? (ok ? 0.4 : 150) : ok ? 0.4 : 125),
+                polar ? getAngle(arena, components[2]) * 360 : scale(2, ok ? 0.4 : 125),
+            ],
+            alpha,
+        };
     }
-    switch (space) {
-        case "display-p3":
-            values = p32srgbvalues(values[0], values[1], values[2], values[3]);
-            break;
-        case "display-p3-linear":
-            values = lp32srgbvalues(values[0], values[1], values[2], values[3]);
-            break;
-        case "srgb-linear":
-            values = lsrgb2srgbvalues(values[0], values[1], values[2], values[3]);
-            break;
-        case "prophoto-rgb":
-            values = prophotorgb2srgbvalues(values[0], values[1], values[2], values[3]);
-            break;
-        case "a98-rgb":
-            values = a98rgb2srgbvalues(values[0], values[1], values[2], values[3]);
-            break;
-        case "rec2020":
-            values = rec20202srgb(values[0], values[1], values[2], values[3]);
-            break;
-        case "xyz":
-        case "xyz-d65":
-            values = xyz2srgb(values[0], values[1], values[2], values[3]);
-            break;
-        case "xyz-d50":
-            values = xyzd502srgb(values[0], values[1], values[2], values[3]);
-            break;
-    }
-    if (values.length === 4) {
-        values[3] = values[3];
-    }
-    return values;
+    const type = colorTypeOf(space);
+    return type == null || !isConvertibleColorType(type) ? null : { type, values: values.slice(0, 3), alpha };
 }
-function values2colortoken(arena, values, to) {
-    // @ts-expect-error
-    values = srgb2srgbcolorspace(values, to);
-    if (values == null) {
-        return null;
+/**
+ * the color of the channels of a color space
+ * @param arena
+ * @param to the color type of the color
+ * @param values the channels, see {@link convertValues}
+ * @param alpha
+ */
+function valuesToken(arena, to, values, alpha, hdr = false) {
+    // the alpha is kept when it is not 1
+    const withAlpha = alpha == null || alpha === 1 ? values : values.concat(alpha);
+    switch (to) {
+        case ColorType.HEX:
+        case ColorType.LIT: {
+            let hex = "#";
+            for (let i = 0; i < 3; i++) {
+                hex += srgb2rgb(values[i]).toString(16).padStart(2, "0");
+            }
+            if (alpha != null && alpha < 1) {
+                hex += Math.round(255 * minmax(alpha, 0, 1))
+                    .toString(16)
+                    .padStart(2, "0");
+            }
+            return hexToken(arena, hex);
+        }
+        case ColorType.RGB:
+            return rgb2RgbToken(arena, values.map(srgb2rgb).concat(alpha == null || alpha === 1 ? [] : [alpha]));
+        case ColorType.HSL:
+            return hslToken(arena, withAlpha);
+        case ColorType.HWB:
+            return hwbToken(arena, withAlpha);
+        case ColorType.DEVICE_CMYK:
+            return cmyktoken(arena, withAlpha);
+        case ColorType.LAB:
+            return labToken(arena, withAlpha);
+        case ColorType.LCH:
+            return lchToken(arena, withAlpha);
+        case ColorType.OKLAB:
+            return oklabToken(arena, withAlpha);
+        case ColorType.OKLCH:
+            return oklchToken(arena, withAlpha);
     }
-    const chi = [
-        arena.createToken(EnumToken.NumberTokenType, values[0]),
-        arena.createToken(EnumToken.NumberTokenType, values[1]),
-        arena.createToken(EnumToken.NumberTokenType, values[2]),
-    ];
-    if (values.length === 4) {
-        chi.push(arena.createToken(EnumToken.LiteralTokenType, "/"), arena.createToken(EnumToken.PercentageTokenType, values[3] * 100));
+    const chi = values.map((value) => {
+        const channel = arena.createToken(EnumToken.NumberTokenType, value);
+        // a color converted from or to an hdr color space is rendered with more precision, see hdrColorPrecision
+        if (hdr) {
+            arena.flags[channel] |= EnumAstNodeStatus.HdrPrecision;
+        }
+        return channel;
+    });
+    if (alpha != null && alpha !== 1) {
+        chi.push(arena.createToken(EnumToken.LiteralTokenType, "/"), arena.createToken(EnumToken.PercentageTokenType, alpha * 100));
     }
     const colorSpace = colorTypeName(to);
-    return colorFuncColorSpace.includes(colorSpace)
+    // the color functions: `jzazbz()`, `jzczhz()`, `ictcp()`
+    if (!colorFuncColorSpace.includes(colorSpace) && !hdrColorTypes.has(to)) {
+        return null;
+    }
+    return colorFuncColorSpace.includes(colorSpace) ||
+        to === ColorType.REC2100_PQ ||
+        to === ColorType.REC2100_HLG ||
+        to === ColorType.REC2100_LINEAR
         ? arena.createColor("color", ColorType.COLOR, [arena.createToken(EnumToken.IdenTokenType, colorSpace)].concat(chi))
         : arena.createColor(colorSpace, to, chi);
 }
@@ -613,4 +385,4 @@ function getAngle(arena, token) {
     return val / 360;
 }
 
-export { cmyk2colorToken, color2colorToken, color2srgbvalues, convertColor, getAngle, getNumber, hex2colorToken, hsl2colorToken, hwb2colorToken, lab2colorToken, lch2colorToken, minmax, oklab2colorToken, oklch2colorToken, rgb2colorToken };
+export { colorValues, convertColor, getAngle, getNumber, minmax, valuesToken };

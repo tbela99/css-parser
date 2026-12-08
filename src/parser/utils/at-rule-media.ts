@@ -1,6 +1,6 @@
 import type { ErrorDescription, ParserOptions, Token } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
-import { EnumToken } from "../../ast/types.ts";
+import { EnumToken, Features } from "../../ast/types.ts";
 import { buildExpression, evaluate } from "../../ast/math/expression.ts";
 import { gcd } from "../../ast/math/math.ts";
 import { mediaTypes, mFGT, mFLT, tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
@@ -443,7 +443,7 @@ export function parseMediaqueryList(
                                 const mfInfo = getMFInfo(name);
 
                                 for (const val of [left, right]) {
-                                    if (options.computeCalcExpression) {
+                                    if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                         if (
                                             mfInfo == null ||
                                             (mfInfo.type !== MediaFeatureType.KeywordType &&
@@ -480,7 +480,7 @@ export function parseMediaqueryList(
                                         );
 
                                         if (filteredValues.length === 3) {
-                                            if (options.computeCalcExpression) {
+                                            if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                                 const div = gcd(
                                                     arena.numericValue[filteredValues[0]] as number,
                                                     arena.numericValue[filteredValues[2]] as number,
@@ -589,7 +589,7 @@ export function parseMediaqueryList(
                             const name: string = arena.resolveString(arena.stringValue[filteredNames[0]]);
 
                             const mfInfo = getMFInfo(name);
-                            if (options.computeCalcExpression) {
+                            if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                 if (
                                     mfInfo == null ||
                                     (mfInfo.type !== MediaFeatureType.KeywordType &&
@@ -668,7 +668,7 @@ export function parseMediaqueryList(
                                 );
 
                                 if (filteredValues.length === 3) {
-                                    if (options.computeCalcExpression) {
+                                    if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                         const div = gcd(
                                             arena.numericValue[filteredValues[0]] as number,
                                             arena.numericValue[filteredValues[2]] as number,

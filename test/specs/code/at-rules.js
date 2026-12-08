@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(describe, expect, it, transform, parse, render, dirname) {
     describe("media queries level 5", function () {
         it("empty query #1", function () {
@@ -1646,8 +1647,8 @@ body {
 
   `,
                 {
+                    features: Features.DEFAULT | Features.IF_SYNTAX,
                     beautify: true,
-                    expandIfSyntax: true,
                     validation: true,
                 },
             ).then((result) =>

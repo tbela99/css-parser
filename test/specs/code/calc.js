@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(
     describe,
     expect,
@@ -55,7 +56,7 @@ export function run(
     width: calc(var(--preferred-width) + 5px);
 }
 `,
-                { inlineCssVariables: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
             ).then((result) => expect(result.code).equals(`.foo-bar{width:25px}`));
         });
 
@@ -71,7 +72,7 @@ export function run(
     height: calc(100% / 4);
 }
 `,
-                { inlineCssVariables: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
             ).then((result) => expect(result.code).equals(`.foo-bar{width:12px;height:25%}`));
         });
 
@@ -242,7 +243,7 @@ scale: rem(10 * 2, 1.7);
 }
 
 `,
-                { inlineCssVariables: true, removeComments: false, beautify: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, removeComments: false, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`:root {
  /* --size-0: 100px */
@@ -377,7 +378,7 @@ width: calc(-2px *sign(-1);}
 .foo-bar {
     width: calc(calc(var(--preferred-width) + 2px) / 3 + 5/2px);
 `,
-                { inlineCssVariables: true, beautify: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
  width: calc(22px/3 + 5/2px)
@@ -395,7 +396,7 @@ width: calc(-2px *sign(-1);}
 .foo-bar {
     width: calc(calc(var(--preferred-width) + 2px) / 3 + 5px/2 - 5px/6);
 `,
-                { inlineCssVariables: true, beautify: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
  width: 9px
@@ -413,7 +414,7 @@ width: calc(-2px *sign(-1);}
 .foo-bar {
     width: calc(calc(var(--preferred-width) + 2px) / (10/3px));
 `,
-                { inlineCssVariables: true, beautify: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
  width: calc(22px/(10/3px))
@@ -431,7 +432,7 @@ width: calc(-2px *sign(-1);}
 .foo-bar {
     width: max(calc(calc(var(--preferred-width) + 2px) / (10/3px)), 200px);
 `,
-                { inlineCssVariables: true, beautify: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
  width: max(22px/(10/3px),200px)
@@ -449,7 +450,7 @@ width: calc(-2px *sign(-1);}
 .foo-bar {
     width: max(calc(calc(var(--preferred-width) + 2px) / (10/3px)), 200px);
 `,
-                { inlineCssVariables: true, beautify: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
  width: max(22px/(10/3px),200px)
@@ -467,7 +468,7 @@ width: calc(-2px *sign(-1);}
 .foo-bar {
     width: max(calc(calc(var(--preferred-width) + 2px) / (10/3px)), 200px);
 `,
-                { inlineCssVariables: true, beautify: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`.foo-bar {
  width: max(672px/(10/3px),200px)
@@ -502,7 +503,7 @@ width: calc(-2px *sign(-1);}
 }
 
 `,
-                { inlineCssVariables: true, removeComments: false, beautify: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, removeComments: false, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`:root {
  /* --size-0: 100px */

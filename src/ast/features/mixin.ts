@@ -63,7 +63,7 @@
  * @internal
  */
 import type { AstNode, AstStyleSheet, ParserOptions, Token } from "../../@types/index.d.ts";
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import { FeatureWalkMode } from "./type.ts";
 import type { AstArena } from "../arena.ts";
 import { splitRule } from "../minify.ts";
@@ -93,12 +93,7 @@ import {
     resolveDefinitions,
     RuleScope,
 } from "../mixins/variables.ts";
-import {
-    evaluateFunctions,
-    findCalls,
-    FunctionRegistry,
-    parseFunction,
-} from "../mixins/custom-function.ts";
+import { evaluateFunctions, findCalls, FunctionRegistry, parseFunction } from "../mixins/custom-function.ts";
 
 /**
  * the subject of the rule is the element the mixin is applied to: `&`, `&.active`, `&::before`
@@ -142,7 +137,6 @@ interface MixinDefinition {
     node: AstNode;
     name: string;
     parameters: Parameter[];
-
 }
 
 /**
@@ -382,12 +376,10 @@ class MixinScope implements VariableScope {
      * @param masked custom properties declared in the nested rule
      */
     child(relation: number, masked: Set<string>): MixinScope {
-        const levels: ScopeLevel[] = this.levels.map(
-            (level: ScopeLevel): ScopeLevel => ({
-                privates: level.privates,
-                relation: compose(level.relation, relation),
-            }),
-        );
+        const levels: ScopeLevel[] = this.levels.map((level: ScopeLevel): ScopeLevel => ({
+            privates: level.privates,
+            relation: compose(level.relation, relation),
+        }));
 
         levels.push({ privates: new Map(), relation: SELF });
 
@@ -490,8 +482,8 @@ function initialValueOf(syntax: string): string | null {
 
         const key: string = lowercase(match[1]);
 
-            if (key in defaults) {
-                return defaults[key];
+        if (key in defaults) {
+            return defaults[key];
         }
     }
 
@@ -1138,7 +1130,6 @@ function apply(arena: AstArena, node: AstNode, state: EvaluationState): AstNode[
         return null;
     }
 
-
     if (application.registered.length > 0) {
         // the top level node that contains the `@apply` rule
         let top: AstNode = node;
@@ -1377,9 +1368,10 @@ export class EvaluateMixinFeature {
     }
 
     static register(options: ParserOptions): void {
-        if (options.evaluateMixins) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.MIXINS) {
             // @ts-ignore
-            options.features.push(new EvaluateMixinFeature());
+            options.featureList.push(new EvaluateMixinFeature());
         }
     }
 

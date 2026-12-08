@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { EnumToken, EnumAstNodeStatus } from '../types.js';
+import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
 import { transformKind, compute } from '../transform/compute.js';
 import { filterValues, renderValue } from '../../printer/render.js';
 import { minifyTransformFunctions, eqMatrix } from '../transform/minify.js';
@@ -63,9 +63,9 @@ class TransformCssFeature {
     }
     static register(options) {
         // @ts-ignore
-        if (options.computeTransform) {
+        if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_TRANSFORM) {
             // @ts-ignore
-            options.features.push(new TransformCssFeature());
+            options.featureList.push(new TransformCssFeature());
         }
     }
     /**

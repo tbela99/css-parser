@@ -1,5 +1,5 @@
 import { DeclarationMemo, PropertyList } from "../../parser/declaration/list.ts";
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import type { AstAtRule, AstNode, AstRule, ParserOptions, PropertyListOptions } from "../../@types/index.d.ts";
 import { FeatureWalkMode } from "./type.ts";
 import type { AstArena } from "../arena.ts";
@@ -39,9 +39,9 @@ export class ComputeShorthandFeature {
     }
 
     static register(options: ParserOptions): void {
-        if (options.computeShorthand) {
+        if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_SHORTHAND) {
             // @ts-ignore
-            options.features.push(new ComputeShorthandFeature(options));
+            options.featureList.push(new ComputeShorthandFeature(options));
         }
     }
 

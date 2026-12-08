@@ -225,7 +225,7 @@ export function toPrecision6(value: number): number {
  */
 export function round(number: number): number {
     const rounded: number = Math.round(number);
-    return Math.abs(rounded - number) <= epsilon ? rounded : toPrecision6(number);
+    return rounded - epsilon <= number && number <= rounded + epsilon ? rounded : toPrecision6(number);
 }
 
 /**
@@ -431,7 +431,7 @@ export function decompose(original: Matrix, result: DecomposedMatrix3D): boolean
  * @param value
  */
 export function toZeroValue(value: number): number {
-    if (Math.abs(value) <= epsilon) {
+    if (-epsilon <= value && value <= epsilon) {
         return 0;
     }
 

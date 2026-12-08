@@ -8,10 +8,11 @@
 import { eq, eqToken } from '../parser/utils/eq.js';
 import { renderValue, NodeRenderer } from '../printer/render.js';
 import * as index from './features/index.js';
-import { EnumToken, EnumAstNodeStatus, MergeRulesEnum } from './types.js';
+import { Features, EnumToken, EnumAstNodeStatus, MergeRulesEnum } from './types.js';
 import { StringBuilder } from './strings.js';
 import { isWhiteSpace, isIdent, isFunction, isIdentStart } from '../syntax/syntax.js';
 import { FeatureWalkMode } from './features/type.js';
+import { resolveFeatures } from '../parser/feature-options.js';
 import { moveResult } from './mixins/utils.js';
 import { trimArray } from '../validation/match.js';
 import { combinators } from '../syntax/constants.js';
@@ -38,21 +39,22 @@ function minify(arena, ast, options = {}, recursive = false, errors, nestingCont
     let preprocess = false;
     let postprocess = false;
     let { sourcemap, module, ...options2 } = options;
-    if (!(options2.features != null)) {
+    if (!(options2.featureList != null)) {
         options2 = {
             removeDuplicateDeclarations: true,
-            computeShorthand: true,
-            computeCalcExpression: true,
-            removePrefix: false,
-            features: [],
+            features: Features.DEFAULT,
+            featureList: [],
             ...options2,
         };
+        // the deprecated options of the features set their flag, see FeaturesEnum
+        const deprecations = resolveFeatures(options2);
+        errors?.push(...deprecations);
         for (const feature of features) {
             feature.register(options2);
         }
-        options2.features.sort((a, b) => a.ordering - b.ordering);
+        options2.featureList.sort((a, b) => a.ordering - b.ordering);
     }
-    for (const feature of options2.features) {
+    for (const feature of options2.featureList) {
         if (feature.processMode & FeatureWalkMode.Pre) {
             preprocess = true;
         }
@@ -81,7 +83,7 @@ function minify(arena, ast, options = {}, recursive = false, errors, nestingCont
                 continue;
             }
             replacement = node;
-            for (const feature of options2.features) {
+            for (const feature of options2.featureList) {
                 if ((feature.processMode & mode) === 0 || (feature.accept != null && !feature.accept.has(typ))) {
                     continue;
                 }
@@ -107,7 +109,7 @@ function minify(arena, ast, options = {}, recursive = false, errors, nestingCont
                 }
             }
         }
-        for (const feature of options2.features) {
+        for (const feature of options2.featureList) {
             if (feature.processMode & mode && "cleanup" in feature) {
                 // @ts-ignore
                 feature.cleanup(arena, ast, options2, context, mode);

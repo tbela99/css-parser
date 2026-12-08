@@ -3,6 +3,7 @@
 // scripts/constants.ts
 import { readFile, writeFile } from "node:fs/promises";
 import localPatch from "./local-patch.json" with { type: "json" };
+import { summary } from "./terminal.ts";
 import {
     buildConstants,
     colorNamesUrl,
@@ -38,4 +39,4 @@ await writeFile(constantsFile, JSON.stringify(constants, null, 2) + "\n");
 
 const changes: string[] = summarizeConstantsChanges(previous, constants);
 
-console.log(previous == null ? `${constantsFile} created` : changes.length === 0 ? "no changes" : changes.join("\n"));
+summary(previous == null ? `${constantsFile} created` : changes.length === 0 ? "no changes" : changes.join("\n"));

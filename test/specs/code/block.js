@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(
     describe,
     expect,
@@ -529,7 +530,7 @@ transition: all 0s ease 0s; flex: 0 1 auto; position: relative; align-self: stre
                     }).code,
                 ).equals(`.site-header .logo {
  transition: 0s;
- flex: initial;
+ flex: 0 auto;
  position: relative;
  align-self: stretch;
  display: flex;
@@ -831,7 +832,7 @@ content: '\\21 now\\21';
     width: calc(calc(var(--preferred-width) + 1px) / 3 + 5px);
     height: calc(100% / 4);}
 `;
-        return parse(file, { inlineCssVariables: true }).then((result) =>
+        return parse(file, { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES }).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`:root {
  /* --color: green */
 }
@@ -855,7 +856,7 @@ content: '\\21 now\\21';
   color: red;
 }
 `;
-        return parse(file, { inlineCssVariables: true }).then((result) =>
+        return parse(file, { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES }).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`::selection {
  color: red
 }`),
@@ -1448,7 +1449,7 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
 
     `,
             beautify: true,
-            inlineCssVariables: true,
+            features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
         };
 
         const result = transformSync(options);
@@ -1486,7 +1487,7 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
 
     `,
             beautify: true,
-            inlineCssVariables: true,
+            features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
         };
 
         return transform(options).then((result) =>
@@ -1577,7 +1578,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
  color: color(srgb .78255 .272052 .15745);
  color: color(srgb .5852 .32384 .2948);
  color: color(srgb .5 .5 .5);
- color: color(srgb .843871 -.026576 .636173/50%);
+ color: color(srgb .843871 -.026576 .636172/50%);
  color: color(srgb .11 .33 .44);
  color: color(srgb .764947 .131643 .788822)
 }`),

@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(describe, expect, it, transform, parse, render, dirname, readFile) {
     describe("Inline css variable", function () {
         it("inline variable #1", function () {
@@ -52,7 +53,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 
 `,
-                { inlineCssVariables: true, nestingRules: false },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, nestingRules: false },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`:root {
  /* --animate-duration: 1s */
@@ -96,7 +97,7 @@ html { --color: green; }
 }
 
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`html {
  /* --color: green */
@@ -149,7 +150,7 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
         it("the syntax of the arguments is checked after the variables are inlined #2", function () {
             // rgba(var(--bs-body-color-rgb) .03) is written with space separated arguments: rgba(0, 0, 0 .03) is invalid.
             // the substitution is not completed: the declaration is kept as it is written, the variable is kept
-            return transform(css, { inlineCssVariables: true }).then((result) => {
+            return transform(css, { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES }).then((result) => {
                 expect(result.code).equals(
                     `:root{--bs-body-color-rgb:0,0,0}.p{color:rgb(var(--bs-body-color-rgb) .03);border-color:#00000008}`,
                 );
@@ -195,7 +196,7 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
                     ["invalid color"],
                 ],
             ]) {
-                const result = await transform(`:root{${root}}.p{color:${color};width:1px}`, { inlineCssVariables: true });
+                const result = await transform(`:root{${root}}.p{color:${color};width:1px}`, { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES });
 
                 expect(result.code, color).equals(expected);
                 expect(
@@ -213,7 +214,7 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
         it("a variable whose substitution fails is replaced in the other declarations #4", async function () {
             const result = await transform(
                 `:root{--a: 0, 0, 0}.p{color:rgb(var(--a) / .5);border-color:rgb(var(--a))}.q{background-color:rgba(var(--a), 1)}`,
-                { inlineCssVariables: true },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
             );
 
             expect(result.code).equals(

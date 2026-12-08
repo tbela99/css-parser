@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { TokenField, numericTokenTypes } from '../arena.js';
-import { EnumToken, EnumAstNodeStatus } from '../types.js';
+import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
 import { evaluate } from '../math/expression.js';
 import { FeatureWalkMode } from './type.js';
 import { isFunctionType, mathFuncs } from '../../syntax/constants.js';
@@ -34,9 +34,9 @@ class ComputeCalcExpressionFeature {
         return FeatureWalkMode.Post;
     }
     static register(options) {
-        if (options.computeCalcExpression) {
+        if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
             // @ts-ignore
-            options.features.push(new ComputeCalcExpressionFeature());
+            options.featureList.push(new ComputeCalcExpressionFeature());
         }
     }
     /**

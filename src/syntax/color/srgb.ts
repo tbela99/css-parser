@@ -4,57 +4,12 @@
 import { getColorComponents } from "./utils/components.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import type { Token } from "../../@types/index.d.ts";
-import { color2srgbvalues, getAngle, getNumber } from "./color.ts";
+import { getAngle, getNumber } from "./color.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
-import { getLABComponents, Lab_to_sRGB, lchvalues2labvalues } from "./lab.ts";
+
 import { expandHexValue } from "./hex.ts";
-import { getOKLABComponents, OKLab_to_sRGB } from "./oklab.ts";
-import { getLCHComponents } from "./lch.ts";
-import { getOKLCHComponents } from "./oklch.ts";
-import { XYZ_to_lin_sRGB } from "./xyz.ts";
+
 import { COLORS_NAMES } from "../constants.ts";
-import { parseColor } from "../syntax.ts";
-import { hwbvalues } from "./hwb.ts";
-
-export function srgbvalues(arena: AstArena, token: Token): number[] | null {
-    if (arena.dataTypes[token] === EnumToken.IdenTokenType) {
-        token = parseColor(arena, token);
-    }
-
-    switch (arena.colorType[token]) {
-        case ColorType.LIT:
-        case ColorType.HEX:
-            return hex2srgbvalues(arena, token);
-
-        case ColorType.RGB:
-        case ColorType.RGBA:
-            return rgb2srgb(arena, token);
-
-        case ColorType.HSL:
-        case ColorType.HSLA:
-            return hsl2srgb(arena, token);
-
-        case ColorType.HWB:
-            return hwb2srgbvalues(arena, token);
-
-        case ColorType.LAB:
-            return lab2srgbvalues(arena, token);
-
-        case ColorType.LCH:
-            return lch2srgbvalues(arena, token);
-
-        case ColorType.OKLAB:
-            return oklab2srgbvalues(arena, token);
-
-        case ColorType.OKLCH:
-            return oklch2srgbvalues(arena, token);
-
-        case ColorType.COLOR:
-            return color2srgbvalues(arena, token);
-    }
-
-    return null;
-}
 
 export function rgb2srgb(arena: AstArena, token: Token): number[] | null {
     return (
@@ -66,16 +21,6 @@ export function rgb2srgb(arena: AstArena, token: Token): number[] | null {
                 : ((arena.dataTypes[t] === EnumToken.PercentageTokenType ? 255 : 1) *
                       getNumber(arena, t)) /
                   255,
-        ) ?? null
-    );
-}
-
-export function rgb2srgbvalues(arena: AstArena, token: Token): number[] | null {
-    return (
-        getColorComponents(arena, token)?.map?.((t: Token, index: number): number =>
-            index === 3
-                ? getNumber(arena, t)
-                : getNumber(arena, t) / 255,
         ) ?? null
     );
 }
@@ -109,29 +54,6 @@ export function hex2srgbvalues(arena: AstArena, token: Token): number[] {
     return rgb;
 }
 
-// xyz d65 input
-export function xyz2srgb(x: number, y: number, z: number, alpha: number | null = null): number[] {
-    let values = XYZ_to_lin_sRGB(x, y, z);
-    // @ts-ignore
-    return lsrgb2srgbvalues(values[0], values[1], values[2], alpha);
-}
-
-export function hwb2srgbvalues(arena: AstArena, token: Token): number[] | null {
-    const { h, w, b, a } = hwbvalues(arena, token) ?? {};
-
-    // the components cannot be computed: var(), ...
-    if (h == null || w == null || b == null) {
-        return null;
-    }
-
-    const rgb: number[] = hwb2srgb(h, w, b);
-
-    if (a != null && a !== 1) {
-        rgb.push(a);
-    }
-
-    return rgb;
-}
 /**
  * convert hwb to sRGB
  */
@@ -179,91 +101,6 @@ export function hwb2srgb(
     }
 
     return srgb as [number, number, number] | [number, number, number, number];
-}
-
-export function hsl2srgb(arena: AstArena, token: Token): number[] | null {
-    let { h, s, l, a } = hslvalues(arena, token) ?? {};
-
-    if (h == null || s == null || l == null) {
-        return null;
-    }
-
-    // hue in degrees
-    return hslvalues2srgbvalues(h, s, l, a);
-}
-
-export function cmyk2srgbvalues(arena: AstArena, token: Token): number[] | null {
-    const components: Token[] | null = getColorComponents(arena, token);
-
-    if (components == null) {
-        return null;
-    }
-
-    // @ts-ignore
-    let t: Token = components[0];
-
-    // @ts-ignore
-    const c: number = getNumber(arena, t);
-
-    // @ts-ignore
-    t = components[1];
-
-    // @ts-ignore
-    const m: number = getNumber(arena, t);
-
-    // @ts-ignore
-    t = components[2];
-
-    // @ts-ignore
-    const y: number = getNumber(arena, t);
-
-    // @ts-ignore
-    t = components[3];
-
-    // @ts-ignore
-    const k: number = getNumber(arena, t);
-    const mul = 1 - k;
-
-    const rgb: number[] = [1 - Math.min(1, c * mul + k), 1 - Math.min(1, m * mul + k), 1 - Math.min(1, y * mul + k)];
-
-    if (components.length === 5) {
-        rgb.push(getNumber(arena, components[4]));
-    }
-
-    return rgb;
-}
-
-export function oklab2srgbvalues(arena: AstArena, token: Token): number[] | null {
-    const [l, a, b, alpha] = getOKLABComponents(arena, token) ?? [];
-
-    if (l == null || a == null || b == null) {
-        return null;
-    }
-
-    const rgb: number[] = OKLab_to_sRGB(l, a, b);
-
-    if (alpha != null && alpha !== 1) {
-        rgb.push(alpha);
-    }
-
-    return rgb;
-}
-
-export function oklch2srgbvalues(arena: AstArena, token: Token): number[] | null {
-    const [l, c, h, alpha] = getOKLCHComponents(arena, token) ?? [];
-
-    if (l == null || c == null || h == null) {
-        return null;
-    }
-
-    const values = lchvalues2labvalues(l, c, h);
-    const rgb: number[] = OKLab_to_sRGB(values[0], values[1], values[2]);
-
-    if (alpha !== 1) {
-        rgb.push(alpha);
-    }
-
-    return rgb;
 }
 
 export function hslvalues(arena: AstArena, token: Token): { h: number; s: number; l: number; a?: number | null } | null {
@@ -344,91 +181,4 @@ export function hslvalues2srgbvalues(h: number, s: number, l: number, a: number 
 
     // Return exact float decimals instead of multiplying by 255
     return values;
-}
-
-export function lab2srgbvalues(arena: AstArena, token: Token): number[] | null {
-    const [l, a, b, alpha] = getLABComponents(arena, token) ?? [];
-
-    if (l == null || a == null || b == null) {
-        return null;
-    }
-
-    const rgb: number[] = Lab_to_sRGB(l, a, b);
-
-    if (alpha != null && alpha < 1) {
-        rgb.push(alpha);
-    }
-
-    return rgb;
-}
-
-export function lch2srgbvalues(arena: AstArena, token: Token): number[] | null {
-    const components: number[] | null = getLCHComponents(arena, token);
-
-    if (components == null) {
-        return null;
-    }
-
-    // @ts-ignore
-    const [l, a, b, alpha] = lchvalues2labvalues(components[0], components[1], components[2], components[3]);
-
-    if (l == null || a == null || b == null) {
-        return null;
-    }
-
-    // https://www.w3.org/TR/css-color-4/#lab-to-lch
-    const rgb: number[] = Lab_to_sRGB(l, a, b);
-
-    if (alpha !== 1) {
-        rgb.push(alpha);
-    }
-
-    return rgb;
-}
-
-// sRGB -> lRGB
-export function srgb2lsrgbvalues(r: number, g: number, b: number, a: number | null = null): number[] {
-    // convert an array of linear-light sRGB values in the range 0.0-1.0
-    // to gamma corrected form
-    // https://en.wikipedia.org/wiki/SRGB
-    // Extended transfer function:
-    // For negative values, linear portion extends on reflection
-    // of axis, then uses reflected pow below that
-    const rgb: number[] = [r, g, b].map((val: number): number => {
-        const abs: number = Math.abs(val);
-        if (abs <= 0.04045) {
-            return val / 12.92;
-        }
-        return (Math.sign(val) || 1) * Math.pow((abs + 0.055) / 1.055, 2.4);
-    });
-
-    if (a !== 1 && a != null) {
-        rgb.push(a);
-    }
-
-    return rgb;
-}
-
-export function lsrgb2srgbvalues(r: number, g: number, b: number, alpha: number | null = null): number[] {
-    // convert an array of linear-light sRGB values in the range 0.0-1.0
-    // to gamma corrected form
-    // https://en.wikipedia.org/wiki/SRGB
-    // Extended transfer function:
-    // For negative values, linear portion extends on reflection
-    // of axis, then uses reflected pow below that
-    const rgb: number[] = [r, g, b].map((val: number): number => {
-        let abs: number = Math.abs(val);
-
-        if (Math.abs(val) > 0.0031308) {
-            return (Math.sign(val) || 1) * (1.055 * Math.pow(abs, 1 / 2.4) - 0.055);
-        }
-
-        return 12.92 * val;
-    });
-
-    if (alpha !== 1 && alpha != null) {
-        rgb.push(alpha);
-    }
-
-    return rgb;
 }

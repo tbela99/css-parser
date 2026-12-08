@@ -1,4 +1,4 @@
-import { EnumAstNodeStatus, EnumToken } from "../../../dist/ast/types.js";
+import { EnumAstNodeStatus, EnumToken, Features } from "../../../dist/ast/types.js";
 import { parseString } from "../../../dist/parser/parse.js";
 import { AstArena } from "../../../dist/ast/arena.js";
 
@@ -999,7 +999,7 @@ html, body, div, span, applet, object, iframe,
 
         it("removePrefix renames to the non standard property #43", function () {
             return transform(`.a{-webkit-box-orient:horizontal;-webkit-box-direction:normal;-webkit-font-smoothing:antialiased}`, {
-                removePrefix: true,
+features: Features.DEFAULT | Features.PREFIXES,
             }).then((result) =>
                 expect(result.code).equals(`.a{box-orient:horizontal;box-direction:normal;font-smooth:antialiased}`),
             );
@@ -1191,7 +1191,7 @@ html, body, div, span, applet, object, iframe,
             // a declaration that fails the validation never replaces a valid declaration
             [".s{color:#321;color:foo(1)}", {}, ".s{color:#321;color:foo(1)}", []],
             [".s{color:#321;color:foo(1)}", { validation: true }, ".s{color:#321}", ["drop:could not match syntax"]],
-            [".s{color:#321;color:foo(1)}", { computeShorthand: false }, ".s{color:#321;color:foo(1)}", []],
+            [".s{color:#321;color:foo(1)}", { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND }, ".s{color:#321;color:foo(1)}", []],
             [".s{color:#321!important;color:foo(1)!important}", {}, ".s{color:#321!important;color:foo(1)!important}", []],
             [".s{color:#321}.s{color:foo(1)}", {}, ".s{color:#321;color:foo(1)}", []],
             [".s{color:#321}.s{color:foo(1)}", { validation: true }, ".s{color:#321}", ["drop:could not match syntax"]],
@@ -1248,7 +1248,7 @@ html, body, div, span, applet, object, iframe,
             ],
             [".a{width:2px;width:foo(1);width:1vh;width:bar}", { removeDuplicateDeclarations: false }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
             [".a{width:2px;width:foo(1);width:1vh;width:bar}", { removeDuplicateDeclarations: "width" }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
-            [".a{width:2px;width:foo(1);width:1vh;width:bar}", { computeShorthand: false }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
+            [".a{width:2px;width:foo(1);width:1vh;width:bar}", { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
             [".a{WIDTH:foo(1);width:1px}", {}, ".a{width:1px}", []],
             // an !important declaration is replaced by a valid !important declaration only
             [".a{width:foo(1)!important;width:1px}", {}, ".a{width:foo(1)!important;width:1px}", []],
@@ -1340,7 +1340,7 @@ html, body, div, span, applet, object, iframe,
             ["@supports selector(:nth-child(-n+3)){.a{color:red}}", {}, "@supports selector(:nth-child(-n+3)){.a{color:red}}", []],
             ["@supports selector(:nth-child(2n+1)){.a{color:red}}", {}, "@supports selector(:nth-child(odd)){.a{color:red}}", []],
             // the vendor prefixed values of cursor are aliases of grab
-            [".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", { removePrefix: true }, ".a,.b{cursor:grab}", []],
+            [".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", { features: Features.DEFAULT | Features.PREFIXES }, ".a,.b{cursor:grab}", []],
             [".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", { lenient: false, validation: true }, ".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", []],
             // the declarations of the CSS modules and of the custom functions are not unknown declarations
             [".a{composes:b from './b.css';color:red}", { validation: true, lenient: false }, ".a{composes:b from './b.css';color:red}", []],

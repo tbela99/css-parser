@@ -11,22 +11,22 @@ import { doRender } from './printer/render.js';
 export { renderValue } from './printer/render.js';
 import { TransformResult, RenderResult } from './printer/result.js';
 import { ModuleScopeEnumOptions } from './ast/types.js';
-export { ColorType, EnumAstNodeStatus, EnumToken, MergeRulesEnum, ModuleCaseTransformEnum, WalkerEvent, WalkerOptionEnum } from './ast/types.js';
+export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, WalkerEvent, WalkerOptionEnum } from './ast/types.js';
 import { createParseInfo, Tokenizer } from './parser/tokenize.js';
 import { setStreamSize, responseSize, isCssInput } from './parser/input.js';
 import { matchUrl, resolve, dirname } from './fs/resolve.js';
 import { ResponseType } from './types.js';
 import { SourceFile } from './parser/source.js';
 import { validateSyncArguments, parseResult } from './utils/sync.js';
+import { renderFeatures } from './parser/feature-options.js';
 export { minify } from './ast/minify.js';
 export { convertColor } from './syntax/color/color.js';
 export { isOkLabClose, okLabDistance } from './syntax/color/utils/distance.js';
 export { Arena, AstArena, TokenField, arenaColumns } from './ast/arena.js';
 export { ARENA, ARENAID, AstArenaNode } from './ast/arena-node.js';
-export { PropertyList } from './parser/declaration/list.js';
 export { SourceMap } from './printer/sourcemap.js';
 export { MediaFeatureType, ValidationSyntaxGroupEnum, ValidationTokenEnum } from './validation/parser/typedef.js';
-export { LOC } from './syntax/constants.js';
+export { LOC, hdrColorTypes, hdrConversionColorType } from './syntax/constants.js';
 export { FeatureWalkMode } from './ast/features/type.js';
 export { parseSyntax } from './validation/parser/parse.js';
 export { version } from './version.js';
@@ -225,10 +225,7 @@ function transformSync(...args) {
         importMapping = parseResult.importMapping;
     }
     // ast already expanded by parse
-    const rendered = render(parseResult.arena, parseResult.ast, {
-        ...options,
-        expandNestingRules: false,
-    }, mapping != null ? { mapping, importMapping } : null);
+    const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(options), mapping != null ? { mapping, importMapping } : null);
     return new TransformResult(parseResult, rendered, {
         bytesOut: RenderResult.codeLength(rendered),
         ...parseResult.stats,
@@ -275,10 +272,12 @@ async function parse(...args) {
         const { file, input, ...opt } = args[0];
         options = opt;
         if (file != null) {
-            return Promise.resolve((options.load != null
+            return Promise.resolve(options.load != null
                 ? options.load(file, "", options.asStream ?? false)
                 : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-                    load(file, "", options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer))).then((stream) => parse(stream, { src: file, ...options }));
+                    load(file, "", options.asStream
+                        ? ResponseType.ReadableStream
+                        : ResponseType.ArrayBuffer)).then((stream) => parse(stream, { src: file, ...options }));
         }
         else {
             stream = input;
@@ -350,10 +349,12 @@ async function transform(...args) {
         const { file, input, ...opt } = args[0];
         options = opt;
         if (file != null) {
-            return Promise.resolve((options.load != null
+            return Promise.resolve(options.load != null
                 ? options.load(file, "", options.asStream ?? false)
                 : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-                    load(file, "", options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer))).then((stream) => transform(stream, { src: file, ...options }));
+                    load(file, "", options.asStream
+                        ? ResponseType.ReadableStream
+                        : ResponseType.ArrayBuffer)).then((stream) => transform(stream, { src: file, ...options }));
         }
         else {
             stream = input;
@@ -373,10 +374,7 @@ async function transform(...args) {
             importMapping = parseResult.importMapping;
         }
         // ast already expanded by parse
-        const rendered = render(parseResult.arena, parseResult.ast, {
-            ...options,
-            expandNestingRules: false,
-        }, mapping != null ? { mapping, importMapping } : null);
+        const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(options), mapping != null ? { mapping, importMapping } : null);
         return new TransformResult(parseResult, rendered, {
             bytesOut: RenderResult.codeLength(rendered),
             ...parseResult.stats,

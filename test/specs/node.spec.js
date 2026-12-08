@@ -3,6 +3,7 @@ import { ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions }
 import * as tests from "./code/index.js";
 import * as streamTests from "./node/stream.js";
 import * as constantsTests from "./node/constants.js";
+import * as terminalTests from "./node/terminal.js";
 import { expect, use } from "chai";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -35,3 +36,4 @@ for (const test of Object.values(tests)) {
 // node only
 streamTests.run(describe, expect, it, transform, dirname);
 constantsTests.run(describe, expect, it, dirname);
+terminalTests.run(describe, expect, it, dirname);

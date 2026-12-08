@@ -22,6 +22,7 @@ import {
     anglePrecision,
     colorFuncColorSpace,
     colorPrecision,
+    hdrColorPrecision,
     COLORS_NAMES,
     colorFunctionNames,
     colorsFunc,
@@ -36,6 +37,7 @@ import {
 } from "./constants.ts";
 import { getSyntaxConfig } from "../validation/config.ts";
 import { ValueWalker } from "../ast/walk.ts";
+import { colorTypeOf, isHdrColor } from "./color/utils/color-type.ts";
 
 // https://www.w3.org/TR/CSS21/syndata.html#syntax
 // https://www.w3.org/TR/2021/CRD-css-syntax-3-20211224/#typedef-ident-token
@@ -601,17 +603,7 @@ function filterChildren(arena: AstArena, token: Token, types: EnumToken[]): Toke
     return children;
 }
 
-const colorKeywords: string[] = [
-    "in",
-    "hue",
-    "from",
-    "alpha",
-    "none",
-    "shorter",
-    "longer",
-    "increasing",
-    "decreasing",
-];
+const colorKeywords: string[] = ["in", "hue", "from", "alpha", "none", "shorter", "longer", "increasing", "decreasing"];
 
 /**
  * true if the token is a valid color that can be converted by {@link convertColor}. a color that is valid but cannot be
@@ -729,7 +721,10 @@ function checkColorMixItems(arena: AstArena, token: Token, errors?: ErrorDescrip
     for (let t: Token = arena.firstToken[token]; t !== 0; t = arena.nextSibling[t]) {
         if (arena.dataTypes[t] === EnumToken.CommaTokenType) {
             items.push([]);
-        } else if (arena.dataTypes[t] !== EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== EnumToken.CommentTokenType) {
+        } else if (
+            arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+            arena.dataTypes[t] !== EnumToken.CommentTokenType
+        ) {
             items[items.length - 1].push(t);
         }
     }
@@ -768,8 +763,9 @@ function isConvertible(arena: AstArena, token: Token): boolean {
         return true;
     }
 
-    // a color function that the library does not convert (its color type is not known): `ictcp()`, `jzazbz()`,
-    // `color-hdr()`, the color functions added by the syntax update script
+    // a color function that the library does not convert (its color type is not known): `color-hdr()`, the color
+    // functions added by the syntax update script. the hdr colors (`ictcp()`, `jzazbz()`, `jzczhz()`) are validated
+    // like the other colors, their conversion is opt-in: see convertColor() and Features.HDR_COLORS
     if (
         typ !== EnumToken.ColorTokenType ||
         arena.colorType[token] === ColorType.NONE ||
@@ -790,10 +786,7 @@ function isConvertible(arena: AstArena, token: Token): boolean {
     const name: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
 
     // a custom color space: `color(from red --custom a b c d)`
-    if (
-        name === "color" &&
-        children.some((child: Token) => arena.dataTypes[child] === EnumToken.DashedIdenTokenType)
-    ) {
+    if (name === "color" && children.some((child: Token) => arena.dataTypes[child] === EnumToken.DashedIdenTokenType)) {
         return false;
     }
 
@@ -814,9 +807,12 @@ function isConvertible(arena: AstArena, token: Token): boolean {
         }
     }
 
+    // the conversion of the hdr colors is opt-in
     if (name === "light-dark") {
         return children.every(
-            (child: Token) => arena.dataTypes[child] === EnumToken.CommaTokenType || isColor(arena, child),
+            (child: Token) =>
+                arena.dataTypes[child] === EnumToken.CommaTokenType ||
+                (isColor(arena, child) && !isHdrColor(arena, child)),
         );
     }
 
@@ -830,8 +826,15 @@ function isConvertible(arena: AstArena, token: Token): boolean {
     }
 
     // the items of color-mix() are a color and an optional percentage that follows it (see colorMix()):
-    // `color-mix(in srgb, 10% red, blue)` cannot be converted
+    // `color-mix(in srgb, 10% red, blue)` cannot be converted. the hdr colors are mixed in the xyz color spaces only:
+    // the colors are converted to them without losing information, see convertColor()
     if (name === "color-mix") {
+        const hdr: boolean =
+            children.length > 1 &&
+            arena.dataTypes[children[0]] === EnumToken.IdenTokenType &&
+            equalsIgnoreCase("in", arena.resolveString(arena.stringValue[children[0]])) &&
+            arena.dataTypes[children[1]] === EnumToken.IdenTokenType &&
+            xyzColorSpaces.has(arena.resolveString(arena.lowerStringId(arena.stringValue[children[1]])));
         let item: Token[] = [];
 
         for (let i = 0; i <= children.length; i++) {
@@ -850,7 +853,7 @@ function isConvertible(arena: AstArena, token: Token): boolean {
                 !(
                     item.length > 0 &&
                     item.length <= 2 &&
-                    isConvertibleColorArgument(arena, item[0]) &&
+                    isConvertibleColorArgument(arena, item[0], hdr) &&
                     (item.length === 1 ||
                         arena.dataTypes[item[1]] === EnumToken.PercentageTokenType ||
                         (arena.dataTypes[item[1]] === EnumToken.NumberTokenType && arena.numericValue[item[1]] === 0))
@@ -867,14 +870,22 @@ function isConvertible(arena: AstArena, token: Token): boolean {
 }
 
 /**
+ * the color spaces of `color-mix()` that mix the hdr colors, see {@link isConvertible}
+ */
+const xyzColorSpaces: ReadonlySet<string> = new Set(["xyz", "xyz-d65", "xyz-d50"]);
+
+/**
  * true if a color that is the argument of another color can be converted: the origin of a relative color, a color of
  * `color-mix()`. `currentcolor` and the system colors cannot be converted
  * @param arena
  * @param token
+ * @param hdr the color may be an hdr color: it is mixed in an xyz color space
  */
-function isConvertibleColorArgument(arena: AstArena, token: Token): boolean {
+function isConvertibleColorArgument(arena: AstArena, token: Token, hdr: boolean = false): boolean {
     return (
         arena.dataTypes[token] === EnumToken.ColorTokenType &&
+        // the hdr colors would lose information: the color that contains them is not converted
+        (hdr || !isHdrColor(arena, token)) &&
         arena.colorType[token] !== ColorType.SYS &&
         arena.colorType[token] !== ColorType.DPSYS &&
         arena.colorType[token] !== ColorType.NON_STD &&
@@ -1174,7 +1185,9 @@ function isColorSyntax(arena: AstArena, token: Token, errors?: ErrorDescription[
                                 if (k === children[j].length) {
                                 } else if (arena.dataTypes[children[j][k]] !== EnumToken.IdenTokenType) {
                                     return false;
-                                } else if (equalsIgnoreCase("hue", arena.resolveString(arena.stringValue[children[j][k]]))) {
+                                } else if (
+                                    equalsIgnoreCase("hue", arena.resolveString(arena.stringValue[children[j][k]]))
+                                ) {
                                     k++;
                                 } else {
                                     switch (arena.resolveString(arena.stringValue[children[j][k]])) {
@@ -1267,9 +1280,8 @@ export function parseColor(arena: AstArena, token: Token): Token {
         const val: string = arena.resolveString(arena.stringValue[token]);
 
         if (arena.colorType[token] === ColorType.NONE && arena.stringValue[token] !== 0) {
-            // inlined: arena.setColorType(token, ColorType[val.replaceAll("-", "_").toUpperCase()] ?? 0)
-            // @ts-expect-error
-            arena.colorType[token] = (ColorType[val.replaceAll("-", "_").toUpperCase()] ?? 0);
+            // inlined: arena.setColorType(token, colorTypeOf(val) ?? ColorType.NONE)
+            arena.colorType[token] = colorTypeOf(val) ?? ColorType.NONE;
         }
 
         if (arena.firstToken[token] !== 0) {
@@ -1555,13 +1567,7 @@ export function isHash(name: string): boolean {
 //     return name.endsWith("%") && isNumber(name.slice(0, -1));
 // }
 
-export function isFlex(arena: AstArena, dimension: Token): boolean {
-    return arena.unit[dimension] !== 0 && isFlexUnit(arena.resolveString(arena.unit[dimension]));
-}
-
-export function parseDimension(
-    name: string,
-): { typ: EnumToken; val: number; unit: string } | null {
+export function parseDimension(name: string): { typ: EnumToken; val: number; unit: string } | null {
     let index: number = name.length;
 
     while (index--) {
@@ -1782,8 +1788,28 @@ const colorPrecisionFactor: number = Math.pow(10, colorPrecision);
  * @param val
  */
 function minifyNumberValue(val: string | number): string {
-    val = String(toPrecisionValue(val));
+    return stripLeadingZero(String(toPrecisionValue(val)));
+}
 
+/**
+ * 10 ** hdrColorPrecision, see {@link minifyHdrNumber}
+ */
+const hdrColorPrecisionFactor: number = Math.pow(10, hdrColorPrecision);
+
+/**
+ * minify a channel of a color converted from an hdr color space: the number is rounded to {@link hdrColorPrecision}
+ * decimals and the values close to 0 are kept, see {@link EnumAstNodeStatus.HdrPrecision}
+ * @param val
+ */
+export function minifyHdrNumber(val: number): string {
+    return stripLeadingZero(String(Math.round(val * hdrColorPrecisionFactor) / hdrColorPrecisionFactor));
+}
+
+/**
+ * remove the leading zero of a number: `0.5` is `.5`, `-0.5` is `-.5`
+ * @param val
+ */
+function stripLeadingZero(val: string): string {
     if (val === "0") {
         return "0";
     }
@@ -1810,7 +1836,7 @@ export function toPrecisionValue(value: number | string, precision: number = col
     // @ts-ignore
     value = Math.round(value * div) / div;
 
-    return Math.abs(value) < epsilon ? 0 : value;
+    return -epsilon < value && value < epsilon ? 0 : value;
 }
 
 export function toPrecisionAngle(

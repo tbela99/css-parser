@@ -68,6 +68,7 @@ It is also available as a Rust library on crates.io: [`rust-css-parser`](https:/
 * **High-performance minification** with safe optimizations and no unsafe transforms.
 * **Advanced color processing** with support for modern color spaces and functions, including `color()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color-mix()`, `light-dark()`, system colors, and relative colors.
 * **Color conversion engine** capable of transforming colors between all supported formats.
+* **HDR colors** — `jzazbz()`, `jzczhz()`, `ictcp()` and the `rec2100-pq`, `rec2100-hlg`, `rec2100-linear` color spaces of CSS Color HDR 1 are validated and converted to `xyz-d65` without losing information, also when they are mixed in an xyz color space with `color-mix()`.
 * **Automatic CSS nesting generation** from compatible selectors.
 * **Source map generation** for easier debugging and development workflows.
 * **Shorthand property computation** to reduce output size and improve optimization.
@@ -85,12 +86,108 @@ It is also available as a Rust library on crates.io: [`rust-css-parser`](https:/
 ## Vendor prefix removal
 **Vendor prefix cleanup** to modernize generated CSS.
 
-## Syntax lowering
+## Features and syntax lowering
+The features of the parser are enabled with the flags of the `features` option (`Features`). The default is `Features.DEFAULT`: the math functions, the shorthands and the transform functions are computed, the other features are opt-in. A flag is added with `|` and removed with `& ~`.
+
 CSS-Parser can transform these modern CSS features into lower-level CSS syntax:
-* **Nested CSS transpilation** to legacy-compatible syntax.
-* **`if()` function transpilation** for broader browser compatibility.
+* **Nested CSS transpilation** to legacy-compatible syntax (`Features.EXPAND_NESTING_RULES`).
+* **`if()` function transpilation** for broader browser compatibility (`Features.IF_SYNTAX`).
+* **CSS mixins and custom functions evaluation** (experimental, `Features.MIXINS`) the `@apply` rules are replaced by the mixin body, the custom function calls are replaced by their result.
+* **Vendor prefix removal** (`Features.PREFIXES`).
+* **HDR colors conversion** (`Features.HDR_COLORS`) a copy of each declaration that contains an HDR color is inserted before it, with the HDR colors converted to `xyz-d65`, for the browsers that do not support them, see [HDR colors](#hdr-colors).
 * **`color-mix()` function conversion** convert new color-mix() syntax to any of the supported colors.
-* **CSS mixins and custom functions evaluation** (experimental, enabled with `{evaluateMixins: true}`) the `@apply` rules are replaced by the mixin body, the custom function calls are replaced by their result.
+
+The minification features:
+* **Math functions** (default, `Features.COMPUTE_CALC_EXPRESSION`) `calc()`, `min()`, `clamp()`, ... are computed.
+* **Shorthand properties** (default, `Features.COMPUTE_SHORTHAND`) the longhand properties are merged into their shorthand.
+* **Transform functions** (default, `Features.COMPUTE_TRANSFORM`) the shortest equivalent transform is kept.
+* **CSS variables inlining** (`Features.INLINE_CSS_VARIABLES`).
+
+`Features.EXPAND_NESTING_RULES` expands the nested rules into flat rules. Removing it from `Features.ALL` keeps every other feature and leaves the css nesting as it is written:
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const css = `
+:root { --accent: color(rec2100-pq .58 .58 .58) }
+.card {
+    margin: 0 calc(2 * 4px) 0 0;
+    border-color: var(--accent);
+    & .title { margin-top: 1px; margin-left: 1px; margin-right: 1px; margin-bottom: 1px }
+}
+`;
+
+// every feature: the nested rules are expanded
+const expanded = await transform(css, {beautify: true, features: Features.ALL});
+
+// every feature but Features.EXPAND_NESTING_RULES: the nested rules are kept
+const nested = await transform(css, {beautify: true, features: Features.ALL & ~Features.EXPAND_NESTING_RULES});
+```
+
+`expanded.code`:
+
+```css
+.card {
+ margin: 0 8px 0 0;
+ border-color: color(xyz .9442113 .99342986 1.08190249);
+ border-color: color(rec2100-pq .58 .58 .58)
+}
+.card .title {
+ margin: 1px
+}
+```
+
+`nested.code`:
+
+```css
+.card {
+ margin: 0 8px 0 0;
+ border-color: color(xyz .9442113 .99342986 1.08190249);
+ border-color: color(rec2100-pq .58 .58 .58);
+ & .title {
+  margin: 1px
+ }
+}
+```
+
+In both outputs the variable is inlined, `calc()` is computed, the HDR color is lowered and the margins are merged into the `margin` shorthand.
+
+The options `expandNestingRules`, `expandIfSyntax`, `evaluateMixins`, `removePrefix`, `computeCalcExpression`, `computeShorthand`, `computeTransform` and `inlineCssVariables` are deprecated: `true` sets their flag, `false` clears it, and a warning with the fix is reported.
+
+### HDR colors
+
+The HDR colors of CSS Color HDR 1 (`jzazbz()`, `jzczhz()`, `ictcp()`, `color(rec2100-pq …)`, `color(rec2100-hlg …)`,
+`color(rec2100-linear …)`) are not supported by the browsers yet. With `Features.HDR_COLORS`, a copy of each
+declaration that contains an HDR color is inserted before it, with the HDR colors converted to `xyz-d65` (or
+`hdrColorType`). `xyz-d65` does not clamp the values, the converted colors are rendered with 8 decimals. A
+`color-mix()` of HDR colors is converted when it is interpolated in an xyz color space.
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const result = await transform(`
+a {
+    color: color(rec2100-pq .58 .58 .58);
+    background: color-mix(in xyz-d65, color(rec2100-pq .58 .58 .58) 40%, jzczhz(.2 .1 30));
+}
+`, {beautify: true, features: Features.DEFAULT | Features.HDR_COLORS});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+a {
+ color: color(xyz .9442113 .99342986 1.08190249);
+ color: color(rec2100-pq .58 .58 .58);
+ background: color(xyz .9304987 .7867542 .70158365);
+ background: color-mix(in xyz,color(rec2100-pq .58 .58 .58) 40%,jzczhz(.2 .1 30))
+}
+```
+
+The option `convertColor: ColorType.XYZ_D65` replaces the HDR colors instead of copying them. The other values of
+`convertColor` keep them as they are: the conversion would clamp the values.
   
 ## Benchmark
 
@@ -173,18 +270,19 @@ Try it [online](https://tbela99.github.io/css-parser/playground/)
 
 - [Installation](https://tbela99.github.io/css-parser/docs/documents/Guide.Getting_started.html#installation)
 - [Usage](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html)
-  - [Parsing CSS](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#parsing)
-  - [Parsing files](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#parsing-files)
-  - [Parsing streams](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#parsing-from-a-readable-stream)
-  - [Rendering AST](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#rendering-ast)
-  - [Transform](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#transform)
+  - [Asynchronous API](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#asynchronous-api)
+    - [Parsing files](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#parsing-files)
+    - [Parsing streams](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#parsing-from-a-readable-stream)
+  - [Synchronous API](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#synchronous-api)
+  - [Rendering AST](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#rendering-an-ast)
+  - [Options](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html#options)
 - [Validation](https://tbela99.github.io/css-parser/docs/documents/Guide.Validation.html)
 - [CSS Modules](https://tbela99.github.io/css-parser/docs/documents/Guide.CSS_Modules.html)
 - [Minification](https://tbela99.github.io/css-parser/docs/documents/Guide.Minification.html)
 - [Custom Transform](https://tbela99.github.io/css-parser/docs/documents/Guide.Custom_Transform.html)
 - [Sourcemap](https://tbela99.github.io/css-parser/docs/documents/Guide.Sourcemap.html)
 - [Plugins API](https://tbela99.github.io/css-parser/docs/documents/Guide.Plugins_API.html)
-- [Syntax Lowering](https://tbela99.github.io/css-parser/docs/documents/Guide.Syntax_Lowering.html)
+- [Features and Syntax Lowering](https://tbela99.github.io/css-parser/docs/documents/Guide.Syntax_Lowering.html)
 - [Prefix Removal](https://tbela99.github.io/css-parser/docs/documents/Guide.Prefix_Removal.html)
 - [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide.Ast_Manipulation.html)
 - [Arena Memory](https://tbela99.github.io/css-parser/docs/documents/Guide.Arena_Memory.html)
@@ -316,11 +414,11 @@ See [Arena Memory](https://tbela99.github.io/css-parser/docs/documents/Guide.Are
 The arena can be moved to a worker (and back) without copying the node data:
 
 ```ts
-// main thread
+// worker
 const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
 worker.postMessage({ast: result.ast, properties, transferables}, transferables);
 
-// worker
+// main thread
 const arena = AstArena.fromTransferableArenaObjects(event.data.properties, event.data.transferables);
 console.log(render(arena, event.data.ast).code);
 ```

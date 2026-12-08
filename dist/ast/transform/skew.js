@@ -11,11 +11,6 @@ import { setIdentity, multiplyInto } from './utils.js';
  * the skew matrix. the functions multiply the matrix they receive in place: `from = from × skew`. angles in radian
  */
 const matrix = new Float64Array(16);
-function skewX(x, from) {
-    setIdentity(matrix);
-    matrix[4] = Math.tan(x);
-    return multiplyInto(from, matrix, from);
-}
 function skewY(y, from) {
     setIdentity(matrix);
     matrix[1] = Math.tan(y);
@@ -35,4 +30,4 @@ function skew(x, y, from) {
     return multiplyInto(from, matrix, from);
 }
 
-export { skew, skewX, skewY };
+export { skew, skewY };

@@ -5,7 +5,7 @@ import { ColorType, EnumToken } from "../../ast/types.ts";
 import { evaluate, evaluateFunc } from "../../ast/math/expression.ts";
 import { colorFuncColorSpace, colorRange, colorsFunc, mathFuncs, predefinedRgbColorSpaces } from "../constants.ts";
 import { equalsIgnoreCase } from "../../parser/utils/text.ts";
-import { colorTypeKey } from "./utils/color-type.ts";
+import { colorTypeKey, colorTypeOf } from "./utils/color-type.ts";
 import { getColorComponents } from "./utils/components.ts";
 import { ValueWalker } from "../../ast/walk.ts";
 
@@ -147,7 +147,7 @@ export function parseRelativeColorComponents(
     const converted: Token | null = convertColor(
         arena,
         original,
-        ColorType[relativeKeys.toUpperCase().replaceAll("-", "_") as keyof typeof ColorType],
+        colorTypeOf(relativeKeys) ?? ColorType.NONE,
     );
 
     if (converted == null) {

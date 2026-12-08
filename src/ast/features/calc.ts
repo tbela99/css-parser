@@ -1,7 +1,7 @@
 import type { AstArena } from "../arena.ts";
 import { numericTokenTypes, TokenField } from "../arena.ts";
 import type { AstAtRule, AstNode, AstRule, ParserOptions, Token } from "../../@types/index.d.ts";
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import { evaluate } from "../math/expression.ts";
 import { FeatureWalkMode } from "./type.ts";
 import { mathFuncs, isFunctionType } from "../../syntax/constants.ts";
@@ -34,9 +34,9 @@ export class ComputeCalcExpressionFeature {
     }
 
     static register(options: ParserOptions): void {
-        if (options.computeCalcExpression) {
+        if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
             // @ts-ignore
-            options.features.push(new ComputeCalcExpressionFeature());
+            options.featureList.push(new ComputeCalcExpressionFeature());
         }
     }
 

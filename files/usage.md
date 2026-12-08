@@ -4,24 +4,56 @@ group: Documents
 category: Guides
 ---
 
-## Main function differences
-The library offers two variants—synchronous and asynchronous functions—for parsing, analyzing, and transforming CSS.
+## Overview
 
-The **synchronous API** is marginally faster than the asynchronous API, but it comes with some limitations. See the [details below](#difference-between-sync-and-async-apis).
+The library has two APIs, asynchronous and synchronous, to parse and transform CSS:
 
-| Function          | Parses CSS | Async | CSS Output |
-| ----------------- | ---------- | ----- | ---------- |
-| `parse()`         | ✅          | ✅     | ❌          |
-| `parseSync()`     | ✅          | ❌     | ❌          |
-| `transform()`     | ✅          | ✅     | ✅          |
-| `transformSync()` | ✅          | ❌     | ✅          |
-| `render()`        | ❌          | ❌     | ✅          |
+| Function          | API   | Parses CSS | CSS output | Input                                                       |
+|-------------------|-------|------------|------------|-------------------------------------------------------------|
+| `parse()`         | async | ✅          | ❌          | string, UTF-8 bytes, file url or path, readable stream      |
+| `transform()`     | async | ✅          | ✅          | string, UTF-8 bytes, file url or path, readable stream      |
+| `parseSync()`     | sync  | ✅          | ❌          | string, UTF-8 bytes                                         |
+| `transformSync()` | sync  | ✅          | ✅          | string, UTF-8 bytes                                         |
+| `render()`        | sync  | ❌          | ✅          | an ast returned by any of the functions above               |
 
-> **Note:** `parse()` and `parseSync()` only produce the AST and do not generate CSS output.
+- `parse()` and `parseSync()` return the AST, without CSS output: render it with [`render()`](#rendering-an-ast).
+- `transform()` and `transformSync()` parse the CSS **and** return the generated CSS.
 
-By contrast, `transform()` and `transformSync()` parse the CSS **and** generate the transformed CSS text. This is useful when you want the rendered CSS directly without performing a separate AST rendering step.
+The **synchronous API** is marginally faster, but it cannot load anything: it does not read files or streams and does
+not resolve `@import`.
+
+| Feature                                                              | `parse()` / `transform()` | `parseSync()` / `transformSync()` |
+|----------------------------------------------------------------------|---------------------------|-----------------------------------|
+| Parse a string or UTF-8 bytes                                        | ✅                         | ✅                                 |
+| Parse a file (`{file}`)                                              | ✅                         | ❌                                 |
+| Parse a readable stream, a response body                             | ✅                         | ❌                                 |
+| Flatten the `@import` at-rules (`resolveImport`)                     | ✅                         | ❌                                 |
+| CSS modules: `composes` and CSS variables imported from a file       | ✅                         | ❌                                 |
+| CSS modules: algorithms of `pattern` (sha1, sha256, sha384, sha512)  | ✅                         | ❌                                 |
+
+The parser options are the same for both APIs, see [`ParserOptions`](../interfaces/node.ParserOptions.html) and the
+[options](#options) below. The ast nodes are allocated in an arena (`result.arena`) and referenced by their node id,
+see [Ast Manipulation](./ast.md).
+
+## Asynchronous API
+
+`parse()` and `transform()` return a promise.
 
 ### Usage
+
+```ts
+parse(css, parserOptions = {})
+parse({input: css, ...parserOptions})
+parse({file: url_or_path, asStream: false, ...parserOptions})
+
+transform(css, transformOptions = {})
+transform({input: css, ...transformOptions})
+transform({file: url_or_path, asStream: false, ...transformOptions})
+```
+
+`css` is a string, UTF-8 bytes (`ArrayBuffer`, `Uint8Array`, `Buffer`) or a readable stream.
+
+### parse()
 
 ```ts
 import {parse, render} from '@tbela99/css-parser';
@@ -29,61 +61,35 @@ import {parse, render} from '@tbela99/css-parser';
 const css = `...`;
 
 const result = await parse(css); // or parse({input: css});
+
 console.debug(result.ast); // the id of the stylesheet node in result.arena
 console.debug(result.arena.toObject(result.ast)); // object view of the ast, printed as a plain object
 console.debug(JSON.stringify(result.arena.toObject(result.ast))); // the ast as json
+console.debug(result.errors);
 console.debug(result.stats);
 
-const rendered = render(result.arena, result.ast);
-console.debug(rendered.code);
-console.debug(result.stats);
-````
+// the css output
+console.debug(render(result.arena, result.ast).code);
+```
 
-The ast nodes are allocated in an arena (`result.arena`) and referenced by their node id. See [Ast Manipulation](./ast.md).
-
-or
+### transform()
 
 ```ts
-import {transformSync} from '@tbela99/css-parser';
+import {transform} from '@tbela99/css-parser';
 
 const css = `...`;
 
-const result =  transformSync(css); // or transformSync({input: css});
+const result = await transform(css); // or transform({input: css});
+
 console.debug(result.ast); // the id of the stylesheet node in result.arena
 console.debug(result.code);
+console.debug(result.errors);
 console.debug(result.stats);
-````
-## Parsing
-
-Parsing converts input CSS into an **AST (Abstract Syntax Tree)**.
-
-You can parse CSS in multiple ways:
-
-- `parse()` or `parseSync()` – Parse CSS and returns an AST.
-- `transform()` or `transformSync()` – Parse and generate CSS as part of the transformation process.
-
-For more information about the available parsing options, see the TypeScript documentation for [`ParserOptions`](../interfaces/node.ParserOptions.html).
-
-### Usage
-
-```ts
-parse(css, parserOptions = {})
-parse(parserOptions = {input: css})
-parse(parserOptions = {file: url_or_path})
 ```
-
-### Example
-
-````javascript
-import {parse} from '@tbela99/css-parser';
-
-const {ast, errors, stats} = await parse(css);
-````
 
 ### Parsing files
 
-The parse() and transform() functions can parse files.
-They both accept a file url or path as first argument.
+`parse()` and `transform()` load the file url or path passed with `{file}`.
 
 ```ts
 import {transform} from '@tbela99/css-parser';
@@ -98,9 +104,20 @@ result = await transform({file: css, asStream: true});
 console.debug(result.code);
 ```
 
-### Parsing from a Readable Stream
+### Flattening @import
 
-The parse() and transform() functions accept a string or readable stream as first argument.
+The `@import` at-rules are replaced by the content of the imported files with `{resolveImport: true}`. The relative
+urls are resolved from `cwd`.
+
+```ts
+import {transform} from '@tbela99/css-parser';
+
+const {ast, code, map, errors, stats} = await transform(css, {minify: true, resolveImport: true, cwd: 'files/css'});
+```
+
+### Parsing from a readable stream
+
+`parse()` and `transform()` accept a readable stream.
 
 The stream is parsed while it is read: a chunk is read when the tokenizer reaches the end of the CSS received so far.
 A token that may continue in the next chunk (an identifier, a number, a string, a comment, ...) is read again once the
@@ -110,45 +127,107 @@ When the size of the stream is known (a file loaded with `{file, asStream: true}
 Otherwise they grow as the stream is read.
 
 ```ts
-import {parse} from '@tbela99/css-parser';
+import {transform} from '@tbela99/css-parser';
 import {Readable} from "node:stream";
 
 // usage: node index.ts < styles.css or cat styles.css | node index.ts
 
 const readableStream = Readable.toWeb(process.stdin);
-const result = await parse(readableStream, {beautify: true}); // or  parse({input: readableStream, beautify: true})
+const result = await transform(readableStream, {beautify: true}); // or transform({input: readableStream, beautify: true})
 
-console.log(result.arena.toObject(result.ast));
+console.log(result.code);
 ```
 
-A response body object can also be passed to parse() or transform() functions. 
+A response body can be passed as well:
 
 ```ts
-
 import {transform} from '@tbela99/css-parser';
 
 const response = await fetch(`https://docs.deno.com/styles.css`);
 const result = await transform(response.body); // or parse(response.body)
-console.debug(result.code);
 
+console.debug(result.code);
 ```
 
-## Rendering AST
+## Synchronous API
 
-For more information about the available transform options, see the TypeScript documentation for [`RenderOptions`](../interfaces/node.RenderOptions.html).
+`parseSync()` and `transformSync()` return the result directly. They parse a string or UTF-8 bytes: a file is read by
+the caller, the `@import` at-rules are kept as they are written.
+
+### Usage
+
+```ts
+parseSync(css, parserOptions = {})
+parseSync({input: css, ...parserOptions})
+
+transformSync(css, transformOptions = {})
+transformSync({input: css, ...transformOptions})
+```
+
+`css` is a string or UTF-8 bytes (`ArrayBuffer`, `Uint8Array`, `Buffer`).
+
+### parseSync()
+
+```ts
+import {parseSync, render} from '@tbela99/css-parser';
+
+const css = `.a { color: red; margin-top: 1px; margin-bottom: 1px; margin-left: 1px; margin-right: 1px }`;
+
+const result = parseSync(css); // or parseSync({input: css});
+
+console.debug(result.ast); // the id of the stylesheet node in result.arena
+console.debug(result.errors);
+
+// the css output
+console.debug(render(result.arena, result.ast).code);
+// .a{color:red;margin:1px}
+```
+
+### transformSync()
+
+```ts
+import {transformSync} from '@tbela99/css-parser';
+
+const css = `.a { color: red; margin-top: 1px; margin-bottom: 1px; margin-left: 1px; margin-right: 1px }`;
+
+const result = transformSync(css); // or transformSync({input: css});
+
+console.debug(result.code);
+// .a{color:red;margin:1px}
+console.debug(result.stats);
+```
+
+### Reading files
+
+The synchronous API does not load files: read the file as bytes and pass them. The bytes are tokenized as they are,
+without decoding.
+
+```ts
+import {transformSync} from '@tbela99/css-parser';
+import {readFileSync, writeFileSync} from 'node:fs';
+
+const result = transformSync(readFileSync('styles.css'));
+
+writeFileSync('styles.min.css', result.write);
+```
+
+## Rendering an AST
+
+`render()` is synchronous: it renders the ast returned by `parse()` or `parseSync()`. For more information about the
+available render options, see the TypeScript documentation for [`RenderOptions`](../interfaces/node.RenderOptions.html).
 
 ### Usage
 
 ```javascript
-render(arena, ast, RenderOptions = {});
+render(arena, ast, renderOptions = {});
 ```
 
 ### Examples
 
-Rendering ast
+Rendering a node with or without its parents:
 
 ```javascript
-import {parse, render} from '@tbela99/css-parser';
+import {parseSync, render} from '@tbela99/css-parser';
 
 const css = `
 @media screen and (min-width: 40em) {
@@ -162,20 +241,19 @@ const css = `
 }
 `;
 
-const result = await parse(css, options);
+const result = parseSync(css); // or await parse(css)
 const arena = result.arena;
 
 // @media -> .a -> width
 const declaration = arena.getChildAt(arena.getChildAt(arena.getChildAt(result.ast, 0), 1), 1);
 
 // print declaration without parents
-console.error(render(arena, declaration, {withParents: false}));
+console.debug(render(arena, declaration, {withParents: false}).code);
 // -> width:3px
 
 // print declaration with parents
-console.debug(render(arena, declaration, {withParents: true}));
-// -> @media screen and (min-width:40em){.a{width:3px}}
-
+console.debug(render(arena, declaration, {withParents: true}).code);
+// -> @media screen and (width>=40em){.a{width:3px}}
 ```
 
 ### Render result
@@ -299,7 +377,7 @@ The CSS can be sent to the worker the same way: the functions accept the CSS as 
 
 `worker.js`: the minifier runs in the worker. The example uses a bundler (`new URL('./worker.js', import.meta.url)`,
 package names): without one, import the url of the module, e.g.
-`https://unpkg.com/@tbela99/css-parser@2.3.1/dist/web.js` (a worker does not use the import map of the page).
+`https://unpkg.com/@tbela99/css-parser@2.5.0/dist/web.js` (a worker does not use the import map of the page).
 
 ```javascript
 // the handler is set before the library is loaded: a message received while the library loads is not lost
@@ -356,13 +434,19 @@ What to know:
   (`postMessage()` throws a `DataCloneError`). Send `result.write.slice()` in the transfer list: one copy, of the CSS
   only. The [WebAssembly build](./wasm.md) and the TypeScript library return a buffer that can be transferred.
 
+## Options
+
+The options are the same for both APIs: the examples below use `transform()`, `transformSync()` accepts the same
+options.
+
 ### Pretty printing
+
 By default, CSS output is minified. That behavior can be changed by passing the option `{beautify:true}`.
 
 ```ts
 
-const result = await transform(css, {beautify: true}); 
-// or render(arena, ast, {beautify: true})
+const result = await transform(css, {beautify: true});
+// or transformSync(css, {beautify: true}), render(arena, ast, {beautify: true})
 
 console.log(result.code);
 
@@ -412,6 +496,17 @@ That behavior can be changed by passing the desired color type to the convertCol
 - ColorType.LCH
 - ColorType.OKLAB
 - ColorType.OKLCH
+- ColorType.REC2100_PQ (HDR)
+- ColorType.REC2100_HLG (HDR)
+- ColorType.REC2100_LINEAR (HDR)
+- ColorType.JZAZBZ (HDR)
+- ColorType.JZCZHZ (HDR)
+- ColorType.ICTCP (HDR)
+
+The HDR colors (`jzazbz()`, `jzczhz()`, `ictcp()`, `color(rec2100-pq …)`, …), and the `color-mix()` that mixes them in
+an xyz color space, are converted to `ColorType.XYZ_D65` and to the HDR color spaces only: the other color spaces would
+clamp the values, the HDR colors are kept as they are. See [Syntax Lowering](./syntax-lowering.md#hdr-colors) to insert
+a converted copy instead.
 
 ```ts
 import {transform, ColorType} from '@tbela99/css-parser';
@@ -425,8 +520,7 @@ background-color: lab(from hsl(180 100% 50%) calc(l - 10) a b);
 `;
 const result = await transform(css, {
     beautify: true,
-    convertColor: ColorType.RGB,
-    computeCalcExpression: true
+    convertColor: ColorType.RGB
 });
 
 console.log(result.code);
@@ -437,43 +531,12 @@ console.log(result.code);
 // }
 ```
 
-## Transform
-
-The transform function parses and renders CSS. For more information about the available transform options, see the TypeScript documentation for [`TransformOptions`](../interfaces/node.TransformOptions.html).
-
-### TransformOptions
-
-Include ParserOptions and RenderOptions
-
-### Example
-
-```javascript
-import {transform} from '@tbela99/css-parser';
-
-const {ast, code, map, errors, stats} = await transform(css, {minify: true, resolveImport: true, cwd: 'files/css'});
-```
-
-### Example
-
-Read from stdin with node using readable stream
-
-```typescript
-import {transform} from '@tbela99/css-parser';
-import {Readable} from "node:stream";
-import type {TransformResult} from '@tbela99/css-parser';
-
-const readableStream: ReadableStream<string> = Readable.toWeb(process.stdin) as ReadableStream<string>;
-const result: TransformResult = await transform(readableStream, {beautify: true});
-
-console.log(result.code);
-```
-
 ### Expand CSS nesting rules
 
 Convert css nesting rules to legacy syntax.
 
 ```typescript
-import {transform} from '@tbela99/css-parser';
+import {transform, Features} from '@tbela99/css-parser';
 
 const css = `
 table.colortable {
@@ -497,9 +560,8 @@ table.colortable {
 }`;
 
 const result = await transform(css, {
-
-    beautify: true,
-    expandNestingRules: true
+    features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
+    beautify: true
 });
 
 console.log(result.code);
@@ -530,7 +592,7 @@ Convert CSS if() to legacy syntax.
 
 ```typescript
 
-import {transform} from '@tbela99/css-parser';
+import {transform, Features} from '@tbela99/css-parser';
 
 const css = `
 button {
@@ -542,9 +604,8 @@ button {
 }`;
 
 const result = await transform(css, {
-
-    beautify: true,
-    expandIfSyntax: true
+    features: Features.DEFAULT | Features.IF_SYNTAX,
+    beautify: true
 });
 
 console.log(result.code);
@@ -566,25 +627,6 @@ button {
  }
 }
 ```
-
-## Difference Between Sync and Async APIs
-
-### Parsing features comparison
-
-| Feature                 | parse() | transform() | transformSync() | ParseSync() |
-| ----------------------- | ------- | ----------- | --------------- | ----------- |
-| Parse from stream       | ✅       | ✅           | ❌               | ❌           |
-| Parse from file         | ✅       | ✅           | ❌               | ❌           |
-| Flatten @import at-rule | ✅       | ✅           | ❌               | ❌           |
-| load css files          | ✅       | ✅           | ❌               | ❌           |
-
-### CSS Module features comparison
-
-| Feature                                                              | parse() | transform() | transformSync() | ParseSync() |
-| -------------------------------------------------------------------- | ------- | ----------- | --------------- | ----------- |
-| Algorithms supported by `pattern`: <br> sha1, sha256, sha384, sha512 | ✅       | ✅           | ❌               | ❌           |
-| CSS `composes` from file                                             | ✅       | ✅           | ❌               | ❌           |
-| import CSS variables from file                                       | ✅       | ✅           | ❌               | ❌           |
 
 ## Minification performance vs execution speed
 

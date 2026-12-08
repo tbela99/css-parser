@@ -1,24 +1,17 @@
 import type { Token } from "../../@types/index.d.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import { ColorType, EnumAstNodeStatus, EnumToken } from "../../ast/types.ts";
-import { getNumber, minmax } from "./color.ts";
-import { hslvalues, srgb2lsrgbvalues, srgbvalues } from "./srgb.ts";
-import { getLCHComponents, srgb2lch, xyz2lchvalues } from "./lch.ts";
-import { srgb2hslvalues } from "./hsl.ts";
-import { hwbvalues, srgb2hwb } from "./hwb.ts";
-import { srgb2labvalues } from "./lab.ts";
-import { srgb2lp3values, srgb2p3values } from "./p3.ts";
+import { getNumber, minmax, type ColorValues, colorValues, valuesToken } from "./color.ts";
+import { hslvalues } from "./srgb.ts";
+import { getLCHComponents } from "./lch.ts";
+import { hwbvalues } from "./hwb.ts";
 import { getColorComponents } from "./utils/components.ts";
-import { getOKLCHComponents, srgb2oklch } from "./oklch.ts";
-import { srgb2oklab } from "./oklab.ts";
-import { srgb2prophotorgbvalues } from "./prophotorgb.ts";
-import { srgb2xyz_d65 } from "./xyz.ts";
-import { XYZ_D65_to_D50, xyzd502lch } from "./xyzd50.ts";
-import { srgb2rec2020values } from "./rec2020.ts";
-import { isPolarColorspace, isRectangularOrthogonalColorspace } from "../syntax.ts";
+import { getOKLCHComponents } from "./oklch.ts";
+import { isPolarColorspace, isRectangularOrthogonalColorspace, parseColor } from "../syntax.ts";
 import { equalsIgnoreCase } from "../../parser/utils/text.ts";
-import { srgb2a98values } from "./a98rgb.ts";
-import { colorRange } from "../constants.ts";
+import { colorRange, epsilon } from "../constants.ts";
+import { colorTypeOf, isHdrColor } from "./utils/color-type.ts";
+import { convertValues } from "./hub.ts";
 
 function interpolateHue(interpolationMethod: string, h1: number, h2: number): number[] {
     switch (interpolationMethod) {
@@ -60,6 +53,23 @@ function interpolateHue(interpolationMethod: string, h1: number, h2: number): nu
     return [h1, h2];
 }
 /**
+ * an lch or oklch color without chroma, black or white: its hue is powerless. the converted values are not rounded,
+ * they are compared to {@link epsilon}
+ * @param color
+ * @param white the lightness of white
+ */
+function isAchromatic(color: number[], white: number): boolean {
+    const chroma: number = color[1];
+    const lightness: number = color[0];
+
+    return (
+        (-epsilon < chroma && chroma < epsilon) ||
+        (-epsilon < lightness && lightness < epsilon) ||
+        (white - epsilon < lightness && lightness < white + epsilon)
+    );
+}
+
+/**
  * Compute color mix
  * @param arena
  * @param args
@@ -81,7 +91,7 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
     let hueInterpolationMethod: string | null = null;
     let values: number[] | null = null;
     const percentages: Array<number | null> = [];
-    const srgbComponentValues: number[][] = [];
+    const componentValues: number[][] = [];
     const colorComponents: Token[][] = [];
     const colors: Token[] = [];
 
@@ -147,85 +157,30 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
         }
 
         colorComponents.push(getColorComponents(arena, args[i]) as number[]);
-        values = srgbvalues(arena, args[i]);
+
+        // the colors are converted to the color space of the interpolation through xyz-d65, see convertValues()
+        const color: ColorValues | null = colorValues(
+            arena,
+            arena.dataTypes[args[i]] === EnumToken.IdenTokenType ? parseColor(arena, args[i]) : args[i],
+        );
+        const target: ColorType | null = colorTypeOf(colorSpace);
+
+        // device-cmyk() is not allowed in color-mix()
+        values =
+            color == null || target == null || color.type === ColorType.DEVICE_CMYK
+                ? null
+                : convertValues(color.type, target, color.values);
 
         if (values == null) {
             return null;
         }
 
-        // if (colorSpace == "hwb") {
-        //     colorSpace = "srgb";
-        // }
-
-        colors.push(processPowerlessComponents(arena, args[i]));
-
-        switch (colorSpace) {
-            case "srgb":
-                break;
-
-            case "display-p3":
-                values = srgb2p3values(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "display-p3-linear":
-                values = srgb2lp3values(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "a98-rgb":
-                values = srgb2a98values(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "prophoto-rgb":
-                values = srgb2prophotorgbvalues(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "srgb-linear":
-                values = srgb2lsrgbvalues(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "rec2020":
-                values = srgb2rec2020values(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "xyz":
-            case "xyz-d65":
-                values = srgb2xyz_d65(values[0], values[1], values[2], values[3]);
-                break;
-            case "xyz-d50":
-                values = srgb2xyz_d65(values[0], values[1], values[2], values[3]);
-                values = XYZ_D65_to_D50(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "hsl":
-                values = srgb2hslvalues(values[0], values[1], values[2], values[3]);
-
-                break;
-
-            case "hwb":
-                values = srgb2hwb(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "lab":
-                values = srgb2labvalues(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "lch":
-                values = srgb2lch(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "oklab":
-                values = srgb2oklab(values[0], values[1], values[2], values[3]);
-                break;
-
-            case "oklch":
-                values = srgb2oklch(values[0], values[1], values[2], values[3]);
-                break;
-
-            default:
-                return null;
+        if (color!.alpha != null && color!.alpha !== 1) {
+            values.push(color!.alpha);
         }
 
-        srgbComponentValues.push(values as number[]);
+        colors.push(processPowerlessComponents(arena, args[i]));
+        componentValues.push(values as number[]);
         // colors.push(args[i++]);
         i++;
 
@@ -288,11 +243,11 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
     // const lchSpaces: string[] = ["lch", "oklch"];
     const isLCHOrOKLCH: boolean = colorSpace === "lch" || colorSpace === "oklch";
 
-    i = srgbComponentValues.length;
+    i = componentValues.length;
 
     while (i--) {
         stack.push({
-            color: srgbComponentValues[i],
+            color: componentValues[i],
             alpha: percentages[i] as number,
         });
     }
@@ -349,10 +304,10 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
                 arena.resolveString(arena.stringValue[colorComponents[0][offset1 + 2]]) === "none") ||
             arena.flags[colorComponents[0][2]] & EnumAstNodeStatus.PowerlessColorComponent ||
             (isLCHOrOKLCH &&
-                (stack[stack.length - 1].color[1] === 0 ||
-                    stack[stack.length - 1].color[0] === 0 ||
-                    stack[stack.length - 1].color[0] ===
-                        colorRange[arena.colorType[colors[0]] === ColorType.LCH ? "lch" : "oklch"].l[1]))
+                isAchromatic(
+                    stack[stack.length - 1].color,
+                    colorRange[arena.colorType[colors[0]] === ColorType.LCH ? "lch" : "oklch"].l[1],
+                ))
         ) {
             stack[stack.length - 1].color[2] = stack[stack.length - 2].color[2]!;
         }
@@ -401,10 +356,10 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
                 arena.resolveString(arena.stringValue[colorComponents[currentIndex][offset1 + 2]]) === "none") ||
             arena.flags[colorComponents[currentIndex][offset1 + 2]] & EnumAstNodeStatus.PowerlessColorComponent ||
             (isLCHOrOKLCH &&
-                (r2.color[1] === 0 ||
-                    r2.color[0] === 0 ||
-                    r2.color[0] ===
-                        colorRange[arena.colorType[colors[currentIndex]] === ColorType.LCH ? "lch" : "oklch"].l[1]))
+                isAchromatic(
+                    r2.color,
+                    colorRange[arena.colorType[colors[currentIndex]] === ColorType.LCH ? "lch" : "oklch"].l[1],
+                ))
         ) {
             r2.color[2] = r1.color[2];
         }
@@ -469,19 +424,16 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
     }
 
     switch (colorSpace) {
+        // the xyz colors are not converted to lch: the hdr colors would lose information, see convertColor()
         case "xyz":
         case "xyz-d65":
         case "xyz-d50":
-            if (colorSpace === "xyz-d50") {
-                values = xyzd502lch(values[0], values[1], values[2], values[3]) as number[];
-            } else {
-                values = xyz2lchvalues(values[0], values[1], values[2], values[3]) as number[];
-            }
-
-            return arena.createColor(
-                "lch",
-                ColorType.LCH,
-                values.map((val: number) => arena.createToken(EnumToken.NumberTokenType, val)),
+            return valuesToken(
+                arena,
+                colorSpace === "xyz-d50" ? ColorType.XYZ_D50 : ColorType.XYZ_D65,
+                values.slice(0, 3),
+                values.length > 3 ? values[3] : null,
+                colors.some((color: Token): boolean => isHdrColor(arena, color)),
             );
 
         case "srgb":
@@ -528,8 +480,8 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
                 }
             }
 
-            const components: Token[] = values.map(
-                (v: number): Token => arena.createToken(EnumToken.NumberTokenType, v),
+            const components: Token[] = values.map((v: number): Token =>
+                arena.createToken(EnumToken.NumberTokenType, v),
             );
 
             if (colorSpace === "hsl") {
@@ -540,11 +492,7 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
                 arena.dataTypes[components[2]] = EnumToken.PercentageTokenType;
             }
 
-            return arena.createColor(
-                colorSpace,
-                ColorType[colorSpace.toUpperCase().replaceAll("-", "_") as keyof typeof ColorType],
-                components,
-            );
+            return arena.createColor(colorSpace, colorTypeOf(colorSpace) ?? ColorType.NONE, components);
     }
 
     return null;
@@ -571,7 +519,7 @@ function processPowerlessComponents(arena: AstArena, color: Token): Token {
             // https://www.w3.org/TR/css-color-4/#specifying-oklab-oklch
             const epsilon = arena.colorType[color] === ColorType.LCH ? 0.0015 : 0.000004;
 
-            if (values[0] < epsilon || Math.abs(values[0] - max) < epsilon) {
+            if (values[0] < epsilon || (max - epsilon < values[0] && values[0] < max + epsilon)) {
                 arena.resetToken(components[0], EnumToken.NumberTokenType, values[0] < epsilon ? 0 : max);
                 arena.resetToken(components[1], EnumToken.IdenTokenType, "none");
                 arena.resetToken(components[2], EnumToken.IdenTokenType, "none");

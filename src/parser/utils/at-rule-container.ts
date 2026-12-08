@@ -1,7 +1,7 @@
 import type { Token, ErrorDescription, ParserOptions } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
 import { buildExpression, evaluate } from "../../ast/math/expression.ts";
-import { EnumToken } from "../../ast/types.ts";
+import { EnumToken, Features } from "../../ast/types.ts";
 import { mFGT, mFLT, tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
 
 import { createValidationContext, matchAllSyntaxes, trimArray, withoutCommaWhitespace } from "../../validation/match.ts";
@@ -373,7 +373,7 @@ export function parseAtRuleContainerQueryList(
                             }
                             // calc() is computed, like in a media query: `(width >= calc(100px * 4))` is
                             // `(width>=400px)`
-                            if (options.computeCalcExpression) {
+                            if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                 for (let l = 0; l < values.length; l++) {
                                     if (
                                         arena.dataTypes[values[l]] === EnumToken.MathFunctionTokenType &&

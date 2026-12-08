@@ -1,4 +1,4 @@
-import { EnumToken, EnumAstNodeStatus, ColorType } from "../../../dist/ast/types.js";
+import { EnumToken, EnumAstNodeStatus, ColorType, Features } from "../../../dist/ast/types.js";
 import { Arena, AstArena, TokenField, arenaColumns } from "../../../dist/ast/arena.js";
 import { ARENA, ARENAID, AstArenaNode } from "../../../dist/ast/arena-node.js";
 import { parseDeclarations, parseString } from "../../../dist/parser/parse.js";
@@ -503,7 +503,7 @@ h1 { font-size: 2em }
         it("rendering does not modify the arena tree #17", async function () {
             const result = await parse(
                 ".a{color:rgb(255 0 0 / 50%);background:linear-gradient(to right, red 0%, blue 100%);width:calc(1px + 2px);.b{color:red}}",
-                { minify: false, expandNestingRules: false },
+                { features: Features.DEFAULT & ~Features.EXPAND_NESTING_RULES, minify: false },
             );
             const arena = result.arena;
             const children = arena.children(result.ast);
@@ -520,7 +520,7 @@ h1 { font-size: 2em }
             expect(arena.current).to.be.at.least(current);
 
             // copies (expandNestingRules, withParents) are rendered from a temporary stylesheet that is not attached to the tree
-            expect(render(arena, result.ast, { expandNestingRules: true }).code).equals(
+            expect(render(arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).code).equals(
                 ".a{color:#ff000080;background:linear-gradient(90deg,red,blue);width:calc(1px + 2px)}.a .b{color:red}",
             );
             expect(render(arena, nested, { withParents: true }).code).equals(".a{.b{color:red}}");
@@ -763,6 +763,36 @@ h1 { font-size: 2em }
             arena.compact();
             expect(arena.getCapacity()).to.be.at.most(capacity);
             expect(arena.getLastId()).equals(arena.current);
+        });
+
+        it("an error thrown into a walker ends the walk #22", async function () {
+            const result = await parse(".a { color: red; width: calc(1px + 2px) }", { minify: false });
+            const arena = result.arena;
+            const nodes = arena.walk(result.ast);
+
+            expect(nodes.next().done).equals(false);
+            expect(() => nodes.throw(new Error("stop"))).to.throw("stop");
+            expect(nodes.next().done).equals(true);
+
+            const values = arena.walkValues(arena.firstChild[arena.firstChild[result.ast]]);
+
+            expect(values.next().done).equals(false);
+            expect(() => values.throw(new Error("stop"))).to.throw("stop");
+            expect(values.next().done).equals(true);
+        });
+
+        it("the arena of a utf-8 css is transferable #23", async function () {
+            const result = await parse(new TextEncoder().encode('.été { content: "😀"; color: #ff0000 }'), { minify: false });
+            const expected = render(result.arena, result.ast).code;
+            const location = result.arena.getLocation(result.arena.firstChild[result.ast]);
+            const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
+            const message = structuredClone({ ast: result.ast, properties, transferables }, { transfer: transferables });
+            const copy = AstArena.fromTransferableArenaObjects(message.properties, message.transferables);
+
+            expect(expected).equals('.été{content:"😀";color:red}');
+            expect(render(copy, message.ast).code).equals(expected);
+            // the locations are utf-16 offsets
+            expect(copy.getLocation(copy.firstChild[message.ast])).deep.equals(location);
         });
     });
 }

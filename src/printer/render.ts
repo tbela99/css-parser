@@ -1,19 +1,23 @@
-import type {
-    AstNode,
-    ErrorDescription,
-    RenderOptions,
-    SourceLocation,
-    Token,
-} from "../@types/index.d.ts";
+import { keepsZeroUnit } from "../parser/declaration/remap.ts";
+import { colorTypeOf } from "../syntax/color/utils/color-type.ts";
+import type { AstNode, ErrorDescription, RenderOptions, SourceLocation, Token } from "../@types/index.d.ts";
 import { convertColor, getAngle } from "../syntax/color/color.ts";
 import { reduceHexValue } from "../syntax/color/hex.ts";
 import { hasWildCard, isInvalidColor } from "../syntax/color/utils/validate.ts";
-import { ColorType, EnumAstNodeStatus, EnumToken } from "../ast/types.ts";
+import { ColorType, EnumAstNodeStatus, EnumToken, Features } from "../ast/types.ts";
+import { resolveFeatures } from "../parser/feature-options.ts";
 import { SourceMap } from "./sourcemap.ts";
-import { anglePrecision, pseudoElements, urlTokenMatcher, isFunctionType, isWildCardType } from "../syntax/constants.ts";
+import {
+    anglePrecision,
+    pseudoElements,
+    urlTokenMatcher,
+    isFunctionType,
+    isWildCardType,
+} from "../syntax/constants.ts";
 import {
     isColor,
     isWhiteSpace,
+    minifyHdrNumber,
     minifyNumber,
     parseColor,
     reduceColorStops,
@@ -81,13 +85,6 @@ export class RenderMemo {
      * buffer is not rendered again
      */
     readonly values: Array<string | undefined> = [];
-    /**
-     * a cleared memo
-     */
-    static acquire(): RenderMemo {
-        return RenderMemo.free.pop() ?? new RenderMemo();
-    }
-
     /**
      * clear a memo that is no longer used and keep it for the next renders. the large memos (more than 4 MB) are not
      * kept: they are reclaimed by the garbage collector
@@ -235,7 +232,7 @@ function addSource(sourcemaps: SourceMapRecords, srcId: number): void {
  *
  * @internal
  */
-function resolveRenderOptions(options: RenderOptions): RenderOptions {
+function resolveRenderOptions(options: RenderOptions, warnings?: ErrorDescription[]): RenderOptions {
     const minify: boolean = options.minify ?? true;
     const beautify: boolean = options.beautify ?? !minify;
 
@@ -275,8 +272,11 @@ function resolveRenderOptions(options: RenderOptions): RenderOptions {
         options.convertColor = true;
     }
 
-    if (!("expandNestingRules" in options)) {
-        options.expandNestingRules = false;
+    // the deprecated option `expandNestingRules` sets the flag Features.EXPAND_NESTING_RULES, a warning is reported
+    const deprecations: ErrorDescription[] = resolveFeatures(options);
+
+    if (warnings != null) {
+        warnings.push(...deprecations);
     }
 
     if (!("preserveLicense" in options)) {
@@ -296,7 +296,9 @@ function resolveRenderOptions(options: RenderOptions): RenderOptions {
 /**
  * `CSS_PARSER_CHECK_SIZE`: the computed sizes are checked against the rendered sizes (tests)
  */
-const checkSize: boolean = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CSS_PARSER_CHECK_SIZE != null;
+const checkSize: boolean =
+    (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CSS_PARSER_CHECK_SIZE !=
+    null;
 
 export class NodeRenderer {
     /**
@@ -354,7 +356,7 @@ export class NodeRenderer {
         this.resolved = resolveRenderOptions(options);
         this.cache = new RenderCache(new RenderMemo(), this.resolved);
         this.direct =
-            !this.resolved.expandNestingRules &&
+            (this.resolved.features! & Features.EXPAND_NESTING_RULES) === 0 &&
             !this.resolved.withParents &&
             !this.resolved.sourcemap &&
             this.resolved.output == null;
@@ -402,7 +404,9 @@ export class NodeRenderer {
             );
 
             if (size !== writer.codeLength) {
-                throw new Error(`computed size of node ${node} (${size}) differs from its rendered size (${writer.codeLength})`);
+                throw new Error(
+                    `computed size of node ${node} (${size}) differs from its rendered size (${writer.codeLength})`,
+                );
             }
         }
 
@@ -457,13 +461,16 @@ export function doRender(
     } | null,
     memo?: RenderMemo | null,
 ): RenderResult {
-    options = resolveRenderOptions(options);
+    // the warnings of the deprecated options, reported in the errors of the result
+    const deprecations: ErrorDescription[] = [];
+
+    options = resolveRenderOptions(options, deprecations);
 
     // estimated from the node to render: the nodes rendered below may be copies
     const capacity: number = outputCapacity(arena, data);
 
     const expandNesting: boolean =
-        (options.expandNestingRules as boolean) &&
+        (options.features! & Features.EXPAND_NESTING_RULES) !== 0 &&
         (arena.dataTypes[data] === EnumToken.StyleSheetNodeType ||
             arena.dataTypes[data] === EnumToken.AtRuleNodeType ||
             arena.dataTypes[data] === EnumToken.RuleNodeType) &&
@@ -500,7 +507,7 @@ export function doRender(
     }
 
     const startTime: number = performance.now();
-    const errors: ErrorDescription[] = [];
+    const errors: ErrorDescription[] = deprecations;
     const sourcemap: SourceMap | null = options.sourcemap ? new SourceMap() : null;
     const sourcemaps: SourceMapRecords | null = options.sourcemap
         ? { sources: [], sourceIds: new Set(), maps: [] }
@@ -1293,6 +1300,20 @@ function calculationContext(arena: AstArena, token: Token): CalculationContext {
  * @param token
  * @param percentage
  */
+/**
+ * true if the zero of a token keeps its unit in the value of its declaration, see {@link keepsZeroUnit}
+ * @param arena
+ * @param token
+ */
+function keepsZeroUnitOf(arena: AstArena, token: Token): boolean {
+    const parent: number = arena.getParent(token);
+
+    return (
+        arena.dataTypes[parent] === EnumToken.DeclarationNodeType &&
+        keepsZeroUnit(arena.resolveString(arena.lowerStringId(arena.name[parent])), arena.dataTypes[token])
+    );
+}
+
 function isFlexBasis(arena: AstArena, token: Token, percentage: boolean): boolean {
     const parent: number = arena.getParent(token);
 
@@ -1670,7 +1691,10 @@ function nodeSize(
                 } else if (nodeType === EnumToken.CommentNodeType) {
                     const commentId: number = arena.stringValue[node];
 
-                    if (options.removeComments && (!options.preserveLicense || !arena.stringStartsWith(commentId, "/*!"))) {
+                    if (
+                        options.removeComments &&
+                        (!options.preserveLicense || !arena.stringStartsWith(commentId, "/*!"))
+                    ) {
                         continue;
                     }
 
@@ -2025,7 +2049,10 @@ function withoutUnitDenominator(arena: AstArena, tokens: Token[]): Token[] {
     const result: Token[] = [];
 
     for (let i = 0; i < tokens.length; i++) {
-        if (arena.dataTypes[tokens[i]] === EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[tokens[i]]) === "/") {
+        if (
+            arena.dataTypes[tokens[i]] === EnumToken.LiteralTokenType &&
+            arena.resolveString(arena.stringValue[tokens[i]]) === "/"
+        ) {
             let next: number = i + 1;
 
             while (next < tokens.length && arena.dataTypes[tokens[next]] === EnumToken.WhitespaceTokenType) {
@@ -2133,17 +2160,16 @@ function renderColor(
     reducer?: null | ((acc: string, curr: Token) => string),
     errors?: ErrorDescription[],
 ): string {
-    if (options.convertColor !== false) {
+    // the colors converted from the hdr colors are not converted again, see Features.HDR_COLORS
+    if (options.convertColor !== false && (arena.flags[token] & EnumAstNodeStatus.ColorFallback) === 0) {
         const value: Token | null = convertColor(
             arena,
             token,
-            typeof options.convertColor === "boolean"
-                ? ColorType.HEX
-                : (ColorType[
-                      (ColorType[options.convertColor ?? "HEX"] as string)
-                          ?.toUpperCase?.()
-                          .replaceAll?.("-", "_") as keyof typeof ColorType
-                  ] ?? ColorType.HEX),
+            typeof options.convertColor === "number" && ColorType[options.convertColor] != null
+                ? options.convertColor
+                : typeof options.convertColor === "string"
+                  ? (colorTypeOf(options.convertColor) ?? ColorType.HEX)
+                  : ColorType.HEX,
         );
 
         if (value != null) {
@@ -2199,7 +2225,10 @@ function renderColor(
     // the library write the alpha after the channels, without a `/`. the number of values of a substitution function
     // is not known: `rgb(var(--a) 0 0 0)` is not `rgb(var(--a) 0 0/0)`
     const useAlpha: boolean = wildCard
-        ? hasAlpha && isLegacy && count === 7 && arena.dataTypes[arena.firstToken[token]] !== EnumToken.CommaTokenType &&
+        ? hasAlpha &&
+          isLegacy &&
+          count === 7 &&
+          arena.dataTypes[arena.firstToken[token]] !== EnumToken.CommaTokenType &&
           arena.findToken(token, (arena: AstArena, t: Token) => arena.dataTypes[t] === EnumToken.CommaTokenType) != null
         : (hasAlpha && count === (isLegacy ? 7 : 4)) || ("color" === fnName && count === 5);
     let result: string = "";
@@ -2222,7 +2251,8 @@ function renderColor(
             result = result.trimEnd() + " ";
         } else if (
             arena.dataTypes[curr] === EnumToken.CommaTokenType ||
-            (arena.dataTypes[curr] === EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[curr]) === "/")
+            (arena.dataTypes[curr] === EnumToken.LiteralTokenType &&
+                arena.resolveString(arena.stringValue[curr]) === "/")
         ) {
             result = result.trimEnd() + (arena.dataTypes[curr] === EnumToken.CommaTokenType ? "," : "/");
         } else {
@@ -2697,17 +2727,28 @@ function renderToken(
 
                             if (arena.dataTypes[slice[i]] === EnumToken.IdenTokenType) {
                                 if (
-                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "farthest-corner") ||
+                                    equalsIgnoreCase(
+                                        arena.resolveString(arena.stringValue[slice[i]]),
+                                        "farthest-corner",
+                                    ) ||
                                     equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "ellipse")
                                 ) {
                                     i++;
                                 } else if (
-                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "closest-side") ||
-                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "closest-corner") ||
+                                    equalsIgnoreCase(
+                                        arena.resolveString(arena.stringValue[slice[i]]),
+                                        "closest-side",
+                                    ) ||
+                                    equalsIgnoreCase(
+                                        arena.resolveString(arena.stringValue[slice[i]]),
+                                        "closest-corner",
+                                    ) ||
                                     equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "farthest-side")
                                 ) {
                                     size.push(slice[i++]);
-                                } else if (equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "circle")) {
+                                } else if (
+                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "circle")
+                                ) {
                                     form.push(slice[i++]);
                                 }
 
@@ -2721,17 +2762,28 @@ function renderToken(
 
                             if (arena.dataTypes[slice[i]] === EnumToken.IdenTokenType) {
                                 if (
-                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "farthest-corner") ||
+                                    equalsIgnoreCase(
+                                        arena.resolveString(arena.stringValue[slice[i]]),
+                                        "farthest-corner",
+                                    ) ||
                                     equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "ellipse")
                                 ) {
                                     i++;
                                 } else if (
-                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "closest-side") ||
-                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "closest-corner") ||
+                                    equalsIgnoreCase(
+                                        arena.resolveString(arena.stringValue[slice[i]]),
+                                        "closest-side",
+                                    ) ||
+                                    equalsIgnoreCase(
+                                        arena.resolveString(arena.stringValue[slice[i]]),
+                                        "closest-corner",
+                                    ) ||
                                     equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "farthest-side")
                                 ) {
                                     size.push(slice[i++]);
-                                } else if (equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "circle")) {
+                                } else if (
+                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[slice[i]]), "circle")
+                                ) {
                                     form.push(slice[i++]);
                                 }
 
@@ -3175,9 +3227,14 @@ function renderToken(
 
                 // the angles of the gradients may be a unitless zero: the direction and the color stops are created by
                 // the minification, they are not attached to the gradient, see isUnitlessZeroAngle()
-                if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))) {
+                if (
+                    unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))
+                ) {
                     for (let i = 0; i < slice.length; i++) {
-                        if (arena.dataTypes[slice[i]] === EnumToken.AngleTokenType && arena.numericValue[slice[i]] === 0) {
+                        if (
+                            arena.dataTypes[slice[i]] === EnumToken.AngleTokenType &&
+                            arena.numericValue[slice[i]] === 0
+                        ) {
                             slice[i] = arena.createToken(EnumToken.NumberTokenType, 0);
                         }
                     }
@@ -3485,7 +3542,7 @@ function renderToken(
                 return (Object.is(arena.numericValue[token], -0) ? "-0" : "0") + uni;
             }
 
-            return options.minifyValues && perc === "0" && !isFlexBasis(arena, token, true)
+            return options.minifyValues && perc === "0" && !keepsZeroUnitOf(arena, token)
                 ? "0"
                 : perc.includes("/")
                   ? perc.replace("/", uni + "/")
@@ -3502,7 +3559,9 @@ function renderToken(
 
             return arena.hasFraction(token)
                 ? renderValue(arena, arena.getFraction(token), options, cache)
-                : minifyNumber(arena.numericValue[token]);
+                : arena.flags[token] & EnumAstNodeStatus.HdrPrecision
+                  ? minifyHdrNumber(arena.numericValue[token])
+                  : minifyNumber(arena.numericValue[token]);
 
         case EnumToken.InfinityTokenType:
             return "1/0";

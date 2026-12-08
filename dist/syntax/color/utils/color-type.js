@@ -5,7 +5,8 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { ColorType } from '../../../ast/types.js';
+import { EnumToken, ColorType } from '../../../ast/types.js';
+import { hdrColorTypes } from '../../constants.js';
 
 /**
  * Return the color type of the color components
@@ -19,9 +20,7 @@ function getColorType(arena, color) {
             return null;
         }
         return arena.colorType[color] === ColorType.COLOR_MIX
-            ? ColorType[arena.resolveString(arena.stringValue[token])
-                ?.toUpperCase?.()
-                ?.replace?.("-", "_")]
+            ? colorTypeOf(arena.resolveString(arena.stringValue[token]))
             : getColorType(arena, token);
     }
     return arena.colorType[color];
@@ -49,5 +48,89 @@ function colorTypeKey(type) {
 function colorTypeName(type) {
     return (colorTypeNames[type] ??= colorTypeKey(type).replaceAll("_", "-"));
 }
+/**
+ * the color types, by css name, see {@link colorTypeOf}
+ */
+const colorTypesByName = new Map();
+/**
+ * the color type of a css name, the inverse of {@link colorTypeName}: `display-p3-linear` is
+ * `ColorType.DISPLAY_P3_LINEAR`, `jzazbz` is `ColorType.JZAZBZ`. the name is case-insensitive. null if the name is
+ * not the name of a color type
+ * @param name
+ */
+function colorTypeOf(name) {
+    let type = colorTypesByName.get(name);
+    if (type === undefined) {
+        const value = ColorType[name.toUpperCase().replaceAll("-", "_")];
+        type = typeof value === "number" ? value : null;
+        colorTypesByName.set(name, type);
+    }
+    return type;
+}
+/**
+ * true if a token is an hdr color: `jzazbz()`, `jzczhz()`, `ictcp()`, `color(rec2100-pq …)`, `color(rec2100-hlg …)`,
+ * `color(rec2100-linear …)`, see {@link hdrColorTypes}, or a `color-mix()` that mixes an hdr color:
+ * `color-mix(in xyz-d65, jzazbz(.2 .01 -.02), red)`
+ * @param arena
+ * @param token
+ */
+function isHdrColor(arena, token) {
+    if (arena.dataTypes[token] !== EnumToken.ColorTokenType) {
+        return false;
+    }
+    if (hdrColorTypes.has(arena.colorType[token])) {
+        return true;
+    }
+    if (arena.colorType[token] === ColorType.COLOR_MIX) {
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            if (isHdrColor(arena, child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (arena.colorType[token] !== ColorType.COLOR) {
+        return false;
+    }
+    // the color space of `color()`: the first argument, the third of a relative color (`color(from red rec2100-pq r g
+    // b)`)
+    let space = arena.firstToken[token];
+    let index = 0;
+    for (; space !== 0; space = arena.nextSibling[space]) {
+        if (arena.dataTypes[space] === EnumToken.WhitespaceTokenType ||
+            arena.dataTypes[space] === EnumToken.CommentTokenType) {
+            continue;
+        }
+        if (index === 0 &&
+            arena.dataTypes[space] === EnumToken.IdenTokenType &&
+            arena.resolveString(arena.lowerStringId(arena.stringValue[space])) === "from") {
+            index = -2;
+        }
+        if (index++ === 0) {
+            break;
+        }
+    }
+    if (space === 0 || arena.dataTypes[space] !== EnumToken.IdenTokenType) {
+        return false;
+    }
+    const type = colorTypeOf(arena.resolveString(arena.stringValue[space]));
+    return type != null && hdrColorTypes.has(type);
+}
+/**
+ * replace the color space `xyz-d65` of a `color()` or a `color-mix()` with its alias `xyz`: `color(xyz-d65 .1 .2 .3)`
+ * is `color(xyz .1 .2 .3)`, `color-mix(in xyz-d65, red, blue)` is `color-mix(in xyz, red, blue)`. the other identifiers
+ * of their arguments are not `xyz-d65` (from, in, the channel keywords, the hue interpolation method)
+ * @param arena
+ * @param token a color function
+ */
+function aliasColorSpace(arena, token) {
+    for (let arg = arena.firstToken[token]; arg !== 0; arg = arena.nextSibling[arg]) {
+        if (arena.dataTypes[arg] === EnumToken.IdenTokenType &&
+            arena.resolveString(arena.lowerStringId(arena.stringValue[arg])) === "xyz-d65") {
+            arena.stringValue[arg] = arena.internString("xyz");
+            return;
+        }
+    }
+}
 
-export { colorTypeKey, colorTypeName, getColorType };
+export { aliasColorSpace, colorTypeKey, colorTypeName, colorTypeOf, getColorType, isHdrColor };

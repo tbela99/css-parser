@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
-import { EnumToken } from '../../ast/types.js';
+import { EnumToken, Features } from '../../ast/types.js';
 import { buildExpression, evaluate } from '../../ast/math/expression.js';
 import { gcd } from '../../ast/math/math.js';
 import { isFunctionDefType, mediaTypes, tokensfuncDefMap, mFLT, mFGT } from '../../syntax/constants.js';
@@ -335,7 +335,7 @@ function parseMediaqueryList(arena, stream, options) {
                                 const name = arena.resolveString(arena.stringValue[filteredNames[0]]);
                                 const mfInfo = getMFInfo(name);
                                 for (const val of [left, right]) {
-                                    if (options.computeCalcExpression) {
+                                    if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                         if (mfInfo == null ||
                                             (mfInfo.type !== MediaFeatureType.KeywordType &&
                                                 mfInfo.type !== MediaFeatureType.StringType)) {
@@ -360,7 +360,7 @@ function parseMediaqueryList(arena, stream, options) {
                                         const filteredValues = val.filter((n) => arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
                                             arena.dataTypes[n] !== EnumToken.CommentTokenType);
                                         if (filteredValues.length === 3) {
-                                            if (options.computeCalcExpression) {
+                                            if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                                 const div = gcd(arena.numericValue[filteredValues[0]], arena.numericValue[filteredValues[2]]);
                                                 if (div > 1) {
                                                     arena.numericValue[filteredValues[0]] =
@@ -438,7 +438,7 @@ function parseMediaqueryList(arena, stream, options) {
                                 arena.dataTypes[n] !== EnumToken.CommentTokenType);
                             const name = arena.resolveString(arena.stringValue[filteredNames[0]]);
                             const mfInfo = getMFInfo(name);
-                            if (options.computeCalcExpression) {
+                            if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                 if (mfInfo == null ||
                                     (mfInfo.type !== MediaFeatureType.KeywordType &&
                                         mfInfo.type !== MediaFeatureType.StringType)) {
@@ -490,7 +490,7 @@ function parseMediaqueryList(arena, stream, options) {
                                 const filteredValues = val.filter((n) => arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
                                     arena.dataTypes[n] !== EnumToken.CommentTokenType);
                                 if (filteredValues.length === 3) {
-                                    if (options.computeCalcExpression) {
+                                    if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                         const div = gcd(arena.numericValue[filteredValues[0]], arena.numericValue[filteredValues[2]]);
                                         if (div > 1) {
                                             arena.numericValue[filteredValues[0]] =

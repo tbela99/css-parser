@@ -14,11 +14,12 @@ import type {
     RenderOptions,
     Token,
 } from "../@types/index.d.ts";
-import { EnumAstNodeStatus, EnumToken, MergeRulesEnum } from "./types.ts";
+import { EnumAstNodeStatus, EnumToken, MergeRulesEnum, Features } from "./types.ts";
 import type { AstArena } from "./arena.ts";
 import { StringBuilder, StringFlag, StringSource } from "./strings.ts";
 import { isFunction, isIdent, isIdentStart, isWhiteSpace } from "../syntax/syntax.ts";
 import { FeatureWalkMode } from "./features/type.ts";
+import { resolveFeatures } from "../parser/feature-options.ts";
 import { moveResult } from "./mixins/utils.ts";
 import { trimArray } from "../validation/match.ts";
 import { combinators } from "../syntax/constants.ts";
@@ -80,24 +81,27 @@ export function minify(
 
     let { sourcemap, module, ...options2 } = options as ParserOptions;
 
-    if (!((options2 as MinifyFeatureOptions).features != null)) {
+    if (!((options2 as MinifyFeatureOptions).featureList != null)) {
         options2 = {
             removeDuplicateDeclarations: true,
-            computeShorthand: true,
-            computeCalcExpression: true,
-            removePrefix: false,
-            features: [] as Function[],
+            features: Features.DEFAULT,
+            featureList: [] as Function[],
             ...options2,
         } as MinifyFeatureOptions;
+
+        // the deprecated options of the features set their flag, see FeaturesEnum
+        const deprecations: ErrorDescription[] = resolveFeatures(options2);
+
+        errors?.push(...deprecations);
 
         for (const feature of features) {
             feature.register(options2);
         }
 
-        options2.features!.sort((a: MinifyFeature, b: MinifyFeature): number => a.ordering - b.ordering);
+        options2.featureList!.sort((a: MinifyFeature, b: MinifyFeature): number => a.ordering - b.ordering);
     }
 
-    for (const feature of options2!.features as MinifyFeature[]) {
+    for (const feature of options2!.featureList as MinifyFeature[]) {
         if (feature.processMode & FeatureWalkMode.Pre) {
             preprocess = true;
         }
@@ -133,7 +137,7 @@ export function minify(
 
             replacement = node;
 
-            for (const feature of options2.features as MinifyFeature[]) {
+            for (const feature of options2.featureList as MinifyFeature[]) {
                 if ((feature.processMode & mode) === 0 || (feature.accept != null && !feature.accept.has(typ))) {
                     continue;
                 }
@@ -175,7 +179,7 @@ export function minify(
             }
         }
 
-        for (const feature of options2.features as MinifyFeature[]) {
+        for (const feature of options2.featureList as MinifyFeature[]) {
             if (feature.processMode & mode && "cleanup" in feature) {
                 // @ts-ignore
                 feature.cleanup(arena, ast, options2, context, mode);

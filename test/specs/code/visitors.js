@@ -1,4 +1,4 @@
-import { ColorType, EnumToken } from "../../../dist/ast/types.js";
+import { ColorType, EnumToken, Features } from "../../../dist/ast/types.js";
 import { WalkerEvent } from "../../../dist/ast/types.js";
 
 export function run(
@@ -137,8 +137,8 @@ body {
 }
 `;
             const options = {
+                features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                 beautify: true,
-                inlineCssVariables: true,
                 resolveImport: true,
                 visitor: {
                     StyleSheetNodeType: async (arena, node) => {
@@ -213,7 +213,7 @@ html,body {
 }
 `;
             const options = {
-                removePrefix: true,
+                features: Features.DEFAULT | Features.PREFIXES,
                 beautify: true,
                 visitor: {
                     KeyframesAtRule: {
@@ -377,8 +377,8 @@ body {
 }
 `;
             const options = {
+                features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                 beautify: true,
-                inlineCssVariables: true,
                 resolveImport: true,
                 visitor: {
                     StyleSheetNodeType: {
@@ -464,7 +464,7 @@ html,body {
 }
 `;
             const options = {
-                removePrefix: true,
+                features: Features.DEFAULT | Features.PREFIXES,
                 beautify: true,
                 visitor: {
                     Rule: {
@@ -612,7 +612,7 @@ html,body {
 }
 `;
             const options = {
-                removePrefix: true,
+                features: Features.DEFAULT | Features.PREFIXES,
                 beautify: true,
                 visitor: [
                     {
@@ -676,7 +676,7 @@ html,body {
             }
 `;
             const options = {
-                removePrefix: true,
+                features: Features.DEFAULT | Features.PREFIXES,
                 beautify: true,
                 visitor: function Rule(arena, node) {
                     arena.setSelector(node, ".ruled");

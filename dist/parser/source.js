@@ -64,13 +64,6 @@ class SourceFile {
         this.lineStarts.utf8 = typeof text === "string" ? null : text;
     }
     /**
-     * Update source content
-     * @param content
-     */
-    append(content) {
-        this.content += content;
-    }
-    /**
      * set input source map
      * @param inputSourceMap
      */
