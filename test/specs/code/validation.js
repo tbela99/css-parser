@@ -1018,7 +1018,7 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
     describe("attr()", function () {
         it("attr() token type #1", function () {
             const arena = new AstArena();
-            const [token] = parseString(arena, "ATTR(data-x type(<length>), 1px)");
+            const [token] = parseString(arena, "ATTR(data-x type(<length>), 1px)").tokens;
 
             expect(arena.dataTypes[token]).equals(EnumToken.AttrFunctionTokenType);
             expect(arena.resolveString(arena.stringValue[token])).equals("attr");

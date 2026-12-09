@@ -18,7 +18,7 @@ import { srgb2hwb } from "./hwb.ts";
 import { srgb2cmykvalues } from "./cmyk.ts";
 import { hlgToLinear, linearToHlg, linearToPq, pqToLinear, REC2100_TO_XYZ_D65, XYZ_D65_TO_REC2100 } from "./rec2100.ts";
 import { JZ_PARAMS, jzazbzToLms, LMS_TO_XYZ_JZ, lmsToJzazbz, XYZ_TO_LMS_JZ } from "./jzazbz.ts";
-import { ictcpToLms, LMS_TO_XYZ_ICTCP, lmsToIctcp, XYZ_TO_LMS_ICTCP } from "./ictp.ts";
+import { ictcpToLms, lmsToIctcp } from "./ictp.ts";
 import { HDR_REFERENCE_WHITE } from "./utils/pq.ts";
 
 // the chroma below which the hue is powerless: css color 4 (lch, oklch) and css color hdr 1 (jzczhz)
@@ -509,6 +509,20 @@ const jzazbzLms: ColorSpace = anchor(
     scale(multiply(JZ_PRECOMPENSATION_INVERSE, LMS_TO_XYZ_JZ), 1 / HDR_REFERENCE_WHITE),
     scale(multiply(XYZ_TO_LMS_JZ, JZ_PRECOMPENSATION), HDR_REFERENCE_WHITE),
 );
+// the absolute xyz-d65 (cd/m²) to the lms of ictcp (ITU-R BT.2100, with the crosstalk matrix), see ictp.ts
+const XYZ_TO_LMS_ICTCP: Matrix = [
+    [ 0.359283259012122,  0.697605114777950, -0.035891593232029],
+    [-0.192080846370499,  1.100476797037432,  0.075374865851912],
+    [ 0.007079784460748,  0.074839666218637,  0.843326545389877],
+];
+
+// the inverse of XYZ_TO_LMS_ICTCP
+const LMS_TO_XYZ_ICTCP: Matrix = [
+    [ 2.070152218389422, -1.3263473389671558,  0.20665104762940548],
+    [ 0.3647385209748065,  0.6805660249472277, -0.04530454592203482],
+    [-0.049747207535812826, -0.049260966696613666,  1.1880659249923036],
+];
+
 const ictcpLms: ColorSpace = anchor(
     "ictcp-lms",
     scale(LMS_TO_XYZ_ICTCP, 1 / HDR_REFERENCE_WHITE),

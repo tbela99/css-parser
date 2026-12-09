@@ -216,7 +216,7 @@ export class ModelContext {
      */
     template(value: string): Token[] {
         return this.significant(
-            this.memo == null ? parseString(this.arena, value) : this.memo.template(this.arena, value),
+            this.memo == null ? parseString(this.arena, value).tokens : this.memo.template(this.arena, value),
         );
     }
 

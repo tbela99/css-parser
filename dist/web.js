@@ -21,7 +21,7 @@ import { validateSyncArguments, parseResult } from './utils/sync.js';
 import { renderFeatures } from './parser/feature-options.js';
 export { minify } from './ast/minify.js';
 export { convertColor } from './syntax/color/color.js';
-export { isOkLabClose, okLabDistance } from './syntax/color/utils/distance.js';
+export { hdr1ColorDistance, isHDR1ColorClose, isOkLabClose, okLabDistance } from './syntax/color/utils/distance.js';
 export { Arena, AstArena, TokenField, arenaColumns } from './ast/arena.js';
 export { ARENA, ARENAID, AstArenaNode } from './ast/arena-node.js';
 export { SourceMap } from './printer/sourcemap.js';

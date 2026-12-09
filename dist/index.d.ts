@@ -10596,14 +10596,39 @@ declare function parseDeclarations(declaration: string): ParsedDeclarations;
  */
 declare function parseDeclarations(declaration: string, arena: AstArena): ParsedDeclarations;
 /**
- * Parse css string and return an array of tokens
- * @param arena
- * @param src
- * @param options
- *    - parseColor: parse identifiers as colors
- *    - src: source url used for source map
- * @param errors capture parse errors in the provided array
-
+ * the options of {@link parseString}
+ */
+interface ParseStringOptions {
+    /**
+     * the source url, used by the source maps
+     */
+    src?: string;
+    /**
+     * parse the identifiers and the color functions as colors. the default is `true`
+     */
+    parseColor?: boolean;
+}
+/**
+ * the tokens parsed by {@link parseString}
+ */
+interface ParsedString {
+    /**
+     * the arena the tokens are allocated in: the arena given to {@link parseString}, or a new arena
+     */
+    arena: AstArena;
+    /**
+     * the tokens, in their order. the whitespace tokens are kept
+     */
+    tokens: Token[];
+}
+/**
+ * Parse a css value into tokens allocated in the given arena.
+ *
+ * @param arena the arena the tokens are allocated in
+ * @param src the css value
+ * @param options the options, see {@link ParseStringOptions}. `null` and `undefined` are `{parseColor: true}`
+ * @param errors the parse errors are added to this array
+ * @returns the arena and the tokens
  *
  * Example:
  *
@@ -10611,17 +10636,31 @@ declare function parseDeclarations(declaration: string, arena: AstArena): Parsed
  * import {AstArena, parseString} from '@tbela99/css-parser';
  *
  * const arena = new AstArena();
- * let tokens = parseString(arena, 'body { color: red; }');
- * console.log(tokens.map((token) => arena.toObject(token)));
+ * const {tokens} = parseString(arena, 'linear-gradient(to bottom, white, black) #c322c980');
  *
- * tokens = parseString(arena, '#c322c980');
  * console.log(tokens.map((token) => arena.toObject(token)));
  * ```
  */
-declare function parseString(arena: AstArena, src: string, options?: {
-    src?: string;
-    parseColor?: boolean;
-} | null, errors?: ErrorDescription[]): Token[];
+declare function parseString(arena: AstArena, src: string, options?: ParseStringOptions | null, errors?: ErrorDescription[]): ParsedString;
+/**
+ * Parse a css value into tokens allocated in a new arena.
+ *
+ * @param src the css value
+ * @param options the options, see {@link ParseStringOptions}. `null` and `undefined` are `{parseColor: true}`
+ * @param errors the parse errors are added to this array
+ * @returns the new arena and the tokens
+ *
+ * Example:
+ *
+ * ```ts
+ * import {parseString, renderValue} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens} = parseString('color-mix(in srgb, red, blue) 1px');
+ *
+ * console.log(tokens.map((token) => renderValue(arena, token)).join(''));
+ * ```
+ */
+declare function parseString(src: string, options?: ParseStringOptions | null, errors?: ErrorDescription[]): ParsedString;
 
 /**
  * render ast token. identical constructs (colors and tokens with sub tokens: functions, parentheses, binary
@@ -10654,25 +10693,105 @@ declare function renderValue(arena: AstArena, token: Token, options?: RenderOpti
 declare function convertColor(arena: AstArena, token: Token, to: ColorType): Token | null;
 
 /**
- * Calculate the distance between two okLab colors.
+ * Calculate the distance between two colors in the oklab color space: the euclidean distance of their L, a, b values
+ * and their alpha. The colors are converted to oklab, from any color space but the hdr color spaces.
  *
- * @private
  * {@link https://drafts.csswg.org/css-color-4/#comparing-color-values}
- * @param arena
- * @param color1
- * @param color2
+ *
+ * ```ts
+ * import {parseString, okLabDistance} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens: [orange, , other]} = parseString('#ff8000 #ff8001');
+ *
+ * console.log(okLabDistance(arena, orange, other)); // 0.00018
+ * ```
+ *
+ * @param arena the arena of the colors
+ * @param color1 the first color
+ * @param color2 the second color
+ * @returns the distance, null if a color cannot be converted (`currentcolor`, `var()`, an hdr color)
  */
 declare function okLabDistance(arena: AstArena, color1: Token, color2: Token): number | null;
 /**
- * Check if two colors are close in okLab space.
- * @param arena
- * @param color1
- * @param color2
- * @param threshold
+ * Check whether two colors are close in the oklab color space: each of their L, a, b values and their alpha (an omitted
+ * alpha is 1) differ by at most `threshold`, see {@link okLabDistance}. With the default threshold, this is the color
+ * comparison of css color 4: the colors are converted to oklab, and they are equal when all their components,
+ * including the alpha, compare as equal using the standardized oklab ε of 0.00001.
  *
- * @private
+ * {@link https://www.w3.org/TR/css-color-4/#comparing-color-values}
+ *
+ * ```ts
+ * import {parseString, isOkLabClose} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens: [orange, , other, , red, , translucent]} = parseString('#ff8000 #ff8001 red #ff000080');
+ *
+ * console.log(isOkLabClose(arena, orange, other)); // false
+ * console.log(isOkLabClose(arena, orange, other, 0.001)); // true
+ * console.log(isOkLabClose(arena, red, translucent)); // false: the alpha differs
+ * ```
+ *
+ * @param arena the arena of the colors
+ * @param color1 the first color
+ * @param color2 the second color
+ * @param threshold the maximum difference of each component. the default is `1e-5`, the standardized oklab ε of css
+ * color 4 ({@link https://www.w3.org/TR/css-color-4/#comparing-color-values}): the colors are the same color
+ * @returns false if a color cannot be converted
  */
 declare function isOkLabClose(arena: AstArena, color1: Token, color2: Token, threshold?: number): boolean;
+/**
+ * Calculate the distance between two colors with the deltaE ITP (ΔE<sub>ITP</sub>) of css color hdr 1. The colors are
+ * converted to ICtCp, from any color space: the hdr colors (`ictcp()`, `jzazbz()`, `jzczhz()`, `color(rec2100-pq …)`,
+ * `color(rec2100-hlg …)`, `color(rec2100-linear …)`) and the sdr colors. A distance of 1 is a just noticeable
+ * difference.
+ *
+ * The alpha is part of the distance, like in {@link okLabDistance}: when a color has an alpha, the difference of the
+ * alphas (an omitted alpha is 1) is added to the root sum of squares, and scaled by 720 with the other terms. The alpha
+ * is not part of ITU-R BT.2124: `red` and `#ff000080` are 360 apart, two opaque colors keep the deltaE ITP of the
+ * recommendation.
+ *
+ * {@link https://drafts.csswg.org/css-color-hdr-1/#deltaEITP}
+ *
+ * ```ts
+ * import {parseString, hdr1ColorDistance} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens: [pq, , ictcp]} = parseString('color(rec2100-pq .58 0 0) ictcp(44.6% -.129 .399)');
+ *
+ * console.log(hdr1ColorDistance(arena, pq, ictcp)); // 0.353896
+ *
+ * const {tokens: [red, , translucent]} = parseString(arena, 'red #ff000080');
+ *
+ * console.log(hdr1ColorDistance(arena, red, translucent)); // 360: the alpha differs by 0.5
+ * ```
+ *
+ * @param arena the arena of the colors
+ * @param color1 the reference color
+ * @param color2 the sample color
+ * @returns the distance, null if a color cannot be converted (`currentcolor`, `var()`)
+ */
+declare function hdr1ColorDistance(arena: AstArena, color1: Token, color2: Token): number | null;
+/**
+ * Check whether two colors are close with the deltaE ITP of css color hdr 1, see {@link hdr1ColorDistance}.
+ *
+ * ```ts
+ * import {parseString, isHDR1ColorClose} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens: [pq, , ictcp]} = parseString('color(rec2100-pq .58 0 0) ictcp(44.6% -.129 .399)');
+ *
+ * console.log(isHDR1ColorClose(arena, pq, ictcp)); // true: the distance is less than 1
+ * console.log(isHDR1ColorClose(arena, pq, ictcp, .1)); // false
+ * ```
+ *
+ * @param arena the arena of the colors
+ * @param color1 the reference color
+ * @param color2 the sample color
+ * @param threshold the maximum distance. the default is 1, the just noticeable difference of the metric: Recommendation
+ * ITU-R BT.2124-0, Annex 1 ({@link https://www.itu.int/rec/R-REC-BT.2124-0-201901-I}) scales ΔE<sub>ITP</sub> by 720 so
+ * that a distance of 1 is a just noticeable difference, css color hdr 1 uses the same formula
+ * ({@link https://drafts.csswg.org/css-color-hdr-1/#deltaEITP}). two colors whose distance is at most 1 cannot be told
+ * apart
+ * @returns false if a color cannot be converted
+ */
+declare function isHDR1ColorClose(arena: AstArena, color1: Token, color2: Token, threshold?: number): boolean;
 
 /**
  * parse a css value definition syntax (webref)
@@ -11020,5 +11139,5 @@ declare function transform(options: ParseInputStreamOptions & TransformOptions):
  */
 declare function transform(options: ParseInputFileOptions & TransformOptions): Promise<TransformResult>;
 
-export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, ColorType, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, arenaColumns, convertColor, dirname, hdrColorTypes, hdrConversionColorType, isOkLabClose, load, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, render, renderValue, resolve, transform, transformSync, version };
-export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, CheckVisitorSyncTokenMap, CheckVisitorTokenMap, CodeUnits, CssInput, ExactKeys, MinifyOptions, ParsedDeclarations, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, RemapUnitsType, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationValueRangeMatch };
+export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, ColorType, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, arenaColumns, convertColor, dirname, hdr1ColorDistance, hdrColorTypes, hdrConversionColorType, isHDR1ColorClose, isOkLabClose, load, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, render, renderValue, resolve, transform, transformSync, version };
+export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, CheckVisitorSyncTokenMap, CheckVisitorTokenMap, CodeUnits, CssInput, ExactKeys, MinifyOptions, ParseStringOptions, ParsedDeclarations, ParsedString, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, RemapUnitsType, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationValueRangeMatch };

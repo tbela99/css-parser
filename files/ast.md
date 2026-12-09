@@ -306,13 +306,14 @@ console.debug(arena.toPlainObject(calc)); // {typ: EnumToken.MathFunctionTokenTy
 console.debug(arena.toObject(expression).l.val); // 1
 ```
 
-[parseString()](../docs/functions/node.parseString.html) parses a css value into tokens allocated in the given arena:
+[parseString()](../docs/functions/node.parseString.html) parses a css value into tokens allocated in the given arena,
+or in a new arena when the arena is omitted. It returns the arena and the tokens (`{arena, tokens}`):
 
 ```ts
 import {AstArena, EnumToken, parseString} from '@tbela99/css-parser';
 
 const arena = new AstArena();
-const tokens = parseString(arena, 'linear-gradient(to bottom, white, black) red');
+const {tokens} = parseString(arena, 'linear-gradient(to bottom, white, black) red');
 
 console.debug(tokens.map((t) => EnumToken[arena.getType(t)])); // ['ImageFunc', 'Whitespace', 'Color']
 console.debug(arena.tokens(tokens[0]).map((t) => arena.str(t))); // ['to', '', 'bottom', '', 'white', '', 'black']

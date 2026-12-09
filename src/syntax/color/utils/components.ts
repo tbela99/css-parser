@@ -5,6 +5,20 @@ import { COLORS_NAMES, isSubstitutionType } from "../../constants.ts";
 import { expandHexValue } from "../hex.ts";
 import { equalsIgnoreCase, lowercase } from "../../../parser/utils/text.ts";
 
+/**
+ * the arguments of a color as tokens, without the whitespace, the comments, the commas and the `/` of the alpha. the
+ * tokens are not converted: their numeric value is read with `getNumber()`, `getAngle()`, or `colorValues()` for the
+ * channels of the color in its color space.
+ *
+ * - a hex or named color: new number tokens, the red, green and blue channels (0 - 255) and the alpha (0 - 1)
+ * - a color function: its arguments, in their order. the color space of `color()` is the first token:
+ *   `color(rec2100-pq .58 0 0)` is `rec2100-pq`, `.58`, `0`, `0`. `ictcp(44.6% -.129 .399)` is `44.6%`, `-.129`, `.399`
+ *
+ * @param arena the arena of the color
+ * @param token the color
+ * @returns the tokens, null for `currentcolor` and when an argument is substituted (`var()`, `env()`, `attr()`, `if()`,
+ * a custom function)
+ */
 export function getColorComponents(arena: AstArena, token: Token): Token[] | null {
     if (arena.colorType[token] === ColorType.HEX || arena.colorType[token] === ColorType.LIT) {
         const val: string = arena.resolveString(arena.stringValue[token]);

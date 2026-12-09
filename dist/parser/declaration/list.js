@@ -175,7 +175,7 @@ class DeclarationMemo {
     template(arena, value) {
         let template = this.parsed.get(value);
         if (template === undefined) {
-            template = parseString(arena, value);
+            template = parseString(arena, value).tokens;
             this.parsed.set(value, template);
         }
         return template;

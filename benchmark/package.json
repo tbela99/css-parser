@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@stacksjs/ts-css": "^0.3.29",
-    "@tbela99/css-parser": "github:tbela99/css-parser#20ffb5e",
+    "@tbela99/css-parser": "github:tbela99/css-parser#756a6da",
     "@tbela99/rust-css-parser-napi": "^2.5.0",
     "@tbela99/rust-css-parser-wasm": "^2.5.0",
     "clean-css": "^5.3.3",

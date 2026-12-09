@@ -74,7 +74,7 @@ function isFunctionType(type) {
  */
 const epsilon = 1e-5;
 /**
- * Color distance precision
+ * Color distance precision: the standardized oklab ε of css color 4 (https://www.w3.org/TR/css-color-4/#comparing-color-values), the default threshold of `isOkLabClose()`
  */
 const colorDistancePrecision = epsilon;
 /**

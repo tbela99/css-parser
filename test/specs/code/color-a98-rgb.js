@@ -257,10 +257,7 @@ export function run(describe, expect, it, transform, parse, render) {
                             typ: EnumToken.LiteralTokenType,
                             val: "/"
                         },
-                        {
-                            typ: EnumToken.PercentageTokenType,
-                            val: 50
-                        }
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.COLOR
                 }
@@ -596,19 +593,19 @@ export function run(describe, expect, it, transform, parse, render) {
         
         it('lch to a98-rgb #18', function () {
             const arena = new AstArena();
-            return expect(isOkLabClose(arena, parseString(arena, 'lch(40.03718216996103 69.23357411387173 34.75200047889167/50%)')[0],  parseString(arena, 'color(a98-rgb .601473 .15253 .15253/50%)')[0]
+            return expect(isOkLabClose(arena, parseString(arena, 'lch(40.03718216996103 69.23357411387173 34.75200047889167/50%)').tokens[0],  parseString(arena, 'color(a98-rgb .601473 .15253 .15253/50%)').tokens[0]
             )).equals(true);
         });
         
         it('srgb to a98-rgb #19', function () {
             const arena = new AstArena();
-            return expect(isOkLabClose(arena, parseString(arena, 'color(srgb .701961 .133333 .133333/50%)')[0],  parseString(arena, 'color(a98-rgb .601473 .15253 .15253/50%)')[0]
+            return expect(isOkLabClose(arena, parseString(arena, 'color(srgb .701961 .133333 .133333/50%)').tokens[0],  parseString(arena, 'color(a98-rgb .601473 .15253 .15253/50%)').tokens[0]
             )).equals(true);
         });
         
         it('srgb to a98-rgb #20', function () {
             const arena = new AstArena();
-            return expect(isOkLabClose(arena, convertColor(arena, parseString(arena, 'color(srgb .701961 .133333 .133333/50%)')[0], ColorType.A98_RGB),  parseString(arena, 'color(a98-rgb .601473 .15253 .15253/50%)')[0]
+            return expect(isOkLabClose(arena, convertColor(arena, parseString(arena, 'color(srgb .701961 .133333 .133333/50%)').tokens[0], ColorType.A98_RGB),  parseString(arena, 'color(a98-rgb .601473 .15253 .15253/50%)').tokens[0]
             )).equals(true);
         });
     });

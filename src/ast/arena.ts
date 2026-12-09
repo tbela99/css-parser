@@ -3967,7 +3967,7 @@ export class AstArena extends Arena {
      * @param replace
      */
     replaceCompound(input: string, replace: string): string {
-        const tokens: Token[] = parseString(this, input);
+        const tokens: Token[] = parseString(this, input).tokens;
 
         // inlined: this.walkValues(tokens)
         for (const t of new ValueWalker(this, tokens)) {

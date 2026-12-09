@@ -1,4 +1,4 @@
-import { okLabDistance } from "../../../dist/syntax/color/utils/distance.js";
+import { isOkLabClose, okLabDistance } from "../../../dist/syntax/color/utils/distance.js";
 import { parseString } from "../../../dist/parser/parse.js";
 import { AstArena } from "../../../dist/ast/arena.js";
 import { convertColor } from "../../../dist/syntax/color/color.js";
@@ -1838,21 +1838,33 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
         return expect(
             okLabDistance(
                 arena,
-                parseString(arena, "color(srgb .651595 .412381 .000822)")[0],
-                parseString(arena, "color-mix(red, green)")[0],
+                parseString(arena, "color(srgb .651595 .412381 .000822)").tokens[0],
+                parseString(arena, "color-mix(red, green)").tokens[0],
             ),
         ).equals(0);
     });
 
+    it("isOkLabClose() compares the alpha: css color 4, the standardized oklab epsilon", function () {
+        const [red, , opaque, , translucent, , close] = parseString(arena, "red #f00f #ff000080 rgb(255 0 0 / 0.501965)").tokens;
+
+        // an omitted alpha is 1
+        expect(isOkLabClose(arena, red, opaque)).equals(true);
+        expect(isOkLabClose(arena, red, translucent)).equals(false);
+        expect(isOkLabClose(arena, red, translucent, 0.5)).equals(true);
+        // the alphas differ by less than 1e-5
+        expect(isOkLabClose(arena, parseString(arena, "rgb(255 0 0 / 0.501960784314)").tokens[0], close)).equals(true);
+        expect(isOkLabClose(arena, parseString(arena, "rgb(255 0 0 / 0.5)").tokens[0], close)).equals(false);
+    });
+
     it("color distance #140", function () {
-        return expect(okLabDistance(arena, parseString(arena, "currentColor")[0], parseString(arena, "color-mix(red, green)")[0])).equals(
+        return expect(okLabDistance(arena, parseString(arena, "currentColor").tokens[0], parseString(arena, "color-mix(red, green)").tokens[0])).equals(
             null,
         );
     });
 
     it("color distance #141", function () {
         return expect(
-            okLabDistance(arena, parseString(arena, "color(srgb .651595 .412381 .000822)")[0], parseString(arena, "currentcolor")[0]),
+            okLabDistance(arena, parseString(arena, "color(srgb .651595 .412381 .000822)").tokens[0], parseString(arena, "currentcolor").tokens[0]),
         ).equals(null);
     });
 
@@ -1860,8 +1872,8 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
         return expect(
             okLabDistance(
                 arena,
-                parseString(arena, "color(srgb .651595 .412381 .000822)")[0],
-                parseString(arena, "color-mix(red, var(--color))")[0],
+                parseString(arena, "color(srgb .651595 .412381 .000822)").tokens[0],
+                parseString(arena, "color-mix(red, var(--color))").tokens[0],
             ),
         ).equals(null);
     });
@@ -2294,7 +2306,7 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
                 ["rgb(var(--a) 0 / .5)", false],
                 ["rgb(from red r g b / alpha)", false],
             ]) {
-                const [token] = parseString(arena, color);
+                const [token] = parseString(arena, color).tokens;
 
                 expect(arena.dataTypes[token], color).equals(EnumToken.ColorTokenType);
                 expect((arena.flags[token] & EnumAstNodeStatus.ValidationFailed) !== 0, color).equals(invalid);
@@ -2335,7 +2347,7 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
                 ["rgb(--fn() 0 0)", false],
                 ["color(from red --custom a b c d)", false],
             ]) {
-                const [token] = parseString(arena, color);
+                const [token] = parseString(arena, color).tokens;
 
                 expect(isColor(arena, token), color).equals(convertible);
                 expect(isValidColor(arena, token), color).equals(true);

@@ -134,7 +134,7 @@ export function run(describe, expect, it, transform, parse, render) {
                     {typ: EnumToken.NumberTokenType, val: 34},
                     {typ: EnumToken.NumberTokenType, val: 34},
                     {typ: EnumToken.LiteralTokenType, val: '/'},
-                    {typ: EnumToken.PercentageTokenType, val: 50}
+                    {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                 ],
                 kin: ColorType.RGB
             })).equals(true));
@@ -186,9 +186,7 @@ export function run(describe, expect, it, transform, parse, render) {
                 chi: [
                     {typ: EnumToken.NumberTokenType, val: 179},
                     {typ: EnumToken.NumberTokenType, val: 34},
-                    {typ: EnumToken.NumberTokenType, val: 34},
-                    {typ: EnumToken.LiteralTokenType, val: '/'},
-                    {typ: EnumToken.PercentageTokenType, val: 50}
+                    {typ: EnumToken.NumberTokenType, val: 34}
                 ],
                 kin: ColorType.RGB
             })).equals(true));

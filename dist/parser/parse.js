@@ -1473,7 +1473,7 @@ function doParseSync(tokenizer, options = {}) {
                     for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
                         if (arena.dataTypes[token] === EnumToken.StringTokenType) {
                             const str = arena.resolveString(arena.stringValue[token]);
-                            const tokens = parseString(arena, str.slice(1, -1));
+                            const tokens = parseString(arena, str.slice(1, -1)).tokens;
                             // inlined: arena.walkValues(tokens)
                             for (const value of new ValueWalker(arena, tokens)) {
                                 if (arena.dataTypes[value] === EnumToken.IdenTokenType ||
@@ -1536,7 +1536,7 @@ function doParseSync(tokenizer, options = {}) {
             }
             else if (nodeType === EnumToken.RuleNodeType) {
                 // if (node[TOKENS] == null) {
-                const tokens = parseString(arena, arena.resolveString(arena.name[node]));
+                const tokens = parseString(arena, arena.resolveString(arena.name[node])).tokens;
                 matchSelectorSyntax(arena, tokens, [], options);
                 arena.setTokenList(node, trimArray(arena, tokens));
                 let hasIdOrClass = false;
@@ -1625,8 +1625,8 @@ function doParseSync(tokenizer, options = {}) {
             else if (nodeType === EnumToken.AtRuleNodeType || nodeType === EnumToken.KeyframesAtRuleNodeType) {
                 const val = arena.resolveString(arena.lowerStringId(arena.name[node]));
                 if (arena.firstToken[node] === 0) {
-                    // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])))
-                    arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])));
+                    // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])).tokens)
+                    arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])).tokens);
                 }
                 if (val === "property" || val === "keyframes") {
                     const prefix = val === "property" ? "--" : "";
@@ -2576,7 +2576,7 @@ async function doParse(iter, options = {}) {
                     for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
                         if (arena.dataTypes[token] === EnumToken.StringTokenType) {
                             const str = arena.resolveString(arena.stringValue[token]);
-                            const tokens = parseString(arena, str.slice(1, -1));
+                            const tokens = parseString(arena, str.slice(1, -1)).tokens;
                             // inlined: arena.walkValues(tokens)
                             for (const value of new ValueWalker(arena, tokens)) {
                                 if (arena.dataTypes[value] === EnumToken.IdenTokenType ||
@@ -2645,7 +2645,7 @@ async function doParse(iter, options = {}) {
             }
             else if (nodeType === EnumToken.RuleNodeType) {
                 // if (node[TOKENS] == null) {
-                const tokens = parseString(arena, arena.resolveString(arena.name[node]));
+                const tokens = parseString(arena, arena.resolveString(arena.name[node])).tokens;
                 matchSelectorSyntax(arena, tokens, [], options);
                 arena.setTokenList(node, trimArray(arena, tokens));
                 let hasIdOrClass = false;
@@ -2736,8 +2736,8 @@ async function doParse(iter, options = {}) {
             else if (nodeType === EnumToken.AtRuleNodeType || nodeType === EnumToken.KeyframesAtRuleNodeType) {
                 const val = arena.resolveString(arena.lowerStringId(arena.name[node]));
                 if (arena.firstToken[node] === 0) {
-                    // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])))
-                    arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])));
+                    // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])).tokens)
+                    arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])).tokens);
                 }
                 if (val === "property" || val === "keyframes") {
                     const prefix = val === "property" ? "--" : "";
@@ -3945,30 +3945,14 @@ function parseRuleContent(content, arena, options = {}) {
     }
     return nodes;
 }
-/**
- * Parse css string and return an array of tokens
- * @param arena
- * @param src
- * @param options
- *    - parseColor: parse identifiers as colors
- *    - src: source url used for source map
- * @param errors capture parse errors in the provided array
-
- *
- * Example:
- *
- * ```ts
- * import {AstArena, parseString} from '@tbela99/css-parser';
- *
- * const arena = new AstArena();
- * let tokens = parseString(arena, 'body { color: red; }');
- * console.log(tokens.map((token) => arena.toObject(token)));
- *
- * tokens = parseString(arena, '#c322c980');
- * console.log(tokens.map((token) => arena.toObject(token)));
- * ```
- */
-function parseString(arena, src, options = { parseColor: true }, errors) {
+function parseString(...args) {
+    // `parseString(src, ...)`: the tokens are allocated in a new arena
+    const offset = typeof args[0] === "string" ? 0 : 1;
+    const arena = offset === 0 ? new AstArena() : args[0];
+    const src = args[offset];
+    // the colors are parsed when the options are not set, see parseTokens()
+    const options = args[offset + 1] ?? null;
+    const errors = args[offset + 2];
     const tokenizer = new Tokenizer(createParseInfo(src, new SourceFile("", [], options?.src ?? "")));
     const mapped = [];
     // inlined: tokenizer.done()
@@ -3977,9 +3961,9 @@ function parseString(arena, src, options = { parseColor: true }, errors) {
         // tokens parsed from a string have no location
         mapped.push(allocateToken(arena, tokenizer, -1));
     }
-    const result = parseTokens(arena, mapped, options, errors);
+    const tokens = parseTokens(arena, mapped, options, errors);
     // remove the EOF token and the whitespace before it: their ids are recycled
-    const removed = result.splice(result.length - (arena.dataTypes[result[result.length - 2]] === EnumToken.WhitespaceTokenType ? 2 : 1), 2);
+    const removed = tokens.splice(tokens.length - (arena.dataTypes[tokens[tokens.length - 2]] === EnumToken.WhitespaceTokenType ? 2 : 1), 2);
     for (let i = 0; i < removed.length; i++) {
         if (arena.parents[removed[i]] === 0 &&
             arena.firstToken[removed[i]] === 0 &&
@@ -3987,7 +3971,7 @@ function parseString(arena, src, options = { parseColor: true }, errors) {
             arena.recycle(removed[i]);
         }
     }
-    return result;
+    return { arena, tokens };
 }
 /**
  * the location of an error in the source. undefined when the source is not known: `parseTokens()` may be called

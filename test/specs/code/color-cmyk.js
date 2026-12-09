@@ -140,7 +140,7 @@ export function run(describe, expect, it, transform, parse, render) {
                     {typ: EnumToken.PercentageTokenType, val: 81.005587},
                     {typ: EnumToken.PercentageTokenType, val: 29.803922},
                     {typ: EnumToken.LiteralTokenType, val: '/'},
-                    {typ: EnumToken.PercentageTokenType, val: 50}
+                    {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                 ],
                 kin: ColorType.DEVICE_CMYK
             })).equals(true));

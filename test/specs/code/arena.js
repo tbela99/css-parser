@@ -404,10 +404,52 @@ h1 { font-size: 2em }
             expect(render(arena, result.ast).code).equals(".b{color:blue}");
         });
 
+        it("parseString() returns the arena it allocates the tokens in", function () {
+            const arena = new AstArena();
+            const result = parseString(arena, "red 1px");
+
+            expect(result.arena).equals(arena);
+            expect(result.tokens.map((token) => renderToken(arena, token)).join("")).equals("red 1px");
+
+            // without an arena, the tokens are allocated in a new arena
+            const { arena: created, tokens } = parseString("#c322c980 1px");
+
+            expect(created).instanceOf(AstArena);
+            expect(created).not.equals(arena);
+            expect(created.colorType[tokens[0]]).equals(ColorType.HEX);
+            expect(tokens.map((token) => renderToken(created, token)).join("")).equals("#c322c980 1px");
+        });
+
+        it("parseString() parses the colors unless parseColor is false", function () {
+            for (const result of [
+                parseString("red"),
+                parseString("red", null),
+                parseString("red", { parseColor: true }),
+                parseString(new AstArena(), "red"),
+            ]) {
+                expect(result.arena.dataTypes[result.tokens[0]]).equals(EnumToken.ColorTokenType);
+            }
+
+            for (const result of [parseString("red", { parseColor: false }), parseString(new AstArena(), "red", { parseColor: false })]) {
+                expect(result.arena.dataTypes[result.tokens[0]]).equals(EnumToken.IdenTokenType);
+            }
+        });
+
+        it("parseString() adds the parse errors to the errors argument", function () {
+            const errors = [];
+            const arena = new AstArena();
+
+            parseString(arena, "a(", { parseColor: true }, errors);
+            expect(errors.map((error) => error.message)).deep.equals(["Unbalanced token. Expecting )'"]);
+
+            parseString("a(", null, errors);
+            expect(errors.length).equals(2);
+        });
+
         it("tokens are allocated in the arena #15", async function () {
             const arena = new AstArena();
             const before = arena.current;
-            const tokens = parseString(arena, "linear-gradient(to bottom, white, black) 1px/3");
+            const tokens = parseString(arena, "linear-gradient(to bottom, white, black) 1px/3").tokens;
 
             // every token is an id allocated in the arena
             expect(tokens.every((token) => typeof token == "number" && token > before)).equals(true);

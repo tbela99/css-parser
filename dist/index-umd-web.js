@@ -16646,7 +16646,7 @@
      */
     const epsilon = 1e-5;
     /**
-     * Color distance precision
+     * Color distance precision: the standardized oklab ε of css color 4 (https://www.w3.org/TR/css-color-4/#comparing-color-values), the default threshold of `isOkLabClose()`
      */
     const colorDistancePrecision = epsilon;
     /**
@@ -17318,6 +17318,20 @@
         return arena.createColor(value, value[0] === "#" ? exports.ColorType.HEX : exports.ColorType.LIT);
     }
 
+    /**
+     * the arguments of a color as tokens, without the whitespace, the comments, the commas and the `/` of the alpha. the
+     * tokens are not converted: their numeric value is read with `getNumber()`, `getAngle()`, or `colorValues()` for the
+     * channels of the color in its color space.
+     *
+     * - a hex or named color: new number tokens, the red, green and blue channels (0 - 255) and the alpha (0 - 1)
+     * - a color function: its arguments, in their order. the color space of `color()` is the first token:
+     *   `color(rec2100-pq .58 0 0)` is `rec2100-pq`, `.58`, `0`, `0`. `ictcp(44.6% -.129 .399)` is `44.6%`, `-.129`, `.399`
+     *
+     * @param arena the arena of the color
+     * @param token the color
+     * @returns the tokens, null for `currentcolor` and when an argument is substituted (`var()`, `env()`, `attr()`, `if()`,
+     * a custom function)
+     */
     function getColorComponents(arena, token) {
         if (arena.colorType[token] === exports.ColorType.HEX || arena.colorType[token] === exports.ColorType.LIT) {
             const val = arena.resolveString(arena.stringValue[token]);
@@ -17901,17 +17915,6 @@
         return lmsPQ.map((v) => pqDecode(v, 10000, JZAZBZ_PQ_EXPONENT));
     }
 
-    const XYZ_TO_LMS_ICTCP = [
-        [0.359283259012122, 0.697605114777950, -0.035891593232029],
-        [-0.192080846370499, 1.100476797037432, 0.075374865851912],
-        [0.007079784460748, 0.074839666218637, 0.843326545389877],
-    ];
-    // the inverse of XYZ_TO_LMS_ICTCP
-    const LMS_TO_XYZ_ICTCP = [
-        [2.070152218389422, -1.3263473389671558, 0.20665104762940548],
-        [0.3647385209748065, 0.6805660249472277, -0.04530454592203482],
-        [-0.049747207535812826, -0.049260966696613666, 1.1880659249923036],
-    ];
     const LMS_PQ_TO_ICTCP = [
         [0.500000000000000, 0.500000000000000, 0.000000000000000],
         [1.613769531250000, -3.323486328125, 1.709716796875000],
@@ -17931,6 +17934,44 @@
     function ictcpToLms(ictcp) {
         const lmsPQ = multiplyMatrix(ICTCP_TO_LMS_PQ, ictcp);
         return lmsPQ.map((v) => pqDecode(v, 10000));
+    }
+    /**
+     * the ICtCp values of a color (css-color-hdr-1): the color is converted from the values of its color space, without
+     * rounding. the colors that do not have values (`color-mix()`, relative colors) are converted to `xyz-d65` first
+     *
+     * ```ts
+     * import {parseString} from '@tbela99/css-parser';
+     *
+     * const {arena, tokens: [color]} = parseString('color(rec2100-pq .58 0 0)');
+     *
+     * console.log(ictcpValues(arena, color)); // ≈ [0.446445, -0.129412, 0.398965]
+     * console.log(ictcpValues(arena, parseString(arena, '#ff000080').tokens[0])); // ≈ [0.427880, -0.115704, 0.278729, 0.5]
+     * ```
+     *
+     * @param arena the arena of the color
+     * @param token the color
+     * @returns the I, Ct and Cp values, and the alpha when it is written (`#ff000080`, `rgb(255 0 0 / 50%)`). null if the
+     * color cannot be converted (`currentcolor`, the system colors, `var()`)
+     */
+    function ictcpValues(arena, token) {
+        const type = arena.colorType[token];
+        // the value of `currentcolor`, of the system colors and of `var()` is not known
+        if (!isColor(arena, token) ||
+            type === exports.ColorType.SYS ||
+            type === exports.ColorType.DPSYS ||
+            (type === exports.ColorType.LIT && COLORS_NAMES[arena.resolveString(arena.lowerStringId(arena.stringValue[token]))] == null)) {
+            return null;
+        }
+        let color = colorValues(arena, token);
+        if (color == null) {
+            const converted = convertColor(arena, token, exports.ColorType.XYZ_D65);
+            color = converted == null ? null : colorValues(arena, converted);
+        }
+        if (color == null) {
+            return null;
+        }
+        const values = convertValues(color.type, exports.ColorType.ICTCP, color.values);
+        return values == null || color.alpha == null ? values : values.concat(color.alpha);
     }
 
     // the conversion of the color values between the color spaces. xyz-d65 is the hub: it does not lose information
@@ -18297,6 +18338,18 @@
     // (cd/m², the hdr reference white is 203): the blue pre-compensation of jzazbz is part of its matrix
     const oklabLms = anchor("oklab-lms", OKLAB_LMS_TO_XYZ, XYZ_TO_OKLAB_LMS);
     const jzazbzLms = anchor("jzazbz-lms", scale$1(multiply$1(JZ_PRECOMPENSATION_INVERSE, LMS_TO_XYZ_JZ), 1 / HDR_REFERENCE_WHITE), scale$1(multiply$1(XYZ_TO_LMS_JZ, JZ_PRECOMPENSATION), HDR_REFERENCE_WHITE));
+    // the absolute xyz-d65 (cd/m²) to the lms of ictcp (ITU-R BT.2100, with the crosstalk matrix), see ictp.ts
+    const XYZ_TO_LMS_ICTCP = [
+        [0.359283259012122, 0.697605114777950, -0.035891593232029],
+        [-0.192080846370499, 1.100476797037432, 0.075374865851912],
+        [0.007079784460748, 0.074839666218637, 0.843326545389877],
+    ];
+    // the inverse of XYZ_TO_LMS_ICTCP
+    const LMS_TO_XYZ_ICTCP = [
+        [2.070152218389422, -1.3263473389671558, 0.20665104762940548],
+        [0.3647385209748065, 0.6805660249472277, -0.04530454592203482],
+        [-0.049747207535812826, -0.049260966696613666, 1.1880659249923036],
+    ];
     const ictcpLms = anchor("ictcp-lms", scale$1(LMS_TO_XYZ_ICTCP, 1 / HDR_REFERENCE_WHITE), scale$1(XYZ_TO_LMS_ICTCP, HDR_REFERENCE_WHITE));
     // the conversion matrices between the anchors
     for (let from = 0; from < anchorMatrices.length; from++) {
@@ -36753,13 +36806,23 @@
     }
 
     /**
-     * Calculate the distance between two okLab colors.
+     * Calculate the distance between two colors in the oklab color space: the euclidean distance of their L, a, b values
+     * and their alpha. The colors are converted to oklab, from any color space but the hdr color spaces.
      *
-     * @private
      * {@link https://drafts.csswg.org/css-color-4/#comparing-color-values}
-     * @param arena
-     * @param color1
-     * @param color2
+     *
+     * ```ts
+     * import {parseString, okLabDistance} from '@tbela99/css-parser';
+     *
+     * const {arena, tokens: [orange, , other]} = parseString('#ff8000 #ff8001');
+     *
+     * console.log(okLabDistance(arena, orange, other)); // 0.00018
+     * ```
+     *
+     * @param arena the arena of the colors
+     * @param color1 the first color
+     * @param color2 the second color
+     * @returns the distance, null if a color cannot be converted (`currentcolor`, `var()`, an hdr color)
      */
     function okLabDistance(arena, color1, color2) {
         const c1 = convertColor(arena, color1, exports.ColorType.OKLAB);
@@ -36780,13 +36843,29 @@
         return toPrecisionValue(Math.hypot(diff[0], diff[1], diff[2], diff[3] ?? 0));
     }
     /**
-     * Check if two colors are close in okLab space.
-     * @param arena
-     * @param color1
-     * @param color2
-     * @param threshold
+     * Check whether two colors are close in the oklab color space: each of their L, a, b values and their alpha (an omitted
+     * alpha is 1) differ by at most `threshold`, see {@link okLabDistance}. With the default threshold, this is the color
+     * comparison of css color 4: the colors are converted to oklab, and they are equal when all their components,
+     * including the alpha, compare as equal using the standardized oklab ε of 0.00001.
      *
-     * @private
+     * {@link https://www.w3.org/TR/css-color-4/#comparing-color-values}
+     *
+     * ```ts
+     * import {parseString, isOkLabClose} from '@tbela99/css-parser';
+     *
+     * const {arena, tokens: [orange, , other, , red, , translucent]} = parseString('#ff8000 #ff8001 red #ff000080');
+     *
+     * console.log(isOkLabClose(arena, orange, other)); // false
+     * console.log(isOkLabClose(arena, orange, other, 0.001)); // true
+     * console.log(isOkLabClose(arena, red, translucent)); // false: the alpha differs
+     * ```
+     *
+     * @param arena the arena of the colors
+     * @param color1 the first color
+     * @param color2 the second color
+     * @param threshold the maximum difference of each component. the default is `1e-5`, the standardized oklab ε of css
+     * color 4 ({@link https://www.w3.org/TR/css-color-4/#comparing-color-values}): the colors are the same color
+     * @returns false if a color cannot be converted
      */
     function isOkLabClose(arena, color1, color2, threshold = colorDistancePrecision) {
         const c1 = convertColor(arena, color1, exports.ColorType.OKLAB);
@@ -36804,7 +36883,88 @@
                 return false;
             }
         }
-        return true;
+        // the alpha is compared too: an omitted alpha is 1
+        return (okLab1[3] == null && okLab2[3] == null) || Math.abs((okLab1[3] ?? 1) - (okLab2[3] ?? 1)) <= threshold;
+    }
+    /**
+     * Calculate the distance between two colors with the deltaE ITP (ΔE<sub>ITP</sub>) of css color hdr 1. The colors are
+     * converted to ICtCp, from any color space: the hdr colors (`ictcp()`, `jzazbz()`, `jzczhz()`, `color(rec2100-pq …)`,
+     * `color(rec2100-hlg …)`, `color(rec2100-linear …)`) and the sdr colors. A distance of 1 is a just noticeable
+     * difference.
+     *
+     * The alpha is part of the distance, like in {@link okLabDistance}: when a color has an alpha, the difference of the
+     * alphas (an omitted alpha is 1) is added to the root sum of squares, and scaled by 720 with the other terms. The alpha
+     * is not part of ITU-R BT.2124: `red` and `#ff000080` are 360 apart, two opaque colors keep the deltaE ITP of the
+     * recommendation.
+     *
+     * {@link https://drafts.csswg.org/css-color-hdr-1/#deltaEITP}
+     *
+     * ```ts
+     * import {parseString, hdr1ColorDistance} from '@tbela99/css-parser';
+     *
+     * const {arena, tokens: [pq, , ictcp]} = parseString('color(rec2100-pq .58 0 0) ictcp(44.6% -.129 .399)');
+     *
+     * console.log(hdr1ColorDistance(arena, pq, ictcp)); // 0.353896
+     *
+     * const {tokens: [red, , translucent]} = parseString(arena, 'red #ff000080');
+     *
+     * console.log(hdr1ColorDistance(arena, red, translucent)); // 360: the alpha differs by 0.5
+     * ```
+     *
+     * @param arena the arena of the colors
+     * @param color1 the reference color
+     * @param color2 the sample color
+     * @returns the distance, null if a color cannot be converted (`currentcolor`, `var()`)
+     */
+    function hdr1ColorDistance(arena, color1, color2) {
+        const ictcp1 = ictcpValues(arena, color1);
+        const ictcp2 = ictcpValues(arena, color2);
+        if (ictcp1 == null || ictcp2 == null) {
+            return null;
+        }
+        return toPrecisionValue(deltaEITP(ictcp1, ictcp2));
+    }
+    /**
+     * Check whether two colors are close with the deltaE ITP of css color hdr 1, see {@link hdr1ColorDistance}.
+     *
+     * ```ts
+     * import {parseString, isHDR1ColorClose} from '@tbela99/css-parser';
+     *
+     * const {arena, tokens: [pq, , ictcp]} = parseString('color(rec2100-pq .58 0 0) ictcp(44.6% -.129 .399)');
+     *
+     * console.log(isHDR1ColorClose(arena, pq, ictcp)); // true: the distance is less than 1
+     * console.log(isHDR1ColorClose(arena, pq, ictcp, .1)); // false
+     * ```
+     *
+     * @param arena the arena of the colors
+     * @param color1 the reference color
+     * @param color2 the sample color
+     * @param threshold the maximum distance. the default is 1, the just noticeable difference of the metric: Recommendation
+     * ITU-R BT.2124-0, Annex 1 ({@link https://www.itu.int/rec/R-REC-BT.2124-0-201901-I}) scales ΔE<sub>ITP</sub> by 720 so
+     * that a distance of 1 is a just noticeable difference, css color hdr 1 uses the same formula
+     * ({@link https://drafts.csswg.org/css-color-hdr-1/#deltaEITP}). two colors whose distance is at most 1 cannot be told
+     * apart
+     * @returns false if a color cannot be converted
+     */
+    function isHDR1ColorClose(arena, color1, color2, threshold = 1) {
+        const distance = hdr1ColorDistance(arena, color1, color2);
+        return distance != null && distance <= threshold;
+    }
+    /**
+     * the deltaE ITP of two ICtCp colors: the scaled root sum of squares of ITU-R BT.2124-0 Annex 1. T is the half of Ct,
+     * P is Cp. the difference of the alphas is added when a color has an alpha (an omitted alpha is 1), see
+     * {@link hdr1ColorDistance}
+     *
+     * {@link https://drafts.csswg.org/css-color-hdr-1/#deltaEITP}
+     * @param reference the ICtCp values of the reference: I in [0, 1], Ct and Cp in [-0.5, 0.5], the alpha in [0, 1]
+     * @param sample the ICtCp values of the sample
+     */
+    function deltaEITP(reference, sample) {
+        const dI = reference[0] - sample[0];
+        const dT = 0.5 * (reference[1] - sample[1]);
+        const dP = reference[2] - sample[2];
+        const dA = reference[3] == null && sample[3] == null ? 0 : (reference[3] ?? 1) - (sample[3] ?? 1);
+        return 720 * Math.sqrt(dI * dI + dT * dT + dP * dP + dA * dA);
     }
 
     /**
@@ -37436,7 +37596,7 @@
          * @param value
          */
         template(value) {
-            return this.significant(this.memo == null ? parseString(this.arena, value) : this.memo.template(this.arena, value));
+            return this.significant(this.memo == null ? parseString(this.arena, value).tokens : this.memo.template(this.arena, value));
         }
         /**
          * the tokens without the whitespace and the comments
@@ -39053,7 +39213,7 @@
         template(arena, value) {
             let template = this.parsed.get(value);
             if (template === undefined) {
-                template = parseString(arena, value);
+                template = parseString(arena, value).tokens;
                 this.parsed.set(value, template);
             }
             return template;
@@ -44764,7 +44924,7 @@
     function fixSelector(arena, node) {
         const sel = arena.resolveString(arena.name[node]);
         if (sel.includes("&")) {
-            const attributes = parseString(arena, sel);
+            const attributes = parseString(arena, sel).tokens;
             // inlined: arena.walkValues(attributes)
             for (const attr of new ValueWalker(arena, attributes)) {
                 if (arena.dataTypes[attr] === exports.EnumToken.PseudoClassFuncTokenType &&
@@ -49019,7 +49179,7 @@
          * @param replace
          */
         replaceCompound(input, replace) {
-            const tokens = parseString(this, input);
+            const tokens = parseString(this, input).tokens;
             // inlined: this.walkValues(tokens)
             for (const t of new ValueWalker(this, tokens)) {
                 if (this.dataTypes[t] === exports.EnumToken.NestingSelectorTokenType) {
@@ -58671,7 +58831,7 @@
                         for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
                             if (arena.dataTypes[token] === exports.EnumToken.StringTokenType) {
                                 const str = arena.resolveString(arena.stringValue[token]);
-                                const tokens = parseString(arena, str.slice(1, -1));
+                                const tokens = parseString(arena, str.slice(1, -1)).tokens;
                                 // inlined: arena.walkValues(tokens)
                                 for (const value of new ValueWalker(arena, tokens)) {
                                     if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType ||
@@ -58734,7 +58894,7 @@
                 }
                 else if (nodeType === exports.EnumToken.RuleNodeType) {
                     // if (node[TOKENS] == null) {
-                    const tokens = parseString(arena, arena.resolveString(arena.name[node]));
+                    const tokens = parseString(arena, arena.resolveString(arena.name[node])).tokens;
                     matchSelectorSyntax(arena, tokens, [], options);
                     arena.setTokenList(node, trimArray(arena, tokens));
                     let hasIdOrClass = false;
@@ -58823,8 +58983,8 @@
                 else if (nodeType === exports.EnumToken.AtRuleNodeType || nodeType === exports.EnumToken.KeyframesAtRuleNodeType) {
                     const val = arena.resolveString(arena.lowerStringId(arena.name[node]));
                     if (arena.firstToken[node] === 0) {
-                        // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])))
-                        arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])));
+                        // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])).tokens)
+                        arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])).tokens);
                     }
                     if (val === "property" || val === "keyframes") {
                         const prefix = val === "property" ? "--" : "";
@@ -59774,7 +59934,7 @@
                         for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
                             if (arena.dataTypes[token] === exports.EnumToken.StringTokenType) {
                                 const str = arena.resolveString(arena.stringValue[token]);
-                                const tokens = parseString(arena, str.slice(1, -1));
+                                const tokens = parseString(arena, str.slice(1, -1)).tokens;
                                 // inlined: arena.walkValues(tokens)
                                 for (const value of new ValueWalker(arena, tokens)) {
                                     if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType ||
@@ -59843,7 +60003,7 @@
                 }
                 else if (nodeType === exports.EnumToken.RuleNodeType) {
                     // if (node[TOKENS] == null) {
-                    const tokens = parseString(arena, arena.resolveString(arena.name[node]));
+                    const tokens = parseString(arena, arena.resolveString(arena.name[node])).tokens;
                     matchSelectorSyntax(arena, tokens, [], options);
                     arena.setTokenList(node, trimArray(arena, tokens));
                     let hasIdOrClass = false;
@@ -59934,8 +60094,8 @@
                 else if (nodeType === exports.EnumToken.AtRuleNodeType || nodeType === exports.EnumToken.KeyframesAtRuleNodeType) {
                     const val = arena.resolveString(arena.lowerStringId(arena.name[node]));
                     if (arena.firstToken[node] === 0) {
-                        // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])))
-                        arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])));
+                        // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])).tokens)
+                        arena.setTokenList(node, parseString(arena, arena.resolveString(arena.stringValue[node])).tokens);
                     }
                     if (val === "property" || val === "keyframes") {
                         const prefix = val === "property" ? "--" : "";
@@ -61143,30 +61303,14 @@
         }
         return nodes;
     }
-    /**
-     * Parse css string and return an array of tokens
-     * @param arena
-     * @param src
-     * @param options
-     *    - parseColor: parse identifiers as colors
-     *    - src: source url used for source map
-     * @param errors capture parse errors in the provided array
-
-     *
-     * Example:
-     *
-     * ```ts
-     * import {AstArena, parseString} from '@tbela99/css-parser';
-     *
-     * const arena = new AstArena();
-     * let tokens = parseString(arena, 'body { color: red; }');
-     * console.log(tokens.map((token) => arena.toObject(token)));
-     *
-     * tokens = parseString(arena, '#c322c980');
-     * console.log(tokens.map((token) => arena.toObject(token)));
-     * ```
-     */
-    function parseString(arena, src, options = { parseColor: true }, errors) {
+    function parseString(...args) {
+        // `parseString(src, ...)`: the tokens are allocated in a new arena
+        const offset = typeof args[0] === "string" ? 0 : 1;
+        const arena = offset === 0 ? new AstArena() : args[0];
+        const src = args[offset];
+        // the colors are parsed when the options are not set, see parseTokens()
+        const options = args[offset + 1] ?? null;
+        const errors = args[offset + 2];
         const tokenizer = new Tokenizer(createParseInfo(src, new SourceFile("", [], options?.src ?? "")));
         const mapped = [];
         // inlined: tokenizer.done()
@@ -61175,9 +61319,9 @@
             // tokens parsed from a string have no location
             mapped.push(allocateToken(arena, tokenizer, -1));
         }
-        const result = parseTokens(arena, mapped, options, errors);
+        const tokens = parseTokens(arena, mapped, options, errors);
         // remove the EOF token and the whitespace before it: their ids are recycled
-        const removed = result.splice(result.length - (arena.dataTypes[result[result.length - 2]] === exports.EnumToken.WhitespaceTokenType ? 2 : 1), 2);
+        const removed = tokens.splice(tokens.length - (arena.dataTypes[tokens[tokens.length - 2]] === exports.EnumToken.WhitespaceTokenType ? 2 : 1), 2);
         for (let i = 0; i < removed.length; i++) {
             if (arena.parents[removed[i]] === 0 &&
                 arena.firstToken[removed[i]] === 0 &&
@@ -61185,7 +61329,7 @@
                 arena.recycle(removed[i]);
             }
         }
-        return result;
+        return { arena, tokens };
     }
     /**
      * the location of an error in the source. undefined when the source is not known: `parseTokens()` may be called
@@ -61869,8 +62013,10 @@
     exports.arenaColumns = arenaColumns;
     exports.convertColor = convertColor;
     exports.dirname = dirname;
+    exports.hdr1ColorDistance = hdr1ColorDistance;
     exports.hdrColorTypes = hdrColorTypes;
     exports.hdrConversionColorType = hdrConversionColorType;
+    exports.isHDR1ColorClose = isHDR1ColorClose;
     exports.isOkLabClose = isOkLabClose;
     exports.load = load;
     exports.minify = minify;

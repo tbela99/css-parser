@@ -112,7 +112,8 @@ Differences with the 1.x node objects and with the plain copies returned by `toO
 
 - `render(ast, options)` becomes `render(arena, ast, options)`. `renderToken(token, options)` becomes
   `renderValue(arena, token, options)`.
-- `parseString(src)` becomes `parseString(arena, src)`: the tokens are allocated in the given arena.
+- `parseString(src)` becomes `parseString(arena, src)`: the tokens are allocated in the given arena. Since 2.5.0,
+  `parseString()` returns `{arena, tokens}`, and `parseString(src)` allocates the tokens in a new arena.
 - `parseDeclarations(css)` becomes `parseDeclarations(arena, css)` and returns `{arena, nodes}`: the declarations are
   allocated in the given arena. `parseDeclarations(css)` allocates them in a new arena. The order
   `parseDeclarations(css, arena)` is deprecated.

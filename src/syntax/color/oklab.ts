@@ -4,6 +4,7 @@ import type { AstArena } from "../../ast/arena.ts";
 import type { Token } from "../../@types/index.d.ts";
 import { getNumber } from "./color.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
+import { colorRange } from "../constants.ts";
 
 export function oklabToken(arena: AstArena, values: number[]): Token | null {
     const chi: Token[] = <Token[]>[

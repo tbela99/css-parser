@@ -88,7 +88,8 @@ export function run(describe, expect, it, transform, parse, render) {
                 typ: EnumToken.ColorTokenType,
                 val: '#b3222280',
                 kin: ColorType.HEX
-            })).equals(true));
+                // the alpha of a hex color is rounded to 2 decimals: #b3222280 is .5, not .501960784314
+            }, 0.002)).equals(true));
         });
 
         it('a98-rgb to hex #8', function () {

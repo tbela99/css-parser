@@ -3267,7 +3267,7 @@ class AstArena extends Arena {
      * @param replace
      */
     replaceCompound(input, replace) {
-        const tokens = parseString(this, input);
+        const tokens = parseString(this, input).tokens;
         // inlined: this.walkValues(tokens)
         for (const t of new ValueWalker(this, tokens)) {
             if (this.dataTypes[t] === EnumToken.NestingSelectorTokenType) {

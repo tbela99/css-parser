@@ -40,7 +40,7 @@ arguments.
 import {AstArena, ColorType, EnumToken, parseString} from '@tbela99/css-parser';
 
 const arena = new AstArena();
-const [color] = parseString(arena, 'oklch(70% .1 200)');
+const {tokens: [color]} = parseString(arena, 'oklch(70% .1 200)');
 
 console.debug(EnumToken[arena.getType(color)]);
 // Color
@@ -364,15 +364,16 @@ table.colortable {
 
 ## Utility functions
 
-`convertColor()` converts a color token to another color space, `okLabDistance()` computes the distance between two
-colors in the oklab color space and `isOkLabClose()` tells if two colors are visually close.
+`convertColor()` converts a color token to another color space. Four functions compare two colors:
+`okLabDistance()` and `isOkLabClose()` in the oklab color space, `hdr1ColorDistance()` and `isHDR1ColorClose()` with
+the deltaE ITP of CSS Color HDR 1. See [Choosing a distance](#choosing-a-distance).
 
 ```ts
-import {AstArena, ColorType, parseString, convertColor, renderValue, okLabDistance, isOkLabClose} from '@tbela99/css-parser';
+import {AstArena, ColorType, parseString, convertColor, renderValue} from '@tbela99/css-parser';
 
 // tokens are allocated in an arena
 const arena = new AstArena();
-const color = parseString(arena, `color-mix(red, green)`)[0];
+const [color] = parseString(arena, `color-mix(red, green)`).tokens;
 
 // the color function arguments
 const components = arena.tokens(color);
@@ -384,15 +385,116 @@ const srgbColor = convertColor(arena, color, ColorType.SRGB) as number;
 // render the token
 console.debug(renderValue(arena, srgbColor, {convertColor: false}));
 // color(srgb .651595 .41238 .000819)
-
-// the distance between the colors
-console.debug(okLabDistance(arena, color, srgbColor));
-// 0
-
-// are the colors visually close?
-console.debug(isOkLabClose(arena, color, srgbColor));
-// true
 ```
+
+### Oklab distance
+
+`okLabDistance(arena, color1, color2)` converts both colors to [oklab](https://www.w3.org/TR/css-color-4/#ok-lab) and
+returns the euclidean distance of their L, a and b values and of their alpha
+([deltaEOK](https://drafts.csswg.org/css-color-4/#color-difference-OK)). Oklab is a perceptual color space for
+the SDR colors: the distance is 0 for the same color, about 0.02 for a just noticeable difference, 1 between white and
+black.
+
+`isOkLabClose(arena, color1, color2, threshold = 1e-5)` tells if each of the L, a and b values and the alpha (an
+omitted alpha is 1) differ by at most `threshold`. The default threshold is the standardized oklab ε of
+[CSS Color 4](https://www.w3.org/TR/css-color-4/#comparing-color-values): two colors are equal when, converted to
+oklab, all their components, including the alpha, compare as equal using an ε of 0.00001. It tells if two colors are
+the same color written in two ways (`red`, `#f00`, `color(srgb 1 0 0)`). The minifier uses it to remove the duplicate
+color stops of the gradients. Pass a threshold of about `0.02` to tell if two colors look the same.
+
+The alpha is part of both: `red` and `#ff000080` are 0.5 apart, and not close.
+
+```ts
+import {parseString, okLabDistance, isOkLabClose} from '@tbela99/css-parser';
+
+const {arena, tokens: [orange, , other, , red, , translucent]} = parseString(`#ff8000 #ff8001 red #ff000080`);
+
+console.debug(okLabDistance(arena, orange, other));
+// 0.00018
+console.debug(isOkLabClose(arena, orange, other));
+// false: they are not the same color
+console.debug(isOkLabClose(arena, orange, other, 0.02));
+// true: they look the same
+
+console.debug(okLabDistance(arena, red, translucent));
+// 0.5: the alpha differs
+console.debug(isOkLabClose(arena, red, translucent));
+// false: the alpha differs
+```
+
+The HDR colors (`ictcp()`, `jzazbz()`, `jzczhz()`, `color(rec2100-pq …)`, `color(rec2100-hlg …)`,
+`color(rec2100-linear …)`) are not converted to oklab: their values would be clamped. `okLabDistance()` returns `null`
+and `isOkLabClose()` `false` when a color is an HDR color.
+
+### HDR color distance
+
+`hdr1ColorDistance(arena, color1, color2)` returns the deltaE ITP (ΔE<sub>ITP</sub>,
+[ITU-R BT.2124](https://www.itu.int/rec/R-REC-BT.2124), [CSS Color HDR 1](https://drafts.csswg.org/css-color-hdr-1/#deltaEITP))
+of two colors: the colors are converted to ICtCp without rounding, and the distance is
+`720 × √(ΔI² + ΔT² + ΔP²)`, where T is half of Ct and P is Cp. ICtCp is a perceptual color space of absolute
+luminance (up to 10000 cd/m²): a distance of 1 is a just noticeable difference, at any luminance. The colors are
+converted from any color space: the HDR colors and the SDR colors.
+
+The alpha is part of the distance, like in `okLabDistance()`: when a color has an alpha, the difference of the alphas
+(an omitted alpha is 1) is added under the square root, `720 × √(ΔI² + ΔT² + ΔP² + Δα²)`. The alpha is not part of
+ITU-R BT.2124: two opaque colors keep the deltaE ITP of the recommendation, and two colors whose alpha differs by 0.5
+are 360 apart. A difference of alpha is always visible: `isHDR1ColorClose()` is `false` when the alphas differ by more
+than 1/720.
+
+`isHDR1ColorClose(arena, color1, color2, threshold = 1)` tells if the distance is at most `threshold`. The default
+threshold, 1, is the just noticeable difference of the metric:
+[Recommendation ITU-R BT.2124-0](https://www.itu.int/rec/R-REC-BT.2124-0-201901-I) (Objective metric for the
+assessment of the potential visibility of colour differences in television, Annex 1) scales ΔE<sub>ITP</sub> by 720 so
+that a distance of 1 is a just noticeable difference, and
+[CSS Color HDR 1](https://drafts.csswg.org/css-color-hdr-1/#deltaEITP) uses the same formula. Two colors whose distance is
+at most 1 cannot be told apart. A larger threshold accepts visible differences: a fallback color that is close enough
+to the HDR color, for example.
+
+```ts
+import {parseString, hdr1ColorDistance, isHDR1ColorClose} from '@tbela99/css-parser';
+
+const {arena, tokens: [pq, , ictcp, , red]} = parseString('color(rec2100-pq .58 0 0) ictcp(44.6% -.129 .399) red');
+
+console.debug(hdr1ColorDistance(arena, pq, ictcp));
+// 0.353896
+console.debug(isHDR1ColorClose(arena, pq, ictcp));
+// true: the difference cannot be seen
+console.debug(isHDR1ColorClose(arena, pq, ictcp, 0.1));
+// false
+
+// an HDR color and an SDR color
+console.debug(hdr1ColorDistance(arena, pq, red));
+// 87.735015
+
+// the alpha
+const {tokens: [translucent, , other]} = parseString(arena, '#ff000080 rgb(255 0 0 / 50%)');
+
+console.debug(hdr1ColorDistance(arena, red, translucent));
+// 360: the alpha differs by 0.5
+console.debug(hdr1ColorDistance(arena, translucent, other));
+// 0: the same color and the same alpha
+```
+
+### Choosing a distance
+
+|                            | `okLabDistance()`, `isOkLabClose()`               | `hdr1ColorDistance()`, `isHDR1ColorClose()`          |
+|----------------------------|---------------------------------------------------|------------------------------------------------------|
+| color space                | oklab, relative to the SDR white                  | ICtCp, absolute luminance (cd/m²)                    |
+| HDR colors                 | not compared: `null` / `false`                    | compared                                             |
+| SDR colors                 | compared                                          | compared, with the SDR white at 203 cd/m²            |
+| alpha                      | part of both                                      | part of both (not part of BT.2124)                   |
+| just noticeable difference | about 0.02                                        | 1                                                    |
+| default threshold          | 1e-5 per component (CSS Color 4): the same color  | 1 (ITU-R BT.2124): no visible difference             |
+
+- Use `okLabDistance()` and `isOkLabClose()` for SDR colors: the colors of `rgb()`, `hsl()`, `hwb()`, `lab()`,
+  `oklch()`, `color()` in an SDR color space, and the named colors. Oklab is the color space of the color interpolation
+  and of the gamut mapping of CSS Color 4: its distance is the one browsers use. It is the fit to tell if two colors
+  are the same color (the default threshold, the color comparison of CSS Color 4), or to measure a difference on a
+  scale from 0 to 1.
+- Use `hdr1ColorDistance()` and `isHDR1ColorClose()` when a color is an HDR color, or when the colors are compared by
+  their absolute luminance: ICtCp is uniform from the dark colors to the HDR highlights, where oklab is defined for the
+  SDR range only. It is the fit to tell if a difference can be seen (the default threshold is one just noticeable
+  difference), and to compare an HDR color with its SDR fallback (see [HDR colors](#hdr-colors)).
 
 ------
 [← Minification](./minification.md) | [Custom Transform →](./transform.md)

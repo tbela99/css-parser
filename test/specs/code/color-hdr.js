@@ -7,6 +7,8 @@ import { convertValues } from "../../../dist/syntax/color/hub.js";
 import { colorValues, convertColor, valuesToken } from "../../../dist/syntax/color/color.js";
 import { colorTypeOf } from "../../../dist/syntax/color/utils/color-type.js";
 import { renderValue } from "../../../dist/printer/render.js";
+import { parseString } from "../../../dist/parser/parse.js";
+import { hdr1ColorDistance, isHDR1ColorClose } from "../../../dist/syntax/color/utils/distance.js";
 
 export function run(describe, expect, it, transform, parse, render) {
     // the values are equal to epsilon
@@ -613,6 +615,58 @@ export function run(describe, expect, it, transform, parse, render) {
             expect((await transform("a { color: color(xyz-d65 .1 .2 .3) }", { convertColor: false })).code).equals(
                 "a{color:color(xyz .1 .2 .3)}",
             );
+        });
+    });
+
+    describe("deltaE ITP", function () {
+        const distance = (css) => {
+            const { arena, tokens } = parseString(css);
+            const colors = tokens.filter((token) => arena.dataTypes[token] !== arena.dataTypes[tokens[1]]);
+
+            return hdr1ColorDistance(arena, colors[0], colors[1]);
+        };
+
+        it("the distance of a rec2100-pq color and an ictcp color", function () {
+            // ICtCp of color(rec2100-pq .58 0 0): .446445 -.129412 .398965
+            expect(distance("color(rec2100-pq .58 0 0) ictcp(44.6% -.129 .399)")).closeTo(0.353896, 1e-5);
+        });
+
+        it("the distance is symmetric and zero for the same color", function () {
+            expect(distance("ictcp(44.6% -.129 .399) color(rec2100-pq .58 0 0)")).closeTo(0.353896, 1e-5);
+            expect(distance("color(rec2100-pq .58 0 0) color(rec2100-pq .58 0 0)")).equals(0);
+            expect(distance("red #f00")).equals(0);
+        });
+
+        it("the sdr colors are compared", function () {
+            // one just noticeable difference is 1
+            expect(distance("red #fe0000")).greaterThan(0);
+            expect(distance("red blue")).greaterThan(100);
+        });
+
+        it("the alpha is part of the distance", function () {
+            expect(distance("red #ff000080")).equals(360);
+            expect(distance("red rgb(255 0 0 / 50%)")).equals(360);
+            // an omitted alpha is 1
+            expect(distance("red #f00f")).equals(0);
+            // the same alpha: the deltaE ITP of the colors
+            expect(distance("color(rec2100-pq .58 0 0 / .5) ictcp(44.6% -.129 .399 / 50%)")).closeTo(0.353896, 1e-5);
+
+            const { arena, tokens } = parseString("red #ff000080");
+
+            expect(isHDR1ColorClose(arena, tokens[0], tokens[2])).equals(false);
+        });
+
+        it("the colors that are not known have no distance", function () {
+            expect(distance("currentcolor red")).equals(null);
+            expect(distance("rgb(var(--r) 0 0) red")).equals(null);
+        });
+
+        it("isHDR1ColorClose() compares the distance with the threshold", function () {
+            const { arena, tokens } = parseString("color(rec2100-pq .58 0 0) ictcp(44.6% -.129 .399)");
+
+            expect(isHDR1ColorClose(arena, tokens[0], tokens[2])).equals(true);
+            expect(isHDR1ColorClose(arena, tokens[0], tokens[2], 0.1)).equals(false);
+            expect(isHDR1ColorClose(arena, tokens[0], parseString(arena, "currentcolor").tokens[0])).equals(false);
         });
     });
 }

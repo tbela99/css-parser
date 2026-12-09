@@ -556,7 +556,7 @@ export function run(describe, expect, transform, parse, render, dirname,  readFi
 
         it('display-p3-linear and display-p3 #18', function () {
             const arena = new AstArena();
-            return expect(isOkLabClose(arena, parseString(arena, 'color(display-p3 0.644980276448 0.191199800941 0.165770885403 / 0.501960784314)')[0], parseString(arena, 'color(display-p3-linear .373594 .030429 .023424/50%)')[0]
+            return expect(isOkLabClose(arena, parseString(arena, 'color(display-p3 0.644980276448 0.191199800941 0.165770885403 / 0.501960784314)').tokens[0], parseString(arena, 'color(display-p3-linear .373594 .030429 .023424/50%)').tokens[0]
             )).equals(true);
         });
 

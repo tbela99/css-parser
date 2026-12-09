@@ -1214,7 +1214,7 @@ function matchSelectors(selector1, selector2) {
 function fixSelector(arena, node) {
     const sel = arena.resolveString(arena.name[node]);
     if (sel.includes("&")) {
-        const attributes = parseString(arena, sel);
+        const attributes = parseString(arena, sel).tokens;
         // inlined: arena.walkValues(attributes)
         for (const attr of new ValueWalker(arena, attributes)) {
             if (arena.dataTypes[attr] === EnumToken.PseudoClassFuncTokenType &&

@@ -1622,7 +1622,7 @@ function fixSelector(arena: AstArena, node: AstRule): void {
     const sel: string = arena.resolveString(arena.name[node]);
 
     if (sel.includes("&")) {
-        const attributes: Token[] = parseString(arena, sel);
+        const attributes: Token[] = parseString(arena, sel).tokens;
 
         // inlined: arena.walkValues(attributes)
         for (const attr of new ValueWalker(arena, attributes)) {

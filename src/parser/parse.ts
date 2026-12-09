@@ -1897,7 +1897,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                     for (let token = arena.firstToken[node as AstNode]; token !== 0; token = arena.nextSibling[token]) {
                         if (arena.dataTypes[token] === EnumToken.StringTokenType) {
                             const str: string = arena.resolveString(arena.stringValue[token]);
-                            const tokens = parseString(arena, str.slice(1, -1));
+                            const tokens = parseString(arena, str.slice(1, -1)).tokens;
 
                             // inlined: arena.walkValues(tokens)
                             for (const value of new ValueWalker(arena, tokens)) {
@@ -1990,7 +1990,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                 }
             } else if (nodeType === EnumToken.RuleNodeType) {
                 // if (node[TOKENS] == null) {
-                const tokens = parseString(arena, arena.resolveString(arena.name[node as AstNode]));
+                const tokens = parseString(arena, arena.resolveString(arena.name[node as AstNode])).tokens;
                 matchSelectorSyntax(arena, tokens, [] as ErrorDescription[], options);
 
                 arena.setTokenList(node as AstNode, trimArray(arena, tokens));
@@ -2117,10 +2117,10 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                 const val: string = arena.resolveString(arena.lowerStringId(arena.name[node as AstNode]));
 
                 if (arena.firstToken[node as AstNode] === 0) {
-                    // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])))
+                    // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])).tokens)
                     arena.setTokenList(
                         node as AstNode,
-                        parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])),
+                        parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])).tokens,
                     );
                 }
 
@@ -3349,7 +3349,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                     for (let token = arena.firstToken[node as AstNode]; token !== 0; token = arena.nextSibling[token]) {
                         if (arena.dataTypes[token] === EnumToken.StringTokenType) {
                             const str: string = arena.resolveString(arena.stringValue[token]);
-                            const tokens = parseString(arena, str.slice(1, -1));
+                            const tokens = parseString(arena, str.slice(1, -1)).tokens;
 
                             // inlined: arena.walkValues(tokens)
                             for (const value of new ValueWalker(arena, tokens)) {
@@ -3450,7 +3450,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                 }
             } else if (nodeType === EnumToken.RuleNodeType) {
                 // if (node[TOKENS] == null) {
-                const tokens = parseString(arena, arena.resolveString(arena.name[node as AstNode]));
+                const tokens = parseString(arena, arena.resolveString(arena.name[node as AstNode])).tokens;
                 matchSelectorSyntax(arena, tokens, [] as ErrorDescription[], options);
 
                 arena.setTokenList(node as AstNode, trimArray(arena, tokens));
@@ -3579,10 +3579,10 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                 const val: string = arena.resolveString(arena.lowerStringId(arena.name[node as AstNode]));
 
                 if (arena.firstToken[node as AstNode] === 0) {
-                    // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])))
+                    // inlined: arena.setTokens(node as AstNode, ...parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])).tokens)
                     arena.setTokenList(
                         node as AstNode,
-                        parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])),
+                        parseString(arena, arena.resolveString(arena.stringValue[node as AstNode])).tokens,
                     );
                 }
 
@@ -5422,14 +5422,41 @@ export function parseRuleContent(
 }
 
 /**
- * Parse css string and return an array of tokens
- * @param arena
- * @param src
- * @param options
- *    - parseColor: parse identifiers as colors
- *    - src: source url used for source map
- * @param errors capture parse errors in the provided array
+ * the options of {@link parseString}
+ */
+export interface ParseStringOptions {
+    /**
+     * the source url, used by the source maps
+     */
+    src?: string;
+    /**
+     * parse the identifiers and the color functions as colors. the default is `true`
+     */
+    parseColor?: boolean;
+}
 
+/**
+ * the tokens parsed by {@link parseString}
+ */
+export interface ParsedString {
+    /**
+     * the arena the tokens are allocated in: the arena given to {@link parseString}, or a new arena
+     */
+    arena: AstArena;
+    /**
+     * the tokens, in their order. the whitespace tokens are kept
+     */
+    tokens: Token[];
+}
+
+/**
+ * Parse a css value into tokens allocated in the given arena.
+ *
+ * @param arena the arena the tokens are allocated in
+ * @param src the css value
+ * @param options the options, see {@link ParseStringOptions}. `null` and `undefined` are `{parseColor: true}`
+ * @param errors the parse errors are added to this array
+ * @returns the arena and the tokens
  *
  * Example:
  *
@@ -5437,19 +5464,49 @@ export function parseRuleContent(
  * import {AstArena, parseString} from '@tbela99/css-parser';
  *
  * const arena = new AstArena();
- * let tokens = parseString(arena, 'body { color: red; }');
- * console.log(tokens.map((token) => arena.toObject(token)));
+ * const {tokens} = parseString(arena, 'linear-gradient(to bottom, white, black) #c322c980');
  *
- * tokens = parseString(arena, '#c322c980');
  * console.log(tokens.map((token) => arena.toObject(token)));
  * ```
  */
 export function parseString(
     arena: AstArena,
     src: string,
-    options: { src?: string; parseColor?: boolean } | null = { parseColor: true },
+    options?: ParseStringOptions | null,
     errors?: ErrorDescription[],
-): Token[] {
+): ParsedString;
+/**
+ * Parse a css value into tokens allocated in a new arena.
+ *
+ * @param src the css value
+ * @param options the options, see {@link ParseStringOptions}. `null` and `undefined` are `{parseColor: true}`
+ * @param errors the parse errors are added to this array
+ * @returns the new arena and the tokens
+ *
+ * Example:
+ *
+ * ```ts
+ * import {parseString, renderValue} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens} = parseString('color-mix(in srgb, red, blue) 1px');
+ *
+ * console.log(tokens.map((token) => renderValue(arena, token)).join(''));
+ * ```
+ */
+export function parseString(src: string, options?: ParseStringOptions | null, errors?: ErrorDescription[]): ParsedString;
+
+export function parseString(
+    ...args:
+        | [string, (ParseStringOptions | null)?, ErrorDescription[]?]
+        | [AstArena, string, (ParseStringOptions | null)?, ErrorDescription[]?]
+): ParsedString {
+    // `parseString(src, ...)`: the tokens are allocated in a new arena
+    const offset: number = typeof args[0] === "string" ? 0 : 1;
+    const arena: AstArena = offset === 0 ? new AstArena() : (args[0] as AstArena);
+    const src: string = args[offset] as string;
+    // the colors are parsed when the options are not set, see parseTokens()
+    const options: ParseStringOptions | null = (args[offset + 1] as ParseStringOptions | null | undefined) ?? null;
+    const errors: ErrorDescription[] | undefined = args[offset + 2] as ErrorDescription[] | undefined;
     const tokenizer: Tokenizer = new Tokenizer(createParseInfo(src, new SourceFile("", [], options?.src ?? "")));
     const mapped: Token[] = [];
 
@@ -5461,11 +5518,11 @@ export function parseString(
         mapped.push(allocateToken(arena, tokenizer, -1));
     }
 
-    const result: Token[] = parseTokens(arena, mapped, options, errors);
+    const tokens: Token[] = parseTokens(arena, mapped, options, errors);
 
     // remove the EOF token and the whitespace before it: their ids are recycled
-    const removed: Token[] = result.splice(
-        result.length - (arena.dataTypes[result[result.length - 2]] === EnumToken.WhitespaceTokenType ? 2 : 1),
+    const removed: Token[] = tokens.splice(
+        tokens.length - (arena.dataTypes[tokens[tokens.length - 2]] === EnumToken.WhitespaceTokenType ? 2 : 1),
         2,
     );
 
@@ -5479,7 +5536,7 @@ export function parseString(
         }
     }
 
-    return result;
+    return { arena, tokens };
 }
 
 /**

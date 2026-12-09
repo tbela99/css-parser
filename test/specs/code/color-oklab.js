@@ -296,7 +296,7 @@ export function run(describe, expect, it, transform, parse, render) {
                     {typ: EnumToken.NumberTokenType, val: '.16117650019451524'},
                     {typ: EnumToken.NumberTokenType, val: '.08155524287358212'},
                     {typ: EnumToken.LiteralTokenType, val: '/'},
-                    {typ: EnumToken.PercentageTokenType, val: '50'}
+                    {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                 ],
                 kin: ColorType.OKLAB
             })).equals(true));

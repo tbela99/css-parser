@@ -257,10 +257,7 @@ export function run(describe, expect, it, transform, parse, render) {
                             typ: EnumToken.LiteralTokenType,
                             val: "/"
                         },
-                        {
-                            typ: EnumToken.PercentageTokenType,
-                            val: 50
-                        }
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.COLOR
                 }
@@ -595,7 +592,7 @@ export function run(describe, expect, it, transform, parse, render) {
         
         it('srgb to photo-rgb #20', function () {
             const arena = new AstArena();
-            return expect(isOkLabClose(arena, convertColor(arena, parseString(arena, 'color(srgb .701961 .133333 .133333/50%)')[0], ColorType.PROPHOTO_RGB),  parseString(arena, 'color(a98-rgb .601473 .15253 .15253/50%)')[0]
+            return expect(isOkLabClose(arena, convertColor(arena, parseString(arena, 'color(srgb .701961 .133333 .133333/50%)').tokens[0], ColorType.PROPHOTO_RGB),  parseString(arena, 'color(a98-rgb .601473 .15253 .15253/50%)').tokens[0]
             )).equals(true);
         });
     });

@@ -78,7 +78,7 @@ class ModelContext {
      * @param value
      */
     template(value) {
-        return this.significant(this.memo == null ? parseString(this.arena, value) : this.memo.template(this.arena, value));
+        return this.significant(this.memo == null ? parseString(this.arena, value).tokens : this.memo.template(this.arena, value));
     }
     /**
      * the tokens without the whitespace and the comments
