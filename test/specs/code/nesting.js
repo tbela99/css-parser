@@ -17,7 +17,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                minify: true, nestingRules: true
+                minify: true
             }).then((result) => expect(result.code).equals(`.nesting{color:hotpink;>.is{color:#639;>.awesome{color:#ff1493}}}`));
         });
 
@@ -29,7 +29,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
 `;
             return transform(nesting2, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.nav-link{&:focus,&:hover{color:var(--bs-nav-link-hover-color)}}`));
         });
         it('nesting #3', function () {
@@ -45,7 +45,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.nav-link{&:focus,&:hover{color:var(--bs-nav-link-hover-color)}&:focus-visible{outline:0;box-shadow:0 0 0 .25rem #0d6efd40}}`));
         });
         it('nesting #4', function () {
@@ -68,7 +68,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.nav-link{&:focus,&:hover{color:var(--bs-nav-link-hover-color)}&:focus-visible{outline:0;box-shadow:0 0 0 .25rem #0d6efd40}&.disabled{color:var(--bs-nav-link-disabled-color);pointer-events:none;cursor:default}}`));
         });
         it('nesting #5', function () {
@@ -96,7 +96,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.nav-link{&:focus,&:hover{color:var(--bs-nav-link-hover-color)}&:focus-visible{outline:0;box-shadow:0 0 0 .25rem #0d6efd40}&.disabled,&:disabled{color:var(--bs-nav-link-disabled-color);pointer-events:none;cursor:default}}`));
         });
         it('nesting #6', function () {
@@ -107,7 +107,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.form-floating{>.form-control,>.form-control-plaintext,>.form-select{height:calc(3.5rem + var(--bs-border-width)*2)}}`));
         });
         it('nesting #7', function () {
@@ -144,7 +144,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.form-floating{position:relative;>.form-control,>.form-control-plaintext,>.form-select{height:calc(3.5rem + var(--bs-border-width)*2);min-height:calc(3.5rem + var(--bs-border-width)*2);line-height:1.25;z-index:2;white-space:nowrap}>label{position:absolute;top:0;left:0;z-index:2;height:100%;padding:1rem .75rem;overflow:hidden;text-align:start;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;border:var(--bs-border-width) solid #0000;transform-origin:0 0;transition:opacity .1s ease-in-out,transform .1s ease-in-out}}`));
         });
 
@@ -190,7 +190,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.card{--bs-card-spacer-y:1rem;--bs-card-spacer-x:1rem;--bs-card-title-spacer-y:.5rem;--bs-card-title-color:;--bs-card-subtitle-color:;--bs-card-border-width:var(--bs-border-width);--bs-card-border-color:var(--bs-border-color-translucent);--bs-card-border-radius:var(--bs-border-radius);--bs-card-box-shadow:;--bs-card-inner-border-radius:calc(var(--bs-border-radius) - var(--bs-border-width));--bs-card-cap-padding-y:.5rem;--bs-card-cap-padding-x:1rem;--bs-card-cap-bg:rgba(var(--bs-body-color-rgb),.03);--bs-card-cap-color:;--bs-card-height:;--bs-card-color:;--bs-card-bg:var(--bs-body-bg);--bs-card-img-overlay-padding:1rem;--bs-card-group-margin:.75rem;position:relative;display:flex;flex-direction:column;min-width:0;height:var(--bs-card-height);color:var(--bs-body-color);overflow-wrap:break-word;background-color:var(--bs-card-bg);background-clip:border-box;border:var(--bs-card-border-width) solid var(--bs-card-border-color);border-radius:var(--bs-card-border-radius);>hr{margin-right:0;margin-left:0}}`));
         });
         it('nesting #9', function () {
@@ -199,7 +199,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.tab-content{>.tab-pane{display:none}>.active{display:block}}.navbar{--bs-navbar-padding-x:0;--bs-navbar-padding-y:.5rem;--bs-navbar-color:rgba(var(--bs-emphasis-color-rgb),.65);--bs-navbar-hover-color:rgba(var(--bs-emphasis-color-rgb),.8);--bs-navbar-disabled-color:rgba(var(--bs-emphasis-color-rgb),.3);--bs-navbar-active-color:rgba(var(--bs-emphasis-color-rgb),1);--bs-navbar-brand-padding-y:.3125rem;--bs-navbar-brand-margin-end:1rem;--bs-navbar-brand-font-size:1.25rem;--bs-navbar-brand-color:rgba(var(--bs-emphasis-color-rgb),1);--bs-navbar-brand-hover-color:rgba(var(--bs-emphasis-color-rgb),1);--bs-navbar-nav-link-padding-x:.5rem;--bs-navbar-toggler-padding-y:.25rem;--bs-navbar-toggler-padding-x:.75rem;--bs-navbar-toggler-font-size:1.25rem;--bs-navbar-toggler-icon-bg:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba%2833, 37, 41, 0.75%29' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");--bs-navbar-toggler-border-color:rgba(var(--bs-emphasis-color-rgb),.15);--bs-navbar-toggler-border-radius:var(--bs-border-radius);--bs-navbar-toggler-focus-width:.25rem;--bs-navbar-toggler-transition:box-shadow .15s ease-in-out;position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:var(--bs-navbar-padding-y) var(--bs-navbar-padding-x);>.container,>.container-fluid,>.container-lg,>.container-md,>.container-sm,>.container-xl,>.container-xxl{display:flex;flex-wrap:inherit;align-items:center;justify-content:space-between}}`));
         });
 
@@ -219,7 +219,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.navbar-text{padding-top:.5rem;padding-bottom:.5rem;color:var(--bs-navbar-color);a{&,&:focus,&:hover{color:var(--bs-navbar-active-color)}}}`));
         });
 
@@ -236,7 +236,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.table-bordered>:not(caption)>*{border-width:var(--bs-border-width) 0;>*{border-width:0 var(--bs-border-width)}}`));
         });
 
@@ -277,7 +277,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.dropdown-item{display:block;width:100%;padding:var(--bs-dropdown-item-padding-y) var(--bs-dropdown-item-padding-x);clear:both;font-weight:400;color:var(--bs-dropdown-link-color);text-align:inherit;text-decoration:none;white-space:nowrap;background-color:#0000;border:0;border-radius:var(--bs-dropdown-item-border-radius,0);&:focus,&:hover{color:var(--bs-dropdown-link-hover-color);background-color:var(--bs-dropdown-link-hover-bg)}&.active,&:active{color:var(--bs-dropdown-link-active-color);text-decoration:none;background-color:var(--bs-dropdown-link-active-bg)}&.disabled,&:disabled{color:var(--bs-dropdown-link-disabled-color);pointer-events:none;background-color:#0000}}`));
         });
 
@@ -298,7 +298,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`[data-bs-theme=dark]{.carousel .carousel-control-next-icon,.carousel .carousel-control-prev-icon,&.carousel .carousel-control-next-icon,&.carousel .carousel-control-prev-icon{filter:invert(1)grayscale(100)}.carousel .carousel-indicators [data-bs-target],&.carousel .carousel-indicators [data-bs-target]{background-color:#000}.carousel .carousel-caption,&.carousel .carousel-caption{color:#000}}`));
         });
 
@@ -316,7 +316,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.demo.lg{&.triangle,&.circle{opacity:.25;filter:blur(25px)}}`));
         });
 
@@ -330,7 +330,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
 `;
             return transform(nesting3, {
-                minify: true, nestingRules: true, resolveImport: true
+                minify: true, resolveImport: true
             }).then((result) => expect(result.code).equals(`.nav-pills{.nav-link.active,.show>.nav-link{color:var(--bs-nav-pills-link-active-color);background-color:var(--bs-nav-pills-link-active-bg)}}`));
         });
 
@@ -351,7 +351,6 @@ a {
 
 `;
             return transform(file, {
-                nestingRules: true,
                 minify: true
             }).then(result => expect(result.code).equals(`a{color:rgba(var(--bs-link-color-rgb),var(--bs-link-opacity,1));text-decoration:underline;:hover,& span{--bs-link-color-rgb:var(--bs-link-hover-color-rgb)}}`));
         });
@@ -504,7 +503,6 @@ Bar:is(span,a *,*~a) {
             return transform(file, {
                 beautify: true,  
                 minify: true, 
-                nestingRules: true, 
                 validation: true
             }).then(result => expect(result.code).equals(`.s {
  [type=text],[type=text i],[type=text s],[type=text i]+b,&:focus {
@@ -524,7 +522,7 @@ table.colortable {
 }
 `;
             return parse(file, {
-                minify: true, nestingRules: true, validation: true
+                minify: true, validation: true
             }).then(result => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`table.colortable :is(td,th) {
  border: 1px solid #d9dadd;
  padding: 5px
@@ -554,7 +552,7 @@ table.colortable {
  }
 `;
             return parse(file, {
-                minify: true, nestingRules: true, validation: true
+                minify: true, validation: true
             }).then(result => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo-bar b,.foo-bar:is(>a,+a,~a b) {
  color: #fff
 }`));
@@ -603,7 +601,7 @@ table.colortable td:first-child, table.colortable td:first-child+td {
 
             return transform(css, {
                 beautify: true,
-                nestingRules: false
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES
             }).then(result => expect(result.code).equals(`table.colortable td.c {
  text-transform: uppercase
 }

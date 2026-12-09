@@ -33,7 +33,8 @@ An `@apply` rule is evaluated when:
 
 Otherwise, the `@apply` rule is left as is. The comments and the whitespace in the arguments are ignored: `@apply --mixin(/* comment */)` applies the mixin without arguments.
 
-The evaluated mixins and the mixins that are not referenced are dropped and replaced with a comment. They are kept using `{keepMixins: true}`.
+The evaluated mixins and the mixins that are not referenced are dropped and replaced with a comment. They are kept with `Features.KEEP_MIXINS`:
+`features: Features.DEFAULT | Features.MIXINS | Features.KEEP_MIXINS`.
 The mixins referenced by an `@apply` rule that is not evaluated are kept, they are reduced to their last definition in the same scope.
 
 Example

@@ -212,8 +212,9 @@ function resolveRenderOptions(options, warnings) {
     if (!("newLine" in options)) {
         options.newLine = beautify ? "\n" : "";
     }
-    if (!("removeEmpty" in options)) {
-        options.removeEmpty = minify;
+    // the empty nodes are removed when the output is minified, unless the features are set
+    if (options.features == null) {
+        options.features = minify ? Features.DEFAULT : Features.DEFAULT & ~Features.REMOVE_EMPTY;
     }
     if (!("removeComments" in options)) {
         options.removeComments = minify;
@@ -230,7 +231,7 @@ function resolveRenderOptions(options, warnings) {
     if (!("convertColor" in options)) {
         options.convertColor = true;
     }
-    // the deprecated option `expandNestingRules` sets the flag Features.EXPAND_NESTING_RULES, a warning is reported
+    // the deprecated options `expandNestingRules` and `removeEmpty` set their flag, a warning is reported
     const deprecations = resolveFeatures(options);
     if (warnings != null) {
         warnings.push(...deprecations);
@@ -865,7 +866,7 @@ function renderAstNode(arena, data, options, sourcemaps, sourceLocation, linesMa
             }
             // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
             // an empty mixin or custom function is a definition
-            if (options.removeEmpty &&
+            if (options.features & Features.REMOVE_EMPTY &&
                 writer.length === body &&
                 !(typ === EnumToken.AtRuleNodeType &&
                     (arena.stringEquals(nameId, "apply") ||
@@ -1313,7 +1314,7 @@ function nodeSize(arena, data, options, reducer, cache, level) {
                     }
                 }
             }
-            if (options.removeEmpty &&
+            if (options.features & Features.REMOVE_EMPTY &&
                 body === 0 &&
                 !(typ === EnumToken.AtRuleNodeType &&
                     (arena.stringEquals(nameId, "apply") ||

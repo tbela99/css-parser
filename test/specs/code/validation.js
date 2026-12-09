@@ -69,7 +69,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 
 `,
-                { validation: true, nestingRules: false },
+                { validation: true, features: Features.DEFAULT | Features.EXPAND_NESTING_RULES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { beautify: true }).code)
                     .equals(`.s :is([type=text],[type=text i],[type=text s]),.s [type=text i]+b,.s:focus {
@@ -277,7 +277,7 @@ html, body, div, span, applet, object, iframe,
     --animate-duration: 1s;
 }
 `,
-                { nestingRules: false },
+                { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false, validation: true }).code)
                     .equals(`.s :is([type=text],[type=text i],[type=text s]),.s [type=text i]+b,.s:focus {
@@ -912,7 +912,7 @@ html, body, div, span, applet, object, iframe,
             return transform(`.a{-webkit-transform:none;transform:none;-webkit-animation-name:a;animation-name:a}`, {
                 minify: false,
                 beautify: false,
-                removeEmpty: true,
+                features: Features.DEFAULT,
                 removeComments: true,
                 convertColor: true,
             }).then((result) =>
@@ -932,7 +932,7 @@ html, body, div, span, applet, object, iframe,
                     resolveImport: true,
                     minify: false,
                     beautify: false,
-                    removeEmpty: true,
+                    features: Features.DEFAULT,
                     removeComments: true,
                     convertColor: true,
                 },
@@ -1171,7 +1171,7 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             [".a{foo:#333;color:red}", { lenient: false }, ".a{color:red}", ["drop:unknown declaration"]],
             [".a{foo:#333;color:red}", { validation: true, lenient: false }, ".a{color:red}", ["drop:unknown declaration"]],
             ["@font-face{font-family:a;foo:bar;src:url(a.woff)}", { lenient: false }, "@font-face{font-family:a;src:url(a.woff)}", ["drop:unknown declaration"]],
-            ["@unknown {}", { removeEmpty: false }, "@unknown{}", ["ignore:unknown at-rule"]],
+            ["@unknown {}", { features: Features.DEFAULT & ~Features.REMOVE_EMPTY }, "@unknown{}", ["ignore:unknown at-rule"]],
             ["@unknown foo;.a{color:red}", {}, "@unknown foo;.a{color:red}", ["ignore:unknown at-rule"]],
             ["@unknown { .a{color:red} }", {}, "@unknown{.a{color:red}}", ["ignore:unknown at-rule"]],
             ["@unknown { .a{color:red} }.b{color:red}", { lenient: false }, ".b{color:red}", ["drop:unknown at-rule"]],
@@ -1246,7 +1246,7 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 ".a{width:1vh}",
                 ["drop:could not match syntax", "drop:could not match syntax"],
             ],
-            [".a{width:2px;width:foo(1);width:1vh;width:bar}", { removeDuplicateDeclarations: false }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
+            [".a{width:2px;width:foo(1);width:1vh;width:bar}", { features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
             [".a{width:2px;width:foo(1);width:1vh;width:bar}", { removeDuplicateDeclarations: "width" }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
             [".a{width:2px;width:foo(1);width:1vh;width:bar}", { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
             [".a{WIDTH:foo(1);width:1px}", {}, ".a{width:1px}", []],

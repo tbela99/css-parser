@@ -41,7 +41,6 @@ function minify(arena, ast, options = {}, recursive = false, errors, nestingCont
     let { sourcemap, module, ...options2 } = options;
     if (!(options2.featureList != null)) {
         options2 = {
-            removeDuplicateDeclarations: true,
             features: Features.DEFAULT,
             featureList: [],
             ...options2,
@@ -306,8 +305,8 @@ function factorSelector(optimized) {
 function mergeRules(arena, ast, options) {
     return doMinify(arena, ast, {
         ...options,
-        nestingRules: false,
-        features: (options.features ?? Features.DEFAULT) & ~Features.OPTIMIZE_SELECTORS,
+        // the rules are not nested
+        features: ((options.features ?? Features.DEFAULT) | Features.EXPAND_NESTING_RULES) & ~Features.OPTIMIZE_SELECTORS,
     }, true, undefined, false, {
         mergeOnly: true,
     });
@@ -322,8 +321,10 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
     context.nodes.add(ast);
     if (arena.flags[ast] & EnumAstNodeStatus.HasChildren && arena.firstChild[ast] !== 0) {
         const reducer = reduce.bind(ast);
+        // the rules are nested unless the nested rules are expanded
+        const nestingRules = ((options.features ?? Features.DEFAULT) & Features.EXPAND_NESTING_RULES) === 0;
         if (!nestingContent) {
-            nestingContent = options.nestingRules && arena.dataTypes[ast] === EnumToken.RuleNodeType;
+            nestingContent = nestingRules && arena.dataTypes[ast] === EnumToken.RuleNodeType;
         }
         // the children list is modified while it is visited: every branch sets the next child to visit
         let cursor = arena.firstChild[ast];
@@ -504,13 +505,13 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
             else if (nodeType === EnumToken.RuleNodeType) {
                 // a single selector that does not end with a combinator is not reduced (see isSimpleSelector()): the
                 // selector is not read. the nesting reads the reduced selectors: OPTIMIZE_SELECTORS only applies without it
-                if (((options.features ?? Features.DEFAULT) & Features.OPTIMIZE_SELECTORS || options.nestingRules) &&
+                if (((options.features ?? Features.DEFAULT) & Features.OPTIMIZE_SELECTORS || nestingRules) &&
                     !isSimpleSelector(arena, arena.name[node])) {
                     reduceRuleSelector(arena, node);
                 }
                 let wrapper = null;
                 let match;
-                if (options.nestingRules) {
+                if (nestingRules) {
                     // the rules that apply a mixin are not merged
                     if (previousType === EnumToken.RuleNodeType &&
                         !hasAtRuleStatement(arena, previous) &&

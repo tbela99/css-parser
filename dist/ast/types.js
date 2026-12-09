@@ -1170,19 +1170,46 @@ var Features;
     Features[Features["INLINE_CSS_VARIABLES"] = 256] = "INLINE_CSS_VARIABLES";
     /**
      * optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`. set by default. it is
-     * only cleared when {@link ParserOptions.nestingRules} is `false`: the nesting of the rules reads the optimized
-     * selectors
+     * only cleared with {@link EXPAND_NESTING_RULES}: the nesting of the rules reads the optimized selectors
      */
     Features[Features["OPTIMIZE_SELECTORS"] = 512] = "OPTIMIZE_SELECTORS";
     /**
-     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
-     * {@link OPTIMIZE_SELECTORS}
+     * minify the ast: the rules are merged and nested, the duplicate declarations are removed and the minification
+     * features are applied. set by default. it only applies with `minify: true`: `minify: false` does not minify the ast.
+     * replaces the deprecated option `minifyAST`
      */
-    Features[Features["DEFAULT"] = 736] = "DEFAULT";
+    Features[Features["MINIFY_AST"] = 1024] = "MINIFY_AST";
     /**
-     * every feature
+     * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
+     * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
      */
-    Features[Features["ALL"] = 1023] = "ALL";
+    Features[Features["REMOVE_EMPTY"] = 2048] = "REMOVE_EMPTY";
+    /**
+     * remove the `@charset` at-rules. set by default. replaces the deprecated option `removeCharset`
+     */
+    Features[Features["REMOVE_CHARSET"] = 4096] = "REMOVE_CHARSET";
+    /**
+     * remove the duplicate and overridden declarations. set by default. the properties listed in
+     * {@link ParserOptions.removeDuplicateDeclarations} (a string or an array of strings) keep their duplicate
+     * declarations. replaces the deprecated boolean values of the option `removeDuplicateDeclarations`
+     */
+    Features[Features["REMOVE_DUPLICATE_DECLARATIONS"] = 8192] = "REMOVE_DUPLICATE_DECLARATIONS";
+    /**
+     * keep the mixins and the custom functions once they are evaluated by {@link MIXINS}: by default, the evaluated
+     * mixins and custom functions, and the mixins that are not referenced, are dropped and replaced with a comment. it
+     * is not set by {@link ALL}. replaces the deprecated option `keepMixins`
+     */
+    Features[Features["KEEP_MIXINS"] = 16384] = "KEEP_MIXINS";
+    /**
+     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
+     * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY}, {@link REMOVE_CHARSET},
+     * {@link REMOVE_DUPLICATE_DECLARATIONS}
+     */
+    Features[Features["DEFAULT"] = 16096] = "DEFAULT";
+    /**
+     * every feature but {@link KEEP_MIXINS}: the evaluated mixins are dropped
+     */
+    Features[Features["ALL"] = 16383] = "ALL";
 })(Features || (Features = {}));
 /**
  * the bit of the arena `flags` column of the first syntax lowering feature, see {@link SyntaxLoweredEnum}

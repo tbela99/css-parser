@@ -601,7 +601,7 @@ a {
 `,
                 {
                     beautify: true,
-                    nestingRules: false,
+                    features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
                     removeDuplicateDeclarations: ["opacity"],
                 },
             ).then((result) =>

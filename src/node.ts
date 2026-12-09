@@ -415,14 +415,6 @@ export function transformSync(
         options.minify = true;
     }
 
-    if (options.removeEmpty == null) {
-        options.removeEmpty = true;
-    }
-
-    if (options.removeCharset == null) {
-        options.removeCharset = true;
-    }
-
     const startTime: number = performance.now();
     const parseResult: ParseResult = parseSyncInput(stream, options);
 
@@ -896,14 +888,6 @@ export async function transform(
     // the fast mode sets the default value of minify (see fastModeOptions)
     if (options.minify == null && !options.fastMode) {
         options.minify = true;
-    }
-
-    if (options.removeEmpty == null) {
-        options.removeEmpty = true;
-    }
-
-    if (options.removeCharset == null) {
-        options.removeCharset = true;
     }
 
     const startTime: number = performance.now();

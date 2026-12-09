@@ -358,7 +358,6 @@ export class PropertyList {
      * options
      */
     protected options: PropertyListOptions = {
-        removeDuplicateDeclarations: true,
         features: Features.DEFAULT,
     };
 
@@ -450,6 +449,33 @@ export class PropertyList {
     }
 
     /**
+     * the duplicate declarations are removed: {@link Features.REMOVE_DUPLICATE_DECLARATIONS}, the deprecated boolean value
+     * of the option `removeDuplicateDeclarations` is read when it is set
+     */
+    protected removesDuplicates(): boolean {
+        const option: boolean | string | string[] | undefined = this.options.removeDuplicateDeclarations;
+
+        return option == null || typeof option === "string" || Array.isArray(option)
+            ? ((this.options.features ?? Features.DEFAULT) & Features.REMOVE_DUPLICATE_DECLARATIONS) !== 0
+            : Boolean(option);
+    }
+
+    /**
+     * the duplicate declarations of the property are kept: the duplicates are not removed, or the property is listed in
+     * the option `removeDuplicateDeclarations` (a string or an array of strings)
+     * @param name the property
+     */
+    protected preservesDuplicates(name: string): boolean {
+        const option: boolean | string | string[] | undefined = this.options.removeDuplicateDeclarations;
+
+        if (!this.removesDuplicates()) {
+            return true;
+        }
+
+        return typeof option === "string" ? option === name : Array.isArray(option) && option.includes(name);
+    }
+
+    /**
      * add a declaration
      * @param declaration node id
      */
@@ -469,8 +495,9 @@ export class PropertyList {
         }
 
         const important: boolean = (arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration) !== 0;
-        // the overridden declarations are removed: `removeDuplicateDeclarations: false` preserves every declaration
-        const removesOverridden: boolean = this.styleDeclarations && Boolean(this.options.removeDuplicateDeclarations);
+        // the overridden declarations are removed: without Features.REMOVE_DUPLICATE_DECLARATIONS every declaration is
+        // preserved
+        const removesOverridden: boolean = this.styleDeclarations && this.removesDuplicates();
 
         // an `!important` `all` overrides the declarations that follow it and are not `!important`, the declarations
         // preserved by the option `removeDuplicateDeclarations` included: `all: unset !important; color: red` is
@@ -533,11 +560,7 @@ export class PropertyList {
             equalsIgnoreCase("composes", name as string) ||
             // a preserved declaration is not removed: the declarations inserted by the syntax lowering
             arena.flags[declaration] & EnumAstNodeStatus.Preserve ||
-            (typeof this.options.removeDuplicateDeclarations === "string" &&
-                this.options.removeDuplicateDeclarations === name) ||
-            (Array.isArray(this.options.removeDuplicateDeclarations)
-                ? this.options.removeDuplicateDeclarations.includes(name)
-                : !this.options.removeDuplicateDeclarations)
+            this.preservesDuplicates(name)
         ) {
             const key: string = this.memo.key(arena, declaration);
 
@@ -1058,9 +1081,7 @@ export class PropertyList {
      */
     public removeOverridden(nodes: AstNode[]): void {
         const arena: AstArena = this.arena;
-        const option: boolean | string | string[] | undefined = this.options.removeDuplicateDeclarations;
-
-        if (!this.styleDeclarations || !option || nodes.length < 2) {
+        if (!this.styleDeclarations || !this.removesDuplicates() || nodes.length < 2) {
             return;
         }
 
@@ -1122,12 +1143,7 @@ export class PropertyList {
             }
 
             // the properties preserved by the option are not removed
-            if (
-                option !== true &&
-                (typeof option === "string"
-                    ? option === arena.resolveString(id)
-                    : Array.isArray(option) && option.includes(arena.resolveString(id)))
-            ) {
+            if (this.preservesDuplicates(arena.resolveString(id))) {
                 continue;
             }
 

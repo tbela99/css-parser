@@ -882,8 +882,9 @@ function evaluate(arena, ast, options) {
         evaluateFunctions(arena, ast, registry);
     }
     const kept = keptDefinitions(arena, state, registry);
-    finalizeDefinitions(arena, ast, "mixin", kept, !!options.keepMixins, invalidMixins);
-    finalizeDefinitions(arena, ast, "function", kept, !!options.keepMixins, []);
+    const keepMixins = ((options.features ?? Features.DEFAULT) & Features.KEEP_MIXINS) !== 0;
+    finalizeDefinitions(arena, ast, "mixin", kept, keepMixins, invalidMixins);
+    finalizeDefinitions(arena, ast, "function", kept, keepMixins, []);
 }
 /**
  * Evaluate the css mixins and the custom functions: the `@apply` rules are replaced by the body of the mixin they

@@ -1016,12 +1016,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         pass: 1,
         features: Features.DEFAULT,
         parseColor: true,
-        nestingRules: true,
         resolveUrls: false,
-        removeCharset: true,
-        removeEmpty: true,
-        removeDuplicateDeclarations: true,
-        keepMixins: false,
         setParent: true,
         validation: false,
         lenient: true,
@@ -1037,11 +1032,6 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         options.features! |= Features.EXPAND_NESTING_RULES;
     }
 
-    if (options.features! & Features.EXPAND_NESTING_RULES) {
-        options.nestingRules = false;
-    }
-
-    options.minifyAST ??= options.minify;
 
     const startTime: number = performance.now();
     const errors: ErrorDescription[] = deprecations;
@@ -1265,7 +1255,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
             context = stack[stack.length - 1] ?? ast;
 
             if (
-                options.removeEmpty &&
+                options.features! & Features.REMOVE_EMPTY &&
                 previousNode != null &&
                 arena.firstChild[previousNode] === 0 &&
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -1498,7 +1488,8 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
 
     dropInvalidNodes(arena, invalidNodes, options);
 
-    if (options.minifyAST) {
+    // the ast is minified with Features.MINIFY_AST, only when the output is minified
+    if (options.minify && options.features! & Features.MINIFY_AST) {
         if (arena.firstChild[ast] !== 0) {
             let passes: number = options.pass ?? (1 as number);
 
@@ -2227,13 +2218,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         pass: 1,
         features: Features.DEFAULT,
         parseColor: true,
-        nestingRules: true,
         resolveImport: false,
         resolveUrls: false,
-        removeCharset: true,
-        removeEmpty: true,
-        removeDuplicateDeclarations: true,
-        keepMixins: false,
         setParent: true,
         validation: false,
         lenient: true,
@@ -2241,7 +2227,6 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         ...options,
     };
 
-    options.minifyAST ??= options.minify;
 
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
@@ -2249,10 +2234,6 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
     if (options.module) {
         options.features! |= Features.EXPAND_NESTING_RULES;
-    }
-
-    if (options.features! & Features.EXPAND_NESTING_RULES) {
-        options.nestingRules = false;
     }
 
     if (options.resolveImport) {
@@ -2513,7 +2494,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
             context = stack[stack.length - 1] ?? ast;
 
             if (
-                options.removeEmpty &&
+                options.features! & Features.REMOVE_EMPTY &&
                 previousNode != null &&
                 arena.firstChild[previousNode] === 0 &&
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -2822,7 +2803,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
     dropInvalidNodes(arena, invalidNodes, options);
 
-    if (options.minifyAST) {
+    // the ast is minified with Features.MINIFY_AST, only when the output is minified
+    if (options.minify && options.features! & Features.MINIFY_AST) {
         if (arena.firstChild[ast] !== 0) {
             let passes: number = options.pass ?? (1 as number);
 
@@ -4312,7 +4294,7 @@ export function parseAtRule(
                 );
             }
 
-            if (options.removeCharset) {
+            if (options.features! & Features.REMOVE_CHARSET) {
                 return null;
             }
 
@@ -5415,7 +5397,6 @@ export function parseRuleContent(
         minify: false,
         validation: false,
         lenient: true,
-        nestingRules: true,
         features: Features.DEFAULT,
         parseColor: options.parseColor ?? true,
         arena,

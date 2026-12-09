@@ -1219,17 +1219,51 @@ export enum Features {
     INLINE_CSS_VARIABLES = 1 << 8,
     /**
      * optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`. set by default. it is
-     * only cleared when {@link ParserOptions.nestingRules} is `false`: the nesting of the rules reads the optimized
-     * selectors
+     * only cleared with {@link EXPAND_NESTING_RULES}: the nesting of the rules reads the optimized selectors
      */
     OPTIMIZE_SELECTORS = 1 << 9,
     /**
-     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
-     * {@link OPTIMIZE_SELECTORS}
+     * minify the ast: the rules are merged and nested, the duplicate declarations are removed and the minification
+     * features are applied. set by default. it only applies with `minify: true`: `minify: false` does not minify the ast.
+     * replaces the deprecated option `minifyAST`
      */
-    DEFAULT = COMPUTE_CALC_EXPRESSION | COMPUTE_SHORTHAND | COMPUTE_TRANSFORM | OPTIMIZE_SELECTORS,
+    MINIFY_AST = 1 << 10,
     /**
-     * every feature
+     * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
+     * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
+     */
+    REMOVE_EMPTY = 1 << 11,
+    /**
+     * remove the `@charset` at-rules. set by default. replaces the deprecated option `removeCharset`
+     */
+    REMOVE_CHARSET = 1 << 12,
+    /**
+     * remove the duplicate and overridden declarations. set by default. the properties listed in
+     * {@link ParserOptions.removeDuplicateDeclarations} (a string or an array of strings) keep their duplicate
+     * declarations. replaces the deprecated boolean values of the option `removeDuplicateDeclarations`
+     */
+    REMOVE_DUPLICATE_DECLARATIONS = 1 << 13,
+    /**
+     * keep the mixins and the custom functions once they are evaluated by {@link MIXINS}: by default, the evaluated
+     * mixins and custom functions, and the mixins that are not referenced, are dropped and replaced with a comment. it
+     * is not set by {@link ALL}. replaces the deprecated option `keepMixins`
+     */
+    KEEP_MIXINS = 1 << 14,
+    /**
+     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
+     * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY}, {@link REMOVE_CHARSET},
+     * {@link REMOVE_DUPLICATE_DECLARATIONS}
+     */
+    DEFAULT = COMPUTE_CALC_EXPRESSION |
+        COMPUTE_SHORTHAND |
+        COMPUTE_TRANSFORM |
+        OPTIMIZE_SELECTORS |
+        MINIFY_AST |
+        REMOVE_EMPTY |
+        REMOVE_CHARSET |
+        REMOVE_DUPLICATE_DECLARATIONS,
+    /**
+     * every feature but {@link KEEP_MIXINS}: the evaluated mixins are dropped
      */
     ALL = EXPAND_NESTING_RULES |
         IF_SYNTAX |
@@ -1240,7 +1274,11 @@ export enum Features {
         COMPUTE_SHORTHAND |
         COMPUTE_TRANSFORM |
         INLINE_CSS_VARIABLES |
-        OPTIMIZE_SELECTORS,
+        OPTIMIZE_SELECTORS |
+        MINIFY_AST |
+        REMOVE_EMPTY |
+        REMOVE_CHARSET |
+        REMOVE_DUPLICATE_DECLARATIONS,
 }
 
 /**

@@ -878,7 +878,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
                     input: css,
                     minify: false,
                     beautify: false,
-                    removeEmpty: true,
+                    features: Features.DEFAULT,
                     removeComments: true,
                     convertColor: true,
                     minifyValues: true,
@@ -927,7 +927,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         it("descendant selectors are not compound selectors #1", function () {
             // `.foo .b,.foo .c` was factored into `.foo:is(.b,.c)`
             expect(
-                transformSync(".foo{color:blue}.foo .b{color:blue}.foo .c{color:blue}", { nestingRules: false }).code,
+                transformSync(".foo{color:blue}.foo .b{color:blue}.foo .c{color:blue}", { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).code,
             ).equals(".foo,.foo .b,.foo .c{color:blue}");
         });
 
@@ -935,7 +935,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             expect(
                 transformSync(
                     ".foo .very-long-a,.foo .very-long-b,.foo .very-long-c{color:blue}.bar.very-long-a,.bar.very-long-b{color:red}",
-                    { nestingRules: false },
+                    { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES },
                 ).code,
             ).equals(
                 ".foo :is(.very-long-a,.very-long-b,.very-long-c){color:blue}.bar.very-long-a,.bar.very-long-b{color:red}",
@@ -975,7 +975,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
     });
 
     describe("mergeRules and Features.OPTIMIZE_SELECTORS", function () {
-        const options = { features: (((Features.DEFAULT) & ~Features.COMPUTE_SHORTHAND) & ~Features.COMPUTE_TRANSFORM) & ~Features.COMPUTE_CALC_EXPRESSION, nestingRules: false };
+        const options = { features: (((Features.DEFAULT) & ~Features.COMPUTE_SHORTHAND) & ~Features.COMPUTE_TRANSFORM) & ~Features.COMPUTE_CALC_EXPRESSION | Features.EXPAND_NESTING_RULES };
 
         it("mergeRules: MergeRulesEnum.Identical merges the rules that have the same declarations #1", function () {
             expect(
@@ -1025,23 +1025,88 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         it("without Features.OPTIMIZE_SELECTORS, the selectors are not factored", function () {
             const css = ".foo .very-long-a,.foo .very-long-b,.foo .very-long-c{color:blue}";
 
-            expect(transformSync(css, { nestingRules: false }).code).equals(
+            expect(transformSync(css, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).code).equals(
                 ".foo :is(.very-long-a,.very-long-b,.very-long-c){color:blue}",
             );
             expect(transformSync(css, {
-                    nestingRules: false,
-                    features: Features.DEFAULT & ~Features.OPTIMIZE_SELECTORS,
+                    features: (Features.DEFAULT | Features.EXPAND_NESTING_RULES) & ~Features.OPTIMIZE_SELECTORS,
                 }).code).equals(css);
         });
 
         it("the deprecated option optimizeSelectors clears Features.OPTIMIZE_SELECTORS", function () {
             const css = ".foo .very-long-a,.foo .very-long-b,.foo .very-long-c{color:blue}";
-            const result = transformSync(css, { nestingRules: false, optimizeSelectors: false });
+            const result = transformSync(css, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, optimizeSelectors: false });
 
             expect(result.code).equals(css);
             expect(result.errors.map((error) => error.message)).deep.equals([
                 "deprecated option 'optimizeSelectors': remove the flag from 'features' instead: 'features: Features.DEFAULT & ~Features.OPTIMIZE_SELECTORS'",
             ]);
+        });
+
+        it("the deprecated option nestingRules: false sets Features.EXPAND_NESTING_RULES", function () {
+            const css = ".a{color:red}.a .b{color:blue}.c{.d{color:green}}";
+            const result = transformSync(css, { nestingRules: false });
+
+            expect(result.code).equals(transformSync(css, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).code);
+            expect(result.code).equals(".a{color:red}.a .b{color:blue}.c .d{color:green}");
+            expect(result.errors.map((error) => error.message)).deep.equals([
+                "deprecated option 'nestingRules': add the flag to 'features' instead: 'features: Features.DEFAULT | Features.EXPAND_NESTING_RULES'",
+            ]);
+        });
+
+        it("the deprecated option nestingRules: true clears Features.EXPAND_NESTING_RULES", function () {
+            const css = ".a{color:red}.a .b{color:blue}";
+            const result = transformSync(css, { nestingRules: true, features: Features.DEFAULT | Features.EXPAND_NESTING_RULES });
+
+            expect(result.code).equals(transformSync(css).code);
+            expect(result.errors.map((error) => error.message)).deep.equals([
+                "deprecated option 'nestingRules': remove the flag from 'features' instead: 'features: Features.DEFAULT & ~Features.EXPAND_NESTING_RULES'",
+            ]);
+        });
+
+        for (const [option, value, flag, css] of [
+            ["minifyAST", false, "MINIFY_AST", ".a{color:red}.a{width:1px}"],
+            ["removeEmpty", false, "REMOVE_EMPTY", ".a{}.b{color:red}"],
+            ["removeCharset", false, "REMOVE_CHARSET", '@charset "utf-8";.a{color:red}'],
+            ["removeDuplicateDeclarations", false, "REMOVE_DUPLICATE_DECLARATIONS", ".a{color:red;color:blue}"],
+            ["keepMixins", true, "KEEP_MIXINS", "@mixin --m{color:red}.a{@apply --m}"],
+        ]) {
+            it(`the deprecated option ${option}: ${value} ${value ? "sets" : "clears"} Features.${flag}`, function () {
+                const base = option === "keepMixins" ? Features.DEFAULT | Features.MIXINS : Features.DEFAULT;
+                const features = value ? base | Features[flag] : base & ~Features[flag];
+                const result = transformSync(css, { features: base, [option]: value });
+
+                expect(result.code).equals(transformSync(css, { features }).code);
+                expect(result.code).not.equals(transformSync(css, { features: base }).code);
+                expect(result.errors.map((error) => error.message)).deep.equals([
+                    value
+                        ? `deprecated option '${option}': add the flag to 'features' instead: 'features: Features.DEFAULT | Features.${flag}'`
+                        : `deprecated option '${option}': remove the flag from 'features' instead: 'features: Features.DEFAULT & ~Features.${flag}'`,
+                ]);
+            });
+        }
+
+        it("a list of removeDuplicateDeclarations is not deprecated: the duplicates of the listed properties are kept", function () {
+            const css = ".a{color:red;color:blue;width:1px;width:2px}";
+            const result = transformSync(css, { removeDuplicateDeclarations: ["color"] });
+
+            expect(result.code).equals(".a{color:red;color:blue;width:2px}");
+            expect(result.errors).deep.equals([]);
+            // without the flag, every duplicate declaration is kept
+            expect(
+                transformSync(css, {
+                    removeDuplicateDeclarations: ["color"],
+                    features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS,
+                }).code,
+            ).equals(".a{color:red;color:blue;width:1px;width:2px}");
+        });
+
+        it("render() keeps the empty nodes when the output is not minified and the features are not set", function () {
+            const result = transformSync(".a{}.b{color:red}", { features: Features.DEFAULT & ~Features.REMOVE_EMPTY });
+
+            expect(render(result.arena, result.ast, { minify: false }).code).equals(".a {\n}\n.b {\n color: red\n}");
+            expect(render(result.arena, result.ast).code).equals(".b{color:red}");
+            expect(render(result.arena, result.ast, { minify: false, features: Features.DEFAULT }).code).equals(".b {\n color: red\n}");
         });
 
         it("Features.OPTIMIZE_SELECTORS is only cleared without nesting", function () {

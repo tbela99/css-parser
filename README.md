@@ -91,12 +91,17 @@ await transform(css, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULE
 | `COMPUTE_SHORTHAND` | ✅ | merge the longhands into their shorthand |
 | `COMPUTE_TRANSFORM` | ✅ | keep the shortest transform functions |
 | `OPTIMIZE_SELECTORS` | ✅ | remove the redundant selectors, factor them with `:is()` |
+| `MINIFY_AST` | ✅ | minify the tree (with `minify: true` only) |
+| `REMOVE_EMPTY` | ✅ | remove the empty rules and at-rules |
+| `REMOVE_CHARSET` | ✅ | remove the `@charset` at-rules |
+| `REMOVE_DUPLICATE_DECLARATIONS` | ✅ | remove the duplicate and overridden declarations |
 | `INLINE_CSS_VARIABLES` | | replace the variables with their value |
 | `EXPAND_NESTING_RULES` | | flatten the nested rules |
 | `IF_SYNTAX` | | replace `if()` with the value it selects |
 | `MIXINS` | | evaluate `@apply` and the custom functions (experimental) |
 | `REMOVE_PREFIXES` | | remove the vendor prefixes |
 | `HDR_COLORS` | | add a fallback to the declarations that use HDR colors |
+| `KEEP_MIXINS` | | keep the mixins and the custom functions once they are evaluated |
 
 See [Syntax Lowering](https://tbela99.github.io/css-parser/docs/documents/Guide.Syntax_Lowering.html) and [Minification](https://tbela99.github.io/css-parser/docs/documents/Guide.Minification.html).
 

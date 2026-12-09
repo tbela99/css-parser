@@ -837,11 +837,11 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *  Example: add 'width: 3px' everytime a declaration with the name 'height' is found
      *
      * ```ts
-     * import {transform, AstArena, AstDeclaration, EnumToken, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, AstArena, AstDeclaration, EnumToken, Features, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
-     *     removeEmpty: false,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
      *     visitor: {
      *
      *         Declaration: {
@@ -932,11 +932,11 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *  Example: add 'width: 3px' to every rule with the selector '.foo'
      *
      * ```ts
-     * import {transform, parseDeclarations, AstArena, AstRule, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, parseDeclarations, AstArena, AstRule, Features, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
-     *     removeEmpty: false,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
      *     visitor: {
      *
      *         Rule: (arena: AstArena, node: AstRule): AstRule | null => {
@@ -1788,11 +1788,11 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *  Example: add 'width: 3px' everytime a declaration with the name 'height' is found
      *
      * ```ts
-     * import {transform, AstArena, AstDeclaration, EnumToken, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, AstArena, AstDeclaration, EnumToken, Features, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
-     *     removeEmpty: false,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
      *     visitor: {
      *
      *         Declaration: {
@@ -1883,11 +1883,11 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *  Example: add 'width: 3px' to every rule with the selector '.foo'
      *
      * ```ts
-     * import {transform, parseDeclarations, AstArena, AstRule, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, parseDeclarations, AstArena, AstRule, Features, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
-     *     removeEmpty: false,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
      *     visitor: {
      *
      *         Rule: (arena: AstArena, node: AstRule): AstRule | null => {

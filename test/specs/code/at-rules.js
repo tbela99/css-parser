@@ -12,7 +12,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
 }
 
 `,
-                { nestingRules: false },
+                { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES },
             ).then((result) => expect(result.code).equals(`p .a,p .b{color:red}`));
         });
 
@@ -27,7 +27,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
     }
 
 `,
-                { nestingRules: false },
+                { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES },
             ).then((result) => expect(result.code).equals(`p .a,p .b{color:red}`));
         });
 
@@ -382,7 +382,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset  "UTF-8"
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -390,7 +390,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset "UTF-8"
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(`@charset "UTF-8";`));
         });
 
@@ -398,7 +398,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset 'UTF-8'
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -406,7 +406,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset /* erw */ 'UTF-8';
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -414,7 +414,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset /* erw */ "UTF-8";
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -422,7 +422,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset /* erw */"UTF-8";
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -1215,7 +1215,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
 `,
                 {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
                     removeComments: false,
                     validation: true,
                 },
@@ -1240,7 +1240,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
 `,
                 {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
                     validation: true,
                 },
             ).then((result) =>
@@ -1260,7 +1260,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
 }`,
                 {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
                     validation: true,
                 },
             ).then((result) => expect(result.code).equals(``));
@@ -1280,7 +1280,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
   `,
                 {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
                 },
             ).then((result) =>
                 expect(result.code).equals(`@media (4/3<=device-aspect-ratio<=16/9) {

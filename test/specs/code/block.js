@@ -107,7 +107,7 @@ border-left-color: red;
 `;
             return transform(file, {
                 minify: true,
-                nestingRules: false,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
             }).then((result) =>
                 expect(result.code).equals(
                     `.blockquote{margin-bottom:1rem;font-size:1.25rem}.blockquote>:last-child{margin-bottom:0}.blockquote-footer{margin-top:-1rem;margin-bottom:1rem;font-size:.875em;color:#6c757d}.blockquote-footer:before{content:"— "}.img-fluid,.img-thumbnail{max-width:100%;height:auto}.img-thumbnail{padding:.25rem;background-color:var(--bs-body-bg);border:var(--bs-border-width) solid var(--bs-border-color);border-radius:var(--bs-border-radius)}`,
@@ -126,7 +126,7 @@ border-left-color: red;
 `;
             return transform(file, {
                 minify: true,
-                nestingRules: false,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
             }).then((result) =>
                 expect(result.code).equals(
                     `.nav-pills .nav-link.active,.nav-pills .show>.nav-link{color:var(--bs-nav-pills-link-active-color);background-color:var(--bs-nav-pills-link-active-bg)}`,
@@ -184,7 +184,7 @@ content: '\\21 now\\21';
 `;
             return transform(file, {
                 minify: true,
-                nestingRules: false,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
             }).then((result) =>
                 expect(result.code).equals(
                     `:root :is(.fa-flip-both,.fa-flip-horizontal,.fa-flip-vertical,.fa-rotate-180,.fa-rotate-270,.fa-rotate-90){-webkit-filter:none;filter:none}`,
@@ -221,7 +221,7 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return transform(file, {
                 minify: true,
-                nestingRules: false,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
             }).then((result) =>
                 expect(result.code).equals(
                     `abbr[title],abbr[data-original-title],abbr>[data-original-title]{text-decoration:underline dotted;-webkit-text-decoration:underline dotted;cursor:help;border-bottom:0;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}`,
@@ -306,7 +306,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -334,7 +333,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -364,7 +362,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -395,7 +392,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -426,7 +422,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -457,7 +452,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -490,7 +484,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -520,7 +513,6 @@ transition: all 0s ease 0s; flex: 0 1 auto; position: relative; align-self: stre
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -553,12 +545,11 @@ overflow-y: hidden;
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
                         minify: false,
-                        removeEmpty: true,
+                        features: Features.DEFAULT,
                         removeComments: true,
                         preserveLicense: true,
                     }).code,
@@ -581,7 +572,6 @@ content: '\\21 now\\21';
 \\`;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -609,7 +599,6 @@ content: '\\21 now\\21';
 \\`;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -758,7 +747,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
             minify: true,
-            nestingRules: false,
+            features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
         }).then((result) =>
             expect(result.code).equals(`.invisible-scrollbar::-webkit-scrollbar {
  display: none
@@ -784,7 +773,7 @@ content: '\\21 now\\21';
 }
 
 `;
-        return transform(file, { nestingRules: false }).then((result) =>
+        return transform(file, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).then((result) =>
             expect(result.code).equals(
                 `.invisible-scrollbar:is(::-moz-range-thumb,:has(::-moz-range-thumb)){display:none}`,
             ),
@@ -809,7 +798,7 @@ content: '\\21 now\\21';
 }
 
 `;
-        return parse(file, { nestingRules: true }).then((result) =>
+        return parse(file, {}).then((result) =>
             expect(render(result.arena, result.ast).code).equals(
                 `.invisible-scrollbar{&::-webkit-scrollbar{display:none}&::-moz-range-thumb,&:has(::-moz-range-thumb){display:none}}`,
             ),
@@ -1535,7 +1524,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
             }
     `,
             beautify: true,
-            removeDuplicateDeclarations: false,
+            features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS,
         };
 
         return transform(options).then((result) =>
@@ -1569,7 +1558,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
             }
     `,
             beautify: true,
-            removeDuplicateDeclarations: false,
+            features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS,
             convertColor: ColorType.SRGB,
         };
 

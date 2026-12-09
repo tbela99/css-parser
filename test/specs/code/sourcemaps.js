@@ -55,7 +55,7 @@ button {
             return transform(options).then(async (result) => {
                 const result2 = transformSync({
                     input: result.code,
-                    nestingRules: false,
+                    features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
                     sourcemap: "inline",
                     output: "test/sourcemap.html",
                 });

@@ -169,8 +169,9 @@ evaluated with `Features.MIXINS`, see [Mixins](./mixins.md).
 
 ### Duplicate declarations
 
-Only the last declaration of a property is kept. `removeDuplicateDeclarations: false` keeps all of them, and an array
-of names keeps all of those properties:
+Only the last declaration of a property is kept (`Features.REMOVE_DUPLICATE_DECLARATIONS`, on by default).
+`features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS` keeps all of them, and
+`removeDuplicateDeclarations` with an array of names keeps all the declarations of those properties:
 
 ```css
 .a { width: 100%; width: calc(100% + 40px); margin: 0; margin: 1px }
@@ -240,7 +241,7 @@ const result = transformSync(css, { minify: false, mergeRules: MergeRulesEnum.Id
 
 ### Selectors
 
-The selectors are made shorter, wrapped in `:is()` or taken out of it. With `nestingRules: false`:
+The selectors are made shorter, wrapped in `:is()` or taken out of it. With `Features.EXPAND_NESTING_RULES`:
 
 ```css
 .table td, .table th, .table tr { padding: 8px }
@@ -254,11 +255,12 @@ The selectors are made shorter, wrapped in `:is()` or taken out of it. With `nes
 
 The selectors are optimized by `Features.OPTIMIZE_SELECTORS`, on by default.
 `features: Features.DEFAULT & ~Features.OPTIMIZE_SELECTORS` keeps the selectors as they are. It applies only with
-`nestingRules: false`, because the nesting reads the optimized selectors.
+`Features.EXPAND_NESTING_RULES`, because the nesting reads the optimized selectors.
 
 ### Nesting
 
-The rules are nested when the output is shorter. Turn it off with `nestingRules: false`:
+The rules are nested when the output is shorter. Turn it off with
+`features: Features.DEFAULT | Features.EXPAND_NESTING_RULES`, which also expands the nested rules of the source:
 
 ```css
 .table { width: 100% }

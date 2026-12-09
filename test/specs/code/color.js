@@ -1379,7 +1379,7 @@ html { --color: green; }
             expect(
                 render(result.arena, result.ast, {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
                     removeComments: false,
                 }).code,
             ).equals(`html {

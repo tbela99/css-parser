@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 
 export function run(describe, expect, it, transform, parse, render, dirname) {
 
@@ -19,7 +20,7 @@ abbr[title], abbr[data-original-title] {
         it('process import #1', function () {
             return transform(atRule, {
                 minify: true,
-                resolveImport: true, nestingRules: false
+                resolveImport: true, features: Features.DEFAULT | Features.EXPAND_NESTING_RULES
             }).then((result) => expect(result.code).equals(`p{color:#8133cc26}abbr[title],abbr[data-original-title]{text-decoration:underline dotted;-webkit-text-decoration:underline dotted;cursor:help;border-bottom:0;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}`));
         });
 

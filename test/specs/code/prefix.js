@@ -50,7 +50,7 @@ export function run(
     }
 }
 `,
-                { features: Features.DEFAULT | Features.REMOVE_PREFIXES, nestingRules: false },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES | Features.EXPAND_NESTING_RULES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:is(:autofill:not(:hover),a,b) {
@@ -266,8 +266,7 @@ a {
   }
 `,
                 {
-                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
-                    removeDuplicateDeclarations: false,
+                    features: (Features.DEFAULT | Features.REMOVE_PREFIXES) & ~Features.REMOVE_DUPLICATE_DECLARATIONS,
                     beautify: true,
                 },
             ).then((result) =>

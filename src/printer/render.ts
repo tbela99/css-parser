@@ -274,8 +274,9 @@ function resolveRenderOptions(options: RenderOptions, warnings?: ErrorDescriptio
         options.newLine = beautify ? "\n" : "";
     }
 
-    if (!("removeEmpty" in options)) {
-        options.removeEmpty = minify;
+    // the empty nodes are removed when the output is minified, unless the features are set
+    if (options.features == null) {
+        options.features = minify ? Features.DEFAULT : Features.DEFAULT & ~Features.REMOVE_EMPTY;
     }
 
     if (!("removeComments" in options)) {
@@ -298,7 +299,7 @@ function resolveRenderOptions(options: RenderOptions, warnings?: ErrorDescriptio
         options.convertColor = true;
     }
 
-    // the deprecated option `expandNestingRules` sets the flag Features.EXPAND_NESTING_RULES, a warning is reported
+    // the deprecated options `expandNestingRules` and `removeEmpty` set their flag, a warning is reported
     const deprecations: ErrorDescription[] = resolveFeatures(options);
 
     if (warnings != null) {
@@ -1168,7 +1169,7 @@ function renderAstNode(
             // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
             // an empty mixin or custom function is a definition
             if (
-                options.removeEmpty &&
+                options.features! & Features.REMOVE_EMPTY &&
                 writer.length === body &&
                 !(
                     typ === EnumToken.AtRuleNodeType &&
@@ -1743,7 +1744,7 @@ function nodeSize(
             }
 
             if (
-                options.removeEmpty &&
+                options.features! & Features.REMOVE_EMPTY &&
                 body === 0 &&
                 !(
                     typ === EnumToken.AtRuleNodeType &&

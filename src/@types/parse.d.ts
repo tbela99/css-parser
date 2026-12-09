@@ -7,7 +7,11 @@ import type { Features } from "../ast/types.ts";
  */
 export declare interface PropertyListOptions {
     /**
-     * remove duplicate declarations
+     * the properties whose duplicate declarations are kept (a string or an array of strings). the duplicate declarations
+     * are removed with {@link Features.REMOVE_DUPLICATE_DECLARATIONS}
+     *
+     * @deprecated `true` and `false` are deprecated: use {@link features} with
+     * {@link Features.REMOVE_DUPLICATE_DECLARATIONS}. a string or an array of strings is not deprecated
      */
     removeDuplicateDeclarations?: boolean | string | string[];
     /**

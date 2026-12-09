@@ -22,7 +22,6 @@ for (const file of await readdir(baseDir)) {
     const result = await load(baseDir + file, import.meta.dirname).then(css => transform(css, {
         src: baseDir + file, minify: true, 
         removePrefix: true,
-        nestingRules: true,
         resolveImport: true,
         sourcemap: true,
         validation: true

@@ -765,12 +765,7 @@ function doParseSync(tokenizer, options = {}) {
         pass: 1,
         features: Features.DEFAULT,
         parseColor: true,
-        nestingRules: true,
         resolveUrls: false,
-        removeCharset: true,
-        removeEmpty: true,
-        removeDuplicateDeclarations: true,
-        keepMixins: false,
         setParent: true,
         validation: false,
         lenient: true,
@@ -783,10 +778,6 @@ function doParseSync(tokenizer, options = {}) {
     if (options.module) {
         options.features |= Features.EXPAND_NESTING_RULES;
     }
-    if (options.features & Features.EXPAND_NESTING_RULES) {
-        options.nestingRules = false;
-    }
-    options.minifyAST ??= options.minify;
     const startTime = performance.now();
     const errors = deprecations;
     const stack = [];
@@ -966,7 +957,7 @@ function doParseSync(tokenizer, options = {}) {
             arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
             const previousNode = stack.pop();
             context = stack[stack.length - 1] ?? ast;
-            if (options.removeEmpty &&
+            if (options.features & Features.REMOVE_EMPTY &&
                 previousNode != null &&
                 arena.firstChild[previousNode] === 0 &&
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -1159,7 +1150,8 @@ function doParseSync(tokenizer, options = {}) {
         nodes = null;
     }
     dropInvalidNodes(arena, invalidNodes, options);
-    if (options.minifyAST) {
+    // the ast is minified with Features.MINIFY_AST, only when the output is minified
+    if (options.minify && options.features & Features.MINIFY_AST) {
         if (arena.firstChild[ast] !== 0) {
             let passes = options.pass ?? 1;
             while (passes--) {
@@ -1705,28 +1697,19 @@ async function doParse(iter, options = {}) {
         pass: 1,
         features: Features.DEFAULT,
         parseColor: true,
-        nestingRules: true,
         resolveImport: false,
         resolveUrls: false,
-        removeCharset: true,
-        removeEmpty: true,
-        removeDuplicateDeclarations: true,
-        keepMixins: false,
         setParent: true,
         validation: false,
         lenient: true,
         ...(options.fastMode ? fastModeOptions : null),
         ...options,
     };
-    options.minifyAST ??= options.minify;
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations = resolveFeatures(options);
     if (options.module) {
         options.features |= Features.EXPAND_NESTING_RULES;
-    }
-    if (options.features & Features.EXPAND_NESTING_RULES) {
-        options.nestingRules = false;
     }
     if (options.resolveImport) {
         options.resolveUrls = true;
@@ -1937,7 +1920,7 @@ async function doParse(iter, options = {}) {
             arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
             const previousNode = stack.pop();
             context = stack[stack.length - 1] ?? ast;
-            if (options.removeEmpty &&
+            if (options.features & Features.REMOVE_EMPTY &&
                 previousNode != null &&
                 arena.firstChild[previousNode] === 0 &&
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -2186,7 +2169,8 @@ async function doParse(iter, options = {}) {
         nodes = null;
     }
     dropInvalidNodes(arena, invalidNodes, options);
-    if (options.minifyAST) {
+    // the ast is minified with Features.MINIFY_AST, only when the output is minified
+    if (options.minify && options.features & Features.MINIFY_AST) {
         if (arena.firstChild[ast] !== 0) {
             let passes = options.pass ?? 1;
             while (passes--) {
@@ -3245,7 +3229,7 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
                 atRuleEnd = stream.at(-1) ?? atRule;
                 return createAtRuleNode(arena, atRule, EnumToken.AtRuleNodeType, atRuleTokens, atRuleState, atRuleErrors, atRuleEnd, renderTokens(arena, trimArray(arena, stream), options), false);
             }
-            if (options.removeCharset) {
+            if (options.features & Features.REMOVE_CHARSET) {
                 return null;
             }
             atRuleTokens = stream;
@@ -3943,7 +3927,6 @@ function parseRuleContent(content, arena, options = {}) {
         minify: false,
         validation: false,
         lenient: true,
-        nestingRules: true,
         features: Features.DEFAULT,
         parseColor: options.parseColor ?? true,
         arena,

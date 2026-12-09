@@ -82,7 +82,8 @@ div {
 }
 ```
 
-The evaluated functions are dropped and replaced with a comment. They are kept using `{keepMixins: true}`.
+The evaluated functions are dropped and replaced with a comment. They are kept with `Features.KEEP_MIXINS`:
+`features: Features.DEFAULT | Features.MIXINS | Features.KEEP_MIXINS`.
 
 ```ts
 import {transform, Features} from '@tbela99/css-parser';

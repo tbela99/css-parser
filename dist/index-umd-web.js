@@ -1176,19 +1176,46 @@
         Features[Features["INLINE_CSS_VARIABLES"] = 256] = "INLINE_CSS_VARIABLES";
         /**
          * optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`. set by default. it is
-         * only cleared when {@link ParserOptions.nestingRules} is `false`: the nesting of the rules reads the optimized
-         * selectors
+         * only cleared with {@link EXPAND_NESTING_RULES}: the nesting of the rules reads the optimized selectors
          */
         Features[Features["OPTIMIZE_SELECTORS"] = 512] = "OPTIMIZE_SELECTORS";
         /**
-         * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
-         * {@link OPTIMIZE_SELECTORS}
+         * minify the ast: the rules are merged and nested, the duplicate declarations are removed and the minification
+         * features are applied. set by default. it only applies with `minify: true`: `minify: false` does not minify the ast.
+         * replaces the deprecated option `minifyAST`
          */
-        Features[Features["DEFAULT"] = 736] = "DEFAULT";
+        Features[Features["MINIFY_AST"] = 1024] = "MINIFY_AST";
         /**
-         * every feature
+         * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
+         * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
          */
-        Features[Features["ALL"] = 1023] = "ALL";
+        Features[Features["REMOVE_EMPTY"] = 2048] = "REMOVE_EMPTY";
+        /**
+         * remove the `@charset` at-rules. set by default. replaces the deprecated option `removeCharset`
+         */
+        Features[Features["REMOVE_CHARSET"] = 4096] = "REMOVE_CHARSET";
+        /**
+         * remove the duplicate and overridden declarations. set by default. the properties listed in
+         * {@link ParserOptions.removeDuplicateDeclarations} (a string or an array of strings) keep their duplicate
+         * declarations. replaces the deprecated boolean values of the option `removeDuplicateDeclarations`
+         */
+        Features[Features["REMOVE_DUPLICATE_DECLARATIONS"] = 8192] = "REMOVE_DUPLICATE_DECLARATIONS";
+        /**
+         * keep the mixins and the custom functions once they are evaluated by {@link MIXINS}: by default, the evaluated
+         * mixins and custom functions, and the mixins that are not referenced, are dropped and replaced with a comment. it
+         * is not set by {@link ALL}. replaces the deprecated option `keepMixins`
+         */
+        Features[Features["KEEP_MIXINS"] = 16384] = "KEEP_MIXINS";
+        /**
+         * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
+         * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY}, {@link REMOVE_CHARSET},
+         * {@link REMOVE_DUPLICATE_DECLARATIONS}
+         */
+        Features[Features["DEFAULT"] = 16096] = "DEFAULT";
+        /**
+         * every feature but {@link KEEP_MIXINS}: the evaluated mixins are dropped
+         */
+        Features[Features["ALL"] = 16383] = "ALL";
     })(exports.Features || (exports.Features = {}));
     /**
      * the bit of the arena `flags` column of the first syntax lowering feature, see {@link SyntaxLoweredEnum}
@@ -29946,7 +29973,8 @@
     }
 
     /**
-     * the deprecated syntax lowering options and the flag that replaces them, see {@link resolveFeatures}
+     * the deprecated syntax lowering options, the flag that replaces them and whether the option is the inverse of the flag
+     * (`nestingRules: false` sets {@link Features.EXPAND_NESTING_RULES}), see {@link resolveFeatures}
      */
     const deprecatedOptions = [
         ["expandNestingRules", exports.Features.EXPAND_NESTING_RULES, "EXPAND_NESTING_RULES"],
@@ -29958,11 +29986,21 @@
         ["computeTransform", exports.Features.COMPUTE_TRANSFORM, "COMPUTE_TRANSFORM"],
         ["inlineCssVariables", exports.Features.INLINE_CSS_VARIABLES, "INLINE_CSS_VARIABLES"],
         ["optimizeSelectors", exports.Features.OPTIMIZE_SELECTORS, "OPTIMIZE_SELECTORS"],
+        ["nestingRules", exports.Features.EXPAND_NESTING_RULES, "EXPAND_NESTING_RULES", true],
+        ["minifyAST", exports.Features.MINIFY_AST, "MINIFY_AST"],
+        ["removeEmpty", exports.Features.REMOVE_EMPTY, "REMOVE_EMPTY"],
+        ["removeCharset", exports.Features.REMOVE_CHARSET, "REMOVE_CHARSET"],
+        // only the boolean values are deprecated: a string or an array lists the properties whose duplicates are kept
+        ["removeDuplicateDeclarations", exports.Features.REMOVE_DUPLICATE_DECLARATIONS, "REMOVE_DUPLICATE_DECLARATIONS"],
+        ["keepMixins", exports.Features.KEEP_MIXINS, "KEEP_MIXINS"],
     ];
     /**
      * the flags of {@link ParserSyncOptions.features}, {@link Features.DEFAULT} when it is not set: a
-     * deprecated option (`expandNestingRules`, `expandIfSyntax`, `evaluateMixins`, `removePrefix`, `computeCalcExpression`,
-     * `computeShorthand`, `computeTransform`, `inlineCssVariables`, `optimizeSelectors`) that is set, `true` or `false`, sets or clears its flag
+     * deprecated option (`expandNestingRules`, `nestingRules`, `expandIfSyntax`, `evaluateMixins`, `removePrefix`, `computeCalcExpression`,
+     * `computeShorthand`, `computeTransform`, `inlineCssVariables`, `optimizeSelectors`, `minifyAST`, `removeEmpty`,
+     * `removeCharset`, `removeDuplicateDeclarations`, `keepMixins`) that is set, `true` or `false`, sets or clears its flag
+     * (`nestingRules` is the inverse: `false` sets {@link Features.EXPAND_NESTING_RULES}, `true` clears it). a string or an
+     * array of `removeDuplicateDeclarations` is not deprecated, it is kept
      * and a warning with the fix is returned. the deprecated options are then removed: the library reads the flags, the options of a nested parse (an
      * imported stylesheet) are not reported again
      * @param options
@@ -29971,15 +30009,17 @@
     function resolveFeatures(options) {
         const warnings = [];
         let flags = options.features ?? exports.Features.DEFAULT;
-        for (const [option, flag, name] of deprecatedOptions) {
+        for (const [option, flag, name, inverse] of deprecatedOptions) {
             const value = options[option];
-            if (value === undefined) {
+            // the list of the properties whose duplicate declarations are kept is not deprecated
+            if (value == null || typeof value === "string" || Array.isArray(value)) {
                 continue;
             }
-            flags = value ? flags | flag : flags & ~flag;
+            const set = inverse ? !value : Boolean(value);
+            flags = set ? flags | flag : flags & ~flag;
             warnings.push({
                 action: "ignore",
-                message: value
+                message: set
                     ? `deprecated option '${option}': add the flag to 'features' instead: 'features: Features.DEFAULT | Features.${name}'`
                     : `deprecated option '${option}': remove the flag from 'features' instead: 'features: Features.DEFAULT & ~Features.${name}'`,
             });
@@ -31308,8 +31348,9 @@
         if (!("newLine" in options)) {
             options.newLine = beautify ? "\n" : "";
         }
-        if (!("removeEmpty" in options)) {
-            options.removeEmpty = minify;
+        // the empty nodes are removed when the output is minified, unless the features are set
+        if (options.features == null) {
+            options.features = minify ? exports.Features.DEFAULT : exports.Features.DEFAULT & ~exports.Features.REMOVE_EMPTY;
         }
         if (!("removeComments" in options)) {
             options.removeComments = minify;
@@ -31326,7 +31367,7 @@
         if (!("convertColor" in options)) {
             options.convertColor = true;
         }
-        // the deprecated option `expandNestingRules` sets the flag Features.EXPAND_NESTING_RULES, a warning is reported
+        // the deprecated options `expandNestingRules` and `removeEmpty` set their flag, a warning is reported
         const deprecations = resolveFeatures(options);
         if (warnings != null) {
             warnings.push(...deprecations);
@@ -31961,7 +32002,7 @@
                 }
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
                 // an empty mixin or custom function is a definition
-                if (options.removeEmpty &&
+                if (options.features & exports.Features.REMOVE_EMPTY &&
                     writer.length === body &&
                     !(typ === exports.EnumToken.AtRuleNodeType &&
                         (arena.stringEquals(nameId, "apply") ||
@@ -32409,7 +32450,7 @@
                         }
                     }
                 }
-                if (options.removeEmpty &&
+                if (options.features & exports.Features.REMOVE_EMPTY &&
                     body === 0 &&
                     !(typ === exports.EnumToken.AtRuleNodeType &&
                         (arena.stringEquals(nameId, "apply") ||
@@ -36636,8 +36677,9 @@
             evaluateFunctions(arena, ast, registry);
         }
         const kept = keptDefinitions(arena, state, registry);
-        finalizeDefinitions(arena, ast, "mixin", kept, !!options.keepMixins, invalidMixins);
-        finalizeDefinitions(arena, ast, "function", kept, !!options.keepMixins, []);
+        const keepMixins = ((options.features ?? exports.Features.DEFAULT) & exports.Features.KEEP_MIXINS) !== 0;
+        finalizeDefinitions(arena, ast, "mixin", kept, keepMixins, invalidMixins);
+        finalizeDefinitions(arena, ast, "function", kept, keepMixins, []);
     }
     /**
      * Evaluate the css mixins and the custom functions: the `@apply` rules are replaced by the body of the mixin they
@@ -39117,7 +39159,6 @@
          * options
          */
         options = {
-            removeDuplicateDeclarations: true,
             features: exports.Features.DEFAULT,
         };
         /**
@@ -39190,6 +39231,28 @@
             this.styleDeclarations = styleDeclarations;
         }
         /**
+         * the duplicate declarations are removed: {@link Features.REMOVE_DUPLICATE_DECLARATIONS}, the deprecated boolean value
+         * of the option `removeDuplicateDeclarations` is read when it is set
+         */
+        removesDuplicates() {
+            const option = this.options.removeDuplicateDeclarations;
+            return option == null || typeof option === "string" || Array.isArray(option)
+                ? ((this.options.features ?? exports.Features.DEFAULT) & exports.Features.REMOVE_DUPLICATE_DECLARATIONS) !== 0
+                : Boolean(option);
+        }
+        /**
+         * the duplicate declarations of the property are kept: the duplicates are not removed, or the property is listed in
+         * the option `removeDuplicateDeclarations` (a string or an array of strings)
+         * @param name the property
+         */
+        preservesDuplicates(name) {
+            const option = this.options.removeDuplicateDeclarations;
+            if (!this.removesDuplicates()) {
+                return true;
+            }
+            return typeof option === "string" ? option === name : Array.isArray(option) && option.includes(name);
+        }
+        /**
          * add a declaration
          * @param declaration node id
          */
@@ -39206,8 +39269,9 @@
                 return this;
             }
             const important = (arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration) !== 0;
-            // the overridden declarations are removed: `removeDuplicateDeclarations: false` preserves every declaration
-            const removesOverridden = this.styleDeclarations && Boolean(this.options.removeDuplicateDeclarations);
+            // the overridden declarations are removed: without Features.REMOVE_DUPLICATE_DECLARATIONS every declaration is
+            // preserved
+            const removesOverridden = this.styleDeclarations && this.removesDuplicates();
             // an `!important` `all` overrides the declarations that follow it and are not `!important`, the declarations
             // preserved by the option `removeDuplicateDeclarations` included: `all: unset !important; color: red` is
             // `all: unset!important`
@@ -39256,11 +39320,7 @@
                 equalsIgnoreCase("composes", name) ||
                 // a preserved declaration is not removed: the declarations inserted by the syntax lowering
                 arena.flags[declaration] & exports.EnumAstNodeStatus.Preserve ||
-                (typeof this.options.removeDuplicateDeclarations === "string" &&
-                    this.options.removeDuplicateDeclarations === name) ||
-                (Array.isArray(this.options.removeDuplicateDeclarations)
-                    ? this.options.removeDuplicateDeclarations.includes(name)
-                    : !this.options.removeDuplicateDeclarations)) {
+                this.preservesDuplicates(name)) {
                 const key = this.memo.key(arena, declaration);
                 if (this.declarations.has(key)) {
                     this.declarations.delete(key);
@@ -39680,8 +39740,7 @@
          */
         removeOverridden(nodes) {
             const arena = this.arena;
-            const option = this.options.removeDuplicateDeclarations;
-            if (!this.styleDeclarations || !option || nodes.length < 2) {
+            if (!this.styleDeclarations || !this.removesDuplicates() || nodes.length < 2) {
                 return;
             }
             // the properties whose last valid declaration is found, by lowercase name id, see overriddenStates. the states
@@ -39729,10 +39788,7 @@
                     continue;
                 }
                 // the properties preserved by the option are not removed
-                if (option !== true &&
-                    (typeof option === "string"
-                        ? option === arena.resolveString(id)
-                        : Array.isArray(option) && option.includes(arena.resolveString(id)))) {
+                if (this.preservesDuplicates(arena.resolveString(id))) {
                     continue;
                 }
                 // the declarations validated by the parser or by a previous list are not validated again: the name is not
@@ -43535,7 +43591,6 @@
         let { sourcemap, module, ...options2 } = options;
         if (!(options2.featureList != null)) {
             options2 = {
-                removeDuplicateDeclarations: true,
                 features: exports.Features.DEFAULT,
                 featureList: [],
                 ...options2,
@@ -43800,8 +43855,8 @@
     function mergeRules(arena, ast, options) {
         return doMinify(arena, ast, {
             ...options,
-            nestingRules: false,
-            features: (options.features ?? exports.Features.DEFAULT) & ~exports.Features.OPTIMIZE_SELECTORS,
+            // the rules are not nested
+            features: ((options.features ?? exports.Features.DEFAULT) | exports.Features.EXPAND_NESTING_RULES) & ~exports.Features.OPTIMIZE_SELECTORS,
         }, true, undefined, false, {
             mergeOnly: true,
         });
@@ -43816,8 +43871,10 @@
         context.nodes.add(ast);
         if (arena.flags[ast] & exports.EnumAstNodeStatus.HasChildren && arena.firstChild[ast] !== 0) {
             const reducer = reduce.bind(ast);
+            // the rules are nested unless the nested rules are expanded
+            const nestingRules = ((options.features ?? exports.Features.DEFAULT) & exports.Features.EXPAND_NESTING_RULES) === 0;
             if (!nestingContent) {
-                nestingContent = options.nestingRules && arena.dataTypes[ast] === exports.EnumToken.RuleNodeType;
+                nestingContent = nestingRules && arena.dataTypes[ast] === exports.EnumToken.RuleNodeType;
             }
             // the children list is modified while it is visited: every branch sets the next child to visit
             let cursor = arena.firstChild[ast];
@@ -43998,13 +44055,13 @@
                 else if (nodeType === exports.EnumToken.RuleNodeType) {
                     // a single selector that does not end with a combinator is not reduced (see isSimpleSelector()): the
                     // selector is not read. the nesting reads the reduced selectors: OPTIMIZE_SELECTORS only applies without it
-                    if (((options.features ?? exports.Features.DEFAULT) & exports.Features.OPTIMIZE_SELECTORS || options.nestingRules) &&
+                    if (((options.features ?? exports.Features.DEFAULT) & exports.Features.OPTIMIZE_SELECTORS || nestingRules) &&
                         !isSimpleSelector(arena, arena.name[node])) {
                         reduceRuleSelector(arena, node);
                     }
                     let wrapper = null;
                     let match;
-                    if (options.nestingRules) {
+                    if (nestingRules) {
                         // the rules that apply a mixin are not merged
                         if (previousType === exports.EnumToken.RuleNodeType &&
                             !hasAtRuleStatement(arena, previous) &&
@@ -57906,12 +57963,7 @@
             pass: 1,
             features: exports.Features.DEFAULT,
             parseColor: true,
-            nestingRules: true,
             resolveUrls: false,
-            removeCharset: true,
-            removeEmpty: true,
-            removeDuplicateDeclarations: true,
-            keepMixins: false,
             setParent: true,
             validation: false,
             lenient: true,
@@ -57924,10 +57976,6 @@
         if (options.module) {
             options.features |= exports.Features.EXPAND_NESTING_RULES;
         }
-        if (options.features & exports.Features.EXPAND_NESTING_RULES) {
-            options.nestingRules = false;
-        }
-        options.minifyAST ??= options.minify;
         const startTime = performance.now();
         const errors = deprecations;
         const stack = [];
@@ -58107,7 +58155,7 @@
                 arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
                 const previousNode = stack.pop();
                 context = stack[stack.length - 1] ?? ast;
-                if (options.removeEmpty &&
+                if (options.features & exports.Features.REMOVE_EMPTY &&
                     previousNode != null &&
                     arena.firstChild[previousNode] === 0 &&
                     // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -58300,7 +58348,8 @@
             nodes = null;
         }
         dropInvalidNodes(arena, invalidNodes, options);
-        if (options.minifyAST) {
+        // the ast is minified with Features.MINIFY_AST, only when the output is minified
+        if (options.minify && options.features & exports.Features.MINIFY_AST) {
             if (arena.firstChild[ast] !== 0) {
                 let passes = options.pass ?? 1;
                 while (passes--) {
@@ -58846,28 +58895,19 @@
             pass: 1,
             features: exports.Features.DEFAULT,
             parseColor: true,
-            nestingRules: true,
             resolveImport: false,
             resolveUrls: false,
-            removeCharset: true,
-            removeEmpty: true,
-            removeDuplicateDeclarations: true,
-            keepMixins: false,
             setParent: true,
             validation: false,
             lenient: true,
             ...(options.fastMode ? fastModeOptions : null),
             ...options,
         };
-        options.minifyAST ??= options.minify;
         options.validation = !!options.validation;
         // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
         const deprecations = resolveFeatures(options);
         if (options.module) {
             options.features |= exports.Features.EXPAND_NESTING_RULES;
-        }
-        if (options.features & exports.Features.EXPAND_NESTING_RULES) {
-            options.nestingRules = false;
         }
         if (options.resolveImport) {
             options.resolveUrls = true;
@@ -59078,7 +59118,7 @@
                 arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
                 const previousNode = stack.pop();
                 context = stack[stack.length - 1] ?? ast;
-                if (options.removeEmpty &&
+                if (options.features & exports.Features.REMOVE_EMPTY &&
                     previousNode != null &&
                     arena.firstChild[previousNode] === 0 &&
                     // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -59327,7 +59367,8 @@
             nodes = null;
         }
         dropInvalidNodes(arena, invalidNodes, options);
-        if (options.minifyAST) {
+        // the ast is minified with Features.MINIFY_AST, only when the output is minified
+        if (options.minify && options.features & exports.Features.MINIFY_AST) {
             if (arena.firstChild[ast] !== 0) {
                 let passes = options.pass ?? 1;
                 while (passes--) {
@@ -60386,7 +60427,7 @@
                     atRuleEnd = stream.at(-1) ?? atRule;
                     return createAtRuleNode(arena, atRule, exports.EnumToken.AtRuleNodeType, atRuleTokens, atRuleState, atRuleErrors, atRuleEnd, renderTokens(arena, trimArray(arena, stream), options), false);
                 }
-                if (options.removeCharset) {
+                if (options.features & exports.Features.REMOVE_CHARSET) {
                     return null;
                 }
                 atRuleTokens = stream;
@@ -61084,7 +61125,6 @@
             minify: false,
             validation: false,
             lenient: true,
-            nestingRules: true,
             features: exports.Features.DEFAULT,
             parseColor: options.parseColor ?? true,
             arena,
@@ -61644,7 +61684,7 @@
         }
         // the options of the caller are not modified: they may be reused
         // the fast mode sets the default value of minify (see fastModeOptions)
-        options = { ...(options?.fastMode ? null : { minify: true }), removeEmpty: true, removeCharset: true, ...options };
+        options = { ...(options?.fastMode ? null : { minify: true }), ...options };
         const startTime = performance.now();
         const parseResult = parseSyncInput(stream, options);
         let mapping = null;
@@ -61794,7 +61834,7 @@
             }
         }
         // the fast mode sets the default value of minify (see fastModeOptions)
-        options = { ...(options?.fastMode ? null : { minify: true }), removeEmpty: true, removeCharset: true, ...options };
+        options = { ...(options?.fastMode ? null : { minify: true }), ...options };
         const startTime = performance.now();
         return parseInput(stream, options).then((parseResult) => {
             let mapping = null;

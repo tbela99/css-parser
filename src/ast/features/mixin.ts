@@ -56,7 +56,7 @@
  * comments only in the arguments list is applied without arguments.
  *
  * the evaluated mixins and the mixins that are not referenced are replaced with a comment, unless
- * {@link ParserOptions.keepMixins} is set. the mixins that are kept are reduced to their last definition in the same
+ * {@link Features.KEEP_MIXINS} is set. the mixins that are kept are reduced to their last definition in the same
  * scope
  *
  * @module
@@ -1320,8 +1320,10 @@ function evaluate(arena: AstArena, ast: AstNode, options: ParserOptions): void {
 
     const kept: Set<AstNode> = keptDefinitions(arena, state, registry);
 
-    finalizeDefinitions(arena, ast, "mixin", kept, !!options.keepMixins, invalidMixins);
-    finalizeDefinitions(arena, ast, "function", kept, !!options.keepMixins, []);
+    const keepMixins: boolean = ((options.features ?? Features.DEFAULT) & Features.KEEP_MIXINS) !== 0;
+
+    finalizeDefinitions(arena, ast, "mixin", kept, keepMixins, invalidMixins);
+    finalizeDefinitions(arena, ast, "function", kept, keepMixins, []);
 }
 
 /**

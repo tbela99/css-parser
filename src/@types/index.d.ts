@@ -162,6 +162,9 @@ export interface MinifyOptions {
 
     /**
      * enable ast minification
+     *
+     * @deprecated use {@link ParserOptions.features} with {@link Features.MINIFY_AST}. the ast is minified only with
+     * `minify: true`
      */
     minifyAST?: boolean;
     
@@ -170,7 +173,10 @@ export interface MinifyOptions {
      */
     parseColor?: boolean;
     /**
-     * Generate nested rules
+     * Generate nested rules. `false` expands the nested rules, like {@link Features.EXPAND_NESTING_RULES}
+     *
+     * @deprecated use {@link ParserOptions.features}: `nestingRules: false` is {@link Features.EXPAND_NESTING_RULES},
+     * `nestingRules: true` is the default ({@link Features.DEFAULT})
      */
     nestingRules?: boolean;
     /**
@@ -247,6 +253,13 @@ export interface MinifyOptions {
      *
      * console.log(result.code);
      * ```
+     *
+     * the duplicate declarations are removed with {@link Features.REMOVE_DUPLICATE_DECLARATIONS}, set by default. a string
+     * or an array of strings lists the properties whose duplicate declarations are kept. the boolean values are
+     * deprecated
+     *
+     * @deprecated `true` and `false` are deprecated: use {@link ParserOptions.features} with
+     * {@link Features.REMOVE_DUPLICATE_DECLARATIONS}. a string or an array of strings is not deprecated
      */
     removeDuplicateDeclarations?: boolean | string | string[];
     /**
@@ -313,10 +326,14 @@ export interface MinifyOptions {
      * Keep the mixins and the custom functions once they are evaluated, see {@link Features.MIXINS}.
      * By default, the evaluated mixins and custom functions, and the mixins that are not referenced, are dropped and
      * replaced with a comment
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.KEEP_MIXINS}
      */
     keepMixins?: boolean;
     /**
      * Remove empty ast nodes
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_EMPTY}
      */
     removeEmpty?: boolean;
     /**
@@ -634,6 +651,8 @@ export declare interface ParserSyncOptions
     src?: string;
     /**
      * Remove at-rule charset
+     *
+     * @deprecated use {@link features} with {@link Features.REMOVE_CHARSET}
      */
     removeCharset?: boolean;
     /**
@@ -658,12 +677,15 @@ export declare interface ParserSyncOptions
 
     /**
      * The features of the parser, see {@link Features}: the syntax lowering features (nested rules, `if()`, mixins,
-     * vendor prefixes, hdr colors) and the minification features (math functions, shorthands, transform functions,
-     * css variables, selectors). the default is {@link Features.DEFAULT}: the math functions, the shorthands and the
-     * transform functions are computed and the selectors are optimized, the other features are opt-in. a flag is added
-     * with `|`, removed with `& ~`. the deprecated options `expandNestingRules`, `expandIfSyntax`, `evaluateMixins`,
-     * `removePrefix`, `computeCalcExpression`, `computeShorthand`, `computeTransform`, `inlineCssVariables` and
-     * `optimizeSelectors` set or clear their flag.
+     * vendor prefixes, hdr colors), the minification features (math functions, shorthands, transform functions,
+     * css variables, selectors) and the cleanup features (ast minification, empty nodes, `@charset`, duplicate
+     * declarations, evaluated mixins). the default is {@link Features.DEFAULT}: the math functions, the shorthands and
+     * the transform functions are computed, the selectors are optimized, the ast is minified, the empty nodes, the
+     * `@charset` at-rules and the duplicate declarations are removed, the other features are opt-in. a flag is added
+     * with `|`, removed with `& ~`. the deprecated options `expandNestingRules`, `nestingRules`, `expandIfSyntax`,
+     * `evaluateMixins`, `removePrefix`, `computeCalcExpression`, `computeShorthand`, `computeTransform`,
+     * `inlineCssVariables`, `optimizeSelectors`, `minifyAST`, `removeEmpty`, `removeCharset`, `keepMixins` and the
+     * boolean values of `removeDuplicateDeclarations` set or clear their flag.
      *
      * {@link Features.HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
      * `color(rec2100-pq …)`, `color(rec2100-hlg …)`, `color(rec2100-linear …)`): a copy of each declaration that contains
@@ -912,6 +934,7 @@ export declare interface RenderOptions {
      * Remove empty nodes. Empty nodes are removed by default
      *
      * ```ts
+     * import {transform, Features} from '@tbela99/css-parser';
      *
      * const css = `
      * @supports selector(:-ms-input-placeholder) {
@@ -920,8 +943,10 @@ export declare interface RenderOptions {
      *
      * }
      * }`;
-     * const result = await transform(css, {removeEmpty: false});
+     * const result = await transform(css, {features: Features.DEFAULT & ~Features.REMOVE_EMPTY});
      * ```
+     *
+     * @deprecated use {@link features} with {@link Features.REMOVE_EMPTY}
      */
     removeEmpty?: boolean;
     /**
@@ -932,7 +957,9 @@ export declare interface RenderOptions {
     expandNestingRules?: boolean;
     /**
      * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
-     * {@link Features.EXPAND_NESTING_RULES}. the other features are applied by the parser
+     * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY}. the other
+     * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY}
+     * when the output is not minified (`minify: false`)
      */
     features?: Features;
     /**

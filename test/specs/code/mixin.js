@@ -502,7 +502,7 @@ h2 {
 @mixin --m(--a: red) { color: var(--a) }
 .a { @apply --m; }
 `,
-                { features: Features.DEFAULT | Features.MIXINS, beautify: true, keepMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS | Features.KEEP_MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@mixin --m(--a:red) {
  color: var(--a)
@@ -1342,7 +1342,7 @@ section {
 @function --neg(--v) { result: calc(-1 * var(--v)); }
 .a { top: --neg(1px) }
 `,
-                { features: Features.DEFAULT | Features.MIXINS, beautify: true, keepMixins: true },
+                { features: Features.DEFAULT | Features.MIXINS | Features.KEEP_MIXINS, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`@function --neg(--v) {
  result: calc(-1*var(--v))

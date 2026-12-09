@@ -8,7 +8,7 @@ import { renderValue } from "../../../dist/printer/render.js";
 export function run(describe, expect, it, transform, parse, render, dirname, readFile) {
     const options = {
         minify: true,
-        removeEmpty: true,
+        features: Features.DEFAULT,
     };
     const marginPadding = `
 
@@ -501,7 +501,7 @@ color: device-cmyk(0 81% 81% 30%);
 `,
             {
                 beautify: true,
-                nestingRules: false,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
                 convertColor: ColorType.LAB,
                 removeDuplicateDeclarations: ["color"],
             },
@@ -1135,7 +1135,7 @@ border-block-start-width: 1px;
             ["the descriptors of @font-face are kept", "@font-face{font-family:x;src:url(a.woff);all:unset}", "@font-face{font-family:x;src:url(a.woff);all:unset}"],
             ["the descriptors of @page are kept", "@page{margin:1cm;all:unset}", "@page{margin:1cm;all:unset}"],
             ["the keyframes are not changed", "@keyframes k{from{color:red;all:unset}}", "@keyframes k{0%{color:red;all:unset}}"],
-            ["the declarations are kept with removeDuplicateDeclarations: false", "a{color:red;all:unset;width:1px}", "a{color:red;all:unset;width:1px}", { removeDuplicateDeclarations: false }],
+            ["the declarations are kept without Features.REMOVE_DUPLICATE_DECLARATIONS", "a{color:red;all:unset;width:1px}", "a{color:red;all:unset;width:1px}", { features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS }],
             ["`all` overrides the declarations preserved by removeDuplicateDeclarations", "a{color:red;color:blue;margin:0;all:unset;width:1px}", "a{all:unset;width:1px}", { removeDuplicateDeclarations: ["color"] }],
             ["`all` overrides the declaration preserved by removeDuplicateDeclarations", "a{color:red;width:1px;all:unset !important}", "a{all:unset!important}", { removeDuplicateDeclarations: "color" }],
             ["an !important `all` overrides the declarations preserved by removeDuplicateDeclarations that follow it", "a{all:unset !important;color:red;color:blue;width:1px}", "a{all:unset!important}", { removeDuplicateDeclarations: ["color"] }],
@@ -1224,7 +1224,7 @@ border-block-start-width: 1px;
             ["an !important declaration is not overridden", "a{margin:0 !important;margin-top:1px !important}", "a{margin:1px 0 0!important}"],
             ["a declaration that precedes an !important declaration is not removed", "a{border-block-start-style:solid !important;border-block:none}", "a{border-block-start-style:solid!important;border-block:none}"],
             ["`none` is minified into `0`", "a{border-block:none}", "a{border-block:0}"],
-            ["the overridden declarations are kept with removeDuplicateDeclarations: false", "a{margin:0 !important;margin-top:1px}", "a{margin:0!important;margin-top:1px}", { removeDuplicateDeclarations: false }],
+            ["the overridden declarations are kept without Features.REMOVE_DUPLICATE_DECLARATIONS", "a{margin:0 !important;margin-top:1px}", "a{margin:0!important;margin-top:1px}", { features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS }],
             ["the declarations preserved by removeDuplicateDeclarations are kept", "a{margin:0 !important;margin-top:1px}", "a{margin:0!important;margin-top:1px}", { removeDuplicateDeclarations: ["margin-top"] }],
             ["the !important declarations of the keyframes are ignored", "@keyframes k{from{margin:0 !important;margin-top:1px}}", "@keyframes k{0%{margin-top:1px}}"],
         ];
@@ -1394,7 +1394,7 @@ border-block-start-width: 1px;
                 "not minified",
                 "a{opacity:50%;zoom:150%}",
                 "a{opacity:50%;zoom:150%}",
-                { minify: false, minifyAST: true },
+                { minify: false },
             ],
             // the values are minified when they are parsed: the shorthands are not computed
             ["computeShorthand: false", "a{opacity:50%}", "a{opacity:.5}", { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND }],

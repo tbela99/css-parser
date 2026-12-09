@@ -409,7 +409,7 @@ export function run(describe, expect, it, transform, parse, render) {
             expect(declarations()).deep.equals([copy, declaration]);
 
             // the ast is minified again: the copy is not removed as a duplicate declaration
-            minify(arena, result.ast, { removeDuplicateDeclarations: true }, true, [], false);
+            minify(arena, result.ast, { features: Features.DEFAULT }, true, [], false);
             expect(declarations()).deep.equals([copy, declaration]);
         });
 

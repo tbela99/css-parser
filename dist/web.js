@@ -214,7 +214,7 @@ function transformSync(...args) {
     }
     // the options of the caller are not modified: they may be reused
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), removeEmpty: true, removeCharset: true, ...options };
+    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
     const startTime = performance.now();
     const parseResult = parseSyncInput(stream, options);
     let mapping = null;
@@ -364,7 +364,7 @@ async function transform(...args) {
         }
     }
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), removeEmpty: true, removeCharset: true, ...options };
+    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
     const startTime = performance.now();
     return parseInput(stream, options).then((parseResult) => {
         let mapping = null;

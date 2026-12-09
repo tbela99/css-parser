@@ -157,7 +157,7 @@ color:
 
             return transform(css, {minify: true}).then(result => expect(render(result.arena, result.ast, {
                 minify: false,
-                removeEmpty: true
+                features: Features.DEFAULT
             }).code).equals(``));
         });
 

@@ -53,7 +53,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 
 `,
-                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, nestingRules: false },
+                { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES | Features.EXPAND_NESTING_RULES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`:root {
  /* --animate-duration: 1s */
