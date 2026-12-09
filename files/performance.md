@@ -25,14 +25,14 @@ Time to minify with the default settings. The output of the three builds is iden
 
 | File | Size | N-API | WebAssembly | TypeScript |
 |------|-----:|------:|------------:|-----------:|
-| tailwind.css | 2.3 MB | 81.2 ms (2.1x) | 92.7 ms (1.8x) | 170.5 ms |
-| bootstrap-5.css | 201 KB | 11.6 ms (1.7x) | 13.5 ms (1.5x) | 19.7 ms |
-| foundation.css | 164 KB | 11.4 ms (1.7x) | 13.3 ms (1.4x) | 19.0 ms |
-| animate.css | 93 KB | 5.5 ms (1.5x) | 6.3 ms (1.3x) | 8.1 ms |
-| font-awesome-all.css | 71 KB | 2.6 ms (2.1x) | 3.0 ms (1.9x) | 5.6 ms |
-| normalize.css | 6 KB | 0.3 ms (1.5x) | 0.3 ms (1.4x) | 0.5 ms |
+| tailwind.css | 2.3 MB | 76.3 ms (2.3x) | 95.5 ms (1.8x) | 175.3 ms |
+| bootstrap-5.css | 201 KB | 11.8 ms (1.9x) | 14.7 ms (1.5x) | 22.1 ms |
+| bootstrap-4.css | 195 KB | 11.9 ms (1.9x) | 15.0 ms (1.5x) | 22.8 ms |
+| animate.css | 93 KB | 5.1 ms (1.6x) | 6.2 ms (1.3x) | 8.3 ms |
+| font-awesome-all.css | 71 KB | 2.5 ms (2.2x) | 3.0 ms (1.9x) | 5.7 ms |
+| normalize.css | 6 KB | 0.2 ms (1.6x) | 0.3 ms (1.4x) | 0.4 ms |
 
-The N-API build is the fastest on every file, up to 2.1 times faster than the TypeScript library. The WebAssembly build
+The N-API build is the fastest on every file, up to 2.3 times faster than the TypeScript library. The WebAssembly build
 is up to 1.9 times faster than the TypeScript library.
 
 ## Minification vs execution speed
@@ -63,8 +63,8 @@ tailwind.css, TypeScript library:
 
 | File:  tailwind.css   | fastMode           | Default settings          |
 | --------------------- | ------------------ | ------------------------- |
-| Size: 2,380,419 bytes | 1,888,365 bytes    | 1,624,048 bytes           |
-| Time                  | 98.59 ms           | 170.53 ms                 |
+| Size: 2,380,419 bytes | 1,888,365 bytes    | 1,624,003 bytes           |
+| Time                  | 96.11 ms           | 175.27 ms                 |
 | Size reduction        | -20.7%             | -31.8%                    |
 
 ## Compared with lightningcss and esbuild
@@ -74,18 +74,18 @@ median times and of the output sizes:
 
 | Library | Time | Output | Output vs lightningcss |
 |---------|-----:|-------:|-----------------------:|
-| N-API, fastMode | 55.8 ms | 2413 KB | +1.8% |
-| lightningcss | 59.2 ms | 2370 KB |  |
-| WebAssembly, fastMode | 68.4 ms | 2413 KB | +1.8% |
-| esbuild | 119.8 ms | 2487 KB | +4.9% |
-| N-API, default settings | 124.4 ms | 2107 KB | **-11.1%** |
-| TypeScript, fastMode | 136.1 ms | 2413 KB | +1.8% |
-| WebAssembly, default settings | 142.0 ms | 2107 KB | **-11.1%** |
-| TypeScript, default settings | 243.9 ms | 2107 KB | **-11.1%** |
+| N-API, fastMode | 54.1 ms | 2413 KB | +1.8% |
+| lightningcss | 55.0 ms | 2370 KB |  |
+| WebAssembly, fastMode | 67.5 ms | 2413 KB | +1.8% |
+| esbuild | 106.1 ms | 2487 KB | +4.9% |
+| N-API, default settings | 118.3 ms | 2107 KB | **-11.1%** |
+| TypeScript, fastMode | 132.1 ms | 2413 KB | +1.8% |
+| WebAssembly, default settings | 147.2 ms | 2107 KB | **-11.1%** |
+| TypeScript, default settings | 253.8 ms | 2107 KB | **-11.1%** |
 
-- With the default settings, the output is 11.1% smaller than lightningcss. Lightningcss is about 2.1 times faster
+- With the default settings, the output is 11.1% smaller than lightningcss. Lightningcss is about 2.2 times faster
   than the N-API build.
-- With `fastMode`, the N-API build is faster than lightningcss (6% faster), and its output is 1.8% larger. It is
+- With `fastMode`, the N-API build is faster than lightningcss (2% faster), and its output is 1.8% larger. It is
   smaller than the output of esbuild.
 
 ------

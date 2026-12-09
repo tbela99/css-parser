@@ -43,6 +43,11 @@ This release adds 30 features and fixes 51 bugs.
 - [x] features: the options `expandNestingRules`, `expandIfSyntax`, `evaluateMixins`, `removePrefix`, `computeCalcExpression`, `computeShorthand`, `computeTransform` and `inlineCssVariables` are deprecated: `true` sets their flag, `false` clears it, a warning with the fix is added to the errors of the result (`deprecated option 'removePrefix': add the flag to 'features' instead: 'features: Features.DEFAULT | Features.REMOVE_PREFIXES'`)
 - [x] syntax lowering: `Features.HDR_COLORS` inserts a copy of each declaration that contains an HDR color before it, the HDR colors of the copy are converted to `xyz-d65` (`hdrColorType`) for the browsers that do not support them: `color: color(rec2100-pq .58 .58 .58)` is `color: color(xyz .9442113 .99342986 1.08190249); color: color(rec2100-pq .58 .58 .58)`. the copy is not removed as a duplicate declaration (`EnumAstNodeStatus.Preserve`), its colors are not converted again (`EnumAstNodeStatus.ColorFallback`). the declarations whose HDR colors are invalid or cannot be converted are not copied. a variable that contains an HDR color is lowered where it is inlined (`Features.INLINE_CSS_VARIABLES`)
 
+## Performance
+
+- [x] arena: the 15 columns of an arena are typed array views of one `ArrayBuffer` (62 bytes per node) instead of one buffer per column: one allocation when an arena is created, grows or is compacted. the columns of 8 bytes come first, then the columns of 4 bytes and of 1 byte, every view is aligned. the small stylesheets are transformed 10 to 20% faster (`transformSync('a { color: red }')`: 14.4µs to 11.7µs with `fastMode`), the large stylesheets as fast as before
+- [x] arena: `AstArena.toTransferableArenaObject()` returns the buffer of the columns, without a copy. `AstArena.fromTransferableArenaObjects()` accepts that buffer, or one buffer per column in the order of `arenaColumns`
+
 ## Fix
 
 - [x] color: the D50 to D65 Bradford matrix is the inverse of the D65 to D50 matrix of CSS Color 4: the colors converted through `lab()` and `lch()` were shifted by 5e-8. `hwb(346 0 0)` is `#ff003c` (was `#ff003b`): its blue channel is exactly 59.5, rounded towards +∞

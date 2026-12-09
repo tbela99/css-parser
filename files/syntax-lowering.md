@@ -618,4 +618,4 @@ result:
 ```
 
 ------
-[← Plugins API](./plugins.md) | [Prefix Removal →](./prefix-removal.md) 
+[← Plugins API](./plugins.md) | [Prefix Removal →](../documents/Guide.Prefix_Removal.html) 

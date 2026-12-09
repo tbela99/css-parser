@@ -80,19 +80,27 @@ function totalTime(m) {
     return times.length === 0 ? null : times.reduce((sum, ms) => sum + ms, 0);
 }
 
-// the minifiers, from the fastest to the slowest (the minifiers without timing last)
-const ranked = [...minifiers].sort((a, b) => (totalTime(a) ?? Infinity) - (totalTime(b) ?? Infinity));
+// the total size of a minifier
+function totalSize(m) {
+    return fixtures.reduce((sum, f) => sum + (sizes[f.name]?.[m.id] ?? 0), 0);
+}
+
+// the minifiers, from the fastest to the slowest (the minifiers without timing last), the smallest output first when
+// the times are equal. the values are compared as numbers
+const ranked = [...minifiers].sort(
+    (a, b) => Number(totalTime(a) ?? Infinity) - Number(totalTime(b) ?? Infinity) || Number(totalSize(a)) - Number(totalSize(b)),
+);
 
 // one row per minifier: more minifiers can be added without scrolling right
 let bodyRows = "";
 for (const m of ranked) {
     const label = m.url != null ? `<a href="${m.url}" target="_top"${m.title != null ? ` title="${m.title}"` : ""}>${m.label}</a>` : m.label;
-    const totalSize = fixtures.reduce((sum, f) => sum + (sizes[f.name]?.[m.id] ?? 0), 0);
+    const size = totalSize(m);
     const anyMissing = fixtures.some((f) => sizes[f.name]?.[m.id] == null);
     const totalMs = fixtures.reduce((sum, f) => sum + (timings[f.name]?.[m.id] ?? 0), 0);
 
     bodyRows += `<tr><th class="minifier-cell" scope="row">${label}</th>`;
-    bodyRows += cell(totalOriginal, totalSize, totalMs, anyMissing).replace("<td>", '<td class="total-col">');
+    bodyRows += cell(totalOriginal, size, totalMs, anyMissing).replace("<td ", '<td class="total-col" ');
 
     for (const fixture of files) {
         bodyRows += cell(fixture.size, sizes[fixture.name]?.[m.id], timings[fixture.name]?.[m.id]);
@@ -230,12 +238,14 @@ const html = `<!DOCTYPE html>
     const key = button.dataset.key;
     const tbody = document.querySelector("tbody");
     // equal values are sorted by the other metric of the column: the size in the same order, the time from the
-    // fastest
+    // fastest whatever the order of the sizes (the fastest comes first when the sizes are equal)
     const other = key === "time" ? "size" : "time";
+    // the values are numbers, not text: "9.5" is less than "10.4"
     const value = (row, metric) => {
       const data = row.querySelectorAll("td")[column].dataset[metric];
+      const number = data == null || data === "" ? NaN : Number.parseFloat(data);
 
-      return data === "" ? null : Number(data);
+      return Number.isNaN(number) ? null : number;
     };
     const compare = (a, b, metric, ascending) => {
       const x = value(a, metric);
@@ -249,7 +259,7 @@ const html = `<!DOCTYPE html>
     };
 
     const rows = [...tbody.rows].sort(
-      (a, b) => compare(a, b, key, ascending) || compare(a, b, other, other === "time" || ascending),
+      (a, b) => compare(a, b, key, ascending) || compare(a, b, other, other === "time" ? true : ascending),
     );
 
     tbody.append(...rows);

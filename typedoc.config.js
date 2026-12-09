@@ -21,6 +21,7 @@ export default {
         "typedoc-plugin-redirect",
         "typedoc-plugin-llms-txt",
         // a search box in the header of the pages, see scripts/typedoc-search.js
+        "@boneskull/typedoc-plugin-mermaid",
         "./scripts/typedoc-search.js",
     ],
     redirects: {

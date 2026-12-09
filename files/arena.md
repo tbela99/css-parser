@@ -154,14 +154,14 @@ of `parse()` / `transform()`) and its memory is reclaimed by the garbage collect
 
 #### Example
 
-tailwind.css (2.4 MB), `transform()` with the default settings, node v22:
+tailwind.css (2.4 MB), `transform()` with the default settings, node 27:
 
 | step                                         | `getCapacity()` | `getLastId()` | `getStringCount()` | columns |
 |----------------------------------------------|----------------:|--------------:|-------------------:|--------:|
-| after `transform()`                          |         621,937 |       304,289 |             35,869 | 36.8 MB |
-| after 10 more `render()`                     |         621,937 |       305,319 |             35,869 | 36.8 MB |
-| after a `render()` with `Features.EXPAND_NESTING_RULES` |         621,937 |       537,055 |             36,863 | 36.8 MB |
-| after `arena.compact()`                      |         226,604 |       219,737 |             27,559 | 13.4 MB |
+| after `transform()`                          |         595,169 |       288,750 |             35,874 | 35.2 MB |
+| after 10 more `render()`                     |         595,169 |       288,750 |             35,874 | 35.2 MB |
+| after a `render()` with `Features.EXPAND_NESTING_RULES` |         595,169 |       519,355 |             36,867 | 35.2 MB |
+| after `arena.compact()`                      |         225,552 |       218,717 |             27,555 | 13.3 MB |
 
 ### Caches and compaction
 

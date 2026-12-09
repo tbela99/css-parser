@@ -246,18 +246,18 @@ same output as the TypeScript library, faster.
 
 | Library | Time | Output | Output vs lightningcss |
 |---------|-----:|-------:|-----------------------:|
-| N-API, fastMode | 55.8 ms | 2413 KB | +1.8% |
-| lightningcss | 59.2 ms | 2370 KB |  |
-| WebAssembly, fastMode | 68.4 ms | 2413 KB | +1.8% |
-| esbuild | 119.8 ms | 2487 KB | +4.9% |
-| N-API, default settings | 124.4 ms | 2107 KB | **-11.1%** |
-| TypeScript, fastMode | 136.1 ms | 2413 KB | +1.8% |
-| WebAssembly, default settings | 142.0 ms | 2107 KB | **-11.1%** |
-| TypeScript, default settings | 243.9 ms | 2107 KB | **-11.1%** |
+| N-API, fastMode | 54.1 ms | 2413 KB | +1.8% |
+| lightningcss | 55.0 ms | 2370 KB |  |
+| WebAssembly, fastMode | 67.5 ms | 2413 KB | +1.8% |
+| esbuild | 106.1 ms | 2487 KB | +4.9% |
+| N-API, default settings | 118.3 ms | 2107 KB | **-11.1%** |
+| TypeScript, fastMode | 132.1 ms | 2413 KB | +1.8% |
+| WebAssembly, default settings | 147.2 ms | 2107 KB | **-11.1%** |
+| TypeScript, default settings | 253.8 ms | 2107 KB | **-11.1%** |
 
-- With the default settings, the output is 11.1% smaller than lightningcss. Lightningcss is about 2.1 times faster
+- With the default settings, the output is 11.1% smaller than lightningcss. Lightningcss is about 2.2 times faster
   than the N-API build.
-- With `fastMode`, the N-API build is faster than lightningcss (6% faster), and its output is 1.8% larger. It is
+- With `fastMode`, the N-API build is faster than lightningcss (2% faster), and its output is 1.8% larger. It is
   smaller than the output of esbuild.
 
 See [Performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) for the details.
