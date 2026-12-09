@@ -24,8 +24,7 @@ dependencies. Every stylesheet is parsed into a typed AST, a reliable base for t
   lowered for the browsers that do not support them yet. The transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
   remove them.
-- **Safe with modern syntax**: the nested rules are flattened or kept, never dropped.
-- **Built for tooling**: the AST is stored in a compact arena that moves to a worker without a copy. Zero
+- **Built for tooling**: Zero
   dependencies, ESM, with TypeScript types.
 
 ## Installation
