@@ -795,7 +795,6 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      * Example: change media at-rule prelude
      *
      * ```ts
-     *
      * import {transform, AstArena, AstAtRule, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
@@ -838,8 +837,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *  Example: add 'width: 3px' everytime a declaration with the name 'height' is found
      *
      * ```ts
-     *
-     * import {transform, AstArena, AstDeclaration, EnumToken, LengthToken, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, AstArena, AstDeclaration, EnumToken, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
@@ -851,16 +849,11 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *             // called only for height declaration
      *             height: (arena: AstArena, node: AstDeclaration): AstDeclaration[] => {
      *
-     *
      *                 return [
      *                     node,
      *                     // new nodes are allocated in the arena
      *                     arena.createDeclaration(EnumToken.DeclarationNodeType, 'width', [
-     *                         <LengthToken>{
-     *                             typ: EnumToken.LengthTokenType,
-     *                             val: 3,
-     *                             unit: 'px'
-     *                         }
+     *                         arena.createToken(EnumToken.LengthTokenType, 3, 'px')
      *                     ], null, null)
      *                 ];
      *             }
@@ -878,7 +871,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      * }
      * `;
      *
-     * console.debug(await transform(css, options));
+     * console.debug((await transform(css, options)).code);
      *
      * // .foo{height:calc(40px/3);width:3px}.selector{color:#0880b0}
      * ```
@@ -939,7 +932,6 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *  Example: add 'width: 3px' to every rule with the selector '.foo'
      *
      * ```ts
-     *
      * import {transform, parseDeclarations, AstArena, AstRule, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
@@ -969,7 +961,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      * }
      * `;
      *
-     * console.debug(await transform(css, options));
+     * console.debug((await transform(css, options)).code);
      *
      * // .foo{width:3px;.foo{width:3px}}
      * ```
@@ -1754,7 +1746,6 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      * Example: change media at-rule prelude
      *
      * ```ts
-     *
      * import {transform, AstArena, AstAtRule, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
@@ -1797,8 +1788,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *  Example: add 'width: 3px' everytime a declaration with the name 'height' is found
      *
      * ```ts
-     *
-     * import {transform, AstArena, AstDeclaration, EnumToken, LengthToken, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, AstArena, AstDeclaration, EnumToken, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
@@ -1810,16 +1800,11 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *             // called only for height declaration
      *             height: (arena: AstArena, node: AstDeclaration): AstDeclaration[] => {
      *
-     *
      *                 return [
      *                     node,
      *                     // new nodes are allocated in the arena
      *                     arena.createDeclaration(EnumToken.DeclarationNodeType, 'width', [
-     *                         <LengthToken>{
-     *                             typ: EnumToken.LengthTokenType,
-     *                             val: 3,
-     *                             unit: 'px'
-     *                         }
+     *                         arena.createToken(EnumToken.LengthTokenType, 3, 'px')
      *                     ], null, null)
      *                 ];
      *             }
@@ -1837,7 +1822,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      * }
      * `;
      *
-     * console.debug(await transform(css, options));
+     * console.debug((await transform(css, options)).code);
      *
      * // .foo{height:calc(40px/3);width:3px}.selector{color:#0880b0}
      * ```
@@ -1898,7 +1883,6 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *  Example: add 'width: 3px' to every rule with the selector '.foo'
      *
      * ```ts
-     *
      * import {transform, parseDeclarations, AstArena, AstRule, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
@@ -1928,7 +1912,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      * }
      * `;
      *
-     * console.debug(await transform(css, options));
+     * console.debug((await transform(css, options)).code);
      *
      * // .foo{width:3px;.foo{width:3px}}
      * ```

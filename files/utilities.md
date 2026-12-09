@@ -132,17 +132,18 @@ CSS rules and at-rules are parsed using [parse()](../functions/node.parse.html) 
 ```ts
 import {parseSync} from '@tbela99/css-parser';
 
+// minify: false keeps the two rules: the minifier would merge them into `.s,.g`
 const result = parseSync(`
 .s {width: 2px; background: linear-gradient(to bottom, white, black) color-mix(red, green)
 }
 .g {width: 2px; background: linear-gradient(to bottom, white, black) color-mix(red, green)
 }
-`);
+`, {minify: false});
 
-const values = result.arena.children(result.ast);
+const rules = result.arena.children(result.ast);
 
-console.debug(result.arena.toObject(values[0])); // first rule
-console.debug(result.arena.toObject(values[1])); // second rule
+console.debug(result.arena.toObject(rules[0])); // first rule
+console.debug(result.arena.toObject(rules[1])); // second rule
 
 ```
 

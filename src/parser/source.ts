@@ -48,7 +48,8 @@ export class SourceFile {
      * Source file content
      */
     get content(): string {
-        return typeof this.text === "string" ? this.text : this.text.content;
+        // the sources of an input source map without content (`sourcesContent` null) have no text
+        return typeof this.text === "string" || this.text == null ? (this.text as string) : this.text.content;
     }
 
     set content(content: string) {

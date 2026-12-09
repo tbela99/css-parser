@@ -1327,12 +1327,12 @@ function evaluate(arena: AstArena, ast: AstNode, options: ParserOptions): void {
 /**
  * Evaluate the css mixins and the custom functions: the `@apply` rules are replaced by the body of the mixin they
  * reference, the custom function calls are replaced by the result of the function.
- * the feature is enabled with the {@link ParserOptions.evaluateMixins} option.
+ * the feature is enabled with the {@link Features.MIXINS} flag of the `features` option.
  *
  * https://drafts.csswg.org/css-mixins-1/
  *
  * ```ts
- * import {transform} from '@tbela99/css-parser';
+ * import {transform, Features} from '@tbela99/css-parser';
  *
  * const css = `
  * @mixin --only-descs(--arg) {
@@ -1345,7 +1345,10 @@ function evaluate(arena: AstArena, ast: AstNode, options: ParserOptions): void {
  * }
  * `;
  *
- * const result = await transform(css, {evaluateMixins: true, expandNestingRules: true, beautify: true});
+ * const result = await transform(css, {
+ *     features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES,
+ *     beautify: true,
+ * });
  *
  * console.log(result.code);
  * // .foo,.foo * {

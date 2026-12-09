@@ -21,9 +21,10 @@ const decoder: TextDecoder = new TextDecoder();
  * the network as is. {@link RenderResult.code} decodes the bytes the first time it is read, the string is kept.
  *
  * ```ts
- * import {render} from '@tbela99/css-parser';
+ * import {parseSync, render} from '@tbela99/css-parser';
  * import {writeFile} from 'node:fs/promises';
  *
+ * const parseResult = parseSync('.a { color: red }');
  * const result = render(parseResult.arena, parseResult.ast);
  *
  * // bytes, no string conversion

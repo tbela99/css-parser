@@ -95,7 +95,7 @@ console.debug(result.stats);
 ```ts
 import {transform} from '@tbela99/css-parser';
 
-const css = `https://docs.deno.com/styles.css`;
+const css = `https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css`;
 
 let result = await transform({file: css});
 console.debug(result.code);
@@ -144,7 +144,7 @@ A response body can be passed as well:
 ```ts
 import {transform} from '@tbela99/css-parser';
 
-const response = await fetch(`https://docs.deno.com/styles.css`);
+const response = await fetch(`https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css`);
 const result = await transform(response.body); // or parse(response.body)
 
 console.debug(result.code);

@@ -5300,6 +5300,8 @@ export interface ParsedDeclarations {
     nodes: Array<AstDeclaration | AstComment>;
 }
 
+let parseDeclarationsWarned: boolean = false;
+
 /**
  * Parse a string as an array of declaration nodes, allocated in the given arena.
  *
@@ -5348,7 +5350,6 @@ export function parseDeclarations(declaration: string): ParsedDeclarations;
  * @deprecated the arena is the first argument: use `parseDeclarations(arena, declaration)`
  */
 export function parseDeclarations(declaration: string, arena: AstArena): ParsedDeclarations;
-let parseDeclarationsWarned: boolean = false;
 
 export function parseDeclarations(first: AstArena | string, second?: AstArena | string): ParsedDeclarations {
     // `parseDeclarations(declaration)` and the deprecated `parseDeclarations(declaration, arena)`: the declaration first
@@ -5452,8 +5453,7 @@ export function parseRuleContent(
  * Example:
  *
  * ```ts
- *
- * import {parseString} from '@tbela99/css-parser';
+ * import {AstArena, parseString} from '@tbela99/css-parser';
  *
  * const arena = new AstArena();
  * let tokens = parseString(arena, 'body { color: red; }');
@@ -5527,20 +5527,6 @@ function errorLocation(
  * @param options
  *    - parseColor: parse identifiers as colors
  * @param errors parse errors
- *
- *
- * Example:
- *
- * ```ts
- *
- * import {parseString, parseTokens} from '@tbela99/css-parser';
- *
- * let tokens = parseString(arena, 'body { color: red; }');
- * console.log(parseTokens(arena, tokens));
- *
- *  tokens = parseString(arena, '#c322c980');
- * console.log(parseTokens(arena, tokens));
- * ```
  *
  * @private
  */

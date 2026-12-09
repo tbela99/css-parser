@@ -49,6 +49,8 @@ useNativeBuffer(Buffer);
  *
  * ```ts
  * import {load, ResponseType} from '@tbela99/css-parser';
+ *
+ * const file = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
  * const result = await load(file, '.', ResponseType.ArrayBuffer) as ArrayBuffer;
  * ```
  */
@@ -106,17 +108,15 @@ async function load(url, currentDirectory = ".", responseType = false) {
  * Example:
  *
  * ```ts
+ * import {parse, render, ColorType} from '@tbela99/css-parser';
  *
- *  import {render, ColorType} from '@tbela99/css-parser';
- *
- *  const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
- *  const parseResult = await parse(css);
+ * const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
+ * const parseResult = await parse(css);
  *
  * let renderResult = render(parseResult.arena, parseResult.ast);
- * console.log(result.code);
+ * console.log(renderResult.code);
  *
  * // body{color:red}
- *
  *
  * renderResult = render(parseResult.arena, parseResult.ast, {beautify: true, convertColor: ColorType.SRGB});
  * console.log(renderResult.code);
@@ -138,12 +138,13 @@ function render(arena, data, options = {}, mapping) {
  * Parsing a string
  *
  * ```ts
- *
  * import {parseSync} from '@tbela99/css-parser';
  *
- *  // css string
- *  let result = parseSync(css, {nestingRules: true});
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = parseSync(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  */
@@ -194,12 +195,13 @@ function parseSyncInput(stream, options) {
  * Transform CSS
  *
  * ```ts
- *
  * import {transformSync} from '@tbela99/css-parser';
  *
- *  // css string
- *  const result = transformSync(css);
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = transformSync(css);
+ * console.log(result.code);
  * ```
  *
  * @param args
@@ -261,39 +263,38 @@ function transformSync(...args) {
  * Parsing a string
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser';
  *
- *  // css string
- *  let result = await parse(css);
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await parse(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Parsing a Readable stream
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser';
  * import {Readable} from "node:stream";
  *
  * // usage: node index.ts < styles.css or cat styles.css | node index.ts
  *
- *  const readableStream = Readable.toWeb(process.stdin);
- *  let result = await parse(readableStream, {beautify: true});
+ * const readableStream = Readable.toWeb(process.stdin);
+ * const result = await parse(readableStream);
  *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Parsing a file as a ReadableStream
  *
  * ```ts
+ * import {parse} from '@tbela99/css-parser';
  *
- *  import {parse} from '@tbela99/css-parser';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await parse(response.body);
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  const result = await parse(response.body, {beautify: true});
- *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  */
 async function parse(...args) {
@@ -356,39 +357,38 @@ async function parseInput(stream, options) {
  * Parsing a string
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser';
  *
- *  // css string
- *  const result = await transform(css);
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await transform(css);
+ * console.log(result.code);
  * ```
  *
  * Parsing a Readable stream
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser';
  * import {Readable} from "node:stream";
  *
  * // usage: node index.ts < styles.css or cat styles.css | node index.ts
  *
- *  const readableStream = Readable.toWeb(process.stdin);
- *  const result = await transform(readableStream, {beautify: true});
+ * const readableStream = Readable.toWeb(process.stdin);
+ * const result = await transform(readableStream, {beautify: true});
  *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  *
  * Example using fetch
  *
  * ```ts
+ * import {transform} from '@tbela99/css-parser';
  *
- *  import {transform} from '@tbela99/css-parser';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await transform(response.body, {beautify: true});
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  result = await transform(response.body, {beautify: true});
- *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  * @param args
  */

@@ -191,6 +191,8 @@ export interface MinifyOptions {
      * ```ts
      * import {transformSync, MergeRulesEnum} from '@tbela99/css-parser';
      *
+     * const css = `.a { color: red } .b { color: red }`;
+     *
      * // the adjacent rules that have the same declarations are merged, the ast is not minified
      * const result = transformSync(css, {minify: false, mergeRules: MergeRulesEnum.Identical});
      * ```
@@ -211,6 +213,8 @@ export interface MinifyOptions {
      * ```ts
      * import {transformSync} from '@tbela99/css-parser';
      *
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
      * const result = transformSync(css, {fastMode: true});
      * ```
      */
@@ -220,7 +224,6 @@ export interface MinifyOptions {
      *
      *
      * ```ts
-     *
      * import {transform} from '@tbela99/css-parser';
      *
      * const css = `
@@ -243,7 +246,6 @@ export interface MinifyOptions {
      * );
      *
      * console.log(result.code);
-     *
      * ```
      */
     removeDuplicateDeclarations?: boolean | string | string[];
@@ -284,8 +286,7 @@ export interface MinifyOptions {
      * see https://drafts.csswg.org/css-mixins-1/
      *
      * ```ts
-     *
-     * import {transform} from '@tbela99/css-parser';
+     * import {transform, Features} from '@tbela99/css-parser';
      *
      * const css = `
      * @mixin --only-descs(--arg) {
@@ -297,7 +298,9 @@ export interface MinifyOptions {
      * }
      * `;
      *
-     * const result = await transform(css, {evaluateMixins: true, expandNestingRules: true});
+     * const result = await transform(css, {
+     *     features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES,
+     * });
      *
      * console.log(result.code);
      * // .foo,.foo *{color:green}
@@ -307,7 +310,7 @@ export interface MinifyOptions {
      */
     evaluateMixins?: boolean;
     /**
-     * Keep the mixins and the custom functions once they are evaluated, see {@link evaluateMixins}.
+     * Keep the mixins and the custom functions once they are evaluated, see {@link Features.MIXINS}.
      * By default, the evaluated mixins and custom functions, and the mixins that are not referenced, are dropped and
      * replaced with a comment
      */
@@ -389,10 +392,9 @@ export declare interface ModuleSyncOptions {
      * - base64url
      *
      * ```typescript
-     *
-     * import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
+     * import {transform} from '@tbela99/css-parser';
      * import type {TransformResult} from '@tbela99/css-parser';
-     * css = `
+     * const css = `
      * :local(.className) {
      *   background: red;
      *   color: yellow;
@@ -404,7 +406,7 @@ export declare interface ModuleSyncOptions {
      * }
      * `;
      *
-     * let result: TransformResult = await transform(css, {
+     * const result: TransformResult = await transform(css, {
      *
      *     beautify:true,
      *     module: {
@@ -491,10 +493,9 @@ export declare interface ModuleAsyncOptions extends Omit<ModuleSyncOptions, "gen
      * - sha512
      *
      * ```typescript
-     *
-     * import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
+     * import {transform} from '@tbela99/css-parser';
      * import type {TransformResult} from '@tbela99/css-parser';
-     * css = `
+     * const css = `
      * :local(.className) {
      *   background: red;
      *   color: yellow;
@@ -506,7 +507,7 @@ export declare interface ModuleAsyncOptions extends Omit<ModuleSyncOptions, "gen
      * }
      * `;
      *
-     * let result: TransformResult = await transform(css, {
+     * const result: TransformResult = await transform(css, {
      *
      *     beautify:true,
      *     module: {

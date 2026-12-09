@@ -283,7 +283,7 @@ Tokens are ids allocated in the arena. The token type is `arena.getType(t)`, its
 color name, ...) is `arena.str(t)`, its numeric value `arena.getNumericValue(t)` and its unit `arena.getUnit(t)`.
 
 ```ts
-import {EnumToken, parse, renderToken, TokenField} from '@tbela99/css-parser';
+import {EnumToken, parse, renderValue, TokenField} from '@tbela99/css-parser';
 
 const result = await parse('.foo { width: calc(1px + 2px) }', {minify: false});
 const arena = result.arena;
@@ -301,7 +301,7 @@ console.debug(arena.getNumericValue(expression) == EnumToken.Add); // true: the 
 console.debug(arena.getNumericValue(arena.field(expression, TokenField.L))); // 1
 console.debug(arena.getUnit(arena.field(expression, TokenField.R))); // 'px'
 
-console.debug(renderToken(arena, calc)); // calc(1px + 2px)
+console.debug(renderValue(arena, calc)); // calc(1px + 2px)
 console.debug(arena.toPlainObject(calc)); // {typ: EnumToken.MathFunctionTokenType, val: 'calc', chi: [{typ: EnumToken.BinaryExpressionTokenType, op: EnumToken.Add, l: {...}, r: {...}}]}
 console.debug(arena.toObject(expression).l.val); // 1
 ```
@@ -741,7 +741,7 @@ Find the value token of a node (or a token and its descendants) that matches the
 
 ```ts
 // find the '30px' token of the width declaration
-import {EnumToken, renderToken, transform} from "@tbela99/css-parser";
+import {EnumToken, renderValue, transform} from "@tbela99/css-parser";
 import type {AstArena, Token} from "@tbela99/css-parser";
 
 const css = `
@@ -762,7 +762,7 @@ const valueMatcher = (arena: AstArena, value: Token) =>
 const declaration = arena.getChildAt(arena.getFirstChild(result.ast), 1);
 const token = arena.findValue(declaration, valueMatcher);
 
-console.log(renderToken(arena, token), arena.getValueParent(token)); // 30px, the parent token id
+console.log(renderValue(arena, token), arena.getValueParent(token)); // 30px, the parent token id
 ```
 
 ### arena.expand()

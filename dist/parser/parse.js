@@ -3975,8 +3975,7 @@ function parseRuleContent(content, arena, options = {}) {
  * Example:
  *
  * ```ts
- *
- * import {parseString} from '@tbela99/css-parser';
+ * import {AstArena, parseString} from '@tbela99/css-parser';
  *
  * const arena = new AstArena();
  * let tokens = parseString(arena, 'body { color: red; }');
@@ -4027,20 +4026,6 @@ function errorLocation(arena, node, options) {
  * @param options
  *    - parseColor: parse identifiers as colors
  * @param errors parse errors
- *
- *
- * Example:
- *
- * ```ts
- *
- * import {parseString, parseTokens} from '@tbela99/css-parser';
- *
- * let tokens = parseString(arena, 'body { color: red; }');
- * console.log(parseTokens(arena, tokens));
- *
- *  tokens = parseString(arena, '#c322c980');
- * console.log(parseTokens(arena, tokens));
- * ```
  *
  * @private
  */

@@ -102,8 +102,8 @@ const result = await transform(css, {
     beautify: true
 }); 
 
-console.debug(rendered.code);
-````
+console.debug(result.code);
+```
 
 result:
 
@@ -120,14 +120,14 @@ button {
   background: linear-gradient(#333,#000)
  }
 }
-````
+```
 
 ## CSS nesting
 
 Expand CSS into legacy syntax.
 
 ```ts
-import {transform} from '@tbela99/css-parser';
+import {transform, Features} from '@tbela99/css-parser';
 
 const css = `
 table.colortable {
@@ -152,12 +152,12 @@ table.colortable {
 `;
 
 const result = await transform(css, {
-    beautify: true,
-    nestingRules: false
+    features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
+    beautify: true
 }); 
 
-console.debug(rendered.code);
-````
+console.debug(result.code);
+```
 
 result:
 
@@ -176,7 +176,7 @@ table.colortable th {
  background: #000;
  color: #fff
 }
-````
+```
 
 ## CSS mixins (experimental)
 
@@ -184,7 +184,7 @@ table.colortable th {
 are replaced by the body of the mixin they reference. See [Mixins](../documents/Guide.Mixins.html):
 
 - [Contents block](../documents/Guide.Mixins.html#contents-block)
-- [Typed arguments](../documents/Guide.Mixins#typed-arguments)
+- [Typed arguments](../documents/Guide.Mixins.html#typed-arguments)
 
 ## CSS custom functions (experimental)
 

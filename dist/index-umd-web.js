@@ -1119,6 +1119,8 @@
      * ```ts
      * import {transform, Features} from '@tbela99/css-parser';
      *
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
      * // the default features and the hdr colors
      * await transform(css, {features: Features.DEFAULT | Features.HDR_COLORS});
      * // every feature but the nested rules, they are kept
@@ -30702,7 +30704,8 @@
          * Source file content
          */
         get content() {
-            return typeof this.text === "string" ? this.text : this.text.content;
+            // the sources of an input source map without content (`sourcesContent` null) have no text
+            return typeof this.text === "string" || this.text == null ? this.text : this.text.content;
         }
         set content(content) {
             this.setText(content);
@@ -30973,9 +30976,10 @@
      * the network as is. {@link RenderResult.code} decodes the bytes the first time it is read, the string is kept.
      *
      * ```ts
-     * import {render} from '@tbela99/css-parser';
+     * import {parseSync, render} from '@tbela99/css-parser';
      * import {writeFile} from 'node:fs/promises';
      *
+     * const parseResult = parseSync('.a { color: red }');
      * const result = render(parseResult.arena, parseResult.ast);
      *
      * // bytes, no string conversion
@@ -36638,12 +36642,12 @@
     /**
      * Evaluate the css mixins and the custom functions: the `@apply` rules are replaced by the body of the mixin they
      * reference, the custom function calls are replaced by the result of the function.
-     * the feature is enabled with the {@link ParserOptions.evaluateMixins} option.
+     * the feature is enabled with the {@link Features.MIXINS} flag of the `features` option.
      *
      * https://drafts.csswg.org/css-mixins-1/
      *
      * ```ts
-     * import {transform} from '@tbela99/css-parser';
+     * import {transform, Features} from '@tbela99/css-parser';
      *
      * const css = `
      * @mixin --only-descs(--arg) {
@@ -36656,7 +36660,10 @@
      * }
      * `;
      *
-     * const result = await transform(css, {evaluateMixins: true, expandNestingRules: true, beautify: true});
+     * const result = await transform(css, {
+     *     features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES,
+     *     beautify: true,
+     * });
      *
      * console.log(result.code);
      * // .foo,.foo * {
@@ -46987,6 +46994,9 @@
          *
          * ```ts
          * import {EnumToken, transform, WalkerOptionEnum} from '@tbela99/css-parser';
+         * import type {AstArena} from '@tbela99/css-parser';
+         *
+         * const css = `html { margin: 0 } .a { color: red }`;
          *
          * const result = await transform(css);
          * const arena = result.arena;
@@ -47038,7 +47048,7 @@
          * // walk the value tokens of the declaration in reverse order
          * for (const value of arena.walkValues(declaration, null, true)) {
          *
-         *     console.error([EnumToken[arena.getType(value)], arena.getValue(value)]);
+         *     console.log([EnumToken[arena.getType(value)], arena.getValue(value)]);
          * }
          * ```
          *
@@ -47132,6 +47142,8 @@
          * // find the first declaration which name is 'aspect-ratio'
          * import { EnumToken, transform } from "@tbela99/css-parser";
          *
+         * const css = `.a { aspect-ratio: 1; width: 30px }`;
+         *
          * const result = await transform(css);
          * const arena = result.arena;
          *
@@ -47195,9 +47207,13 @@
          * // find the first node which contains the length token '30px'
          * import { EnumToken, transform } from "@tbela99/css-parser";
          *
+         * const css = `.a { aspect-ratio: 1; width: 30px }`;
+         *
          * const result = await transform(css);
          * const {node, value} = result.arena.findByValue(result.ast, (arena, value) =>
          *     arena.getType(value) == EnumToken.LengthTokenType && arena.getNumericValue(value) == 30 && arena.getUnit(value) == 'px') ?? {};
+         *
+         * console.log(node, value); // the node id and the token id, or undefined
          * ```
          *
          * @param node node id
@@ -61100,8 +61116,7 @@
      * Example:
      *
      * ```ts
-     *
-     * import {parseString} from '@tbela99/css-parser';
+     * import {AstArena, parseString} from '@tbela99/css-parser';
      *
      * const arena = new AstArena();
      * let tokens = parseString(arena, 'body { color: red; }');
@@ -61152,20 +61167,6 @@
      * @param options
      *    - parseColor: parse identifiers as colors
      * @param errors parse errors
-     *
-     *
-     * Example:
-     *
-     * ```ts
-     *
-     * import {parseString, parseTokens} from '@tbela99/css-parser';
-     *
-     * let tokens = parseString(arena, 'body { color: red; }');
-     * console.log(parseTokens(arena, tokens));
-     *
-     *  tokens = parseString(arena, '#c322c980');
-     * console.log(parseTokens(arena, tokens));
-     * ```
      *
      * @private
      */
@@ -61469,6 +61470,8 @@
      *
      * ```ts
      * import {load, ResponseType} from '@tbela99/css-parser/web';
+     *
+     * const file = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
      * const result = await load(file, '.', ResponseType.ArrayBuffer) as ArrayBuffer;
      * ```
      */
@@ -61516,17 +61519,15 @@
      * Example:
      *
      * ```ts
+     * import {parse, render, ColorType} from '@tbela99/css-parser/web';
      *
-     *  import {render, ColorType} from '@tbela99/css-parser/web';
-     *
-     *  const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
-     *  const parseResult = await parse(css);
+     * const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
+     * const parseResult = await parse(css);
      *
      * let renderResult = render(parseResult.arena, parseResult.ast);
-     * console.log(result.code);
+     * console.log(renderResult.code);
      *
      * // body{color:red}
-     *
      *
      * renderResult = render(parseResult.arena, parseResult.ast, {beautify: true, convertColor: ColorType.SRGB});
      * console.log(renderResult.code);
@@ -61555,12 +61556,13 @@
      * Parsing a string
      *
      * ```ts
-     *
      * import {parseSync} from '@tbela99/css-parser/web';
      *
-     *  // css string
-     *  let result = await parseSync(css, {nestingRules: true});
-     *  console.log(result.ast);
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
+     * // css string
+     * const result = parseSync(css);
+     * console.log(result.arena.toObject(result.ast));
      * ```
      *
      */
@@ -61613,12 +61615,13 @@
      * Transform CSS
      *
      * ```ts
-     *
      * import {transformSync} from '@tbela99/css-parser/web';
      *
-     *  // css string
-     *  const result = transformSync(css);
-     *  console.log(result.code);
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
+     * // css string
+     * const result = transformSync(css);
+     * console.log(result.code);
      * ```
      *
      * @param args
@@ -61668,24 +61671,24 @@
      * Example:
      *
      * ```ts
-     *
      * import {parse} from '@tbela99/css-parser/web';
      *
-     *  // css string
-     *  const result = await parse(css);
-     *  console.log(result.ast);
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
+     * // css string
+     * const result = await parse(css);
+     * console.log(result.arena.toObject(result.ast));
      * ```
      *
      * Example using fetch and readable stream
      *
      * ```ts
+     * import {parse} from '@tbela99/css-parser/web';
      *
-     *  import {parse} from '@tbela99/css-parser/web';
+     * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+     * const result = await parse(response.body);
      *
-     *  const response = await fetch('https://docs.deno.com/styles.css');
-     *  const result = await parse(response.body, {beautify: true});
-     *
-     *  console.log(result.ast);
+     * console.log(result.arena.toObject(result.ast));
      * ```
      * @param args
      */
@@ -61751,18 +61754,19 @@
      * Example:
      *
      * ```ts
+     * import {transform} from '@tbela99/css-parser/web';
      *
-     *  import {transform} from '@tbela99/css-parser/web';
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
      *
-     *  // css string
-     *  let result = await transform(css);
-     *  console.log(result.code);
+     * // css string
+     * let result = await transform(css);
+     * console.log(result.code);
      *
-     *  // using readable stream
-     *  const response = await fetch('https://docs.deno.com/styles.css');
-     *  result = await transform(response.body, {beautify: true});
+     * // using readable stream
+     * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+     * result = await transform(response.body, {beautify: true});
      *
-     *  console.log(result.code);
+     * console.log(result.code);
      * ```
      * @param args
      */

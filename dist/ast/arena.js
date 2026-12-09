@@ -1299,6 +1299,9 @@ class Arena {
      *
      * ```ts
      * import {EnumToken, transform, WalkerOptionEnum} from '@tbela99/css-parser';
+     * import type {AstArena} from '@tbela99/css-parser';
+     *
+     * const css = `html { margin: 0 } .a { color: red }`;
      *
      * const result = await transform(css);
      * const arena = result.arena;
@@ -1350,7 +1353,7 @@ class Arena {
      * // walk the value tokens of the declaration in reverse order
      * for (const value of arena.walkValues(declaration, null, true)) {
      *
-     *     console.error([EnumToken[arena.getType(value)], arena.getValue(value)]);
+     *     console.log([EnumToken[arena.getType(value)], arena.getValue(value)]);
      * }
      * ```
      *
@@ -1444,6 +1447,8 @@ class Arena {
      * // find the first declaration which name is 'aspect-ratio'
      * import { EnumToken, transform } from "@tbela99/css-parser";
      *
+     * const css = `.a { aspect-ratio: 1; width: 30px }`;
+     *
      * const result = await transform(css);
      * const arena = result.arena;
      *
@@ -1507,9 +1512,13 @@ class Arena {
      * // find the first node which contains the length token '30px'
      * import { EnumToken, transform } from "@tbela99/css-parser";
      *
+     * const css = `.a { aspect-ratio: 1; width: 30px }`;
+     *
      * const result = await transform(css);
      * const {node, value} = result.arena.findByValue(result.ast, (arena, value) =>
      *     arena.getType(value) == EnumToken.LengthTokenType && arena.getNumericValue(value) == 30 && arena.getUnit(value) == 'px') ?? {};
+     *
+     * console.log(node, value); // the node id and the token id, or undefined
      * ```
      *
      * @param node node id

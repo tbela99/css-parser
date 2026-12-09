@@ -100,5 +100,21 @@ width: 10px;
             expect(result.map.find(9, 2)?.map((p) => p.slice(0, 3))).deep.equals([["in.css", 10, 3]]);
             expect(result.map.find(10, 2)?.map((p) => p.slice(0, 3))).deep.equals([["in.css", 11, 3]]);
         });
+
+        it("an input source map without sourcesContent is rendered #3", async () => {
+            // the sources of the input map have no content: sourcesContent is null
+            const map = {
+                version: 3,
+                sources: ["a.css"],
+                sourcesContent: [null],
+                names: [],
+                mappings: "AAAA",
+            };
+            const css = `.a{color:red}\n/*# sourceMappingURL=data:application/json;base64,${btoa(JSON.stringify(map))} */`;
+            const result = await transform(css, { sourcemap: true });
+
+            expect(result.code).equals(".a{color:red}");
+            expect(result.map.toJSON().sources).includes("a.css");
+        });
     });
 }

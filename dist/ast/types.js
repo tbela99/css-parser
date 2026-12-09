@@ -1113,6 +1113,8 @@ var MergeRulesEnum;
  * ```ts
  * import {transform, Features} from '@tbela99/css-parser';
  *
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
  * // the default features and the hdr colors
  * await transform(css, {features: Features.DEFAULT | Features.HDR_COLORS});
  * // every feature but the nested rules, they are kept
