@@ -383,7 +383,7 @@ function evaluateDeclaration(arena, declaration, registry) {
     if (registry.count === count || registry.failed !== failed || value === null) {
         return;
     }
-    const nodes = parseDeclarations(arena.resolveString(arena.name[declaration]) + ":" + value, arena).nodes.filter((node) => arena.dataTypes[node] === EnumToken.DeclarationNodeType);
+    const nodes = parseDeclarations(arena, arena.resolveString(arena.name[declaration]) + ":" + value).nodes.filter((node) => arena.dataTypes[node] === EnumToken.DeclarationNodeType);
     if (nodes.length === 1) {
         arena.copyLocation(nodes[0], declaration);
         arena.replaceChild(declaration, nodes[0]);

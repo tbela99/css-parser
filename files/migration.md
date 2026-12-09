@@ -1,5 +1,6 @@
 ---
 title: Migration
+description: "Migrate to CSS-Parser 2.0: module format, AST nodes as ids, object views, parse and render, visitors, traversal, removed functions, features and enums."
 group: Documents
 category: Guides
 ---
@@ -112,8 +113,9 @@ Differences with the 1.x node objects and with the plain copies returned by `toO
 - `render(ast, options)` becomes `render(arena, ast, options)`. `renderToken(token, options)` becomes
   `renderToken(arena, token, options)`.
 - `parseString(src)` becomes `parseString(arena, src)`: the tokens are allocated in the given arena.
-- `parseDeclarations(css)` returns `{arena, nodes}`, the declarations are allocated in the arena passed as the second
-  argument or in a new arena.
+- `parseDeclarations(css)` becomes `parseDeclarations(arena, css)` and returns `{arena, nodes}`: the declarations are
+  allocated in the given arena. `parseDeclarations(css)` allocates them in a new arena. The order
+  `parseDeclarations(css, arena)` is deprecated.
 - the `validation` option is a boolean (the `ValidationLevel` enum is removed).
 - `parseFile(file)` and `transformFile(file)` are removed: use `parse({file})` and `transform({file})`.
 - `render()` renders the copies it needs (`withParents`, `Features.EXPAND_NESTING_RULES`) in the same arena, under a temporary

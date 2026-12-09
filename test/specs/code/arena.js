@@ -347,7 +347,7 @@ h1 { font-size: 2em }
             const result = await parse(css, { minify: false });
             const arena = result.arena;
             const rule = arena.firstChild[arena.getChildAt(result.ast, 2)];
-            const { arena: target, nodes } = parseDeclarations("height: 3px; /* comment */ margin: 0", arena);
+            const { arena: target, nodes } = parseDeclarations(arena, "height: 3px; /* comment */ margin: 0");
 
             expect(target).equals(arena);
             expect(nodes.length).equals(3);
@@ -369,6 +369,15 @@ h1 { font-size: 2em }
             expect(other.arena).not.equals(arena);
             expect(other.nodes.length).equals(1);
             expect(other.arena.getName(other.nodes[0])).equals("color");
+        });
+
+        it("parseDeclarations() accepts the deprecated order: the declaration first #12b", async function () {
+            const arena = (await parse(".a{color:red}", { minify: false })).arena;
+            const { arena: target, nodes } = parseDeclarations("height: 3px", arena);
+
+            expect(target).equals(arena);
+            expect(arena.getName(nodes[0])).equals("height");
+            expect(parseDeclarations("color: red").arena).not.equals(arena);
         });
 
         it("replaceChild() and release() #13", async function () {

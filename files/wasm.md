@@ -1,5 +1,6 @@
 ---
 title: WebAssembly build
+description: "The WebAssembly build of CSS-Parser for Node.js and the browser: performance, installation, entry points and differences with the TypeScript library."
 group: Documents
 category: Guides
 ---
@@ -158,6 +159,13 @@ The WebAssembly module is loaded when the package is imported (top-level `await`
   TypeScript library is 51.5 KB minified and gzipped.
 - The AST lives in the WebAssembly memory: the nodes are views of the arena columns, read when their properties are
   accessed (see [Arena Memory](./arena.md)).
+- The memory of an arena is released when the arena is garbage collected, or at once by `arena.dispose()`. The arenas
+  and the results of `parse()`, `parseSync()`, `transform()` and `transformSync()` have a `[Symbol.dispose]()` method:
+  declared with `using`, their arena is disposed at the end of the block. See
+  [Disposing an arena](./arena.md#disposing-an-arena-n-api-and-webassembly).
+- The garbage collector does not see the WebAssembly memory: the arenas of the results that are no longer referenced are
+  collected late, and repeated calls on large stylesheets can reach the 4 GB limit of the WebAssembly memory (about
+  48 MB per `transformSync()` of tailwind.css). Dispose the arenas that are no longer used.
 - Do not mix the builds: an AST parsed by `@tbela99/rust-css-parser-wasm` must be rendered and transformed by
   `@tbela99/rust-css-parser-wasm`. Passed to `@tbela99/css-parser` or to `@tbela99/rust-css-parser-napi`, it throws or
   renders an empty string.

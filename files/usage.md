@@ -1,5 +1,6 @@
 ---
 title: Usage
+description: "How to use CSS-Parser: the parse(), transform(), parseSync(), transformSync() and render() functions, their inputs, options and results."
 group: Documents
 category: Guides
 ---
@@ -475,61 +476,7 @@ const result = await transform(css, {preserveLicense: true});
 
 ### Converting colors
 
-Color conversion is controlled by the `convertColor` option. Colors are converted to the HEX format by default.
-That behavior can be changed by passing the desired color type to the convertColor option:
-
-- ColorType.HEX
-- ColorType.RGB or ColorType.RGBA
-- ColorType.HSL or ColorType.HSLA
-- ColorType.HWB or ColorType.HWBA
-- ColorType.CMYK or ColorType.DEVICE_CMYK
-- ColorType.SRGB
-- ColorType.SRGB_LINEAR
-- ColorType.DISPLAY_P3
-- ColorType.DISPLAY_P3_LINEAR
-- ColorType.PROPHOTO_RGB
-- ColorType.A98_RGB
-- ColorType.REC2020
-- ColorType.XYZ or ColorType.XYZ_D65
-- ColorType.XYZ_D50
-- ColorType.LAB
-- ColorType.LCH
-- ColorType.OKLAB
-- ColorType.OKLCH
-- ColorType.REC2100_PQ (HDR)
-- ColorType.REC2100_HLG (HDR)
-- ColorType.REC2100_LINEAR (HDR)
-- ColorType.JZAZBZ (HDR)
-- ColorType.JZCZHZ (HDR)
-- ColorType.ICTCP (HDR)
-
-The HDR colors (`jzazbz()`, `jzczhz()`, `ictcp()`, `color(rec2100-pq …)`, …), and the `color-mix()` that mixes them in
-an xyz color space, are converted to `ColorType.XYZ_D65` and to the HDR color spaces only: the other color spaces would
-clamp the values, the HDR colors are kept as they are. See [Syntax Lowering](./syntax-lowering.md#hdr-colors) to insert
-a converted copy instead.
-
-```ts
-import {transform, ColorType} from '@tbela99/css-parser';
-
-const css = `
-.color-map {
-
-color: lab(from #123456 calc(l + 10) a b);
-background-color: lab(from hsl(180 100% 50%) calc(l - 10) a b);
-}
-`;
-const result = await transform(css, {
-    beautify: true,
-    convertColor: ColorType.RGB
-});
-
-console.log(result.code);
-
-// .color-map {
-//     color: rgb(45 74 111);
-//     background-color: rgb(0 226 226)
-// }
-```
+The colors are converted with the option `convertColor`, see [Colors](./colors.md#conversion).
 
 ### Expand CSS nesting rules
 

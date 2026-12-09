@@ -1,558 +1,336 @@
 ---
 title: Custom Transform
+description: "Transform the CSS AST with visitors: the function, object and array syntaxes, enter and leave handlers, and examples that change, add or replace nodes."
 group: Documents
 category: Guides
 ---
 
 ## Custom transform
 
-Visitors are used to transform the ast tree produced by the parser. For more information about the visitor object see the [typescript definition](../docs/interfaces/node.VisitorNodeMap.html). You can register handlers for specific AST node types and lifecycle events such as enter, visit, and leave to inspect, validate, or modify nodes without altering the parser internals.
+The `visitor` option runs your functions on the nodes of the tree, after it is parsed and before it is minified (see
+[Architecture](./architecture.md#transform-the-tree)). Use it to read, change, add or remove nodes, or to build
+reusable [plugins](./plugins.md). See [VisitorNodeMap](../docs/interfaces/node.VisitorNodeMap.html) for the types.
 
-Visitor handlers receive the [arena](../docs/classes/node.AstArena.html) the node is allocated in and the node id:
-`handler(arena, id)`. Ast nodes and value tokens are ids (numbers). Everything else is read from the arena: the parent
-(`arena.getParent(id)`), the type (`arena.getType(id)`), ... The object view of the node, `arena.toObject(id)`, reads and
-writes the arena through properties (`node.nam`, `node.val`, `node.chi`, ..., see [Object views](./ast.md)):
-
-```ts
-function visitor(arena: AstArena, id: number) {
-
-    const node = arena.toObject(id);
-
-    // everything else stays the same
-    if (node.nam == 'height') {
-
-        node.nam = 'width';
-    }
-}
-```
-
-A handler returns nothing (or null) to keep the node, or an object or a node id (or an array of objects and node ids) to
-replace the visited node. Returning the object view of the node keeps the node: importing a view of the same arena is a
-noop. Plain objects ([PlainAstNode](../docs/interfaces/node.PlainAstNode.html), [PlainToken](../docs/types/node.PlainToken.html))
-are allocated in the arena. New nodes can also be allocated with `arena.createDeclaration()`, `arena.createRule()`,
-`arena.createAtRule()`, `arena.clone()`, `arena.import()` or [parseDeclarations()](../docs/functions/node.parseDeclarations.html).
-
-This pattern is useful for building reusable plugins that enforce conventions, inject transformations, or add custom analysis on top of the parsed AST.
-
-## Visitors syntax
-
-A visitor can be specified as a function whose name is a keyof EnumToken. All tokens of that kind will be visited.
+A handler receives the [arena](../docs/classes/node.AstArena.html) and the id of the node: `handler(arena, id)`. The
+nodes and the tokens are numbers, and everything else is read from the arena: `arena.getType(id)`,
+`arena.getName(id)`, `arena.getParent(id)`... `arena.toObject(id)` returns an object view that reads and writes the
+arena through its properties (`nam`, `val`, `chi`..., see [Object views](./ast.md)):
 
 ```ts
+import { transform } from "@tbela99/css-parser";
 
-import {transformSync} from "@tbela99/css-parser;
-
-function UrlFunctionTokenType(arena, id) {
-
-    // ...
-    console.debug(arena.toObject(id));
-}
-
-const options = {
-
-    visitor: UrlFunctionTokenType,
-    input: `.selector {
-            
-        /* associated properties */
-        background-image: url("star.gif");
-        list-style-image: url('../images/bullet.jpg');
-        content: url("my-icon.jpg");
-        cursor: url(my-cursor.cur);
-        border-image-source: url(/media/diamonds.png);
-        src: url('fantastic-font.woff');
-        offset-path: url(#path);
-        mask-image: url("masks.svg#mask1");
-
-        /* Properties with fallbacks */
-        cursor: url(pointer.cur), pointer;
-    }`
-}
-
-const result = transformSync(options);
-
-// ...
-```
-
-If you need the visitor to run when the node is entered or exited, you will use this syntax:
-
-```ts
-
-import {transformSync, WalkerEvent} from "@tbela99/css-parser;
-
-const visitor = {
-    UrlFunctionTokenType: {
-        type: WalkerEvent.Enter,
-        handler(arena, id) {
-            // ...
-            console.debug(arena.toObject(id));
-        },
-    },
-    AngleTokenType: {
-        type: WalkerEvent.Leave,
-        handler(arena, id) {
-            // ...
-            console.debug(arena.toObject(id));
-        },
-    },
-};
-
-const options = {
-    visitor,
-    input: `.selector {
-            
-        /* associated properties */
-        background-image: url("star.gif");
-        list-style-image: url('../images/bullet.jpg');
-        content: url("my-icon.jpg");
-        cursor: url(my-cursor.cur);
-        border-image-source: url(/media/diamonds.png);
-        src: url('fantastic-font.woff');
-        offset-path: url(#path);
-        mask-image: url("masks.svg#mask1");
-
-        /* Properties with fallbacks */
-        cursor: url(pointer.cur), pointer;
-    }`
-}
-
-const result = transformSync(options);
-
-// ...
-```
-
-It is also possible to visit all nodes by providing a function as the visitor property.
-
-```ts
-import {transformSync} from '@tbela99/css-parser';
-
- const options = {
-            input: `
-    
-    button {
-            	line-height: 2.5 !important;
-            	line-height: 1.5;
-            }
-    `,
-            beautify: true,
-// visit all nodes and value tokens
-  visitor (arena, node) {
-      
-    // ast nodes and value tokens are ids
-    console.error(EnumToken[arena.getType(node)]);
-  }
-        };
-
-  const result = transformSync(options);
-  console.debug(result.code);
-```
-
-## Visitors execution order
-
-Visitors can be called when the node is entered, visited or exited.
-
-```ts
-
-const options: ParserOptions = {
-    
-    visitor: [
-        {
-
-            AtRule: [
-                // called when entering a node
-                {
-                    type: WalkerEvent.Enter,
-                    handler: (arena: AstArena, node: AstAtRule): AstAtRule => {
-
-                        console.error(`> enter '@${arena.getName(node)}' node at position ${arena.getLocation(node)!.sta}`);
-                        return node
-                    }
-                },
-                // called when leaving a node
-                {
-
-                    type: WalkerEvent.Leave,
-                    handler: (arena: AstArena, node: AstAtRule): AstAtRule => {
-
-                        console.error(`> leaving '@${arena.getName(node)}' node at position ${arena.getLocation(node)!.sta}`)
-                        return node
-                    }
-                },
-                // called after node enter handlers but before node leave handlers
-                (arena: AstArena, node: AstAtRule): AstAtRule => {
-
-                    console.error(`> visiting '@${arena.getName(node)}' node at position ${arena.getLocation(node)!.sta}`);
-                    return node
-                }
-        }
-            ]
-        }
-    ]
-}
-```
-
-### Examples
-```ts
-
-import {AstArena, AstAtRule, ParserOptions, transform, VisitorNodeMap, WalkerEvent} from "@tbela99/css-parser";
-const options: ParserOptions = {
-
-    visitor: [
-        {
-
-            AtRule: [
-                (arena: AstArena, node: AstAtRule): AstAtRule => {
-
-                    console.error(`> visiting '@${arena.getName(node)}' node at position ${arena.getLocation(node)!.sta}`);
-                    return node
-                }, {
-
-                    media: (arena: AstArena, node: AstAtRule): AstAtRule => {
-
-                        console.error(`> visiting only '@${arena.getName(node)}' node at position ${arena.getLocation(node)!.sta}`);
-                        return node
-                    }
-                }, {
-
-                    type: WalkerEvent.Leave,
-                    handler: (arena: AstArena, node: AstAtRule): AstAtRule => {
-
-                        console.error(`> leaving '@${arena.getName(node)}' node at position ${arena.getLocation(node)!.sta}`)
-                        return node
-                    }
-                },
-                {
-                    type: WalkerEvent.Enter,
-                    handler: (arena: AstArena, node: AstAtRule): AstAtRule => {
-
-                        console.error(`> enter '@${arena.getName(node)}' node at position ${arena.getLocation(node)!.sta}`);
-                        return node
-                    }
-                }]
-        }] as VisitorNodeMap[]
-};
-
-const css = `
-
-@media screen {
-
-    .foo {
-
-            height: calc(100px * 2/ 15);
-    }
-}
-
-@supports (height: 30pt) {
-
-    .foo {
-
-            height: calc(100px * 2/ 15);
-    }
-}
-`;
-
-const result = await transform(css, options);
-
-console.debug(result.code);
-
-// > enter '@media' node at position 3:1
-// > visiting '@media' node at position 3:1
-// > visiting only '@media' node at position 3:1
-// > leaving '@media' node at position 3:1
-// > enter '@supports' node at position 11:1
-// > visiting '@supports' node at position 11:1
-// > leaving '@supports' node at position 11:1
-
-```
-
-## At-rule visitor
-
-Example: change media at-rule prelude
-
-```ts
-
-import {transform, AstArena, AstAtRule, ParserOptions} from "@tbela99/css-parser";
-const options: ParserOptions = {
-
+const result = await transform(`.a { height: 10px; margin: 0 }`, {
     visitor: {
-
-        AtRule: {
-
-            media: (arena: AstArena, node: AstAtRule): AstAtRule => {
-
-                arena.setValueString(node, 'tv,screen');
-                return node
-            }
-        }
-    }
-};
-
-const css = `
-
-@media screen {
-
-    .foo {
-
-            height: calc(100px * 2/ 15);
-    }
-}
-`;
-
-const result = await transform(css, options);
-
-console.debug(result.code);
-
-// @media tv,screen{.foo{height:calc(40px/3)}}
-```
-
-### Declaration visitor
-
-Example: add 'width: 3px' everytime a declaration with the name 'height' is found
-
-```ts
-
-import {transform, AstArena, AstDeclaration, EnumToken, ParserOptions} from "@tbela99/css-parser";
-const options: ParserOptions = {
-
-    removeEmpty: false,
-    visitor: {
-
-        Declaration: {
-
-            // called only for height declaration
-            height: (arena: AstArena, node: AstDeclaration): AstDeclaration[] => {
-                
-                return [
-                    node,
-                    // new nodes are allocated in the arena
-                    arena.createDeclaration(EnumToken.DeclarationNodeType, 'width', [
-                        arena.createToken(EnumToken.LengthTokenType, 3, 'px')
-                    ], null, null)
-                ];
-            }
-           }
-        }
-};
-
-const css = `
-
-.foo {
-    height: calc(100px * 2/ 15);
-}
-.selector {
-color: lch(from peru calc(l * 0.8) calc(c * 0.7) calc(h + 180))
-}
-`;
-
-console.debug(await transform(css, options));
-
-// .foo{height:calc(40px/3);width:3px}.selector{color:#0880b0}
-```
-
-Example: rename 'margin' to 'padding' and 'height' to 'width'
-
-```ts
-
-import {AstArena, AstDeclaration, ParserOptions, transform} from "@tbela99/css-parser";
-const options: ParserOptions = {
-
-    visitor: {
-
-        // called for every declaration
-        Declaration: (arena: AstArena, id: AstDeclaration): null => {
-
-            // the object view of the declaration
+        Declaration(arena, id) {
             const node = arena.toObject(id);
 
-            if (node.nam == 'height') {
-
-                node.nam = 'width';
+            if (node.nam == "height") {
+                node.nam = "width";
             }
-
-            else if (node.nam == 'margin') {
-
-                node.nam = 'padding';
-            }
-
-            return null;
-        }
-    }
-};
-
-const css = `
-
-.foo {
-    height: calc(100px * 2/ 15);
-    margin: 10px;
-}
-.selector {
-
-margin: 20px;}
-`;
-
-const result = await transform(css, options);
-
-console.debug(result.code);
-
-// .foo{width:calc(40px/3);padding:10px}.selector{padding:20px}
-```
-
-### Rule visitor
-
-Example: add 'width: 3px' to every rule with the selector '.foo'
-
-```ts
-
-import {transform, parseDeclarations, AstArena, AstRule, ParserOptions} from "@tbela99/css-parser";
-const options: ParserOptions = {
-
-    removeEmpty: false,
-    visitor: {
-
-        Rule: (arena: AstArena, node: AstRule): AstRule | null => {
-
-            if (arena.getSelector(node) == '.foo') {
-
-                // the declarations are parsed in the same arena
-                arena.appendChildren(node, ...parseDeclarations('width: 3px', arena).nodes);
-                return node;
-            }
-
-            return null;
-        }
-    }
-};
-
-const css = `
-
-.foo {
-    .foo {
-    }
-}
-`;
-
-console.debug(await transform(css, options));
-
-// .foo{width:3px;.foo{width:3px}}
-```
-
-### KeyframesRule visitor
-
-Keyframes rule visitor is called on each keyframes rule node.
-
-### KeyframesAtRule visitor
-
-The keyframes at-rule visitor is called on each keyframes at-rule node. The visitor can be a function or an object with a property named after the keyframes at-rule prelude.
-
-```ts
-
-import {transform, Features} from "@tbela99/css-parser";
-const css = `
-@keyframes slide-in {
-  from {
-    transform: translateX(0%);
-  }
-
-  to {
-    transform: translateX(100%);
-  }
-}
-@keyframes identifier {
-  0% {
-    top: 0;
-    left: 0;
-  }
-  30% {
-    top: 50px;
-  }
-  68%,
-  72% {
-    left: 50px;
-  }
-  100% {
-    top: 100px;
-    left: 100%;
-  }
-}
-   `;
-
-const result = await transform(css, {
-    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
-    beautify: true,
-    visitor: {
-        KeyframesAtRule: {
-            slideIn(arena, node) {
-                arena.setValueString(node, 'slide-in-out');
-                return node;
-            }
-        }
-    }
+        },
+    },
 });
 
+// .a{width:10px;margin:0}
 ```
 
-### Value visitor
+A handler returns:
 
-The value visitor is called on each token of the selector node, declaration value and the at-rule prelude, etc.
+- nothing or `null`: the node is kept
+- a node id, an object, or an array of them: they replace the node. Returning the node itself keeps it
+- the plain objects ([PlainAstNode](../docs/interfaces/node.PlainAstNode.html),
+  [PlainToken](../docs/types/node.PlainToken.html)) are allocated in the arena
+
+New nodes can also be made with `arena.createDeclaration()`, `arena.createRule()`, `arena.createAtRule()`,
+`arena.createToken()`, `arena.clone()`, `arena.import()` or
+[parseDeclarations()](../docs/functions/node.parseDeclarations.html).
+
+## Visitor syntax
+
+The `visitor` option is a function, an object, or an array of functions and objects.
+
+### Function
+
+A function visits every node and token. Write it as a method of the options, or name it `visitor`:
 
 ```ts
+import { transform, EnumToken } from "@tbela99/css-parser";
 
-import {AstArena, AstAtRule, ParserOptions, transform, VisitorNodeMap, WalkerEvent} from "@tbela99/css-parser";
-const options: ParserOptions = {
+await transform(`.a { color: red }`, {
+    visitor(arena, id) {
+        console.log(EnumToken[arena.getType(id)]);
+    },
+});
 
-    visitor:  {
-
-        Value: (arena: AstArena, node: Token): Token => {
-
-            console.error(`> visiting token ${EnumToken[arena.getType(node)]}`);
-            return node
-        }
-    } as VisitorNodeMap
-};
+// StyleSheetNodeType
+// RuleNodeType
+// DeclarationNodeType
+// Color (the short alias of ColorTokenType)
 ```
-### Generic visitor
 
-Generic token visitor is a function whose name is a keyof [EnumToken](../docs/enums/node.EnumToken.html). it is called for every token of the specified type.
+A function named after an [EnumToken](../docs/enums/node.EnumToken.html) visits only that type:
 
 ```ts
+function UrlFunctionTokenType(arena, id) {
+    console.log(arena.toObject(id));
+}
 
-import {transform, parse, parseDeclarations, Features} from "@tbela99/css-parser";
-const options: ParserOptions = {
+await transform(`.a { background: url(star.gif) }`, { visitor: UrlFunctionTokenType });
+```
+
+### Object
+
+An object maps the node types to their handlers:
+
+- to visit every node of the type, pass a function as the value of the key. A function visits every node of its key's
+  type:
+    - `Declaration(arena, id) {}` visits every declaration
+    - `AtRule(arena, id) {}` visits every at-rule
+    - `KeyframesAtRule(arena, id) {}` visits every `@keyframes`
+    - `Rule(arena, id) {}` visits every rule, the nested rules and the rules of the at-rules included
+    - `KeyframesRule(arena, id) {}` visits every rule of a `@keyframes`: `from`, `50%`, `to`...
+- to visit only some nodes, pass a mapped object: it visits only the nodes whose name is one of its keys. The key is
+  the name capitalized after each `-`: `slide-in` is `slideIn`, see [Visiting by name](#visiting-by-name):
+    - `Declaration: { width(arena, id) {} }` visits only the `width` declarations
+    - `AtRule: { media(arena, id) {} }` visits only the `@media` at-rules
+    - `KeyframesAtRule: { slideIn(arena, id) {} }` visits only `@keyframes slide-in`
+
+  `Rule` and `KeyframesRule` have no mapped object: their function visits every rule.
+
+| Key                                     | A function visits                         | Visiting by name                     |
+|-----------------------------------------|-------------------------------------------|--------------------------------------|
+| `Declaration`                           | every declaration                         | `{ marginTop: handler }`             |
+| `AtRule`                                | every at-rule                             | `{ fontFace: handler }`              |
+| `KeyframesAtRule`                       | every `@keyframes`                        | `{ slideIn: handler }`               |
+| `Rule`                                  | every rule                                |                                      |
+| `KeyframesRule`                         | every rule of a `@keyframes`: `from`, `50%`... |                                 |
+| a name of [EnumToken](../docs/enums/node.EnumToken.html) | every node or token of that type: `UrlFunctionTokenType`, `ColorTokenType`, `StyleSheetNodeType`... | |
+| `All`                                   | every node and token                      |                                      |
+
+```ts
+await transform(`.a { color: red; width: 1px } @media print { .b { width: 2px } } @font-face { font-family: Inter }`, {
+    visitor: {
+        // every declaration
+        Declaration(arena, id) {
+            console.log("declaration", arena.getName(id));
+        },
+        // only the @media at-rules
+        AtRule: {
+            media(arena, id) {
+                console.log("@" + arena.getName(id));
+            },
+        },
+    },
+});
+
+// declaration color
+// declaration width
+// @media
+// declaration width
+// declaration font-family
+```
+
+A key that is not in the table is ignored and reported in `errors`.
+
+#### Visiting by name
+
+`Declaration`, `AtRule` and `KeyframesAtRule` also take a mapped object: an object of handlers keyed by name. A mapped
+object visits only the nodes whose name, capitalized, is one of its keys. The name is capitalized after each `-`: the
+`-` followed by a lowercase letter is removed and the letter is uppercased (`margin-top` is `marginTop`).
+
+| Key               | Name                  | CSS                                   | Handler key        |
+|-------------------|-----------------------|---------------------------------------|--------------------|
+| `Declaration`     | the property          | `margin-top: 2px`                     | `marginTop`        |
+| `AtRule`          | the at-rule           | `@font-face { ... }`                  | `fontFace`         |
+| `KeyframesAtRule` | the animation name    | `@keyframes slide-in { ... }`         | `slideIn`          |
+
+```ts
+await transform(
+    `.a { height: 10px; margin-top: 2px }
+@font-face { font-family: Inter; src: url(inter.woff2) }
+@keyframes slide-in { to { left: 0 } }`,
+    {
+        visitor: {
+            Declaration: {
+                // only the height declarations
+                height(arena, id) {
+                    arena.toObject(id).nam = "min-height";
+                },
+            },
+            AtRule: {
+                // only the @font-face at-rules
+                fontFace(arena, id) {
+                    console.log("@" + arena.getName(id));
+                },
+            },
+            KeyframesAtRule: {
+                // only the animation named slide-in
+                slideIn(arena, id) {
+                    arena.setValueString(id, "slide");
+                },
+            },
+        },
+    },
+);
+
+// @font-face
+// .a{min-height:10px;margin-top:2px}@font-face{font-family:Inter;src:url(inter.woff2)}@keyframes slide{to{left:0}}
+```
+
+The names are matched as they are written in the CSS, case included:
+
+- a vendor prefix starts with an uppercase letter: `-webkit-transition` is `WebkitTransition`
+- `@-webkit-keyframes fade` is matched by the animation name: `fade`
+- a custom property keeps one leading `-`: `--main-color` is `"-MainColor"`
+- `HEIGHT: 1px` is matched by `HEIGHT`, not by `height`
+
+`Rule` and `KeyframesRule` have no names: their handlers are called on every rule.
+
+### Array
+
+An array combines functions and objects. Use it to register several handlers for the same key:
+
+```ts
+function ColorTokenType(arena, id) {
+    console.log("color token");
+}
+
+await transform(`.a { color: red; width: 1px }`, {
+    visitor: [ColorTokenType, { Declaration: (arena, id) => console.log(arena.getName(id)) }],
+});
+
+// color
+// color token
+// width
+```
+
+A function in an array must have a name: the name of an `EnumToken`, or `visitor` for every node.
+
+## Enter, visit, leave
+
+A handler can run when a node is entered, before its children, or when it is left, after them:
+`{ type: WalkerEvent.Enter, handler }` or `{ type: WalkerEvent.Leave, handler }`. A plain function runs between the two.
+
+The handlers of the same key run in this order: enter, visit, leave. Several handlers for a key are registered
+with an [array](#array):
+
+```ts
+import { transform, WalkerEvent } from "@tbela99/css-parser";
+
+await transform(`@media screen { .a { color: red } } @supports (display: grid) { .b { color: red } }`, {
+    visitor: [
+        { AtRule: { type: WalkerEvent.Enter, handler: (arena, id) => console.log(`enter @${arena.getName(id)}`) } },
+        { AtRule: (arena, id) => console.log(`visit @${arena.getName(id)}`) },
+        { AtRule: { media: (arena, id) => console.log(`visit only @${arena.getName(id)}`) } },
+        { AtRule: { type: WalkerEvent.Leave, handler: (arena, id) => console.log(`leave @${arena.getName(id)}`) } },
+    ],
+});
+
+// enter @media
+// visit @media
+// visit only @media
+// leave @media
+// enter @supports
+// visit @supports
+// leave @supports
+```
+
+## Examples
+
+### Change an at-rule prelude
+
+```ts
+await transform(`@media screen { .a { color: red } }`, {
+    visitor: {
+        AtRule: {
+            media(arena, id) {
+                arena.setValueString(id, "tv,screen");
+            },
+        },
+    },
+});
+
+// @media tv,screen{.a{color:red}}
+```
+
+### Add a declaration
+
+Return the node and the new declaration:
+
+```ts
+import { transform, EnumToken } from "@tbela99/css-parser";
+
+await transform(`.a { height: 10px }`, {
+    visitor: {
+        Declaration: {
+            height: (arena, id) => [
+                id,
+                arena.createDeclaration(EnumToken.DeclarationNodeType, "width", [
+                    arena.createToken(EnumToken.LengthTokenType, 3, "px"),
+                ], null, null),
+            ],
+        },
+    },
+});
+
+// .a{height:10px;width:3px}
+```
+
+### Change a rule
+
+```ts
+import { transform, parseDeclarations } from "@tbela99/css-parser";
+
+await transform(`.a { color: red } .b { color: blue }`, {
+    visitor: {
+        Rule(arena, id) {
+            if (arena.getSelector(id) == ".a") {
+                // the declarations are parsed in the same arena
+                arena.appendChildren(id, ...parseDeclarations(arena, "width: 3px").nodes);
+            }
+        },
+    },
+});
+
+// .a{color:red;width:3px}.b{color:blue}
+```
+
+### Rename a keyframes animation
+
+```ts
+await transform(`@keyframes slide-in { to { left: 0 } }`, {
+    visitor: {
+        KeyframesAtRule: {
+            slideIn(arena, id) {
+                arena.setValueString(id, "slide");
+            },
+        },
+    },
+});
+
+// @keyframes slide{to{left:0}}
+```
+
+### Insert nodes from another stylesheet
+
+A handler can be async with `transform()` and `parse()`. The nodes of another arena are copied with `arena.import()`:
+
+```ts
+import { transform, parse, Features } from "@tbela99/css-parser";
+
+await transform(`body { color: var(--base) }`, {
     features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
     visitor: {
+        async StyleSheetNodeType(arena, id) {
+            const result = await parse(":root { --base: pink }");
 
-        // Stylesheet node visitor
-        StyleSheetNodeType: async (arena, node) => {
-
-            // insert a new rule. nodes of another arena are imported
-            const result = await parse('html {--base-color: pink}');
-            arena.prependChildren(node, arena.import(result.arena, result.arena.getFirstChild(result.ast)));
+            arena.prependChildren(id, arena.import(result.arena, result.arena.getFirstChild(result.ast)));
         },
-        ColorTokenType:  (arena, node) => {
+    },
+});
 
-            // dump all color tokens
-            // console.debug(arena.toObject(node));
-         },
-         FunctionTokenType:  (arena, node) => {
-
-             // dump all function tokens
-             // console.debug(arena.toObject(node));
-         },
-         DeclarationNodeType:  (arena, node) => {
-
-             // dump all declaration nodes
-             // console.debug(arena.toObject(node));
-         }
-    }
-};
-
-const css = `
-
-body { color:    color(from var(--base-color) display-p3 r calc(g + 0.24) calc(b + 0.15)); }
-`;
-
-console.debug(await transform(css, options));
-
-// body {color:#f3fff0}
+// body{color:pink}
 ```
+
 ------
-[← Minification](./minification.md) | [Sourcemap →](./sourcemap.md) 
+[← Colors](./colors.md) | [Sourcemap →](./sourcemap.md)

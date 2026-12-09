@@ -1,5 +1,6 @@
 ---
 title: Performance
+description: "CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, and benchmarks against lightningcss and esbuild."
 group: Documents
 category: Guides
 ---

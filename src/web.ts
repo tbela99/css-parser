@@ -40,6 +40,7 @@ export { renderValue } from "./printer/render.ts";
 export { convertColor } from "./syntax/color/color.ts";
 export { isOkLabClose, okLabDistance } from "./syntax/color/utils/distance.ts";
 export { parseDeclarations } from "./parser/parse.ts";
+export type { ParsedDeclarations } from "./parser/parse.ts";
 export { Arena, AstArena, TokenField, arenaColumns } from "./ast/arena.ts";
 export type { ArenaProperties, ArenaTransferables } from "./ast/arena.ts";
 export { AstArenaNode, ARENAID, ARENA } from "./ast/arena-node.ts";

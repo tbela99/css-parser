@@ -1167,13 +1167,20 @@ var Features;
      */
     Features[Features["INLINE_CSS_VARIABLES"] = 256] = "INLINE_CSS_VARIABLES";
     /**
-     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM}
+     * optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`. set by default. it is
+     * only cleared when {@link ParserOptions.nestingRules} is `false`: the nesting of the rules reads the optimized
+     * selectors
      */
-    Features[Features["DEFAULT"] = 224] = "DEFAULT";
+    Features[Features["OPTIMIZE_SELECTORS"] = 512] = "OPTIMIZE_SELECTORS";
+    /**
+     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
+     * {@link OPTIMIZE_SELECTORS}
+     */
+    Features[Features["DEFAULT"] = 736] = "DEFAULT";
     /**
      * every feature
      */
-    Features[Features["ALL"] = 511] = "ALL";
+    Features[Features["ALL"] = 1023] = "ALL";
 })(Features || (Features = {}));
 /**
  * the bit of the arena `flags` column of the first syntax lowering feature, see {@link SyntaxLoweredEnum}

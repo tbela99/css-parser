@@ -1,271 +1,112 @@
 ---
 title: Getting started
+description: "Install CSS-Parser from NPM or JSR and use it from Node.js, Bun, Deno or the browser, as an ES module or a UMD module."
 group: Documents
 category: Guides
 ---
 
 ## Getting started
 
-CSS-Parser is a high-performance, fault-tolerant, and dependency-free all-in-one CSS parsing solution for Node.js and browsers.
+CSS-Parser parses, validates, minifies and transforms CSS in Node.js, Bun, Deno and the browser, with no dependencies.
+It follows [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/), validates with the W3C CSS definitions
+([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), and produces the smallest output of the
+[benchmark](https://tbela99.github.io/css-parser/benchmark/index.html). Try it in the
+[playground](https://tbela99.github.io/css-parser/playground/).
 
-It implements the [CSS Syntax Module Level 3](https://www.w3.org/TR/css-syntax-3/) specification and validates CSS using the syntax definitions of the W3C specifications from [@webref/css](https://github.com/w3c/webref/tree/main/packages/css). Every stylesheet is fully parsed into a structured AST, and token values are exposed as typed data so the library can support robust transformations, validation, and plugin-oriented workflows without falling back to raw strings.
+## Why CSS-Parser
 
-In addition to parsing and validation, CSS-Parser provides advanced optimization and minification capabilities. According to [this benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), it is the most efficient CSS minifier available, producing smaller output than competing solutions while maintaining competitive performance.
-
-## Playground
-
-Want to see it in action? Try the [CSS-Parser playground](https://tbela99.github.io/css-parser/playground/).
+- **Smaller output**: on the 12 stylesheets of the
+  [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), the output is 11.1% smaller than
+  lightningcss and 15.3% smaller than esbuild.
+- **As fast as lightningcss when speed matters**: in `fastMode`, the native build processes the benchmark in 54.1 ms,
+  lightningcss in 55.0 ms and esbuild in 106.1 ms.
+- **Complete color support**: CSS Color 4 and 5 (`oklch()`, `lab()`, `color()`, `color-mix()`, relative
+  colors, `light-dark()`), and the HDR colors of CSS Color HDR 1, converted without loss and lowered with a
+  fallback.
+- **Standards-based validation**: the declarations are checked against the W3C definitions
+  ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), the invalid ones are dropped and reported
+  with their reason (`validation: true`).
+- **Modern CSS for every browser**: nesting, `if()`, mixins and custom functions, vendor prefixes and HDR colors are
+  lowered for the browsers that do not support them yet. The transform functions are minified too.
+- **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
+  remove them.
+- **Safe with modern syntax**: the nested rules are flattened or kept, never dropped.
+- **Built for tooling**: the AST is stored in a compact arena that moves to a worker without a copy. Zero
+  dependencies, ESM, with TypeScript types.
 
 ## Features
 
-A non-exhaustive list of features is provided below:
-
-* **Zero dependencies** — lightweight and easy to integrate into any project.
-* **All-in-one CSS parsing solution** for parsing, validation, transformation, and minification.
-* **Standards-based CSS validation** powered by the W3C specification definitions ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)).
-* **Full CSS Modules support** for modern component-based workflows.
-* **Fault-tolerant parsing** that follows the CSS Syntax Module Level 3 specification and always yields a complete parse tree.
-* **Typed tokens and AST** — parsed CSS is exposed as strongly typed tokens and nodes for safer plugin and transform logic.
-* **High-performance minification** with safe optimizations and no unsafe transforms.
-* **Advanced color processing** with support for modern color spaces and functions, including `color()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color-mix()`, `light-dark()`, system colors, and relative colors.
-* **HDR colors** — `jzazbz()`, `jzczhz()`, `ictcp()` and the `rec2100-pq`, `rec2100-hlg`, `rec2100-linear` color spaces of CSS Color HDR 1 are validated and converted to `xyz-d65` without losing information, see [Syntax Lowering](./syntax-lowering.md#hdr-colors).
-* **Color conversion engine** capable of transforming colors between all supported formats.
-* **Automatic CSS nesting generation** from compatible selectors.
-* **Nested CSS transpilation** to legacy-compatible syntax.
-* **`if()` function transpilation** for broader browser compatibility.
-* **Source map generation** for easier debugging and development workflows.
-* **Shorthand property computation** to reduce output size and improve optimization.
-* **Transform function optimization** for more compact CSS output.
-* **Math function evaluation**, including `calc()`, `clamp()`, `min()`, `max()`, and related expressions.
-* **CSS variable inlining** where values can be safely resolved.
-* **Duplicate declaration removal** to eliminate redundant rules.
-* **`@import` flattening** to produce self-contained stylesheets.
-* **Vendor prefix cleanup** to modernize generated CSS.
-* **Binary input** — the css can be a string, an `ArrayBuffer` or an `ArrayBufferView` (utf-8 bytes, `Uint8Array`, `Buffer`): an ASCII or UTF-8 buffer is tokenized from its bytes, without copy or decoding.
-* **Experimental**: evaluate @mixin and @function
-* **51.5kb** once minified and gzipped.
+- **Parsing**: from a string, UTF-8 bytes (tokenized without copy or decoding), a file, a URL or a stream, with
+  `@import` flattening and [source maps](./sourcemap.md)
+- **Minification**: math functions (`calc()`, `clamp()`, `min()`...), 77 shorthands, transform functions, colors,
+  gradients, duplicate declarations, selectors (`:is()`), rule merging and automatic CSS nesting, see
+  [Minification](./minification.md)
+- **Colors**: `color()`, `lab()`, `lch()`, `oklab()`, `oklch()`, relative colors, `color-mix()`, `light-dark()`, system
+  colors and the HDR colors of CSS Color HDR 1, converted between every supported color space, see
+  [Colors](./colors.md)
+- **Syntax lowering**: nesting, `if()`, vendor prefixes, HDR color fallbacks, CSS variables inlining, mixins and
+  custom functions (experimental), see [Syntax Lowering](./syntax-lowering.md)
+- **CSS modules**: scoped names, `composes`, `@value`, ICSS, see [CSS Modules](./css-module.md)
+- **AST tooling**: visitors, plugins, traversal and search, an arena API, see [Custom Transform](./transform.md)
 
 ## Installation
 
-### Native and WebAssembly builds
+```shell
+$ npm install @tbela99/css-parser
+$ deno add @tbela99/css-parser
+```
 
-The library is also ported to Rust, in two builds with the same API and the same output as the TypeScript library,
-faster:
+The library is also ported to Rust, with the same API and the same output, faster. Switching build only changes the
+import:
 
 | Package | Runs in | Speed |
 |---------|---------|-------|
-| [`@tbela99/rust-css-parser-napi`](https://tbela99.github.io/css-parser/docs/documents/Guide.Native_build_%28N-API%29.html) | Node.js on macOS, Linux and Windows | up to 2.1x faster than TypeScript |
-| [`@tbela99/rust-css-parser-wasm`](https://tbela99.github.io/css-parser/docs/documents/Guide.WebAssembly_build.html) | Node.js and the browsers | up to 1.9x faster than TypeScript |
+| [`@tbela99/rust-css-parser-napi`](./native.md) | Node.js on macOS, Linux and Windows | up to 2.1x faster |
+| [`@tbela99/rust-css-parser-wasm`](./wasm.md) | Node.js and the browsers, 865 KB gzipped | up to 1.9x faster |
+| [`rust-css-parser`](./rust.md) | Rust (`cargo add rust-css-parser`) | |
+| [`tbela99/css`](https://github.com/tbela99/css) | PHP 8.1+, native extension (`pie install tbela99/css`), experimental | |
 
-The WebAssembly build is **only 2.5 MB (865 KB gzipped)**, with no native dependency: it runs anywhere WebAssembly
-runs. The native build is compiled from its Rust sources when it is installed (requires the
-[Rust toolchain](https://rustup.rs)).
-
-```shell
-$ npm install @tbela99/rust-css-parser-wasm
-$ npm install @tbela99/rust-css-parser-napi
-```
-
-Switching build only changes the import:
-
-```javascript
-import {transformSync} from '@tbela99/rust-css-parser-wasm';
-
-const result = transformSync('.a { color: #ff0000; width: calc(100px + 20px) }');
-console.debug(result.code); // .a{color:red;width:120px}
-```
-
-It is also available as a Rust library on crates.io: [`rust-css-parser`](https://crates.io/crates/rust-css-parser)
-(`cargo add rust-css-parser`), see [Rust crate](./rust.md).
-
-### From NPM
-
-```shell
-$ npm install @tbela99/css-parser
-```
-
-### From JSR
-
-```shell
-$ deno add @tbela99/css-parser
-```
-### As Web module
-
-It can be imported as an umd module.
-
-```html
-<script type="module">
-
-    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/css-parser@2.5.0/web';
-
-    const css = `
-
-.table {
-    border-collapse: collapse;
-    width: 100%;
-}
-
-.table td, .table th {
-    border: 1px solid #ddd;
-    padding: 8px;
-}
-
-.table tr:nth-child(even){background-color: #f2f2f2;}
-
-.table tr:hover {background-color: #ddd;}
-
-.table th {
-    padding-top: 12px;
-    padding-bottom: 12px;
-    text-align: left;
-    background-color: #4CAF50;
-    color: white;
-}
-    `;
-
-    console.debug(transformSync(css, {beautify: true, convertColor: ColorType.OKLCH}).code);
-</script>
-```
-
-### As UMD module
-
-It can be imported as a module in the browser.
-
-```html
-
-<script src="https://unpkg.com/@tbela99/css-parser@2.5.0/dist/index-umd-web.js"></script>
-<script>
-
-    const css = `
-
-.table {
-    border-collapse: collapse;
-    width: 100%;
-}
-
-.table td, .table th {
-    border: 1px solid #ddd;
-    padding: 8px;
-}
-
-.table tr:nth-child(even){background-color: #f2f2f2;}
-
-.table tr:hover {background-color: #ddd;}
-
-.table th {
-    padding-top: 12px;
-    padding-bottom: 12px;
-    text-align: left;
-    background-color: #4CAF50;
-    color: white;
-}
-    `;
-
-    console.debug(CSSParser.transformSync(css, {beautify: true, convertColor: CSSParser.ColorType.OKLCH}).code);
-
-</script>
-```
-
-## From node, bun or deno
+## From Node.js, Bun or Deno
 
 ```ts
+import { transformSync, ColorType } from "@tbela99/css-parser";
 
-import {transformSync, ColorType} from '@tbela99/css-parser';
-
-const css = `
-
-.ruler {
-
-    height: 10px;
-    background-color: orange
-}
-.hsl { color: #b3222280; }
-`;
-
-const result = transformSync(css, {
-
-    beautify: true,
-    convertColor: ColorType.SRGB
+const result = transformSync(".a { color: #b3222280; margin-top: 0px; margin-right: 0px; margin-bottom: 0px; margin-left: 0px }", {
+    convertColor: ColorType.OKLCH,
 });
 
-console.debug(result.code);
+console.log(result.code); // .a{color:oklch(.498633 .180635 26.839386/50%);margin:0}
 ```
 
-The library exposes two entry points:
+The library is an ES module with two entry points:
 
-- `@tbela99/css-parser` or `@tbela99/css-parser/node` which relies on node fs and fs/promises to read files
-- `@tbela99/css-parser/web` which relies on the web fetch api to read files
+- `@tbela99/css-parser` (or `@tbela99/css-parser/node`) reads the files with `node:fs`
+- `@tbela99/css-parser/web` reads the files with `fetch()`
 
-The library is an ES module. The deprecated commonjs entry point (`@tbela99/css-parser/cjs`) is removed in 2.0.0: use
-`import` (or a dynamic `import()` in a commonjs module, see [Migration](./migration.md)).
+The CommonJS entry point was removed in 2.0.0: use `import()` in a CommonJS module, see [Migration](./migration.md).
 
-## From the web browser
+## From the browser
 
-Load as javascript module
+As an ES module:
 
 ```html
 <script type="module">
+    import { transformSync } from "https://unpkg.com/@tbela99/css-parser@2.5.0/web";
 
-    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/css-parser@2.5.0/web';
-
-const css = `
-
-.ruler {
-
-    height: 10px;
-    background-color: orange
-}
-.hsl { color: #b3222280; }
-`;
-
-const result = transformSync(css, {
-
-    beautify: true,
-    convertColor: ColorType.RGB
-});
-
-console.debug(result.code);
-
+    console.log(transformSync(".a { color: #ff0000; width: calc(100px + 20px) }").code); // .a{color:red;width:120px}
 </script>
 ```
 
-Load as an UMD module
+As a UMD script, the library is the global `CSSParser`:
 
 ```html
-
 <script src="https://unpkg.com/@tbela99/css-parser@2.5.0/dist/index-umd-web.js"></script>
 <script>
-
-    const css = `
-
-.table {
-    border-collapse: collapse;
-    width: 100%;
-}
-
-.table td, .table th {
-    border: 1px solid #ddd;
-    padding: 8px;
-}
-
-.table tr:nth-child(even){background-color: #f2f2f2;}
-
-.table tr:hover {background-color: #ddd;}
-
-.table th {
-    padding-top: 12px;
-    padding-bottom: 12px;
-    text-align: left;
-    background-color: #4CAF50;
-    color: white;
-}
-    `;
-
-    console.debug(CSSParser.transformSync(css, {beautify: true, convertColor: CSSParser.ColorType.OKLCH}).code);
-
+    console.log(CSSParser.transformSync(".a { color: #ff0000; width: calc(100px + 20px) }").code);
 </script>
 ```
 
+Next: [Usage](./usage.md).
 
 ------
-[← Index](./index.md) | [Native build →](./native.md) 
+[← Index](./index.md) | [Native build →](./native.md)

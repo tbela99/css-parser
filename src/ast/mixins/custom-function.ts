@@ -573,8 +573,8 @@ function evaluateDeclaration(arena: AstArena, declaration: AstNode, registry: Fu
     }
 
     const nodes: AstNode[] = parseDeclarations(
-        arena.resolveString(arena.name[declaration]) + ":" + value,
         arena,
+        arena.resolveString(arena.name[declaration]) + ":" + value,
     ).nodes.filter((node: AstNode): boolean => arena.dataTypes[node] === EnumToken.DeclarationNodeType);
 
     if (nodes.length === 1) {

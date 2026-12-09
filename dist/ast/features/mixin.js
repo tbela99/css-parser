@@ -637,7 +637,7 @@ function bindParameters(arena, definition, args, caller, scope, options) {
  */
 function registerProperty(arena, property) {
     const node = arena.createAtRule(EnumToken.AtRuleNodeType, "property", property.name, true, [arena.createToken(EnumToken.DashedIdenTokenType, property.name)], EnumAstNodeStatus.Validated, null);
-    arena.appendChildList(node, parseDeclarations(`syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`, arena).nodes);
+    arena.appendChildList(node, parseDeclarations(arena, `syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`).nodes);
     return node;
 }
 /**

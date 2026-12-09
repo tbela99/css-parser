@@ -1173,13 +1173,20 @@
          */
         Features[Features["INLINE_CSS_VARIABLES"] = 256] = "INLINE_CSS_VARIABLES";
         /**
-         * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM}
+         * optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`. set by default. it is
+         * only cleared when {@link ParserOptions.nestingRules} is `false`: the nesting of the rules reads the optimized
+         * selectors
          */
-        Features[Features["DEFAULT"] = 224] = "DEFAULT";
+        Features[Features["OPTIMIZE_SELECTORS"] = 512] = "OPTIMIZE_SELECTORS";
+        /**
+         * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
+         * {@link OPTIMIZE_SELECTORS}
+         */
+        Features[Features["DEFAULT"] = 736] = "DEFAULT";
         /**
          * every feature
          */
-        Features[Features["ALL"] = 511] = "ALL";
+        Features[Features["ALL"] = 1023] = "ALL";
     })(exports.Features || (exports.Features = {}));
     /**
      * the bit of the arena `flags` column of the first syntax lowering feature, see {@link SyntaxLoweredEnum}
@@ -29948,11 +29955,12 @@
         ["computeShorthand", exports.Features.COMPUTE_SHORTHAND, "COMPUTE_SHORTHAND"],
         ["computeTransform", exports.Features.COMPUTE_TRANSFORM, "COMPUTE_TRANSFORM"],
         ["inlineCssVariables", exports.Features.INLINE_CSS_VARIABLES, "INLINE_CSS_VARIABLES"],
+        ["optimizeSelectors", exports.Features.OPTIMIZE_SELECTORS, "OPTIMIZE_SELECTORS"],
     ];
     /**
      * the flags of {@link ParserSyncOptions.features}, {@link Features.DEFAULT} when it is not set: a
      * deprecated option (`expandNestingRules`, `expandIfSyntax`, `evaluateMixins`, `removePrefix`, `computeCalcExpression`,
-     * `computeShorthand`, `computeTransform`, `inlineCssVariables`) that is set, `true` or `false`, sets or clears its flag
+     * `computeShorthand`, `computeTransform`, `inlineCssVariables`, `optimizeSelectors`) that is set, `true` or `false`, sets or clears its flag
      * and a warning with the fix is returned. the deprecated options are then removed: the library reads the flags, the options of a nested parse (an
      * imported stylesheet) are not reported again
      * @param options
@@ -35160,7 +35168,7 @@
             return true;
         }
         // the value is parsed as a declaration value: the math functions are parsed into expressions
-        const declaration = parseDeclarations("--value:" + value, arena).nodes.find((node) => arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType);
+        const declaration = parseDeclarations(arena, "--value:" + value).nodes.find((node) => arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType);
         if (declaration == null) {
             return false;
         }
@@ -35739,7 +35747,7 @@
         if (registry.count === count || registry.failed !== failed || value === null) {
             return;
         }
-        const nodes = parseDeclarations(arena.resolveString(arena.name[declaration]) + ":" + value, arena).nodes.filter((node) => arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType);
+        const nodes = parseDeclarations(arena, arena.resolveString(arena.name[declaration]) + ":" + value).nodes.filter((node) => arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType);
         if (nodes.length === 1) {
             arena.copyLocation(nodes[0], declaration);
             arena.replaceChild(declaration, nodes[0]);
@@ -36379,7 +36387,7 @@
      */
     function registerProperty(arena, property) {
         const node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, "property", property.name, true, [arena.createToken(exports.EnumToken.DashedIdenTokenType, property.name)], exports.EnumAstNodeStatus.Validated, null);
-        arena.appendChildList(node, parseDeclarations(`syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`, arena).nodes);
+        arena.appendChildList(node, parseDeclarations(arena, `syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`).nodes);
         return node;
     }
     /**
@@ -43783,7 +43791,11 @@
      * @private
      */
     function mergeRules(arena, ast, options) {
-        return doMinify(arena, ast, { ...options, nestingRules: false, optimizeSelectors: false }, true, undefined, false, {
+        return doMinify(arena, ast, {
+            ...options,
+            nestingRules: false,
+            features: (options.features ?? exports.Features.DEFAULT) & ~exports.Features.OPTIMIZE_SELECTORS,
+        }, true, undefined, false, {
             mergeOnly: true,
         });
     }
@@ -43978,8 +43990,8 @@
                 }
                 else if (nodeType === exports.EnumToken.RuleNodeType) {
                     // a single selector that does not end with a combinator is not reduced (see isSimpleSelector()): the
-                    // selector is not read. the nesting reads the reduced selectors: optimizeSelectors only applies without it
-                    if ((options.optimizeSelectors !== false || options.nestingRules) &&
+                    // selector is not read. the nesting reads the reduced selectors: OPTIMIZE_SELECTORS only applies without it
+                    if (((options.features ?? exports.Features.DEFAULT) & exports.Features.OPTIMIZE_SELECTORS || options.nestingRules) &&
                         !isSimpleSelector(arena, arena.name[node])) {
                         reduceRuleSelector(arena, node);
                     }
@@ -45058,7 +45070,9 @@
         if (arena.optimized.get(result) != null) {
             arena.optimized.set(result, null);
         }
-        const optimized = options.optimizeSelectors === false ? null : optimizeSelector(splitRule(arena.resolveString(arena.name[result])));
+        const optimized = ((options.features ?? exports.Features.DEFAULT) & exports.Features.OPTIMIZE_SELECTORS) === 0
+            ? null
+            : optimizeSelector(splitRule(arena.resolveString(arena.name[result])));
         if (optimized?.match) {
             const sel = factorSelector(optimized);
             if (sel != null && sel.length < arena.resolveString(arena.name[result]).length) {
@@ -45903,7 +45917,7 @@
      */
     class Arena {
         /**
-         * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see {@link StringTable}
+         * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
          */
         stringTable = new StringTable();
         /**
@@ -47889,7 +47903,7 @@
             };
         }
         /**
-         * the buffer of the columns: the columns are views of one buffer, see {@link createColumns}
+         * the buffer of the columns: the columns are views of one buffer, see `createColumns()`
          */
         exportTransferables() {
             return [this.dataTypes.buffer];
@@ -61007,20 +61021,14 @@
             }
         }
     }
-    /**
-     * Parse a string as an array of declaration nodes.
-     * The nodes are allocated in the given arena, or in a new arena when none is provided
-     * @param declaration
-     * @param arena
-     *
-     * Example:
-     * ````ts
-     *
-     * const {arena, nodes} = parseDeclarations('color: red; background: blue');
-     * console.log(nodes.map((node) => arena.toObject(node)));
-     * ```
-     */
-    function parseDeclarations(declaration, arena) {
+    let parseDeclarationsWarned = false;
+    function parseDeclarations(first, second) {
+        // `parseDeclarations(declaration)` and the deprecated `parseDeclarations(declaration, arena)`: the declaration first
+        if (typeof first === "string" && arguments.length > 1 && !parseDeclarationsWarned) {
+            parseDeclarationsWarned = true;
+            console.warn("parseDeclarations(declaration, arena) is deprecated: use parseDeclarations(arena, declaration), or parseDeclarations(declaration) for a new arena");
+        }
+        const [arena, declaration] = (typeof first === "string" ? [second, first] : [first, second]);
         const stream = `.x{${declaration}}`;
         const source = new SourceFile("", [], "");
         const result = doParseSync(new Tokenizer(createParseInfo(stream, source)), {

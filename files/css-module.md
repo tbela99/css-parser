@@ -1,629 +1,245 @@
 ---
 title: CSS Modules
+description: "CSS modules with CSS-Parser: scoped class names, composes, @value, the ICSS, global, pure and shortest scopes, naming and scoped name patterns."
 group: Documents
 category: Guides
 ---
 
 # CSS Modules
 
-CSS module is a feature that allows you to use CSS classes in a way that is safe from conflicts with other classes in the same project.
-To enable CSS module support, pass the `module` option to the parse() or transform() function.
-For a detailed explanation of the module options, see the [module options](../docs/interfaces/node.ParserOptions.html#module) section.
+CSS modules make the names of a stylesheet local to it: each class name gets a unique suffix, so two stylesheets can
+use the same name without conflicts. The result has a `mapping` from the names you wrote to the names in the CSS.
 
 ```typescript
+import { transform } from "@tbela99/css-parser";
 
-parse(css, {module: boolean | ModuleCaseTransformEnum | ModuleScopeEnumOptions | ModuleOptions});
-transform(css, {module: boolean | ModuleCaseTransformEnum | ModuleScopeEnumOptions | ModuleOptions});
+const result = await transform(`.button { color: red }`, { module: true, beautify: true });
 
+console.log(result.code);
+console.log(result.mapping);
 ```
+
+```css
+.button_ohlua {
+ color: red
+}
+```
+
+```json
+{ "button": "button_ohlua" }
+```
+
+The `module` option works with `parse()` and `transform()`. It takes one of these values:
+
+- `true`: the default settings
+- flags of `ModuleScopeEnumOptions` and `ModuleCaseTransformEnum`, combined with `|`:
+  `module: ModuleScopeEnumOptions.ICSS | ModuleCaseTransformEnum.CamelCase`
+- an object with the settings below, see [ModuleOptions](../docs/interfaces/node.ParserOptions.html#module)
+
+| Setting              | Default                                                      | Description                                  |
+|----------------------|--------------------------------------------------------------|----------------------------------------------|
+| `scoped`             | `ModuleScopeEnumOptions.Local`                               | how the names are scoped, see [Scope](#scope) |
+| `naming`             | `ModuleCaseTransformEnum.IgnoreCase`                         | the case of the names, see [Naming](#naming) |
+| `pattern`            | `[local]_[hash]`, or `[local]_[hash]_[name]` with a file path | the scoped names, see [Pattern](#pattern)   |
+| `hashLength`         | `5`                                                          | the length of `[hash]`                       |
+| `filePath`           | the `src` option                                             | the file path used by the pattern            |
+| `generateScopedName` |                                                              | your function that makes the scoped names    |
+
+CSS modules turn on `Features.EXPAND_NESTING_RULES`: the nested rules are flattened, and their names are scoped too.
+
+## What is scoped
+
+- the class names: `.card`
+- the custom properties: `--gap`, and the names of the `@property` rules
+- the animations: `@keyframes fade` and `animation: fade 1s`
+- the grid areas and lines: `grid-template-areas`, `grid-template-columns`, `grid-column-start`...
+
+The ids, the element names and the other selectors are kept.
+
+```css
+#main .card { --gap: 4px; animation: fade 1s }
+@keyframes fade { from { opacity: 0 } }
+```
+
+```css
+#main .card_krv4k {
+ --gap_k15eu: 4px;
+ animation: fade_qnr0g 1s
+}
+@keyframes fade_qnr0g {
+ 0% {
+  opacity: 0
+ }
+}
+```
+
+`:global()` keeps a class name as is. `:local()` marks a name as local, which is already the default:
+
+```css
+.a :global(.b) { color: red }
+```
+
+```css
+.a_r8cl1 .b {
+ color: red
+}
+```
+
+## Composition
+
+`composes` adds the class names of other rules to the mapping of a class. The declaration is removed from the CSS:
+
+```css
+.title { font-weight: bold }
+.heading {
+  composes: title;
+  color: navy;
+}
+```
+
+```json
+{
+  "title": "title_qvz8o",
+  "heading": "heading_gx1aq title_qvz8o"
+}
+```
+
+A class can also be composed from the global scope or from another file:
+
+```css
+.button {
+  composes: btn btn-primary from global;
+  composes: title from "./typography.css";
+}
+```
+
+The global names are added as is. The names from the file are scoped as they are in that file.
+`composes ... from "file"` is not supported by `parseSync()` and `transformSync()`.
+
+## Values
+
+`@value` imports the values another stylesheet exports. The names are replaced by their values:
+
+```css
+/* colors.css */
+@value blue: #0c77f8;
+@value red: #ff0020;
+```
+
+```css
+@value colors: "./colors.css";
+@value blue, red from colors;
+
+.button {
+  color: blue;
+  background: red;
+}
+```
+
+```css
+.button_ohlua {
+ color: #0c77f8;
+ background: #ff0020
+}
+```
+
+A value the file does not export is reported in `errors`. `@value` imports are not supported by `parseSync()` and
+`transformSync()`.
 
 ## Scope
 
-The `scoped` option is used to configure the scope of the generated class names.
+The `scoped` setting takes one or more flags of `ModuleScopeEnumOptions`, combined with `|`:
 
-### Local scope
-
-This is the default scope.
-
-```typescript
-
-import {transform, ModuleScopeEnumOptions} from "@tbela99/css-parser";
-import type {TransformResult} from "@tbela99/css-parser";
-
-const css = `
-.className {
-  background: red;
-  color: yellow;
-}
-
-.subClass {
-  composes: className;
-  background: blue;
-}
-`;
-
-let result: TransformResult = await transform(css, {
-
-    beautify: true,
-    module: {scoped: ModuleScopeEnumOptions.Local
-    }
-});
-
-console.log(result.code);
-```
-
-Output:
-
-```css
-.className_vimvb {
- background: red;
- color: #ff0
-}
-.subClass_sfjs8 {
- background: blue
-}
-```
-
-### Global scope
-
-The class names are not scoped unless they are scoped using :local or :local()
+| Flag       | Effect                                                                  |
+|------------|-------------------------------------------------------------------------|
+| `Local`    | the default: the names are scoped                                       |
+| `Global`   | the names are kept as is (`scoped: false` does the same)                |
+| `ICSS`     | the mapping is also written in the CSS, in an `:export` rule            |
+| `Shortest` | the shortest names: `a`, `b`, `c`... The pattern is ignored             |
+| `Pure`     | every selector must have a class or an id, an error is thrown otherwise |
 
 ```typescript
+import { transform, ModuleScopeEnumOptions } from "@tbela99/css-parser";
 
-result = await transform(css, {
-
-    beautify: true,
-    module: {scoped: ModuleScopeEnumOptions.Global
-    }
-
-});
-
-console.log(result.code);
+const result = await transform(`
+.title { font-weight: bold }
+.heading { composes: title; color: navy }
+`, { module: { scoped: ModuleScopeEnumOptions.ICSS | ModuleScopeEnumOptions.Shortest }, beautify: true });
 ```
-
-Output:
-
-```css
-.className {
-    background: red;
-    color: #ff0
-}
-.subClass {
-    background: blue
-}
-```
-
-### ICSS scope
-
-Export CSS using ICSS format 
-```typescript
-
- result = await transform(css, {
-
-    beautify: true,
-    module: {scoped: ModuleScopeEnumOptions.ICSS
-    }
-
-});
-
-console.log(result.code);
-```
-
-Output:
 
 ```css
 :export {
-    className: className_vjnt1;
-    subClass: subClass_sgkqy className_vjnt1;
+ title: a;
+ heading: b a;
 }
-.className_vjnt1 {
-    background: red;
-    color: #ff0
-}
-.subClass_sgkqy {
-    background: blue
-}
-```
-
-### Pure scope
-
-Require the use at least one id or class in selectors. It will throw an error it there are no id or class name in the selector.
-
-```typescript
-
- result = await transform(css, {
-
-    beautify: true,
-    module: {scoped: ModuleScopeEnumOptions.Pure
-    }
-
-});
-
-console.log(result.code);
-```
-
-Output:
-
-```css
-.className {
-    background: red;
-    color: #ff0
-}
-.subClass {
-    background: blue
-}
-```
-
-### Shortest Scope
-
-Produce short scope names.
-
-```typescript
-
-result = await transform(css, {
-
-    beautify: true,
-    module: {scoped: ModuleScopeEnumOptions.Shortest
-    }
-
-});
-
-console.log(result.code);
-```
-
-Output:
-
-```css
 .a {
-    background: red;
-    color: #ff0
+ font-weight: 700
 }
 .b {
-    background: blue
+ color: navy
 }
 ```
 
-### Mixing scopes
+With `ICSS`, the classes composed from other files are also listed in an `:import` rule and in
+`result.importMapping`.
 
-Scopes can be mixed using the bitwise OR operator '|'
-
-```typescript
-
- result = await transform(css, {
-
-    beautify: true,
-    module: {scoped: ModuleScopeEnumOptions.Pure | ModuleScopeEnumOptions.Global | ModuleScopeEnumOptions.ICSS
-    }
-
-});
-
-console.log(result.code);
-```
-
-## Class composition
-
-Class composition is supported using the `composes` property.
-
-```typescript
-
-import {transform, TransformOptions} from "@tbela99/css-parser";
-
-const options: TransformOptions = {
-
-    module: true,
-    beautify: true,
-};
-
-const result = await transform(`
-.goal .bg-indigo {
-  background: indigo;
-}
-
-.indigo-white {
-  composes: bg-indigo title;
-  color: white;
-}
-`, options);
-
-console.log(result.code);
-console.log(result.mapping);
-
-
-```
-
-Generated css code:
-
-```css
-.goal_r6ajz .bg-indigo_gx1aq {
- background: indigo
-}
-.indigo-white_whlua {
- color: #fff
-}
-```
-Generated class mapping:
-
-```json
-
-{
-    "goal": "goal_r6ajz",
-    "bg-indigo": "bg-indigo_gx1aq",
-    "indigo-white": "indigo-white_whlua bg-indigo_gx1aq title_qvz8o",
-    "title": "title_qvz8o"
-}
-```
-
-Classes can be composed from other files as well as the global scope
-
-```typescript
-
-import {transform, TransformOptions} from "@tbela99/css-parser";
-
-const options: TransformOptions = {
-
-    module: true,
-    beautify: true,
-};
-
-const result = await transform(`
-.goal .bg-indigo {
-  background: indigo;
-}
-
-.indigo-white {
-  composes: bg-indigo;
-  composes: title block ruler from global;
-  composes: bg-indigo title from './other-file.css';
-  color: white;
-}
-`, options);
-
-```
+With `Pure`, `div { color: red }` throws `pure module: No id or class found in selector 'div' at '1:1'`.
 
 ## Naming
 
-The `naming` option is used to configure the case of the generated class names as well as the class mapping. 
+The `naming` setting changes the case of the keys of the mapping. With the `...Only` flags, it also changes the names
+in the CSS. For `.class-name { color: red }`:
 
-### Ignore Case
+| `naming`                                | CSS                 | Mapping                                |
+|-----------------------------------------|---------------------|----------------------------------------|
+| `ModuleCaseTransformEnum.IgnoreCase`    | `.class-name_afjs8` | `{ "class-name": "class-name_afjs8" }` |
+| `ModuleCaseTransformEnum.CamelCase`     | `.class-name_afjs8` | `{ "className": "class-name_afjs8" }`  |
+| `ModuleCaseTransformEnum.CamelCaseOnly` | `.className_afjs8`  | `{ "className": "className_afjs8" }`   |
 
-No case transformation
+And for `.className { color: red }`:
 
-```typescript
-
-import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
-import type {TransformResult} from '@tbela99/css-parser';
-
-let css = `
-
-:local(.class-name) {
-  background: red;
-  color: yellow;
-}
-
-:local(.sub-class) {
-  composes: class-name;
-  background: blue;
-`;
-
-let result = await transform(css, {
-
-    beautify: true,
-    module: {
-        naming: ModuleCaseTransformEnum.IgnoreCase
-    }
-
-});
-
-console.log(result.code);
-```
-### Camel case
-
-Use camel case for the mapping key names
-
-```typescript
-
-import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
-import type {TransformResult} from '@tbela99/css-parser';
-
-let css = `
-
-:local(.class-name) {
-  background: red;
-  color: yellow;
-}
-
-:local(.sub-class) {
-  composes: class-name;
-  background: blue;
-`;
-
-let result = await transform(css, {
-
-    beautify: true,
-    module: {
-        naming: ModuleCaseTransformEnum.CamelCase
-    }
-
-});
-
-console.log(result.code);
-```
-Generated css:
-```css
-.class-name_afjs8 {
- background: red;
- color: #ff0
-}
-.sub-class_neir7 {
- background: blue
-}
-```
-Generated mapping:
-
-```ts
-console.log(result.mapping);
-```
-```json
-{
- "className": "class-name_afjs8",
- "subClass": "sub-class_neir7 class-name_afjs8"
-}
-```
-
-### Camel case only
-
-Use camel case key names and the scoped class names.
-
-```typescript
-
-import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
-import type {TransformResult} from '@tbela99/css-parser';
-
-let css = `
-
-:local(.class-name) {
-  background: red;
-  color: yellow;
-}
-
-:local(.sub-class) {
-  composes: class-name;
-  background: blue;
-`;
-
-let result = await transform(css, {
-
-    beautify: true,
-    module: {
-        naming: ModuleCaseTransformEnum.CamelCaseOnly
-    }
-
-});
-
-console.log(result.code);
-```
-Generated css:
-
-```css
-.className_afjs8 {
- background: red;
- color: #ff0
-}
-.subClass_neir7 {
- background: blue
-}
-```
-Generated mapping:
-
-```ts
-console.log(result.mapping);
-```
-```json
-{
- "className": "className_afjs8",
- "subClass": "subClass_neir7 className_afjs8"
-}
-```
-
-### Dash case
-
-Use dash case for the mapping key names
-
-```typescript
-
-import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
-import type {TransformResult} from '@tbela99/css-parser';
-
-let css = `
-
-:local(.className) {
-  background: red;
-  color: yellow;
-}
-
-:local(.subClass) {
-  composes: className;
-  background: blue;
-}
-`;
-
-let result = await transform(css, {
-
-    beautify: true,
-    module: {
-        naming: ModuleCaseTransformEnum.DashCase
-    }
-
-});
-
-console.log(result.code);
-```
-Generated css:
-
-```css
-.className_vimvb {
- background: red;
- color: #ff0
-}
-.subClass_sfjs8 {
- background: blue
-}
-```
-Generated mapping:
-
-```ts
-console.log(result.mapping);
-```
-```json
-{
- "class-name": "className_vimvb",
- "sub-class": "subClass_sfjs8 className_vimvb"
-}
-```
-
-### Dash case only
-
-Use dash case key names and the scoped class names.
-
-```typescript
-
-import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
-import type {TransformResult} from '@tbela99/css-parser';
-
-let css = `
-
-:local(.className) {
-  background: red;
-  color: yellow;
-}
-
-:local(.subClass) {
-  composes: className;
-  background: blue;
-}
-`;
-
-let result = await transform(css, {
-
-    beautify: true,
-    module: {
-        naming: ModuleCaseTransformEnum.DashCaseOnly
-    }
-
-});
-
-console.log(result.code);
-```
-Generated css:
-
-```css
-.class-name_vimvb {
- background: red;
- color: #ff0
-}
-.sub-class_sfjs8 {
- background: blue
-}
-```
-Generated mapping:
-
-```ts
-console.log(result.mapping);
-```
-```json
-{
- "class-name": "class-name_vimvb",
- "sub-class": "sub-class_sfjs8 class-name_vimvb"
-}
-```
+| `naming`                               | CSS                 | Mapping                                |
+|----------------------------------------|---------------------|----------------------------------------|
+| `ModuleCaseTransformEnum.DashCase`     | `.className_vimvb`  | `{ "class-name": "className_vimvb" }`  |
+| `ModuleCaseTransformEnum.DashCaseOnly` | `.class-name_vimvb` | `{ "class-name": "class-name_vimvb" }` |
 
 ## Pattern
 
-The `pattern` option is used to configure the generated scoped names.
+The `pattern` setting builds the scoped names from these placeholders:
+
+| Placeholder | Value                                                                    |
+|-------------|--------------------------------------------------------------------------|
+| `[local]`   | the name in the CSS                                                      |
+| `[hash]`    | a hash of the name and of the file path                                  |
+| `[name]`    | the file name, without the extension                                     |
+| `[ext]`     | the file extension                                                       |
+| `[folder]`  | the folder of the file                                                   |
+| `[path]`    | the file path, with `_` in place of the characters that are not allowed |
+
+The file path is `filePath`, or the `src` option. A placeholder can be shortened with a length: `[local:3]`. `[hash]`
+takes a length, an algorithm, or both: `[hash:8]`, `[hash:sha256]`, `[hash:sha256:8]`.
 
 ```typescript
-
-import {transform, ModulePatternEnum} from '@tbela99/css-parser';
-import type {TransformResult} from '@tbela99/css-parser';
-
-const css = `
-.className {
-  background: red;
-  color: yellow;
-}
-
-.subClass {
-  composes: className;
-  background: blue;
-}
-`;
-
-let result: TransformResult = await transform(css, {
-
-    beautify: true,
-    module: {
-        pattern: '[local]-[hash:sha256]'
-    }
-
+const result = await transform(`.button { color: red }`, {
+    src: "src/components/button.module.css",
+    module: { pattern: "[name]__[local]--[hash:sha256:6]" },
 });
-
-console.log(result.code);
-```
-Generated css:
-
-```css
-.className-b629f {
- background: red;
- color: #ff0
-}
-.subClass-a0c35 {
- background: blue
-}
-```
-Generated mapping:
-
-```ts
-console.log(result.mapping);
-```
-```json
-{
-    "className": "className-b629f",
-    "subClass": "subClass-a0c35 className-b629f"
-}
-```
-The supported placeholders are:
-- name: the file base name without the extension
-- hash: the file path hash
-- local: the local name
-- path: the file path
-- folder: the folder name
-- ext: the file extension
-
-The pattern placeholders can optionally have a maximum number of characters:
-```
-pattern: '[local:2]-[hash:5]'
-```
-The hash pattern can take an algorithm, a maximum number of characters or both:
-```
-pattern: '[local]-[hash:base64:5]'
-```
-or
-```
-pattern: '[local]-[hash:5]'
-```
-or
-```
-pattern: '[local]-[hash:sha1]'
+// .button__button--6768f4{color:red}
 ```
 
-Supported hash algorithms are:
-- base64
-- hex
-- base64url
-- sha1
-- sha256
-- sha384
-- sha512
+The algorithms are `sha1`, `sha256`, `sha384` and `sha512`. The `sha` algorithms are not supported by `parseSync()`
+and `transformSync()`. `hex`, `base64` and `base64url` are encodings: they encode the name instead of hashing it. With
+a short length, the names that start with the same characters get the same suffix.
+
+`generateScopedName` replaces the pattern with your own function:
+
+```typescript
+const result = await transform(`.button { color: red }`, {
+    module: { generateScopedName: (localName, filePath, pattern, hashLength) => `app-${localName}` },
+});
+// .app-button{color:red}
+```
+
 ------
 
-[← Validation](./validation.md) | [Minification →](./minification.md)  
+[← Validation](./validation.md) | [Minification →](./minification.md)

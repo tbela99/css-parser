@@ -952,7 +952,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *             if (arena.getSelector(node) == '.foo') {
      *
      *                 // the declarations are parsed in the same arena
-     *                 arena.appendChildren(node, ...parseDeclarations('width: 3px', arena).nodes);
+     *                 arena.appendChildren(node, ...parseDeclarations(arena, 'width: 3px').nodes);
      *                 return node;
      *             }
      *
@@ -1911,7 +1911,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *             if (arena.getSelector(node) == '.foo') {
      *
      *                 // the declarations are parsed in the same arena
-     *                 arena.appendChildren(node, ...parseDeclarations('width: 3px', arena).nodes);
+     *                 arena.appendChildren(node, ...parseDeclarations(arena, 'width: 3px').nodes);
      *                 return node;
      *             }
      *

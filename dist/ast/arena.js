@@ -229,7 +229,7 @@ let visitTop = 0;
  */
 class Arena {
     /**
-     * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see {@link StringTable}
+     * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
      */
     stringTable = new StringTable();
     /**
@@ -2215,7 +2215,7 @@ class Arena {
         };
     }
     /**
-     * the buffer of the columns: the columns are views of one buffer, see {@link createColumns}
+     * the buffer of the columns: the columns are views of one buffer, see `createColumns()`
      */
     exportTransferables() {
         return [this.dataTypes.buffer];

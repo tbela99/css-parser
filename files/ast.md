@@ -1,5 +1,6 @@
 ---
 title: Ast Manipulation
+description: "Work with the CSS-Parser AST: the arena memory layout, node types, reading, writing and creating nodes, tree operations, object views and tokens."
 group: Documents
 category: Guides
 ---
@@ -171,7 +172,7 @@ console.debug(render(arena, result.ast).code);
 // html{--base-color:pink}.bar{color:blue}.foo{color:red}
 ```
 
-### Transferring an arena to a worker
+### Transferring an arena from a worker
 
 The node data lives in typed arrays, so an arena can be moved to a worker (and back) without copying the nodes.
 [`AstArena.toTransferableArenaObject(arena)`](../docs/classes/node.AstArena.html#totransferablearenaobject) returns the
@@ -184,7 +185,7 @@ be used afterwards (`arena.transferred` is `true`). The buffers are copied when 
 creates an arena whose columns are views on the received buffers. Node ids are unchanged: the `ast` id can be sent along.
 
 ```ts
-// main thread
+// worker
 import {AstArena, parse, render} from '@tbela99/css-parser';
 
 const result = await parse(css);
@@ -203,7 +204,7 @@ worker.onmessage = (event) => {
 ```
 
 ```ts
-// worker
+// main thread
 import {AstArena, EnumToken} from '@tbela99/css-parser';
 
 self.onmessage = (event) => {
@@ -357,7 +358,7 @@ const options: ParserOptions = {
             arena.setSelector(node, '.foo,.bar,.fubar');
 
             // parse the declarations in the same arena
-            arena.appendChildren(node, ...parseDeclarations('width: 3px', arena).nodes);
+            arena.appendChildren(node, ...parseDeclarations(arena, 'width: 3px').nodes);
             return node;
         }
     }

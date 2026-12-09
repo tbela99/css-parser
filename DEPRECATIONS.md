@@ -10,11 +10,11 @@ the breaking changes of 2.0.0 that were not preceded by a deprecation.
 
 ### Boolean feature options
 
-Deprecated in **v2.5.0**, not removed yet.
+Deprecated in **v2.5.0**.
 
 The boolean options of the syntax lowering and minification features are replaced by the flags of the `features`
 option (`Features`). The default is `Features.DEFAULT` (`COMPUTE_CALC_EXPRESSION | COMPUTE_SHORTHAND |
-COMPUTE_TRANSFORM`). A flag is added with `|` and removed with `& ~`.
+COMPUTE_TRANSFORM | OPTIMIZE_SELECTORS`). A flag is added with `|` and removed with `& ~`.
 
 The deprecated options still work: `true` sets their flag, `false` clears it. Each one adds a warning with the fix to
 the errors of the result, for example `deprecated option 'removePrefix': add the flag to 'features' instead: 'features:
@@ -30,6 +30,7 @@ Features.DEFAULT | Features.REMOVE_PREFIXES'`.
 | `computeCalcExpression: false` | `ParserOptions`                              | `Features.DEFAULT & ~Features.COMPUTE_CALC_EXPRESSION`  |
 | `computeShorthand: false`      | `ParserOptions`, `PropertyListOptions`       | `Features.DEFAULT & ~Features.COMPUTE_SHORTHAND`        |
 | `computeTransform: false`      | `ParserOptions`                              | `Features.DEFAULT & ~Features.COMPUTE_TRANSFORM`        |
+| `optimizeSelectors: false`     | `ParserOptions`                              | `Features.DEFAULT & ~Features.OPTIMIZE_SELECTORS`       |
 
 ```ts
 import {transform, Features} from '@tbela99/css-parser';
@@ -38,6 +39,27 @@ import {transform, Features} from '@tbela99/css-parser';
 const result = await transform(css, {
     features: (Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.REMOVE_PREFIXES) & ~Features.COMPUTE_SHORTHAND
 });
+```
+
+### parseDeclarations(declaration, arena)
+
+Deprecated in **v2.5.0**.
+
+The arena is now the first argument of `parseDeclarations()`. The old order still works: the arguments are swapped, and
+the first call logs a warning with `console.warn()`.
+
+| Deprecated call                         | Replacement                              |
+|-----------------------------------------|------------------------------------------|
+| `parseDeclarations(declaration, arena)` | `parseDeclarations(arena, declaration)`  |
+| `parseDeclarations(declaration, null)`  | `parseDeclarations(declaration)`: the declarations are allocated in a new arena |
+
+```ts
+import {AstArena, parseDeclarations} from '@tbela99/css-parser';
+
+const arena = new AstArena();
+
+// before: parseDeclarations('color: red', arena)
+const {nodes} = parseDeclarations(arena, 'color: red');
 ```
 
 ## Past deprecations

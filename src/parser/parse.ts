@@ -5287,22 +5287,9 @@ export function parseAtRule(
 }
 
 /**
- * Parse a string as an array of declaration nodes.
- * The nodes are allocated in the given arena, or in a new arena when none is provided
- * @param declaration
- * @param arena
- *
- * Example:
- * ````ts
- *
- * const {arena, nodes} = parseDeclarations('color: red; background: blue');
- * console.log(nodes.map((node) => arena.toObject(node)));
- * ```
+ * the declarations parsed by {@link parseDeclarations}
  */
-export function parseDeclarations(
-    declaration: string,
-    arena?: AstArena,
-): {
+export interface ParsedDeclarations {
     /**
      * the arena the nodes are allocated in
      */
@@ -5311,7 +5298,71 @@ export function parseDeclarations(
      * the declaration and comment nodes
      */
     nodes: Array<AstDeclaration | AstComment>;
-} {
+}
+
+/**
+ * Parse a string as an array of declaration nodes, allocated in the given arena.
+ *
+ * The nodes are detached: add them to a rule with {@link AstArena.appendChildren}. The declarations are not validated
+ * nor minified.
+ *
+ * @param arena the arena the nodes are allocated in
+ * @param declaration the declarations, without the braces of a rule: `color: red; width: 1px`
+ * @returns the arena and the declaration and comment nodes, in their order
+ *
+ * Example:
+ * ```ts
+ * import {parseSync, parseDeclarations} from '@tbela99/css-parser';
+ *
+ * const {arena, ast} = parseSync('.a { color: red }');
+ * const rule = arena.getFirstChild(ast);
+ *
+ * arena.appendChildren(rule, ...parseDeclarations(arena, 'width: 1px; height: 2px').nodes);
+ * ```
+ */
+export function parseDeclarations(arena: AstArena, declaration: string): ParsedDeclarations;
+/**
+ * Parse a string as an array of declaration nodes, allocated in a new arena.
+ *
+ * The nodes are detached. The declarations are not validated nor minified.
+ *
+ * @param declaration the declarations, without the braces of a rule: `color: red; width: 1px`
+ * @returns the new arena and the declaration and comment nodes, in their order
+ *
+ * Example:
+ * ```ts
+ * import {parseDeclarations} from '@tbela99/css-parser';
+ *
+ * const {arena, nodes} = parseDeclarations('color: red; background: blue');
+ * console.log(nodes.map((node) => arena.getName(node))); // ['color', 'background']
+ * ```
+ */
+export function parseDeclarations(declaration: string): ParsedDeclarations;
+/**
+ * Parse a string as an array of declaration nodes, allocated in the given arena.
+ *
+ * @param declaration the declarations, without the braces of a rule
+ * @param arena the arena the nodes are allocated in
+ * @returns the arena and the declaration and comment nodes, in their order
+ *
+ * @deprecated the arena is the first argument: use `parseDeclarations(arena, declaration)`
+ */
+export function parseDeclarations(declaration: string, arena: AstArena): ParsedDeclarations;
+let parseDeclarationsWarned: boolean = false;
+
+export function parseDeclarations(first: AstArena | string, second?: AstArena | string): ParsedDeclarations {
+    // `parseDeclarations(declaration)` and the deprecated `parseDeclarations(declaration, arena)`: the declaration first
+    if (typeof first === "string" && arguments.length > 1 && !parseDeclarationsWarned) {
+        parseDeclarationsWarned = true;
+        console.warn(
+            "parseDeclarations(declaration, arena) is deprecated: use parseDeclarations(arena, declaration), or parseDeclarations(declaration) for a new arena",
+        );
+    }
+
+    const [arena, declaration] = (typeof first === "string" ? [second, first] : [first, second]) as [
+        AstArena | undefined,
+        string,
+    ];
     const stream: string = `.x{${declaration}}`;
     const source: SourceFile = new SourceFile("", [], "");
     const result = doParseSync(new Tokenizer(createParseInfo(stream as CssInput, source)), {

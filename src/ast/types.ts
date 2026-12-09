@@ -1216,9 +1216,16 @@ export enum Features {
      */
     INLINE_CSS_VARIABLES = 1 << 8,
     /**
-     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM}
+     * optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`. set by default. it is
+     * only cleared when {@link ParserOptions.nestingRules} is `false`: the nesting of the rules reads the optimized
+     * selectors
      */
-    DEFAULT = COMPUTE_CALC_EXPRESSION | COMPUTE_SHORTHAND | COMPUTE_TRANSFORM,
+    OPTIMIZE_SELECTORS = 1 << 9,
+    /**
+     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
+     * {@link OPTIMIZE_SELECTORS}
+     */
+    DEFAULT = COMPUTE_CALC_EXPRESSION | COMPUTE_SHORTHAND | COMPUTE_TRANSFORM | OPTIMIZE_SELECTORS,
     /**
      * every feature
      */
@@ -1230,7 +1237,8 @@ export enum Features {
         COMPUTE_CALC_EXPRESSION |
         COMPUTE_SHORTHAND |
         COMPUTE_TRANSFORM |
-        INLINE_CSS_VARIABLES,
+        INLINE_CSS_VARIABLES |
+        OPTIMIZE_SELECTORS,
 }
 
 /**

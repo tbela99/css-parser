@@ -216,11 +216,6 @@ export interface MinifyOptions {
      */
     fastMode?: boolean;
     /**
-     * Optimize the selectors (default `true`): remove the redundant selectors, factor the selectors with `:is()`.
-     * `false` only applies when {@link nestingRules} is `false`: the nesting of the rules reads the optimized selectors.
-     */
-    optimizeSelectors?: boolean;
-    /**
      * Remove duplicate declarations from the same rule. if passed as a string array, duplicated declarations are removed, except for those in the array
      *
      *
@@ -276,6 +271,12 @@ export interface MinifyOptions {
      * @deprecated use {@link ParserSyncOptions.features} with {@link Features.INLINE_CSS_VARIABLES}
      */
     inlineCssVariables?: boolean;
+    /**
+     * Optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.OPTIMIZE_SELECTORS}
+     */
+    optimizeSelectors?: boolean;
     /**
      * Evaluate css mixins and custom functions: the `@apply` rules are replaced by the body of the mixin they reference,
      * the private variables (`@private`, mixin arguments and the custom properties of the rule) are substituted.
@@ -657,10 +658,11 @@ export declare interface ParserSyncOptions
     /**
      * The features of the parser, see {@link Features}: the syntax lowering features (nested rules, `if()`, mixins,
      * vendor prefixes, hdr colors) and the minification features (math functions, shorthands, transform functions,
-     * css variables). the default is {@link Features.DEFAULT}: the math functions, the shorthands and the transform
-     * functions are computed, the other features are opt-in. a flag is added with `|`, removed with `& ~`. the
-     * deprecated options `expandNestingRules`, `expandIfSyntax`, `evaluateMixins`, `removePrefix`,
-     * `computeCalcExpression`, `computeShorthand`, `computeTransform` and `inlineCssVariables` set or clear their flag.
+     * css variables, selectors). the default is {@link Features.DEFAULT}: the math functions, the shorthands and the
+     * transform functions are computed and the selectors are optimized, the other features are opt-in. a flag is added
+     * with `|`, removed with `& ~`. the deprecated options `expandNestingRules`, `expandIfSyntax`, `evaluateMixins`,
+     * `removePrefix`, `computeCalcExpression`, `computeShorthand`, `computeTransform`, `inlineCssVariables` and
+     * `optimizeSelectors` set or clear their flag.
      *
      * {@link Features.HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
      * `color(rec2100-pq …)`, `color(rec2100-hlg …)`, `color(rec2100-linear …)`): a copy of each declaration that contains

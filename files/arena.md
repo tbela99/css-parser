@@ -1,5 +1,6 @@
 ---
 title: Arena Memory
+description: "Arena memory in CSS-Parser: what the arena stores, string interning, capacity and growth, compaction, and disposing arenas in the N-API and WebAssembly builds."
 group: Documents
 category: Guides
 ---
@@ -150,7 +151,45 @@ node = mapping[node]; // 0 if the node has been dropped
   [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html)
 
 An arena that is not used anymore does not need to be compacted: drop every reference to the arena (and to the result
-of `parse()` / `transform()`) and its memory is reclaimed by the garbage collector.
+of `parse()` / `transform()`) and its memory is reclaimed by the garbage collector. The arenas of the N-API and the
+WebAssembly builds can also be disposed (see below).
+
+#### Disposing an arena (N-API and WebAssembly)
+
+The [N-API](./native.md) and the [WebAssembly](./wasm.md) builds store the arenas in the Rust memory: the JavaScript
+arena is a handle to it. The memory of an arena is released when the garbage collector collects the arena, which can
+happen long after its last use. `arena.dispose()` releases it at once. The arenas and the results of `parse()`,
+`parseSync()`, `transform()` and `transformSync()` have a `[Symbol.dispose]()` method: declared with `using`, their
+arena is disposed at the end of the block:
+
+```javascript
+import {transform, transformSync} from '@tbela99/rust-css-parser-napi'; // or '@tbela99/rust-css-parser-wasm'
+
+const result = await transform(css);
+
+// ... read result.code, walk result.arena
+result.arena.dispose();
+
+// or
+{
+    using result = transformSync(css);
+
+    console.log(result.code);
+} // result.arena is disposed here
+```
+
+- a disposed arena can no longer be used: its methods, its nodes (`arena.toObject()`) and `render()` throw
+  `the arena was disposed`. its column views (`arena.dataTypes`, ...) no longer read the arena: do not keep them
+- disposing an arena twice does nothing
+- the memory of a disposed (or collected) arena of up to 8 MB of columns is reused by the next arenas: a parse after a
+  dispose does not allocate its columns. the reused memory is not cleared at once: the slot of a node is cleared when
+  the node is allocated, so an arena that uses 100,000 slots of a block of 1,000,000 slots clears 100,000 slots
+- the memory of an arena transferred to a worker (`AstArena.toTransferableArenaObject()`) belongs to JavaScript, it is not
+  reused
+- the arenas of the TypeScript library are JavaScript buffers collected by the garbage collector: they have no
+  `dispose()`
+- `using` requires a runtime that supports explicit resource management (`Symbol.dispose`: node 24 and later, recent
+  browsers). `arena.dispose()` works everywhere
 
 #### Example
 

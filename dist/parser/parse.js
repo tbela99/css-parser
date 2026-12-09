@@ -3896,20 +3896,14 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
         }
     }
 }
-/**
- * Parse a string as an array of declaration nodes.
- * The nodes are allocated in the given arena, or in a new arena when none is provided
- * @param declaration
- * @param arena
- *
- * Example:
- * ````ts
- *
- * const {arena, nodes} = parseDeclarations('color: red; background: blue');
- * console.log(nodes.map((node) => arena.toObject(node)));
- * ```
- */
-function parseDeclarations(declaration, arena) {
+let parseDeclarationsWarned = false;
+function parseDeclarations(first, second) {
+    // `parseDeclarations(declaration)` and the deprecated `parseDeclarations(declaration, arena)`: the declaration first
+    if (typeof first === "string" && arguments.length > 1 && !parseDeclarationsWarned) {
+        parseDeclarationsWarned = true;
+        console.warn("parseDeclarations(declaration, arena) is deprecated: use parseDeclarations(arena, declaration), or parseDeclarations(declaration) for a new arena");
+    }
+    const [arena, declaration] = (typeof first === "string" ? [second, first] : [first, second]);
     const stream = `.x{${declaration}}`;
     const source = new SourceFile("", [], "");
     const result = doParseSync(new Tokenizer(createParseInfo(stream, source)), {

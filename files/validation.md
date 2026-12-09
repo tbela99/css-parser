@@ -1,5 +1,6 @@
 ---
 title: Validation
+description: "Validate CSS with CSS-Parser against the W3C CSS definitions: lenient validation, validation errors and the validation state of the AST nodes."
 group: Documents
 category: Guides
 ---

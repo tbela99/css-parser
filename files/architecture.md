@@ -1,5 +1,6 @@
 ---
 title: Architecture
+description: "How CSS-Parser works: parsing CSS into an AST, the transform steps (mixins, nesting, plugins, minification, CSS modules) and rendering."
 group: Documents
 category: Guides
 ---
@@ -15,8 +16,11 @@ flowchart TB
 
     subgraph Transform["Transform the tree"]
         direction TB
-        Visitors["Visitors"] --> Minify["Minify"]
-        Minify --> Modules["CSS modules"]
+        Mixins["Mixins"] --> Nesting["Nesting"]
+        Nesting --> Visitors["Plugins"]
+        Visitors --> Minify["Minify"]
+        Minify --> Hdr["HDR colors"]
+        Hdr --> Modules["CSS modules"]
     end
 
     Parse --> Transform
@@ -43,14 +47,38 @@ With `resolveImport`, the stylesheets of the `@import` rules are loaded and incl
 
 ## Transform the tree
 
-Once the tree is built, these features run, each one enabled by a flag of the `features` option:
+Once the tree is built, these steps run in this order. Most of them are enabled by a flag of the `features` option.
+When `features` is not set, it is `Features.DEFAULT`:
+`COMPUTE_CALC_EXPRESSION | COMPUTE_SHORTHAND | COMPUTE_TRANSFORM | OPTIMIZE_SELECTORS`.
 
-- **Mixins** (`Features.MIXINS`): `@apply` and the custom functions are replaced by their result
-- **Nesting** (`Features.EXPAND_NESTING_RULES`): the nested rules are turned into flat rules
-- **Plugins** (`visitor`): your [plugins](./plugins.md) read and change the tree
-- **Minification** (`minify`): the rules, the declarations and the values are made shorter (see
-  [Minification](./minification.md))
-- **CSS modules** (`module`): the class names are made unique (see [CSS Modules](./css-module.md))
+1. **Mixins** (`Features.MIXINS`): `@apply` and the custom functions are replaced by their result (see
+   [Mixins](./mixins.md) and [Custom Functions](./custom-functions.md)). Mixins are one of the seven features of the
+   minifier (see step 4), but they are evaluated once, before the nesting rules are expanded: the body of a mixin is
+   nested in the rule it is applied to.
+2. **Nesting** (`Features.EXPAND_NESTING_RULES`): the nested rules are turned into flat rules. The `module` option
+   turns this flag on.
+3. **Plugins** (`visitor`): your [plugins](./plugins.md) read and change the tree
+4. **Minification** (`minify`, on by default): the rules, the declarations and the values are made shorter, and the
+   selectors are optimized (`Features.OPTIMIZE_SELECTORS`, on by default), see [Minification](./minification.md). The minifier has seven features. Mixins already ran at step 1, so it runs the
+   six others on each node, in this order:
+    - **Prefix removal** (`Features.REMOVE_PREFIXES`): the vendor prefixes are removed (see
+      [Prefix Removal](./prefix-removal.md))
+    - **`if()`** (`Features.IF_SYNTAX`): the `if()` functions are replaced by the value they select
+    - **CSS variables** (`Features.INLINE_CSS_VARIABLES`): the variables are replaced by their value
+    - **`calc()`** (`Features.COMPUTE_CALC_EXPRESSION`, on by default): the math functions are computed
+    - **Transforms** (`Features.COMPUTE_TRANSFORM`, on by default): the transform functions are made shorter
+    - **Shorthands** (`Features.COMPUTE_SHORTHAND`, on by default): the longhand properties are merged into
+      shorthands
+5. **HDR colors** (`Features.HDR_COLORS`): a fallback is added for the declarations that use HDR colors (see
+   [Colors](./colors.md))
+6. **CSS modules** (`module`): the class names are made unique (see [CSS Modules](./css-module.md))
+
+`minify: true` (the default) runs the four default flags. With `minify: false`, the features that run inside the
+minifier are skipped, even when their flag is set. Mixins, nesting and HDR colors run either way. When you call
+the minifier on a tree yourself, it runs each of the seven features whose flag is set, mixins included.
+
+To add a flag to the defaults, use `features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES`. To remove one, use
+`features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND`. `Features.ALL` turns every flag on.
 
 ## Render
 

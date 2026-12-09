@@ -1,37 +1,9 @@
 ---
 title: Utility Functions
+description: "CSS-Parser utility functions: cloning and replacing AST nodes and value tokens, parsing CSS values, declarations, rules and at-rules, and converting and comparing colors."
 group: Documents
 category: Guides
 ---
-
-# Color manipulation
-
-```ts
-import {AstArena, ColorType, parseString, convertColor, renderToken, okLabDistance, isOkLabClose} from '@tbela99/css-parser';
-
-// tokens are allocated in an arena
-const arena = new AstArena();
-const color = parseString(arena, `color-mix(red, green)`)[0];
-
-// the color function arguments
-const components = arena.tokens(color);
-// do something with the color components ...
-
-// convert to SRGB color space. the converted color is a new token allocated in the arena
-const srgbColor = convertColor(arena, color, ColorType.SRGB) as number;
-
-// render value token
-const srgbColorString = renderToken(arena, srgbColor, { convertColor: false });
-console.debug(srgbColorString);
-// color(srgb .651595 .41238 .000819)
-
-// calculate the color distance
-const distance = okLabDistance(arena, color, srgbColor);
-// ...
-
-// are colors visually close?
-console.debug(isOkLabClose(arena, color, srgbColor));
-```
 
 # Ast utility functions
 
@@ -145,7 +117,7 @@ console.debug(arena.toObject(values[2])); // color function
 ```ts
 import {parseDeclarations} from '@tbela99/css-parser';
 
-// the declarations are allocated in the arena passed as the second argument, or in a new arena
+// the declarations are allocated in the arena passed as the first argument, or in a new arena when only the css is passed
 const {arena, nodes} = parseDeclarations(`width: 2px; background: linear-gradient(to bottom, white, black) color-mix(red, green)`);
 
 console.debug(arena.toObject(nodes[0])); // first declaration
@@ -173,6 +145,36 @@ console.debug(result.arena.toObject(values[0])); // first rule
 console.debug(result.arena.toObject(values[1])); // second rule
 
 ```
+
+# Color manipulation
+
+Color tokens are converted and compared with three functions:
+
+- `convertColor(arena, token, ColorType)` converts a color to another color space: the result is a new token
+  allocated in the arena, or `null` if the color cannot be converted.
+- `okLabDistance(arena, color1, color2)` returns the distance between two colors in the oklab color space.
+- `isOkLabClose(arena, color1, color2, threshold?)` tells if two colors are equal within `threshold` in the oklab color
+  space (`1e-5` by default).
+
+```ts
+import {AstArena, ColorType, parseString, convertColor, renderValue, okLabDistance, isOkLabClose} from '@tbela99/css-parser';
+
+const arena = new AstArena();
+const orange = parseString(arena, `#ff8000`)[0];
+
+const oklch = convertColor(arena, orange, ColorType.OKLCH) as number;
+console.debug(renderValue(arena, oklch, {convertColor: false}));
+// oklch(.731895 .185803 52.984674)
+
+const other = parseString(arena, `#ff8001`)[0];
+console.debug(okLabDistance(arena, orange, other)); // 0.00018
+console.debug(isOkLabClose(arena, orange, oklch)); // true
+console.debug(isOkLabClose(arena, orange, other)); // false
+console.debug(isOkLabClose(arena, orange, other, 0.001)); // true
+```
+
+The supported color spaces, the conversion rules, the minification of colors and the HDR colors are described in
+[Colors](./colors.md).
 
 ------
 [← Arena Memory](./arena.md) | [Migration →](./migration.md)

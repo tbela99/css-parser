@@ -990,8 +990,8 @@ function registerProperty(arena: AstArena, property: RegisteredProperty): AstNod
     arena.appendChildList(
         node,
         parseDeclarations(
-            `syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`,
             arena,
+            `syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`,
         ).nodes,
     );
 

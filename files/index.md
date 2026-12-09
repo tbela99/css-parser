@@ -1,5 +1,6 @@
 ---
 title: Guide
+description: "The CSS-Parser guides: installation, usage, validation, minification, colors, CSS modules, syntax lowering, plugins and performance."
 group: Documents
 category: Guides
 children:
@@ -13,10 +14,13 @@ children:
     - ./validation.md
     - ./css-module.md
     - ./minification.md
+    - ./colors.md
     - ./transform.md
     - ./sourcemap.md
     - ./plugins.md
     - ./syntax-lowering.md
+    - ./mixins.md
+    - ./custom-functions.md
     - ./prefix-removal.md
     - ./ast.md
     - ./arena.md
@@ -36,10 +40,13 @@ children:
 - [Validation](./validation.md)
 - [CSS Modules](./css-module.md)
 - [Minification](./minification.md)
+- [Colors](./colors.md)
 - [Custom Transform](./transform.md)
 - [Sourcemap](./sourcemap.md)
 - [Plugins API](./plugins.md)
 - [Syntax Lowering](./syntax-lowering.md)
+- [Mixins](./mixins.md)
+- [Custom Functions](./custom-functions.md)
 - [Prefix Removal](./prefix-removal.md)
 - [Ast Manipulation](./ast.md)
 - [Arena Memory](./arena.md)

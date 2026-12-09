@@ -1145,13 +1145,20 @@ declare enum Features {
      */
     INLINE_CSS_VARIABLES = 256,
     /**
-     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM}
+     * optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`. set by default. it is
+     * only cleared when {@link ParserOptions.nestingRules} is `false`: the nesting of the rules reads the optimized
+     * selectors
      */
-    DEFAULT = 224,
+    OPTIMIZE_SELECTORS = 512,
+    /**
+     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
+     * {@link OPTIMIZE_SELECTORS}
+     */
+    DEFAULT = 736,
     /**
      * every feature
      */
-    ALL = 511
+    ALL = 1023
 }
 
 /**
@@ -1585,7 +1592,7 @@ declare const enum StringDerived {
     KnownUnit = 5
 }
 /**
- * structured-cloneable copy of a string table, see {@link StringTable.export}
+ * structured-cloneable copy of a string table, see `StringTable.export()`
  */
 interface StringTableData {
     /**
@@ -2054,7 +2061,7 @@ declare const arenaColumns: readonly ["dataTypes", "parents", "nextSibling", "pr
 declare class Arena {
     #private;
     /**
-     * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see {@link StringTable}
+     * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
      */
     protected stringTable: StringTable;
     /**
@@ -3100,7 +3107,7 @@ declare class Arena {
      */
     protected exportProperties(): ArenaProperties;
     /**
-     * the buffer of the columns: the columns are views of one buffer, see {@link createColumns}
+     * the buffer of the columns: the columns are views of one buffer, see `createColumns()`
      */
     protected exportTransferables(): ArenaTransferables;
     /**
@@ -6443,7 +6450,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *             if (arena.getSelector(node) == '.foo') {
      *
      *                 // the declarations are parsed in the same arena
-     *                 arena.appendChildren(node, ...parseDeclarations('width: 3px', arena).nodes);
+     *                 arena.appendChildren(node, ...parseDeclarations(arena, 'width: 3px').nodes);
      *                 return node;
      *             }
      *
@@ -7402,7 +7409,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *             if (arena.getSelector(node) == '.foo') {
      *
      *                 // the declarations are parsed in the same arena
-     *                 arena.appendChildren(node, ...parseDeclarations('width: 3px', arena).nodes);
+     *                 arena.appendChildren(node, ...parseDeclarations(arena, 'width: 3px').nodes);
      *                 return node;
      *             }
      *
@@ -9217,11 +9224,6 @@ interface MinifyOptions {
      */
     fastMode?: boolean;
     /**
-     * Optimize the selectors (default `true`): remove the redundant selectors, factor the selectors with `:is()`.
-     * `false` only applies when {@link nestingRules} is `false`: the nesting of the rules reads the optimized selectors.
-     */
-    optimizeSelectors?: boolean;
-    /**
      * Remove duplicate declarations from the same rule. if passed as a string array, duplicated declarations are removed, except for those in the array
      *
      *
@@ -9277,6 +9279,12 @@ interface MinifyOptions {
      * @deprecated use {@link ParserSyncOptions.features} with {@link Features.INLINE_CSS_VARIABLES}
      */
     inlineCssVariables?: boolean;
+    /**
+     * Optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.OPTIMIZE_SELECTORS}
+     */
+    optimizeSelectors?: boolean;
     /**
      * Evaluate css mixins and custom functions: the `@apply` rules are replaced by the body of the mixin they reference,
      * the private variables (`@private`, mixin arguments and the custom properties of the rule) are substituted.
@@ -9658,10 +9666,11 @@ export declare interface ParserSyncOptions
     /**
      * The features of the parser, see {@link Features}: the syntax lowering features (nested rules, `if()`, mixins,
      * vendor prefixes, hdr colors) and the minification features (math functions, shorthands, transform functions,
-     * css variables). the default is {@link Features.DEFAULT}: the math functions, the shorthands and the transform
-     * functions are computed, the other features are opt-in. a flag is added with `|`, removed with `& ~`. the
-     * deprecated options `expandNestingRules`, `expandIfSyntax`, `evaluateMixins`, `removePrefix`,
-     * `computeCalcExpression`, `computeShorthand`, `computeTransform` and `inlineCssVariables` set or clear their flag.
+     * css variables, selectors). the default is {@link Features.DEFAULT}: the math functions, the shorthands and the
+     * transform functions are computed and the selectors are optimized, the other features are opt-in. a flag is added
+     * with `|`, removed with `& ~`. the deprecated options `expandNestingRules`, `expandIfSyntax`, `evaluateMixins`,
+     * `removePrefix`, `computeCalcExpression`, `computeShorthand`, `computeTransform`, `inlineCssVariables` and
+     * `optimizeSelectors` set or clear their flag.
      *
      * {@link Features.HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
      * `color(rec2100-pq …)`, `color(rec2100-hlg …)`, `color(rec2100-linear …)`): a copy of each declaration that contains
@@ -10471,19 +10480,9 @@ interface ValidationSyntaxResult extends ValidationResult {
 declare function minify(arena: AstArena, ast: AstNode, options: ParserOptions | MinifyFeatureOptions, recursive: boolean, errors?: ErrorDescription[], nestingContent?: boolean): AstNode;
 
 /**
- * Parse a string as an array of declaration nodes.
- * The nodes are allocated in the given arena, or in a new arena when none is provided
- * @param declaration
- * @param arena
- *
- * Example:
- * ````ts
- *
- * const {arena, nodes} = parseDeclarations('color: red; background: blue');
- * console.log(nodes.map((node) => arena.toObject(node)));
- * ```
+ * the declarations parsed by {@link parseDeclarations}
  */
-declare function parseDeclarations(declaration: string, arena?: AstArena): {
+interface ParsedDeclarations {
     /**
      * the arena the nodes are allocated in
      */
@@ -10492,7 +10491,55 @@ declare function parseDeclarations(declaration: string, arena?: AstArena): {
      * the declaration and comment nodes
      */
     nodes: Array<AstDeclaration | AstComment>;
-};
+}
+/**
+ * Parse a string as an array of declaration nodes, allocated in the given arena.
+ *
+ * The nodes are detached: add them to a rule with {@link AstArena.appendChildren}. The declarations are not validated
+ * nor minified.
+ *
+ * @param arena the arena the nodes are allocated in
+ * @param declaration the declarations, without the braces of a rule: `color: red; width: 1px`
+ * @returns the arena and the declaration and comment nodes, in their order
+ *
+ * Example:
+ * ```ts
+ * import {parseSync, parseDeclarations} from '@tbela99/css-parser';
+ *
+ * const {arena, ast} = parseSync('.a { color: red }');
+ * const rule = arena.getFirstChild(ast);
+ *
+ * arena.appendChildren(rule, ...parseDeclarations(arena, 'width: 1px; height: 2px').nodes);
+ * ```
+ */
+declare function parseDeclarations(arena: AstArena, declaration: string): ParsedDeclarations;
+/**
+ * Parse a string as an array of declaration nodes, allocated in a new arena.
+ *
+ * The nodes are detached. The declarations are not validated nor minified.
+ *
+ * @param declaration the declarations, without the braces of a rule: `color: red; width: 1px`
+ * @returns the new arena and the declaration and comment nodes, in their order
+ *
+ * Example:
+ * ```ts
+ * import {parseDeclarations} from '@tbela99/css-parser';
+ *
+ * const {arena, nodes} = parseDeclarations('color: red; background: blue');
+ * console.log(nodes.map((node) => arena.getName(node))); // ['color', 'background']
+ * ```
+ */
+declare function parseDeclarations(declaration: string): ParsedDeclarations;
+/**
+ * Parse a string as an array of declaration nodes, allocated in the given arena.
+ *
+ * @param declaration the declarations, without the braces of a rule
+ * @param arena the arena the nodes are allocated in
+ * @returns the arena and the declaration and comment nodes, in their order
+ *
+ * @deprecated the arena is the first argument: use `parseDeclarations(arena, declaration)`
+ */
+declare function parseDeclarations(declaration: string, arena: AstArena): ParsedDeclarations;
 /**
  * Parse css string and return an array of tokens
  * @param arena
@@ -10923,4 +10970,4 @@ declare function transform(options: ParseInputStreamOptions & TransformOptions):
 declare function transform(options: ParseInputFileOptions & TransformOptions): Promise<TransformResult>;
 
 export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, ColorType, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, arenaColumns, convertColor, dirname, hdrColorTypes, hdrConversionColorType, isOkLabClose, load, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, render, renderValue, resolve, transform, transformSync, version };
-export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, CheckVisitorSyncTokenMap, CheckVisitorTokenMap, CodeUnits, CssInput, ExactKeys, MinifyOptions, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, RemapUnitsType, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationValueRangeMatch };
+export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, CheckVisitorSyncTokenMap, CheckVisitorTokenMap, CodeUnits, CssInput, ExactKeys, MinifyOptions, ParsedDeclarations, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, RemapUnitsType, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationValueRangeMatch };

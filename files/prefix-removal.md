@@ -1,5 +1,6 @@
 ---
 title: Prefix Removal
+description: "Remove the vendor prefixes of properties, values, selectors and at-rules with CSS-Parser and Features.REMOVE_PREFIXES."
 group: Documents
 category: Guides
 ---
@@ -184,4 +185,4 @@ Output:
 ```
 
 ------
-[← Syntax Lowering](./syntax-lowering.md) | [Ast Manipulation →](./ast.md) 
+[← Custom Functions](./custom-functions.md) | [Ast Manipulation →](./ast.md) 

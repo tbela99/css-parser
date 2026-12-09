@@ -304,7 +304,11 @@ function factorSelector(optimized) {
  * @private
  */
 function mergeRules(arena, ast, options) {
-    return doMinify(arena, ast, { ...options, nestingRules: false, optimizeSelectors: false }, true, undefined, false, {
+    return doMinify(arena, ast, {
+        ...options,
+        nestingRules: false,
+        features: (options.features ?? Features.DEFAULT) & ~Features.OPTIMIZE_SELECTORS,
+    }, true, undefined, false, {
         mergeOnly: true,
     });
 }
@@ -499,8 +503,8 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
             }
             else if (nodeType === EnumToken.RuleNodeType) {
                 // a single selector that does not end with a combinator is not reduced (see isSimpleSelector()): the
-                // selector is not read. the nesting reads the reduced selectors: optimizeSelectors only applies without it
-                if ((options.optimizeSelectors !== false || options.nestingRules) &&
+                // selector is not read. the nesting reads the reduced selectors: OPTIMIZE_SELECTORS only applies without it
+                if (((options.features ?? Features.DEFAULT) & Features.OPTIMIZE_SELECTORS || options.nestingRules) &&
                     !isSimpleSelector(arena, arena.name[node])) {
                     reduceRuleSelector(arena, node);
                 }
@@ -1579,7 +1583,9 @@ function diff(arena, n1, n2, options, context) {
     if (arena.optimized.get(result) != null) {
         arena.optimized.set(result, null);
     }
-    const optimized = options.optimizeSelectors === false ? null : optimizeSelector(splitRule(arena.resolveString(arena.name[result])));
+    const optimized = ((options.features ?? Features.DEFAULT) & Features.OPTIMIZE_SELECTORS) === 0
+        ? null
+        : optimizeSelector(splitRule(arena.resolveString(arena.name[result])));
     if (optimized?.match) {
         const sel = factorSelector(optimized);
         if (sel != null && sel.length < arena.resolveString(arena.name[result]).length) {

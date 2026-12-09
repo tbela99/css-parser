@@ -96,7 +96,7 @@ export const enum StringDerived {
 }
 
 /**
- * structured-cloneable copy of a string table, see {@link StringTable.export}
+ * structured-cloneable copy of a string table, see `StringTable.export()`
  */
 export interface StringTableData {
     /**

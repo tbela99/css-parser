@@ -14,7 +14,8 @@ type DeprecatedOption =
     | "computeCalcExpression"
     | "computeShorthand"
     | "computeTransform"
-    | "inlineCssVariables";
+    | "inlineCssVariables"
+    | "optimizeSelectors";
 
 /**
  * the deprecated syntax lowering options and the flag that replaces them, see {@link resolveFeatures}
@@ -28,12 +29,13 @@ const deprecatedOptions: ReadonlyArray<[DeprecatedOption, Features, string]> = [
     ["computeShorthand", Features.COMPUTE_SHORTHAND, "COMPUTE_SHORTHAND"],
     ["computeTransform", Features.COMPUTE_TRANSFORM, "COMPUTE_TRANSFORM"],
     ["inlineCssVariables", Features.INLINE_CSS_VARIABLES, "INLINE_CSS_VARIABLES"],
+    ["optimizeSelectors", Features.OPTIMIZE_SELECTORS, "OPTIMIZE_SELECTORS"],
 ];
 
 /**
  * the flags of {@link ParserSyncOptions.features}, {@link Features.DEFAULT} when it is not set: a
  * deprecated option (`expandNestingRules`, `expandIfSyntax`, `evaluateMixins`, `removePrefix`, `computeCalcExpression`,
- * `computeShorthand`, `computeTransform`, `inlineCssVariables`) that is set, `true` or `false`, sets or clears its flag
+ * `computeShorthand`, `computeTransform`, `inlineCssVariables`, `optimizeSelectors`) that is set, `true` or `false`, sets or clears its flag
  * and a warning with the fix is returned. the deprecated options are then removed: the library reads the flags, the options of a nested parse (an
  * imported stylesheet) are not reported again
  * @param options

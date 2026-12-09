@@ -37,7 +37,7 @@ npm run syntax-update
 npm run constants-update
 ```
 
-`config-update` regenerates `src/data/properties.json`. `syntax-update` regenerates `src/data/validation.json` from the consolidated [W3C webref](https://github.com/w3c/webref) CSS definitions (`https://cdn.jsdelivr.net/npm/@webref/css@8.7.8/css.json`, `@webref/css` is not a dependency: update the version in `scripts/webref.ts` to use a newer version. mdn-data and the csstree patch are also pulled from versioned urls) and therefore requires an internet connection. It prints a summary of the syntax changes and appends it to `SYNTAX-CHANGES.md` (ignored by git): port the relevant changes to `CHANGELOG.md`. The removed definitions are grouped by origin (legacy mdn-data, mdn-data patch, `scripts/local-patch.json` or removed from webref), using the origins saved in `src/data/validation.origins.json`: commit it with `src/data/validation.json`. The properties and the selectors that webref does not define keep their mdn-data definition, with the types they reference (the non standard properties `box-orient`, `font-smooth`, `-ms-user-select`, `-webkit-tap-highlight-color`, the pseudo elements `::-webkit-slider-thumb`): the results are the same as with the syntax files generated from mdn-data. The other definitions that webref does not provide (prose syntaxes, units) are added to `scripts/local-patch.json`. The renamed properties (the legacy name aliases of webref that are not vendor prefixed) are reported as renamed: add them to `renamedStandardProperties` (`src/lib/syntax/syntax.ts`). The vendor prefixed legacy name aliases are stored as aliases of the standard property, with no other key (`"-webkit-align-content": { "alias": "align-content" }`): they are validated with its syntax and they are not renamed. When mdn-data, the csstree patch or `scripts/local-patch.json` provide a legacy syntax for a vendor prefixed alias, the syntax of the standard property is extended with it (`-webkit-mask-clip: <'mask-clip'> | [ <coord-box> | no-clip | border | padding | content | text ]#`): add the legacy syntax of a vendor prefixed alias to `scripts/local-patch.json`, the script adds the syntax of the standard property. The sources are applied in this order: mdn-data, the csstree patch, `scripts/local-patch.json`. A patch replaces the legacy syntax of the previous sources, or extends it when its syntax starts with `|`. Review the generated changes and include them when they are relevant to your contribution.
+`config-update` regenerates `src/data/properties.json`. `syntax-update` regenerates `src/data/validation.json` from the consolidated [W3C webref](https://github.com/w3c/webref) CSS definitions (`https://cdn.jsdelivr.net/npm/@webref/css@8.8.2/css.json`, `@webref/css` is not a dependency: update the version in `scripts/webref.ts` and `scripts/shorthand.ts` to use a newer version. mdn-data and the csstree patch are also pulled from versioned urls) and therefore requires an internet connection. It prints a summary of the syntax changes and appends it to `SYNTAX-CHANGES.md` (ignored by git): port the relevant changes to `CHANGELOG.md`. The removed definitions are grouped by origin (legacy mdn-data, mdn-data patch, `scripts/local-patch.json` or removed from webref), using the origins saved in `src/data/validation.origins.json`: commit it with `src/data/validation.json`. The properties and the selectors that webref does not define keep their mdn-data definition, with the types they reference (the non standard properties `box-orient`, `font-smooth`, `-ms-user-select`, `-webkit-tap-highlight-color`, the pseudo elements `::-webkit-slider-thumb`): the results are the same as with the syntax files generated from mdn-data. The other definitions that webref does not provide (prose syntaxes, units) are added to `scripts/local-patch.json`. The renamed properties (the legacy name aliases of webref that are not vendor prefixed) are reported as renamed: add them to `renamedStandardProperties` (`src/lib/syntax/syntax.ts`). The vendor prefixed legacy name aliases are stored as aliases of the standard property, with no other key (`"-webkit-align-content": { "alias": "align-content" }`): they are validated with its syntax and they are not renamed. When mdn-data, the csstree patch or `scripts/local-patch.json` provide a legacy syntax for a vendor prefixed alias, the syntax of the standard property is extended with it (`-webkit-mask-clip: <'mask-clip'> | [ <coord-box> | no-clip | border | padding | content | text ]#`): add the legacy syntax of a vendor prefixed alias to `scripts/local-patch.json`, the script adds the syntax of the standard property. The sources are applied in this order: mdn-data, the csstree patch, `scripts/local-patch.json`. A patch replaces the legacy syntax of the previous sources, or extends it when its syntax starts with `|`. Review the generated changes and include them when they are relevant to your contribution.
 
 `syntax-update` also regenerates `src/data/constants.json` (see `scripts/constants.ts`), read by `src/syntax/constants.ts`. Do not edit it or the variables that read it:
 
@@ -48,6 +48,77 @@ npm run constants-update
 - `pseudoAliasMap`, `webkitExtensions`, `mozExtensions`: the vendor prefixed aliases (`"::-moz-selection": "::selection"`) and the vendor extensions documented by MDN, maintained in `pseudoAliases` and `vendorExtensions` of `scripts/local-patch.json`.
 
 The changes of the constants are reported in the summary (`### constants`). `constants-update` regenerates `src/data/constants.json` from the current `src/data/validation.json` and `scripts/local-patch.json`, without updating the syntax file: run it after editing the constants of `scripts/local-patch.json`. It requires an internet connection (the values of the named colors). A test checks that `src/data/constants.json` is in sync with both files.
+
+## Support a new shorthand
+
+`syntax-update` makes the parser validate a new shorthand, but it is not minified until it has a definition: the
+minifier merges the longhands into the shorthand (`margin-top`, `margin-right`... into `margin`) and removes the default
+values from the definitions of `scripts/shorthand.ts`, compiled to `src/data/properties.json` by `config-update`.
+
+1. Check that the shorthand and its longhands are in `src/data/validation.json`. When webref does not define them, add
+   their syntax to `scripts/local-patch.json` and run `npm run syntax-update`.
+2. Add the definition to `scripts/shorthand.ts`, in one of two lists:
+
+   - `properties`, the property sets, handled by `PropertySet` (`src/parser/declaration/set.ts`): the longhands take
+     the same kind of value for different sides or axes, and the values can be shortened the way `margin` is
+     (`1px 1px 1px 1px` is `1px`). List the longhands in the order of the values of the shorthand:
+
+     ```ts
+     {
+         shorthand: "gap",
+         properties: ["row-gap", "column-gap"],
+         types: ["Length", "Perc"],
+         multiple: false,
+         separator: null,
+         keywords: ["normal"],
+     },
+     ```
+
+   - `map`, the mapped shorthands, handled by `PropertyMap` (`src/parser/declaration/map.ts`): the longhands are
+     different properties (`font`, `border`, `flex-flow`). An entry is the definition of the shorthand, followed by the
+     definition of each longhand: its token types, keywords and default value. `default` lists the values of the
+     shorthand that set the initial value of every longhand, the shortest first:
+
+     ```ts
+     [
+         {
+             shorthand: "flex-flow",
+             pattern: "flex-direction flex-wrap",
+             keywords: [],
+             default: ["row", "nowrap"],
+         },
+         [
+             {
+                 shorthand: "flex-direction",
+                 properties: {
+                     keywords: ["row", "row-reverse", "column", "column-reverse"],
+                     default: ["row"],
+                     types: [],
+                 },
+             },
+             {
+                 shorthand: "flex-wrap",
+                 properties: { keywords: ["wrap", "nowrap", "wrap-reverse"], default: ["nowrap"], types: [] },
+             },
+         ],
+     ],
+     ```
+
+     The longhands accept more settings when the syntax needs them: `keepDefault` (the value is required, even when it
+     is the default), `multiple` and `constraints.mapping.max` (a longhand with several values), `implied` (an omitted
+     value repeats another longhand, as in `grid-area`), `prefix` and `previous` (a value introduced by a `/` that
+     follows another longhand, as in `font` and `grid-template`), `separator` (a list of values, as in `animation`).
+     See `PropertyMapType` and `ShorthandPropertyType` in `src/@types/shorthand.d.ts` for every setting, and the
+     existing definitions for examples.
+
+3. Run `npm run config-update`. It also computes from webref the properties that each shorthand resets and overrides
+   (`overrides`, `resets`, `longhands`, `zero` in `src/data/properties.json`): do not add them by hand. Set
+   `CSS_WEBREF` to a local copy of `css.json` to run it offline.
+4. Add tests to `test/specs/code/shorthand.js`, and to `test/specs/code/cascade-shorthands*.js` for the cascade. Cover
+   at least: the longhands are merged only when all of them are declared, the default values are removed, a shorthand
+   overrides the longhands declared before it, and the declarations with `!important` or `var()` are not merged with
+   the others.
+5. Add the shorthand to the list of the supported shorthands in `files/minification.md`.
 
 ## Building
 

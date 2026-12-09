@@ -1,5 +1,6 @@
 ---
 title: Plugins API
+description: "Write CSS-Parser plugins with the visitor API: reusable transforms, conventions and analysis on top of the parsed CSS AST."
 group: Documents
 category: Guides
 ---

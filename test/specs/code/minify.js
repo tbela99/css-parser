@@ -974,7 +974,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         });
     });
 
-    describe("mergeRules and optimizeSelectors", function () {
+    describe("mergeRules and Features.OPTIMIZE_SELECTORS", function () {
         const options = { features: (((Features.DEFAULT) & ~Features.COMPUTE_SHORTHAND) & ~Features.COMPUTE_TRANSFORM) & ~Features.COMPUTE_CALC_EXPRESSION, nestingRules: false };
 
         it("mergeRules: MergeRulesEnum.Identical merges the rules that have the same declarations #1", function () {
@@ -1022,19 +1022,32 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             ).equals("::-webkit-input-placeholder{color:red}::-moz-placeholder{color:red}");
         });
 
-        it("optimizeSelectors: false does not factor the selectors", function () {
+        it("without Features.OPTIMIZE_SELECTORS, the selectors are not factored", function () {
             const css = ".foo .very-long-a,.foo .very-long-b,.foo .very-long-c{color:blue}";
 
             expect(transformSync(css, { nestingRules: false }).code).equals(
                 ".foo :is(.very-long-a,.very-long-b,.very-long-c){color:blue}",
             );
-            expect(transformSync(css, { nestingRules: false, optimizeSelectors: false }).code).equals(css);
+            expect(transformSync(css, {
+                    nestingRules: false,
+                    features: Features.DEFAULT & ~Features.OPTIMIZE_SELECTORS,
+                }).code).equals(css);
         });
 
-        it("optimizeSelectors: false only applies without nesting", function () {
+        it("the deprecated option optimizeSelectors clears Features.OPTIMIZE_SELECTORS", function () {
+            const css = ".foo .very-long-a,.foo .very-long-b,.foo .very-long-c{color:blue}";
+            const result = transformSync(css, { nestingRules: false, optimizeSelectors: false });
+
+            expect(result.code).equals(css);
+            expect(result.errors.map((error) => error.message)).deep.equals([
+                "deprecated option 'optimizeSelectors': remove the flag from 'features' instead: 'features: Features.DEFAULT & ~Features.OPTIMIZE_SELECTORS'",
+            ]);
+        });
+
+        it("Features.OPTIMIZE_SELECTORS is only cleared without nesting", function () {
             const css = ".foo .very-long-a,.foo .very-long-b,.foo .very-long-c{color:blue}.foo .x{color:red}";
 
-            expect(transformSync(css, { optimizeSelectors: false }).code).equals(transformSync(css).code);
+            expect(transformSync(css, { features: Features.DEFAULT & ~Features.OPTIMIZE_SELECTORS }).code).equals(transformSync(css).code);
         });
     });
 

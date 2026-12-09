@@ -1,0 +1,398 @@
+---
+title: Colors
+description: "Colors in CSS-Parser: supported color spaces, parsing, conversion, minification, HDR colors, syntax lowering and the color utility functions."
+group: Documents
+category: Guides
+---
+
+The colors are parsed and validated, minified, converted between the color spaces, and lowered for the browsers that do
+not support them. The functions of the library compute the distance between two colors and convert a color token.
+
+## Supported colors
+
+| Syntax | Examples | Output |
+|--------|----------|--------|
+| the 148 named colors, `transparent` | `red`, `rebeccapurple`, `transparent` | minified: `transparent` is `#0000` |
+| hexadecimal | `#f00`, `#ff000080` | minified |
+| `rgb()`, `rgba()`, `hsl()`, `hsla()`, `hwb()` | `rgb(255 0 0 / 50%)`, `rgba(0,0,255,.5)`, `hsl(120deg 100% 50%)` | computed |
+| `lab()`, `lch()`, `oklab()`, `oklch()` | `oklch(70% .1 200)` | computed |
+| `color()` | `color(display-p3 1 .5 0)` | computed |
+| `device-cmyk()` | `device-cmyk(0 .5 1 0)` | computed |
+| relative colors, `alpha()` | `lab(from #123456 calc(l + 10) a b)`, `alpha(from red / .5)` | computed |
+| `color-mix()` | `color-mix(in lch longer hue, hsl(200deg 50% 80%), coral)` | computed |
+| `light-dark()` | `light-dark(red, #f00)` | the first color when both colors are the same |
+| HDR colors | `jzazbz()`, `jzczhz()`, `ictcp()`, `color(rec2100-pq …)` | converted to `xyz-d65` only, see [HDR colors](#hdr-colors) |
+| `currentcolor`, system colors | `currentcolor`, `Canvas` | kept |
+| `contrast-color()`, `color-hdr()`, `color-layers()` | `contrast-color(red)` | validated, kept |
+
+The color spaces of `color()`: `srgb`, `srgb-linear`, `display-p3`, `display-p3-linear`, `a98-rgb`, `prophoto-rgb`,
+`rec2020`, `xyz`, `xyz-d50`, `xyz-d65`, and the HDR color spaces `rec2100-pq`, `rec2100-hlg` and `rec2100-linear`.
+`color-mix()` interpolates in these color spaces (except the HDR color spaces), in `lab` and `oklab`, and in the polar
+color spaces `hsl`, `hwb`, `lch` and `oklch` with a hue interpolation method (`shorter hue`, `longer hue`,
+`increasing hue`, `decreasing hue`).
+
+## Parsing
+
+A color is parsed as a color token: `arena.getColorType()` returns its color type (`ColorType`), `arena.tokens()` its
+arguments.
+
+```ts
+import {AstArena, ColorType, EnumToken, parseString} from '@tbela99/css-parser';
+
+const arena = new AstArena();
+const [color] = parseString(arena, 'oklch(70% .1 200)');
+
+console.debug(EnumToken[arena.getType(color)]);
+// Color
+console.debug(ColorType[arena.getColorType(color)]);
+// OKLCH
+```
+
+A color that is not valid is reported in the errors of the result, and the declaration that contains it is dropped.
+
+```ts
+import {parseSync} from '@tbela99/css-parser';
+
+const result = parseSync('a { color: rgb(300 0 0 / 2 3); background: red }');
+
+console.debug(result.errors.map(error => [error.message, error.action]));
+// [ [ 'invalid number of arguments in rgb()', 'drop' ] ]
+```
+
+## Conversion
+
+The colors are converted with the option `convertColor`. By default the colors are rendered in their shortest form:
+a named color, a hexadecimal color, or the original color when it cannot be converted without losing information.
+`convertColor: false` keeps the colors as they are written. A color type converts the colors to that color space:
+
+- `ColorType.HEX`
+- `ColorType.RGB` or `ColorType.RGBA`
+- `ColorType.HSL` or `ColorType.HSLA`
+- `ColorType.HWB` or `ColorType.HWBA`
+- `ColorType.CMYK` or `ColorType.DEVICE_CMYK`
+- `ColorType.SRGB`
+- `ColorType.SRGB_LINEAR`
+- `ColorType.DISPLAY_P3`
+- `ColorType.DISPLAY_P3_LINEAR`
+- `ColorType.PROPHOTO_RGB`
+- `ColorType.A98_RGB`
+- `ColorType.REC2020`
+- `ColorType.XYZ` or `ColorType.XYZ_D65`
+- `ColorType.XYZ_D50`
+- `ColorType.LAB`
+- `ColorType.LCH`
+- `ColorType.OKLAB`
+- `ColorType.OKLCH`
+- `ColorType.REC2100_PQ` (HDR)
+- `ColorType.REC2100_HLG` (HDR)
+- `ColorType.REC2100_LINEAR` (HDR)
+- `ColorType.JZAZBZ` (HDR)
+- `ColorType.JZCZHZ` (HDR)
+- `ColorType.ICTCP` (HDR)
+
+The HDR colors, and the `color-mix()` that mixes them in an xyz color space, are converted to `ColorType.XYZ_D65` and to
+the HDR color spaces only: the other color spaces would clamp the values, the HDR colors are kept as they are. See
+[HDR colors](#hdr-colors) to insert a converted copy instead.
+
+```ts
+import {transform, ColorType} from '@tbela99/css-parser';
+
+const css = `
+.color-map {
+    color: lab(from #123456 calc(l + 10) a b);
+    background-color: lab(from hsl(180 100% 50%) calc(l - 10) a b);
+}
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    convertColor: ColorType.RGB
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+.color-map {
+ color: rgb(45 74 111);
+ background-color: rgb(0 226 226)
+}
+```
+
+## Minification
+
+The colors are minified: the color functions, the relative colors and `color-mix()` are computed, and the color is
+rendered in its shortest form.
+
+```ts
+import {transform} from '@tbela99/css-parser';
+
+const css = `
+.color1 {
+    --color1: color(from green srgb r g b / 0.5);
+    --color2: color(from #123456 xyz calc(x + 0.75) y calc(z - 0.35));
+    --color3: color(display-p3 1 0.5 0);
+    --color4: color(display-p3 1 0.5 0 / .5);
+    --color5: color-mix(in lab, plum 60%, #123456 50%);
+    --color6: color-mix(in lch longer hue, hsl(200deg 50% 80%), coral);
+}
+`;
+
+const result = await transform(css, {beautify: true});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+.color1 {
+ --color1: #00800080;
+ --color2: red;
+ --color3: #ff7600;
+ --color4: #ff760080;
+ --color5: #816d9d;
+ --color6: #88ca86
+}
+```
+
+The same colors with `convertColor: ColorType.OKLCH`:
+
+```css
+.color1 {
+ --color1: oklch(.519752 .176858 142.495345/50%);
+ --color2: oklch(.473386 .954378 47.183293);
+ --color3: oklch(.742513 .219804 51.159703);
+ --color4: oklch(.742513 .219804 51.159703/50%);
+ --color5: oklch(.572282 .075648 303.424938);
+ --color6: oklch(.77643 .115501 143.96446)
+}
+```
+
+`light-dark()` whose colors are the same is its first color:
+
+```ts
+import {transform} from '@tbela99/css-parser';
+
+const result = await transform(`a { color: light-dark(rgb(255 0 0), hsl(0 100% 50%)); background: light-dark(red, blue) }`, {
+    beautify: true
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+a {
+ color: red;
+ background: light-dark(red,blue)
+}
+```
+
+A relative color that references a css variable is computed when the variables are inlined
+(`Features.INLINE_CSS_VARIABLES`):
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const css = `
+html { --bluegreen: oklab(54.3% -22.5% -5%); }
+.overlay { background: oklab(from var(--bluegreen) calc(1.0 - l) calc(a * 0.8) b); }
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+.overlay {
+ background: #0c6464
+}
+```
+
+## Syntax lowering
+
+### HDR colors
+
+The HDR colors (`jzazbz()`, `jzczhz()`, `ictcp()`, `color(rec2100-pq …)`, `color(rec2100-hlg …)`,
+`color(rec2100-linear …)`) are not supported by the browsers yet. With `Features.HDR_COLORS`, a copy of each
+declaration that contains an HDR color is inserted before it, with the HDR colors converted to `xyz-d65`: the browsers
+that do not support the HDR colors use the copy, the others use the HDR color.
+
+`xyz-d65` does not lose information: the values are not clamped, the colors brighter than the HDR reference white
+(203 cd/m²) and out of the sRGB gamut are kept. The converted colors are rendered with 8 decimals, the precision
+required by CSS Color HDR 1. The option `hdrColorType` converts them to another color space: the colors converted to
+sRGB (hex, `rgb()`, `hsl()`, `hwb()`) are clamped.
+
+The copy is not removed as a duplicate declaration, and its colors are not converted by the option `convertColor`.
+A declaration whose HDR colors cannot be converted is not copied.
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const css = `
+a {
+    color: color(rec2100-pq .58 .58 .58);
+    background: linear-gradient(jzczhz(.2 .1 30), red);
+}
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    features: Features.DEFAULT | Features.HDR_COLORS
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+a {
+ color: color(xyz .9442113 .99342986 1.08190249);
+ color: color(rec2100-pq .58 .58 .58);
+ background: linear-gradient(color(xyz .92135697 .64897042 .44803775),red);
+ background: linear-gradient(jzczhz(.2 .1 30),red)
+}
+```
+
+
+#### HDR colors in color-mix()
+
+A `color-mix()` that mixes HDR colors is converted when it is interpolated in an xyz color space (`xyz`, `xyz-d65`,
+`xyz-d50`): the colors are converted to xyz without losing information. The mixes interpolated in the other color
+spaces are kept as they are.
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const css = `
+a {
+    color: color-mix(in xyz-d65, color(rec2100-pq .58 .58 .58) 40%, jzczhz(.2 .1 30));
+    border-color: color-mix(in oklab, ictcp(.5 0 0), red);
+}
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    features: Features.DEFAULT | Features.HDR_COLORS
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+a {
+ color: color(xyz .9304987 .7867542 .70158365);
+ color: color-mix(in xyz,color(rec2100-pq .58 .58 .58) 40%,jzczhz(.2 .1 30));
+ border-color: color-mix(in oklab,ictcp(.5 0 0),red)
+}
+```
+
+#### HDR colors and convertColor
+
+Without `Features.HDR_COLORS`, the HDR colors are converted by the option `convertColor` when it is
+`ColorType.XYZ_D65` or an HDR color space only, they are replaced instead of copied. The other color spaces would clamp
+the values: the HDR colors are kept as they are.
+
+```ts
+import {transform, ColorType} from '@tbela99/css-parser';
+
+const css = `
+a {
+    color: color-mix(in xyz-d65, color(rec2100-pq .58 .58 .58) 40%, jzczhz(.2 .1 30));
+    background: jzazbz(.2 .01 -.02);
+}
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    convertColor: ColorType.XYZ_D65
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+a {
+ color: color(xyz .9304987 .7867542 .70158365);
+ background: color(xyz .75816594 .74222483 .99478721)
+}
+```
+
+### CSS color-mix() syntax
+
+Convert new color-mix() syntax into legacy color syntax.
+
+```ts
+import {transform, ColorType} from '@tbela99/css-parser';
+
+const css = `
+table.colortable {
+    color: color-mix(firebrick, goldenrod);
+}
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    convertColor: ColorType.SRGB
+}); 
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+table.colortable {
+ color: color(srgb .787974 .417033 .141376)
+}
+```
+
+## Utility functions
+
+`convertColor()` converts a color token to another color space, `okLabDistance()` computes the distance between two
+colors in the oklab color space and `isOkLabClose()` tells if two colors are visually close.
+
+```ts
+import {AstArena, ColorType, parseString, convertColor, renderValue, okLabDistance, isOkLabClose} from '@tbela99/css-parser';
+
+// tokens are allocated in an arena
+const arena = new AstArena();
+const color = parseString(arena, `color-mix(red, green)`)[0];
+
+// the color function arguments
+const components = arena.tokens(color);
+// do something with the color components ...
+
+// convert to the srgb color space. the converted color is a new token allocated in the arena
+const srgbColor = convertColor(arena, color, ColorType.SRGB) as number;
+
+// render the token
+console.debug(renderValue(arena, srgbColor, {convertColor: false}));
+// color(srgb .651595 .41238 .000819)
+
+// the distance between the colors
+console.debug(okLabDistance(arena, color, srgbColor));
+// 0
+
+// are the colors visually close?
+console.debug(isOkLabClose(arena, color, srgbColor));
+// true
+```
+
+------
+[← Minification](./minification.md) | [Custom Transform →](./transform.md)

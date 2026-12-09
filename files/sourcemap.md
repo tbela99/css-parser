@@ -1,5 +1,6 @@
 ---
 title: Sourcemap
+description: "Generate source maps with CSS-Parser when CSS is transformed or minified, inline or as a separate file, and read an input source map."
 group: Documents
 category: Guides
 ---

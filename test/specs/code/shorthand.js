@@ -2497,7 +2497,7 @@ border-block-start-width: 1px;
     describe("closed set", function () {
         const css = "margin-top: 1px; margin-right: 2px; margin-bottom: 1px; margin-left: 2px";
         const merge = (closed) => {
-            const { arena, nodes } = parseDeclarations(css, new AstArena(64));
+            const { arena, nodes } = parseDeclarations(new AstArena(64), css);
             const set = new PropertySet(arena, properties.margin);
 
             if (closed) {
