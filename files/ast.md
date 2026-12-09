@@ -227,8 +227,10 @@ self.onmessage = (event) => {
 };
 ```
 
-The column buffers are listed in the order of `arenaColumns` (`dataTypes`, `parents`, `nextSibling`, `previousSibling`,
-`firstToken`, `lastToken`, `firstChild`, `lastChild`, `name`, `stringValue`, `numericValue`, `unit`, `flags`, `colorType`, `spans`).
+The columns (`arenaColumns`) are typed array views of one buffer: `transferables` holds that buffer (62 bytes per node).
+`fromTransferableArenaObjects()` also accepts one buffer per column, in the order of `arenaColumns` (`dataTypes`,
+`parents`, `nextSibling`, `previousSibling`, `firstToken`, `lastToken`, `firstChild`, `lastChild`, `name`, `stringValue`,
+`numericValue`, `unit`, `flags`, `colorType`, `spans`): they are copied into one buffer.
 The same methods exist on the base `Arena` class.
 
 ### Object views

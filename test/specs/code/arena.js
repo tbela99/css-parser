@@ -626,8 +626,10 @@ h1 { font-size: 2em }
 
             expect(properties.kind).equals("AstArena");
             expect(properties.current).equals(arena.current);
-            expect(transferables.length).equals(arenaColumns.length);
+            // the columns are views of one buffer
+            expect(transferables.length).equals(1);
             expect(transferables[0]).equals(arena.dataTypes.buffer);
+            expect(arenaColumns.every((column) => arena[column].buffer === transferables[0])).equals(true);
             expect(transferables.every((buffer) => buffer instanceof ArrayBuffer)).equals(true);
 
             // the properties are cloned, the buffers are moved (zero copy)
@@ -687,6 +689,21 @@ h1 { font-size: 2em }
             expect(baseCopy).not.to.be.instanceOf(AstArena);
             expect(baseCopy.dataTypes[2]).equals(EnumToken.CommentTokenType);
             expect(baseCopy.current).equals(2);
+        });
+
+        it("an arena is imported from one buffer per column #24", async function () {
+            const result = await parse(css, { minify: false });
+            const arena = result.arena;
+            const expected = render(arena, result.ast).code;
+            const [properties] = AstArena.toTransferableArenaObject(arena);
+            // one buffer per column, in the order of arenaColumns
+            const columns = arenaColumns.map((column) => arena[column].slice().buffer);
+            const copy = AstArena.fromTransferableArenaObjects(properties, columns);
+
+            expect(copy.getCapacity()).equals(arena.getCapacity());
+            expect(arenaColumns.every((column) => copy[column].buffer === copy.dataTypes.buffer)).equals(true);
+            expect(render(copy, result.ast).code).equals(expected);
+            expect(() => AstArena.fromTransferableArenaObjects(properties, columns.slice(1))).throws("expected 1 or 15 column buffers, got 14");
         });
 
         it("the arena is trimmed by compact() #14", async function () {

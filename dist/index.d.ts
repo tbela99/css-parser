@@ -2035,7 +2035,8 @@ interface ArenaProperties {
     inputLengths?: Array<number | undefined>;
 }
 /**
- * Column buffers of an arena, in the order of {@link arenaColumns}. See {@link Arena.toTransferableArenaObject}
+ * Column buffers of an arena: the buffer the columns are views of. {@link Arena.fromTransferableArenaObjects} also
+ * accepts one buffer per column, in the order of {@link arenaColumns}. See {@link Arena.toTransferableArenaObject}
  */
 type ArenaTransferables = ArrayBuffer[];
 /**
@@ -2158,6 +2159,11 @@ declare class Arena {
      * @param size initial number of nodes the columns can hold. the columns grow when they are full
      */
     constructor(size?: number);
+    /**
+     * use the columns of another buffer
+     * @param columns
+     */
+    private setColumns;
     /**
      * true when the column buffers have been transferred to another thread: the arena can no longer be used
      */
@@ -3094,7 +3100,7 @@ declare class Arena {
      */
     protected exportProperties(): ArenaProperties;
     /**
-     * column buffers, in the order of {@link arenaColumns}. the `spans` buffer is shared with the `spans32` view
+     * the buffer of the columns: the columns are views of one buffer, see {@link createColumns}
      */
     protected exportTransferables(): ArenaTransferables;
     /**

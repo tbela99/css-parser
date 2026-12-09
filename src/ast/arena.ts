@@ -223,7 +223,8 @@ export interface ArenaProperties {
 }
 
 /**
- * Column buffers of an arena, in the order of {@link arenaColumns}. See {@link Arena.toTransferableArenaObject}
+ * Column buffers of an arena: the buffer the columns are views of. {@link Arena.fromTransferableArenaObjects} also
+ * accepts one buffer per column, in the order of {@link arenaColumns}. See {@link Arena.toTransferableArenaObject}
  */
 export type ArenaTransferables = ArrayBuffer[];
 
@@ -268,6 +269,80 @@ const arenaColumnTypes = {
     colorType: Uint8Array,
     spans: BigUint64Array,
 } as const;
+
+/**
+ * the columns of an arena: views of one buffer
+ */
+interface ArenaColumns {
+    dataTypes: Uint8Array;
+    parents: Uint32Array;
+    nextSibling: Uint32Array;
+    previousSibling: Uint32Array;
+    firstToken: Uint32Array;
+    lastToken: Uint32Array;
+    firstChild: Uint32Array;
+    lastChild: Uint32Array;
+    name: Uint32Array;
+    stringValue: Uint32Array;
+    numericValue: Float64Array;
+    unit: Uint32Array;
+    flags: Uint32Array;
+    colorType: Uint8Array;
+    spans: BigUint64Array;
+    spans32: Uint32Array;
+}
+
+/**
+ * bytes of a node in the columns
+ */
+const NODE_SIZE: number = 62;
+
+/**
+ * the columns of `capacity` nodes in one buffer (struct of arrays): one allocation instead of one per column. the
+ * columns of 8 bytes come first, then the columns of 4 bytes and of 1 byte: every column is aligned
+ * @param capacity
+ * @param buffer the buffer to use, a new zeroed buffer when omitted. its length is `capacity * NODE_SIZE` bytes
+ */
+function createColumns(capacity: number, buffer: ArrayBuffer = new ArrayBuffer(capacity * NODE_SIZE)): ArenaColumns {
+    const c4: number = capacity << 2;
+    let offset: number = capacity << 4;
+
+    const numericValue = new Float64Array(buffer, 0, capacity);
+    const spans = new BigUint64Array(buffer, capacity << 3, capacity);
+    const spans32 = new Uint32Array(buffer, capacity << 3, capacity << 1);
+    const parents = new Uint32Array(buffer, offset, capacity);
+    const nextSibling = new Uint32Array(buffer, (offset += c4), capacity);
+    const previousSibling = new Uint32Array(buffer, (offset += c4), capacity);
+    const firstToken = new Uint32Array(buffer, (offset += c4), capacity);
+    const lastToken = new Uint32Array(buffer, (offset += c4), capacity);
+    const firstChild = new Uint32Array(buffer, (offset += c4), capacity);
+    const lastChild = new Uint32Array(buffer, (offset += c4), capacity);
+    const name = new Uint32Array(buffer, (offset += c4), capacity);
+    const stringValue = new Uint32Array(buffer, (offset += c4), capacity);
+    const unit = new Uint32Array(buffer, (offset += c4), capacity);
+    const flags = new Uint32Array(buffer, (offset += c4), capacity);
+    const dataTypes = new Uint8Array(buffer, (offset += c4), capacity);
+    const colorType = new Uint8Array(buffer, offset + capacity, capacity);
+
+    return {
+        dataTypes,
+        parents,
+        nextSibling,
+        previousSibling,
+        firstToken,
+        lastToken,
+        firstChild,
+        lastChild,
+        name,
+        stringValue,
+        numericValue,
+        unit,
+        flags,
+        colorType,
+        spans,
+        spans32,
+    };
+}
 
 // the nesting rules of these nodes are not expanded
 const skipStates: number =
@@ -399,26 +474,51 @@ export class Arena {
      * @param size initial number of nodes the columns can hold. the columns grow when they are full
      */
     constructor(size: number = 4096) {
-        this.dataTypes = new Uint8Array(size);
-        this.capacity = size;
-        this.parents = new Uint32Array(size);
-        this.nextSibling = new Uint32Array(size);
-        this.previousSibling = new Uint32Array(size);
-        this.lastToken = new Uint32Array(size);
-        this.firstToken = new Uint32Array(size);
-        this.firstChild = new Uint32Array(size);
-        this.lastChild = new Uint32Array(size);
-        this.name = new Uint32Array(size);
-        this.stringValue = new Uint32Array(size);
-        this.numericValue = new Float64Array(size);
-        this.unit = new Uint32Array(size);
-        this.flags = new Uint32Array(size);
+        const columns: ArenaColumns = createColumns(size);
 
-        this.colorType = new Uint8Array(size);
-        this.spans = new BigUint64Array(size);
-        this.spans32 = new Uint32Array(this.spans.buffer);
+        this.dataTypes = columns.dataTypes;
+        this.capacity = size;
+        this.parents = columns.parents;
+        this.nextSibling = columns.nextSibling;
+        this.previousSibling = columns.previousSibling;
+        this.lastToken = columns.lastToken;
+        this.firstToken = columns.firstToken;
+        this.firstChild = columns.firstChild;
+        this.lastChild = columns.lastChild;
+        this.name = columns.name;
+        this.stringValue = columns.stringValue;
+        this.numericValue = columns.numericValue;
+        this.unit = columns.unit;
+        this.flags = columns.flags;
+        this.colorType = columns.colorType;
+        this.spans = columns.spans;
+        this.spans32 = columns.spans32;
 
         this.dataTypes[this.root] = EnumToken.StyleSheetNodeType;
+    }
+
+    /**
+     * use the columns of another buffer
+     * @param columns
+     */
+    private setColumns(columns: ArenaColumns): void {
+        this.dataTypes = columns.dataTypes;
+        this.capacity = columns.dataTypes.length;
+        this.parents = columns.parents;
+        this.nextSibling = columns.nextSibling;
+        this.previousSibling = columns.previousSibling;
+        this.lastToken = columns.lastToken;
+        this.firstToken = columns.firstToken;
+        this.firstChild = columns.firstChild;
+        this.lastChild = columns.lastChild;
+        this.name = columns.name;
+        this.stringValue = columns.stringValue;
+        this.numericValue = columns.numericValue;
+        this.unit = columns.unit;
+        this.flags = columns.flags;
+        this.colorType = columns.colorType;
+        this.spans = columns.spans;
+        this.spans32 = columns.spans32;
     }
 
     /**
@@ -2258,67 +2358,24 @@ export class Arena {
             return;
         }
 
-        const newDataTypes = new Uint8Array(newSize);
-        newDataTypes.set(this.dataTypes);
-        this.dataTypes = newDataTypes;
-        this.capacity = newSize;
+        const columns: ArenaColumns = createColumns(newSize);
 
-        const newParents = new Uint32Array(newSize);
-        newParents.set(this.parents);
-        this.parents = newParents;
-
-        const newNextSibling = new Uint32Array(newSize);
-        newNextSibling.set(this.nextSibling);
-        this.nextSibling = newNextSibling;
-
-        const newPreviousSibling = new Uint32Array(newSize);
-        newPreviousSibling.set(this.previousSibling);
-        this.previousSibling = newPreviousSibling;
-
-        const newFirstToken = new Uint32Array(newSize);
-        newFirstToken.set(this.firstToken);
-        this.firstToken = newFirstToken;
-
-        const newLastToken = new Uint32Array(newSize);
-        newLastToken.set(this.lastToken);
-        this.lastToken = newLastToken;
-
-        const newFirstChild = new Uint32Array(newSize);
-        newFirstChild.set(this.firstChild);
-        this.firstChild = newFirstChild;
-
-        const newLastChild = new Uint32Array(newSize);
-        newLastChild.set(this.lastChild);
-        this.lastChild = newLastChild;
-
-        const newName = new Uint32Array(newSize);
-        newName.set(this.name);
-        this.name = newName;
-
-        const newStringValue = new Uint32Array(newSize);
-        newStringValue.set(this.stringValue);
-        this.stringValue = newStringValue;
-
-        const newNumericValue = new Float64Array(newSize);
-        newNumericValue.set(this.numericValue);
-        this.numericValue = newNumericValue;
-
-        const newUnit = new Uint32Array(newSize);
-        newUnit.set(this.unit);
-        this.unit = newUnit;
-
-        const newFlags = new Uint32Array(newSize);
-        newFlags.set(this.flags);
-        this.flags = newFlags;
-
-        const newColorType = new Uint8Array(newSize);
-        newColorType.set(this.colorType);
-        this.colorType = newColorType;
-
-        const newSpans = new BigUint64Array(newSize);
-        newSpans.set(this.spans);
-        this.spans = newSpans;
-        this.spans32 = new Uint32Array(this.spans.buffer);
+        columns.dataTypes.set(this.dataTypes);
+        columns.parents.set(this.parents);
+        columns.nextSibling.set(this.nextSibling);
+        columns.previousSibling.set(this.previousSibling);
+        columns.firstToken.set(this.firstToken);
+        columns.lastToken.set(this.lastToken);
+        columns.firstChild.set(this.firstChild);
+        columns.lastChild.set(this.lastChild);
+        columns.name.set(this.name);
+        columns.stringValue.set(this.stringValue);
+        columns.numericValue.set(this.numericValue);
+        columns.unit.set(this.unit);
+        columns.flags.set(this.flags);
+        columns.colorType.set(this.colorType);
+        columns.spans.set(this.spans);
+        this.setColumns(columns);
     }
 
     /**
@@ -2387,22 +2444,9 @@ export class Arena {
         }
 
         const capacity: number = next + Math.max(64, next >> 5);
-        const dataTypes: Uint8Array = new Uint8Array(capacity);
-        const parents: Uint32Array = new Uint32Array(capacity);
-        const nextSibling: Uint32Array = new Uint32Array(capacity);
-        const previousSibling: Uint32Array = new Uint32Array(capacity);
-        const firstToken: Uint32Array = new Uint32Array(capacity);
-        const lastToken: Uint32Array = new Uint32Array(capacity);
-        const firstChild: Uint32Array = new Uint32Array(capacity);
-        const lastChild: Uint32Array = new Uint32Array(capacity);
-        const name: Uint32Array = new Uint32Array(capacity);
-        const stringValue: Uint32Array = new Uint32Array(capacity);
-        const numericValue: Float64Array = new Float64Array(capacity);
-        const unit: Uint32Array = new Uint32Array(capacity);
-        const flags: Uint32Array = new Uint32Array(capacity);
-        const colorType: Uint8Array = new Uint8Array(capacity);
-        const spans: BigUint64Array = new BigUint64Array(capacity);
-        const spans32: Uint32Array = new Uint32Array(spans.buffer);
+        const columns: ArenaColumns = createColumns(capacity);
+        const { dataTypes, parents, nextSibling, previousSibling, firstToken, lastToken, firstChild, lastChild } = columns;
+        const { name, stringValue, numericValue, unit, flags, colorType, spans32 } = columns;
         const nodeErrors: Map<number, ErrorDescription[]> = new Map();
         const used: Uint8Array = new Uint8Array(this.stringTable.count);
 
@@ -2465,23 +2509,7 @@ export class Arena {
             }
         }
 
-        this.dataTypes = dataTypes;
-        this.capacity = dataTypes.length;
-        this.parents = parents;
-        this.nextSibling = nextSibling;
-        this.previousSibling = previousSibling;
-        this.firstToken = firstToken;
-        this.lastToken = lastToken;
-        this.firstChild = firstChild;
-        this.lastChild = lastChild;
-        this.name = name;
-        this.stringValue = stringValue;
-        this.numericValue = numericValue;
-        this.unit = unit;
-        this.flags = flags;
-        this.colorType = colorType;
-        this.spans = spans;
-        this.spans32 = new Uint32Array(spans.buffer);
+        this.setColumns(columns);
         this.errors = nodeErrors;
         this.markAllErrors();
         this.current = next - 1;
@@ -2653,19 +2681,10 @@ export class Arena {
     }
 
     /**
-     * column buffers, in the order of {@link arenaColumns}. the `spans` buffer is shared with the `spans32` view
+     * the buffer of the columns: the columns are views of one buffer, see {@link createColumns}
      */
     protected exportTransferables(): ArenaTransferables {
-        const buffers: ArrayBuffer[] = [];
-
-        for (const column of arenaColumns) {
-            const array: ArrayBufferView = this[column];
-
-            // the columns always own their buffer: no offset or partial view
-            buffers.push(array.buffer as ArrayBuffer);
-        }
-
-        return buffers;
+        return [this.dataTypes.buffer as ArrayBuffer];
     }
 
     /**
@@ -2674,19 +2693,26 @@ export class Arena {
      * @param transferables
      */
     protected importProperties(properties: ArenaProperties, transferables: ArenaTransferables): void {
-        if (transferables.length !== arenaColumns.length) {
-            throw new TypeError(`expected ${arenaColumns.length} column buffers, got ${transferables.length}`);
+        if (transferables.length === 1) {
+            // the buffer of the columns (see exportTransferables)
+            this.setColumns(createColumns(transferables[0].byteLength / NODE_SIZE, transferables[0]));
+        } else if (transferables.length === arenaColumns.length) {
+            // one buffer per column, in the order of arenaColumns: copied into one buffer
+            const capacity: number = transferables[0].byteLength;
+            const columns: ArenaColumns = createColumns(capacity);
+
+            for (let i = 0; i < arenaColumns.length; i++) {
+                const column = arenaColumns[i];
+
+                // @ts-ignore
+                columns[column].set(new arenaColumnTypes[column](transferables[i]));
+            }
+
+            this.setColumns(columns);
+        } else {
+            throw new TypeError(`expected 1 or ${arenaColumns.length} column buffers, got ${transferables.length}`);
         }
 
-        for (let i = 0; i < arenaColumns.length; i++) {
-            const column = arenaColumns[i];
-
-            // @ts-ignore
-            this[column] = new arenaColumnTypes[column](transferables[i]);
-        }
-
-        this.spans32 = new Uint32Array(this.spans.buffer);
-        this.capacity = this.dataTypes.length;
         this.current = properties.current;
         this.nodeIdentity = {};
         this.stringTable.import(properties.strings);
