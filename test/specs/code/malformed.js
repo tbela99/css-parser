@@ -241,9 +241,10 @@ color:
 
 `;
 
-            // `none` is not a color: the color is invalid, the declaration is dropped
+            // `none` is not a color: the color is invalid, the declaration is dropped when lenient is false
             return transform(css, {
-                beautify: true
+                beautify: true,
+                lenient: false
             }).then(result => expect(result.code).equals(``));
         });
         
@@ -256,9 +257,11 @@ color:
 
 `;
 
-            // a custom color space has at least one channel: the color is invalid, the declaration is dropped
+            // a custom color space has at least one channel: the color is invalid, the declaration is dropped when
+            // lenient is false
             return transform(css, {
-                beautify: true
+                beautify: true,
+                lenient: false
             }).then(result => expect(result.code).equals(``));
         });
         

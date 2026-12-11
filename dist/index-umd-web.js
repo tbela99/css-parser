@@ -1189,7 +1189,7 @@
          * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
          * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
          */
-        Features[Features["REMOVE_EMPTY"] = 2048] = "REMOVE_EMPTY";
+        Features[Features["REMOVE_EMPTY_RULES"] = 2048] = "REMOVE_EMPTY_RULES";
         /**
          * remove the `@charset` at-rules. set by default. replaces the deprecated option `removeCharset`
          */
@@ -1208,7 +1208,7 @@
         Features[Features["KEEP_MIXINS"] = 16384] = "KEEP_MIXINS";
         /**
          * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
-         * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY}, {@link REMOVE_CHARSET},
+         * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
          * {@link REMOVE_DUPLICATE_DECLARATIONS}
          */
         Features[Features["DEFAULT"] = 16096] = "DEFAULT";
@@ -30041,7 +30041,7 @@
         ["optimizeSelectors", exports.Features.OPTIMIZE_SELECTORS, "OPTIMIZE_SELECTORS"],
         ["nestingRules", exports.Features.EXPAND_NESTING_RULES, "EXPAND_NESTING_RULES", true],
         ["minifyAST", exports.Features.MINIFY_AST, "MINIFY_AST"],
-        ["removeEmpty", exports.Features.REMOVE_EMPTY, "REMOVE_EMPTY"],
+        ["removeEmpty", exports.Features.REMOVE_EMPTY_RULES, "REMOVE_EMPTY_RULES"],
         ["removeCharset", exports.Features.REMOVE_CHARSET, "REMOVE_CHARSET"],
         // only the boolean values are deprecated: a string or an array lists the properties whose duplicates are kept
         ["removeDuplicateDeclarations", exports.Features.REMOVE_DUPLICATE_DECLARATIONS, "REMOVE_DUPLICATE_DECLARATIONS"],
@@ -31403,7 +31403,7 @@
         }
         // the empty nodes are removed when the output is minified, unless the features are set
         if (options.features == null) {
-            options.features = minify ? exports.Features.DEFAULT : exports.Features.DEFAULT & ~exports.Features.REMOVE_EMPTY;
+            options.features = minify ? exports.Features.DEFAULT : exports.Features.DEFAULT & ~exports.Features.REMOVE_EMPTY_RULES;
         }
         if (!("removeComments" in options)) {
             options.removeComments = minify;
@@ -32055,7 +32055,7 @@
                 }
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
                 // an empty mixin or custom function is a definition
-                if (options.features & exports.Features.REMOVE_EMPTY &&
+                if (options.features & exports.Features.REMOVE_EMPTY_RULES &&
                     writer.length === body &&
                     !(typ === exports.EnumToken.AtRuleNodeType &&
                         (arena.stringEquals(nameId, "apply") ||
@@ -32503,7 +32503,7 @@
                         }
                     }
                 }
-                if (options.features & exports.Features.REMOVE_EMPTY &&
+                if (options.features & exports.Features.REMOVE_EMPTY_RULES &&
                     body === 0 &&
                     !(typ === exports.EnumToken.AtRuleNodeType &&
                         (arena.stringEquals(nameId, "apply") ||
@@ -55385,7 +55385,9 @@
             return createDeclarationNode(arena, name, tokens, (malformedValue
                 ? exports.EnumAstNodeStatus.Malformed
                 : invalidValue
-                    ? exports.EnumAstNodeStatus.Invalid
+                    ? options.lenient === true
+                        ? exports.EnumAstNodeStatus.ValidationFailed
+                        : exports.EnumAstNodeStatus.Invalid
                     : exports.EnumAstNodeStatus.Unknown) | (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
         }
         // a dimension whose unit is not known, see above. an invalid or a malformed value is not unknown
@@ -55433,17 +55435,19 @@
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
-        // a declaration that does not match its syntax is invalid when the declarations are validated (`validation: true`):
+        // a declaration that does not match its syntax is invalid when the declarations are validated (`validation: true`): and lenient is false
         // it is dropped, like the error says. a visitor may preserve it with the state `ValidationFailed`
         let state = malformedValue
             ? exports.EnumAstNodeStatus.Malformed
             : invalidValue
-                ? exports.EnumAstNodeStatus.Invalid
+                ? options.lenient === true
+                    ? exports.EnumAstNodeStatus.ValidationFailed
+                    : exports.EnumAstNodeStatus.Invalid
                 : success
                     ? result == null
                         ? exports.EnumAstNodeStatus.Unvalidated
                         : exports.EnumAstNodeStatus.Validated
-                    : validate
+                    : validate && options.lenient !== true
                         ? exports.EnumAstNodeStatus.Invalid
                         : exports.EnumAstNodeStatus.ValidationFailed;
         // a value that is the equivalent value of another token type is replaced when it is not longer (`remapUnits`):
@@ -58315,7 +58319,7 @@
                 arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
                 const previousNode = stack.pop();
                 context = stack[stack.length - 1] ?? ast;
-                if (options.features & exports.Features.REMOVE_EMPTY &&
+                if (options.features & exports.Features.REMOVE_EMPTY_RULES &&
                     previousNode != null &&
                     arena.firstChild[previousNode] === 0 &&
                     // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -59278,7 +59282,7 @@
                 arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
                 const previousNode = stack.pop();
                 context = stack[stack.length - 1] ?? ast;
-                if (options.features & exports.Features.REMOVE_EMPTY &&
+                if (options.features & exports.Features.REMOVE_EMPTY_RULES &&
                     previousNode != null &&
                     arena.firstChild[previousNode] === 0 &&
                     // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.

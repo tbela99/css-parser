@@ -1161,7 +1161,7 @@ declare enum Features {
      * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
      * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
      */
-    REMOVE_EMPTY = 2048,
+    REMOVE_EMPTY_RULES = 2048,
     /**
      * remove the `@charset` at-rules. set by default. replaces the deprecated option `removeCharset`
      */
@@ -1180,7 +1180,7 @@ declare enum Features {
     KEEP_MIXINS = 16384,
     /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
-     * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY}, {@link REMOVE_CHARSET},
+     * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
      * {@link REMOVE_DUPLICATE_DECLARATIONS}
      */
     DEFAULT = 16096,
@@ -6377,7 +6377,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *
      * const options: ParserOptions = {
      *
-     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Declaration: {
@@ -6472,7 +6472,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *
      * const options: ParserOptions = {
      *
-     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Rule: (arena: AstArena, node: AstRule): AstRule | null => {
@@ -7328,7 +7328,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *
      * const options: ParserOptions = {
      *
-     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Declaration: {
@@ -7423,7 +7423,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *
      * const options: ParserOptions = {
      *
-     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Rule: (arena: AstArena, node: AstRule): AstRule | null => {
@@ -9368,7 +9368,7 @@ interface MinifyOptions {
     /**
      * Remove empty ast nodes
      *
-     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_EMPTY}
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_EMPTY_RULES}
      */
     removeEmpty?: boolean;
     /**
@@ -9978,10 +9978,10 @@ export declare interface RenderOptions {
      *
      * }
      * }`;
-     * const result = await transform(css, {features: Features.DEFAULT & ~Features.REMOVE_EMPTY});
+     * const result = await transform(css, {features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES});
      * ```
      *
-     * @deprecated use {@link features} with {@link Features.REMOVE_EMPTY}
+     * @deprecated use {@link features} with {@link Features.REMOVE_EMPTY_RULES}
      */
     removeEmpty?: boolean;
     /**
@@ -9992,8 +9992,8 @@ export declare interface RenderOptions {
     expandNestingRules?: boolean;
     /**
      * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
-     * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY}. the other
-     * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY}
+     * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY_RULES}. the other
+     * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY_RULES}
      * when the output is not minified (`minify: false`)
      */
     features?: Features;

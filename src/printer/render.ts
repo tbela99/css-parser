@@ -276,7 +276,7 @@ function resolveRenderOptions(options: RenderOptions, warnings?: ErrorDescriptio
 
     // the empty nodes are removed when the output is minified, unless the features are set
     if (options.features == null) {
-        options.features = minify ? Features.DEFAULT : Features.DEFAULT & ~Features.REMOVE_EMPTY;
+        options.features = minify ? Features.DEFAULT : Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES;
     }
 
     if (!("removeComments" in options)) {
@@ -1169,7 +1169,7 @@ function renderAstNode(
             // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
             // an empty mixin or custom function is a definition
             if (
-                options.features! & Features.REMOVE_EMPTY &&
+                options.features! & Features.REMOVE_EMPTY_RULES &&
                 writer.length === body &&
                 !(
                     typ === EnumToken.AtRuleNodeType &&
@@ -1744,7 +1744,7 @@ function nodeSize(
             }
 
             if (
-                options.features! & Features.REMOVE_EMPTY &&
+                options.features! & Features.REMOVE_EMPTY_RULES &&
                 body === 0 &&
                 !(
                     typ === EnumToken.AtRuleNodeType &&

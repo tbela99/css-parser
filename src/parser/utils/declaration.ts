@@ -1044,7 +1044,9 @@ export function parseDeclaration(
             (malformedValue
                 ? EnumAstNodeStatus.Malformed
                 : invalidValue
-                  ? EnumAstNodeStatus.Invalid
+                  ? options.lenient === true
+                      ? EnumAstNodeStatus.ValidationFailed
+                      : EnumAstNodeStatus.Invalid
                   : EnumAstNodeStatus.Unknown) | (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0),
             result?.errors ?? null,
         );
@@ -1115,17 +1117,19 @@ export function parseDeclaration(
         arena.spanLocation(name, name, tokens[tokens.length - 1]);
     }
 
-    // a declaration that does not match its syntax is invalid when the declarations are validated (`validation: true`):
+    // a declaration that does not match its syntax is invalid when the declarations are validated (`validation: true`): and lenient is false
     // it is dropped, like the error says. a visitor may preserve it with the state `ValidationFailed`
     let state: EnumAstNodeStatus = malformedValue
         ? EnumAstNodeStatus.Malformed
         : invalidValue
-          ? EnumAstNodeStatus.Invalid
+          ? options.lenient === true
+              ? EnumAstNodeStatus.ValidationFailed
+              : EnumAstNodeStatus.Invalid
           : success
             ? result == null
                 ? EnumAstNodeStatus.Unvalidated
                 : EnumAstNodeStatus.Validated
-            : validate
+            : validate && options.lenient !== true
               ? EnumAstNodeStatus.Invalid
               : EnumAstNodeStatus.ValidationFailed;
 

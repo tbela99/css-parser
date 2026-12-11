@@ -1183,7 +1183,7 @@ var Features;
      * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
      * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
      */
-    Features[Features["REMOVE_EMPTY"] = 2048] = "REMOVE_EMPTY";
+    Features[Features["REMOVE_EMPTY_RULES"] = 2048] = "REMOVE_EMPTY_RULES";
     /**
      * remove the `@charset` at-rules. set by default. replaces the deprecated option `removeCharset`
      */
@@ -1202,7 +1202,7 @@ var Features;
     Features[Features["KEEP_MIXINS"] = 16384] = "KEEP_MIXINS";
     /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
-     * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY}, {@link REMOVE_CHARSET},
+     * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
      * {@link REMOVE_DUPLICATE_DECLARATIONS}
      */
     Features[Features["DEFAULT"] = 16096] = "DEFAULT";

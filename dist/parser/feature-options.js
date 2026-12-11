@@ -23,7 +23,7 @@ const deprecatedOptions = [
     ["optimizeSelectors", Features.OPTIMIZE_SELECTORS, "OPTIMIZE_SELECTORS"],
     ["nestingRules", Features.EXPAND_NESTING_RULES, "EXPAND_NESTING_RULES", true],
     ["minifyAST", Features.MINIFY_AST, "MINIFY_AST"],
-    ["removeEmpty", Features.REMOVE_EMPTY, "REMOVE_EMPTY"],
+    ["removeEmpty", Features.REMOVE_EMPTY_RULES, "REMOVE_EMPTY_RULES"],
     ["removeCharset", Features.REMOVE_CHARSET, "REMOVE_CHARSET"],
     // only the boolean values are deprecated: a string or an array lists the properties whose duplicates are kept
     ["removeDuplicateDeclarations", Features.REMOVE_DUPLICATE_DECLARATIONS, "REMOVE_DUPLICATE_DECLARATIONS"],

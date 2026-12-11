@@ -80,10 +80,11 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
             // -moz-force-broken-image-icon: 0 | 1, glyph-orientation-vertical: auto | 0deg | 90deg | 0 | 90
             const result = transformSync(
                 ".a{-moz-force-broken-image-icon:1;glyph-orientation-vertical:90DEG}\n.b{-moz-force-broken-image-icon:2;glyph-orientation-vertical:45deg}",
-                { validation: true, src: "n.css" },
+                { validation: true, lenient: false, src: "n.css" },
             );
 
             // the validation threw `Unexpected syntax Number`. the declarations of .b are not valid: they are dropped
+            // (lenient: false)
             expect(result.code).equals(".a{-moz-force-broken-image-icon:1;glyph-orientation-vertical:90deg}");
             expect(result.errors.map((error) => error.message)).deep.equals([
                 "could not match syntax",

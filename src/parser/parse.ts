@@ -1255,7 +1255,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
             context = stack[stack.length - 1] ?? ast;
 
             if (
-                options.features! & Features.REMOVE_EMPTY &&
+                options.features! & Features.REMOVE_EMPTY_RULES &&
                 previousNode != null &&
                 arena.firstChild[previousNode] === 0 &&
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -2494,7 +2494,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
             context = stack[stack.length - 1] ?? ast;
 
             if (
-                options.features! & Features.REMOVE_EMPTY &&
+                options.features! & Features.REMOVE_EMPTY_RULES &&
                 previousNode != null &&
                 arena.firstChild[previousNode] === 0 &&
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.

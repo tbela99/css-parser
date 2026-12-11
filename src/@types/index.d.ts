@@ -333,7 +333,7 @@ export interface MinifyOptions {
     /**
      * Remove empty ast nodes
      *
-     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_EMPTY}
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_EMPTY_RULES}
      */
     removeEmpty?: boolean;
     /**
@@ -943,10 +943,10 @@ export declare interface RenderOptions {
      *
      * }
      * }`;
-     * const result = await transform(css, {features: Features.DEFAULT & ~Features.REMOVE_EMPTY});
+     * const result = await transform(css, {features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES});
      * ```
      *
-     * @deprecated use {@link features} with {@link Features.REMOVE_EMPTY}
+     * @deprecated use {@link features} with {@link Features.REMOVE_EMPTY_RULES}
      */
     removeEmpty?: boolean;
     /**
@@ -957,8 +957,8 @@ export declare interface RenderOptions {
     expandNestingRules?: boolean;
     /**
      * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
-     * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY}. the other
-     * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY}
+     * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY_RULES}. the other
+     * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY_RULES}
      * when the output is not minified (`minify: false`)
      */
     features?: Features;

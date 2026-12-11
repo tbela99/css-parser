@@ -841,7 +841,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *
      * const options: ParserOptions = {
      *
-     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Declaration: {
@@ -936,7 +936,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *
      * const options: ParserOptions = {
      *
-     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Rule: (arena: AstArena, node: AstRule): AstRule | null => {
@@ -1792,7 +1792,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *
      * const options: ParserOptions = {
      *
-     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Declaration: {
@@ -1887,7 +1887,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *
      * const options: ParserOptions = {
      *
-     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Rule: (arena: AstArena, node: AstRule): AstRule | null => {

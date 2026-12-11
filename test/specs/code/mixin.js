@@ -1724,9 +1724,9 @@ p {
 
             expect(parsed.errors.map((error) => error.message)).deep.equals(["unexpected token"]);
 
-            const evaluated = transformSync(css, { validation: true, features: Features.DEFAULT | Features.MIXINS });
+            const evaluated = transformSync(css, { validation: true, lenient: false, features: Features.DEFAULT | Features.MIXINS });
 
-            // the declaration that is not valid is dropped: its call is not evaluated
+            // the declaration that is not valid is dropped (lenient: false): its call is not evaluated
             expect(evaluated.code).equals("div{width:10px;margin:3px}");
             expect(evaluated.errors.map((error) => error.message)).deep.equals(["unexpected token"]);
         });

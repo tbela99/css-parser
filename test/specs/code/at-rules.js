@@ -1215,7 +1215,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
 `,
                 {
                     beautify: true,
-                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                     removeComments: false,
                     validation: true,
                 },
@@ -1240,7 +1240,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
 `,
                 {
                     beautify: true,
-                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                     validation: true,
                 },
             ).then((result) =>
@@ -1260,7 +1260,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
 }`,
                 {
                     beautify: true,
-                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                     validation: true,
                 },
             ).then((result) => expect(result.code).equals(``));
@@ -1280,7 +1280,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
   `,
                 {
                     beautify: true,
-                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                 },
             ).then((result) =>
                 expect(result.code).equals(`@media (4/3<=device-aspect-ratio<=16/9) {

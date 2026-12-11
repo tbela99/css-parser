@@ -71,10 +71,11 @@ width: 10px;
                 input: `.a {\n  content: "a" 10px;\n}\n.b {\n  content: "b c" 10px;\n}\n.c {\n  content: "x";\n}\n.d {\n  content: "y";\n}\n`,
                 src: "v.css",
                 validation: true,
+                lenient: false,
             });
 
             // the declarations of .b and .d are found in the cache: the errors are rebuilt with their own tokens. the
-            // declarations of .a and .b are not valid: they are dropped
+            // declarations of .a and .b are not valid: they are dropped (lenient: false)
             expect(result.code).equals('.c{content:"x"}.d{content:"y"}');
             expect(result.errors.map((error) => [error.action, error.message, error.location])).deep.equals([
                 ["drop", "unexpected token", ["v.css", 2, 16]],

@@ -49,7 +49,7 @@ With `resolveImport`, the stylesheets of the `@import` rules are loaded and incl
 
 Once the tree is built, these steps run in this order. Most of them are enabled by a flag of the `features` option.
 When `features` is not set, it is `Features.DEFAULT`:
-`COMPUTE_CALC_EXPRESSION | COMPUTE_SHORTHAND | COMPUTE_TRANSFORM | OPTIMIZE_SELECTORS | MINIFY_AST | REMOVE_EMPTY |
+`COMPUTE_CALC_EXPRESSION | COMPUTE_SHORTHAND | COMPUTE_TRANSFORM | OPTIMIZE_SELECTORS | MINIFY_AST | REMOVE_EMPTY_RULES |
 REMOVE_CHARSET | REMOVE_DUPLICATE_DECLARATIONS`.
 
 1. **Mixins** (`Features.MIXINS`): `@apply` and the custom functions are replaced by their result (see

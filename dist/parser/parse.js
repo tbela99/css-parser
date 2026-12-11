@@ -957,7 +957,7 @@ function doParseSync(tokenizer, options = {}) {
             arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
             const previousNode = stack.pop();
             context = stack[stack.length - 1] ?? ast;
-            if (options.features & Features.REMOVE_EMPTY &&
+            if (options.features & Features.REMOVE_EMPTY_RULES &&
                 previousNode != null &&
                 arena.firstChild[previousNode] === 0 &&
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -1920,7 +1920,7 @@ async function doParse(iter, options = {}) {
             arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
             const previousNode = stack.pop();
             context = stack[stack.length - 1] ?? ast;
-            if (options.features & Features.REMOVE_EMPTY &&
+            if (options.features & Features.REMOVE_EMPTY_RULES &&
                 previousNode != null &&
                 arena.firstChild[previousNode] === 0 &&
                 // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.

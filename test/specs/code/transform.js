@@ -465,7 +465,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
             return transform(nesting1, {
                 features: Features.DEFAULT,
                 beautify: true,
-                validation: true
+                validation: true,
+                lenient: false
             }).then((result) => expect(result.code).equals(``));
         });
 
@@ -493,7 +494,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
             return transform(nesting1, {
                 features: Features.DEFAULT,
                 beautify: true,
-                validation: true
+                validation: true,
+                lenient: false
             }).then((result) => expect(result.code).equals(``));
         });
 
@@ -691,6 +693,7 @@ transform: translate3d(0, 100%, 0);
             return transform(nesting1, {
                 beautify: true,
                 validation: true,
+                lenient: false,
                 removeDuplicateDeclarations: ['transform']
             }).then((result) => expect(result.code).equals(`.scale {
  transform: scaleY(-.5);

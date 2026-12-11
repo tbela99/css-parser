@@ -44,10 +44,11 @@ export function run(
             );
         });
         it("hwb #3", function () {
-            // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid
+            // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid. it is dropped
+            // when lenient is false
             return parse(`.hwb { color: hwb(195, 0%, 0%); 
             background-color: color-mix(in xyz-d50, #FF7F50 50%, #00FFFF 50%) ;
-            }`).then((result) =>
+            }`, { lenient: false }).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`.hwb {
  background-color: #bcccc2
 }`),
@@ -55,8 +56,9 @@ export function run(
         });
 
         it("hwb #4", function () {
-            // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid
-            return parse(`.hwb { color: hwb(195, 0%, 0%, 50%); }`).then((result) =>
+            // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid. it is dropped
+            // when lenient is false
+            return parse(`.hwb { color: hwb(195, 0%, 0%, 50%); }`, { lenient: false }).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`.hwb {
 }`),
             );
@@ -576,13 +578,21 @@ color: oklch(0.51975 0.17686 142.5);
     });
 
     it("lab(54.291, 80.805, 69.891) #47", function () {
-        // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid
+        // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid. it is preserved
+        // in lenient mode (the default), dropped otherwise
         return parse(`
 .selector {
 color: lab(54.291, 80.805, 69.891);
 `).then((result) =>
+            expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
+ color: lab(54.291,80.805,69.891)
+}`),
+        ).then(() => parse(`
+.selector {
+color: lab(54.291, 80.805, 69.891);
+`, { lenient: false }).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(``),
-        );
+        ));
     });
 
     it("lab(97.83 -12.04 62.08) #48", function () {
@@ -1379,7 +1389,7 @@ html { --color: green; }
             expect(
                 render(result.arena, result.ast, {
                     beautify: true,
-                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                     removeComments: false,
                 }).code,
             ).equals(`html {
@@ -1590,10 +1600,10 @@ color: light-dark(rgb(0 0 0), rgb(255 255 255));
  
 a {color:lch(from slateblue calc(l + 10%) c h) ;
 `,
-            { minify: false, validation: true },
+            { minify: false, validation: true, lenient: false },
         ).then(async (result) => {
             // adding a percentage to a number is not valid: the declaration is dropped when the declarations are
-            // validated, it is kept as it is written otherwise
+            // validated and lenient is false, it is kept as it is written otherwise
             expect(result.code).equals(``);
             expect((await transform(`a {color:lch(from slateblue calc(l + 10%) c h)}`, { minify: false })).code).equals(`a {
  color: lch(from #6a5acd calc(l + 10%) c h)
@@ -1803,10 +1813,11 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
             {
                 beautify: true,
                 validation: true,
+                lenient: false,
             },
         ).then(async (result) => {
-            // `l` is not a channel of hwb(): the declaration is dropped when the declarations are validated, it is kept
-            // as it is written otherwise
+            // `l` is not a channel of hwb(): the declaration is dropped when the declarations are validated and lenient
+            // is false, it is kept as it is written otherwise
             expect(result.code).equals(``);
             expect((await transform(`.foo{color:hwb(from peru h w calc(l * 0.5))}`, { beautify: true })).code).equals(`.foo {
  color: hwb(from peru h w calc(l*.5))
@@ -2223,14 +2234,25 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
                 // a color that contains an invalid color
                 ["color-mix(in srgb, red 10%, rgb(300 0 0 / 2 3))", "invalid number of arguments in rgb()"],
             ]) {
+                // the declaration is preserved in lenient mode (the default), dropped otherwise. the syntax is invalid:
+                // the error is reported with the action "drop" in both modes
                 for (const options of [{}, { validation: true, lenient: false }]) {
                     const result = transformSync(`.a{color:${color};width:1px}`, options);
 
-                    expect(result.code, color).equals(`.a{width:1px}`);
+                    if (options.lenient === false) {
+                        expect(result.code, color).equals(`.a{width:1px}`);
+                    } else {
+                        expect(result.code, color).match(/^\.a\{color:.+;width:1px\}$/);
+                    }
+
                     expect(
                         result.errors.map((error) => error.message),
                         color,
                     ).include(message);
+                    expect(
+                        result.errors.find((error) => error.message === message).action,
+                        color,
+                    ).equals("drop");
                 }
             }
         });
@@ -2384,7 +2406,8 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
                 [],
             ],
             // the rec2100 color spaces are not interpolation color spaces
-            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true }, "", ["could not match syntax", "invalid color"]],
+            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true }, ".a{color:color-mix(in rec2100-pq,red,blue)}", ["could not match syntax", "invalid color"]],
+            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true, lenient: false }, "", ["could not match syntax", "invalid color"]],
             // the other color spaces are converted
             [".a{color:color(display-p3-linear 1 0 0)}", {}, ".a{color:red}", []],
             [".a{color:color(from red display-p3-linear r g b)}", {}, ".a{color:red}", []],

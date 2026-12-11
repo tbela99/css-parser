@@ -1066,7 +1066,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
 
         for (const [option, value, flag, css] of [
             ["minifyAST", false, "MINIFY_AST", ".a{color:red}.a{width:1px}"],
-            ["removeEmpty", false, "REMOVE_EMPTY", ".a{}.b{color:red}"],
+            ["removeEmpty", false, "REMOVE_EMPTY_RULES", ".a{}.b{color:red}"],
             ["removeCharset", false, "REMOVE_CHARSET", '@charset "utf-8";.a{color:red}'],
             ["removeDuplicateDeclarations", false, "REMOVE_DUPLICATE_DECLARATIONS", ".a{color:red;color:blue}"],
             ["keepMixins", true, "KEEP_MIXINS", "@mixin --m{color:red}.a{@apply --m}"],
@@ -1102,7 +1102,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         });
 
         it("render() keeps the empty nodes when the output is not minified and the features are not set", function () {
-            const result = transformSync(".a{}.b{color:red}", { features: Features.DEFAULT & ~Features.REMOVE_EMPTY });
+            const result = transformSync(".a{}.b{color:red}", { features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES });
 
             expect(render(result.arena, result.ast, { minify: false }).code).equals(".a {\n}\n.b {\n color: red\n}");
             expect(render(result.arena, result.ast).code).equals(".b{color:red}");
