@@ -1856,3 +1856,61 @@ export function toPrecisionAngle(
 
     return angle;
 }
+
+/**
+ * 
+ * @param num 
+ * @returns 
+ */
+export function countDigits(num: number): number {
+  if (!Number.isFinite(num)) {
+    return Number.isNaN(num) ? 3 : (num < 0 ? 9 : 8);
+  }
+
+  // 1. Counts '-' sign for negative numbers AND -0
+  let length = +(num < 0 || (num === 0 && 1 / num < 0));
+  const abs = num < 0 ? -num : num;
+
+  // Exact 0 or -0 still needs its single '0' digit
+  if (abs === 0) {
+    return length + 1;
+  }
+
+  // 2. Integer digits (skip adding 1 if intPart === 0, e.g., 0.5 -> ".5")
+  const intPart = Math.trunc(abs);
+  if (intPart > 0) {
+    if (intPart < 10) length += 1;
+    else if (intPart < 100) length += 2;
+    else if (intPart < 1000) length += 3;
+    else if (intPart < 10000) length += 4;
+    else if (intPart < 100000) length += 5;
+    else if (intPart < 1000000) length += 6;
+    else if (intPart < 10000000) length += 7;
+    else if (intPart < 100000000) length += 8;
+    else if (intPart < 1000000000) length += 9;
+    else if (intPart < 10000000000) length += 10;
+    else if (intPart < 100000000000) length += 11;
+    else if (intPart < 1000000000000) length += 12;
+    else if (intPart < 10000000000000) length += 13;
+    else if (intPart < 100000000000000) length += 14;
+    else if (intPart < 1000000000000000) length += 15;
+    else length += 16;
+  }
+
+  // Fast exit for whole numbers (abs >= 1 with no decimals)
+  if (abs === intPart) return length;
+
+  // 3. Decimal point + fractional digits
+  length += 1; // '.'
+  let frac = abs - intPart;
+  let decimals = 0;
+
+  while (decimals < 15) {
+    frac *= 10;
+    decimals++;
+    const rounded = Math.round(frac);
+    if (Math.abs(frac - rounded) < 1e-9) break;
+  }
+
+  return length + decimals;
+}

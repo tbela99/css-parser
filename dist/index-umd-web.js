@@ -17275,7 +17275,9 @@
                     if (r[1] === 1) {
                         return r[0];
                     }
-                    return shortestFraction([a, b], r);
+                    const k = r[0] / r[1];
+                    const val = shortestFraction([a, b], r);
+                    return countDigits(k) <= 1 + countDigits(val[0]) + countDigits(val[1]) ? k : val;
             }
         }
         const l1 = typeof a === "number" ? [a, 1] : a;
@@ -18124,16 +18126,26 @@
                 terms.push([false, token]);
             }
         }
-        // a computed term that is 0 is dropped when there are other terms it can be added to: `1px - (var(--a) + 1px)` is
-        // `-1*var(--a)`, `0` would be a number, not a length. a zero that cannot be added to another term is kept, the sum
-        // is invalid: `0px + 1s`, `0 + 1px`
-        const kept = terms.filter(([, token]) => terms.length === 1 ||
-            !isZero(arena, token) ||
-            !terms.every(([, other]) => other === token || canAdd(arena, token, other)));
+        // a computed term that is 0 is dropped when a compatible term remains: `1px - (var(--a) + 1px)` is `-1*var(--a)`.
+        // zero numbers and zero percentages are always additive identities.
+        const kept = [];
+        for (let i = 0; i < terms.length; i++) {
+            const term = terms[i];
+            const token = term[1];
+            if (terms.length === 1 || !isZero(arena, token) || !canDropZeroTerm(arena, token, terms)) {
+                kept.push(term);
+            }
+        }
         // every term is 0: a term that is not a percentage is kept, `0%` does not change a sum. `calc(0% + 0px)` is `0px`
         if (kept.length === 0) {
-            kept.push(terms.find(([, token]) => arena.dataTypes[token] !== exports.EnumToken.PercentageTokenType) ??
-                terms[0]);
+            let term = terms[0];
+            for (let i = 0; i < terms.length; i++) {
+                if (arena.dataTypes[terms[i][1]] !== exports.EnumToken.PercentageTokenType) {
+                    term = terms[i];
+                    break;
+                }
+            }
+            kept.push(term);
         }
         const result = [];
         for (let i = 0; i < kept.length; i++) {
@@ -18206,8 +18218,7 @@
                     valid = false;
                     break;
                 }
-                result =
-                    result === null ? converted : doEvaluate(arena, result, converted, exports.EnumToken.Add, sumTerms);
+                result = result === null ? converted : doEvaluate(arena, result, converted, exports.EnumToken.Add, sumTerms);
                 if (arena.dataTypes[result] === exports.EnumToken.BinaryExpressionTokenType) {
                     valid = false;
                     break;
@@ -18221,8 +18232,7 @@
                 }
             }
         }
-        return (best ??
-            values.reduce((acc, curr) => doEvaluate(arena, acc, curr, exports.EnumToken.Add, sumTerms)));
+        return best ?? values.reduce((acc, curr) => doEvaluate(arena, acc, curr, exports.EnumToken.Add, sumTerms));
     }
     /**
      * evaluate arithmetic operation
@@ -18254,9 +18264,7 @@
             // the zero that is dropped: a zero percentage is dropped before a zero that is not a percentage,
             // `calc(0% + 0px)` is `0px`
             const dropRight = rZero && !(lZero && lType === exports.EnumToken.PercentageTokenType && rType !== exports.EnumToken.PercentageTokenType);
-            if ((lZero || rZero) &&
-                canAdd(arena, l, r) &&
-                (terms === null || fitsSum(arena, dropRight ? r : l, terms))) {
+            if ((lZero || rZero) && canAdd(arena, l, r) && (terms === null || fitsSum(arena, dropRight ? r : l, terms))) {
                 if (dropRight) {
                     return l;
                 }
@@ -18403,7 +18411,6 @@
             arena.spanLocation(token, l, r);
             return token;
         }
-        // @ts-ignore
         const val = compute$1(v1, v2, op);
         // the result inherits the unit of the dimension operand
         const base = lType === exports.EnumToken.NumberTokenType || lType === exports.EnumToken.IdenTokenType ? r : l;
@@ -18472,7 +18479,9 @@
         if (lType === exports.EnumToken.InfinityTokenType || lType === exports.EnumToken.NegativeInfinityTokenType) {
             if (rType === exports.EnumToken.InfinityTokenType || rType === exports.EnumToken.NegativeInfinityTokenType) {
                 // Infinity / Infinity Infinity - Infinity
-                if (op === exports.EnumToken.Div || (op === exports.EnumToken.Add && lType !== rType) || (op === exports.EnumToken.Sub && lType === rType)) {
+                if (op === exports.EnumToken.Div ||
+                    (op === exports.EnumToken.Add && lType !== rType) ||
+                    (op === exports.EnumToken.Sub && lType === rType)) {
                     arena.dataTypes[l] = exports.EnumToken.NaNTokenType;
                     return l;
                 }
@@ -18501,7 +18510,9 @@
             }
             if (sign === -1) {
                 arena.dataTypes[l] =
-                    lType === exports.EnumToken.InfinityTokenType ? exports.EnumToken.NegativeInfinityTokenType : exports.EnumToken.InfinityTokenType;
+                    lType === exports.EnumToken.InfinityTokenType
+                        ? exports.EnumToken.NegativeInfinityTokenType
+                        : exports.EnumToken.InfinityTokenType;
             }
             return isNumber ? l : defaultReturn();
         }
@@ -18563,7 +18574,8 @@
             // inlined: arena.setUnitString(token, "rad")
             arena.unit[token] = arena.internString("rad");
         }
-        else if (arena.dataTypes[token] === exports.EnumToken.AngleTokenType && arena.resolveString(arena.unit[token]) !== "rad") {
+        else if (arena.dataTypes[token] === exports.EnumToken.AngleTokenType &&
+            arena.resolveString(arena.unit[token]) !== "rad") {
             switch (arena.resolveString(arena.unit[token])) {
                 case "deg":
                     arena.numericValue[token] *= Math.PI / 180;
@@ -19257,6 +19269,24 @@
     function isZero(arena, token) {
         return (numericTokenTypes.has(arena.dataTypes[token]) && !arena.hasFraction(token) && arena.numericValue[token] === 0);
     }
+    function canDropZeroTerm(arena, zero, terms) {
+        const type = arena.dataTypes[zero];
+        if (type === exports.EnumToken.NumberTokenType || type === exports.EnumToken.PercentageTokenType) {
+            return true;
+        }
+        for (let i = 0; i < terms.length; i++) {
+            const term = terms[i][1];
+            if (term === zero ||
+                arena.dataTypes[term] === exports.EnumToken.NumberTokenType ||
+                arena.dataTypes[term] === exports.EnumToken.PercentageTokenType) {
+                continue;
+            }
+            if (canAdd(arena, zero, term)) {
+                return true;
+            }
+        }
+        return false;
+    }
     /**
      * true if a zero can be added to every term of a sum: it is dropped without changing the type of the sum
      * @param arena
@@ -19366,7 +19396,8 @@
             isOp = opList.includes(typ === exports.EnumToken.Plus ? exports.EnumToken.Add : typ);
             if (isOp ||
                 typ === exports.EnumToken.Star ||
-                (typ === exports.EnumToken.LiteralTokenType && ops.includes(arena.resolveString(arena.stringValue[tokens[i]])))) {
+                (typ === exports.EnumToken.LiteralTokenType &&
+                    ops.includes(arena.resolveString(arena.stringValue[tokens[i]])))) {
                 const op = isOp
                     ? typ === exports.EnumToken.Plus
                         ? exports.EnumToken.Add
@@ -51510,6 +51541,74 @@
             angle += 360;
         }
         return angle;
+    }
+    /**
+     *
+     * @param num
+     * @returns
+     */
+    function countDigits(num) {
+        if (!Number.isFinite(num)) {
+            return Number.isNaN(num) ? 3 : (num < 0 ? 9 : 8);
+        }
+        // 1. Counts '-' sign for negative numbers AND -0
+        let length = +(num < 0 || (num === 0 && 1 / num < 0));
+        const abs = num < 0 ? -num : num;
+        // Exact 0 or -0 still needs its single '0' digit
+        if (abs === 0) {
+            return length + 1;
+        }
+        // 2. Integer digits (skip adding 1 if intPart === 0, e.g., 0.5 -> ".5")
+        const intPart = Math.trunc(abs);
+        if (intPart > 0) {
+            if (intPart < 10)
+                length += 1;
+            else if (intPart < 100)
+                length += 2;
+            else if (intPart < 1000)
+                length += 3;
+            else if (intPart < 10000)
+                length += 4;
+            else if (intPart < 100000)
+                length += 5;
+            else if (intPart < 1000000)
+                length += 6;
+            else if (intPart < 10000000)
+                length += 7;
+            else if (intPart < 100000000)
+                length += 8;
+            else if (intPart < 1000000000)
+                length += 9;
+            else if (intPart < 10000000000)
+                length += 10;
+            else if (intPart < 100000000000)
+                length += 11;
+            else if (intPart < 1000000000000)
+                length += 12;
+            else if (intPart < 10000000000000)
+                length += 13;
+            else if (intPart < 100000000000000)
+                length += 14;
+            else if (intPart < 1000000000000000)
+                length += 15;
+            else
+                length += 16;
+        }
+        // Fast exit for whole numbers (abs >= 1 with no decimals)
+        if (abs === intPart)
+            return length;
+        // 3. Decimal point + fractional digits
+        length += 1; // '.'
+        let frac = abs - intPart;
+        let decimals = 0;
+        while (decimals < 15) {
+            frac *= 10;
+            decimals++;
+            const rounded = Math.round(frac);
+            if (Math.abs(frac - rounded) < 1e-9)
+                break;
+        }
+        return length + decimals;
     }
 
     /**

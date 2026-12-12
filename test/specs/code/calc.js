@@ -891,8 +891,8 @@ p {
                 ["calc(1s / 500ms)", "2"],
                 ["calc(90deg / 1turn)", ".25"],
                 ["calc(1in / 1px)", "96"],
-                ["calc(1em / 2em)", "calc(.5)"],
-                ["calc(10% / 20%)", "calc(.5)"],
+                ["calc(1em / 2em)", ".5"],
+                ["calc(10% / 20%)", ".5"],
                 ["calc(1kHz / 500Hz)", "2"],
                 ["calc(1x / 96dpi)", "1"],
                 ["calc(45deg / 1deg * 1px)", "45px"],
@@ -1119,9 +1119,8 @@ p {
             }
         });
 
-        // a zero dimension or a zero percentage is dropped from a sum when it can be added to the other terms: the
-        // same type (`0px + 1em`), or a percentage and a dimension (`0% + 1px`). the terms that cannot be added are
-        // kept, the sum is invalid
+        // a zero number or percentage is dropped from a sum. a zero dimension is dropped when the sum contains a
+        // compatible dimension or unknown term; incompatible concrete dimensions do not block it.
         it("zero terms of a sum #59", function () {
             const cases = [
                 ["calc(0% + 1px)", "1px"],
@@ -1138,15 +1137,20 @@ p {
                 ["calc(1vw - 0%)", "1vw"],
                 ["calc(0px + 1em + 1px)", "calc(1em + 1px)"],
                 ["calc(1em + 0px + 1vw)", "calc(1em + 1vw)"],
+                ["calc(0in + 2px + 4vh)", "calc(2px + 4vh)"],
+                ["calc(0in + 2px + 3deg)", "calc(2px + 3deg)"],
+                ["calc(0in + 3deg + 2px)", "calc(2px + 3deg)"],
+                ["calc(0in + 3deg + pi/6 * 1rad + 2px)", "calc(2px + 33deg)"],
                 ["calc((0px + 1em) * 2)", "2em"],
                 ["calc(2 * (0px + 1em))", "2em"],
                 ["min(0px + 1em, 2px)", "min(1em,2px)"],
                 ["calc(0px + 0em)", "0"],
+                ["calc((1 + 2px) + (-1 + 3px))", "5px"],
                 ["calc(0px - var(--a))", "calc(-1*var(--a))"],
-                // the terms that cannot be added are kept
+                // zero dimensions whose types are not compatible with the sum are kept
                 ["calc(0px + 1s)", "calc(0px + 1s)"],
-                ["calc(0 + 1px)", "calc(0 + 1px)"],
-                ["calc(1px - 0)", "calc(1px - 0)"],
+                ["calc(0 + 1px)", "1px"],
+                ["calc(1px - 0)", "1px"],
                 ["calc(0s + 3% + 10px)", "calc(0s + 3% + 10px)"],
                 ["calc(3% + 0s - 0rem)", "calc(3% + 0s - 0rem)"],
                 ["calc(1px - 0%)", "1px"],
@@ -1205,12 +1209,12 @@ p {
             const cases = [
                 ["flex-grow:calc(100/3)", "flex-grow:calc(100/3)"],
                 ["flex-grow:min(100/3,50)", "flex-grow:calc(100/3)"],
-                ["flex-grow:min(40.857657/6,10)", "flex-grow:calc(6.80961)"],
+                ["flex-grow:min(40.857657/6,10)", "flex-grow:6.80961"],
                 ["width:calc(10px/3)", "width:calc(10px/3)"],
                 ["flex-grow:calc(100/4)", "flex-grow:25"],
                 ["flex-grow:calc(2.5/0.5)", "flex-grow:5"],
-                ["flex-grow:calc(1.2/0.5)", "flex-grow:calc(2.4)"],
-                ["flex-grow:calc(3/6)", "flex-grow:calc(.5)"],
+                ["flex-grow:calc(1.2/0.5)", "flex-grow:2.4"],
+                ["flex-grow:calc(3/6)", "flex-grow:.5"],
             ];
 
             for (const [input, output] of cases) {

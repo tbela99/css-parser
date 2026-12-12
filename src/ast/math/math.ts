@@ -1,4 +1,4 @@
-import { minifyNumber } from "../../syntax/syntax.ts";
+import { countDigits, minifyNumber } from "../../syntax/syntax.ts";
 import { EnumToken } from "../types.ts";
 
 /**
@@ -41,7 +41,7 @@ export function compute(
     a: number | Fraction,
     b: number | Fraction,
     op: EnumToken.Add | EnumToken.Sub | EnumToken.Mul | EnumToken.Div,
-): number | Fraction {
+): number | Fraction | [number, number] {
     // NaN and the infinities are not fractions
     if ((typeof a === "number" && !Number.isFinite(a)) || (typeof b === "number" && !Number.isFinite(b))) {
         const x: number = typeof a === "number" ? a : a[0] / a[1];
@@ -77,7 +77,10 @@ export function compute(
                     return r[0];
                 }
 
-                return shortestFraction([a, b], r);
+                const k: number = r[0] / r[1];
+                const val = shortestFraction([a, b], r);
+
+                return countDigits(k) <= 1 + countDigits(val[0]) + countDigits(val[1]) ? k : val;
         }
     }
 

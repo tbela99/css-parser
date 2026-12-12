@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { minifyNumber } from '../../syntax/syntax.js';
+import { countDigits, minifyNumber } from '../../syntax/syntax.js';
 import { EnumToken } from '../types.js';
 
 function gcd(x, y) {
@@ -62,7 +62,9 @@ function compute(a, b, op) {
                 if (r[1] === 1) {
                     return r[0];
                 }
-                return shortestFraction([a, b], r);
+                const k = r[0] / r[1];
+                const val = shortestFraction([a, b], r);
+                return countDigits(k) <= 1 + countDigits(val[0]) + countDigits(val[1]) ? k : val;
         }
     }
     const l1 = typeof a === "number" ? [a, 1] : a;

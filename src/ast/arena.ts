@@ -54,13 +54,7 @@ import { parseString } from "../parser/parse.ts";
 import { renderValue } from "../printer/render.ts";
 import type { CodeUnits } from "../parser/utils/codes.ts";
 import type { SourceText } from "../parser/input.ts";
-import {
-    StringBuilder,
-    type StringDerived,
-    type StringFlag,
-    StringTable,
-    type StringTableData,
-} from "./strings.ts";
+import { StringBuilder, type StringDerived, type StringFlag, StringTable, type StringTableData } from "./strings.ts";
 
 /**
  * position of the structured token fields in the children list
@@ -2454,7 +2448,8 @@ export class Arena {
 
         const capacity: number = next + Math.max(64, next >> 5);
         const columns: ArenaColumns = createColumns(capacity);
-        const { dataTypes, parents, nextSibling, previousSibling, firstToken, lastToken, firstChild, lastChild } = columns;
+        const { dataTypes, parents, nextSibling, previousSibling, firstToken, lastToken, firstChild, lastChild } =
+            columns;
         const { name, stringValue, numericValue, unit, flags, colorType, spans32 } = columns;
         const nodeErrors: Map<number, ErrorDescription[]> = new Map();
         const used: Uint8Array = new Uint8Array(this.stringTable.count);
