@@ -12844,6 +12844,11 @@
     		status: "obsolete",
     		type: "number"
     	},
+    	"-o-min-device-pixel-ratio": {
+    		category: "-o-",
+    		status: "obsolete",
+    		type: "number"
+    	},
     	"-webkit-device-pixel-ratio": {
     		category: "-webkit-",
     		equivalent: "resolution",
@@ -16212,6 +16217,7 @@
     	"-webkit-padding-before": "padding-block-start",
     	"-webkit-padding-end": "padding-inline-end",
     	"-webkit-padding-start": "padding-inline-start",
+    	"-o-min-device-pixel-ratio": "min-resolution",
     	"-webkit-min-device-pixel-ratio": "min-resolution",
     	"-webkit-max-device-pixel-ratio": "max-resolution",
     	"-webkit-font-smoothing": "font-smooth",

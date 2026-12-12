@@ -275,6 +275,7 @@
     "-webkit-padding-before": "padding-block-start",
     "-webkit-padding-end": "padding-inline-end",
     "-webkit-padding-start": "padding-inline-start",
+    "-o-min-device-pixel-ratio": "min-resolution",
     "-webkit-min-device-pixel-ratio": "min-resolution",
     "-webkit-max-device-pixel-ratio": "max-resolution",
     "-webkit-font-smoothing": "font-smooth",

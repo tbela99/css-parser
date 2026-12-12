@@ -3492,6 +3492,11 @@ var mediaFeatures = {
 		status: "obsolete",
 		type: "number"
 	},
+	"-o-min-device-pixel-ratio": {
+		category: "-o-",
+		status: "obsolete",
+		type: "number"
+	},
 	"-webkit-device-pixel-ratio": {
 		category: "-webkit-",
 		equivalent: "resolution",

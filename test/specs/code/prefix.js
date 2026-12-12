@@ -386,6 +386,14 @@ a {
             );
         });
 
+        it("Opera min-device-pixel-ratio media feature", function () {
+            const features = Features.DEFAULT | Features.REMOVE_PREFIXES;
+            const css = "@media (-o-min-device-pixel-ratio: 2) {.image {color: red}}";
+            const standardCss = "@media (min-resolution: 2dppx) {.image {color: red}}";
+
+            expect(transformSync(css, { features }).code).equals(transformSync(standardCss, { features }).code);
+        });
+
         it("do not mix #7", function () {
             const result = transformSync(
                 `
