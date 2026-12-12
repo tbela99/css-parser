@@ -37,7 +37,7 @@ const options: TransformOptions = {
 
     validation: true,
     beautify: true,
-    removeDuplicateDeclarations: 'height'
+    preserveDeclarations: 'height'
 };
 
 const css = `

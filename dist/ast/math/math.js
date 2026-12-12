@@ -9,14 +9,16 @@ import { minifyNumber } from '../../syntax/syntax.js';
 import { EnumToken } from '../types.js';
 
 function gcd(x, y) {
-    x = Math.abs(x);
-    y = Math.abs(y);
+    x = x < 0 ? -x : x;
+    y = y < 0 ? -y : y;
     if (x === y) {
         return x;
     }
     let t;
     if (y > x) {
-        [x, y] = [y, x];
+        t = x;
+        x = y;
+        y = t;
     }
     while (y) {
         t = y;
@@ -26,15 +28,14 @@ function gcd(x, y) {
     return x;
 }
 /**
- * compute an arithmetic operation. fractions are returned when shorter than the decimal value
+ * compute an arithmetic operation. non-integer quotients are kept as fractions
  * @param a
  * @param b
  * @param op
  */
 function compute(a, b, op) {
     // NaN and the infinities are not fractions
-    if ((typeof a === "number" && !Number.isFinite(a)) ||
-        (typeof b === "number" && !Number.isFinite(b))) {
+    if ((typeof a === "number" && !Number.isFinite(a)) || (typeof b === "number" && !Number.isFinite(b))) {
         const x = typeof a === "number" ? a : a[0] / a[1];
         const y = typeof b === "number" ? b : b[0] / b[1];
         switch (op) {
@@ -61,9 +62,7 @@ function compute(a, b, op) {
                 if (r[1] === 1) {
                     return r[0];
                 }
-                const result = a / b;
-                const r2 = minifyNumber(r[0]) + "/" + minifyNumber(r[1]);
-                return minifyNumber(result).length < r2.length ? result : [r[0], r[1]];
+                return shortestFraction([a, b], r);
         }
     }
     const l1 = typeof a === "number" ? [a, 1] : a;
@@ -93,20 +92,41 @@ function compute(a, b, op) {
     if (a2[1] === 1) {
         return a2[0];
     }
-    const result = a2[0] / a2[1];
-    return minifyNumber(result).length <= minifyNumber(a2[0]).length + 1 + minifyNumber(a2[1]).length
-        ? result
-        : [a2[0], a2[1]];
+    return shortestFraction([l2, r2], a2);
 }
 function rem(...a) {
     if (a.some((i) => !Number.isInteger(i))) {
-        return a.reduce((a, b) => Math.max(a, String(b).split(".")[1]?.length ?? 0), 0);
+        return a.reduce((max, value) => {
+            const [mantissa, exponent] = String(value).toLowerCase().split("e");
+            const decimals = mantissa.split(".")[1]?.length ?? 0;
+            return Math.max(max, decimals - Number(exponent ?? 0), 0);
+        }, 0);
     }
     return 0;
 }
 function simplify(a, b) {
-    const g = gcd(a, b);
-    return g > 1 ? [a / g, b / g] : [a, b];
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) {
+        return [a, b];
+    }
+    if (b < 0) {
+        a = -a;
+        b = -b;
+    }
+    const scale = Math.pow(10, rem(a, b));
+    const numerator = Math.round(a * scale);
+    const denominator = Math.round(b * scale);
+    if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator) || denominator === 0) {
+        const g = gcd(a, b);
+        return g > 1 ? [a / g, b / g] : [a, b];
+    }
+    const g = gcd(numerator, denominator);
+    const fraction = g > 1 ? [numerator / g, denominator / g] : [numerator, denominator];
+    return fraction[1] === 1 ? fraction : shortestFraction([a, b], fraction);
+}
+function shortestFraction(original, reduced) {
+    const originalLength = minifyNumber(original[0]).length + minifyNumber(original[1]).length;
+    const reducedLength = minifyNumber(reduced[0]).length + minifyNumber(reduced[1]).length;
+    return originalLength < reducedLength ? original : reduced;
 }
 
 export { compute, gcd, rem, simplify };

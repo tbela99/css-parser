@@ -1101,6 +1101,28 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             ).equals(".a{color:red;color:blue;width:1px;width:2px}");
         });
 
+        it("preserveDeclarations keeps only the listed duplicate declarations", function () {
+            const css = ".a{color:red;color:blue;width:1px;width:2px}";
+
+            for (const preserveDeclarations of ["color", ["color"]]) {
+                const result = transformSync(css, {
+                    preserveDeclarations,
+                    features: Features.DEFAULT | Features.REMOVE_DUPLICATE_DECLARATIONS,
+                });
+
+                expect(result.code).equals(".a{color:red;color:blue;width:2px}");
+                expect(result.errors).deep.equals([]);
+            }
+        });
+
+        it("preserveDeclarations keeps duplicate modern color declarations", function () {
+            const css = ".color { color: lch(from red l c min(h, 10deg)); color: lch(from red l c calc(h + 10)); }";
+            const result = transformSync(css, { preserveDeclarations: ["color"] });
+
+            expect(result.code.match(/color:/g)).to.have.lengthOf(2);
+            expect(result.errors).deep.equals([]);
+        });
+
         it("render() keeps the empty nodes when the output is not minified and the features are not set", function () {
             const result = transformSync(".a{}.b{color:red}", { features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES });
 

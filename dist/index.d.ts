@@ -1168,8 +1168,9 @@ declare enum Features {
     REMOVE_CHARSET = 4096,
     /**
      * remove the duplicate and overridden declarations. set by default. the properties listed in
-     * {@link ParserOptions.removeDuplicateDeclarations} (a string or an array of strings) keep their duplicate
-     * declarations. replaces the deprecated boolean values of the option `removeDuplicateDeclarations`
+     * {@link ParserOptions.preserveDeclarations} or {@link ParserOptions.removeDuplicateDeclarations} (a string or an
+     * array of strings) keep their duplicate declarations. replaces the deprecated boolean values of the option
+     * `removeDuplicateDeclarations`
      */
     REMOVE_DUPLICATE_DECLARATIONS = 8192,
     /**
@@ -7729,6 +7730,10 @@ declare class SourceFile {
  */
 export declare interface PropertyListOptions {
     /**
+     * the declarations whose duplicates are kept when {@link Features.REMOVE_DUPLICATE_DECLARATIONS} is enabled
+     */
+    preserveDeclarations?: string | string[];
+    /**
      * the properties whose duplicate declarations are kept (a string or an array of strings). the duplicate declarations
      * are removed with {@link Features.REMOVE_DUPLICATE_DECLARATIONS}
      *
@@ -9261,7 +9266,8 @@ interface MinifyOptions {
      */
     fastMode?: boolean;
     /**
-     * Remove duplicate declarations from the same rule. if passed as a string array, duplicated declarations are removed, except for those in the array
+     * Remove duplicate declarations from the same rule. {@link preserveDeclarations} keeps the declarations of the listed properties when
+     * {@link Features.REMOVE_DUPLICATE_DECLARATIONS} is enabled.
      *
      *
      * ```ts
@@ -9282,21 +9288,34 @@ interface MinifyOptions {
      *
      *     beautify: true,
      *     validation: true,
-     *     removeDuplicateDeclarations: ['width']
+     *     preserveDeclarations: ['width']
      * }
      * );
      *
      * console.log(result.code);
      * ```
      *
-     * the duplicate declarations are removed with {@link Features.REMOVE_DUPLICATE_DECLARATIONS}, set by default. a string
-     * or an array of strings lists the properties whose duplicate declarations are kept. the boolean values are
-     * deprecated
+     * the duplicate declarations are removed with {@link Features.REMOVE_DUPLICATE_DECLARATIONS}, set by default.
+     * {@link preserveDeclarations} lists the properties whose duplicate declarations are kept. the boolean values of
+     * `removeDuplicateDeclarations` are deprecated; its string and array values remain supported.
      *
      * @deprecated `true` and `false` are deprecated: use {@link ParserOptions.features} with
      * {@link Features.REMOVE_DUPLICATE_DECLARATIONS}. a string or an array of strings is not deprecated
      */
     removeDuplicateDeclarations?: boolean | string | string[];
+    /**
+     * Preserve every declaration of the provided properties when duplicate removal is enabled.
+     *
+     * ```ts
+     * import {transformSync} from '@tbela99/css-parser';
+     *
+     * const result = transformSync('.a { color: red; color: blue; width: 1px; width: 2px }', {
+     *     preserveDeclarations: ['color']
+     * });
+     * // .a{color:red;color:blue;width:2px}
+     * ```
+     */
+    preserveDeclarations?: string | string[];
     /**
      * Compute shorthand properties
      *

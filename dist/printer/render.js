@@ -1821,10 +1821,13 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             const numerator = arena.firstChild[token];
             // inlined: arena.denominator(token)
             const denominator = arena.lastChild[token];
-            const fraction = renderValue(arena, numerator) + "/" + renderValue(arena, denominator);
-            if (arena.numericValue[denominator] !== 0) {
-                const value = minifyNumber(arena.numericValue[numerator] / arena.numericValue[denominator]);
-                if (value.length <= fraction.length) {
+            const fraction = renderValue(arena, numerator, options, cache) + "/" + renderValue(arena, denominator, options, cache);
+            const numeratorValue = arena.numericValue[numerator];
+            const denominatorValue = arena.numericValue[denominator];
+            if (denominatorValue !== 0) {
+                const value = minifyNumber(numeratorValue / denominatorValue);
+                const fractionLength = minifyNumber(numeratorValue).length + 1 + minifyNumber(denominatorValue).length;
+                if (value.length <= fractionLength) {
                     return value;
                 }
             }
@@ -1842,17 +1845,24 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             return "/";
         case EnumToken.WrappedValuesTokenType:
             return "{" + renderList(arena, arena.firstToken[token], options, cache) + "}";
-        case EnumToken.ColorTokenType: {
+        case EnumToken.ColorTokenType:
+        case EnumToken.ImageFunctionTokenType: {
+            const isColorToken = arena.dataTypes[token] === EnumToken.ColorTokenType;
+            const isLightDark = (isColorToken && arena.colorType[token] === ColorType.LIGHT_DARK) ||
+                (!isColorToken && equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "light-dark"));
             // the arguments of the color do not match its syntax: it is rendered as written, it is not converted nor
             // minified. `rgb(300 0 0 / 2 3)` is not `#12c0000`
-            if (isInvalidColor(arena, token)) {
+            if (isColorToken && isInvalidColor(arena, token)) {
                 return (arena.resolveString(arena.stringValue[token]) +
                     "(" +
                     renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
                     ")");
             }
-            if (arena.colorType[token] === ColorType.LIGHT_DARK ||
-                (arena.firstToken[token] !== 0 && options.convertColor === false && arena.tokenCount(token) === 2)) {
+            if (isLightDark ||
+                (isColorToken &&
+                    arena.firstToken[token] !== 0 &&
+                    options.convertColor === false &&
+                    arena.tokenCount(token) === 2)) {
                 let result = "";
                 // the rendered arguments
                 const values = [];
@@ -1902,8 +1912,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 // `light-dark(red, #f00)` is `red`, `light-dark(url(a.png), url('a.png'))` is `url(a.png)`,
                 // `light-dark(var(--a), var(--a))` is `var(--a)`. the values are not minified in the conditions of
                 // `@supports` and `supports()`: `light-dark()` is kept
-                if (arena.dataTypes[token] === EnumToken.ColorTokenType &&
-                    arena.colorType[token] === ColorType.LIGHT_DARK &&
+                if (isLightDark &&
                     replaceable &&
                     values.length === 2 &&
                     values[0] === values[1]) {
@@ -1911,7 +1920,9 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 }
                 return arena.resolveString(arena.stringValue[token]) + "(" + result + ")";
             }
-            return renderColor(arena, token, options, cache, reducer);
+            if (isColorToken) {
+                return renderColor(arena, token, options, cache, reducer);
+            }
         }
         case EnumToken.UrlFunctionTokenType:
             if (options.minifyValues && arena.dataTypes[token] === EnumToken.UrlFunctionTokenType) {
@@ -1934,7 +1945,6 @@ function renderToken(arena, token, options, cache, reducer, errors) {
         case EnumToken.ParensTokenType:
         case EnumToken.FunctionTokenType:
         case EnumToken.MathFunctionTokenType:
-        case EnumToken.ImageFunctionTokenType:
             if (options.minifyValues && arena.dataTypes[token] === EnumToken.ImageFunctionTokenType) {
                 const slice = arena.tokens(token);
                 switch (arena.resolveString(arena.stringValue[token])) {

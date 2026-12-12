@@ -2433,12 +2433,17 @@ function renderToken(
             const numerator: Token = arena.firstChild[token];
             // inlined: arena.denominator(token)
             const denominator: Token = arena.lastChild[token];
-            const fraction: string = renderValue(arena, numerator) + "/" + renderValue(arena, denominator);
+            const fraction: string =
+                renderValue(arena, numerator, options, cache) + "/" + renderValue(arena, denominator, options, cache);
+            const numeratorValue: number = arena.numericValue[numerator];
+            const denominatorValue: number = arena.numericValue[denominator];
 
-            if (arena.numericValue[denominator] !== 0) {
-                const value: string = minifyNumber(arena.numericValue[numerator] / arena.numericValue[denominator]);
+            if (denominatorValue !== 0) {
+                const value: string = minifyNumber(numeratorValue / denominatorValue);
+                const fractionLength: number =
+                    minifyNumber(numeratorValue).length + 1 + minifyNumber(denominatorValue).length;
 
-                if (value.length <= fraction.length) {
+                if (value.length <= fractionLength) {
                     return value;
                 }
             }
@@ -2463,10 +2468,16 @@ function renderToken(
         case EnumToken.WrappedValuesTokenType:
             return "{" + renderList(arena, arena.firstToken[token], options, cache) + "}";
 
-        case EnumToken.ColorTokenType: {
+        case EnumToken.ColorTokenType:
+        case EnumToken.ImageFunctionTokenType: {
+            const isColorToken: boolean = arena.dataTypes[token] === EnumToken.ColorTokenType;
+            const isLightDark: boolean =
+                (isColorToken && arena.colorType[token] === ColorType.LIGHT_DARK) ||
+                (!isColorToken && equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "light-dark"));
+
             // the arguments of the color do not match its syntax: it is rendered as written, it is not converted nor
             // minified. `rgb(300 0 0 / 2 3)` is not `#12c0000`
-            if (isInvalidColor(arena, token)) {
+            if (isColorToken && isInvalidColor(arena, token)) {
                 return (
                     arena.resolveString(arena.stringValue[token]) +
                     "(" +
@@ -2476,8 +2487,11 @@ function renderToken(
             }
 
             if (
-                arena.colorType[token] === ColorType.LIGHT_DARK ||
-                (arena.firstToken[token] !== 0 && options.convertColor === false && arena.tokenCount(token) === 2)
+                isLightDark ||
+                (isColorToken &&
+                    arena.firstToken[token] !== 0 &&
+                    options.convertColor === false &&
+                    arena.tokenCount(token) === 2)
             ) {
                 let result: string = "";
                 // the rendered arguments
@@ -2539,8 +2553,7 @@ function renderToken(
                 // `light-dark(var(--a), var(--a))` is `var(--a)`. the values are not minified in the conditions of
                 // `@supports` and `supports()`: `light-dark()` is kept
                 if (
-                    arena.dataTypes[token] === EnumToken.ColorTokenType &&
-                    arena.colorType[token] === ColorType.LIGHT_DARK &&
+                    isLightDark &&
                     replaceable &&
                     values.length === 2 &&
                     values[0] === values[1]
@@ -2551,7 +2564,9 @@ function renderToken(
                 return arena.resolveString(arena.stringValue[token]) + "(" + result + ")";
             }
 
-            return renderColor(arena, token, options, cache, reducer, errors);
+            if (isColorToken) {
+                return renderColor(arena, token, options, cache, reducer, errors);
+            }
         }
 
         case EnumToken.UrlFunctionTokenType:
@@ -2579,7 +2594,6 @@ function renderToken(
         case EnumToken.ParensTokenType:
         case EnumToken.FunctionTokenType:
         case EnumToken.MathFunctionTokenType:
-        case EnumToken.ImageFunctionTokenType:
             if (options.minifyValues && arena.dataTypes[token] === EnumToken.ImageFunctionTokenType) {
                 const slice: Token[] = arena.tokens(token);
 

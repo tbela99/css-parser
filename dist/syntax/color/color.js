@@ -5,6 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
+import { evaluate } from '../../ast/math/expression.js';
 import { ColorType, EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
 import { hdrColorTypes, colorFuncColorSpace } from '../constants.js';
 import { rgb2RgbToken, srgb2rgb } from './rgb.js';
@@ -256,7 +257,23 @@ function colorFunctionValues(arena, token) {
         return null;
     }
     const colorSpace = components.shift();
-    const values = components.map((val) => getNumber(arena, val));
+    const values = [];
+    for (let component of components) {
+        if (arena.dataTypes[component] === EnumToken.MathFunctionTokenType) {
+            const result = evaluate(arena, [component]);
+            if (result.length !== 1) {
+                return null;
+            }
+            component = result[0];
+        }
+        if (arena.dataTypes[component] !== EnumToken.NumberTokenType &&
+            arena.dataTypes[component] !== EnumToken.PercentageTokenType &&
+            (arena.dataTypes[component] !== EnumToken.IdenTokenType ||
+                !equalsIgnoreCase(arena.resolveString(arena.stringValue[component]), "none"))) {
+            return null;
+        }
+        values.push(getNumber(arena, component));
+    }
     const space = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
     const alpha = values.length > 3 ? values[3] : null;
     // the lab and lch color spaces: the channels have the ranges of lab(), oklab(), lch() and oklch()

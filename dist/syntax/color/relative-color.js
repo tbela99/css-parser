@@ -148,7 +148,9 @@ function parseRelativeColorComponents(arena, relativeKeys, original, rExp, gExp,
         }
     }
     // @ts-ignore
-    if (arena.dataTypes[result?.alpha] == EnumToken.NumberTokenType && arena.numericValue[result.alpha] === 1) {
+    if (result != null &&
+        arena.dataTypes[result.alpha] === EnumToken.NumberTokenType &&
+        arena.numericValue[result.alpha] === 1) {
         // @ts-ignore
         const { alpha, ...components } = result;
         return components;
@@ -187,12 +189,9 @@ function getValue(arena, t, converted, component) {
 function computeComponentValue(arena, expr, values) {
     for (const object of [values, expr]) {
         if ("h" in object) {
-            // normalize hue
             // inlined: arena.walkValues([object.h as Token])
             for (const k of new ValueWalker(arena, [object.h])) {
-                if (arena.dataTypes[k] === EnumToken.AngleTokenType && arena.resolveString(arena.unit[k]) === "deg") {
-                    arena.dataTypes[k] = EnumToken.NumberTokenType;
-                }
+                normalizeHueValue(arena, k);
             }
         }
     }
@@ -235,6 +234,32 @@ function computeComponentValue(arena, expr, values) {
         }
     }
     return expr;
+}
+function normalizeHueValue(arena, token) {
+    if (arena.dataTypes[token] !== EnumToken.AngleTokenType) {
+        return;
+    }
+    const unit = arena.resolveString(arena.lowerStringId(arena.unit[token]));
+    let value = getNumber(arena, token);
+    switch (unit) {
+        case "deg":
+            break;
+        case "rad":
+            value *= 180 / Math.PI;
+            break;
+        case "grad":
+            value *= 0.9;
+            break;
+        case "turn":
+            value *= 360;
+            break;
+        default:
+            return;
+    }
+    arena.setFraction(token, null);
+    arena.numericValue[token] = value;
+    arena.unit[token] = 0;
+    arena.dataTypes[token] = EnumToken.NumberTokenType;
 }
 /**
  * allocate a number token with the location of another token

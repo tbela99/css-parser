@@ -1,5 +1,6 @@
 import type { Token } from "../../@types/index.d.ts";
 import type { AstArena } from "../../ast/arena.ts";
+import { evaluate } from "../../ast/math/expression.ts";
 import { ColorType, EnumAstNodeStatus, EnumToken } from "../../ast/types.ts";
 import { hdrColorTypes } from "../constants.ts";
 import { rgb2RgbToken, srgb2rgb } from "./rgb.ts";
@@ -368,7 +369,31 @@ function colorFunctionValues(arena: AstArena, token: Token): ColorValues | null 
     }
 
     const colorSpace: Token = components.shift() as Token;
-    const values: number[] = components.map((val: Token) => getNumber(arena, val));
+    const values: number[] = [];
+
+    for (let component of components) {
+        if (arena.dataTypes[component] === EnumToken.MathFunctionTokenType) {
+            const result: Token[] = evaluate(arena, [component]);
+
+            if (result.length !== 1) {
+                return null;
+            }
+
+            component = result[0];
+        }
+
+        if (
+            arena.dataTypes[component] !== EnumToken.NumberTokenType &&
+            arena.dataTypes[component] !== EnumToken.PercentageTokenType &&
+            (arena.dataTypes[component] !== EnumToken.IdenTokenType ||
+                !equalsIgnoreCase(arena.resolveString(arena.stringValue[component]), "none"))
+        ) {
+            return null;
+        }
+
+        values.push(getNumber(arena, component));
+    }
+
     const space: string = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
     const alpha: number | null = values.length > 3 ? values[3] : null;
 

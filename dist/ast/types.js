@@ -1190,8 +1190,9 @@ var Features;
     Features[Features["REMOVE_CHARSET"] = 4096] = "REMOVE_CHARSET";
     /**
      * remove the duplicate and overridden declarations. set by default. the properties listed in
-     * {@link ParserOptions.removeDuplicateDeclarations} (a string or an array of strings) keep their duplicate
-     * declarations. replaces the deprecated boolean values of the option `removeDuplicateDeclarations`
+     * {@link ParserOptions.preserveDeclarations} or {@link ParserOptions.removeDuplicateDeclarations} (a string or an
+     * array of strings) keep their duplicate declarations. replaces the deprecated boolean values of the option
+     * `removeDuplicateDeclarations`
      */
     Features[Features["REMOVE_DUPLICATE_DECLARATIONS"] = 8192] = "REMOVE_DUPLICATE_DECLARATIONS";
     /**

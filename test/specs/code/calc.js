@@ -891,8 +891,8 @@ p {
                 ["calc(1s / 500ms)", "2"],
                 ["calc(90deg / 1turn)", ".25"],
                 ["calc(1in / 1px)", "96"],
-                ["calc(1em / 2em)", ".5"],
-                ["calc(10% / 20%)", ".5"],
+                ["calc(1em / 2em)", "calc(.5)"],
+                ["calc(10% / 20%)", "calc(.5)"],
                 ["calc(1kHz / 500Hz)", "2"],
                 ["calc(1x / 96dpi)", "1"],
                 ["calc(45deg / 1deg * 1px)", "45px"],
@@ -943,6 +943,10 @@ p {
                 ["calc(var(--a) - (var(--b) - var(--c)))", "calc(var(--a) + var(--c) - var(--b))"],
                 ["calc(10px - (2px - 1px))", "9px"],
                 ["calc(10px - (2px + 1px))", "7px"],
+                ["calc((2px + max(1em, 2vw)) - (2px + min(1px, 1vw)))", "calc(max(1em,2vw) - min(1px,1vw))"],
+                ["calc((1em - 2px) - (3px - 4em))", "calc(5em - 5px)"],
+                ["calc(var(--a) + var(--b) * -1)", "calc(var(--a) - var(--b))"],
+                ["calc(var(--a) - var(--b) * -1)", "calc(var(--a) + var(--b))"],
                 ["calc(10px - (var(--a) - 1px))", "calc(11px - var(--a))"],
                 ["calc(var(--a) - (2 * var(--b) + 1px))", "calc(var(--a) - 2*var(--b) - 1px)"],
                 ["calc(1px - (var(--a) * 2 - 3px))", "calc(4px - var(--a)*2)"],
@@ -1093,7 +1097,7 @@ p {
             expect(transformSync("@media (width >= calc(1deg)){.a{color:red}}").code).equals("");
         });
 
-        // the operands of a sum are converted to the same unit, the shorter result is kept
+        // compatible terms in a sum are converted to each candidate unit, and the shortest result is kept
         it("sum of compatible units #58", function () {
             const cases = [
                 ["@media (min-resolution: calc(1dppx + 1x)){.a{color:red}}", "@media (resolution>=2x){.a{color:red}}"],
@@ -1102,9 +1106,11 @@ p {
                 [".a{image-resolution:calc(1dppx + 1x)}", ".a{image-resolution:2x}"],
                 [".a{width:calc(1in + 1px)}", ".a{width:97px}"],
                 [".a{width:calc(1cm + 1mm)}", ".a{width:11mm}"],
+                [".a{width:calc(1in + 1px - .75pt)}", ".a{width:1in}"],
                 [".a{width:calc(1px + 1in + 1em)}", ".a{width:calc(97px + 1em)}"],
                 [".a{width:calc(1px + 1em)}", ".a{width:calc(1px + 1em)}"],
                 [".a{rotate:calc(1turn - 90deg)}", ".a{rotate:270deg}"],
+                [".a{rotate:calc(1turn + 90deg - 90deg)}", ".a{rotate:1turn}"],
                 [".a{transition-duration:calc(1s + 500ms)}", ".a{transition-duration:1.5s}"],
             ];
 
@@ -1171,6 +1177,40 @@ p {
                 ["grid-template:repeat(2, calc(1px + 2px) 1fr) / auto", "grid-template:repeat(2,3px 1fr)/auto"],
                 ["grid-template-columns:repeat(2, calc(1px + var(--a)) 1fr)", "grid-template-columns:repeat(2,calc(1px + var(--a)) 1fr)"],
                 ["width:min(1px + 2px, 10px)", "width:3px"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{${input}}`).code, input).equals(`.a{${output}}`);
+            }
+        });
+
+        it("divided sums and min/max arguments #61", function () {
+            const cases = [
+                [
+                    "calc(32px + ((min(100vw, 1724px) - 464px) / 12) + ((100vw - min(100vw - 112px, 1612px)) / 2))",
+                    "calc(-20px/3 + 50vw + min(25vw,431px)/3 - min(50vw - 56px,806px))",
+                ],
+                ["calc(min(100vw, 1724px) / 12)", "calc(min(25vw,431px)/3)"],
+                ["calc(min(50vw, 862px) / 6)", "calc(min(25vw,431px)/3)"],
+                ["calc(max(100vw, 1724px) / 12)", "calc(max(25vw,431px)/3)"],
+                ["calc(min(var(--a), 20px) / 2)", "calc(min(var(--a),20px)/2)"],
+            ];
+
+            for (const [input, output] of cases) {
+                expect(transformSync(`.a{width:${input}}`).code, input).equals(`.a{width:${output}}`);
+            }
+        });
+
+        it("choose the shorter quotient or fraction after calc evaluation", function () {
+            const cases = [
+                ["flex-grow:calc(100/3)", "flex-grow:calc(100/3)"],
+                ["flex-grow:min(100/3,50)", "flex-grow:calc(100/3)"],
+                ["flex-grow:min(40.857657/6,10)", "flex-grow:calc(6.80961)"],
+                ["width:calc(10px/3)", "width:calc(10px/3)"],
+                ["flex-grow:calc(100/4)", "flex-grow:25"],
+                ["flex-grow:calc(2.5/0.5)", "flex-grow:5"],
+                ["flex-grow:calc(1.2/0.5)", "flex-grow:calc(2.4)"],
+                ["flex-grow:calc(3/6)", "flex-grow:calc(.5)"],
             ];
 
             for (const [input, output] of cases) {

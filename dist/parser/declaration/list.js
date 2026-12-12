@@ -364,15 +364,18 @@ class PropertyList {
     }
     /**
      * the duplicate declarations of the property are kept: the duplicates are not removed, or the property is listed in
-     * the option `removeDuplicateDeclarations` (a string or an array of strings)
+     * the option `preserveDeclarations` or `removeDuplicateDeclarations` (a string or an array of strings)
      * @param name the property
      */
     preservesDuplicates(name) {
         const option = this.options.removeDuplicateDeclarations;
+        const preservedDeclarations = this.options.preserveDeclarations;
         if (!this.removesDuplicates()) {
             return true;
         }
-        return typeof option === "string" ? option === name : Array.isArray(option) && option.includes(name);
+        const includes = (list) => typeof list === "string" ? list === name : Array.isArray(list) && list.includes(name);
+        return (includes(preservedDeclarations) ||
+            (typeof option === "string" ? option === name : Array.isArray(option) && option.includes(name)));
     }
     /**
      * add a declaration
@@ -394,8 +397,8 @@ class PropertyList {
         // the overridden declarations are removed: without Features.REMOVE_DUPLICATE_DECLARATIONS every declaration is
         // preserved
         const removesOverridden = this.styleDeclarations && this.removesDuplicates();
-        // an `!important` `all` overrides the declarations that follow it and are not `!important`, the declarations
-        // preserved by the option `removeDuplicateDeclarations` included: `all: unset !important; color: red` is
+        // an `!important` `all` overrides the declarations that follow it and are not `!important`, including the
+        // declarations preserved by the duplicate declaration options: `all: unset !important; color: red` is
         // `all: unset!important`
         if (removesOverridden && this.importantAll && !important && this.isResetByAll(declaration, name, true)) {
             return this;
@@ -428,8 +431,7 @@ class PropertyList {
             return this;
         }
         // `all` resets every property, except the custom properties, `direction` and `unicode-bidi`: the declarations
-        // that precede it are discarded, the declarations preserved by the option `removeDuplicateDeclarations`
-        // included. `color: red; margin: 0; all: unset; width: 1px` is `all: unset; width: 1px`
+        // that precede it are discarded, including those preserved by the duplicate declaration options.
         if (removesOverridden &&
             equalsIgnoreCase("all", name) &&
             !(arena.flags[declaration] &
@@ -805,7 +807,7 @@ class PropertyList {
     /**
      * true if a declaration is overridden by an `all` declaration: every declaration, except the custom properties,
      * `direction`, `unicode-bidi`, and the `!important` declarations when `all` is not `!important`. the declarations
-     * preserved by the option `removeDuplicateDeclarations` are overridden
+     * preserved by the duplicate declaration options are overridden
      * @param declaration
      * @param name the name of the declaration
      * @param important the `all` declaration is `!important`
@@ -856,8 +858,8 @@ class PropertyList {
      *
      * an `!important` declaration is removed by a valid `!important` declaration only. an unknown declaration (an unknown
      * property, an unknown unit) is removed by a valid declaration that follows it, it does not replace the declarations
-     * that precede it. the custom properties (any value is valid) and the properties preserved by the option
-     * `removeDuplicateDeclarations` are not removed
+     * that precede it. the custom properties (any value is valid) and the properties preserved by the duplicate
+     * declaration options are not removed
      * @param nodes the nodes of a segment of the declarations, in order. the removed declarations are replaced by 0
      */
     removeOverridden(nodes) {

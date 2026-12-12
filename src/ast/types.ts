@@ -1239,8 +1239,9 @@ export enum Features {
     REMOVE_CHARSET = 1 << 12,
     /**
      * remove the duplicate and overridden declarations. set by default. the properties listed in
-     * {@link ParserOptions.removeDuplicateDeclarations} (a string or an array of strings) keep their duplicate
-     * declarations. replaces the deprecated boolean values of the option `removeDuplicateDeclarations`
+     * {@link ParserOptions.preserveDeclarations} or {@link ParserOptions.removeDuplicateDeclarations} (a string or an
+     * array of strings) keep their duplicate declarations. replaces the deprecated boolean values of the option
+     * `removeDuplicateDeclarations`
      */
     REMOVE_DUPLICATE_DECLARATIONS = 1 << 13,
     /**

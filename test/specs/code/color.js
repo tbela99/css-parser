@@ -304,6 +304,16 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
             );
         });
 
+        it("relative color hue math with nested functions", function () {
+            expect(transformSync(".a{color:lch(from red l c min(h,10deg))}").code).equals(".a{color:#ff006a}");
+            expect(transformSync(".b{color:lch(from red l c calc(min(h,max(10deg,.1turn))))}").code).equals(".b{color:#ff001b}");
+            expect(transformSync(".c{color:lch(from red l c min(h,.1rad))}").code).equals(".c{color:#ff0076}");
+            expect(transformSync(".d{color:lch(from red l c min(h,10grad))}").code).equals(".d{color:#ff006d}");
+            expect(
+                transformSync(".e{color:lch(from red l c min(h / 6, 10deg))}", { convertColor: ColorType.LCH }).code,
+            ).equals(".e{color:lch(54.290541 106.837182 6.809609)}");
+        });
+
         it("relative color calc() and var() #25", function () {
             return parse(
                 `

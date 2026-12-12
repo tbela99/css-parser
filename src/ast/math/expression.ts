@@ -4,7 +4,7 @@ import { equalsIgnoreCase } from "../../parser/utils/text.ts";
 import { mathFuncs } from "../../syntax/constants.ts";
 import { EnumAstNodeStatus, EnumToken } from "../types.ts";
 import { type AstArena, TokenField } from "../arena.ts";
-import { compute, type Fraction, rem } from "./math.ts";
+import { compute, type Fraction, rem, simplify } from "./math.ts";
 import { renderValue } from "../../printer/render.ts";
 import { canAdd } from "../../validation/calc-type.ts";
 
@@ -241,6 +241,11 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
                 arena.spanLocation(token, nodes[i], nodes[i + 1]);
             } else {
                 token = doEvaluate(arena, nodes[i + 1], tokenAt(arena, EnumToken.NumberTokenType, nodes[i + 1], -1), EnumToken.Mul);
+
+                if (arena.dataTypes[token] === EnumToken.BinaryExpressionTokenType) {
+                    token = arena.createList(EnumToken.ListToken, [nodes[i], nodes[i + 1]]);
+                    arena.spanLocation(token, nodes[i], nodes[i + 1]);
+                }
             }
 
             i++;
@@ -275,22 +280,30 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
             continue;
         }
 
-        const token: Token = values.reduce((acc: Token, curr: Token) =>
-            doEvaluate(arena, acc, curr, EnumToken.Add, sumTerms),
-        );
+        const computed: Token[] = [];
 
-        // inlined: arena.isNumeric(token). a subtracted zero is -0: `1px - 0` is not `1px + -0`
-        if (
-            arena.dataTypes[token] !== EnumToken.BinaryExpressionTokenType &&
-            numericTokenTypes.has(arena.dataTypes[token]) &&
-            (arena.numericValue[token] < 0 || Object.is(arena.numericValue[token], -0))
-        ) {
-            arena.numericValue[token] = -arena.numericValue[token];
-            terms.push([true, token]);
-            continue;
+        if (numericTokenTypes.has(key)) {
+            computed.push(...mergeCompatibleValues(arena, values, sumTerms));
+        } else {
+            computed.push(
+                values.reduce((acc: Token, curr: Token) => doEvaluate(arena, acc, curr, EnumToken.Add, sumTerms)),
+            );
         }
 
-        terms.push([false, token]);
+        for (const token of computed) {
+            // a subtracted zero is -0: `1px - 0` is not `1px + -0`
+            if (
+                arena.dataTypes[token] !== EnumToken.BinaryExpressionTokenType &&
+                numericTokenTypes.has(arena.dataTypes[token]) &&
+                (arena.numericValue[token] < 0 || Object.is(arena.numericValue[token], -0))
+            ) {
+                arena.numericValue[token] = -arena.numericValue[token];
+                terms.push([true, token]);
+                continue;
+            }
+
+            terms.push([false, token]);
+        }
     }
 
     // a computed term that is 0 is dropped when there are other terms it can be added to: `1px - (var(--a) + 1px)` is
@@ -341,6 +354,96 @@ function evaluateTokens(arena: AstArena, tokens: Token[]): Token[] {
     }
 
     return result;
+}
+
+function mergeCompatibleValues(arena: AstArena, values: Token[], sumTerms: Token[]): Token[] {
+    const groups: Token[][] = [];
+
+    for (const value of values) {
+        const group: Token[] | undefined = groups.find((group: Token[]): boolean =>
+            group.every((other: Token): boolean => canConvertUnits(arena, value, other)),
+        );
+
+        if (group === undefined) {
+            groups.push([value]);
+        } else {
+            group.push(value);
+        }
+    }
+
+    return groups.map((group: Token[]): Token => shortestSum(arena, group, sumTerms));
+}
+
+function canConvertUnits(arena: AstArena, a: Token, b: Token): boolean {
+    if (arena.dataTypes[a] !== arena.dataTypes[b]) {
+        return false;
+    }
+
+    if (arena.unit[a] === arena.unit[b]) {
+        return true;
+    }
+
+    return (
+        arena.unit[a] !== 0 &&
+        arena.unit[b] !== 0 &&
+        convertUnit(arena, a, b) !== null &&
+        convertUnit(arena, b, a) !== null
+    );
+}
+
+function shortestSum(arena: AstArena, values: Token[], sumTerms: Token[]): Token {
+    if (values.length < 2) {
+        return values[0];
+    }
+
+    let best: Token | null = null;
+    let bestLength = Infinity;
+    const units = new Set<number>();
+
+    for (const target of values) {
+        const unit = arena.unit[target];
+
+        if (units.has(unit)) {
+            continue;
+        }
+
+        units.add(unit);
+
+        let result: Token | null = null;
+        let valid = true;
+
+        for (const value of values) {
+            const converted: Token | null =
+                arena.unit[value] === unit ? arena.clone(value, true) : convertUnit(arena, value, target);
+
+            if (converted === null) {
+                valid = false;
+                break;
+            }
+
+            result =
+                result === null ? converted : doEvaluate(arena, result, converted, EnumToken.Add, sumTerms);
+
+            if (arena.dataTypes[result] === EnumToken.BinaryExpressionTokenType) {
+                valid = false;
+                break;
+            }
+        }
+
+        if (valid && result !== null) {
+            const length = renderValue(arena, result, minifyOptions, Object.create(null)).length;
+
+            if (length < bestLength) {
+                best = result;
+                bestLength = length;
+            }
+        }
+    }
+
+    return (
+        best ??
+        values.reduce((acc: Token, curr: Token) => doEvaluate(arena, acc, curr, EnumToken.Add, sumTerms))
+    );
 }
 
 /**
@@ -1305,9 +1408,33 @@ function collectTerms(arena: AstArena, token: Token, negative: boolean, terms: A
             collectTerms(arena, arena.field(token, TokenField.R), op === EnumToken.Sub ? !negative : negative, terms);
             return;
         }
+
+        if (op === EnumToken.Mul) {
+            const left: Token = arena.field(token, TokenField.L);
+            const right: Token = arena.field(token, TokenField.R);
+
+            if (isNegativeOne(arena, left)) {
+                collectTerms(arena, right, !negative, terms);
+                return;
+            }
+
+            if (isNegativeOne(arena, right)) {
+                collectTerms(arena, left, !negative, terms);
+                return;
+            }
+        }
     }
 
     terms.push([negative, token]);
+}
+
+function isNegativeOne(arena: AstArena, token: Token): boolean {
+    return (
+        arena.dataTypes[token] === EnumToken.NumberTokenType &&
+        arena.unit[token] === 0 &&
+        !arena.hasFraction(token) &&
+        arena.numericValue[token] === -1
+    );
 }
 
 /**
@@ -1321,6 +1448,46 @@ function evaluateExpression(arena: AstArena, token: Token, terms: Token[] | null
     }
 
     const op: ArithmeticOperator = arena.numericValue[token] as ArithmeticOperator;
+
+    if ((op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) && terms === null) {
+        const signedTerms: Array<[boolean, Token]> = [];
+        collectTerms(arena, token, false, signedTerms);
+
+        if (
+            signedTerms.length > 1 &&
+            signedTerms.every(([, term]: [boolean, Token]): boolean => numericTokenTypes.has(arena.dataTypes[term]))
+        ) {
+            const values: Token[] = [];
+
+            for (const [negative, term] of signedTerms) {
+                let value: Token = arena.clone(term, true);
+
+                if (negative) {
+                    value = doEvaluate(
+                        arena,
+                        value,
+                        tokenAt(arena, EnumToken.NumberTokenType, value, -1),
+                        EnumToken.Mul,
+                    );
+                }
+
+                if (arena.dataTypes[value] === EnumToken.BinaryExpressionTokenType) {
+                    values.length = 0;
+                    break;
+                }
+
+                values.push(value);
+            }
+
+            if (
+                values.length === signedTerms.length &&
+                values.every((value: Token): boolean => canConvertUnits(arena, value, values[0]))
+            ) {
+                return shortestSum(arena, values, values);
+            }
+        }
+    }
+
     // the terms of the sum that contains the operation, see doEvaluate(). the operands of a product or a quotient are
     // other sums
     let sum: Token[] | null = null;
@@ -1347,7 +1514,247 @@ function evaluateExpression(arena: AstArena, token: Token, terms: Token[] | null
         l = evaluateExpression(arena, l, sum);
     }
 
+    if (op === EnumToken.Div && isPositiveNumber(arena, r)) {
+        return divideByNumber(arena, l, r);
+    }
+
     return doEvaluate(arena, l, r, op, sum);
+}
+
+function isPositiveNumber(arena: AstArena, token: Token): boolean {
+    const type: EnumToken = arena.dataTypes[token];
+
+    return (
+        arena.unit[token] === 0 &&
+        (type === EnumToken.NumberTokenType || type === EnumToken.FractionTokenType) &&
+        (getValue(arena, token) as number) > 0
+    );
+}
+
+function divideByNumber(arena: AstArena, numerator: Token, divisor: Token): Token {
+    if (arena.dataTypes[numerator] === EnumToken.BinaryExpressionTokenType) {
+        const op: EnumToken = arena.numericValue[numerator];
+
+        if (op === EnumToken.Add || op === EnumToken.Plus || op === EnumToken.Sub) {
+            const terms: Array<[boolean, Token]> = [];
+            collectTerms(arena, numerator, false, terms);
+
+            if (!terms.every(([, term]: [boolean, Token]): boolean => canDivideByNumber(arena, term))) {
+                return doEvaluate(arena, numerator, divisor, EnumToken.Div);
+            }
+
+            let result: Token | null = null;
+
+            for (const [negative, term] of terms) {
+                const value: Token = divideByNumber(arena, arena.clone(term, true), arena.clone(divisor, true));
+
+                if (result === null) {
+                    result = negative
+                        ? doEvaluate(arena, tokenAt(arena, EnumToken.NumberTokenType, value, -1), value, EnumToken.Mul)
+                        : value;
+                    continue;
+                }
+
+                result = doEvaluate(arena, result, value, negative ? EnumToken.Sub : EnumToken.Add);
+            }
+
+            if (result !== null) {
+                return result;
+            }
+        }
+    }
+
+    if (
+        (arena.dataTypes[numerator] === EnumToken.MathFunctionTokenType ||
+            arena.dataTypes[numerator] === EnumToken.FunctionTokenType) &&
+        (equalsIgnoreCase(arena.resolveString(arena.stringValue[numerator]), "min") ||
+            equalsIgnoreCase(arena.resolveString(arena.stringValue[numerator]), "max"))
+    ) {
+        if (!canDivideByNumber(arena, numerator)) {
+            return doEvaluate(arena, numerator, divisor, EnumToken.Div);
+        }
+
+        const children: Token[] = [];
+        let argument: Token[] = [];
+
+        for (const child of arena.tokens(numerator)) {
+            if (arena.dataTypes[child] === EnumToken.CommaTokenType) {
+                const expression: Token | null = buildExpression(
+                    arena,
+                    argument.map((token: Token): Token => arena.clone(token, true)),
+                );
+
+                if (expression === null) {
+                    return doEvaluate(arena, numerator, divisor, EnumToken.Div);
+                }
+
+                children.push(divideByNumber(arena, expression, arena.clone(divisor, true)));
+                children.push(arena.createToken(EnumToken.CommaTokenType));
+                argument = [];
+                continue;
+            }
+
+            argument.push(child);
+        }
+
+        const expression: Token | null = buildExpression(
+            arena,
+            argument.map((token: Token): Token => arena.clone(token, true)),
+        );
+
+        if (expression === null) {
+            return doEvaluate(arena, numerator, divisor, EnumToken.Div);
+        }
+
+        children.push(divideByNumber(arena, expression, arena.clone(divisor, true)));
+
+        const result: Token = arena.clone(numerator, true);
+
+        arena.setTokenList(result, children);
+
+        const args: Token[] = children.filter((child: Token): boolean => arena.dataTypes[child] !== EnumToken.CommaTokenType);
+        const factored: Token | null = factorCommonFraction(arena, result, args);
+
+        if (
+            factored !== null &&
+            renderValue(arena, factored, minifyOptions, Object.create(null)).length <
+                renderValue(arena, result, minifyOptions, Object.create(null)).length
+        ) {
+            return factored;
+        }
+
+        return result;
+    }
+
+    return doEvaluate(arena, numerator, divisor, EnumToken.Div);
+}
+
+function factorCommonFraction(arena: AstArena, token: Token, args: Token[]): Token | null {
+    if (args.length < 2) {
+        return null;
+    }
+
+    let denominator: Token | null = null;
+    let denominatorValue: number | null = null;
+    const numerators: Token[] = [];
+
+    for (const arg of args) {
+        const fraction: Token = arena.getFraction(arg);
+
+        if (fraction === 0) {
+            return null;
+        }
+
+        const numeratorValue: number | null = getValue(arena, arena.firstChild[fraction]);
+        const denominatorToken: Token = arena.lastChild[fraction];
+        const value: number | null = getValue(arena, denominatorToken);
+
+        if (
+            arena.dataTypes[denominatorToken] !== EnumToken.NumberTokenType ||
+            arena.unit[denominatorToken] !== 0 ||
+            numeratorValue === null ||
+            !Number.isFinite(numeratorValue) ||
+            value === null ||
+            !Number.isFinite(value) ||
+            value === 0
+        ) {
+            return null;
+        }
+
+        const [reducedNumerator, divisor] = simplify(numeratorValue, value);
+
+        if (divisor <= 1 || (denominatorValue !== null && divisor !== denominatorValue)) {
+            return null;
+        }
+
+        denominator ??= denominatorToken;
+        denominatorValue = divisor;
+
+        const numeratorToken: Token = arena.clone(arg, true);
+
+        setNumericValue(arena, numeratorToken, reducedNumerator);
+        numerators.push(numeratorToken);
+    }
+
+    if (denominator === null || denominatorValue === null) {
+        return null;
+    }
+
+    const commonDenominator: Token = arena.clone(denominator, true);
+
+    setNumericValue(arena, commonDenominator, denominatorValue);
+
+    const children: Token[] = [];
+
+    for (let i = 0; i < numerators.length; i++) {
+        if (i > 0) {
+            children.push(arena.createToken(EnumToken.CommaTokenType));
+        }
+
+        children.push(numerators[i]);
+    }
+
+    const minMax: Token = arena.clone(token, true);
+
+    arena.setTokenList(minMax, children);
+
+    const result: Token = arena.createBinaryExpression(
+        EnumToken.Div,
+        minMax,
+        commonDenominator,
+    );
+
+    arena.spanLocation(result, token, denominator);
+    return result;
+}
+
+function canDivideByNumber(arena: AstArena, numerator: Token): boolean {
+    if (arena.dataTypes[numerator] === EnumToken.BinaryExpressionTokenType) {
+        const op: EnumToken = arena.numericValue[numerator];
+
+        if (op !== EnumToken.Add && op !== EnumToken.Plus && op !== EnumToken.Sub) {
+            return false;
+        }
+
+        const terms: Array<[boolean, Token]> = [];
+        collectTerms(arena, numerator, false, terms);
+        return terms.every(([, term]: [boolean, Token]): boolean => canDivideByNumber(arena, term));
+    }
+
+    if (
+        (arena.dataTypes[numerator] === EnumToken.MathFunctionTokenType ||
+            arena.dataTypes[numerator] === EnumToken.FunctionTokenType) &&
+        (equalsIgnoreCase(arena.resolveString(arena.stringValue[numerator]), "min") ||
+            equalsIgnoreCase(arena.resolveString(arena.stringValue[numerator]), "max"))
+    ) {
+        let argument: Token[] = [];
+
+        for (const child of arena.tokens(numerator)) {
+            if (arena.dataTypes[child] === EnumToken.CommaTokenType) {
+                const expression: Token | null = buildExpression(
+                    arena,
+                    argument.map((token: Token): Token => arena.clone(token, true)),
+                );
+
+                if (expression === null || !canDivideByNumber(arena, expression)) {
+                    return false;
+                }
+
+                argument = [];
+                continue;
+            }
+
+            argument.push(child);
+        }
+
+        const expression: Token | null = buildExpression(
+            arena,
+            argument.map((token: Token): Token => arena.clone(token, true)),
+        );
+        return expression !== null && canDivideByNumber(arena, expression);
+    }
+
+    return isScalarToken(arena, numerator);
 }
 
 /**
