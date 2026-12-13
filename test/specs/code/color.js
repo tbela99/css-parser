@@ -1426,7 +1426,7 @@ html { --base:  oklch(52.6% 0.115 44.6deg) }
  /* --base: oklch(52.6% .115 44.6deg) */
 }
 .summary {
- background: #4d792f
+ background: oklch(from sienna l c calc(44.6deg + 90))
 }`),
         );
     });

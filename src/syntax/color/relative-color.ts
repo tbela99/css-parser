@@ -271,7 +271,7 @@ function computeComponentValue(
                     }
                 }
 
-                normalizeHueValue(arena, k);
+                // normalizeHueValue(arena, k);
             }
         }
     }
