@@ -304,6 +304,47 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
             );
         });
 
+        it("the channel keywords are numbers: math functions that mix them with other types are invalid colors", function () {
+            for (const [css, name] of [
+                [".a{color:lch(from red l c min(h,10deg))}", "lch"],
+                [".a{color:lch(from red l c calc(h + 10deg))}", "lch"],
+                [".a{color:lch(from red calc(l + 10%) c h)}", "lch"],
+                [".a{color:rgb(from red calc(r + 10%) g b)}", "rgb"],
+                [".a{color:hsl(from red h s l/max(alpha,50%))}", "hsl"],
+                [".a{color:hsl(from red min(h,10deg) s l)}", "hsl"],
+                [".a{color:hsl(from red h calc(s + 10%) l)}", "hsl"],
+                [".a{color:hwb(from red calc(h + 1turn) w b)}", "hwb"],
+                [".a{color:hwb(from red h max(w,10%) b)}", "hwb"],
+                [".a{color:lab(from red calc(l + 10%) a b)}", "lab"],
+                [".a{color:oklab(from red l clamp(0%,a,1) b)}", "oklab"],
+                [".a{color:oklch(from red l c max(h,90deg))}", "oklch"],
+                [".a{color:color(from red srgb calc(r + 10%) g b)}", "color"],
+                [".a{color:color(from red display-p3 r min(g,50%) b)}", "color"],
+                [".a{color:color(from red xyz calc(x + 10%) y z)}", "color"],
+                [".a{color:color(from red xyz-d50 x y max(z,1deg))}", "color"],
+            ]) {
+                const result = transformSync(css);
+
+                expect(result.code, css).equals(css);
+                expect(
+                    result.errors.map((error) => error.message),
+                    css,
+                ).deep.equals([`incompatible types in math function in ${name}()`]);
+            }
+
+            for (const css of [
+                ".a{color:lch(from red l c min(h,10))}",
+                ".a{color:lch(from red l c calc(h * 1deg))}",
+                ".a{color:lch(from red l c min(10deg,20deg))}",
+                ".a{color:rgb(from red calc(r / 2) g b)}",
+                ".a{color:hsl(from red calc(h + 10) s l)}",
+                ".a{color:color(from red xyz calc(x + .1) y z)}",
+                ".a{color:oklab(from red l calc(a * 2) b)}",
+            ]) {
+                expect(transformSync(css).errors, css).deep.equals([]);
+            }
+        });
+
         it("relative color hue math with nested functions", function () {
             expect(transformSync(".a{color:lch(from red l c min(h,10))}").code).equals(".a{color:#ff006a}");
             expect(transformSync(".a{color:lch(from red l c min(h,10deg))}").code).equals(".a{color:lch(from red l c min(h,10deg))}");

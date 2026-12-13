@@ -1116,7 +1116,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         });
 
         it("preserveDeclarations keeps duplicate modern color declarations", function () {
-            const css = ".color { color: lch(from red l c min(h, 10deg)); color: lch(from red l c calc(h + 10)); }";
+            const css = ".color { color: lch(from red l c min(h, 10)); color: lch(from red l c calc(h + 10)); }";
             const result = transformSync(css, { preserveDeclarations: ["color"] });
 
             expect(result.code.match(/color:/g)).to.have.lengthOf(2);

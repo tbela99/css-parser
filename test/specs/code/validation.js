@@ -1137,7 +1137,10 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 [".a{content:attr(data-x type(<length>),1px 2px)}", []],
                 // a color function is not a color of another property
                 [".a{color:alpha(opacity=50)}", ["could not match syntax", "invalid color"]],
-                [".a{color:hsl(from red h calc(s + 10%) l)}", ["invalid color"]],
+                [".a{color:hsl(from red h calc(s + 10%) l)}", ["incompatible types in math function in hsl()"]],
+                [".a{color:lch(from red l c min(h,10deg))}", ["could not match syntax", "incompatible types in math function in lch()"]],
+                [".a{color:lch(from red l c calc(h + 10deg))}", ["incompatible types in math function in lch()"]],
+                [".a{color:lch(from red calc(l + 10%) c h)}", ["incompatible types in math function in lch()"]],
             ]) {
                 const result = await transform(css, { validation: true, lenient: false, beautify: false });
 

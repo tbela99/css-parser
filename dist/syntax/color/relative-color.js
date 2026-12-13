@@ -197,6 +197,7 @@ function computeComponentValue(arena, expr, values) {
                 if (arena.dataTypes[k] === EnumToken.MathFunctionTokenType) {
                     for (const t of arena.tokens(k)) {
                         switch (arena.dataTypes[t]) {
+                            // only numbers are allowed
                             case EnumToken.PercentageTokenType:
                             case EnumToken.AngleTokenType:
                                 return null;
@@ -248,6 +249,32 @@ function computeComponentValue(arena, expr, values) {
     }
     return expr;
 }
+// function normalizeHueValue(arena: AstArena, token: Token): void {
+//     if (arena.dataTypes[token] !== EnumToken.AngleTokenType) {
+//         return;
+//     }
+//     const unit: string = arena.resolveString(arena.lowerStringId(arena.unit[token]));
+//     let value: number = getNumber(arena, token);
+//     switch (unit) {
+//         case "deg":
+//             break;
+//         case "rad":
+//             value *= 180 / Math.PI;
+//             break;
+//         case "grad":
+//             value *= 0.9;
+//             break;
+//         case "turn":
+//             value *= 360;
+//             break;
+//         default:
+//             return;
+//     }
+//     arena.setFraction(token, null);
+//     arena.numericValue[token] = value;
+//     arena.unit[token] = 0;
+//     arena.dataTypes[token] = EnumToken.NumberTokenType;
+// }
 /**
  * allocate a number token with the location of another token
  * @param arena

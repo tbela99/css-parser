@@ -1,5 +1,6 @@
 import type { ErrorDescription, Token } from "../../../@types/index.d.ts";
 import type { AstArena } from "../../../ast/arena.ts";
+import { TokenField } from "../../../ast/arena.ts";
 import { EnumAstNodeStatus, EnumToken } from "../../../ast/types.ts";
 import { colorFuncColorSpace, isSubstitutionType } from "../../constants.ts";
 import { lowercase } from "../../../parser/utils/text.ts";
@@ -137,7 +138,7 @@ function isMath(type: EnumToken): boolean {
 /**
  * true if the token is a valid channel: a number, a percentage (an angle for a hue), `none`, a math function or a
  * function that may be substituted by any value (see {@link isWildCard}). a channel of a relative color may be a channel
- * keyword of its color space or `alpha`
+ * keyword of its color space or `alpha`. the type of a math function is checked, see {@link mathType}
  * @param arena
  * @param token
  * @param hue
@@ -163,7 +164,283 @@ function isChannel(arena: AstArena, token: Token, hue: boolean, keywords: string
         }
     }
 
-    return isMath(type) || isSubstitutionType(type);
+    if (isMath(type)) {
+        const result: number = mathType(arena, token, keywords);
+
+        // a hue is a number or an angle, the other channels a number or a percentage
+        return (
+            result === MathType.Any ||
+            result === EnumToken.NumberTokenType ||
+            result === (hue ? EnumToken.AngleTokenType : EnumToken.PercentageTokenType)
+        );
+    }
+
+    return isSubstitutionType(type);
+}
+
+/**
+ * the error of an invalid channel, see {@link isChannel}
+ * @param arena
+ * @param token
+ * @param keywords the channel keywords, when the color is relative
+ */
+function channelError(arena: AstArena, token: Token, keywords: string[] | null): string {
+    return isMath(arena.dataTypes[token]) && mathType(arena, token, keywords) === MathType.Invalid
+        ? "incompatible types in math function"
+        : "invalid argument";
+}
+
+/**
+ * the type of a math expression that is not a token type, see {@link mathType}
+ */
+enum MathType {
+    /**
+     * the operands have incompatible types: `min(h, 10deg)`, `calc(l + 10%)`
+     */
+    Invalid = -1,
+    /**
+     * the type is not known: a substitution function (`var()`), an identifier that is not a channel keyword (the
+     * rounding strategy of `round()`)
+     */
+    Any = -2,
+}
+
+/**
+ * the math functions whose result is a number: the type of their arguments is checked, it does not propagate
+ */
+const numberMathFunctions: Set<string> = new Set(["sin", "cos", "tan", "exp", "log", "pow", "sqrt", "sign"]);
+
+/**
+ * the math functions whose result is an angle
+ */
+const angleMathFunctions: Set<string> = new Set(["asin", "acos", "atan", "atan2"]);
+
+/**
+ * the math constants, they are numbers
+ */
+const mathConstants: Set<string> = new Set(["pi", "e", "infinity", "-infinity", "nan"]);
+
+/**
+ * the type of a math expression (https://drafts.csswg.org/css-values-4/#calc-type-checking): the token type of its
+ * result (number, percentage, angle, length, ...), {@link MathType.Invalid} when the operands of an addition, a
+ * subtraction or a comparison function (`min()`, `max()`, `clamp()`, ...) have incompatible types, or
+ * {@link MathType.Any} when it is not known.
+ *
+ * the channel keywords of a relative color and `alpha` are numbers: `lch(from red l c min(h, 10deg))` and
+ * `lch(from red calc(l + 10%) c h)` are invalid, a percentage is not resolved against a number in a color
+ * @param arena
+ * @param token
+ * @param keywords the channel keywords, when the color is relative
+ */
+export function mathType(arena: AstArena, token: Token, keywords: string[] | null): number {
+    const type: EnumToken = arena.dataTypes[token];
+
+    switch (type) {
+        case EnumToken.NumberTokenType:
+        case EnumToken.PercentageTokenType:
+        case EnumToken.LengthTokenType:
+        case EnumToken.AngleTokenType:
+        case EnumToken.TimeTokenType:
+        case EnumToken.FrequencyTokenType:
+        case EnumToken.ResolutionTokenType:
+        case EnumToken.FlexTokenType:
+        case EnumToken.DimensionTokenType:
+            return type;
+
+        case EnumToken.IdenTokenType: {
+            let value: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
+
+            if (mathConstants.has(value)) {
+                return EnumToken.NumberTokenType;
+            }
+
+            // `calc(-h * 2)`
+            if (value.charAt(0) === "-" || value.charAt(0) === "+") {
+                value = value.slice(1);
+            }
+
+            return keywords != null && (value === "alpha" || keywords.includes(value))
+                ? EnumToken.NumberTokenType
+                : MathType.Any;
+        }
+
+        case EnumToken.BinaryExpressionTokenType:
+            return combineMathTypes(
+                arena.numericValue[token],
+                mathListType(arena, arena.fieldTokens(token, TokenField.L), keywords),
+                mathListType(arena, arena.fieldTokens(token, TokenField.R), keywords),
+            );
+
+        case EnumToken.FractionTokenType:
+            return combineMathTypes(
+                EnumToken.Div,
+                mathType(arena, arena.firstChild[token], keywords),
+                mathType(arena, arena.lastChild[token], keywords),
+            );
+
+        case EnumToken.UnaryExpressionTokenType:
+            return arena.firstChild[token] === 0 ? MathType.Any : mathType(arena, arena.firstChild[token], keywords);
+
+        case EnumToken.ParensTokenType:
+            return mathListType(arena, arena.tokens(token), keywords);
+
+        case EnumToken.MathFunctionTokenType:
+            return mathFunctionType(arena, token, keywords);
+    }
+
+    return MathType.Any;
+}
+
+/**
+ * the type of a math function: its arguments are separated by commas, see {@link mathType}
+ * @param arena
+ * @param token
+ * @param keywords
+ */
+function mathFunctionType(arena: AstArena, token: Token, keywords: string[] | null): number {
+    const name: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
+    let args: Token[] = [];
+    let result: number = MathType.Any;
+
+    for (let child: Token = arena.firstToken[token]; ; child = arena.nextSibling[child]) {
+        if (child !== 0 && arena.dataTypes[child] !== EnumToken.CommaTokenType) {
+            args.push(child);
+            continue;
+        }
+
+        const type: number = mathListType(arena, args, keywords);
+
+        if (type === MathType.Invalid) {
+            return MathType.Invalid;
+        }
+
+        // the arguments of the comparison functions (min(), max(), clamp(), round(), mod(), rem(), hypot(), atan2())
+        // have the same type
+        result = combineMathTypes(EnumToken.Add, result, type);
+
+        if (result === MathType.Invalid) {
+            return MathType.Invalid;
+        }
+
+        if (child === 0) {
+            break;
+        }
+
+        args = [];
+    }
+
+    if (numberMathFunctions.has(name)) {
+        return EnumToken.NumberTokenType;
+    }
+
+    if (angleMathFunctions.has(name)) {
+        return EnumToken.AngleTokenType;
+    }
+
+    return result;
+}
+
+/**
+ * the type of a list of tokens: operands separated by operators (`h + 10deg`), whitespace and comments. the multiplications
+ * and the divisions are computed before the additions and the subtractions
+ * @param arena
+ * @param tokens
+ * @param keywords
+ */
+function mathListType(arena: AstArena, tokens: Token[], keywords: string[] | null): number {
+    // the type of the sum and of the current product
+    let sum: number = MathType.Any;
+    let product: number | null = null;
+    let operator: EnumToken = EnumToken.Mul;
+    let empty: boolean = true;
+
+    for (const token of tokens) {
+        const type: EnumToken = arena.dataTypes[token];
+
+        switch (type) {
+            case EnumToken.WhitespaceTokenType:
+            case EnumToken.CommentTokenType:
+                continue;
+
+            case EnumToken.Add:
+            case EnumToken.Sub:
+                if (product != null) {
+                    sum = combineMathTypes(EnumToken.Add, sum, product);
+                    product = null;
+                }
+
+                operator = EnumToken.Mul;
+                continue;
+
+            case EnumToken.Mul:
+            case EnumToken.Div:
+                operator = type;
+                continue;
+        }
+
+        const operand: number = mathType(arena, token, keywords);
+
+        empty = false;
+        product = product == null ? operand : combineMathTypes(operator, product, operand);
+
+        if (product === MathType.Invalid) {
+            return MathType.Invalid;
+        }
+    }
+
+    if (product != null) {
+        sum = combineMathTypes(EnumToken.Add, sum, product);
+    }
+
+    return empty ? MathType.Any : sum;
+}
+
+/**
+ * the type of the result of an operation, see {@link mathType}
+ * @param operator {@link EnumToken.Add}, {@link EnumToken.Sub}, {@link EnumToken.Mul} or {@link EnumToken.Div}
+ * @param left
+ * @param right
+ */
+function combineMathTypes(operator: number, left: number, right: number): number {
+    if (left === MathType.Invalid || right === MathType.Invalid) {
+        return MathType.Invalid;
+    }
+
+    switch (operator) {
+        case EnumToken.Add:
+        case EnumToken.Sub:
+            if (left === MathType.Any) {
+                return right;
+            }
+
+            return right === MathType.Any || left === right ? left : MathType.Invalid;
+
+        case EnumToken.Mul:
+            if (left === EnumToken.NumberTokenType) {
+                return right;
+            }
+
+            if (right === EnumToken.NumberTokenType) {
+                return left;
+            }
+
+            // the product of two dimensions is not a valid channel: `calc(1deg * 1deg)`
+            return left === MathType.Any || right === MathType.Any ? MathType.Any : MathType.Invalid;
+
+        case EnumToken.Div:
+            if (right === EnumToken.NumberTokenType) {
+                return left;
+            }
+
+            // `calc(10deg / 1deg)` is a number
+            if (left === right && left !== MathType.Any) {
+                return EnumToken.NumberTokenType;
+            }
+
+            return left === MathType.Any || right === MathType.Any ? MathType.Any : MathType.Invalid;
+    }
+
+    return MathType.Any;
 }
 
 /**
@@ -388,7 +665,7 @@ function checkSpaceArguments(
             !(relative && (syntax == null || syntax.variadic) && arena.dataTypes[args[i]] === EnumToken.IdenTokenType) &&
             !isChannel(arena, args[i], syntax != null && i - start === syntax.hue && i < end, keywords)
         ) {
-            return "invalid argument";
+            return channelError(arena, args[i], keywords);
         }
 
         // a substitution function after the `/` is the alpha, it is not replaced with channels: `rgb(/ var(--a))`
@@ -459,7 +736,7 @@ function checkCommaArguments(arena: AstArena, args: Token[], syntax: ChannelSynt
 
         for (const value of values[i]) {
             if (!isChannel(arena, value, i === syntax.hue, null)) {
-                return "invalid argument";
+                return channelError(arena, value, null);
             }
 
             wildCard ||= isWildCard(arena, value);
