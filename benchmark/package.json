@@ -11,17 +11,17 @@
     "dev:update": "cd .. && npm run build && npm pack --pack-destination benchmark/.packages && cd benchmark && mv .packages/tbela99-css-parser-*.tgz .packages/css-parser.tgz && bun add @tbela99/css-parser2@file:.packages/css-parser.tgz"
   },
   "dependencies": {
-    "@stacksjs/ts-css": "^0.3.29",
-    "@tbela99/css-parser": "github:tbela99/css-parser#499c9d9",
+    "@stacksjs/ts-css": "^0.3.31",
+    "@tbela99/css-parser": "github:tbela99/css-parser#973768b",
     "@tbela99/rust-css-parser-napi": "^2.5.0",
     "@tbela99/rust-css-parser-wasm": "^2.5.0",
     "clean-css": "^5.3.3",
     "css-tree": "^3.2.1",
-    "cssnano": "^10.0.1",
+    "cssnano": "^10.1.1",
     "csso": "^5.0.5",
     "esbuild": "^0.28.2",
     "lightningcss": "^1.33.0",
-    "postcss": "^8.5.33",
+    "postcss": "^8.5.35",
     "vitest": "5.1.2",
     "yuku-css": "^0.2.0"
   }
