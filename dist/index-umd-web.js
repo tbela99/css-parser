@@ -17277,7 +17277,13 @@
                     }
                     const k = r[0] / r[1];
                     const val = shortestFraction([a, b], r);
-                    return countDigits(k) <= 1 + countDigits(val[0]) + countDigits(val[1]) ? k : val;
+                    const quotient = minifyNumber(k);
+                    // the shortest value: the number is used when it is rendered without rounding (see minifyNumber()),
+                    // `1/8` is `.125`, `1/3` is kept
+                    return +quotient === k &&
+                        quotient.length <= minifyNumber(val[0]).length + 1 + minifyNumber(val[1]).length
+                        ? k
+                        : val;
             }
         }
         const l1 = typeof a === "number" ? [a, 1] : a;
@@ -21229,6 +21235,13 @@
                         ? numberToken(arena, getNumber(arena, alpha), alpha)
                         : alpha,
         };
+        // the channel keyword `h` is a number: the hue of the origin in degrees, without its unit.
+        // `oklch(from oklch(52.6% .115 44.6deg) l c calc(h + 90))` is `calc(44.6 + 90)`. a new token: the origin is not
+        // modified
+        if ("h" in values && values.h != null && arena.dataTypes[values.h] === exports.EnumToken.AngleTokenType) {
+            const hue = values.h;
+            values.h = numberToken(arena, arena.stringEqualsIgnoreCase(arena.unit[hue], "deg") ? getNumber(arena, hue) : getAngle(arena, hue) * 360, hue);
+        }
         keys = {
             [names[0]]: getValue(arena, rExp, converted, names[0]),
             [names[1]]: getValue(arena, gExp, converted, names[1]),
@@ -21292,25 +21305,6 @@
      * @returns
      */
     function computeComponentValue(arena, expr, values) {
-        for (const object of [values, expr]) {
-            if ("h" in object) {
-                // inlined: arena.walkValues([object.h as Token])
-                for (const k of new ValueWalker(arena, [object.h])) {
-                    // if it is a math function, ensure all arguments are compatible
-                    if (arena.dataTypes[k] === exports.EnumToken.MathFunctionTokenType) {
-                        for (const t of arena.tokens(k)) {
-                            switch (arena.dataTypes[t]) {
-                                // only numbers are allowed
-                                case exports.EnumToken.PercentageTokenType:
-                                case exports.EnumToken.AngleTokenType:
-                                    return null;
-                            }
-                        }
-                    }
-                    // normalizeHueValue(arena, k);
-                }
-            }
-        }
         let k;
         for (const [key, exp] of Object.entries(expr)) {
             k = arena.resolveString(arena.stringValue[exp]);
@@ -21352,32 +21346,6 @@
         }
         return expr;
     }
-    // function normalizeHueValue(arena: AstArena, token: Token): void {
-    //     if (arena.dataTypes[token] !== EnumToken.AngleTokenType) {
-    //         return;
-    //     }
-    //     const unit: string = arena.resolveString(arena.lowerStringId(arena.unit[token]));
-    //     let value: number = getNumber(arena, token);
-    //     switch (unit) {
-    //         case "deg":
-    //             break;
-    //         case "rad":
-    //             value *= 180 / Math.PI;
-    //             break;
-    //         case "grad":
-    //             value *= 0.9;
-    //             break;
-    //         case "turn":
-    //             value *= 360;
-    //             break;
-    //         default:
-    //             return;
-    //     }
-    //     arena.setFraction(token, null);
-    //     arena.numericValue[token] = value;
-    //     arena.unit[token] = 0;
-    //     arena.dataTypes[token] = EnumToken.NumberTokenType;
-    // }
     /**
      * allocate a number token with the location of another token
      * @param arena
@@ -30136,15 +30104,20 @@
         return isSubstitutionType(type);
     }
     /**
-     * the error of an invalid channel, see {@link isChannel}
+     * the error of an invalid channel, see {@link isChannel}: a math function whose operands have incompatible types
+     * points to the operand
      * @param arena
      * @param token
      * @param keywords the channel keywords, when the color is relative
      */
     function channelError(arena, token, keywords) {
-        return isMath(arena.dataTypes[token]) && mathType(arena, token, keywords) === MathType.Invalid
-            ? "incompatible types in math function"
-            : "invalid argument";
+        if (isMath(arena.dataTypes[token])) {
+            const error = { node: 0 };
+            if (mathType(arena, token, keywords, error) === MathType.Invalid) {
+                return { message: "incompatible types in math function", node: leafOperand(arena, error.node) || token };
+            }
+        }
+        return { message: "invalid argument", node: token };
     }
     /**
      * the type of a math expression that is not a token type, see {@link mathType}
@@ -30184,8 +30157,9 @@
      * @param arena
      * @param token
      * @param keywords the channel keywords, when the color is relative
+     * @param error receives the operand where the type becomes invalid: `10deg` in `min(h, 10deg)`
      */
-    function mathType(arena, token, keywords) {
+    function mathType(arena, token, keywords, error = null) {
         const type = arena.dataTypes[token];
         switch (type) {
             case exports.EnumToken.NumberTokenType:
@@ -30211,26 +30185,80 @@
                     ? exports.EnumToken.NumberTokenType
                     : MathType.Any;
             }
-            case exports.EnumToken.BinaryExpressionTokenType:
-                return combineMathTypes(arena.numericValue[token], mathListType(arena, arena.fieldTokens(token, exports.TokenField.L), keywords), mathListType(arena, arena.fieldTokens(token, exports.TokenField.R), keywords));
+            case exports.EnumToken.BinaryExpressionTokenType: {
+                const right = arena.fieldTokens(token, exports.TokenField.R);
+                return invalidOperand(error, firstOperand(arena, right), combineMathTypes(arena.numericValue[token], mathListType(arena, arena.fieldTokens(token, exports.TokenField.L), keywords, error), mathListType(arena, right, keywords, error)));
+            }
             case exports.EnumToken.FractionTokenType:
-                return combineMathTypes(exports.EnumToken.Div, mathType(arena, arena.firstChild[token], keywords), mathType(arena, arena.lastChild[token], keywords));
+                return invalidOperand(error, arena.lastChild[token], combineMathTypes(exports.EnumToken.Div, mathType(arena, arena.firstChild[token], keywords, error), mathType(arena, arena.lastChild[token], keywords, error)));
             case exports.EnumToken.UnaryExpressionTokenType:
-                return arena.firstChild[token] === 0 ? MathType.Any : mathType(arena, arena.firstChild[token], keywords);
+                return arena.firstChild[token] === 0
+                    ? MathType.Any
+                    : mathType(arena, arena.firstChild[token], keywords, error);
             case exports.EnumToken.ParensTokenType:
-                return mathListType(arena, arena.tokens(token), keywords);
+                return mathListType(arena, arena.tokens(token), keywords, error);
             case exports.EnumToken.MathFunctionTokenType:
-                return mathFunctionType(arena, token, keywords);
+                return mathFunctionType(arena, token, keywords, error);
         }
         return MathType.Any;
+    }
+    /**
+     * record the operand where the type of an expression becomes invalid, see {@link MathTypeError}. the operand found by
+     * a nested expression is kept: it is more precise
+     * @param error
+     * @param operand
+     * @param type the type of the expression
+     * @returns the type
+     */
+    function invalidOperand(error, operand, type) {
+        if (type === MathType.Invalid && error != null && error.node === 0) {
+            error.node = operand;
+        }
+        return type;
+    }
+    /**
+     * the first leaf operand of an expression: `10%` in `10% * 2`
+     * @param arena
+     * @param token
+     */
+    function leafOperand(arena, token) {
+        while (token !== 0 && arena.dataTypes[token] === exports.EnumToken.BinaryExpressionTokenType) {
+            const left = firstOperand(arena, arena.fieldTokens(token, exports.TokenField.L));
+            if (left === 0) {
+                break;
+            }
+            token = left;
+        }
+        return token;
+    }
+    /**
+     * the first operand of a list of tokens: whitespace, comments and operators are skipped
+     * @param arena
+     * @param tokens
+     */
+    function firstOperand(arena, tokens) {
+        for (const token of tokens) {
+            switch (arena.dataTypes[token]) {
+                case exports.EnumToken.WhitespaceTokenType:
+                case exports.EnumToken.CommentTokenType:
+                case exports.EnumToken.Add:
+                case exports.EnumToken.Sub:
+                case exports.EnumToken.Mul:
+                case exports.EnumToken.Div:
+                    continue;
+            }
+            return token;
+        }
+        return 0;
     }
     /**
      * the type of a math function: its arguments are separated by commas, see {@link mathType}
      * @param arena
      * @param token
      * @param keywords
+     * @param error
      */
-    function mathFunctionType(arena, token, keywords) {
+    function mathFunctionType(arena, token, keywords, error) {
         const name = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
         let args = [];
         let result = MathType.Any;
@@ -30239,13 +30267,13 @@
                 args.push(child);
                 continue;
             }
-            const type = mathListType(arena, args, keywords);
+            const type = mathListType(arena, args, keywords, error);
             if (type === MathType.Invalid) {
                 return MathType.Invalid;
             }
             // the arguments of the comparison functions (min(), max(), clamp(), round(), mod(), rem(), hypot(), atan2())
             // have the same type
-            result = combineMathTypes(exports.EnumToken.Add, result, type);
+            result = invalidOperand(error, firstOperand(arena, args), combineMathTypes(exports.EnumToken.Add, result, type));
             if (result === MathType.Invalid) {
                 return MathType.Invalid;
             }
@@ -30268,11 +30296,13 @@
      * @param arena
      * @param tokens
      * @param keywords
+     * @param error
      */
-    function mathListType(arena, tokens, keywords) {
-        // the type of the sum and of the current product
+    function mathListType(arena, tokens, keywords, error) {
+        // the type of the sum and of the current product, the first operand of the current product
         let sum = MathType.Any;
         let product = null;
+        let productStart = 0;
         let operator = exports.EnumToken.Mul;
         let empty = true;
         for (const token of tokens) {
@@ -30284,8 +30314,11 @@
                 case exports.EnumToken.Add:
                 case exports.EnumToken.Sub:
                     if (product != null) {
-                        sum = combineMathTypes(exports.EnumToken.Add, sum, product);
+                        sum = invalidOperand(error, productStart, combineMathTypes(exports.EnumToken.Add, sum, product));
                         product = null;
+                        if (sum === MathType.Invalid) {
+                            return MathType.Invalid;
+                        }
                     }
                     operator = exports.EnumToken.Mul;
                     continue;
@@ -30294,15 +30327,21 @@
                     operator = type;
                     continue;
             }
-            const operand = mathType(arena, token, keywords);
+            const operand = mathType(arena, token, keywords, error);
             empty = false;
-            product = product == null ? operand : combineMathTypes(operator, product, operand);
-            if (product === MathType.Invalid) {
+            if (product == null) {
+                product = operand;
+                productStart = token;
+            }
+            else {
+                product = combineMathTypes(operator, product, operand);
+            }
+            if (invalidOperand(error, token, product) === MathType.Invalid) {
                 return MathType.Invalid;
             }
         }
         if (product != null) {
-            sum = combineMathTypes(exports.EnumToken.Add, sum, product);
+            sum = invalidOperand(error, productStart, combineMathTypes(exports.EnumToken.Add, sum, product));
         }
         return empty ? MathType.Any : sum;
     }
@@ -30433,22 +30472,24 @@
         recordColorSyntax(arena, token, args, commas);
         // the color is written with the modern syntax: the commas come from an inlined variable.
         // `rgba(var(--rgb) .5)` is `rgba(0, 0, 0 .5)` with `--rgb: 0, 0, 0`
+        // the first comma
+        const comma = commas > 0 ? args.find((arg) => arena.dataTypes[arg] === exports.EnumToken.CommaTokenType) : undefined;
         if (commas > 0 && (arena.flags[token] & exports.EnumAstNodeStatus.ModernColorSyntax) !== 0) {
-            return invalidColor(arena, token, `comma separated arguments are not allowed in ${name}() written with space separated arguments`, errors);
+            return invalidColor(arena, token, `comma separated arguments are not allowed in ${name}() written with space separated arguments`, errors, comma);
         }
         if (commas > 0 && (relative || !commaColorFunctions.has(name))) {
             return invalidColor(arena, token, relative
                 ? `comma separated arguments are not allowed in a relative color`
-                : `comma separated arguments are not allowed in ${name}()`, errors);
+                : `comma separated arguments are not allowed in ${name}()`, errors, comma);
         }
         let start = 0;
         // rgb(from <color> r g b)
         if (relative) {
             if (name === "device-cmyk") {
-                return invalidColor(arena, token, `relative color syntax is not allowed in ${name}()`, errors);
+                return invalidColor(arena, token, `relative color syntax is not allowed in ${name}()`, errors, args[0]);
             }
             if (args.length < 2 || !isColorValue(args[1])) {
-                return invalidColor(arena, token, `invalid origin color in ${name}()`, errors);
+                return invalidColor(arena, token, `invalid origin color in ${name}()`, errors, args[1]);
             }
             start = 2;
         }
@@ -30458,13 +30499,13 @@
             syntax = colorSyntax(arena, args[start]);
             start++;
             if (syntax === null) {
-                return invalidColor(arena, token, `invalid color space in ${name}()`, errors);
+                return invalidColor(arena, token, `invalid color space in ${name}()`, errors, args[start - 1]);
             }
         }
-        const message = commas > 0
+        const error = commas > 0
             ? checkCommaArguments(arena, args, syntax)
             : checkSpaceArguments(arena, args, start, syntax, relative);
-        return message == null || invalidColor(arena, token, `${message} in ${name}()`, errors);
+        return error == null || invalidColor(arena, token, `${error.message} in ${name}()`, errors, error.node);
     }
     /**
      * record the syntax of the arguments of a color, when it is parsed (see {@link EnumAstNodeStatus.LegacyColorSyntax}
@@ -30516,9 +30557,9 @@
                 wildCard ||= isWildCard(arena, args[i]);
             }
         }
-        // the alpha: exactly one value after the `/`
+        // the alpha: exactly one value after the `/`. the `/` when the alpha is missing, the value in excess
         if (slash !== -1 && args.length - slash - 1 !== 1) {
-            return "invalid number of arguments";
+            return { message: "invalid number of arguments", node: args[slash + 2] ?? args[slash] };
         }
         // the color space of color() is a substitution function: the number of channels is not known
         if (syntax === undefined) {
@@ -30529,14 +30570,23 @@
         if (wildCard) {
             // at least one and at most the channels and the alpha: the substitution function may be replaced with
             // several channels, the `/` and the alpha. the values after the `/` are the alpha
-            if (channels < 1 ||
-                (!syntax.variadic && (count > syntax.channels + 1 || (slash !== -1 && channels > syntax.channels)))) {
-                return "invalid number of arguments";
+            if (channels < 1) {
+                return { message: "invalid number of arguments", node: args[start] ?? null };
+            }
+            if (!syntax.variadic && (count > syntax.channels + 1 || (slash !== -1 && channels > syntax.channels))) {
+                return {
+                    message: "invalid number of arguments",
+                    node: slash !== -1 && channels > syntax.channels ? args[start + syntax.channels] : args[args.length - 1],
+                };
             }
             return null;
         }
         if (syntax.variadic ? channels < syntax.channels : channels !== syntax.channels) {
-            return "invalid number of arguments";
+            // the first channel in excess, the color when a channel is missing
+            return {
+                message: "invalid number of arguments",
+                node: channels > syntax.channels ? args[start + syntax.channels] : null,
+            };
         }
         return null;
     }
@@ -30549,9 +30599,11 @@
      */
     function checkCommaArguments(arena, args, syntax) {
         const values = [[]];
+        const commas = [];
         for (const arg of args) {
             if (arena.dataTypes[arg] === exports.EnumToken.CommaTokenType) {
                 values.push([]);
+                commas.push(arg);
             }
             else {
                 values[values.length - 1].push(arg);
@@ -30562,7 +30614,7 @@
         for (let i = 0; i < values.length; i++) {
             // a leading, a trailing or a repeated comma
             if (values[i].length === 0) {
-                return "invalid number of arguments";
+                return { message: "invalid number of arguments", node: commas[i === 0 ? 0 : i - 1] };
             }
             for (const value of values[i]) {
                 if (!isChannel(arena, value, i === syntax.hue, null)) {
@@ -30573,9 +30625,19 @@
             }
         }
         // a value is a single argument, unless a substitution function is used: rgba(var(--rgb), .5)
-        if (count > syntax.channels + 1 ||
-            (!wildCard && (count < syntax.channels || values.some((value) => value.length > 1)))) {
-            return "invalid number of arguments";
+        if (count > syntax.channels + 1) {
+            // the first value in excess
+            return { message: "invalid number of arguments", node: values[syntax.channels + 1]?.[0] ?? null };
+        }
+        if (!wildCard) {
+            // the second token of a value
+            const value = values.find((value) => value.length > 1);
+            if (value != null) {
+                return { message: "invalid number of arguments", node: value[1] };
+            }
+            if (count < syntax.channels) {
+                return { message: "invalid number of arguments", node: null };
+            }
         }
         return null;
     }
@@ -30598,7 +30660,18 @@
                     ? isColorValue(item[0])
                     : item.length === 2 &&
                         ((isColorValue(item[0]) && isPercentage(item[1])) || (isPercentage(item[0]) && isColorValue(item[1]))));
-        return valid || invalidColor(arena, token, "invalid argument in color-mix()", errors);
+        if (valid) {
+            return true;
+        }
+        // the token that is not valid: the token in excess, a token that is neither a color nor a percentage
+        const node = item.length === 0
+            ? null
+            : item.length > 2
+                ? item[2]
+                : item.length === 1 || isColorValue(item[0]) || isPercentage(item[0])
+                    ? item[item.length - 1]
+                    : item[0];
+        return invalidColor(arena, token, "invalid argument in color-mix()", errors, node);
     }
     /**
      * mark a color as invalid, see {@link checkColorArguments}
@@ -30606,14 +30679,16 @@
      * @param token
      * @param message
      * @param errors
+     * @param node the token of the color that is not valid: an argument, the operand of a math function. the color when
+     * it is null
      * @returns false
      */
-    function invalidColor(arena, token, message, errors) {
+    function invalidColor(arena, token, message, errors, node = token) {
         arena.flags[token] |= exports.EnumAstNodeStatus.ValidationFailed;
         errors?.push({
             action: "drop",
             message,
-            node: token,
+            node: node || token,
         });
         return false;
     }
@@ -33624,9 +33699,11 @@
                 const numeratorValue = arena.numericValue[numerator];
                 const denominatorValue = arena.numericValue[denominator];
                 if (denominatorValue !== 0) {
-                    const value = minifyNumber(numeratorValue / denominatorValue);
+                    const quotient = numeratorValue / denominatorValue;
+                    const value = minifyNumber(quotient);
                     const fractionLength = minifyNumber(numeratorValue).length + 1 + minifyNumber(denominatorValue).length;
-                    if (value.length <= fractionLength) {
+                    // the fraction is not rounded: 1/8 is rendered .125, 1/3 is kept
+                    if (+value === quotient && value.length <= fractionLength) {
                         return value;
                     }
                 }
@@ -33650,11 +33727,14 @@
                 const isLightDark = (isColorToken && arena.colorType[token] === exports.ColorType.LIGHT_DARK) ||
                     (!isColorToken && equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "light-dark"));
                 // the arguments of the color do not match its syntax: it is rendered as written, it is not converted nor
-                // minified. `rgb(300 0 0 / 2 3)` is not `#12c0000`
+                // minified. `rgb(300 0 0 / 2 3)` is not `#12c0000`. the colors it contains are not converted either: the
+                // origin of `lch(from red l c min(h, 10deg))` is `red`. the reducer renders with its own options: the
+                // arguments are rendered without it, the comments are handled the same way, see renderReduced()
                 if (isColorToken && isInvalidColor(arena, token)) {
+                    const keep = options.convertColor === false;
                     return (arena.resolveString(arena.stringValue[token]) +
                         "(" +
-                        renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
+                        renderReduced(arena, arena.firstToken[token], keep ? options : { ...options, convertColor: false }, cache, keep ? reducer : null) +
                         ")");
                 }
                 if (isLightDark ||
@@ -40965,17 +41045,25 @@
                                     // the value is replaced by the computed tokens or wrapped into a calc() function
                                     if (values.length === 1 &&
                                         arena.dataTypes[values[0]] !== exports.EnumToken.BinaryExpressionTokenType) {
-                                        const parentType = arena.dataTypes[parent];
-                                        const wrap = !(parentType === exports.EnumToken.MathFunctionTokenType ||
-                                            (parentType === exports.EnumToken.FunctionTokenType &&
-                                                arena.resolveString(arena.stringValue[parent]) === "calc")) &&
+                                        const wrap = !isMathFunction(arena, parent) &&
                                             // inlined: arena.isNumeric(values[0])
                                             (!numericTokenTypes.has(arena.dataTypes[values[0]]) ||
                                                 arena.hasFraction(values[0])) &&
                                             !(arena.dataTypes[values[0]] === exports.EnumToken.MathFunctionTokenType ||
                                                 (arena.dataTypes[values[0]] === exports.EnumToken.FunctionTokenType &&
                                                     mathFuncs.includes(arena.resolveString(arena.stringValue[values[0]]))));
-                                        replaceIfShorter(arena, value, wrap ? createCalc(arena, value, values) : values[0], length);
+                                        let computed = wrap ? createCalc(arena, value, values) : values[0];
+                                        // a fraction is replaced by its value when it is exact and shorter: calc(1/8) -> .125,
+                                        // calc(100/3) is kept
+                                        if (wrap &&
+                                            arena.hasFraction(values[0]) &&
+                                            +minifyNumber(arena.numericValue[values[0]]) === arena.numericValue[values[0]]) {
+                                            const quotient = withoutFraction(arena, values[0]);
+                                            if (renderedLength$1(arena, quotient) < renderedLength$1(arena, computed)) {
+                                                computed = quotient;
+                                            }
+                                        }
+                                        replaceIfShorter(arena, value, computed, length);
                                     }
                                     else {
                                         replaceIfShorter(arena, value, createCalc(arena, value, values), length);
@@ -41000,6 +41088,27 @@
         if (renderedLength$1(arena, computed) <= length) {
             arena.replaceToken(value, computed);
         }
+    }
+    /**
+     * the token is a math function
+     * @param arena
+     * @param token
+     */
+    function isMathFunction(arena, token) {
+        return (arena.dataTypes[token] === exports.EnumToken.MathFunctionTokenType ||
+            (arena.dataTypes[token] === exports.EnumToken.FunctionTokenType &&
+                arena.resolveString(arena.stringValue[token]) === "calc"));
+    }
+    /**
+     * copy of a numeric token without its fraction: 1/8 -> .125, 1px/8 -> .125px
+     * @param arena
+     * @param token numeric token with a fraction
+     */
+    function withoutFraction(arena, token) {
+        const quotient = arena.createToken(arena.dataTypes[token], arena.numericValue[token]);
+        arena.unit[quotient] = arena.unit[token];
+        arena.copyLocation(quotient, token);
+        return quotient;
     }
     /**
      * wrap tokens into a calc() function
@@ -50817,7 +50926,7 @@
             for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
                 if (arena.dataTypes[child] === exports.EnumToken.ColorTokenType &&
                     (arena.flags[child] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
-                    return (invalidColor(arena, token, `invalid color in ${name}()`, errors), ColorStatus.Invalid);
+                    return (invalidColor(arena, token, `invalid color in ${name}()`, errors, child), ColorStatus.Invalid);
                 }
             }
             // rgb(), rgba(), hsl(), hsla(), hwb(), lab(), lch(), oklab(), oklch(), device-cmyk() and color(): the commas,
@@ -51778,74 +51887,6 @@
             angle += 360;
         }
         return angle;
-    }
-    /**
-     *
-     * @param num
-     * @returns
-     */
-    function countDigits(num) {
-        if (!Number.isFinite(num)) {
-            return Number.isNaN(num) ? 3 : (num < 0 ? 9 : 8);
-        }
-        // 1. Counts '-' sign for negative numbers AND -0
-        let length = +(num < 0 || (num === 0 && 1 / num < 0));
-        const abs = num < 0 ? -num : num;
-        // Exact 0 or -0 still needs its single '0' digit
-        if (abs === 0) {
-            return length + 1;
-        }
-        // 2. Integer digits (skip adding 1 if intPart === 0, e.g., 0.5 -> ".5")
-        const intPart = Math.trunc(abs);
-        if (intPart > 0) {
-            if (intPart < 10)
-                length += 1;
-            else if (intPart < 100)
-                length += 2;
-            else if (intPart < 1000)
-                length += 3;
-            else if (intPart < 10000)
-                length += 4;
-            else if (intPart < 100000)
-                length += 5;
-            else if (intPart < 1000000)
-                length += 6;
-            else if (intPart < 10000000)
-                length += 7;
-            else if (intPart < 100000000)
-                length += 8;
-            else if (intPart < 1000000000)
-                length += 9;
-            else if (intPart < 10000000000)
-                length += 10;
-            else if (intPart < 100000000000)
-                length += 11;
-            else if (intPart < 1000000000000)
-                length += 12;
-            else if (intPart < 10000000000000)
-                length += 13;
-            else if (intPart < 100000000000000)
-                length += 14;
-            else if (intPart < 1000000000000000)
-                length += 15;
-            else
-                length += 16;
-        }
-        // Fast exit for whole numbers (abs >= 1 with no decimals)
-        if (abs === intPart)
-            return length;
-        // 3. Decimal point + fractional digits
-        length += 1; // '.'
-        let frac = abs - intPart;
-        let decimals = 0;
-        while (decimals < 15) {
-            frac *= 10;
-            decimals++;
-            const rounded = Math.round(frac);
-            if (Math.abs(frac - rounded) < 1e-9)
-                break;
-        }
-        return length + decimals;
     }
 
     /**
@@ -55407,6 +55448,89 @@
      */
     const colorCheckFlags = exports.EnumAstNodeStatus.LegacyColorSyntax | exports.EnumAstNodeStatus.ModernColorSyntax | exports.EnumAstNodeStatus.ValidationFailed;
     /**
+     * the token that makes an invalid color invalid (see {@link getColorStatus}), the color when it is valid. the color is
+     * checked again: the check of a color marked as invalid stops at its flag, the flags are restored. a color that
+     * contains an invalid color points to the token that makes that color invalid
+     * @param arena
+     * @param color
+     */
+    function colorErrorNode(arena, color) {
+        while (arena.dataTypes[color] === exports.EnumToken.ColorTokenType &&
+            (arena.flags[color] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
+            const flags = arena.flags[color];
+            const errors = [];
+            arena.flags[color] &= ~exports.EnumAstNodeStatus.ValidationFailed;
+            getColorStatus(arena, color, errors, true);
+            arena.flags[color] = flags;
+            const node = errors.at(-1)?.node;
+            if (typeof node !== "number" || node === color) {
+                break;
+            }
+            color = node;
+        }
+        return color;
+    }
+    /**
+     * the token an error points to, see {@link ErrorDescription.node}: the token of an invalid color that makes it invalid
+     * (see {@link colorErrorNode}), the operand of a math function whose operands have incompatible types: `2deg` in
+     * `min(1px, 2deg)`. other tokens are returned as they are
+     * @param arena
+     * @param node
+     */
+    function errorNode(arena, node) {
+        if (node === 0 || node == null) {
+            return node;
+        }
+        if (arena.dataTypes[node] === exports.EnumToken.ColorTokenType &&
+            (arena.flags[node] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
+            return colorErrorNode(arena, node);
+        }
+        if (arena.dataTypes[node] === exports.EnumToken.MathFunctionTokenType) {
+            const error = { node: 0 };
+            if (mathType(arena, node, null, error) === MathType.Invalid && error.node !== 0) {
+                return leafOperand(arena, error.node);
+            }
+        }
+        return node;
+    }
+    /**
+     * point an error of the validation to the token that is not valid, with its location, see {@link errorNode}. an error
+     * without a token (a value that ends before a mandatory syntax) is located at the last token of the value
+     * @param arena
+     * @param options
+     * @param error
+     * @param tokens the value tokens
+     */
+    function preciseError(arena, options, error, tokens) {
+        const node = typeof error.node === "number" && error.node !== 0 ? errorNode(arena, error.node) : null;
+        if (node != null && node !== error.node) {
+            error.node = node;
+            error.location = errorLocation$1(arena, options, node) ?? error.location;
+        }
+        else if (error.location == null) {
+            error.location = errorLocation$1(arena, options, node ?? tokens[tokens.length - 1]);
+        }
+    }
+    /**
+     * the location of an error, see {@link ErrorDescription.location}: the location of the token, of the closest of its
+     * parents that has one when it has none. undefined when there is no source
+     * @param arena
+     * @param options
+     * @param node
+     */
+    function errorLocation$1(arena, options, node) {
+        if (options.source == null) {
+            return undefined;
+        }
+        while (node != null && node !== 0 && (arena.flags[node] & exports.EnumAstNodeStatus.HasLocation) === 0) {
+            node = arena.parents[node];
+        }
+        if (node == null || node === 0) {
+            return undefined;
+        }
+        return [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(node))];
+    }
+    /**
      * check a color and its arguments when it is parsed, see {@link getColorStatus}. the check only depends on the
      * structure of the color (its tokens and the invalid colors it contains): identical colors are checked once per arena
      * (a memo of the validation cache of the arena, see {@link validationCache}), the flags of the check are set on the
@@ -55887,15 +56011,19 @@
                             // property: its value is any value, it is validated where it is used
                             if (status === ColorStatus.Invalid) {
                                 if (arena.dataTypes[name] !== exports.EnumToken.DashedIdenTokenType) {
+                                    // the token that makes the color invalid: `50%` in `hsl(from red h s l / max(alpha, 50%))`
+                                    const node = colorErrorNode(arena, tokens[index]);
                                     invalidValue = true;
                                     errors.push({
                                         action: "drop",
                                         message: check.message ?? "invalid color",
-                                        node: tokens[index],
-                                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                        node,
+                                        // the location of the color when the token has none
                                         location: [
                                             options.source.file,
-                                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                            ...options.source.lineStarts.getOffsets(arena.getSpanStart((arena.flags[node] & exports.EnumAstNodeStatus.HasLocation) !== 0
+                                                ? node
+                                                : tokens[index])),
                                         ],
                                     });
                                 }
@@ -56007,6 +56135,13 @@
                     tokens.length--;
                     i--;
                 }
+            }
+        }
+        // the errors of the validation point to the token that is not valid, now that the math functions are parsed and
+        // the colors are checked: the operand of a math function, the token that makes a color invalid
+        if (result != null && !result.success) {
+            for (const error of result.errors) {
+                preciseError(arena, options, error, tokens);
             }
         }
         if (stack.length > 0) {
@@ -61379,17 +61514,21 @@
                 const tokens = trimArray(arena, stream.slice(1));
                 const filtered = stream.filter((t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
                     arena.dataTypes[t] !== exports.EnumToken.CommentTokenType);
-                if (filtered.length !== 1 ||
-                    (arena.dataTypes[filtered[0]] !== exports.EnumToken.IdenTokenType &&
-                        arena.dataTypes[filtered[0]] !== exports.EnumToken.StringTokenType &&
-                        arena.dataTypes[filtered[0]] !== exports.EnumToken.DashedIdenTokenType)) {
+                const validName = filtered.length > 0 &&
+                    (arena.dataTypes[filtered[0]] === exports.EnumToken.IdenTokenType ||
+                        arena.dataTypes[filtered[0]] === exports.EnumToken.StringTokenType ||
+                        arena.dataTypes[filtered[0]] === exports.EnumToken.DashedIdenTokenType);
+                if (filtered.length !== 1 || !validName) {
+                    // the token that is not expected: the name, or the token that follows it. the at-rule when the name is
+                    // missing
+                    const node = filtered.length === 0 ? atRule : validName ? filtered[1] : filtered[0];
                     errors.push({
                         action: "drop",
-                        node: atRule,
-                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(atRule))
+                        node,
+                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(node))
                         location: [
                             options.source.file,
-                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(atRule)),
+                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(node)),
                         ],
                         message: `expected <keyframe-name>`,
                     });

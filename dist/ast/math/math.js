@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { countDigits, minifyNumber } from '../../syntax/syntax.js';
+import { minifyNumber } from '../../syntax/syntax.js';
 import { EnumToken } from '../types.js';
 
 function gcd(x, y) {
@@ -64,7 +64,13 @@ function compute(a, b, op) {
                 }
                 const k = r[0] / r[1];
                 const val = shortestFraction([a, b], r);
-                return countDigits(k) <= 1 + countDigits(val[0]) + countDigits(val[1]) ? k : val;
+                const quotient = minifyNumber(k);
+                // the shortest value: the number is used when it is rendered without rounding (see minifyNumber()),
+                // `1/8` is `.125`, `1/3` is kept
+                return +quotient === k &&
+                    quotient.length <= minifyNumber(val[0]).length + 1 + minifyNumber(val[1]).length
+                    ? k
+                    : val;
         }
     }
     const l1 = typeof a === "number" ? [a, 1] : a;

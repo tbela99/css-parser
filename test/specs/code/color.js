@@ -345,6 +345,38 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
             }
         });
 
+        it("the colors contained in an invalid color are not converted", function () {
+            expect(
+                transformSync(
+                    ".a{color:red}.b{color:lch(from red l c min(h, 10deg))}.c{background:color-mix(in srgb, red, 10px)}",
+                    { convertColor: ColorType.LCH },
+                ).code,
+            ).equals(
+                ".a{color:lch(54.290541 106.837182 40.857657)}.b{color:lch(from red l c min(h,10deg))}.c{background:color-mix(in srgb,red,10px)}",
+            );
+        });
+
+        it("the channel keyword h is the hue of the origin in degrees, without its unit", function () {
+            for (const [css, expected] of [
+                [".a{color:oklch(from oklch(52.6% .115 44.6deg) l c calc(h + 90))}", ".a{color:oklch(.526 .115 134.6)}"],
+                [".a{color:oklch(from oklch(52.6% .115 44.6deg) l c h)}", ".a{color:oklch(.526 .115 44.6)}"],
+                [".a{color:oklch(from oklch(52.6% .115 .5turn) l c h)}", ".a{color:oklch(.526 .115 180)}"],
+                [".a{color:oklch(from oklch(52.6% .115 200grad) l c calc(h / 2))}", ".a{color:oklch(.526 .115 90)}"],
+            ]) {
+                const result = transformSync(css, { convertColor: ColorType.OKLCH });
+
+                expect(result.code, css).equals(expected);
+                expect(result.errors, css).deep.equals([]);
+            }
+
+            // the hue is a number: an angle is not added to it
+            expect(
+                transformSync(".a{color:oklch(from oklch(52.6% .115 44.6deg) l c calc(h + 90deg))}").errors.map(
+                    (error) => error.message,
+                ),
+            ).deep.equals(["incompatible types in math function in oklch()"]);
+        });
+
         it("relative color hue math with nested functions", function () {
             expect(transformSync(".a{color:lch(from red l c min(h,10))}").code).equals(".a{color:#ff006a}");
             expect(transformSync(".a{color:lch(from red l c min(h,10deg))}").code).equals(".a{color:lch(from red l c min(h,10deg))}");
@@ -353,7 +385,7 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
             expect(transformSync(".d{color:lch(from red l c min(h,10grad))}").code).equals(".d{color:lch(from red l c min(h,9deg))}");
             expect(
                 transformSync(".e{color:lch(from red l c min(h / 6, 10deg))}", { convertColor: ColorType.LCH }).code,
-            ).equals(".e{color:lch(from lch(54.290541 106.837182 40.857657) l c min(h/6,10deg))}");
+            ).equals(".e{color:lch(from red l c min(h/6,10deg))}");
         });
 
         it("relative color calc() and var() #25", function () {
@@ -1467,7 +1499,7 @@ html { --base:  oklch(52.6% 0.115 44.6deg) }
  /* --base: oklch(52.6% .115 44.6deg) */
 }
 .summary {
- background: oklch(from sienna l c calc(44.6deg + 90))
+ background: #4d792f
 }`),
         );
     });
@@ -1658,7 +1690,7 @@ a {color:lch(from slateblue calc(l + 10%) c h) ;
             // validated and lenient is false, it is kept as it is written otherwise
             expect(result.code).equals(``);
             expect((await transform(`a {color:lch(from slateblue calc(l + 10%) c h)}`, { minify: false })).code).equals(`a {
- color: lch(from #6a5acd calc(l + 10%) c h)
+ color: lch(from slateblue calc(l + 10%) c h)
 }`);
         });
     });

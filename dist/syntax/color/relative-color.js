@@ -5,7 +5,7 @@
 	Version: 2.5.0
 	License: MIT
  */
-import { convertColor, getNumber } from './color.js';
+import { convertColor, getNumber, getAngle } from './color.js';
 import { EnumToken, ColorType } from '../../ast/types.js';
 import { evaluateFunc, evaluate } from '../../ast/math/expression.js';
 import { predefinedRgbColorSpaces, colorsFunc, colorFuncColorSpace, colorRange, mathFuncs } from '../constants.js';
@@ -126,6 +126,13 @@ function parseRelativeColorComponents(arena, relativeKeys, original, rExp, gExp,
                     ? numberToken(arena, getNumber(arena, alpha), alpha)
                     : alpha,
     };
+    // the channel keyword `h` is a number: the hue of the origin in degrees, without its unit.
+    // `oklch(from oklch(52.6% .115 44.6deg) l c calc(h + 90))` is `calc(44.6 + 90)`. a new token: the origin is not
+    // modified
+    if ("h" in values && values.h != null && arena.dataTypes[values.h] === EnumToken.AngleTokenType) {
+        const hue = values.h;
+        values.h = numberToken(arena, arena.stringEqualsIgnoreCase(arena.unit[hue], "deg") ? getNumber(arena, hue) : getAngle(arena, hue) * 360, hue);
+    }
     keys = {
         [names[0]]: getValue(arena, rExp, converted, names[0]),
         [names[1]]: getValue(arena, gExp, converted, names[1]),
@@ -189,25 +196,6 @@ function getValue(arena, t, converted, component) {
  * @returns
  */
 function computeComponentValue(arena, expr, values) {
-    for (const object of [values, expr]) {
-        if ("h" in object) {
-            // inlined: arena.walkValues([object.h as Token])
-            for (const k of new ValueWalker(arena, [object.h])) {
-                // if it is a math function, ensure all arguments are compatible
-                if (arena.dataTypes[k] === EnumToken.MathFunctionTokenType) {
-                    for (const t of arena.tokens(k)) {
-                        switch (arena.dataTypes[t]) {
-                            // only numbers are allowed
-                            case EnumToken.PercentageTokenType:
-                            case EnumToken.AngleTokenType:
-                                return null;
-                        }
-                    }
-                }
-                // normalizeHueValue(arena, k);
-            }
-        }
-    }
     let k;
     for (const [key, exp] of Object.entries(expr)) {
         k = arena.resolveString(arena.stringValue[exp]);
@@ -249,32 +237,6 @@ function computeComponentValue(arena, expr, values) {
     }
     return expr;
 }
-// function normalizeHueValue(arena: AstArena, token: Token): void {
-//     if (arena.dataTypes[token] !== EnumToken.AngleTokenType) {
-//         return;
-//     }
-//     const unit: string = arena.resolveString(arena.lowerStringId(arena.unit[token]));
-//     let value: number = getNumber(arena, token);
-//     switch (unit) {
-//         case "deg":
-//             break;
-//         case "rad":
-//             value *= 180 / Math.PI;
-//             break;
-//         case "grad":
-//             value *= 0.9;
-//             break;
-//         case "turn":
-//             value *= 360;
-//             break;
-//         default:
-//             return;
-//     }
-//     arena.setFraction(token, null);
-//     arena.numericValue[token] = value;
-//     arena.unit[token] = 0;
-//     arena.dataTypes[token] = EnumToken.NumberTokenType;
-// }
 /**
  * allocate a number token with the location of another token
  * @param arena

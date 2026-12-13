@@ -1,4 +1,4 @@
-import { countDigits, minifyNumber } from "../../syntax/syntax.ts";
+import { minifyNumber } from "../../syntax/syntax.ts";
 import { EnumToken } from "../types.ts";
 
 /**
@@ -78,9 +78,15 @@ export function compute(
                 }
 
                 const k: number = r[0] / r[1];
-                const val = shortestFraction([a, b], r);
+                const val: Fraction = shortestFraction([a, b], r);
+                const quotient: string = minifyNumber(k);
 
-                return countDigits(k) <= 1 + countDigits(val[0]) + countDigits(val[1]) ? k : val;
+                // the shortest value: the number is used when it is rendered without rounding (see minifyNumber()),
+                // `1/8` is `.125`, `1/3` is kept
+                return +quotient === k &&
+                    quotient.length <= minifyNumber(val[0]).length + 1 + minifyNumber(val[1]).length
+                    ? k
+                    : val;
         }
     }
 

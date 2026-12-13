@@ -3327,17 +3327,21 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
             const tokens = trimArray(arena, stream.slice(1));
             const filtered = stream.filter((t) => arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
                 arena.dataTypes[t] !== EnumToken.CommentTokenType);
-            if (filtered.length !== 1 ||
-                (arena.dataTypes[filtered[0]] !== EnumToken.IdenTokenType &&
-                    arena.dataTypes[filtered[0]] !== EnumToken.StringTokenType &&
-                    arena.dataTypes[filtered[0]] !== EnumToken.DashedIdenTokenType)) {
+            const validName = filtered.length > 0 &&
+                (arena.dataTypes[filtered[0]] === EnumToken.IdenTokenType ||
+                    arena.dataTypes[filtered[0]] === EnumToken.StringTokenType ||
+                    arena.dataTypes[filtered[0]] === EnumToken.DashedIdenTokenType);
+            if (filtered.length !== 1 || !validName) {
+                // the token that is not expected: the name, or the token that follows it. the at-rule when the name is
+                // missing
+                const node = filtered.length === 0 ? atRule : validName ? filtered[1] : filtered[0];
                 errors.push({
                     action: "drop",
-                    node: atRule,
-                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(atRule))
+                    node,
+                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(node))
                     location: [
                         options.source.file,
-                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(atRule)),
+                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(node)),
                     ],
                     message: `expected <keyframe-name>`,
                 });

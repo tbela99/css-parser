@@ -13,6 +13,7 @@ import { isFunctionType, mathFuncs } from '../../syntax/constants.js';
 import { ValueWalker } from '../walk.js';
 import { isInTemplate } from '../mixins/utils.js';
 import { renderValue } from '../../printer/render.js';
+import { minifyNumber } from '../../syntax/syntax.js';
 
 // the computed value is compared with the original one in its minified form
 const renderOptions = { minify: true };
@@ -114,17 +115,25 @@ class ComputeCalcExpressionFeature {
                                 // the value is replaced by the computed tokens or wrapped into a calc() function
                                 if (values.length === 1 &&
                                     arena.dataTypes[values[0]] !== EnumToken.BinaryExpressionTokenType) {
-                                    const parentType = arena.dataTypes[parent];
-                                    const wrap = !(parentType === EnumToken.MathFunctionTokenType ||
-                                        (parentType === EnumToken.FunctionTokenType &&
-                                            arena.resolveString(arena.stringValue[parent]) === "calc")) &&
+                                    const wrap = !isMathFunction(arena, parent) &&
                                         // inlined: arena.isNumeric(values[0])
                                         (!numericTokenTypes.has(arena.dataTypes[values[0]]) ||
                                             arena.hasFraction(values[0])) &&
                                         !(arena.dataTypes[values[0]] === EnumToken.MathFunctionTokenType ||
                                             (arena.dataTypes[values[0]] === EnumToken.FunctionTokenType &&
                                                 mathFuncs.includes(arena.resolveString(arena.stringValue[values[0]]))));
-                                    replaceIfShorter(arena, value, wrap ? createCalc(arena, value, values) : values[0], length);
+                                    let computed = wrap ? createCalc(arena, value, values) : values[0];
+                                    // a fraction is replaced by its value when it is exact and shorter: calc(1/8) -> .125,
+                                    // calc(100/3) is kept
+                                    if (wrap &&
+                                        arena.hasFraction(values[0]) &&
+                                        +minifyNumber(arena.numericValue[values[0]]) === arena.numericValue[values[0]]) {
+                                        const quotient = withoutFraction(arena, values[0]);
+                                        if (renderedLength(arena, quotient) < renderedLength(arena, computed)) {
+                                            computed = quotient;
+                                        }
+                                    }
+                                    replaceIfShorter(arena, value, computed, length);
                                 }
                                 else {
                                     replaceIfShorter(arena, value, createCalc(arena, value, values), length);
@@ -149,6 +158,27 @@ function replaceIfShorter(arena, value, computed, length) {
     if (renderedLength(arena, computed) <= length) {
         arena.replaceToken(value, computed);
     }
+}
+/**
+ * the token is a math function
+ * @param arena
+ * @param token
+ */
+function isMathFunction(arena, token) {
+    return (arena.dataTypes[token] === EnumToken.MathFunctionTokenType ||
+        (arena.dataTypes[token] === EnumToken.FunctionTokenType &&
+            arena.resolveString(arena.stringValue[token]) === "calc"));
+}
+/**
+ * copy of a numeric token without its fraction: 1/8 -> .125, 1px/8 -> .125px
+ * @param arena
+ * @param token numeric token with a fraction
+ */
+function withoutFraction(arena, token) {
+    const quotient = arena.createToken(arena.dataTypes[token], arena.numericValue[token]);
+    arena.unit[quotient] = arena.unit[token];
+    arena.copyLocation(quotient, token);
+    return quotient;
 }
 /**
  * wrap tokens into a calc() function

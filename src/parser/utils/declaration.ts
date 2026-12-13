@@ -22,7 +22,8 @@ import {
     parseColor,
     renamedStandardProperties,
 } from "../../syntax/syntax.ts";
-import { ColorStatus } from "../../syntax/color/utils/validate.ts";
+import { ColorStatus, leafOperand, MathType, mathType } from "../../syntax/color/utils/validate.ts";
+import type { MathTypeError } from "../../syntax/color/utils/validate.ts";
 import { aliasColorSpace, isHdrColor } from "../../syntax/color/utils/color-type.ts";
 import { StringFlag } from "../../ast/strings.ts";
 import { StructuralMemo } from "../../ast/cache.ts";
@@ -159,6 +160,117 @@ export interface ColorCheck {
     status: ColorStatus;
     flags: number;
     message: string | undefined;
+}
+
+/**
+ * the token that makes an invalid color invalid (see {@link getColorStatus}), the color when it is valid. the color is
+ * checked again: the check of a color marked as invalid stops at its flag, the flags are restored. a color that
+ * contains an invalid color points to the token that makes that color invalid
+ * @param arena
+ * @param color
+ */
+export function colorErrorNode(arena: AstArena, color: Token): Token {
+    while (
+        arena.dataTypes[color] === EnumToken.ColorTokenType &&
+        (arena.flags[color] & EnumAstNodeStatus.ValidationFailed) !== 0
+    ) {
+        const flags: number = arena.flags[color];
+        const errors: ErrorDescription[] = [];
+
+        arena.flags[color] &= ~EnumAstNodeStatus.ValidationFailed;
+        getColorStatus(arena, color, errors, true);
+        arena.flags[color] = flags;
+
+        const node: Token | AstNode | null | undefined = errors.at(-1)?.node;
+
+        if (typeof node !== "number" || node === color) {
+            break;
+        }
+
+        color = node;
+    }
+
+    return color;
+}
+
+/**
+ * the token an error points to, see {@link ErrorDescription.node}: the token of an invalid color that makes it invalid
+ * (see {@link colorErrorNode}), the operand of a math function whose operands have incompatible types: `2deg` in
+ * `min(1px, 2deg)`. other tokens are returned as they are
+ * @param arena
+ * @param node
+ */
+export function errorNode(arena: AstArena, node: Token): Token {
+    if (node === 0 || node == null) {
+        return node;
+    }
+
+    if (
+        arena.dataTypes[node] === EnumToken.ColorTokenType &&
+        (arena.flags[node] & EnumAstNodeStatus.ValidationFailed) !== 0
+    ) {
+        return colorErrorNode(arena, node);
+    }
+
+    if (arena.dataTypes[node] === EnumToken.MathFunctionTokenType) {
+        const error: MathTypeError = { node: 0 };
+
+        if (mathType(arena, node, null, error) === MathType.Invalid && error.node !== 0) {
+            return leafOperand(arena, error.node);
+        }
+    }
+
+    return node;
+}
+
+/**
+ * point an error of the validation to the token that is not valid, with its location, see {@link errorNode}. an error
+ * without a token (a value that ends before a mandatory syntax) is located at the last token of the value
+ * @param arena
+ * @param options
+ * @param error
+ * @param tokens the value tokens
+ */
+export function preciseError(arena: AstArena, options: ParserOptions, error: ErrorDescription, tokens: Token[]): void {
+    const node: Token | null = typeof error.node === "number" && error.node !== 0 ? errorNode(arena, error.node) : null;
+
+    if (node != null && node !== error.node) {
+        error.node = node;
+        error.location = errorLocation(arena, options, node) ?? error.location;
+    } else if (error.location == null) {
+        error.location = errorLocation(arena, options, node ?? tokens[tokens.length - 1]);
+    }
+}
+
+/**
+ * the location of an error, see {@link ErrorDescription.location}: the location of the token, of the closest of its
+ * parents that has one when it has none. undefined when there is no source
+ * @param arena
+ * @param options
+ * @param node
+ */
+export function errorLocation(
+    arena: AstArena,
+    options: ParserOptions,
+    node: Token | null | undefined,
+): [string | null, number, number] | undefined {
+    if (options.source == null) {
+        return undefined;
+    }
+
+    while (node != null && node !== 0 && (arena.flags[node] & EnumAstNodeStatus.HasLocation) === 0) {
+        node = arena.parents[node];
+    }
+
+    if (node == null || node === 0) {
+        return undefined;
+    }
+
+    return [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(node))] as [
+        string | null,
+        number,
+        number,
+    ];
 }
 
 /**
@@ -803,16 +915,25 @@ export function parseDeclaration(
                         // property: its value is any value, it is validated where it is used
                         if (status === ColorStatus.Invalid) {
                             if (arena.dataTypes[name] !== EnumToken.DashedIdenTokenType) {
+                                // the token that makes the color invalid: `50%` in `hsl(from red h s l / max(alpha, 50%))`
+                                const node: Token = colorErrorNode(arena, tokens[index]);
+
                                 invalidValue = true;
 
                                 errors.push({
                                     action: "drop",
                                     message: check.message ?? "invalid color",
-                                    node: tokens[index],
-                                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                    node,
+                                    // the location of the color when the token has none
                                     location: [
                                         options.source!.file,
-                                        ...options.source!.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                        ...options.source!.lineStarts.getOffsets(
+                                            arena.getSpanStart(
+                                                (arena.flags[node] & EnumAstNodeStatus.HasLocation) !== 0
+                                                    ? node
+                                                    : tokens[index],
+                                            ),
+                                        ),
                                     ],
                                 });
                             }
@@ -953,6 +1074,14 @@ export function parseDeclaration(
                 tokens.length--;
                 i--;
             }
+        }
+    }
+
+    // the errors of the validation point to the token that is not valid, now that the math functions are parsed and
+    // the colors are checked: the operand of a math function, the token that makes a color invalid
+    if (result != null && !result.success) {
+        for (const error of result.errors) {
+            preciseError(arena, options, error, tokens);
         }
     }
 

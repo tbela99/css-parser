@@ -1825,9 +1825,11 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             const numeratorValue = arena.numericValue[numerator];
             const denominatorValue = arena.numericValue[denominator];
             if (denominatorValue !== 0) {
-                const value = minifyNumber(numeratorValue / denominatorValue);
+                const quotient = numeratorValue / denominatorValue;
+                const value = minifyNumber(quotient);
                 const fractionLength = minifyNumber(numeratorValue).length + 1 + minifyNumber(denominatorValue).length;
-                if (value.length <= fractionLength) {
+                // the fraction is not rounded: 1/8 is rendered .125, 1/3 is kept
+                if (+value === quotient && value.length <= fractionLength) {
                     return value;
                 }
             }
@@ -1851,11 +1853,14 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             const isLightDark = (isColorToken && arena.colorType[token] === ColorType.LIGHT_DARK) ||
                 (!isColorToken && equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "light-dark"));
             // the arguments of the color do not match its syntax: it is rendered as written, it is not converted nor
-            // minified. `rgb(300 0 0 / 2 3)` is not `#12c0000`
+            // minified. `rgb(300 0 0 / 2 3)` is not `#12c0000`. the colors it contains are not converted either: the
+            // origin of `lch(from red l c min(h, 10deg))` is `red`. the reducer renders with its own options: the
+            // arguments are rendered without it, the comments are handled the same way, see renderReduced()
             if (isColorToken && isInvalidColor(arena, token)) {
+                const keep = options.convertColor === false;
                 return (arena.resolveString(arena.stringValue[token]) +
                     "(" +
-                    renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
+                    renderReduced(arena, arena.firstToken[token], keep ? options : { ...options, convertColor: false }, cache, keep ? reducer : null) +
                     ")");
             }
             if (isLightDark ||

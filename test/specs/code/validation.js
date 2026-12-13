@@ -1128,6 +1128,48 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             expect(result.code).equals(".a{margin:1px;margin:foo(1);margin-top:2px}");
         });
 
+        it("the errors point to the token that is not valid, with its location #5", async function () {
+            // the css, the text at the location of each error: the error node starts there
+            for (const [css, expected] of [
+                [".a{color:hsl(from red h s l / max(alpha, 50%))}", ["50%", "50%"]],
+                [".a{color:lch(from red l c min(h,10deg))}", ["10deg", "10deg"]],
+                [".a{color:lch(from red calc(l + 10% * 2) c h)}", ["10%"]],
+                [".a{color:rgb(10px 0 0)}", ["10px", "10px"]],
+                [".a{color:rgb(1 2 3 4)}", ["4", "4"]],
+                [".a{color:rgb(1 2 3 / 4 5)}", ["5", "5"]],
+                [".a{color:lab(1, 2, 3)}", [",", ","]],
+                [".a{color:color-mix(in srgb, red, 10px)}", ["10px", "10px"]],
+                [".a{color:color-mix(in srgb, red, rgb(1 2 3 4))}", ["4", "4", "4"]],
+                // a missing argument: the color
+                [".a{color:rgb(1 2)}", ["rgb(1 2)", "rgb(1 2)"]],
+                [".a{width:red}", ["red"]],
+                [".a{width:calc(1px + 2deg)}", ["2deg"]],
+                [".a{width:min(1px, 2deg)}", ["2deg"]],
+                [".a{width:calc(1px * 2px)}", ["2px"]],
+                [".a{width:calc((1px + 2deg) * 2)}", ["2deg"]],
+                [".a{transition:1s foo bar}", ["bar"]],
+                ["@keyframes a b{}", ["b"]],
+                // the same declaration validated again: the cached errors point to the tokens of the second declaration
+                [".s{width:calc(1px + 2deg)}.m{width:calc(1px + 2deg)}", ["2deg)}.m", "2deg)}"]],
+            ]) {
+                const result = await transform(css, { validation: true, lenient: false, beautify: false });
+
+                expect(
+                    result.errors.map((error) => {
+                        expect(error.location, `${css}: ${error.message}`).not.equals(undefined);
+                        expect(typeof error.node, `${css}: ${error.message}`).equals("number");
+                        // the node starts at the location
+                        expect(result.arena.getSpanStart(error.node) + 1, `${css}: ${error.message}`).equals(
+                            error.location[2],
+                        );
+
+                        return css.slice(error.location[2] - 1);
+                    }),
+                    css,
+                ).satisfies((texts) => texts.length === expected.length && texts.every((text, i) => text.startsWith(expected[i])));
+            }
+        });
+
         it("<any-value> is a sequence of tokens #4", async function () {
             for (const [css, errors] of [
                 // the legacy Microsoft filters: `<-ms-filter-function-legacy>`

@@ -179,21 +179,40 @@ function isChannel(arena: AstArena, token: Token, hue: boolean, keywords: string
 }
 
 /**
- * the error of an invalid channel, see {@link isChannel}
+ * an error in the arguments of a color, see {@link checkColorArguments}
+ */
+interface ArgumentError {
+    message: string;
+    /**
+     * the token that is not valid: an argument, the operand of a math function whose type is incompatible, the first
+     * argument in excess. the color when an argument is missing
+     */
+    node: Token | null;
+}
+
+/**
+ * the error of an invalid channel, see {@link isChannel}: a math function whose operands have incompatible types
+ * points to the operand
  * @param arena
  * @param token
  * @param keywords the channel keywords, when the color is relative
  */
-function channelError(arena: AstArena, token: Token, keywords: string[] | null): string {
-    return isMath(arena.dataTypes[token]) && mathType(arena, token, keywords) === MathType.Invalid
-        ? "incompatible types in math function"
-        : "invalid argument";
+function channelError(arena: AstArena, token: Token, keywords: string[] | null): ArgumentError {
+    if (isMath(arena.dataTypes[token])) {
+        const error: MathTypeError = { node: 0 };
+
+        if (mathType(arena, token, keywords, error) === MathType.Invalid) {
+            return { message: "incompatible types in math function", node: leafOperand(arena, error.node) || token };
+        }
+    }
+
+    return { message: "invalid argument", node: token };
 }
 
 /**
  * the type of a math expression that is not a token type, see {@link mathType}
  */
-enum MathType {
+export enum MathType {
     /**
      * the operands have incompatible types: `min(h, 10deg)`, `calc(l + 10%)`
      */
@@ -221,6 +240,17 @@ const angleMathFunctions: Set<string> = new Set(["asin", "acos", "atan", "atan2"
 const mathConstants: Set<string> = new Set(["pi", "e", "infinity", "-infinity", "nan"]);
 
 /**
+ * the operand of a math expression where its type is invalid, see {@link mathType}
+ */
+export interface MathTypeError {
+    /**
+     * the operand whose type is incompatible with the operands that precede it: `50%` in `max(alpha, 50%)`. 0 when
+     * the type of the expression is valid
+     */
+    node: Token;
+}
+
+/**
  * the type of a math expression (https://drafts.csswg.org/css-values-4/#calc-type-checking): the token type of its
  * result (number, percentage, angle, length, ...), {@link MathType.Invalid} when the operands of an addition, a
  * subtraction or a comparison function (`min()`, `max()`, `clamp()`, ...) have incompatible types, or
@@ -231,8 +261,14 @@ const mathConstants: Set<string> = new Set(["pi", "e", "infinity", "-infinity", 
  * @param arena
  * @param token
  * @param keywords the channel keywords, when the color is relative
+ * @param error receives the operand where the type becomes invalid: `10deg` in `min(h, 10deg)`
  */
-export function mathType(arena: AstArena, token: Token, keywords: string[] | null): number {
+export function mathType(
+    arena: AstArena,
+    token: Token,
+    keywords: string[] | null,
+    error: MathTypeError | null = null,
+): number {
     const type: EnumToken = arena.dataTypes[token];
 
     switch (type) {
@@ -264,31 +300,102 @@ export function mathType(arena: AstArena, token: Token, keywords: string[] | nul
                 : MathType.Any;
         }
 
-        case EnumToken.BinaryExpressionTokenType:
-            return combineMathTypes(
-                arena.numericValue[token],
-                mathListType(arena, arena.fieldTokens(token, TokenField.L), keywords),
-                mathListType(arena, arena.fieldTokens(token, TokenField.R), keywords),
+        case EnumToken.BinaryExpressionTokenType: {
+            const right: Token[] = arena.fieldTokens(token, TokenField.R);
+
+            return invalidOperand(
+                error,
+                firstOperand(arena, right),
+                combineMathTypes(
+                    arena.numericValue[token],
+                    mathListType(arena, arena.fieldTokens(token, TokenField.L), keywords, error),
+                    mathListType(arena, right, keywords, error),
+                ),
             );
+        }
 
         case EnumToken.FractionTokenType:
-            return combineMathTypes(
-                EnumToken.Div,
-                mathType(arena, arena.firstChild[token], keywords),
-                mathType(arena, arena.lastChild[token], keywords),
+            return invalidOperand(
+                error,
+                arena.lastChild[token],
+                combineMathTypes(
+                    EnumToken.Div,
+                    mathType(arena, arena.firstChild[token], keywords, error),
+                    mathType(arena, arena.lastChild[token], keywords, error),
+                ),
             );
 
         case EnumToken.UnaryExpressionTokenType:
-            return arena.firstChild[token] === 0 ? MathType.Any : mathType(arena, arena.firstChild[token], keywords);
+            return arena.firstChild[token] === 0
+                ? MathType.Any
+                : mathType(arena, arena.firstChild[token], keywords, error);
 
         case EnumToken.ParensTokenType:
-            return mathListType(arena, arena.tokens(token), keywords);
+            return mathListType(arena, arena.tokens(token), keywords, error);
 
         case EnumToken.MathFunctionTokenType:
-            return mathFunctionType(arena, token, keywords);
+            return mathFunctionType(arena, token, keywords, error);
     }
 
     return MathType.Any;
+}
+
+/**
+ * record the operand where the type of an expression becomes invalid, see {@link MathTypeError}. the operand found by
+ * a nested expression is kept: it is more precise
+ * @param error
+ * @param operand
+ * @param type the type of the expression
+ * @returns the type
+ */
+function invalidOperand(error: MathTypeError | null, operand: Token, type: number): number {
+    if (type === MathType.Invalid && error != null && error.node === 0) {
+        error.node = operand;
+    }
+
+    return type;
+}
+
+/**
+ * the first leaf operand of an expression: `10%` in `10% * 2`
+ * @param arena
+ * @param token
+ */
+export function leafOperand(arena: AstArena, token: Token): Token {
+    while (token !== 0 && arena.dataTypes[token] === EnumToken.BinaryExpressionTokenType) {
+        const left: Token = firstOperand(arena, arena.fieldTokens(token, TokenField.L));
+
+        if (left === 0) {
+            break;
+        }
+
+        token = left;
+    }
+
+    return token;
+}
+
+/**
+ * the first operand of a list of tokens: whitespace, comments and operators are skipped
+ * @param arena
+ * @param tokens
+ */
+function firstOperand(arena: AstArena, tokens: Token[]): Token {
+    for (const token of tokens) {
+        switch (arena.dataTypes[token]) {
+            case EnumToken.WhitespaceTokenType:
+            case EnumToken.CommentTokenType:
+            case EnumToken.Add:
+            case EnumToken.Sub:
+            case EnumToken.Mul:
+            case EnumToken.Div:
+                continue;
+        }
+
+        return token;
+    }
+
+    return 0;
 }
 
 /**
@@ -296,8 +403,9 @@ export function mathType(arena: AstArena, token: Token, keywords: string[] | nul
  * @param arena
  * @param token
  * @param keywords
+ * @param error
  */
-function mathFunctionType(arena: AstArena, token: Token, keywords: string[] | null): number {
+function mathFunctionType(arena: AstArena, token: Token, keywords: string[] | null, error: MathTypeError | null): number {
     const name: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
     let args: Token[] = [];
     let result: number = MathType.Any;
@@ -308,7 +416,7 @@ function mathFunctionType(arena: AstArena, token: Token, keywords: string[] | nu
             continue;
         }
 
-        const type: number = mathListType(arena, args, keywords);
+        const type: number = mathListType(arena, args, keywords, error);
 
         if (type === MathType.Invalid) {
             return MathType.Invalid;
@@ -316,7 +424,7 @@ function mathFunctionType(arena: AstArena, token: Token, keywords: string[] | nu
 
         // the arguments of the comparison functions (min(), max(), clamp(), round(), mod(), rem(), hypot(), atan2())
         // have the same type
-        result = combineMathTypes(EnumToken.Add, result, type);
+        result = invalidOperand(error, firstOperand(arena, args), combineMathTypes(EnumToken.Add, result, type));
 
         if (result === MathType.Invalid) {
             return MathType.Invalid;
@@ -346,11 +454,13 @@ function mathFunctionType(arena: AstArena, token: Token, keywords: string[] | nu
  * @param arena
  * @param tokens
  * @param keywords
+ * @param error
  */
-function mathListType(arena: AstArena, tokens: Token[], keywords: string[] | null): number {
-    // the type of the sum and of the current product
+function mathListType(arena: AstArena, tokens: Token[], keywords: string[] | null, error: MathTypeError | null): number {
+    // the type of the sum and of the current product, the first operand of the current product
     let sum: number = MathType.Any;
     let product: number | null = null;
+    let productStart: Token = 0;
     let operator: EnumToken = EnumToken.Mul;
     let empty: boolean = true;
 
@@ -365,8 +475,12 @@ function mathListType(arena: AstArena, tokens: Token[], keywords: string[] | nul
             case EnumToken.Add:
             case EnumToken.Sub:
                 if (product != null) {
-                    sum = combineMathTypes(EnumToken.Add, sum, product);
+                    sum = invalidOperand(error, productStart, combineMathTypes(EnumToken.Add, sum, product));
                     product = null;
+
+                    if (sum === MathType.Invalid) {
+                        return MathType.Invalid;
+                    }
                 }
 
                 operator = EnumToken.Mul;
@@ -378,18 +492,24 @@ function mathListType(arena: AstArena, tokens: Token[], keywords: string[] | nul
                 continue;
         }
 
-        const operand: number = mathType(arena, token, keywords);
+        const operand: number = mathType(arena, token, keywords, error);
 
         empty = false;
-        product = product == null ? operand : combineMathTypes(operator, product, operand);
 
-        if (product === MathType.Invalid) {
+        if (product == null) {
+            product = operand;
+            productStart = token;
+        } else {
+            product = combineMathTypes(operator, product, operand);
+        }
+
+        if (invalidOperand(error, token, product) === MathType.Invalid) {
             return MathType.Invalid;
         }
     }
 
     if (product != null) {
-        sum = combineMathTypes(EnumToken.Add, sum, product);
+        sum = invalidOperand(error, productStart, combineMathTypes(EnumToken.Add, sum, product));
     }
 
     return empty ? MathType.Any : sum;
@@ -555,12 +675,17 @@ export function checkColorArguments(
 
     // the color is written with the modern syntax: the commas come from an inlined variable.
     // `rgba(var(--rgb) .5)` is `rgba(0, 0, 0 .5)` with `--rgb: 0, 0, 0`
+    // the first comma
+    const comma: Token | undefined =
+        commas > 0 ? args.find((arg: Token) => arena.dataTypes[arg] === EnumToken.CommaTokenType) : undefined;
+
     if (commas > 0 && (arena.flags[token] & EnumAstNodeStatus.ModernColorSyntax) !== 0) {
         return invalidColor(
             arena,
             token,
             `comma separated arguments are not allowed in ${name}() written with space separated arguments`,
             errors,
+            comma,
         );
     }
 
@@ -572,6 +697,7 @@ export function checkColorArguments(
                 ? `comma separated arguments are not allowed in a relative color`
                 : `comma separated arguments are not allowed in ${name}()`,
             errors,
+            comma,
         );
     }
 
@@ -580,11 +706,11 @@ export function checkColorArguments(
     // rgb(from <color> r g b)
     if (relative) {
         if (name === "device-cmyk") {
-            return invalidColor(arena, token, `relative color syntax is not allowed in ${name}()`, errors);
+            return invalidColor(arena, token, `relative color syntax is not allowed in ${name}()`, errors, args[0]);
         }
 
         if (args.length < 2 || !isColorValue(args[1])) {
-            return invalidColor(arena, token, `invalid origin color in ${name}()`, errors);
+            return invalidColor(arena, token, `invalid origin color in ${name}()`, errors, args[1]);
         }
 
         start = 2;
@@ -598,16 +724,16 @@ export function checkColorArguments(
         start++;
 
         if (syntax === null) {
-            return invalidColor(arena, token, `invalid color space in ${name}()`, errors);
+            return invalidColor(arena, token, `invalid color space in ${name}()`, errors, args[start - 1]);
         }
     }
 
-    const message: string | null =
+    const error: ArgumentError | null =
         commas > 0
             ? checkCommaArguments(arena, args, syntax as ChannelSyntax)
             : checkSpaceArguments(arena, args, start, syntax, relative);
 
-    return message == null || invalidColor(arena, token, `${message} in ${name}()`, errors);
+    return error == null || invalidColor(arena, token, `${error.message} in ${name}()`, errors, error.node);
 }
 
 /**
@@ -647,7 +773,7 @@ function checkSpaceArguments(
     start: number,
     syntax: ChannelSyntax | undefined,
     relative: boolean,
-): string | null {
+): ArgumentError | null {
     const slash: number = args.findIndex((arg: Token, index: number) => index >= start && isSlash(arena, arg));
     const end: number = slash === -1 ? args.length : slash;
     // the channel keywords of a custom color space are not known
@@ -674,9 +800,9 @@ function checkSpaceArguments(
         }
     }
 
-    // the alpha: exactly one value after the `/`
+    // the alpha: exactly one value after the `/`. the `/` when the alpha is missing, the value in excess
     if (slash !== -1 && args.length - slash - 1 !== 1) {
-        return "invalid number of arguments";
+        return { message: "invalid number of arguments", node: args[slash + 2] ?? args[slash] };
     }
 
     // the color space of color() is a substitution function: the number of channels is not known
@@ -690,18 +816,26 @@ function checkSpaceArguments(
     if (wildCard) {
         // at least one and at most the channels and the alpha: the substitution function may be replaced with
         // several channels, the `/` and the alpha. the values after the `/` are the alpha
-        if (
-            channels < 1 ||
-            (!syntax.variadic && (count > syntax.channels + 1 || (slash !== -1 && channels > syntax.channels)))
-        ) {
-            return "invalid number of arguments";
+        if (channels < 1) {
+            return { message: "invalid number of arguments", node: args[start] ?? null };
+        }
+
+        if (!syntax.variadic && (count > syntax.channels + 1 || (slash !== -1 && channels > syntax.channels))) {
+            return {
+                message: "invalid number of arguments",
+                node: slash !== -1 && channels > syntax.channels ? args[start + syntax.channels] : args[args.length - 1],
+            };
         }
 
         return null;
     }
 
     if (syntax.variadic ? channels < syntax.channels : channels !== syntax.channels) {
-        return "invalid number of arguments";
+        // the first channel in excess, the color when a channel is missing
+        return {
+            message: "invalid number of arguments",
+            node: channels > syntax.channels ? args[start + syntax.channels] : null,
+        };
     }
 
     return null;
@@ -714,12 +848,14 @@ function checkSpaceArguments(
  * @param syntax
  * @returns the error, null when the arguments are valid
  */
-function checkCommaArguments(arena: AstArena, args: Token[], syntax: ChannelSyntax): string | null {
+function checkCommaArguments(arena: AstArena, args: Token[], syntax: ChannelSyntax): ArgumentError | null {
     const values: Token[][] = [[]];
+    const commas: Token[] = [];
 
     for (const arg of args) {
         if (arena.dataTypes[arg] === EnumToken.CommaTokenType) {
             values.push([]);
+            commas.push(arg);
         } else {
             values[values.length - 1].push(arg);
         }
@@ -731,7 +867,7 @@ function checkCommaArguments(arena: AstArena, args: Token[], syntax: ChannelSynt
     for (let i = 0; i < values.length; i++) {
         // a leading, a trailing or a repeated comma
         if (values[i].length === 0) {
-            return "invalid number of arguments";
+            return { message: "invalid number of arguments", node: commas[i === 0 ? 0 : i - 1] };
         }
 
         for (const value of values[i]) {
@@ -745,11 +881,22 @@ function checkCommaArguments(arena: AstArena, args: Token[], syntax: ChannelSynt
     }
 
     // a value is a single argument, unless a substitution function is used: rgba(var(--rgb), .5)
-    if (
-        count > syntax.channels + 1 ||
-        (!wildCard && (count < syntax.channels || values.some((value: Token[]) => value.length > 1)))
-    ) {
-        return "invalid number of arguments";
+    if (count > syntax.channels + 1) {
+        // the first value in excess
+        return { message: "invalid number of arguments", node: values[syntax.channels + 1]?.[0] ?? null };
+    }
+
+    if (!wildCard) {
+        // the second token of a value
+        const value: Token[] | undefined = values.find((value: Token[]) => value.length > 1);
+
+        if (value != null) {
+            return { message: "invalid number of arguments", node: value[1] };
+        }
+
+        if (count < syntax.channels) {
+            return { message: "invalid number of arguments", node: null };
+        }
     }
 
     return null;
@@ -784,7 +931,21 @@ export function checkColorMixItem(
               : item.length === 2 &&
                 ((isColorValue(item[0]) && isPercentage(item[1])) || (isPercentage(item[0]) && isColorValue(item[1]))));
 
-    return valid || invalidColor(arena, token, "invalid argument in color-mix()", errors);
+    if (valid) {
+        return true;
+    }
+
+    // the token that is not valid: the token in excess, a token that is neither a color nor a percentage
+    const node: Token | null =
+        item.length === 0
+            ? null
+            : item.length > 2
+              ? item[2]
+              : item.length === 1 || isColorValue(item[0]) || isPercentage(item[0])
+                ? item[item.length - 1]
+                : item[0];
+
+    return invalidColor(arena, token, "invalid argument in color-mix()", errors, node);
 }
 
 /**
@@ -793,15 +954,23 @@ export function checkColorMixItem(
  * @param token
  * @param message
  * @param errors
+ * @param node the token of the color that is not valid: an argument, the operand of a math function. the color when
+ * it is null
  * @returns false
  */
-export function invalidColor(arena: AstArena, token: Token, message: string, errors?: ErrorDescription[]): false {
+export function invalidColor(
+    arena: AstArena,
+    token: Token,
+    message: string,
+    errors?: ErrorDescription[],
+    node: Token | null = token,
+): false {
     arena.flags[token] |= EnumAstNodeStatus.ValidationFailed;
 
     errors?.push({
         action: "drop",
         message,
-        node: token,
+        node: node || token,
     });
 
     return false;
