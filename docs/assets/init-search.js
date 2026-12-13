@@ -118,7 +118,7 @@ async function searchResults(query) {
     /** @type {string} */
     // @ts-ignore
     const basePath = window.basePath
-    const rowUrl = window.location.origin + basePath + row.url
+    const rowUrl = basePath + row.url
 
     const option = h.a({ class: 'search-result nav-leaf', href: rowUrl }, [
       h.span({}, nameElement),

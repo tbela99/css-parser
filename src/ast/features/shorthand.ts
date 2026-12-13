@@ -1,5 +1,6 @@
 import { DeclarationMemo, PropertyList } from "../../parser/declaration/list.ts";
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { ArenaMemos } from "../cache.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import type { AstAtRule, AstNode, AstRule, ParserOptions, PropertyListOptions } from "../../@types/index.d.ts";
 import { FeatureWalkMode } from "./type.ts";
 import type { AstArena } from "../arena.ts";
@@ -39,9 +40,9 @@ export class ComputeShorthandFeature {
     }
 
     static register(options: ParserOptions): void {
-        if (options.computeShorthand) {
+        if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_SHORTHAND) {
             // @ts-ignore
-            options.features.push(new ComputeShorthandFeature(options));
+            options.featureList.push(new ComputeShorthandFeature(options));
         }
     }
 
@@ -51,14 +52,14 @@ export class ComputeShorthandFeature {
      * @param ast
      * @param options
      * @param _parent
-     * @param context
+     * @param _context minification context. the memos are shared by the arena, see {@link ArenaMemos}
      */
     run(
         arena: AstArena,
         ast: AstRule | AstAtRule,
         options: PropertyListOptions,
         _parent?: AstNode,
-        context?: {
+        _context?: {
             [key: string]: any;
         },
     ): AstNode | null {
@@ -66,8 +67,9 @@ export class ComputeShorthandFeature {
             return null;
         }
 
-        // the keys of the declarations are shared by the rules of the minification
-        const memo: DeclarationMemo | null = context == null ? null : (context.declarations ??= new DeclarationMemo());
+        // the keys, the templates and the computed shorthands of the declarations are shared by the arena, see
+        // ArenaMemos
+        const memo: DeclarationMemo = (ArenaMemos.of(arena).declarations ??= new DeclarationMemo());
         let doNotSort: boolean = false;
         // the descriptors of a custom function: the `result` descriptors are deduplicated when the declarations are
         // not validated by the parser
@@ -80,7 +82,7 @@ export class ComputeShorthandFeature {
         const styleDeclarations: boolean =
             arena.dataTypes[ast] === EnumToken.RuleNodeType ||
             (arena.dataTypes[ast] === EnumToken.AtRuleNodeType &&
-                styleAtRules.has(lowercase(arena.resolveString(arena.name[ast]))));
+                styleAtRules.has(arena.resolveString(arena.lowerStringId(arena.name[ast]))));
 
         if (arena.dataTypes[ast] === EnumToken.AtRuleNodeType) {
             switch (arena.resolveString(arena.name[ast])) {
@@ -108,6 +110,8 @@ export class ComputeShorthandFeature {
             let first: AstNode = 0;
             // at-rule without a block that ends the segment
             let boundary: AstNode = 0;
+            // the declarations of the segment and their leading comments, in order
+            const nodes: AstNode[] = [];
 
             // the declarations (with their leading comments) are moved into the property list,
             // the rules (with their leading comments) stay in place
@@ -141,7 +145,7 @@ export class ComputeShorthandFeature {
                         const nextNode: AstNode = arena.nextSibling[node];
 
                         arena.detach(node);
-                        list.addDeclaration(node);
+                        nodes.push(node);
                         node = nextNode;
                     }
                 } else if (first === 0) {
@@ -152,6 +156,18 @@ export class ComputeShorthandFeature {
             }
 
             if (hasDeclarations) {
+                // the declarations overridden by a valid declaration that follows them are removed, from the last to
+                // the first: the overridden declarations are not validated
+                if (!doNotSort) {
+                    list.removeOverridden(nodes);
+                }
+
+                for (const node of nodes) {
+                    if (node !== 0) {
+                        list.addDeclaration(node);
+                    }
+                }
+
                 // the declarations are inserted before the rules of the segment
                 const reference: AstNode = first !== 0 ? first : boundary;
 

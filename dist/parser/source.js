@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { SourceMap } from '../printer/sourcemap.js';
@@ -50,7 +50,8 @@ class SourceFile {
      * Source file content
      */
     get content() {
-        return typeof this.text === "string" ? this.text : this.text.content;
+        // the sources of an input source map without content (`sourcesContent` null) have no text
+        return typeof this.text === "string" || this.text == null ? this.text : this.text.content;
     }
     set content(content) {
         this.setText(content);
@@ -62,13 +63,6 @@ class SourceFile {
     setText(text) {
         this.text = text;
         this.lineStarts.utf8 = typeof text === "string" ? null : text;
-    }
-    /**
-     * Update source content
-     * @param content
-     */
-    append(content) {
-        this.content += content;
     }
     /**
      * set input source map

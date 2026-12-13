@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 /**
@@ -16,9 +16,10 @@ const decoder = new TextDecoder();
  * the network as is. {@link RenderResult.code} decodes the bytes the first time it is read, the string is kept.
  *
  * ```ts
- * import {render} from '@tbela99/css-parser';
+ * import {parseSync, render} from '@tbela99/css-parser';
  * import {writeFile} from 'node:fs/promises';
  *
+ * const parseResult = parseSync('.a { color: red }');
  * const result = render(parseResult.arena, parseResult.ast);
  *
  * // bytes, no string conversion

@@ -1,18 +1,38 @@
 import { SourceFile } from "../parser/source.ts";
 import type { Utf8Text } from "../parser/input.ts";
+import type { Features } from "../ast/types.ts";
 
 /**
  * property list options
  */
 export declare interface PropertyListOptions {
     /**
-     * remove duplicate declarations
+     * the declarations whose duplicates are kept when {@link Features.REMOVE_DUPLICATE_DECLARATIONS} is enabled
+     */
+    preserveDeclarations?: string | string[];
+    /**
+     * the properties whose duplicate declarations are kept (a string or an array of strings). the duplicate declarations
+     * are removed with {@link Features.REMOVE_DUPLICATE_DECLARATIONS}
+     *
+     * @deprecated `true` and `false` are deprecated: use {@link features} with
+     * {@link Features.REMOVE_DUPLICATE_DECLARATIONS}. a string or an array of strings is not deprecated
      */
     removeDuplicateDeclarations?: boolean | string | string[];
     /**
+     * the features, see {@link Features}: the shorthands are computed with
+     * {@link Features.COMPUTE_SHORTHAND}
+     */
+    features?: Features;
+    /**
      * compute shorthand
+     * @deprecated use {@link Features.COMPUTE_SHORTHAND}
      */
     computeShorthand?: boolean;
+    /**
+     * the declarations are minified: the values that are the equivalent values of another token type are replaced
+     * when they are not longer (`opacity: 50%` is `opacity: .5`)
+     */
+    minify?: boolean;
 }
 
 /**

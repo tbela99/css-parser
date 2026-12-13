@@ -160,7 +160,7 @@ export function run(describe, expect, it, transform, parse, render) {
                         {typ: EnumToken.PercentageTokenType, val: '68.07511737089203'},
                         {typ: EnumToken.PercentageTokenType, val: '41.764705882352935'},
                         {typ: EnumToken.LiteralTokenType, val: '/'},
-                        {typ: EnumToken.PercentageTokenType, val: 50}
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.HSL
                 })).equals(true));
@@ -179,7 +179,7 @@ export function run(describe, expect, it, transform, parse, render) {
                         {typ: EnumToken.PercentageTokenType, val: '68.07511737089203'},
                         {typ: EnumToken.PercentageTokenType, val: '41.764705882352935'},
                         {typ: EnumToken.LiteralTokenType, val: '/'},
-                        {typ: EnumToken.PercentageTokenType, val: 50}
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.HSL
                 })).equals(true));
@@ -198,7 +198,7 @@ export function run(describe, expect, it, transform, parse, render) {
                         {typ: EnumToken.PercentageTokenType, val: '68.07511737089203'},
                         {typ: EnumToken.PercentageTokenType, val: '41.764705882352935'},
                         {typ: EnumToken.LiteralTokenType, val: '/'},
-                        {typ: EnumToken.PercentageTokenType, val: 50}
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.HSL
                 })).equals(true));
@@ -217,7 +217,7 @@ export function run(describe, expect, it, transform, parse, render) {
                         {typ: EnumToken.PercentageTokenType, val: '68.07511737089203'},
                         {typ: EnumToken.PercentageTokenType, val: '41.764705882352935'},
                         {typ: EnumToken.LiteralTokenType, val: '/'},
-                        {typ: EnumToken.PercentageTokenType, val: 50}
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.HSL
                 })).equals(true));
@@ -236,7 +236,7 @@ export function run(describe, expect, it, transform, parse, render) {
                         {typ: EnumToken.PercentageTokenType, val: '68.07511737089203'},
                         {typ: EnumToken.PercentageTokenType, val: '41.764705882352935'},
                         {typ: EnumToken.LiteralTokenType, val: '/'},
-                        {typ: EnumToken.PercentageTokenType, val: 50}
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.HSL
                 })).equals(true));
@@ -255,7 +255,7 @@ export function run(describe, expect, it, transform, parse, render) {
                         {typ: EnumToken.PercentageTokenType, val: '68.07511737089203'},
                         {typ: EnumToken.PercentageTokenType, val: '41.764705882352935'},
                         {typ: EnumToken.LiteralTokenType, val: '/'},
-                        {typ: EnumToken.PercentageTokenType, val: 50}
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.HSL
                 })).equals(true));
@@ -274,7 +274,7 @@ export function run(describe, expect, it, transform, parse, render) {
                         {typ: EnumToken.PercentageTokenType, val: '68.07511737089203'},
                         {typ: EnumToken.PercentageTokenType, val: '41.764705882352935'},
                         {typ: EnumToken.LiteralTokenType, val: '/'},
-                        {typ: EnumToken.PercentageTokenType, val: 50}
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.HSL
                 })).equals(true));
@@ -293,7 +293,7 @@ export function run(describe, expect, it, transform, parse, render) {
                         {typ: EnumToken.PercentageTokenType, val: '68.07511737089203'},
                         {typ: EnumToken.PercentageTokenType, val: '41.764705882352935'},
                         {typ: EnumToken.LiteralTokenType, val: '/'},
-                        {typ: EnumToken.PercentageTokenType, val: 50}
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.HSL
                 })).equals(true));

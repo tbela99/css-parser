@@ -696,7 +696,7 @@ export function matchesType(arena: AstArena, syntax: string | null, value: strin
     }
 
     // the value is parsed as a declaration value: the math functions are parsed into expressions
-    const declaration: AstNode | undefined = parseDeclarations("--value:" + value, arena).nodes.find(
+    const declaration: AstNode | undefined = parseDeclarations(arena, "--value:" + value).nodes.find(
         (node: AstNode): boolean => arena.dataTypes[node] === EnumToken.DeclarationNodeType,
     );
 

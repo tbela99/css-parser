@@ -9,7 +9,7 @@ export async function decompressJson(base64) {
   const blob = new Blob([binaryData])
   const decompressedStream = blob
     .stream()
-    .pipeThrough(new DecompressionStream('gzip'))
+    .pipeThrough(new DecompressionStream('deflate'))
   const decompressedText = await new Response(decompressedStream).text()
   return JSON.parse(decompressedText)
 }

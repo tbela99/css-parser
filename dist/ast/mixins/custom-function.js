@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from '../types.js';
@@ -383,11 +383,20 @@ function evaluateDeclaration(arena, declaration, registry) {
     if (registry.count === count || registry.failed !== failed || value === null) {
         return;
     }
-    const nodes = parseDeclarations(arena.resolveString(arena.name[declaration]) + ":" + value, arena).nodes.filter((node) => arena.dataTypes[node] === EnumToken.DeclarationNodeType);
+    const nodes = parseDeclarations(arena, arena.resolveString(arena.name[declaration]) + ":" + value).nodes.filter((node) => arena.dataTypes[node] === EnumToken.DeclarationNodeType);
     if (nodes.length === 1) {
         arena.copyLocation(nodes[0], declaration);
         arena.replaceChild(declaration, nodes[0]);
+        return;
     }
+    // the value is not a declaration of the property (`width: initial --b: 2px`): the declaration is left as is, its
+    // calls are not evaluated. the functions they call are kept
+    for (const call of findCalls(arena, tokens)) {
+        for (const definition of resolveDefinitions(arena, registry.definitions.get(arena.resolveString(arena.stringValue[call])), declaration)) {
+            registry.pending.add(definition.node);
+        }
+    }
+    registry.failed++;
 }
 
 export { FunctionRegistry, evaluateFunctions, findCalls, parseFunction };

@@ -66,7 +66,40 @@ declare enum EnumAstNodeStatus {
      * transient flag used while comparing the declarations of two rules
      * @private
      */
-    Matched = 1048576
+    Matched = 1048576,
+    /**
+     * the arguments of a color function are written with the legacy syntax, separated by commas: `rgba(var(--a), .5)`.
+     * the flag is set when the color is parsed, the arguments are checked with it after the variables are inlined
+     */
+    LegacyColorSyntax = 2097152,
+    /**
+     * the arguments of a color function are written with the modern syntax, separated by spaces, the alpha after a
+     * `/`: `rgba(var(--a) .5)`. the flag is set when the color is parsed: the arguments cannot be separated by commas
+     * after the variables are inlined. a color whose arguments are a single variable (`rgb(var(--a))`) has neither
+     * flag
+     */
+    ModernColorSyntax = 4194304,
+    /**
+     * a channel of a color converted from an hdr color space: it is rendered with {@link hdrColorPrecision} decimals
+     * and the values close to 0 are kept (the dark hdr colors need more precision than the sdr colors)
+     */
+    HdrPrecision = 8388608,
+    /**
+     * a declaration whose value contains an hdr color, see {@link hdrColorTypes}: a converted copy is inserted before
+     * it when the hdr colors are converted (`Features.HDR_COLORS`)
+     */
+    HdrColor = 16777216,
+    /**
+     * a color converted by the syntax lowering (`Features.HDR_COLORS`): it is not converted again when it is
+     * rendered (`convertColor`)
+     */
+    ColorFallback = 33554432,
+    /**
+     * a declaration that is preserved: it is not removed as a duplicate or an overridden declaration. the declarations
+     * inserted by the syntax lowering are preserved (the converted copy of a declaration that contains an hdr color,
+     * `Features.HDR_COLORS`)
+     */
+    Preserve = 67108864
 }
 /**
  * Enum of all token types
@@ -640,6 +673,21 @@ declare enum EnumToken {
      */
     UniCodeRange = 141,
     /**
+     * attr function token type 'attr('. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted
+     * by any value
+     */
+    AttrFunctionTokenDefType = 142,
+    /**
+     * attr function 'attr()'. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted by any
+     * value
+     */
+    AttrFunctionTokenType = 143,
+    /**
+     * line names token type: the identifiers of `[a b]` in the value of a grid property (`'[' <custom-ident>* ']'`).
+     * the brackets are not tokens of the list: they are added when the token is rendered
+     */
+    LineNamesTokenType = 144,
+    /**
      * alias for time token type
      */
     Time = 26,
@@ -719,6 +767,10 @@ declare enum EnumToken {
      * alias for identifier list token type
      */
     IdenList = 72,
+    /**
+     * alias for line names token type
+     */
+    LineNames = 144,
     /**
      * alias for dashed identifier token type
      */
@@ -873,6 +925,30 @@ declare enum ColorType {
      */
     COLOR_LAYERS = 29,
     /**
+     * color using rec2100-pq (hdr, `color(rec2100-pq r g b)`), see {@link hdrColorTypes}
+     */
+    REC2100_PQ = 30,
+    /**
+     * color using rec2100-hlg (hdr, `color(rec2100-hlg r g b)`), see {@link hdrColorTypes}
+     */
+    REC2100_HLG = 31,
+    /**
+     * color using rec2100-linear (hdr, `color(rec2100-linear r g b)`), see {@link hdrColorTypes}
+     */
+    REC2100_LINEAR = 32,
+    /**
+     * jzazbz() color function (hdr), see {@link hdrColorTypes}
+     */
+    JZAZBZ = 33,
+    /**
+     * jzczhz() color function (hdr), see {@link hdrColorTypes}
+     */
+    JZCZHZ = 34,
+    /**
+     * ictcp() color function (hdr), see {@link hdrColorTypes}
+     */
+    ICTCP = 35,
+    /**
      * alias for rgba
      */
     RGB = 5,
@@ -1007,6 +1083,112 @@ declare enum MergeRulesEnum {
      * the rules that share declarations are merged when the output is smaller
      */
     All = 2
+}
+/**
+ * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern
+ * css syntax into a syntax that the older browsers support, the minification features compute the values. the flags are
+ * combined: {@link Features.DEFAULT} is the default value, a flag is added with `|` and removed with `& ~`
+ *
+ * ```ts
+ * import {transform, Features} from '@tbela99/css-parser';
+ *
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // the default features and the hdr colors
+ * await transform(css, {features: Features.DEFAULT | Features.HDR_COLORS});
+ * // every feature but the nested rules, they are kept
+ * await transform(css, {features: Features.ALL & ~Features.EXPAND_NESTING_RULES});
+ * ```
+ */
+declare enum Features {
+    /**
+     * no feature
+     */
+    NONE = 0,
+    /**
+     * expand the nested rules (`.a { .b { color: red } }` is `.a .b { color: red }`). replaces the deprecated option
+     * `expandNestingRules`
+     */
+    EXPAND_NESTING_RULES = 1,
+    /**
+     * convert the `if()` function into legacy syntax. replaces the deprecated option `expandIfSyntax`
+     */
+    IF_SYNTAX = 2,
+    /**
+     * evaluate the mixins and the custom functions. replaces the deprecated option `evaluateMixins`
+     */
+    MIXINS = 4,
+    /**
+     * remove the vendor prefixes. replaces the deprecated option `removePrefix`
+     */
+    REMOVE_PREFIXES = 8,
+    /**
+     * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
+     * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
+     */
+    HDR_COLORS = 16,
+    /**
+     * compute the math functions (`calc()`, `min()`, `clamp()`, ...). set by default. replaces the deprecated option
+     * `computeCalcExpression`
+     */
+    COMPUTE_CALC_EXPRESSION = 32,
+    /**
+     * compute the shorthand properties (`margin-top`, `margin-right`, ... are `margin`). set by default. replaces the
+     * deprecated option `computeShorthand`
+     */
+    COMPUTE_SHORTHAND = 64,
+    /**
+     * compute the css transform functions. set by default. replaces the deprecated option `computeTransform`
+     */
+    COMPUTE_TRANSFORM = 128,
+    /**
+     * replace the css variables with their value when it can be done safely. replaces the deprecated option
+     * `inlineCssVariables`
+     */
+    INLINE_CSS_VARIABLES = 256,
+    /**
+     * optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`. set by default. it is
+     * only cleared with {@link EXPAND_NESTING_RULES}: the nesting of the rules reads the optimized selectors
+     */
+    OPTIMIZE_SELECTORS = 512,
+    /**
+     * minify the ast: the rules are merged and nested, the duplicate declarations are removed and the minification
+     * features are applied. set by default. it only applies with `minify: true`: `minify: false` does not minify the ast.
+     * replaces the deprecated option `minifyAST`
+     */
+    MINIFY_AST = 1024,
+    /**
+     * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
+     * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
+     */
+    REMOVE_EMPTY_RULES = 2048,
+    /**
+     * remove the `@charset` at-rules. set by default. replaces the deprecated option `removeCharset`
+     */
+    REMOVE_CHARSET = 4096,
+    /**
+     * remove the duplicate and overridden declarations. set by default. the properties listed in
+     * {@link ParserOptions.preserveDeclarations} or {@link ParserOptions.removeDuplicateDeclarations} (a string or an
+     * array of strings) keep their duplicate declarations. replaces the deprecated boolean values of the option
+     * `removeDuplicateDeclarations`
+     */
+    REMOVE_DUPLICATE_DECLARATIONS = 8192,
+    /**
+     * keep the mixins and the custom functions once they are evaluated by {@link MIXINS}: by default, the evaluated
+     * mixins and custom functions, and the mixins that are not referenced, are dropped and replaced with a comment. it
+     * is not set by {@link ALL}. replaces the deprecated option `keepMixins`
+     */
+    KEEP_MIXINS = 16384,
+    /**
+     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
+     * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
+     * {@link REMOVE_DUPLICATE_DECLARATIONS}
+     */
+    DEFAULT = 16096,
+    /**
+     * every feature but {@link KEEP_MIXINS}: the evaluated mixins are dropped
+     */
+    ALL = 16383
 }
 
 /**
@@ -1318,7 +1500,7 @@ type SourceText = string | Utf8Text;
 /**
  * the text of a utf-8 css that is not ascii, read from its bytes: the tokenizer reads the bytes, the offsets of the
  * tokens are byte offsets. the values of the tokens that are interned as ranges of the source are ascii (see
- * `Tokenizer.internValue()`): {@link charCodeAt} and {@link slice} read the bytes like the methods of a string. the
+ * `Tokenizer.internValue()`): they are read from the bytes. the
  * locations of the nodes and the columns of the source maps are utf-16 offsets, see {@link utf16}
  */
 declare class Utf8Text {
@@ -1344,21 +1526,6 @@ declare class Utf8Text {
      * true if the bytes are ascii
      */
     get isAscii(): boolean;
-    /**
-     * the number of bytes
-     */
-    get length(): number;
-    /**
-     * the byte at an offset, NaN after the end
-     * @param offset
-     */
-    charCodeAt(offset: number): number;
-    /**
-     * the string of a range of ascii bytes
-     * @param start
-     * @param end
-     */
-    slice(start: number, end: number): string;
     /**
      * the text of the css
      */
@@ -1443,10 +1610,19 @@ declare const enum StringDerived {
     /**
      * true if the rules are allowed in the block of an at-rule (by name, without `@`), see `parseSelector()`
      */
-    AtRuleAcceptsRules = 3
+    AtRuleAcceptsRules = 3,
+    /**
+     * the pseudo class or pseudo element (`:name`, `::name`) is known, as a pseudo and as a pseudo function (`:name()`),
+     * see `knownPseudo()`
+     */
+    KnownPseudo = 4,
+    /**
+     * the unit of a dimension is known, see `isKnownUnit()`
+     */
+    KnownUnit = 5
 }
 /**
- * structured-cloneable copy of a string table, see {@link StringTable.export}
+ * structured-cloneable copy of a string table, see `StringTable.export()`
  */
 interface StringTableData {
     /**
@@ -1896,7 +2072,8 @@ interface ArenaProperties {
     inputLengths?: Array<number | undefined>;
 }
 /**
- * Column buffers of an arena, in the order of {@link arenaColumns}. See {@link Arena.toTransferableArenaObject}
+ * Column buffers of an arena: the buffer the columns are views of. {@link Arena.fromTransferableArenaObjects} also
+ * accepts one buffer per column, in the order of {@link arenaColumns}. See {@link Arena.toTransferableArenaObject}
  */
 type ArenaTransferables = ArrayBuffer[];
 /**
@@ -1914,9 +2091,13 @@ declare const arenaColumns: readonly ["dataTypes", "parents", "nextSibling", "pr
 declare class Arena {
     #private;
     /**
-     * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see {@link StringTable}
+     * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
      */
     protected stringTable: StringTable;
+    /**
+     * identity of the node ids, see {@link nodeEpoch}
+     */
+    private nodeIdentity;
     /**
      * root node
      */
@@ -1991,6 +2172,12 @@ declare class Arena {
      */
     errors: Map<number, ErrorDescription[]>;
     /**
+     * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
+     * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
+     * removed from the map again when it is recycled
+     */
+    private errorMarks;
+    /**
      * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
      */
     protected freeList: number;
@@ -2009,6 +2196,11 @@ declare class Arena {
      * @param size initial number of nodes the columns can hold. the columns grow when they are full
      */
     constructor(size?: number);
+    /**
+     * use the columns of another buffer
+     * @param columns
+     */
+    private setColumns;
     /**
      * true when the column buffers have been transferred to another thread: the arena can no longer be used
      */
@@ -2206,6 +2398,11 @@ declare class Arena {
      * {@link compactStrings}). the caches keyed by string ids use it as a key
      */
     get stringEpoch(): object;
+    /**
+     * identity of the node ids: a new object when the nodes are renumbered ({@link compact}, an import of exported
+     * columns). the caches that hold node ids (detached template tokens) use it as a key
+     */
+    get nodeEpoch(): object;
     /**
      * Type of a node or a token, see {@link EnumToken}
      *
@@ -2579,6 +2776,9 @@ declare class Arena {
      *
      * ```ts
      * import {EnumToken, transform, WalkerOptionEnum} from '@tbela99/css-parser';
+     * import type {AstArena} from '@tbela99/css-parser';
+     *
+     * const css = `html { margin: 0 } .a { color: red }`;
      *
      * const result = await transform(css);
      * const arena = result.arena;
@@ -2628,7 +2828,7 @@ declare class Arena {
      * // walk the value tokens of the declaration in reverse order
      * for (const value of arena.walkValues(declaration, null, true)) {
      *
-     *     console.error([EnumToken[arena.getType(value)], arena.getValue(value)]);
+     *     console.log([EnumToken[arena.getType(value)], arena.getValue(value)]);
      * }
      * ```
      *
@@ -2663,6 +2863,8 @@ declare class Arena {
      * ```ts
      * // find the first declaration which name is 'aspect-ratio'
      * import { EnumToken, transform } from "@tbela99/css-parser";
+     *
+     * const css = `.a { aspect-ratio: 1; width: 30px }`;
      *
      * const result = await transform(css);
      * const arena = result.arena;
@@ -2700,9 +2902,13 @@ declare class Arena {
      * // find the first node which contains the length token '30px'
      * import { EnumToken, transform } from "@tbela99/css-parser";
      *
+     * const css = `.a { aspect-ratio: 1; width: 30px }`;
+     *
      * const result = await transform(css);
      * const {node, value} = result.arena.findByValue(result.ast, (arena, value) =>
      *     arena.getType(value) == EnumToken.LengthTokenType && arena.getNumericValue(value) == 30 && arena.getUnit(value) == 'px') ?? {};
+     *
+     * console.log(node, value); // the node id and the token id, or undefined
      * ```
      *
      * @param node node id
@@ -2908,6 +3114,16 @@ declare class Arena {
      */
     trim(errors?: ErrorDescription[] | null): Uint32Array;
     /**
+     * store the errors of an id and mark it, see `errorMarks`
+     * @param id
+     * @param errors
+     */
+    protected setErrorList(id: number, errors: ErrorDescription[]): void;
+    /**
+     * mark every id of {@link errors}: the map is replaced
+     */
+    private markAllErrors;
+    /**
      * Set the validation errors of a node. null or an empty list removes them
      *
      * @param id
@@ -2930,7 +3146,7 @@ declare class Arena {
      */
     protected exportProperties(): ArenaProperties;
     /**
-     * column buffers, in the order of {@link arenaColumns}. the `spans` buffer is shared with the `spans32` view
+     * the buffer of the columns: the columns are views of one buffer, see `createColumns()`
      */
     protected exportTransferables(): ArenaTransferables;
     /**
@@ -3672,6 +3888,21 @@ export declare interface IdentListToken extends BaseToken {
 }
 
 /**
+ * Line names token: the identifiers of `[a b]` in the value of a grid property. the brackets are added when the token
+ * is rendered
+ */
+export declare interface LineNamesToken extends BaseToken {
+    /**
+     * token type: {@link EnumToken.LineNamesTokenType}
+     */
+    typ: EnumToken.LineNamesTokenType;
+    /**
+     * the identifiers
+     */
+    chi: Token[];
+}
+
+/**
  * Dashed ident token
  */
 export declare interface DashedIdentToken extends BaseToken {
@@ -3848,7 +4079,8 @@ export declare interface FunctionToken extends BaseToken {
         | EnumToken.PseudoClassFuncTokenType
         | EnumToken.TransformFunctionTokenType
         | EnumToken.GeneralEnclosedFunctionTokenType
-        | EnumToken.WildCardFunctionTokenType;
+        | EnumToken.WildCardFunctionTokenType
+        | EnumToken.AttrFunctionTokenType;
     /**
      * function name
      */
@@ -5215,6 +5447,7 @@ export declare type PlainToken =
     | UniCodeRangeToken
     | IdentToken
     | IdentListToken
+    | LineNamesToken
     | DashedIdentToken
     | WrappedValuesToken
     | CommaToken
@@ -5398,7 +5631,694 @@ export declare type AtRuleVisitorSyncHandler = GenericVisitorSyncHandler<AstAtRu
  * token visitors, by token type name (see {@link EnumToken})
  */
 export declare type VisitorSyncTokenMap = {
-    [key in keyof typeof EnumToken]?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CommentTokenType}: comment token
+     */
+    CommentTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CDOCOMMTokenType}: cdata section token
+     */
+    CDOCOMMTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.StyleSheetNodeType}: style sheet node type
+     */
+    StyleSheetNodeType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AtRuleNodeType}: at-rule node type
+     */
+    AtRuleNodeType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.RuleNodeType}: rule node type
+     */
+    RuleNodeType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DeclarationNodeType}: declaration node type
+     */
+    DeclarationNodeType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LiteralTokenType}: literal token type
+     */
+    LiteralTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IdenTokenType}: identifier token type
+     */
+    IdenTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DashedIdenTokenType}: dashed identifier token type
+     */
+    DashedIdenTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CommaTokenType}: comma token type
+     */
+    CommaTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ColonTokenType}: colon token type
+     */
+    ColonTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SemiColonTokenType}: semicolon token type
+     */
+    SemiColonTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NumberTokenType}: number token type
+     */
+    NumberTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AtRuleTokenType}: at-rule token type
+     */
+    AtRuleTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PercentageTokenType}: percentage token type
+     */
+    PercentageTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FunctionTokenType}: function token type
+     */
+    FunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimelineFunctionTokenType}: timeline function token type
+     */
+    TimelineFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimingFunctionTokenType}: timing function token type
+     */
+    TimingFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UrlFunctionTokenType}: url function token type
+     */
+    UrlFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ImageFunctionTokenType}: image function token type
+     */
+    ImageFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.StringTokenType}: string token type
+     */
+    StringTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UnclosedStringTokenType}: unclosed string token type
+     */
+    UnclosedStringTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DimensionTokenType}: dimension token type
+     */
+    DimensionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LengthTokenType}: length token type
+     */
+    LengthTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AngleTokenType}: angle token type
+     */
+    AngleTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimeTokenType}: time token type
+     */
+    TimeTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FrequencyTokenType}: frequency token type
+     */
+    FrequencyTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ResolutionTokenType}: resolution token type
+     */
+    ResolutionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.HashTokenType}: hash token type
+     */
+    HashTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BlockStartTokenType}: block start token type
+     */
+    BlockStartTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BlockEndTokenType}: block end token type
+     */
+    BlockEndTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrStartTokenType}: attribute start token type
+     */
+    AttrStartTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrEndTokenType}: attribute end token type
+     */
+    AttrEndTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.StartParensTokenType}: start parentheses token type
+     */
+    StartParensTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EndParensTokenType}: end parentheses token type
+     */
+    EndParensTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ParensTokenType}: parentheses token type
+     */
+    ParensTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhitespaceTokenType}: whitespace token type
+     */
+    WhitespaceTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IncludeMatchTokenType}: include match token type
+     */
+    IncludeMatchTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DashMatchTokenType}: dash match token type
+     */
+    DashMatchTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EqualMatchTokenType}: equal match token type
+     */
+    EqualMatchTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LtTokenType}: less than token type
+     */
+    LtTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LteTokenType}: less than or equal to token type
+     */
+    LteTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GtTokenType}: greater than token type
+     */
+    GtTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GteTokenType}: greater than or equal to token type
+     */
+    GteTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoClassTokenType}: pseudo-class token type
+     */
+    PseudoClassTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoClassFuncTokenType}: pseudo-class function token type
+     */
+    PseudoClassFuncTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DelimTokenType}: delimiter token type
+     */
+    DelimTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UrlTokenTokenType}: URL token type
+     */
+    UrlTokenTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EOFTokenType}: end of file token type
+     */
+    EOFTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ImportantTokenType}: important token type
+     */
+    ImportantTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ColorTokenType}: color token type
+     */
+    ColorTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrTokenType}: attribute token type
+     */
+    AttrTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BadCommentTokenType}: bad comment token type
+     */
+    BadCommentTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BadCdoTokenType}: bad cdo token type
+     */
+    BadCdoTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BadUrlTokenType}: bad URL token type
+     */
+    BadUrlTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BadStringTokenType}: bad string token type
+     */
+    BadStringTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BinaryExpressionTokenType}: binary expression token type
+     */
+    BinaryExpressionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UnaryExpressionTokenType}: unary expression token type
+     */
+    UnaryExpressionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FlexTokenType}: flex token type
+     */
+    FlexTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ListToken}: token list token type
+     */
+    ListToken?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Add}: addition token type
+     */
+    Add?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Mul}: multiplication token type
+     */
+    Mul?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Div}: division token type
+     */
+    Div?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Sub}: subtraction token type
+     */
+    Sub?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ColumnCombinatorTokenType}: column combinator token type
+     */
+    ColumnCombinatorTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ContainMatchTokenType}: contain match token type
+     */
+    ContainMatchTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.StartMatchTokenType}: start match token type
+     */
+    StartMatchTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EndMatchTokenType}: end match token type
+     */
+    EndMatchTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MatchExpressionTokenType}: match expression token type
+     */
+    MatchExpressionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NameSpaceAttributeTokenType}: namespace attribute token type
+     */
+    NameSpaceAttributeTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FractionTokenType}: fraction token type
+     */
+    FractionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IdenListTokenType}: identifier list token type
+     */
+    IdenListTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GridTemplateFuncTokenType}: grid template function token type
+     */
+    GridTemplateFuncTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.KeyframesRuleNodeType}: keyframe rule node type
+     */
+    KeyframesRuleNodeType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ClassSelectorTokenType}: class selector token type
+     */
+    ClassSelectorTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UniversalSelectorTokenType}: universal selector token type
+     */
+    UniversalSelectorTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ChildCombinatorTokenType}: child combinator token type
+     */
+    ChildCombinatorTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DescendantCombinatorTokenType}: descendant combinator token type
+     */
+    DescendantCombinatorTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NextSiblingCombinatorTokenType}: next sibling combinator token type
+     */
+    NextSiblingCombinatorTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SubsequentSiblingCombinatorTokenType}: subsequent sibling combinator token type
+     */
+    SubsequentSiblingCombinatorTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NestingSelectorTokenType}: nesting selector token type
+     */
+    NestingSelectorTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MediaQueryConditionTokenType}: media query condition token type
+     */
+    MediaQueryConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MediaFeatureTokenType}: media feature token type
+     */
+    MediaFeatureTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.OnlyTokenType}: media feature only token type
+     */
+    OnlyTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NotTokenType}: media feature not token type
+     */
+    NotTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AndTokenType}: media feature and token type
+     */
+    AndTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.OrTokenType}: media feature or token type
+     */
+    OrTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoPageTokenType}: pseudo page token type
+     */
+    PseudoPageTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoElementTokenType}: pseudo element token type
+     */
+    PseudoElementTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.KeyframesAtRuleNodeType}: keyframe at rule node type
+     */
+    KeyframesAtRuleNodeType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ComposesSelectorNodeType}: composes token node type
+     */
+    ComposesSelectorNodeType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CssVariableTokenType}: css variable token type
+     */
+    CssVariableTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CssVariableImportTokenType}: css variable import token type
+     */
+    CssVariableImportTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CssVariableDeclarationMapTokenType}: css variable declaration map token type
+     */
+    CssVariableDeclarationMapTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MediaRangeQueryTokenType}: media range query token type
+     */
+    MediaRangeQueryTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SupportsQueryConditionTokenType}: supports query condition token type
+     */
+    SupportsQueryConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SupportsQueryUnaryConditionTokenType}: supports query unary condition token type
+     */
+    SupportsQueryUnaryConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhenElseQueryConditionTokenType}: when else query condition token type
+     */
+    WhenElseQueryConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhenElseUnaryConditionTokenType}: when else query unary condition token type
+     */
+    WhenElseUnaryConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ContainerStyleRangeTokenType}: container style range token type
+     */
+    ContainerStyleRangeTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Star}: '*'
+     */
+    Star?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Plus}: '+'
+     */
+    Plus?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Tilda}: '~'
+     */
+    Tilda?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PipeTokenType}: '|'
+     */
+    PipeTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DoubleColonTokenType}: '::'
+     */
+    DoubleColonTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MathFunctionTokenType}: math function token type  such as'calc(' etc
+     */
+    MathFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TransformFunctionTokenType}: transform function token type such as 'translate(' etc
+     */
+    TransformFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhenElseFunctionTokenType}: when function token type such as 'supports(' etc
+     */
+    WhenElseFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GeneralEnclosedFunctionTokenType}: general enclosed function token type 'font-tech(' etc
+     */
+    GeneralEnclosedFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SupportsFunctionTokenType}: supports function token type such as 'at-rule('
+     */
+    SupportsFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ContainerFunctionTokenType}: container function token type such as 'style(' or 'scroll-state('
+     */
+    ContainerFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.RawNodeTokenType}: unrecognized node token type
+     */
+    RawNodeTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MediaQueryUnaryFeatureTokenType}: media query boolean token type at-rule media not () at-rule media only ()
+     */
+    MediaQueryUnaryFeatureTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GridTemplateFuncTokenDefType}: grid template function token type such as 'minmax('
+     */
+    GridTemplateFuncTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ImageFunctionTokenDefType}: image function token type such as 'image(' etc
+     */
+    ImageFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimelineFunctionTokenDefType}: function token type such as 'view(' etc
+     */
+    TimelineFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FunctionTokenDefType}: function token type
+     */
+    FunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimingFunctionTokenDefType}: timing function token type such as 'linear(' etc
+     */
+    TimingFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ColorFunctionTokenDefType}: color function token type such as 'rgb(' etc
+     */
+    ColorFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MathFunctionTokenDefType}: math function token type such as 'calc(' etc
+     */
+    MathFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ContainerFunctionTokenDefType}: container function token type such as 'style(' or 'scroll-state('
+     */
+    ContainerFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UrlFunctionTokenDefType}: url function token type 'url('
+     */
+    UrlFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoClassFunctionTokenDefType}: pseudo-class function token type
+     */
+    PseudoClassFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TransformFunctionTokenDefType}: transform function token type such as 'translate(' etc
+     */
+    TransformFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhenElseFunctionTokenDefType}: when function token type such as 'supports(' or 'media('
+     */
+    WhenElseFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GeneralEnclosedFunctionTokenDefType}: general enclosed function token type 'font-tech(' etc
+     */
+    GeneralEnclosedFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SupportsFunctionTokenDefType}: supports function token type 'font-tech('
+     */
+    SupportsFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CustomFunctionTokenDefType}: custom function token type '--function-name('
+     */
+    CustomFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CustomFunctionTokenType}: custom function token type
+     */
+    CustomFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WildCardFunctionTokenDefType}: function tokens such as 'var(', 'env(', 'if(')
+     */
+    WildCardFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WildCardFunctionTokenType}: function such as 'var()', 'env()', 'if()'
+     */
+    WildCardFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenDefType}: function token 'attr('
+     */
+    AttrFunctionTokenDefType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenType}: function 'attr()'
+     */
+    AttrFunctionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LineNamesTokenType}: line names token type `[a b]`
+     */
+    LineNamesTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
+     */
+    IfConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IfElseConditionTokenType}: if-Else condition token
+     */
+    IfElseConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WrappedValuesTokenType}: wrapped values token type like {Arial, sans-serif}
+     */
+    WrappedValuesTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ListTokenType}: list of arena tokens (binary expression operands)
+     */
+    ListTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NaNTokenType}: infinity token
+     */
+    NaNTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.InfinityTokenType}: infinity token
+     */
+    InfinityTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NegativeInfinityTokenType}: negative infinity token
+     */
+    NegativeInfinityTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CssTypeTokenType}: CSS type token
+     */
+    CssTypeTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UserDefinedDimensionTokenType}: user defined dimension token type
+     */
+    UserDefinedDimensionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UniCodeRange}: unicode range token type: `U+0025-00FF`, `U+4??`
+     */
+    UniCodeRange?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Time}: alias for time token type
+     */
+    Time?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Iden}: alias for identifier token type
+     */
+    Iden?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EOF}: alias for end of file token type
+     */
+    EOF?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Hash}: alias for hash token type
+     */
+    Hash?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Flex}: alias for flex token type
+     */
+    Flex?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Angle}: alias for angle token type
+     */
+    Angle?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Color}: alias for color token type
+     */
+    Color?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Comma}: alias for comma token type
+     */
+    Comma?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.String}: alias for string token type
+     */
+    String?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Length}: alias for length token type
+     */
+    Length?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Number}: alias for number token type
+     */
+    Number?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Perc}: alias for percentage token type
+     */
+    Perc?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Literal}: alias for literal token type
+     */
+    Literal?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Comment}: alias for comment token type
+     */
+    Comment?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UrlFunc}: alias for url function token type
+     */
+    UrlFunc?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Dimension}: alias for dimension token type
+     */
+    Dimension?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Frequency}: alias for frequency token type
+     */
+    Frequency?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Resolution}: alias for resolution token type
+     */
+    Resolution?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Whitespace}: alias for whitespace token type
+     */
+    Whitespace?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IdenList}: alias for identifier list token type
+     */
+    IdenList?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LineNames}: alias for line names token type
+     */
+    LineNames?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DashedIden}: alias for dashed identifier token type
+     */
+    DashedIden?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GridTemplateFunc}: alias for grid template function token type
+     */
+    GridTemplateFunc?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ImageFunc}: alias for image function token type
+     */
+    ImageFunc?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CommentNodeType}: alias for comment node type
+     */
+    CommentNodeType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CDOCOMMNodeType}: alias for cdata section node type
+     */
+    CDOCOMMNodeType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimingFunction}: alias for timing function token type
+     */
+    TimingFunction?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimelineFunction}: alias for timeline function token type
+     */
+    TimelineFunction?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
 };
 
 /**
@@ -5412,7 +6332,6 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      * Example: change media at-rule prelude
      *
      * ```ts
-     *
      * import {transform, AstArena, AstAtRule, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
@@ -5455,12 +6374,11 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *  Example: add 'width: 3px' everytime a declaration with the name 'height' is found
      *
      * ```ts
-     *
-     * import {transform, AstArena, AstDeclaration, EnumToken, LengthToken, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, AstArena, AstDeclaration, EnumToken, Features, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
-     *     removeEmpty: false,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Declaration: {
@@ -5468,16 +6386,11 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *             // called only for height declaration
      *             height: (arena: AstArena, node: AstDeclaration): AstDeclaration[] => {
      *
-     *
      *                 return [
      *                     node,
      *                     // new nodes are allocated in the arena
      *                     arena.createDeclaration(EnumToken.DeclarationNodeType, 'width', [
-     *                         <LengthToken>{
-     *                             typ: EnumToken.LengthTokenType,
-     *                             val: 3,
-     *                             unit: 'px'
-     *                         }
+     *                         arena.createToken(EnumToken.LengthTokenType, 3, 'px')
      *                     ], null, null)
      *                 ];
      *             }
@@ -5495,7 +6408,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      * }
      * `;
      *
-     * console.debug(await transform(css, options));
+     * console.debug((await transform(css, options)).code);
      *
      * // .foo{height:calc(40px/3);width:3px}.selector{color:#0880b0}
      * ```
@@ -5556,12 +6469,11 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *  Example: add 'width: 3px' to every rule with the selector '.foo'
      *
      * ```ts
-     *
-     * import {transform, parseDeclarations, AstArena, AstRule, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, parseDeclarations, AstArena, AstRule, Features, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
-     *     removeEmpty: false,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Rule: (arena: AstArena, node: AstRule): AstRule | null => {
@@ -5569,7 +6481,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      *             if (arena.getSelector(node) == '.foo') {
      *
      *                 // the declarations are parsed in the same arena
-     *                 arena.appendChildren(node, ...parseDeclarations('width: 3px', arena).nodes);
+     *                 arena.appendChildren(node, ...parseDeclarations(arena, 'width: 3px').nodes);
      *                 return node;
      *             }
      *
@@ -5586,7 +6498,7 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
      * }
      * `;
      *
-     * console.debug(await transform(css, options));
+     * console.debug((await transform(css, options)).code);
      *
      * // .foo{width:3px;.foo{width:3px}}
      * ```
@@ -5667,14 +6579,697 @@ export declare type RuleVisitorHandler = GenericVisitorHandler<AstRule>;
 export declare type AtRuleVisitorHandler = GenericVisitorHandler<AstAtRule>;
 
 /**
- * node visitor callback map
- *
- */
-/**
  * token visitors, by token type name (see {@link EnumToken})
  */
 export declare type VisitorTokenMap = {
-    [key in keyof typeof EnumToken]?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CommentTokenType}: comment token
+     */
+    CommentTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CDOCOMMTokenType}: cdata section token
+     */
+    CDOCOMMTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.StyleSheetNodeType}: style sheet node type
+     */
+    StyleSheetNodeType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AtRuleNodeType}: at-rule node type
+     */
+    AtRuleNodeType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.RuleNodeType}: rule node type
+     */
+    RuleNodeType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DeclarationNodeType}: declaration node type
+     */
+    DeclarationNodeType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LiteralTokenType}: literal token type
+     */
+    LiteralTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IdenTokenType}: identifier token type
+     */
+    IdenTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DashedIdenTokenType}: dashed identifier token type
+     */
+    DashedIdenTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CommaTokenType}: comma token type
+     */
+    CommaTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ColonTokenType}: colon token type
+     */
+    ColonTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SemiColonTokenType}: semicolon token type
+     */
+    SemiColonTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NumberTokenType}: number token type
+     */
+    NumberTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AtRuleTokenType}: at-rule token type
+     */
+    AtRuleTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PercentageTokenType}: percentage token type
+     */
+    PercentageTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FunctionTokenType}: function token type
+     */
+    FunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimelineFunctionTokenType}: timeline function token type
+     */
+    TimelineFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimingFunctionTokenType}: timing function token type
+     */
+    TimingFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UrlFunctionTokenType}: url function token type
+     */
+    UrlFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ImageFunctionTokenType}: image function token type
+     */
+    ImageFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.StringTokenType}: string token type
+     */
+    StringTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UnclosedStringTokenType}: unclosed string token type
+     */
+    UnclosedStringTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DimensionTokenType}: dimension token type
+     */
+    DimensionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LengthTokenType}: length token type
+     */
+    LengthTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AngleTokenType}: angle token type
+     */
+    AngleTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimeTokenType}: time token type
+     */
+    TimeTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FrequencyTokenType}: frequency token type
+     */
+    FrequencyTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ResolutionTokenType}: resolution token type
+     */
+    ResolutionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.HashTokenType}: hash token type
+     */
+    HashTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BlockStartTokenType}: block start token type
+     */
+    BlockStartTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BlockEndTokenType}: block end token type
+     */
+    BlockEndTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrStartTokenType}: attribute start token type
+     */
+    AttrStartTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrEndTokenType}: attribute end token type
+     */
+    AttrEndTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.StartParensTokenType}: start parentheses token type
+     */
+    StartParensTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EndParensTokenType}: end parentheses token type
+     */
+    EndParensTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ParensTokenType}: parentheses token type
+     */
+    ParensTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhitespaceTokenType}: whitespace token type
+     */
+    WhitespaceTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IncludeMatchTokenType}: include match token type
+     */
+    IncludeMatchTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DashMatchTokenType}: dash match token type
+     */
+    DashMatchTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EqualMatchTokenType}: equal match token type
+     */
+    EqualMatchTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LtTokenType}: less than token type
+     */
+    LtTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LteTokenType}: less than or equal to token type
+     */
+    LteTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GtTokenType}: greater than token type
+     */
+    GtTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GteTokenType}: greater than or equal to token type
+     */
+    GteTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoClassTokenType}: pseudo-class token type
+     */
+    PseudoClassTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoClassFuncTokenType}: pseudo-class function token type
+     */
+    PseudoClassFuncTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DelimTokenType}: delimiter token type
+     */
+    DelimTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UrlTokenTokenType}: URL token type
+     */
+    UrlTokenTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EOFTokenType}: end of file token type
+     */
+    EOFTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ImportantTokenType}: important token type
+     */
+    ImportantTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ColorTokenType}: color token type
+     */
+    ColorTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrTokenType}: attribute token type
+     */
+    AttrTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BadCommentTokenType}: bad comment token type
+     */
+    BadCommentTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BadCdoTokenType}: bad cdo token type
+     */
+    BadCdoTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BadUrlTokenType}: bad URL token type
+     */
+    BadUrlTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BadStringTokenType}: bad string token type
+     */
+    BadStringTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.BinaryExpressionTokenType}: binary expression token type
+     */
+    BinaryExpressionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UnaryExpressionTokenType}: unary expression token type
+     */
+    UnaryExpressionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FlexTokenType}: flex token type
+     */
+    FlexTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ListToken}: token list token type
+     */
+    ListToken?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Add}: addition token type
+     */
+    Add?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Mul}: multiplication token type
+     */
+    Mul?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Div}: division token type
+     */
+    Div?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Sub}: subtraction token type
+     */
+    Sub?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ColumnCombinatorTokenType}: column combinator token type
+     */
+    ColumnCombinatorTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ContainMatchTokenType}: contain match token type
+     */
+    ContainMatchTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.StartMatchTokenType}: start match token type
+     */
+    StartMatchTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EndMatchTokenType}: end match token type
+     */
+    EndMatchTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MatchExpressionTokenType}: match expression token type
+     */
+    MatchExpressionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NameSpaceAttributeTokenType}: namespace attribute token type
+     */
+    NameSpaceAttributeTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FractionTokenType}: fraction token type
+     */
+    FractionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IdenListTokenType}: identifier list token type
+     */
+    IdenListTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GridTemplateFuncTokenType}: grid template function token type
+     */
+    GridTemplateFuncTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.KeyframesRuleNodeType}: keyframe rule node type
+     */
+    KeyframesRuleNodeType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ClassSelectorTokenType}: class selector token type
+     */
+    ClassSelectorTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UniversalSelectorTokenType}: universal selector token type
+     */
+    UniversalSelectorTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ChildCombinatorTokenType}: child combinator token type
+     */
+    ChildCombinatorTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DescendantCombinatorTokenType}: descendant combinator token type
+     */
+    DescendantCombinatorTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NextSiblingCombinatorTokenType}: next sibling combinator token type
+     */
+    NextSiblingCombinatorTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SubsequentSiblingCombinatorTokenType}: subsequent sibling combinator token type
+     */
+    SubsequentSiblingCombinatorTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NestingSelectorTokenType}: nesting selector token type
+     */
+    NestingSelectorTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MediaQueryConditionTokenType}: media query condition token type
+     */
+    MediaQueryConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MediaFeatureTokenType}: media feature token type
+     */
+    MediaFeatureTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.OnlyTokenType}: media feature only token type
+     */
+    OnlyTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NotTokenType}: media feature not token type
+     */
+    NotTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AndTokenType}: media feature and token type
+     */
+    AndTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.OrTokenType}: media feature or token type
+     */
+    OrTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoPageTokenType}: pseudo page token type
+     */
+    PseudoPageTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoElementTokenType}: pseudo element token type
+     */
+    PseudoElementTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.KeyframesAtRuleNodeType}: keyframe at rule node type
+     */
+    KeyframesAtRuleNodeType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ComposesSelectorNodeType}: composes token node type
+     */
+    ComposesSelectorNodeType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CssVariableTokenType}: css variable token type
+     */
+    CssVariableTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CssVariableImportTokenType}: css variable import token type
+     */
+    CssVariableImportTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CssVariableDeclarationMapTokenType}: css variable declaration map token type
+     */
+    CssVariableDeclarationMapTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MediaRangeQueryTokenType}: media range query token type
+     */
+    MediaRangeQueryTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SupportsQueryConditionTokenType}: supports query condition token type
+     */
+    SupportsQueryConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SupportsQueryUnaryConditionTokenType}: supports query unary condition token type
+     */
+    SupportsQueryUnaryConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhenElseQueryConditionTokenType}: when else query condition token type
+     */
+    WhenElseQueryConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhenElseUnaryConditionTokenType}: when else query unary condition token type
+     */
+    WhenElseUnaryConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ContainerStyleRangeTokenType}: container style range token type
+     */
+    ContainerStyleRangeTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Star}: '*'
+     */
+    Star?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Plus}: '+'
+     */
+    Plus?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Tilda}: '~'
+     */
+    Tilda?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PipeTokenType}: '|'
+     */
+    PipeTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DoubleColonTokenType}: '::'
+     */
+    DoubleColonTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MathFunctionTokenType}: math function token type  such as'calc(' etc
+     */
+    MathFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TransformFunctionTokenType}: transform function token type such as 'translate(' etc
+     */
+    TransformFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhenElseFunctionTokenType}: when function token type such as 'supports(' etc
+     */
+    WhenElseFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GeneralEnclosedFunctionTokenType}: general enclosed function token type 'font-tech(' etc
+     */
+    GeneralEnclosedFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SupportsFunctionTokenType}: supports function token type such as 'at-rule('
+     */
+    SupportsFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ContainerFunctionTokenType}: container function token type such as 'style(' or 'scroll-state('
+     */
+    ContainerFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.RawNodeTokenType}: unrecognized node token type
+     */
+    RawNodeTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MediaQueryUnaryFeatureTokenType}: media query boolean token type at-rule media not () at-rule media only ()
+     */
+    MediaQueryUnaryFeatureTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GridTemplateFuncTokenDefType}: grid template function token type such as 'minmax('
+     */
+    GridTemplateFuncTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ImageFunctionTokenDefType}: image function token type such as 'image(' etc
+     */
+    ImageFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimelineFunctionTokenDefType}: function token type such as 'view(' etc
+     */
+    TimelineFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.FunctionTokenDefType}: function token type
+     */
+    FunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimingFunctionTokenDefType}: timing function token type such as 'linear(' etc
+     */
+    TimingFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ColorFunctionTokenDefType}: color function token type such as 'rgb(' etc
+     */
+    ColorFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.MathFunctionTokenDefType}: math function token type such as 'calc(' etc
+     */
+    MathFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ContainerFunctionTokenDefType}: container function token type such as 'style(' or 'scroll-state('
+     */
+    ContainerFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UrlFunctionTokenDefType}: url function token type 'url('
+     */
+    UrlFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.PseudoClassFunctionTokenDefType}: pseudo-class function token type
+     */
+    PseudoClassFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TransformFunctionTokenDefType}: transform function token type such as 'translate(' etc
+     */
+    TransformFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WhenElseFunctionTokenDefType}: when function token type such as 'supports(' or 'media('
+     */
+    WhenElseFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GeneralEnclosedFunctionTokenDefType}: general enclosed function token type 'font-tech(' etc
+     */
+    GeneralEnclosedFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.SupportsFunctionTokenDefType}: supports function token type 'font-tech('
+     */
+    SupportsFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CustomFunctionTokenDefType}: custom function token type '--function-name('
+     */
+    CustomFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CustomFunctionTokenType}: custom function token type
+     */
+    CustomFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WildCardFunctionTokenDefType}: function tokens such as 'var(', 'env(', 'if(')
+     */
+    WildCardFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WildCardFunctionTokenType}: function such as 'var()', 'env()', 'if()'
+     */
+    WildCardFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenDefType}: function token 'attr('
+     */
+    AttrFunctionTokenDefType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.AttrFunctionTokenType}: function 'attr()'
+     */
+    AttrFunctionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LineNamesTokenType}: line names token type `[a b]`
+     */
+    LineNamesTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
+     */
+    IfConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IfElseConditionTokenType}: if-Else condition token
+     */
+    IfElseConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.WrappedValuesTokenType}: wrapped values token type like {Arial, sans-serif}
+     */
+    WrappedValuesTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ListTokenType}: list of arena tokens (binary expression operands)
+     */
+    ListTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NaNTokenType}: infinity token
+     */
+    NaNTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.InfinityTokenType}: infinity token
+     */
+    InfinityTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.NegativeInfinityTokenType}: negative infinity token
+     */
+    NegativeInfinityTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CssTypeTokenType}: CSS type token
+     */
+    CssTypeTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UserDefinedDimensionTokenType}: user defined dimension token type
+     */
+    UserDefinedDimensionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UniCodeRange}: unicode range token type: `U+0025-00FF`, `U+4??`
+     */
+    UniCodeRange?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Time}: alias for time token type
+     */
+    Time?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Iden}: alias for identifier token type
+     */
+    Iden?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.EOF}: alias for end of file token type
+     */
+    EOF?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Hash}: alias for hash token type
+     */
+    Hash?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Flex}: alias for flex token type
+     */
+    Flex?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Angle}: alias for angle token type
+     */
+    Angle?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Color}: alias for color token type
+     */
+    Color?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Comma}: alias for comma token type
+     */
+    Comma?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.String}: alias for string token type
+     */
+    String?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Length}: alias for length token type
+     */
+    Length?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Number}: alias for number token type
+     */
+    Number?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Perc}: alias for percentage token type
+     */
+    Perc?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Literal}: alias for literal token type
+     */
+    Literal?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Comment}: alias for comment token type
+     */
+    Comment?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.UrlFunc}: alias for url function token type
+     */
+    UrlFunc?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Dimension}: alias for dimension token type
+     */
+    Dimension?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Frequency}: alias for frequency token type
+     */
+    Frequency?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Resolution}: alias for resolution token type
+     */
+    Resolution?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Whitespace}: alias for whitespace token type
+     */
+    Whitespace?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.IdenList}: alias for identifier list token type
+     */
+    IdenList?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.LineNames}: alias for line names token type
+     */
+    LineNames?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.DashedIden}: alias for dashed identifier token type
+     */
+    DashedIden?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.GridTemplateFunc}: alias for grid template function token type
+     */
+    GridTemplateFunc?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.ImageFunc}: alias for image function token type
+     */
+    ImageFunc?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CommentNodeType}: alias for comment node type
+     */
+    CommentNodeType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.CDOCOMMNodeType}: alias for cdata section node type
+     */
+    CDOCOMMNodeType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimingFunction}: alias for timing function token type
+     */
+    TimingFunction?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.TimelineFunction}: alias for timeline function token type
+     */
+    TimelineFunction?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
 };
 
 /**
@@ -5688,7 +7283,6 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      * Example: change media at-rule prelude
      *
      * ```ts
-     *
      * import {transform, AstArena, AstAtRule, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
@@ -5731,12 +7325,11 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *  Example: add 'width: 3px' everytime a declaration with the name 'height' is found
      *
      * ```ts
-     *
-     * import {transform, AstArena, AstDeclaration, EnumToken, LengthToken, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, AstArena, AstDeclaration, EnumToken, Features, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
-     *     removeEmpty: false,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Declaration: {
@@ -5744,16 +7337,11 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *             // called only for height declaration
      *             height: (arena: AstArena, node: AstDeclaration): AstDeclaration[] => {
      *
-     *
      *                 return [
      *                     node,
      *                     // new nodes are allocated in the arena
      *                     arena.createDeclaration(EnumToken.DeclarationNodeType, 'width', [
-     *                         <LengthToken>{
-     *                             typ: EnumToken.LengthTokenType,
-     *                             val: 3,
-     *                             unit: 'px'
-     *                         }
+     *                         arena.createToken(EnumToken.LengthTokenType, 3, 'px')
      *                     ], null, null)
      *                 ];
      *             }
@@ -5771,7 +7359,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      * }
      * `;
      *
-     * console.debug(await transform(css, options));
+     * console.debug((await transform(css, options)).code);
      *
      * // .foo{height:calc(40px/3);width:3px}.selector{color:#0880b0}
      * ```
@@ -5832,12 +7420,11 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *  Example: add 'width: 3px' to every rule with the selector '.foo'
      *
      * ```ts
-     *
-     * import {transform, parseDeclarations, AstArena, AstRule, ParserOptions} from "@tbela99/css-parser";
+     * import {transform, parseDeclarations, AstArena, AstRule, Features, ParserOptions} from "@tbela99/css-parser";
      *
      * const options: ParserOptions = {
      *
-     *     removeEmpty: false,
+     *     features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
      *     visitor: {
      *
      *         Rule: (arena: AstArena, node: AstRule): AstRule | null => {
@@ -5845,7 +7432,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      *             if (arena.getSelector(node) == '.foo') {
      *
      *                 // the declarations are parsed in the same arena
-     *                 arena.appendChildren(node, ...parseDeclarations('width: 3px', arena).nodes);
+     *                 arena.appendChildren(node, ...parseDeclarations(arena, 'width: 3px').nodes);
      *                 return node;
      *             }
      *
@@ -5862,7 +7449,7 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
      * }
      * `;
      *
-     * console.debug(await transform(css, options));
+     * console.debug((await transform(css, options)).code);
      *
      * // .foo{width:3px;.foo{width:3px}}
      * ```
@@ -5916,6 +7503,23 @@ interface ParsedVisitorHandlers {
      */
     postAllVisitorsHandlers?: Set<GenericVisitorHandler<Token>> | Set<GenericVisitorHandler<AstNode>>;
 }
+
+// the visitor maps list every token type name of EnumToken: a token type added to EnumToken and missing from the maps,
+// or a key that is not a token type name, is a type error. the declaration files are checked with `skipLibCheck: false`:
+// `tsc --ignoreConfig --noEmit --skipLibCheck false --strict --target esnext --module nodenext --moduleResolution nodenext
+// --allowImportingTsExtensions src/@types/visitor.d.ts`
+/** @hidden */
+type ExactKeys<T extends never> = T;
+/** @hidden */
+type CheckVisitorSyncTokenMap = ExactKeys<
+    | Exclude<keyof typeof EnumToken, keyof VisitorSyncTokenMap>
+    | Exclude<keyof VisitorSyncTokenMap, keyof typeof EnumToken>
+>;
+/** @hidden */
+type CheckVisitorTokenMap = ExactKeys<
+    | Exclude<keyof typeof EnumToken, keyof VisitorTokenMap>
+    | Exclude<keyof VisitorTokenMap, keyof typeof EnumToken>
+>;
 
 /**
  * Generate and parse source map
@@ -6110,11 +7714,6 @@ declare class SourceFile {
      */
     setText(text: SourceText): void;
     /**
-     * Update source content
-     * @param content
-     */
-    append(content: string): void;
-    /**
      * set input source map
      * @param inputSourceMap
      */
@@ -6131,13 +7730,32 @@ declare class SourceFile {
  */
 export declare interface PropertyListOptions {
     /**
-     * remove duplicate declarations
+     * the declarations whose duplicates are kept when {@link Features.REMOVE_DUPLICATE_DECLARATIONS} is enabled
+     */
+    preserveDeclarations?: string | string[];
+    /**
+     * the properties whose duplicate declarations are kept (a string or an array of strings). the duplicate declarations
+     * are removed with {@link Features.REMOVE_DUPLICATE_DECLARATIONS}
+     *
+     * @deprecated `true` and `false` are deprecated: use {@link features} with
+     * {@link Features.REMOVE_DUPLICATE_DECLARATIONS}. a string or an array of strings is not deprecated
      */
     removeDuplicateDeclarations?: boolean | string | string[];
     /**
+     * the features, see {@link Features}: the shorthands are computed with
+     * {@link Features.COMPUTE_SHORTHAND}
+     */
+    features?: Features;
+    /**
      * compute shorthand
+     * @deprecated use {@link Features.COMPUTE_SHORTHAND}
      */
     computeShorthand?: boolean;
+    /**
+     * the declarations are minified: the values that are the equivalent values of another token type are replaced
+     * when they are not longer (`opacity: 50%` is `opacity: .5`)
+     */
+    minify?: boolean;
 }
 
 /**
@@ -6208,53 +7826,192 @@ declare enum FeatureWalkMode {
  * key of the position of a validation token in the syntax, see {@link ValidationToken}
  */
 declare const LOC: unique symbol;
+/**
+ * the hdr color types (css-color-hdr-1). their conversion is opt-in: the colors are kept as they are written, see
+ * {@link hdrConversionColorType}
+ */
+declare const hdrColorTypes: ReadonlySet<ColorType>;
+/**
+ * the color type the hdr colors are converted to when their conversion is enabled, unless another one is given:
+ * xyz-d65 is the conversion hub of the color spaces, it keeps the hdr values (no gamut mapping)
+ */
+declare const hdrConversionColorType: ColorType;
 
 /**
  * type of a validation token: a node of the parsed value definition syntax, see {@link parseSyntax}
  */
 declare enum ValidationTokenEnum {
+    /**
+     * root of a parsed syntax: its children are the tokens of the definition
+     */
     Root = 0,
+    /**
+     * keyword, matched literally: `auto` in `auto | <length>`
+     */
     Keyword = 1,
+    /**
+     * type: `<length>`, `<color>`. a range is stored in `range`: `<length [0,∞]>`
+     */
     PropertyType = 2,
+    /**
+     * syntax of a property, quoted in the angle brackets: `<'margin-top'>`
+     */
     DeclarationType = 3,
+    /**
+     * at-rule name: `@media`
+     */
     AtRule = 4,
+    /**
+     * syntax of a function, in the angle brackets: `<rgb()>`, `<light-dark()>`
+     */
     FunctionDefinition = 5,
+    /**
+     * `[`, start of a group. replaced by a {@link ValidationTokenEnum.Bracket} token when the group is parsed
+     */
     OpenBracket = 6,
+    /**
+     * `]`, end of a group
+     */
     CloseBracket = 7,
+    /**
+     * `(`, start of the arguments of a function or of a parenthesized group
+     */
     OpenParenthesis = 8,
+    /**
+     * `)`, end of the arguments of a function or of a parenthesized group
+     */
     CloseParenthesis = 9,
+    /**
+     * `,` separator
+     */
     Comma = 10,
+    /**
+     * `|` combinator: exactly one of the values. replaced by a {@link ValidationTokenEnum.PipeToken} token when the syntax is parsed
+     */
     Pipe = 11,
+    /**
+     * `||` combinator: one or more of the values, in any order. replaced by a {@link ValidationTokenEnum.ColumnToken} token when the syntax is parsed
+     */
     Column = 12,
+    /**
+     * `*` multiplier: zero or more times. sets `isRepeatable` on the previous token
+     */
     Star = 13,
+    /**
+     * `{`, start of a range multiplier `{1,4}` or of the block of an at-rule
+     */
     OpenCurlyBrace = 14,
+    /**
+     * `}`, end of a range multiplier `{1,4}` or of the block of an at-rule. the range multiplier is stored in `match` of the previous token
+     */
     CloseCurlyBrace = 15,
+    /**
+     * `#` multiplier: one or more comma separated times. sets `isList` on the previous token
+     */
     HashMark = 16,
+    /**
+     * `?` multiplier: optional. sets `isOptional` on the previous token
+     */
     QuestionMark = 17,
+    /**
+     * function, with its arguments in `chi`: `rgb( <number>{3} )`
+     */
     Function = 18,
+    /**
+     * number: the bounds of a range multiplier `{1,4}` or of a range `[0,10]`
+     */
     Number = 19,
+    /**
+     * whitespace: values separated by a whitespace are matched in order
+     */
     Whitespace = 20,
+    /**
+     * parenthesized group, with its tokens in `chi`
+     */
     Parenthesis = 21,
+    /**
+     * group, with its tokens in `chi`: `[ <length> | auto ]`
+     */
     Bracket = 22,
+    /**
+     * block of an at-rule, with its tokens in `chi`: `{ <declaration-list> }`
+     */
     Block = 23,
+    /**
+     * `+` multiplier: one or more times. sets `isRepeatableAtLeastOnce` on the previous token
+     */
     Plus = 24,
+    /**
+     * `/` separator: `<'background-position'> / <'background-size'>`
+     */
     Separator = 25,
+    /**
+     * `!` multiplier: the group must match at least one value. sets `isMandatatoryGroup` on the previous token
+     */
     Exclamation = 26,
+    /**
+     * `&&` combinator: every value, in any order. replaced by a {@link ValidationTokenEnum.AmpersandToken} token when the syntax is parsed
+     */
     Ampersand = 27,
+    /**
+     * alternatives of a `|` combinator, in `chi`: exactly one of them matches
+     */
     PipeToken = 28,
+    /**
+     * alternatives of a `||` combinator, in `chi`: one or more of them match, in any order
+     */
     ColumnToken = 29,
+    /**
+     * operands of a `&&` combinator, in `l` and `r`: every one of them matches, in any order
+     */
     AmpersandToken = 30,
+    /**
+     * parenthesized group of the prelude of an at-rule, with its tokens in `chi`: `( <media-feature> )`
+     */
     Parens = 31,
+    /**
+     * pseudo-class or pseudo-element: `:hover`, `::before`
+     */
     PseudoClassToken = 32,
+    /**
+     * functional pseudo-class, with its arguments in `chi`: `:not( <complex-selector-list> )`
+     */
     PseudoClassFunctionToken = 33,
+    /**
+     * quoted string, matched literally: `'+'`
+     */
     StringToken = 34,
+    /**
+     * definition of an at-rule, with its prelude in `prelude` and its block in `chi`
+     */
     AtRuleDefinition = 35,
+    /**
+     * declaration name, followed by a colon: `name:`
+     */
     DeclarationNameToken = 36,
+    /**
+     * declaration of the block of an at-rule: its name in `nam`, its syntax in `val`
+     */
     DeclarationDefinitionToken = 37,
+    /**
+     * `;`, end of a declaration or of an at-rule without a block
+     */
     SemiColon = 38,
+    /**
+     * single character, matched literally
+     */
     Character = 39,
+    /**
+     * `∞`, unbounded maximum of a range multiplier `{1,∞}` or of a range `[0,∞]`
+     */
     InfinityToken = 40,
+    /**
+     * `<`, start of a type, a property syntax or a function syntax. replaced by a {@link ValidationTokenEnum.PropertyType}, {@link ValidationTokenEnum.DeclarationType} or {@link ValidationTokenEnum.FunctionDefinition} token when the syntax is parsed
+     */
     LessThan = 41,
+    /**
+     * `>`, end of a type, a property syntax or a function syntax
+     */
     GreaterThan = 42,
     /**
      * end of token stream
@@ -6284,37 +8041,88 @@ declare enum ValidationTokenEnum {
      * ```
      */
     Dimension = 45,
+    /**
+     * `† `: no whitespace is allowed between the values
+     */
     DisallowWhitespace = 46,
+    /**
+     * `:` separator: `<ident-token> : <declaration-value>?`
+     */
     Colon = 47
 }
 /**
  * Keys of the validation config object
  */
 declare enum ValidationSyntaxGroupEnum {
+    /**
+     * property syntaxes, keyed by the property name: `margin-top`, referenced as `<'margin-top'>`
+     */
     Declarations = "declarations",
-    Functions = "functions",
+    /**
+     * function and type syntaxes, keyed by their name without the angle brackets: `rgb()` for `<rgb()>`
+     */
     Syntaxes = "syntaxes",
     /**
      * value types, keyed by their name without the angle brackets (`color` for `<color>`). referenced as {@link Syntaxes}
      */
     Types = "types",
+    /**
+     * pseudo-class and pseudo-element syntaxes, keyed by their name: `:hover`, `::before`, `:not()`
+     */
     Selectors = "selectors",
+    /**
+     * at-rule syntaxes, keyed by the at-rule name with its `@`: `@media`. the descriptors of an at-rule are stored in
+     * its `descriptors`
+     */
     AtRules = "atRules",
+    /**
+     * names of the dimension units: `px`, `em`, `Hz`
+     */
     Units = "units",
+    /**
+     * language codes, used to validate the `<language-code>` type: `en`, `fr-CA`
+     */
     Languages = "languages",
+    /**
+     * media features, keyed by their name: their value type (see {@link MediaFeatureType}), category and status
+     */
     mediaFeatures = "mediaFeatures"
 }
 /**
  * Types of media features
  */
 declare enum MediaFeatureType {
+    /**
+     * the value is `0` or `1`, or the feature is used without a value: `(grid: 1)`, `(grid)`
+     */
     BooleanType = "boolean",
+    /**
+     * the value is an integer: `(color: 8)`, `(min-color-index: 256)`
+     */
     IntergerType = "integer",
+    /**
+     * the value is one of the keywords of the feature: `(orientation: landscape)`, `(any-hover: hover)`
+     */
     KeywordType = "keyword",
+    /**
+     * the value is a length, or `0`: `(width >= 600px)`, `(height > 0)`
+     */
     LengthType = "length",
+    /**
+     * the value is a number: `(-webkit-device-pixel-ratio: 2)`
+     */
     NumberType = "number",
+    /**
+     * the value is a ratio `<number> / <number>`, or a number: `(aspect-ratio: 16/9)`, `(min-aspect-ratio: 1)`
+     */
     RatioType = "ratio",
+    /**
+     * the value is a resolution: `(min-resolution: 2dppx)`
+     */
     ResolutionType = "resolution",
+    /**
+     * the value is a string: `(-moz-os-version: "windows-win10")`
+     */
     StringType = "string"
 }
 
@@ -6484,6 +8292,27 @@ declare enum ResponseType {
 }
 
 /**
+ * the values of token types that are the equivalent values of another token type, by token type name (see
+ * {@link EnumToken}): `{"Perc": {"typ": "Number"}}`, `opacity: 50%` is `opacity: .5`
+ */
+type RemapUnitsType = Partial<
+    Record<
+        keyof typeof EnumToken,
+        {
+            /**
+             * the token type of the equivalent value, by name (see {@link EnumToken})
+             */
+            typ: keyof typeof EnumToken;
+            /**
+             * the value is the equivalent value: `50%` is `50`. a percentage is divided by 100 otherwise, `50%` is
+             * `.5`
+             */
+            keepValue?: boolean;
+        }
+    >
+>;
+
+/**
  * shorthand property type
  */
 interface PropertyType {
@@ -6500,7 +8329,7 @@ interface SinglePropertyType {
     /**
      * keyof shorthand property type
      */
-    typ: keyof EnumToken;
+    typ: keyof typeof EnumToken;
     /**
      * value
      */
@@ -6518,7 +8347,31 @@ interface SinglePropertyTypeMapping {
     /**
      * shorthand mappings
      */
-    mapping: Record<string, SinglePropertyType>;
+    mapping?: Record<string, SinglePropertyType>;
+    /**
+     * the lengths whose unit is a key are converted to the token type of the value: `{"px": {"typ": "Number"}}`,
+     * `stroke-width: 2px` is `stroke-width: 2`
+     */
+    units?: Record<
+        string,
+        {
+            /**
+             * the token type the length is converted to, by name (see {@link EnumToken}): `Number`
+             */
+            typ: keyof typeof EnumToken;
+        }
+    >;
+    /**
+     * the values of a token type that are the equivalent values of another token type, by token type name (see
+     * {@link EnumToken}): `{"Perc": {"typ": "Number"}}`, `opacity: 50%` is `opacity: .5`. generated by scripts/shorthand.ts from
+     * the computed values of the specifications
+     */
+    remapUnits?: RemapUnitsType;
+    /**
+     * the token types whose zero keeps its unit, by token type name (see {@link EnumToken}): `["Perc"]`,
+     * `flex-basis: 0%` is not `flex-basis: 0`
+     */
+    keepZeroUnit?: (keyof typeof EnumToken)[];
 }
 /**
  * shorthand configuration
@@ -6551,7 +8404,7 @@ interface ShorthandPropertyType {
         /**
          * token type
          */
-        typ: keyof EnumToken;
+        typ: keyof typeof EnumToken;
         /**
          * token value
          */
@@ -6564,16 +8417,33 @@ interface ShorthandPropertyType {
         /**
          * token type
          */
-        typ: keyof EnumToken;
+        typ: keyof typeof EnumToken;
         /**
          * token value
          */
         val: string;
     };
     /**
+     * the values of a token type that are the equivalent values of another token type, by token type name (see
+     * {@link EnumToken}): `{"Perc": {"typ": "Number"}}`. generated by scripts/shorthand.ts, applied when the declarations are
+     * minified
+     */
+    remapUnits?: RemapUnitsType;
+    /**
+     * the token types whose zero keeps its unit, by token type name (see {@link EnumToken}): `["Perc"]`,
+     * `flex-basis: 0%` is not `flex-basis: 0`
+     */
+    keepZeroUnit?: (keyof typeof EnumToken)[];
+    /**
      * keywords
      */
     keywords: string[];
+    /**
+     * the keywords that precede a value and are a part of it: the value of a property is the keyword and the value
+     * that follows it. `auto` in `contain-intrinsic-size: auto 100px none` (`contain-intrinsic-width: auto 100px;
+     * contain-intrinsic-height: none`)
+     */
+    modifiers?: string[];
 }
 
 /**
@@ -6607,6 +8477,83 @@ interface PropertyMapType {
      */
     required?: boolean;
     /**
+     * the value is rendered when it is the initial value: the syntax of the shorthand requires it
+     * (`scroll-timeline: none x` is not `scroll-timeline: x`)
+     */
+    keepDefault?: boolean;
+    /**
+     * the value of an omitted value is the value of this longhand when it is a custom identifier, the initial value
+     * otherwise (`grid-area: a / b` is `grid-area: a / b / a / b`)
+     */
+    implied?: string;
+    /**
+     * the value of an omitted value is the modifier of the `implied` longhand followed by this value when the value of
+     * the `implied` longhand starts with a modifier (`animation-range: entry 10%` is `animation-range: entry 10% entry
+     * 100%`), the initial value otherwise
+     */
+    impliedValue?: string;
+    /**
+     * the keywords that precede a value and are a part of it: the value is a modifier followed by an optional value of
+     * the types of the property (`entry 10%` in `animation-range: entry 10% exit`)
+     */
+    modifiers?: string[];
+    /**
+     * the keywords that a value of a longhand declaration contains to be merged into the shorthand: the browsers add
+     * `fill` to the slice of `-webkit-mask-box-image` (`-webkit-mask-box-image: url(a.png) 30` is
+     * `-webkit-mask-box-image-slice: 30 fill`), the browsers that do not implement `font-synthesis-position` ignore a
+     * value of `font-synthesis` that contains `position`
+     */
+    requires?: string[];
+    /**
+     * the longhand is reset by the shorthand, its values are not values of the shorthand: the longhands are merged when
+     * it is its initial value (`font` resets `font-variant-ligatures`)
+     */
+    reset?: boolean;
+    /**
+     * the keywords that are the whole value of the shorthand: `none` in `font-variant: none`
+     */
+    exclusive?: string[];
+    /**
+     * the keyword of the value in the shorthand: the keyword sets the first keyword of the longhand, the longhand is
+     * its default value when the keyword is omitted (`font-synthesis: weight` is `font-synthesis-weight: auto;
+     * font-synthesis-style: none`)
+     */
+    flag?: string;
+    /**
+     * the values are written after the values of another longhand, one after each value: the size of a row follows its
+     * string (`grid-template: 'a' 10px 'b' 20px`). the line names are written where they are, the values of the other
+     * longhand without a value follow. the other longhand is omitted when it is its initial value
+     */
+    interleave?: {
+        /**
+         * the other longhand
+         */
+        with: string;
+        /**
+         * the functions that are not values of an interleaved value: `repeat`
+         */
+        exclude?: string[];
+    };
+    /**
+     * the value precedes the value of this longhand: it is not matched once the value of this longhand is matched
+     * (`offset-position` precedes `offset-path`, `font-weight` precedes `font-size`)
+     */
+    before?: string;
+    /**
+     * the value follows the value of this longhand: it is matched once the value of this longhand is matched, and the
+     * value of this longhand is written when it is written (`offset-distance` follows `offset-path`)
+     */
+    after?: string;
+    /**
+     * the value is a value of the last item of a list (`background-color`)
+     */
+    final?: boolean;
+    /**
+     * the values are the values of the sides: the values that repeat the other sides are omitted (`30 30 30 30` is
+     * `30`). the keywords of the list are not sides (`fill`)
+     */
+    box?: boolean | string[];
+    /**
      * allow multiple values
      */
     multiple?: boolean;
@@ -6617,7 +8564,7 @@ interface PropertyMapType {
         /**
          * token type
          */
-        typ: keyof EnumToken;
+        typ: keyof typeof EnumToken;
         /**
          * token value
          */
@@ -6634,7 +8581,7 @@ interface PropertyMapType {
         /**
          * token type
          */
-        typ: keyof EnumToken;
+        typ: keyof typeof EnumToken;
     };
     /**
      * property constraints
@@ -6654,6 +8601,17 @@ interface PropertyMapType {
      * values mapping
      */
     mapping?: Record<string, string>;
+    /**
+     * the values of a token type that are the equivalent values of another token type, by token type name (see
+     * {@link EnumToken}): `{"Perc": {"typ": "Number"}}`. generated by scripts/shorthand.ts, applied when the declarations are
+     * minified
+     */
+    remapUnits?: RemapUnitsType;
+    /**
+     * the token types whose zero keeps its unit, by token type name (see {@link EnumToken}): `["Perc"]`,
+     * `flex-basis: 0%` is not `flex-basis: 0`
+     */
+    keepZeroUnit?: (keyof typeof EnumToken)[];
 }
 
 /**
@@ -6691,7 +8649,7 @@ interface ShorthandMapType {
         /**
          * token type
          */
-        typ: keyof EnumToken;
+        typ: keyof typeof EnumToken;
         /**
          * token value
          */
@@ -6701,6 +8659,17 @@ interface ShorthandMapType {
      * shorthand property sets
      */
     set?: Record<string, string[]>;
+
+    /**
+     * the longhand whose number of items is the number of items of a list: the first longhand of the pattern by
+     * default
+     */
+    coordinator?: string;
+
+    /**
+     * the start and the end lines of a grid placement: an end line `span 1` is `auto`
+     */
+    spans?: [string, string][];
 
     /**
      * shorthand properties
@@ -6737,6 +8706,83 @@ interface ShorthandProperties {
      * required
      */
     required?: boolean;
+    /**
+     * the value is rendered when it is the initial value: the syntax of the shorthand requires it
+     * (`scroll-timeline: none x` is not `scroll-timeline: x`)
+     */
+    keepDefault?: boolean;
+    /**
+     * the value of an omitted value is the value of this longhand when it is a custom identifier, the initial value
+     * otherwise (`grid-area: a / b` is `grid-area: a / b / a / b`)
+     */
+    implied?: string;
+    /**
+     * the value of an omitted value is the modifier of the `implied` longhand followed by this value when the value of
+     * the `implied` longhand starts with a modifier (`animation-range: entry 10%` is `animation-range: entry 10% entry
+     * 100%`), the initial value otherwise
+     */
+    impliedValue?: string;
+    /**
+     * the keywords that precede a value and are a part of it: the value is a modifier followed by an optional value of
+     * the types of the property (`entry 10%` in `animation-range: entry 10% exit`)
+     */
+    modifiers?: string[];
+    /**
+     * the keywords that a value of a longhand declaration contains to be merged into the shorthand: the browsers add
+     * `fill` to the slice of `-webkit-mask-box-image` (`-webkit-mask-box-image: url(a.png) 30` is
+     * `-webkit-mask-box-image-slice: 30 fill`), the browsers that do not implement `font-synthesis-position` ignore a
+     * value of `font-synthesis` that contains `position`
+     */
+    requires?: string[];
+    /**
+     * the longhand is reset by the shorthand, its values are not values of the shorthand: the longhands are merged when
+     * it is its initial value (`font` resets `font-variant-ligatures`)
+     */
+    reset?: boolean;
+    /**
+     * the keywords that are the whole value of the shorthand: `none` in `font-variant: none`
+     */
+    exclusive?: string[];
+    /**
+     * the keyword of the value in the shorthand: the keyword sets the first keyword of the longhand, the longhand is
+     * its default value when the keyword is omitted (`font-synthesis: weight` is `font-synthesis-weight: auto;
+     * font-synthesis-style: none`)
+     */
+    flag?: string;
+    /**
+     * the values are written after the values of another longhand, one after each value: the size of a row follows its
+     * string (`grid-template: 'a' 10px 'b' 20px`). the line names are written where they are, the values of the other
+     * longhand without a value follow. the other longhand is omitted when it is its initial value
+     */
+    interleave?: {
+        /**
+         * the other longhand
+         */
+        with: string;
+        /**
+         * the functions that are not values of an interleaved value: `repeat`
+         */
+        exclude?: string[];
+    };
+    /**
+     * the value precedes the value of this longhand: it is not matched once the value of this longhand is matched
+     * (`offset-position` precedes `offset-path`, `font-weight` precedes `font-size`)
+     */
+    before?: string;
+    /**
+     * the value follows the value of this longhand: it is matched once the value of this longhand is matched, and the
+     * value of this longhand is written when it is written (`offset-distance` follows `offset-path`)
+     */
+    after?: string;
+    /**
+     * the value is a value of the last item of a list (`background-color`)
+     */
+    final?: boolean;
+    /**
+     * the values are the values of the sides: the values that repeat the other sides are omitted (`30 30 30 30` is
+     * `30`). the keywords of the list are not sides (`fill`)
+     */
+    box?: boolean | string[];
     /**
      * allow multiple values
      */
@@ -6898,9 +8944,10 @@ export declare interface WalkerValueOptions {
  * the network as is. {@link RenderResult.code} decodes the bytes the first time it is read, the string is kept.
  *
  * ```ts
- * import {render} from '@tbela99/css-parser';
+ * import {parseSync, render} from '@tbela99/css-parser';
  * import {writeFile} from 'node:fs/promises';
  *
+ * const parseResult = parseSync('.a { color: red }');
  * const result = render(parseResult.arena, parseResult.ast);
  *
  * // bytes, no string conversion
@@ -7070,12 +9117,41 @@ interface ValidationOptions {
     nestedRule?: boolean;
 
     /**
-     * Enable CSS validation
+     * the handling of the declarations that fail the syntax validation. the declarations used to compute a shorthand,
+     * or to remove a duplicate, are always validated
+     *
+     * - `true`: every declaration is validated. a declaration that fails the validation is marked
+     *   `EnumAstNodeStatus.Invalid` and dropped, an error is reported
+     * - `false` (default): the other declarations are not validated. a declaration that fails the validation is marked
+     *   `EnumAstNodeStatus.ValidationFailed` and preserved
+     *
+     * a declaration that fails the validation never replaces a valid declaration: `color: #321; color: foo(1)` is
+     * `color: #321; color: foo(1)` with `validation: false`, `color: #321` with `validation: true`. a valid declaration
+     * replaces the declarations of the same property that precede it, valid or not: they are removed from the last to
+     * the first without being validated. `width: 2px; width: foo(1); width: 1vh; width: bar` is
+     * `width: 1vh; width: bar` with `validation: false`.
+     *
+     * the custom properties are never dropped by the validation, whatever the values of `validation` and {@link lenient}.
+     * a malformed node is always dropped, a custom property included: `--a: calc(1px +)`.
+     *
+     * enabling the validation has a performance impact: every declaration is matched against the syntax of its
+     * property when it is parsed.
      */
     validation?: boolean;
 
     /**
-     * Lenient validation. retain nodes that failed validation
+     * the handling of the unknown nodes, whatever the value of `validation`: the declarations and the at-rules that have
+     * no syntax definition, the rules whose selector contains an unknown pseudo class or pseudo element, and the
+     * declarations and the at-rules whose value or prelude contains a dimension with an unknown unit (`10foo`)
+     *
+     * - `true` (default): the unknown nodes are preserved (`foo: #333`, `@unknown {}`, `b:foo {}`, `width: 10foo`,
+     *   `@media (width > 10foo) {}`), marked `EnumAstNodeStatus.Unknown`
+     * - `false`: the unknown nodes are rejected, an error is reported. a rule is dropped when its selector contains an
+     *   unknown pseudo: `.a, b:foo {}`
+     *
+     * the known pseudo classes and pseudo elements are listed in the selectors of the syntax definitions. the malformed
+     * nodes are always dropped (a malformed `calc()` expression: `calc(1px +)`), the custom properties that are not
+     * malformed are never dropped.
      */
     lenient?: boolean;
 
@@ -7126,6 +9202,9 @@ interface MinifyOptions {
 
     /**
      * enable ast minification
+     *
+     * @deprecated use {@link ParserOptions.features} with {@link Features.MINIFY_AST}. the ast is minified only with
+     * `minify: true`
      */
     minifyAST?: boolean;
     
@@ -7134,7 +9213,10 @@ interface MinifyOptions {
      */
     parseColor?: boolean;
     /**
-     * Generate nested rules
+     * Generate nested rules. `false` expands the nested rules, like {@link Features.EXPAND_NESTING_RULES}
+     *
+     * @deprecated use {@link ParserOptions.features}: `nestingRules: false` is {@link Features.EXPAND_NESTING_RULES},
+     * `nestingRules: true` is the default ({@link Features.DEFAULT})
      */
     nestingRules?: boolean;
     /**
@@ -7154,6 +9236,8 @@ interface MinifyOptions {
      *
      * ```ts
      * import {transformSync, MergeRulesEnum} from '@tbela99/css-parser';
+     *
+     * const css = `.a { color: red } .b { color: red }`;
      *
      * // the adjacent rules that have the same declarations are merged, the ast is not minified
      * const result = transformSync(css, {minify: false, mergeRules: MergeRulesEnum.Identical});
@@ -7175,21 +9259,18 @@ interface MinifyOptions {
      * ```ts
      * import {transformSync} from '@tbela99/css-parser';
      *
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
      * const result = transformSync(css, {fastMode: true});
      * ```
      */
     fastMode?: boolean;
     /**
-     * Optimize the selectors (default `true`): remove the redundant selectors, factor the selectors with `:is()`.
-     * `false` only applies when {@link nestingRules} is `false`: the nesting of the rules reads the optimized selectors.
-     */
-    optimizeSelectors?: boolean;
-    /**
-     * Remove duplicate declarations from the same rule. if passed as a string array, duplicated declarations are removed, except for those in the array
+     * Remove duplicate declarations from the same rule. {@link preserveDeclarations} keeps the declarations of the listed properties when
+     * {@link Features.REMOVE_DUPLICATE_DECLARATIONS} is enabled.
      *
      *
      * ```ts
-     *
      * import {transform} from '@tbela99/css-parser';
      *
      * const css = `
@@ -7207,31 +9288,64 @@ interface MinifyOptions {
      *
      *     beautify: true,
      *     validation: true,
-     *     removeDuplicateDeclarations: ['width']
+     *     preserveDeclarations: ['width']
      * }
      * );
      *
      * console.log(result.code);
-     *
      * ```
+     *
+     * the duplicate declarations are removed with {@link Features.REMOVE_DUPLICATE_DECLARATIONS}, set by default.
+     * {@link preserveDeclarations} lists the properties whose duplicate declarations are kept. the boolean values of
+     * `removeDuplicateDeclarations` are deprecated; its string and array values remain supported.
+     *
+     * @deprecated `true` and `false` are deprecated: use {@link ParserOptions.features} with
+     * {@link Features.REMOVE_DUPLICATE_DECLARATIONS}. a string or an array of strings is not deprecated
      */
     removeDuplicateDeclarations?: boolean | string | string[];
     /**
+     * Preserve every declaration of the provided properties when duplicate removal is enabled.
+     *
+     * ```ts
+     * import {transformSync} from '@tbela99/css-parser';
+     *
+     * const result = transformSync('.a { color: red; color: blue; width: 1px; width: 2px }', {
+     *     preserveDeclarations: ['color']
+     * });
+     * // .a{color:red;color:blue;width:2px}
+     * ```
+     */
+    preserveDeclarations?: string | string[];
+    /**
      * Compute shorthand properties
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.COMPUTE_SHORTHAND}
      */
     computeShorthand?: boolean;
     /**
      * Compute css transform functions
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.COMPUTE_TRANSFORM}
      */
     computeTransform?: boolean;
     /**
      * Compute css math functions
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.COMPUTE_CALC_EXPRESSION}
      */
     computeCalcExpression?: boolean;
     /**
      * Inline css variables
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.INLINE_CSS_VARIABLES}
      */
     inlineCssVariables?: boolean;
+    /**
+     * Optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.OPTIMIZE_SELECTORS}
+     */
+    optimizeSelectors?: boolean;
     /**
      * Evaluate css mixins and custom functions: the `@apply` rules are replaced by the body of the mixin they reference,
      * the private variables (`@private`, mixin arguments and the custom properties of the rule) are substituted.
@@ -7239,8 +9353,7 @@ interface MinifyOptions {
      * see https://drafts.csswg.org/css-mixins-1/
      *
      * ```ts
-     *
-     * import {transform} from '@tbela99/css-parser';
+     * import {transform, Features} from '@tbela99/css-parser';
      *
      * const css = `
      * @mixin --only-descs(--arg) {
@@ -7252,25 +9365,35 @@ interface MinifyOptions {
      * }
      * `;
      *
-     * const result = await transform(css, {evaluateMixins: true, expandNestingRules: true});
+     * const result = await transform(css, {
+     *     features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES,
+     * });
      *
      * console.log(result.code);
      * // .foo,.foo *{color:green}
      * ```
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.MIXINS}
      */
     evaluateMixins?: boolean;
     /**
-     * Keep the mixins and the custom functions once they are evaluated, see {@link evaluateMixins}.
+     * Keep the mixins and the custom functions once they are evaluated, see {@link Features.MIXINS}.
      * By default, the evaluated mixins and custom functions, and the mixins that are not referenced, are dropped and
      * replaced with a comment
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.KEEP_MIXINS}
      */
     keepMixins?: boolean;
     /**
      * Remove empty ast nodes
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_EMPTY_RULES}
      */
     removeEmpty?: boolean;
     /**
      * Remove css prefix
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_PREFIXES}
      */
     removePrefix?: boolean;
     /**
@@ -7340,10 +9463,9 @@ export declare interface ModuleSyncOptions {
      * - base64url
      *
      * ```typescript
-     *
-     * import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
+     * import {transform} from '@tbela99/css-parser';
      * import type {TransformResult} from '@tbela99/css-parser';
-     * css = `
+     * const css = `
      * :local(.className) {
      *   background: red;
      *   color: yellow;
@@ -7355,7 +9477,7 @@ export declare interface ModuleSyncOptions {
      * }
      * `;
      *
-     * let result: TransformResult = await transform(css, {
+     * const result: TransformResult = await transform(css, {
      *
      *     beautify:true,
      *     module: {
@@ -7442,10 +9564,9 @@ export declare interface ModuleAsyncOptions extends Omit<ModuleSyncOptions, "gen
      * - sha512
      *
      * ```typescript
-     *
-     * import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
+     * import {transform} from '@tbela99/css-parser';
      * import type {TransformResult} from '@tbela99/css-parser';
-     * css = `
+     * const css = `
      * :local(.className) {
      *   background: red;
      *   color: yellow;
@@ -7457,7 +9578,7 @@ export declare interface ModuleAsyncOptions extends Omit<ModuleSyncOptions, "gen
      * }
      * `;
      *
-     * let result: TransformResult = await transform(css, {
+     * const result: TransformResult = await transform(css, {
      *
      *     beautify:true,
      *     module: {
@@ -7584,6 +9705,8 @@ export declare interface ParserSyncOptions
     src?: string;
     /**
      * Remove at-rule charset
+     *
+     * @deprecated use {@link features} with {@link Features.REMOVE_CHARSET}
      */
     removeCharset?: boolean;
     /**
@@ -7594,13 +9717,63 @@ export declare interface ParserSyncOptions
     cwd?: string;
     /**
      * Expand nested rules
+     *
+     * @deprecated use {@link features} with {@link Features.EXPAND_NESTING_RULES}
      */
     expandNestingRules?: boolean;
 
     /**
      * Experimental, convert css if() function into legacy syntax.
+     *
+     * @deprecated use {@link features} with {@link Features.IF_SYNTAX}
      */
     expandIfSyntax?: boolean;
+
+    /**
+     * The features of the parser, see {@link Features}: the syntax lowering features (nested rules, `if()`, mixins,
+     * vendor prefixes, hdr colors), the minification features (math functions, shorthands, transform functions,
+     * css variables, selectors) and the cleanup features (ast minification, empty nodes, `@charset`, duplicate
+     * declarations, evaluated mixins). the default is {@link Features.DEFAULT}: the math functions, the shorthands and
+     * the transform functions are computed, the selectors are optimized, the ast is minified, the empty nodes, the
+     * `@charset` at-rules and the duplicate declarations are removed, the other features are opt-in. a flag is added
+     * with `|`, removed with `& ~`. the deprecated options `expandNestingRules`, `nestingRules`, `expandIfSyntax`,
+     * `evaluateMixins`, `removePrefix`, `computeCalcExpression`, `computeShorthand`, `computeTransform`,
+     * `inlineCssVariables`, `optimizeSelectors`, `minifyAST`, `removeEmpty`, `removeCharset`, `keepMixins` and the
+     * boolean values of `removeDuplicateDeclarations` set or clear their flag.
+     *
+     * {@link Features.HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
+     * `color(rec2100-pq …)`, `color(rec2100-hlg …)`, `color(rec2100-linear …)`): a copy of each declaration that contains
+     * an hdr color is inserted before it, its hdr colors converted to {@link hdrColorType}. the browsers that do not
+     * support the hdr colors use the copy. the copy is not removed as a duplicate declaration and its colors are not
+     * converted by {@link RenderOptions.convertColor}. a `color-mix()` that mixes hdr colors is converted when it is
+     * interpolated in an xyz color space: `color-mix(in xyz-d65, jzazbz(.2 .01 -.02), red)`
+     *
+     * ```ts
+     * import {transform, Features} from '@tbela99/css-parser';
+     *
+     * // every feature but the nested rules: the output keeps the css nesting
+     * const result = await transform(`
+     * :root { --accent: color(rec2100-pq .58 .58 .58) }
+     * .card {
+     *     margin: 0 calc(2 * 4px) 0 0;
+     *     border-color: var(--accent);
+     *     & .title { margin-top: 1px; margin-left: 1px; margin-right: 1px; margin-bottom: 1px }
+     * }`, {
+     *     features: Features.ALL & ~Features.EXPAND_NESTING_RULES
+     * });
+     *
+     * console.log(result.code);
+     * // .card{margin:0 8px 0 0;border-color:color(xyz .9442113 .99342986 1.08190249);border-color:color(rec2100-pq .58 .58 .58);& .title{margin:1px}}
+     * ```
+     */
+    features?: Features;
+
+    /**
+     * The color space of the hdr colors converted by {@link Features.HDR_COLORS}. the default is `xyz-d65`
+     * ({@link hdrConversionColorType}): the values are not clamped, the colors brighter than the hdr reference white and
+     * out of the srgb gamut are kept. the colors converted to srgb (hex, `rgb()`, `hsl()`, `hwb()`) are clamped
+     */
+    hdrColorType?: ColorType;
 
     /**
      * Get directory name
@@ -7718,11 +9891,11 @@ export declare interface ParserOptions extends Omit<ParserSyncOptions, "visitor"
  */
 export declare interface MinifyFeatureOptions {
     /**
-     * Minify features
+     * the registered minify features
      *
      * @private
      */
-    features?: MinifyFeature[];
+    featureList?: MinifyFeature[];
 }
 
 /**
@@ -7815,6 +9988,7 @@ export declare interface RenderOptions {
      * Remove empty nodes. Empty nodes are removed by default
      *
      * ```ts
+     * import {transform, Features} from '@tbela99/css-parser';
      *
      * const css = `
      * @supports selector(:-ms-input-placeholder) {
@@ -7823,14 +9997,25 @@ export declare interface RenderOptions {
      *
      * }
      * }`;
-     * const result = await transform(css, {removeEmpty: false});
+     * const result = await transform(css, {features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES});
      * ```
+     *
+     * @deprecated use {@link features} with {@link Features.REMOVE_EMPTY_RULES}
      */
     removeEmpty?: boolean;
     /**
      * Expand nesting rules
+     *
+     * @deprecated use {@link features} with {@link Features.EXPAND_NESTING_RULES}
      */
     expandNestingRules?: boolean;
+    /**
+     * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
+     * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY_RULES}. the other
+     * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY_RULES}
+     * when the output is not minified (`minify: false`)
+     */
+    features?: Features;
     /**
      * Preserve license comments. License comments are comments that start with '/*!'
      */
@@ -7852,7 +10037,9 @@ export declare interface RenderOptions {
      */
     removeComments?: boolean;
     /**
-     * Convert color to the specified color space. 'true' will convert to HEX
+     * Convert color to the specified color space. 'true' will convert to HEX. the hdr colors (`jzazbz()`, `jzczhz()`,
+     * `ictcp()`, `color(rec2100-pq …)`, …) are converted to {@link ColorType.XYZ_D65} and to the hdr color spaces only:
+     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}
      */
     convertColor?: boolean | ColorType;
     /**
@@ -8081,6 +10268,11 @@ export declare interface VariableScopeInfo {
      */
     replaceable: boolean;
     /**
+     * the variable is still referenced: a declaration is kept as it is written because its substitution produced an
+     * invalid value. the declaration of the variable is not removed
+     */
+    referenced?: boolean;
+    /**
      * Declaration node
      */
     node: AstDeclaration;
@@ -8174,12 +10366,6 @@ interface ValidationContext {
      * @param counter
      */
     peekRange(close?: EnumToken, counter?: number): Token[];
-
-    /**
-     *
-     * @param split
-     */
-    split(split?: EnumToken): Token[][];
 
     /**
      * return the current token that is not consumed yet
@@ -8278,6 +10464,29 @@ export declare interface ValidationMediaFeature {
      * media feature values
      */
     values?: Array<string> | Array<number>;
+    /**
+     * the range of the value of a numeric media feature, the bounds are included. `max` is optional: there is no upper
+     * bound. the bounds of a length are in `px`, the bounds of a resolution are in `dppx`.
+     *
+     * the range applies to a value the feature is equal to: `(horizontal-viewport-segments: 0)` is invalid with
+     * `{"min": 1}`. the value a feature is compared to is not restricted: `(horizontal-viewport-segments > 0)` is valid
+     */
+    range?: MediaFeatureRange;
+}
+
+/**
+ * the range of the value of a numeric media feature, see {@link ValidationMediaFeature.range}
+ * @internal
+ */
+export declare interface MediaFeatureRange {
+    /**
+     * the minimum value, included
+     */
+    min: number;
+    /**
+     * the maximum value, included
+     */
+    max?: number;
 }
 
 /**
@@ -8345,19 +10554,9 @@ interface ValidationSyntaxResult extends ValidationResult {
 declare function minify(arena: AstArena, ast: AstNode, options: ParserOptions | MinifyFeatureOptions, recursive: boolean, errors?: ErrorDescription[], nestingContent?: boolean): AstNode;
 
 /**
- * Parse a string as an array of declaration nodes.
- * The nodes are allocated in the given arena, or in a new arena when none is provided
- * @param declaration
- * @param arena
- *
- * Example:
- * ````ts
- *
- * const {arena, nodes} = parseDeclarations('color: red; background: blue');
- * console.log(nodes.map((node) => arena.toObject(node)));
- * ```
+ * the declarations parsed by {@link parseDeclarations}
  */
-declare function parseDeclarations(declaration: string, arena?: AstArena): {
+interface ParsedDeclarations {
     /**
      * the arena the nodes are allocated in
      */
@@ -8366,35 +10565,121 @@ declare function parseDeclarations(declaration: string, arena?: AstArena): {
      * the declaration and comment nodes
      */
     nodes: Array<AstDeclaration | AstComment>;
-};
+}
 /**
- * Parse css string and return an array of tokens
- * @param arena
- * @param src
- * @param options
- *    - parseColor: parse identifiers as colors
- *    - src: source url used for source map
- * @param errors capture parse errors in the provided array
-
+ * Parse a string as an array of declaration nodes, allocated in the given arena.
+ *
+ * The nodes are detached: add them to a rule with {@link AstArena.appendChildren}. The declarations are not validated
+ * nor minified.
+ *
+ * @param arena the arena the nodes are allocated in
+ * @param declaration the declarations, without the braces of a rule: `color: red; width: 1px`
+ * @returns the arena and the declaration and comment nodes, in their order
+ *
+ * Example:
+ * ```ts
+ * import {parseSync, parseDeclarations} from '@tbela99/css-parser';
+ *
+ * const {arena, ast} = parseSync('.a { color: red }');
+ * const rule = arena.getFirstChild(ast);
+ *
+ * arena.appendChildren(rule, ...parseDeclarations(arena, 'width: 1px; height: 2px').nodes);
+ * ```
+ */
+declare function parseDeclarations(arena: AstArena, declaration: string): ParsedDeclarations;
+/**
+ * Parse a string as an array of declaration nodes, allocated in a new arena.
+ *
+ * The nodes are detached. The declarations are not validated nor minified.
+ *
+ * @param declaration the declarations, without the braces of a rule: `color: red; width: 1px`
+ * @returns the new arena and the declaration and comment nodes, in their order
+ *
+ * Example:
+ * ```ts
+ * import {parseDeclarations} from '@tbela99/css-parser';
+ *
+ * const {arena, nodes} = parseDeclarations('color: red; background: blue');
+ * console.log(nodes.map((node) => arena.getName(node))); // ['color', 'background']
+ * ```
+ */
+declare function parseDeclarations(declaration: string): ParsedDeclarations;
+/**
+ * Parse a string as an array of declaration nodes, allocated in the given arena.
+ *
+ * @param declaration the declarations, without the braces of a rule
+ * @param arena the arena the nodes are allocated in
+ * @returns the arena and the declaration and comment nodes, in their order
+ *
+ * @deprecated the arena is the first argument: use `parseDeclarations(arena, declaration)`
+ */
+declare function parseDeclarations(declaration: string, arena: AstArena): ParsedDeclarations;
+/**
+ * the options of {@link parseString}
+ */
+interface ParseStringOptions {
+    /**
+     * the source url, used by the source maps
+     */
+    src?: string;
+    /**
+     * parse the identifiers and the color functions as colors. the default is `true`
+     */
+    parseColor?: boolean;
+}
+/**
+ * the tokens parsed by {@link parseString}
+ */
+interface ParsedString {
+    /**
+     * the arena the tokens are allocated in: the arena given to {@link parseString}, or a new arena
+     */
+    arena: AstArena;
+    /**
+     * the tokens, in their order. the whitespace tokens are kept
+     */
+    tokens: Token[];
+}
+/**
+ * Parse a css value into tokens allocated in the given arena.
+ *
+ * @param arena the arena the tokens are allocated in
+ * @param src the css value
+ * @param options the options, see {@link ParseStringOptions}. `null` and `undefined` are `{parseColor: true}`
+ * @param errors the parse errors are added to this array
+ * @returns the arena and the tokens
  *
  * Example:
  *
  * ```ts
- *
- * import {parseString} from '@tbela99/css-parser';
+ * import {AstArena, parseString} from '@tbela99/css-parser';
  *
  * const arena = new AstArena();
- * let tokens = parseString(arena, 'body { color: red; }');
- * console.log(tokens.map((token) => arena.toObject(token)));
+ * const {tokens} = parseString(arena, 'linear-gradient(to bottom, white, black) #c322c980');
  *
- * tokens = parseString(arena, '#c322c980');
  * console.log(tokens.map((token) => arena.toObject(token)));
  * ```
  */
-declare function parseString(arena: AstArena, src: string, options?: {
-    src?: string;
-    parseColor?: boolean;
-} | null, errors?: ErrorDescription[]): Token[];
+declare function parseString(arena: AstArena, src: string, options?: ParseStringOptions | null, errors?: ErrorDescription[]): ParsedString;
+/**
+ * Parse a css value into tokens allocated in a new arena.
+ *
+ * @param src the css value
+ * @param options the options, see {@link ParseStringOptions}. `null` and `undefined` are `{parseColor: true}`
+ * @param errors the parse errors are added to this array
+ * @returns the new arena and the tokens
+ *
+ * Example:
+ *
+ * ```ts
+ * import {parseString, renderValue} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens} = parseString('color-mix(in srgb, red, blue) 1px');
+ *
+ * console.log(tokens.map((token) => renderValue(arena, token)).join(''));
+ * ```
+ */
+declare function parseString(src: string, options?: ParseStringOptions | null, errors?: ErrorDescription[]): ParsedString;
 
 /**
  * render ast token. identical constructs (colors and tokens with sub tokens: functions, parentheses, binary
@@ -8427,25 +10712,105 @@ declare function renderValue(arena: AstArena, token: Token, options?: RenderOpti
 declare function convertColor(arena: AstArena, token: Token, to: ColorType): Token | null;
 
 /**
- * Calculate the distance between two okLab colors.
+ * Calculate the distance between two colors in the oklab color space: the euclidean distance of their L, a, b values
+ * and their alpha. The colors are converted to oklab, from any color space but the hdr color spaces.
  *
- * @private
  * {@link https://drafts.csswg.org/css-color-4/#comparing-color-values}
- * @param arena
- * @param color1
- * @param color2
+ *
+ * ```ts
+ * import {parseString, okLabDistance} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens: [orange, , other]} = parseString('#ff8000 #ff8001');
+ *
+ * console.log(okLabDistance(arena, orange, other)); // 0.00018
+ * ```
+ *
+ * @param arena the arena of the colors
+ * @param color1 the first color
+ * @param color2 the second color
+ * @returns the distance, null if a color cannot be converted (`currentcolor`, `var()`, an hdr color)
  */
 declare function okLabDistance(arena: AstArena, color1: Token, color2: Token): number | null;
 /**
- * Check if two colors are close in okLab space.
- * @param arena
- * @param color1
- * @param color2
- * @param threshold
+ * Check whether two colors are close in the oklab color space: each of their L, a, b values and their alpha (an omitted
+ * alpha is 1) differ by at most `threshold`, see {@link okLabDistance}. With the default threshold, this is the color
+ * comparison of css color 4: the colors are converted to oklab, and they are equal when all their components,
+ * including the alpha, compare as equal using the standardized oklab ε of 0.00001.
  *
- * @private
+ * {@link https://www.w3.org/TR/css-color-4/#comparing-color-values}
+ *
+ * ```ts
+ * import {parseString, isOkLabClose} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens: [orange, , other, , red, , translucent]} = parseString('#ff8000 #ff8001 red #ff000080');
+ *
+ * console.log(isOkLabClose(arena, orange, other)); // false
+ * console.log(isOkLabClose(arena, orange, other, 0.001)); // true
+ * console.log(isOkLabClose(arena, red, translucent)); // false: the alpha differs
+ * ```
+ *
+ * @param arena the arena of the colors
+ * @param color1 the first color
+ * @param color2 the second color
+ * @param threshold the maximum difference of each component. the default is `1e-5`, the standardized oklab ε of css
+ * color 4 ({@link https://www.w3.org/TR/css-color-4/#comparing-color-values}): the colors are the same color
+ * @returns false if a color cannot be converted
  */
 declare function isOkLabClose(arena: AstArena, color1: Token, color2: Token, threshold?: number): boolean;
+/**
+ * Calculate the distance between two colors with the deltaE ITP (ΔE<sub>ITP</sub>) of css color hdr 1. The colors are
+ * converted to ICtCp, from any color space: the hdr colors (`ictcp()`, `jzazbz()`, `jzczhz()`, `color(rec2100-pq …)`,
+ * `color(rec2100-hlg …)`, `color(rec2100-linear …)`) and the sdr colors. A distance of 1 is a just noticeable
+ * difference.
+ *
+ * The alpha is part of the distance, like in {@link okLabDistance}: when a color has an alpha, the difference of the
+ * alphas (an omitted alpha is 1) is added to the root sum of squares, and scaled by 720 with the other terms. The alpha
+ * is not part of ITU-R BT.2124: `red` and `#ff000080` are 360 apart, two opaque colors keep the deltaE ITP of the
+ * recommendation.
+ *
+ * {@link https://drafts.csswg.org/css-color-hdr-1/#deltaEITP}
+ *
+ * ```ts
+ * import {parseString, hdr1ColorDistance} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens: [pq, , ictcp]} = parseString('color(rec2100-pq .58 0 0) ictcp(44.6% -.129 .399)');
+ *
+ * console.log(hdr1ColorDistance(arena, pq, ictcp)); // 0.353896
+ *
+ * const {tokens: [red, , translucent]} = parseString(arena, 'red #ff000080');
+ *
+ * console.log(hdr1ColorDistance(arena, red, translucent)); // 360: the alpha differs by 0.5
+ * ```
+ *
+ * @param arena the arena of the colors
+ * @param color1 the reference color
+ * @param color2 the sample color
+ * @returns the distance, null if a color cannot be converted (`currentcolor`, `var()`)
+ */
+declare function hdr1ColorDistance(arena: AstArena, color1: Token, color2: Token): number | null;
+/**
+ * Check whether two colors are close with the deltaE ITP of css color hdr 1, see {@link hdr1ColorDistance}.
+ *
+ * ```ts
+ * import {parseString, isHDR1ColorClose} from '@tbela99/css-parser';
+ *
+ * const {arena, tokens: [pq, , ictcp]} = parseString('color(rec2100-pq .58 0 0) ictcp(44.6% -.129 .399)');
+ *
+ * console.log(isHDR1ColorClose(arena, pq, ictcp)); // true: the distance is less than 1
+ * console.log(isHDR1ColorClose(arena, pq, ictcp, .1)); // false
+ * ```
+ *
+ * @param arena the arena of the colors
+ * @param color1 the reference color
+ * @param color2 the sample color
+ * @param threshold the maximum distance. the default is 1, the just noticeable difference of the metric: Recommendation
+ * ITU-R BT.2124-0, Annex 1 ({@link https://www.itu.int/rec/R-REC-BT.2124-0-201901-I}) scales ΔE<sub>ITP</sub> by 720 so
+ * that a distance of 1 is a just noticeable difference, css color hdr 1 uses the same formula
+ * ({@link https://drafts.csswg.org/css-color-hdr-1/#deltaEITP}). two colors whose distance is at most 1 cannot be told
+ * apart
+ * @returns false if a color cannot be converted
+ */
+declare function isHDR1ColorClose(arena: AstArena, color1: Token, color2: Token, threshold?: number): boolean;
 
 /**
  * parse a css value definition syntax (webref)
@@ -8457,7 +10822,7 @@ declare function parseSyntax(syntax: string): ValidationToken[];
 /**
  * Version number
  */
-declare const version = "2.4.0";
+declare const version = "2.5.0";
 
 /**
  * Load file or url
@@ -8468,6 +10833,8 @@ declare const version = "2.4.0";
  *
  * ```ts
  * import {load, ResponseType} from '@tbela99/css-parser';
+ *
+ * const file = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
  * const result = await load(file, '.', ResponseType.ArrayBuffer) as ArrayBuffer;
  * ```
  */
@@ -8485,17 +10852,15 @@ declare function load(url: string | {
  * Example:
  *
  * ```ts
+ * import {parse, render, ColorType} from '@tbela99/css-parser';
  *
- *  import {render, ColorType} from '@tbela99/css-parser';
- *
- *  const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
- *  const parseResult = await parse(css);
+ * const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
+ * const parseResult = await parse(css);
  *
  * let renderResult = render(parseResult.arena, parseResult.ast);
- * console.log(result.code);
+ * console.log(renderResult.code);
  *
  * // body{color:red}
- *
  *
  * renderResult = render(parseResult.arena, parseResult.ast, {beautify: true, convertColor: ColorType.SRGB});
  * console.log(renderResult.code);
@@ -8517,12 +10882,13 @@ declare function render(arena: AstArena, data: AstNode, options?: RenderOptions,
  * Example:
  *
  * ```ts
- *
  * import {parseSync} from '@tbela99/css-parser';
  *
- *  // css string
- *  let result = parseSync(css, {nestingRules: true});
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = parseSync(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  */
@@ -8534,12 +10900,13 @@ declare function parseSync(stream: CssInput, options?: ParserSyncOptions): Parse
  * Parsing a string
  *
  * ```ts
- *
  * import {parseSync} from '@tbela99/css-parser';
  *
- *  // css string
- *  let result = parseSync({input: css, nestingRules: true});
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = parseSync({input: css});
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  */
@@ -8551,12 +10918,13 @@ declare function parseSync(options: ParseInputOptions & ParserSyncOptions): Pars
  *
  *
  * ```ts
- *
  * import {transformSync} from '@tbela99/css-parser';
  *
- *  // css string
- *  const result = transformSync(css, {beautify: true});
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = transformSync(css, {beautify: true});
+ * console.log(result.code);
  * ```
  *
  */
@@ -8566,12 +10934,13 @@ declare function transformSync(css: CssInput, options?: TransformSyncOptions): T
  * @param options
  *
  * ```ts
- *
  * import {transformSync} from '@tbela99/css-parser';
  *
- *  // css string
- *  const result = transformSync({input: css, beautify: true});
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = transformSync({input: css, beautify: true});
+ * console.log(result.code);
  * ```
  *
  */
@@ -8584,39 +10953,38 @@ declare function transformSync(options: ParseInputOptions & TransformSyncOptions
  * Example:
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser';
  *
- *  // css string
- *  let result = await parse(css);
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await parse(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * parsing a ReadableStream
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser';
  * import {Readable} from "node:stream";
  *
  * // usage: node index.ts < styles.css or cat styles.css | node index.ts
  *
- *  const readableStream = Readable.toWeb(process.stdin);
- *  let result = await parse(readableStream, {beautify: true});
+ * const readableStream = Readable.toWeb(process.stdin);
+ * const result = await parse(readableStream);
  *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Parsing a file as a ReadableStream
  *
  * ```ts
+ * import {parse} from '@tbela99/css-parser';
  *
- *  import {parse} from '@tbela99/css-parser';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await parse(response.body);
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  const result = await parse(response.body, {beautify: true});
- *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  */
 declare function parse(stream: CssInput | ReadableStream<Uint8Array>, options?: ParserOptions): Promise<ParseResult>;
@@ -8629,25 +10997,23 @@ declare function parse(stream: CssInput | ReadableStream<Uint8Array>, options?: 
  * Parsing a file
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser';
  *
- * const file = 'https://docs.deno.com/styles.css';
- *  // css file or url
- *  let result = await parse({file});
- *  console.log(result.ast);
+ * const file = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
+ * // css file or url
+ * const result = await parse({file});
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Parsing a file as stream
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser';
  *
- *  const file = 'https://docs.deno.com/styles.css';
- *  let result = await parse({file, asStream: true, beautify: true});
+ * const file = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
+ * const result = await parse({file, asStream: true});
  *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  */
@@ -8659,37 +11025,36 @@ declare function parse(options: ParseInputFileOptions & ParserOptions): Promise<
  * Parsing a string
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser';
  *
- *  // css string
- *  let result = await parse({input:css});
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await parse({input:css});
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Parsing a Readable stream
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser';
  * import {Readable} from "node:stream";
- * *
- *  const readableStream = Readable.toWeb(process.stdin);
- *  let result = await parse({input: readableStream, beautify: true});
  *
- *  console.log(result.ast);
+ * const readableStream = Readable.toWeb(process.stdin);
+ * const result = await parse({input: readableStream});
+ *
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Parsing a file as a ReadableStream
  *
  * ```ts
+ * import {parse} from '@tbela99/css-parser';
  *
- *  import {parse} from '@tbela99/css-parser';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await parse({input: response.body});
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  const result = await parse({input: response.body, beautify: true});
- *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  */
 declare function parse(options: ParseInputStreamOptions & ParserOptions): Promise<ParseResult>;
@@ -8701,39 +11066,38 @@ declare function parse(options: ParseInputStreamOptions & ParserOptions): Promis
  * Parsing a string
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser';
  *
- *  // css string
- *  const result = await transform(css);
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await transform(css);
+ * console.log(result.code);
  * ```
  *
  * Parsing a Readable stream
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser';
  * import {Readable} from "node:stream";
  *
  * // usage: node index.ts < styles.css or cat styles.css | node index.ts
  *
- *  const readableStream = Readable.toWeb(process.stdin);
- *  const result = await transform(readableStream, {beautify: true});
+ * const readableStream = Readable.toWeb(process.stdin);
+ * const result = await transform(readableStream, {beautify: true});
  *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  *
  * Example using fetch
  *
  * ```ts
+ * import {transform} from '@tbela99/css-parser';
  *
- *  import {transform} from '@tbela99/css-parser';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await transform(response.body, {beautify: true});
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  result = await transform(response.body, {beautify: true});
- *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  */
 declare function transform(css: CssInput | ReadableStream<Uint8Array>, options?: TransformOptions): Promise<TransformResult>;
@@ -8744,39 +11108,38 @@ declare function transform(css: CssInput | ReadableStream<Uint8Array>, options?:
  * Parsing a string
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser';
  *
- *  // css string
- *  const result = await transform({input: css});
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await transform({input: css});
+ * console.log(result.code);
  * ```
  *
  * Parsing a Readable stream
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser';
  * import {Readable} from "node:stream";
  *
  * // usage: node index.ts < styles.css or cat styles.css | node index.ts
  *
- *  const readableStream = Readable.toWeb(process.stdin);
- *  const result = await transform( {input: readableStream, beautify: true});
+ * const readableStream = Readable.toWeb(process.stdin);
+ * const result = await transform( {input: readableStream, beautify: true});
  *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  *
  * Parse a file as a ReadableStream
  *
  * ```ts
+ * import {transform} from '@tbela99/css-parser';
  *
- *  import {transform} from '@tbela99/css-parser';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await transform({input: response.body, beautify: true});
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  result = await transform({input: response.body, beautify: true});
- *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  */
 declare function transform(options: ParseInputStreamOptions & TransformOptions): Promise<TransformResult>;
@@ -8787,14 +11150,13 @@ declare function transform(options: ParseInputStreamOptions & TransformOptions):
  * Parsing a file
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser';
  *
- *  const result = await transform( {file: 'https://docs.deno.com/styles.css', beautify: true});
- *  console.log(result.code);
+ * const result = await transform( {file: 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css', beautify: true});
+ * console.log(result.code);
  * ```
  */
 declare function transform(options: ParseInputFileOptions & TransformOptions): Promise<TransformResult>;
 
-export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, ColorType, EnumAstNodeStatus, EnumToken, FeatureWalkMode, LOC, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, arenaColumns, convertColor, dirname, isOkLabClose, load, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, render, renderValue, resolve, transform, transformSync, version };
-export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, CodeUnits, CssInput, MinifyOptions, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationValueRangeMatch };
+export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, ColorType, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, arenaColumns, convertColor, dirname, hdr1ColorDistance, hdrColorTypes, hdrConversionColorType, isHDR1ColorClose, isOkLabClose, load, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, render, renderValue, resolve, transform, transformSync, version };
+export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, CheckVisitorSyncTokenMap, CheckVisitorTokenMap, CodeUnits, CssInput, ExactKeys, MinifyOptions, ParseStringOptions, ParsedDeclarations, ParsedString, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, RemapUnitsType, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationValueRangeMatch };

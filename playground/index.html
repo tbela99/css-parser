@@ -76,7 +76,9 @@
     <body>
         <nav class="navbar navbar-expand-lg bg-body-tertiary mb-2">
             <div class="container-fluid">
-                <a class="navbar-brand" href="https://github.com/tbela99/css-parser">@tbela99/css-parser <small class="text-muted"></small></a>
+                <a class="navbar-brand" href="https://github.com/tbela99/css-parser"
+                    >@tbela99/css-parser <small class="text-muted"></small
+                ></a>
                 <button
                     aria-controls="navbarSupportedContent"
                     aria-expanded="false"
@@ -240,8 +242,8 @@
                                         value=""
                                     />
                                     <label class="form-check-label" for="parseoptionscomputeCalcExpression">
-                                        Math expressions
-                                    </label>xx
+                                        Math expressions </label
+                                    >xx
                                 </div>
                                 <div class="form-check">
                                     <input
@@ -367,10 +369,7 @@
                                     <label class="form-check-label" for="parseoptionsValidation"> Validation </label>
                                 </div>
                                 <div class="form-check">
-                                    
-                                    <label class="form-check-label" for="parseoptionspass">
-                                        Compiler passes
-                                    </label>
+                                    <label class="form-check-label" for="parseoptionspass"> Compiler passes </label>
                                     <select
                                         class="form-select form-select-sm"
                                         id="parseoptionspass"
@@ -421,24 +420,35 @@
                                         name="renderoptions[convertColor]"
                                     >
                                         <option value="NONE">NONE</option>
-                                        <option selected value="HEX">HEX</option>
-                                        <option value="RGB">RGB</option>
-                                        <option value="HSL">HSL</option>
-                                        <option value="HWB">HWB</option>
-                                        <option value="CMYK">CMYK</option>
-                                        <option value="SRGB">SRGB</option>
-                                        <option value="SRGB_LINEAR">SRGB_LINEAR</option>
-                                        <option value="DISPLAY_P3">DISPLAY_P3</option>
-                                        <option value="DISPLAY_P3_LINEAR">DISPLAY_P3_LINEAR</option>
-                                        <option value="PROPHOTO_RGB">PROPHOTO_RGB</option>
-                                        <option value="A98_RGB">A98_RGB</option>
-                                        <option value="REC2020">REC2020</option>
-                                        <option value="XYZ">XYZ</option>
-                                        <option value="XYZ_D50">XYZ_D50</option>
-                                        <option value="LAB">LAB</option>
-                                        <option value="LCH">LCH</option>
-                                        <option value="OKLAB">OKLAB</option>
-                                        <option value="OKLCH">OKLCH</option>
+                                        <optgroup label="sRGB">
+                                            <option selected value="HEX">HEX</option>
+                                            <option value="RGB">RGB</option>
+                                            <option value="HSL">HSL</option>
+                                            <option value="HWB">HWB</option>
+                                        </optgroup>
+                                        <optgroup label="CSS Color 4">
+                                            <option value="CMYK">CMYK</option>
+                                            <option value="SRGB">SRGB</option>
+                                            <option value="SRGB_LINEAR">SRGB_LINEAR</option>
+                                            <option value="DISPLAY_P3">DISPLAY_P3</option>
+                                            <option value="DISPLAY_P3_LINEAR">DISPLAY_P3_LINEAR</option>
+                                            <option value="PROPHOTO_RGB">PROPHOTO_RGB</option>
+                                            <option value="A98_RGB">A98_RGB</option>
+                                            <option value="REC2020">REC2020</option>
+                                            <option value="XYZ">XYZ</option>
+                                            <option value="XYZ_D50">XYZ_D50</option>
+                                            <option value="LAB">LAB</option>
+                                            <option value="LCH">LCH</option>
+                                            <option value="OKLAB">OKLAB</option>
+                                            <option value="OKLCH">OKLCH</option>
+                                        </optgroup>
+                                        <optgroup label="HDR">
+                                            <option value="REC2100_PQ">REC2100_PQ</option>
+                                            <option value="REC2100_HLG">REC2100_HLG</option>
+                                            <option value="REC2100_LINEAR">REC2100_LINEAR</option>
+                                            <option value="JZAZBZ">JZAZBZ</option>
+                                            <option value="ICTCP">ICTCP</option>
+                                        </optgroup>
                                     </select>
                                 </div>
                                 <div class="form-check">
@@ -705,11 +715,16 @@
             </div>
         </div>
         <script type="module">
-            import { transform, EnumToken, ColorType, version } from "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.4.0/dist/web.js";
+            import {
+                transform,
+                EnumToken,
+                ColorType,
+                version,
+            } from "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.5.0/dist/web.js";
             import { buildTree } from "./tree.js";
 
             document.title += " v" + version;
-            document.querySelector('.navbar-brand small').textContent += " v" + version;
+            document.querySelector(".navbar-brand small").textContent += " v" + version;
 
             const units = ["B", "KB", "MB", "GB", "TB", "PB"];
 
@@ -765,7 +780,11 @@
                         } else if (option.name.startsWith("parseoptions[")) {
                             name = option.name.slice("parseoptions[".length, -1);
                             parseOptions[name] =
-                                name === "validation" || name == 'pass' ? (+option.value === 0 ? false : +option.value) : +value > 0;
+                                name === "validation" || name == "pass"
+                                    ? +option.value === 0
+                                        ? false
+                                        : +option.value
+                                    : +value > 0;
                         }
                     }
 
@@ -833,21 +852,21 @@
                                 "",
                             );
 
-                            console.error(transformResult.arena);
+                        console.error(transformResult.arena);
 
-                            const rootNode = transformResult.arena.toPlainObject(transformResult.arena.root);
-                            console.error({ rootNode });
+                        const rootNode = transformResult.arena.toPlainObject(transformResult.arena.root);
+                        console.error({ rootNode });
 
                         buildTree(tree, rootNode, {
                             rootName: EnumToken[rootNode.typ],
-                            exclude: ['typ','state', 'raw', 'optimized', 'tokens', 'loc'],
+                            exclude: ["typ", "state", "raw", "optimized", "tokens", "loc"],
                             transform: (name, value, object) =>
                                 Array.isArray(object)
                                     ? {
                                           name: name + " [" + EnumToken[value.typ] + "]",
                                           value,
                                       }
-                                    : { name, value: name == 'typ' ? EnumToken[value] : value },
+                                    : { name, value: name == "typ" ? EnumToken[value] : value },
                         });
                     });
                 }
@@ -923,12 +942,10 @@
                         let i = 0;
 
                         for (; i < stack.length; i++) {
-
                             if (stack[i].classList == null) {
-
                                 continue;
                             }
-                            
+
                             stack[i].classList.toggle("tree-collapsed", collapse);
 
                             if (maxDepth > 0 && stack[i].dataset.parsed === "no") {
@@ -941,11 +958,15 @@
                                     if (!collapse) {
                                         await new Promise((resolve, reject) => {
                                             setTimeout(() => {
-                                                stack.push([...stack[i].querySelectorAll(query)].map(t => {
-
-                                                    t.querySelector('li[data-key]')?.classList?.toggle?.('tree-collapsed', collapse);
-                                                    return t;
-                                                }));
+                                                stack.push(
+                                                    [...stack[i].querySelectorAll(query)].map((t) => {
+                                                        t.querySelector("li[data-key]")?.classList?.toggle?.(
+                                                            "tree-collapsed",
+                                                            collapse,
+                                                        );
+                                                        return t;
+                                                    }),
+                                                );
                                                 resolve();
                                             }, 0);
                                         });
@@ -1030,7 +1051,7 @@ body {
 }
 
             `;
-            parseoptionsevaluateMixins.checked = true;
+                    parseoptionsevaluateMixins.checked = true;
                 } else if (event.target.value === "validation") {
                     parseoptionsValidation.checked = true;
                     css.value = `

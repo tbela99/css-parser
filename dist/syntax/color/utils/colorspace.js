@@ -2,11 +2,12 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { equalsIgnoreCase } from '../../../parser/utils/text.js';
 import { getColorComponents } from './components.js';
+import { predefinedRgbColorSpaces } from '../../constants.js';
 
 /**
  * Return the color space of the color
@@ -43,7 +44,7 @@ function getColorSpace(arena, color) {
         ? "cmyk"
         : name.startsWith("xyz")
             ? "xyz"
-            : ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "rgb"].some((t) => equalsIgnoreCase(t, name))
+            : ["rgb", ...predefinedRgbColorSpaces].some((t) => equalsIgnoreCase(t, name))
                 ? "rgb"
                 : name.slice(-3);
 }

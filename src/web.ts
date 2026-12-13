@@ -9,7 +9,7 @@ import type {
     ParserSyncOptions,
     RenderOptions,
     TransformOptions,
-    TransformSyncOptions
+    TransformSyncOptions,
 } from "./@types/index.d.ts";
 
 import { doParse, doParseSync } from "./parser/parse.ts";
@@ -23,6 +23,7 @@ import { dirname, matchUrl, resolve } from "./fs/resolve.ts";
 import { ResponseType } from "./types.ts";
 import { SourceFile } from "./parser/source.ts";
 import { parseResult, validateSyncArguments } from "./utils/sync.ts";
+import { renderFeatures } from "./parser/feature-options.ts";
 
 export type * from "./@types/index.d.ts";
 export type * from "./@types/ast.d.ts";
@@ -30,26 +31,20 @@ export type * from "./@types/token.d.ts";
 export type * from "./@types/parse.d.ts";
 export type * from "./@types/validation.d.ts";
 export type * from "./@types/walker.d.ts";
-export type {
-    AstNode,
-    ParseResult,
-    ParserOptions,
-    RenderOptions,
-    TransformOptions,
-} from "./@types/index.d.ts";
+export type { AstNode, ParseResult, ParserOptions, RenderOptions, TransformOptions } from "./@types/index.d.ts";
 export { RenderResult, TransformResult } from "./printer/result.ts";
 
 export { minify } from "./ast/minify.ts";
 export { parseString } from "./parser/parse.ts";
 export { renderValue } from "./printer/render.ts";
 export { convertColor } from "./syntax/color/color.ts";
-export { isOkLabClose, okLabDistance } from "./syntax/color/utils/distance.ts";
+export { hdr1ColorDistance, isHDR1ColorClose, isOkLabClose, okLabDistance } from "./syntax/color/utils/distance.ts";
 export { parseDeclarations } from "./parser/parse.ts";
+export type { ParsedDeclarations, ParsedString, ParseStringOptions } from "./parser/parse.ts";
 export { Arena, AstArena, TokenField, arenaColumns } from "./ast/arena.ts";
 export type { ArenaProperties, ArenaTransferables } from "./ast/arena.ts";
 export { AstArenaNode, ARENAID, ARENA } from "./ast/arena-node.ts";
 export type { AstArenaNodeInput } from "./ast/arena-node.ts";
-export { PropertyList } from "./parser/declaration/list.ts";
 export {
     EnumToken,
     ColorType,
@@ -57,6 +52,7 @@ export {
     ModuleScopeEnumOptions,
     ModuleCaseTransformEnum,
     MergeRulesEnum,
+    Features,
     WalkerEvent,
     WalkerOptionEnum,
 } from "./ast/types.ts";
@@ -69,8 +65,8 @@ export type {
     ValidationDimensionRangeMatch,
     Position,
 } from "./validation/parser/types.d.ts";
-export { ValidationTokenEnum } from "./validation/parser/typedef.ts";
-export { LOC } from "./syntax/constants.ts";
+export { MediaFeatureType, ValidationSyntaxGroupEnum, ValidationTokenEnum } from "./validation/parser/typedef.ts";
+export { LOC, hdrColorTypes, hdrConversionColorType } from "./syntax/constants.ts";
 export type { CodeUnits } from "./parser/utils/codes.ts";
 export type { StringTableData } from "./ast/strings.ts";
 export type { CssInput } from "./parser/input.ts";
@@ -93,6 +89,8 @@ export { version } from "./version.ts";
  *
  * ```ts
  * import {load, ResponseType} from '@tbela99/css-parser/web';
+ *
+ * const file = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
  * const result = await load(file, '.', ResponseType.ArrayBuffer) as ArrayBuffer;
  * ```
  */
@@ -149,17 +147,15 @@ export async function load(
  * Example:
  *
  * ```ts
+ * import {parse, render, ColorType} from '@tbela99/css-parser/web';
  *
- *  import {render, ColorType} from '@tbela99/css-parser/web';
- *
- *  const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
- *  const parseResult = await parse(css);
+ * const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
+ * const parseResult = await parse(css);
  *
  * let renderResult = render(parseResult.arena, parseResult.ast);
- * console.log(result.code);
+ * console.log(renderResult.code);
  *
  * // body{color:red}
- *
  *
  * renderResult = render(parseResult.arena, parseResult.ast, {beautify: true, convertColor: ColorType.SRGB});
  * console.log(renderResult.code);
@@ -203,25 +199,24 @@ export function render(
  * Example:
  *
  * ```ts
- *
  * import {parseSync} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  let result = await parseSync(css, {nestingRules: true});
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = parseSync(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
- * parsing a ReadableStream
+ * parsing a response: the sync api does not read streams, the response is read first
  *
  * ```ts
- *
  * import {parseSync} from '@tbela99/css-parser/web';
  *
- * const response = await fetch('https://docs.deno.com/styles.css');
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = parseSync(await response.text());
  *
- *  // css string
- *  const result = parseSync(response.body, {beautify: true});
- *  console.log(result.code);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  */
@@ -235,25 +230,24 @@ export function parseSync(stream: CssInput, options?: ParserSyncOptions): ParseR
  * Parsing a string
  *
  * ```ts
- *
  * import {parseSync} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  let result = parseSync({input: css, nestingRules: true});
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = parseSync({input: css});
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
- * parsing a ReadableStream
+ * parsing a response: the sync api does not read streams, the response is read first
  *
  * ```ts
- *
  * import {parseSync} from '@tbela99/css-parser/web';
  *
- * const response = await fetch('https://docs.deno.com/styles.css');
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = parseSync({input: await response.text()});
  *
- *  // css string
- *  const result = parseSync({input: response.body, beautify: true});
- *  console.log(result.code);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  */
@@ -267,12 +261,13 @@ export function parseSync(options: ParseInputOptions & ParserSyncOptions): Parse
  * Parsing a string
  *
  * ```ts
- *
  * import {parseSync} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  let result = await parseSync(css, {nestingRules: true});
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = parseSync(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  */
@@ -342,12 +337,13 @@ function parseSyncInput(stream: CssInput, options: ParserSyncOptions): ParseResu
  *
  *
  * ```ts
- *
  * import {transformSync} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  const result = transformSync(css, {beautify: true});
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = transformSync(css, {beautify: true});
+ * console.log(result.code);
  * ```
  *
  */
@@ -360,12 +356,13 @@ export function transformSync(css: CssInput, options?: TransformSyncOptions): Tr
  * parsing a string
  *
  * ```ts
- *
  * import {transformSync} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  const result = transformSync({input: css, beautify: true});
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = transformSync({input: css, beautify: true});
+ * console.log(result.code);
  * ```
  *
  */
@@ -375,12 +372,13 @@ export function transformSync(options: ParseInputOptions & TransformSyncOptions)
  * Transform CSS
  *
  * ```ts
- *
  * import {transformSync} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  const result = transformSync(css);
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = transformSync(css);
+ * console.log(result.code);
  * ```
  *
  * @param args
@@ -408,7 +406,7 @@ export function transformSync(
 
     // the options of the caller are not modified: they may be reused
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), removeEmpty: true, removeCharset: true, ...options };
+    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
 
     const startTime: number = performance.now();
     const parseResult: ParseResult = parseSyncInput(stream, options);
@@ -430,10 +428,7 @@ export function transformSync(
     const rendered: RenderResult = render(
         parseResult.arena,
         parseResult.ast,
-        {
-            ...options,
-            expandNestingRules: false,
-        },
+        renderFeatures(options),
         mapping != null ? { mapping, importMapping } : null,
     );
 
@@ -453,28 +448,31 @@ export function transformSync(
  * Example:
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  let result = await parse(css);
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await parse(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Parse a file as a ReadableStream
  *
  * ```ts
+ * import {parse} from '@tbela99/css-parser/web';
  *
- *  import {parse} from '@tbela99/css-parser/web';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await parse(response.body);
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  const result = await parse(response.body, {beautify: true});
- *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  */
 
-export async function parse(stream: CssInput | ReadableStream<Uint8Array>, options?: ParserOptions): Promise<ParseResult>;
+export async function parse(
+    stream: CssInput | ReadableStream<Uint8Array>,
+    options?: ParserOptions,
+): Promise<ParseResult>;
 
 /**
  * Parse CSS
@@ -485,25 +483,23 @@ export async function parse(stream: CssInput | ReadableStream<Uint8Array>, optio
  * Parsing a file
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser/web';
  *
- * const file = 'https://docs.deno.com/styles.css';
- *  // css file or url
- *  let result = await parse({file});
- *  console.log(result.ast);
+ * const file = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
+ * // css file or url
+ * const result = await parse({file});
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Parsing a file as stream
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser/web';
  *
- *  const file = 'https://docs.deno.com/styles.css';
- *  let result = await parse({file, asStream: true, beautify: true});
+ * const file = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
+ * const result = await parse({file, asStream: true});
  *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  */
@@ -516,25 +512,25 @@ export async function parse(options: ParseInputFileOptions & ParserOptions): Pro
  * Parsing a string
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  let result = await parse({input:css});
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await parse({input:css});
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Parsing a Readable stream
  * Parsing a file as a ReadableStream
  *
  * ```ts
+ * import {parse} from '@tbela99/css-parser/web';
  *
- *  import {parse} from '@tbela99/css-parser/web';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await parse({input: response.body});
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  const result = await parse({input: response.body, beautify: true});
- *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  */
 export async function parse(options: ParseInputStreamOptions & ParserOptions): Promise<ParseResult>;
@@ -545,24 +541,24 @@ export async function parse(options: ParseInputStreamOptions & ParserOptions): P
  * Example:
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  const result = await parse(css);
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await parse(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Example using fetch and readable stream
  *
  * ```ts
+ * import {parse} from '@tbela99/css-parser/web';
  *
- *  import {parse} from '@tbela99/css-parser/web';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await parse(response.body);
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  const result = await parse(response.body, {beautify: true});
- *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  * @param args
  */
@@ -584,7 +580,7 @@ export async function parse(
         options = opt;
         if (file != null) {
             return Promise.resolve(
-                (options.load != null
+                options.load != null
                     ? (options.load as (file: string, currentFile: string, asStream: boolean) => LoadResult)(
                           file,
                           "",
@@ -594,12 +590,12 @@ export async function parse(
                       load(
                           file,
                           "",
-                          (options as ParseInputFileOptions).asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer,
-                      )),
+                          (options as ParseInputFileOptions).asStream
+                              ? ResponseType.ReadableStream
+                              : ResponseType.ArrayBuffer,
+                      ),
                 // @ts-expect-error
-            ).then((stream: CssInput | ReadableStream<Uint8Array>) =>
-                parse(stream, { src: file, ...options }),
-            );
+            ).then((stream: CssInput | ReadableStream<Uint8Array>) => parse(stream, { src: file, ...options }));
         } else {
             stream = input;
         }
@@ -659,24 +655,24 @@ async function parseInput(stream: CssInput | ReadableStream<Uint8Array>, options
  * Parsing a string
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  const result = await transform(css);
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await transform(css);
+ * console.log(result.code);
  * ```
  *
  * Parsing a Readable stream
  *
  * ```ts
+ * import {transform} from '@tbela99/css-parser/web';
  *
- *  import {transform} from '@tbela99/css-parser/web';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await transform(response.body, {beautify: true});
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  result = await transform(response.body, {beautify: true});
- *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  */
 export async function transform(
@@ -691,24 +687,24 @@ export async function transform(
  * Parsing a string
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  const result = await transform({input: css}); // or transform(css)
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await transform({input: css}); // or transform(css)
+ * console.log(result.code);
  * ```
  *
  * Parsing a file as a Readable stream
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser/web';
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  const result = await transform( {input: response.body, beautify: true});
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await transform( {input: response.body, beautify: true});
  *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  *
  */
@@ -721,11 +717,10 @@ export async function transform(options: ParseInputStreamOptions & TransformOpti
  * Parsing a file
  *
  * ```ts
- *
  * import {transform} from '@tbela99/css-parser/web';
  *
- *  const result = await transform( {file: 'https://docs.deno.com/styles.css', beautify: true});
- *  console.log(result.code);
+ * const result = await transform( {file: 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css', beautify: true});
+ * console.log(result.code);
  * ```
  */
 export async function transform(options: ParseInputFileOptions & TransformOptions): Promise<TransformResult>;
@@ -736,18 +731,19 @@ export async function transform(options: ParseInputFileOptions & TransformOption
  * Example:
  *
  * ```ts
+ * import {transform} from '@tbela99/css-parser/web';
  *
- *  import {transform} from '@tbela99/css-parser/web';
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
  *
- *  // css string
- *  let result = await transform(css);
- *  console.log(result.code);
+ * // css string
+ * let result = await transform(css);
+ * console.log(result.code);
  *
- *  // using readable stream
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  result = await transform(response.body, {beautify: true});
+ * // using readable stream
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * result = await transform(response.body, {beautify: true});
  *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  * @param args
  */
@@ -769,7 +765,7 @@ export async function transform(
         options = opt;
         if (file != null) {
             return Promise.resolve(
-                (options.load != null
+                options.load != null
                     ? (options.load as (file: string, currentFile: string, asStream: boolean) => LoadResult)(
                           file,
                           "",
@@ -779,19 +775,19 @@ export async function transform(
                       load(
                           file,
                           "",
-                          (options as ParseInputFileOptions).asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer,
-                      )),
+                          (options as ParseInputFileOptions).asStream
+                              ? ResponseType.ReadableStream
+                              : ResponseType.ArrayBuffer,
+                      ),
                 // @ts-expect-error
-            ).then((stream: CssInput | ReadableStream<Uint8Array>) =>
-                transform(stream, { src: file, ...options }),
-            );
+            ).then((stream: CssInput | ReadableStream<Uint8Array>) => transform(stream, { src: file, ...options }));
         } else {
             stream = input;
         }
     }
 
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), removeEmpty: true, removeCharset: true, ...options };
+    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
     const startTime: number = performance.now();
 
     return parseInput(stream, options).then((parseResult: ParseResult) => {
@@ -812,10 +808,7 @@ export async function transform(
         const rendered: RenderResult = render(
             parseResult.arena,
             parseResult.ast,
-            {
-                ...options,
-                expandNestingRules: false,
-            },
+            renderFeatures(options),
             mapping != null ? { mapping, importMapping } : null,
         );
 

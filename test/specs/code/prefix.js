@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(
     describe,
     expect,
@@ -27,7 +28,7 @@ export function run(
     }
 }
 `,
-                { removePrefix: true },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:autofill:not(:hover) {
@@ -49,7 +50,7 @@ export function run(
     }
 }
 `,
-                { removePrefix: true, nestingRules: false },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES | Features.EXPAND_NESTING_RULES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:is(:autofill:not(:hover),a,b) {
@@ -70,7 +71,7 @@ export function run(
     }
 }
 `,
-                { removePrefix: true },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
  .foo:autofill:not(:hover) {
@@ -91,7 +92,7 @@ export function run(
     }
 }
 `,
-                { removePrefix: true },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -122,7 +123,7 @@ a:-webkit-any-link {
     }
 }
 `,
-                { removePrefix: true, beautify: true },
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES, beautify: true },
             ).then((result) =>
                 expect(result.code).equals(`a:any-link {
  border: 1px solid blue;
@@ -265,8 +266,7 @@ a {
   }
 `,
                 {
-                    removePrefix: true,
-                    removeDuplicateDeclarations: false,
+                    features: (Features.DEFAULT | Features.REMOVE_PREFIXES) & ~Features.REMOVE_DUPLICATE_DECLARATIONS,
                     beautify: true,
                 },
             ).then((result) =>
@@ -386,6 +386,14 @@ a {
             );
         });
 
+        it("Opera min-device-pixel-ratio media feature", function () {
+            const features = Features.DEFAULT | Features.REMOVE_PREFIXES;
+            const css = "@media (-o-min-device-pixel-ratio: 2) {.image {color: red}}";
+            const standardCss = "@media (min-resolution: 2dppx) {.image {color: red}}";
+
+            expect(transformSync(css, { features }).code).equals(transformSync(standardCss, { features }).code);
+        });
+
         it("do not mix #7", function () {
             const result = transformSync(
                 `
@@ -418,8 +426,8 @@ a {
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                     beautify: true,
-                    removePrefix: true,
                 },
             );
 

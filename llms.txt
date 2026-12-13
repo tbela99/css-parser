@@ -49,9 +49,9 @@
 - Transfer an arena between the main thread and a worker with AstArena.toTransferableArenaObject() and AstArena.fromTransferableArenaObjects(). The arena columns are typed-array buffers; this is a zero-copy transfer of node data.
 
 ```ts
-import {AstArena, parse} from '@tbela99/css-parser';
+import {AstArena, parseSync} from '@tbela99/css-parser';
 
-const {arena, ast} = await parse(css);
+const {arena, ast} = parseSync(css);
 const [properties, transferables] = AstArena.toTransferableArenaObject(arena);
 worker.postMessage({ast, properties, transferables}, transferables);
 
@@ -63,7 +63,7 @@ const workerArena = AstArena.fromTransferableArenaObjects(properties, transferab
 
 ## Common capabilities
 - Parse CSS into an AST and inspect or modify it.
-- Validate declarations against CSS syntax definitions.
+- Validate declarations against CSS syntax definitions (`validation` option), and keep or reject unknown declarations, at-rules and pseudo-classes/pseudo-elements (`lenient` option).
 - Support CSS Modules with scoped class generation.
 - Minify CSS safely with options such as inlineCssVariables, computeCalcExpression, removeDuplicateDeclarations, mergeRules (MergeRulesEnum.All, Identical or None; true and false are shortcuts; with minify: false it merges the rules without minifying the ast), optimizeSelectors, and beautify.
 - Transform ASTs through arena methods, visitors, and custom traversal logic.
@@ -78,10 +78,10 @@ const workerArena = AstArena.fromTransferableArenaObjects(properties, transferab
 
 ## Typical usage
 ```ts
-import {parse, render} from '@tbela99/css-parser';
+import {parseSync, render} from '@tbela99/css-parser';
 
 const css = `.foo { color: red; }`;
-const {arena, ast, errors, stats} = await parse(css);
+const {arena, ast, errors, stats} = parseSync(css);
 const rule = arena.getFirstChild(ast);
 
 console.log(arena.getSelector(rule));
@@ -92,14 +92,48 @@ console.log(errors, stats);
 For one-step parsing and output generation, use `transform()` or `transformSync()` and read `result.code`.
 
 ## Important behavior notes
-- parse(), parseSync(), transform() and transformSync() are lenient by default and preserve unknown constructs unless configured otherwise.
+- parse(), parseSync(), transform() and transformSync() are lenient by default and preserve unknown constructs unless configured otherwise (see "Validation and lenient options").
 - Comments are removed by default; preserve them with removeComments: false or preserveLicense: true.
-- Validation errors are available through the parse/transform result and through arena.getState(id) and arena.getErrors(id).
+- Validation errors are available through the parse/transform result and through arena.getState(id) (EnumAstNodeStatus: Validated, Unvalidated, ValidationFailed, Invalid, Unknown, ...) and arena.getErrors(id).
 - The library prioritizes compact output while preserving semantics.
 - Render results expose the CSS in two forms: result.write is a Uint8Array of UTF-8 bytes (the render output itself); result.code is a getter that decodes result.write on first read and caches the string. Write result.write to files, streams, responses and blobs to avoid creating a string. The functions also accept CSS input as UTF-8 bytes.
 - result.write is a view of the first bytes of a larger buffer. Transfer it between threads with postMessage(result.write, [result.write.buffer]) (zero copy; the sender's buffer becomes empty, and result.code read for the first time afterwards is ""). Without a transfer list the whole buffer is copied; send result.write.slice() to copy only the CSS. postMessage()/structuredClone() of the whole result drop code (a getter) and turn arena into an unusable plain object.
 - In the napi build, result.write is memory owned by the addon and cannot be transferred (DataCloneError): transfer result.write.slice() instead.
-- Declarations are validated against their syntax only with `validation: true` (default false; rules and at-rules are always validated); the errors are reported, the output is unchanged. The option is named `validation`, not `validate`. Mixins and custom functions are evaluated with `evaluateMixins: true` (experimental).
+- Mixins and custom functions are evaluated with `evaluateMixins: true` (experimental).
+
+## Validation and lenient options
+- The option is named `validation`, not `validate`. Both `validation` and `lenient` are booleans and are independent.
+- `validation` handles the declarations that fail the syntax validation:
+  - `validation: true`: every declaration is validated. A declaration that fails is marked EnumAstNodeStatus.Invalid, dropped and reported (action "drop").
+  - `validation: false` (default): the declarations are not validated, except the declarations used to compute a shorthand or to remove a duplicate, which are always validated. A declaration that fails is marked EnumAstNodeStatus.ValidationFailed and preserved. A declaration that is not validated is EnumAstNodeStatus.Unvalidated.
+  - A declaration that fails the validation never replaces a valid declaration: `.s{color:#321;color:foo(1)}` is `.s{color:#321;color:foo(1)}` with `validation: false` (kept after the valid one, like a fallback) and `.s{color:#321}` with `validation: true`. A valid declaration replaces every declaration of the same property that precedes it, valid or not; the minifier visits the declarations from the last to the first and does not validate the declarations that precede the last valid one: `width: 2px; width: foo(1); width: 1vh; width: bar` is `width: 1vh; width: bar` (`validation: false`). An !important declaration is only replaced by a valid !important declaration. `removeDuplicateDeclarations: false` and `computeShorthand: false` preserve the declarations. `foo(1)` is not a `<color>`: a function is a color only when it is a color function (rgb(), hsl(), color-mix(), light-dark(), ictcp(), color-hdr(), ...) or a substituted function (var(), env(), if(), attr(), --custom()). The colors in a color space the library does not convert (`color(rec2100-pq 1 0 0)`) and the color functions without a conversion (ictcp(), jzazbz(), jzczhz(), color-hdr()) are valid and kept as written.
+  - Enabling `validation` has a performance impact: every declaration is matched against the syntax of its property when it is parsed (parsing is about 10% to 60% slower on the benchmark files; the results are cached by value). The impact on a minifying transform() is smaller.
+- `lenient` handles the unknown nodes, whatever the value of `validation`: the declarations and at-rules that have no syntax definition, the rules whose selector contains an unknown pseudo-class or pseudo-element, and the declarations and at-rules whose value or prelude contains a dimension with an unknown unit (`width: 10foo`, `@media (width > 10foo)`).
+  - `lenient: true` (default): the unknown nodes are preserved and marked EnumAstNodeStatus.Unknown: `foo: #333`, `@unknown {}`, `b:foo {}`, `b::foo {}`, `b:foo(1) {}` (the arguments of an unknown pseudo function are not validated). An unknown at-rule is reported with the action "ignore".
+  - `lenient: false`: the unknown nodes are rejected and reported (action "drop", messages "unknown declaration", "unknown at-rule", "unknown pseudo-class", "unknown pseudo-element"). A rule whose selector contains an unknown pseudo is dropped as a whole (`.s, b:foo {}` is dropped), including when the pseudo is an argument of :is(), :where(), :not() or :has().
+  - A pseudo is known when the syntax definitions define it (`:hover`, `::before`, `:not()`), when it is a vendor prefixed alias of a standard pseudo (`::-webkit-input-placeholder`), or when its name without the vendor prefix is defined (`::-moz-selection`). The known pseudos are listed in the selectors of the syntax definitions (src/data/validation.json); vendor specific pseudos are added to them through scripts/local-patch.json (`::-webkit-search-decoration`, `:-moz-focusring`, `::-webkit-outer-spin-button`, `::-webkit-details-marker`). Other vendor specific pseudos without a standard equivalent (`::-webkit-scrollbar`) are unknown: dropped with `lenient: false`. Pseudo names are case-insensitive.
+  - A unit is known when it is listed in the units of the syntax definitions (src/data/validation.json, maintained in scripts/local-patch.json), ignoring the case (`px`, `PX`, `cqw`, `dB`). A dimension with another unit makes the declaration or the at-rule unknown, like an unknown pseudo: preserved with `lenient: true` (even with `validation: true`: its syntax is not matched), dropped with `lenient: false` (error "unknown unit"). Custom properties, user defined units (`10--a`) and `@supports` conditions are not checked.
+  - The custom properties and the CSS modules `composes` declarations are never unknown. Custom properties are never dropped by the validation, whatever `validation` and `lenient`: their value may contain blocks or colons (`--a: {b: c}`, `--a: b:c`). A malformed custom property is dropped.
+  - A malformed calc() expression makes the declaration malformed (EnumAstNodeStatus.Malformed, error "malformed calc() expression"): it is always dropped, whatever `validation` and `lenient`, custom properties included: `calc(1px +)`, `calc(1px *)`, `calc( / 1px)`, `calc( + )`, `--x: calc(1px + (2px *))`, `calc(1px 2px)`. An expression that contains a substituted function is kept (`calc(1px var(--op) 2px)`). A unary plus at the start of an expression is dropped: `width: calc( + 1px)` is `width: 1px`; a unary minus (`calc( - 1px)`) is malformed.
+- The minifier never merges a rule whose selector contains an unknown pseudo with another rule (a browser drops the whole selector list when it does not support the pseudo): `.a{color:red} b:foo{color:red}` is not merged into `.a,b:foo{color:red}`.
+- Malformed nodes are always dropped, whatever the options: unbalanced values (`color: rgb(1 2 3`), malformed calc() expressions (`calc(1px +)`), malformed selectors (`.a: {}`), a known pseudo written in a form that is not defined (`:hover()`, `:not` without arguments).
+- Rules and at-rules are always validated, whatever the value of `validation`.
+- Summary:
+  - declaration that fails the validation: preserved (ValidationFailed) with `validation: false`, dropped (Invalid) with `validation: true`.
+  - unknown declaration, unknown at-rule, rule with an unknown pseudo: preserved (Unknown) with `lenient: true`, dropped with `lenient: false`, whatever `validation`.
+  - malformed node: always dropped.
+- Example:
+
+```ts
+import {transformSync} from '@tbela99/css-parser';
+
+const css = `.s{color:#321;color:foo(1)}.s,b:foo{color:yellow}`;
+
+transformSync(css).code;                                     // .s{color:#321;color:foo(1)}.s,b:foo{color:#ff0}
+transformSync(css, {validation: true}).code;                 // .s{color:#321}.s,b:foo{color:#ff0}
+transformSync(css, {lenient: false}).code;                   // .s{color:#321;color:foo(1)}
+transformSync(css, {validation: true, lenient: false}).code; // .s{color:#321}
+```
 
 ## Useful concepts
 - parse(), parseSync() return {arena, ast, errors, stats}; ast is an ID in the returned arena.
@@ -128,4 +162,4 @@ For one-step parsing and output generation, use `transform()` or `transformSync(
 - test/: regression and behavior tests
 - files/: documentation content used by the docs site
 - benchmark/: performance and minification benchmarks
-- scripts/: helper scripts and patches
+- scripts/: helper scripts and patches. `npm run syntax-update` (scripts/webref.ts) regenerates src/data/validation.json and src/data/constants.json: the color functions, the color spaces (including rec2100-pq, rec2100-hlg, rec2100-linear) and the named colors with their hex values are derived from the webref definitions; the vendor prefixed aliases and vendor extensions are maintained in scripts/local-patch.json. `npm run constants-update` regenerates only src/data/constants.json. Do not edit the generated files.

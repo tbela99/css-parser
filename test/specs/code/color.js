@@ -1,6 +1,9 @@
-import { okLabDistance } from "../../../dist/syntax/color/utils/distance.js";
+import { isOkLabClose, okLabDistance } from "../../../dist/syntax/color/utils/distance.js";
 import { parseString } from "../../../dist/parser/parse.js";
 import { AstArena } from "../../../dist/ast/arena.js";
+import { convertColor } from "../../../dist/syntax/color/color.js";
+import { EnumAstNodeStatus, Features } from "../../../dist/ast/types.js";
+import { isColor, isValidColor } from "../../../dist/syntax/syntax.js";
 
 // arena used by the color distance tests
 const arena = new AstArena();
@@ -41,20 +44,22 @@ export function run(
             );
         });
         it("hwb #3", function () {
+            // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid. it is dropped
+            // when lenient is false
             return parse(`.hwb { color: hwb(195, 0%, 0%); 
             background-color: color-mix(in xyz-d50, #FF7F50 50%, #00FFFF 50%) ;
-            }`).then((result) =>
+            }`, { lenient: false }).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`.hwb {
- color: #00bfff;
  background-color: #bcccc2
 }`),
             );
         });
 
         it("hwb #4", function () {
-            return parse(`.hwb { color: hwb(195, 0%, 0%, 50%); }`).then((result) =>
+            // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid. it is dropped
+            // when lenient is false
+            return parse(`.hwb { color: hwb(195, 0%, 0%, 50%); }`, { lenient: false }).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`.hwb {
- color: #00bfff80
 }`),
             );
         });
@@ -299,6 +304,90 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
             );
         });
 
+        it("the channel keywords are numbers: math functions that mix them with other types are invalid colors", function () {
+            for (const [css, name] of [
+                [".a{color:lch(from red l c min(h,10deg))}", "lch"],
+                [".a{color:lch(from red l c calc(h + 10deg))}", "lch"],
+                [".a{color:lch(from red calc(l + 10%) c h)}", "lch"],
+                [".a{color:rgb(from red calc(r + 10%) g b)}", "rgb"],
+                [".a{color:hsl(from red h s l/max(alpha,50%))}", "hsl"],
+                [".a{color:hsl(from red min(h,10deg) s l)}", "hsl"],
+                [".a{color:hsl(from red h calc(s + 10%) l)}", "hsl"],
+                [".a{color:hwb(from red calc(h + 1turn) w b)}", "hwb"],
+                [".a{color:hwb(from red h max(w,10%) b)}", "hwb"],
+                [".a{color:lab(from red calc(l + 10%) a b)}", "lab"],
+                [".a{color:oklab(from red l clamp(0%,a,1) b)}", "oklab"],
+                [".a{color:oklch(from red l c max(h,90deg))}", "oklch"],
+                [".a{color:color(from red srgb calc(r + 10%) g b)}", "color"],
+                [".a{color:color(from red display-p3 r min(g,50%) b)}", "color"],
+                [".a{color:color(from red xyz calc(x + 10%) y z)}", "color"],
+                [".a{color:color(from red xyz-d50 x y max(z,1deg))}", "color"],
+            ]) {
+                const result = transformSync(css);
+
+                expect(result.code, css).equals(css);
+                expect(
+                    result.errors.map((error) => error.message),
+                    css,
+                ).deep.equals([`incompatible types in math function in ${name}()`]);
+            }
+
+            for (const css of [
+                ".a{color:lch(from red l c min(h,10))}",
+                ".a{color:lch(from red l c calc(h * 1deg))}",
+                ".a{color:lch(from red l c min(10deg,20deg))}",
+                ".a{color:rgb(from red calc(r / 2) g b)}",
+                ".a{color:hsl(from red calc(h + 10) s l)}",
+                ".a{color:color(from red xyz calc(x + .1) y z)}",
+                ".a{color:oklab(from red l calc(a * 2) b)}",
+            ]) {
+                expect(transformSync(css).errors, css).deep.equals([]);
+            }
+        });
+
+        it("the colors contained in an invalid color are not converted", function () {
+            expect(
+                transformSync(
+                    ".a{color:red}.b{color:lch(from red l c min(h, 10deg))}.c{background:color-mix(in srgb, red, 10px)}",
+                    { convertColor: ColorType.LCH },
+                ).code,
+            ).equals(
+                ".a{color:lch(54.290541 106.837182 40.857657)}.b{color:lch(from red l c min(h,10deg))}.c{background:color-mix(in srgb,red,10px)}",
+            );
+        });
+
+        it("the channel keyword h is the hue of the origin in degrees, without its unit", function () {
+            for (const [css, expected] of [
+                [".a{color:oklch(from oklch(52.6% .115 44.6deg) l c calc(h + 90))}", ".a{color:oklch(.526 .115 134.6)}"],
+                [".a{color:oklch(from oklch(52.6% .115 44.6deg) l c h)}", ".a{color:oklch(.526 .115 44.6)}"],
+                [".a{color:oklch(from oklch(52.6% .115 .5turn) l c h)}", ".a{color:oklch(.526 .115 180)}"],
+                [".a{color:oklch(from oklch(52.6% .115 200grad) l c calc(h / 2))}", ".a{color:oklch(.526 .115 90)}"],
+            ]) {
+                const result = transformSync(css, { convertColor: ColorType.OKLCH });
+
+                expect(result.code, css).equals(expected);
+                expect(result.errors, css).deep.equals([]);
+            }
+
+            // the hue is a number: an angle is not added to it
+            expect(
+                transformSync(".a{color:oklch(from oklch(52.6% .115 44.6deg) l c calc(h + 90deg))}").errors.map(
+                    (error) => error.message,
+                ),
+            ).deep.equals(["incompatible types in math function in oklch()"]);
+        });
+
+        it("relative color hue math with nested functions", function () {
+            expect(transformSync(".a{color:lch(from red l c min(h,10))}").code).equals(".a{color:#ff006a}");
+            expect(transformSync(".a{color:lch(from red l c min(h,10deg))}").code).equals(".a{color:lch(from red l c min(h,10deg))}");
+            expect(transformSync(".b{color:lch(from red l c calc(min(h,max(10deg,.1turn))))}").code).equals(".b{color:lch(from red l c min(h,max(10deg,36deg)))}");
+            expect(transformSync(".c{color:lch(from red l c min(h,.1rad))}").code).equals(".c{color:lch(from red l c min(h,.1rad))}");
+            expect(transformSync(".d{color:lch(from red l c min(h,10grad))}").code).equals(".d{color:lch(from red l c min(h,9deg))}");
+            expect(
+                transformSync(".e{color:lch(from red l c min(h / 6, 10deg))}", { convertColor: ColorType.LCH }).code,
+            ).equals(".e{color:lch(from red l c min(h/6,10deg))}");
+        });
+
         it("relative color calc() and var() #25", function () {
             return parse(
                 `
@@ -312,7 +401,7 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
 
 `,
                 {
-                    inlineCssVariables: true,
+features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                 },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`:root {
@@ -337,7 +426,7 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
 
 `,
                 {
-                    inlineCssVariables: true,
+features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                 },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`:root {
@@ -573,14 +662,21 @@ color: oklch(0.51975 0.17686 142.5);
     });
 
     it("lab(54.291, 80.805, 69.891) #47", function () {
+        // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid. it is preserved
+        // in lenient mode (the default), dropped otherwise
         return parse(`
 .selector {
 color: lab(54.291, 80.805, 69.891);
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: red
+ color: lab(54.291,80.805,69.891)
 }`),
-        );
+        ).then(() => parse(`
+.selector {
+color: lab(54.291, 80.805, 69.891);
+`, { lenient: false }).then((result) =>
+            expect(render(result.arena, result.ast, { beautify: true }).code).equals(``),
+        ));
     });
 
     it("lab(97.83 -12.04 62.08) #48", function () {
@@ -776,7 +872,7 @@ color: lab(from lch(50% 130 20) l a b)  ;
 color: lab(from hwb(346 0 0) l a b)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -798,7 +894,7 @@ color: lab(from oklab(100% 0.4 0.4)   l a b);
 color: lab(from hwb(346 0 0) l a b)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -853,7 +949,7 @@ color: lch(from hsl(346.1 100% 50%) l c h)  ;
 color: lch(from hwb(346 0 0) l c h)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -930,7 +1026,7 @@ color: oklab(from hsl(346.1 100% 50%) l a b)  ;
 color: oklab(from hwb(346 0 0) l a b)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -1007,7 +1103,7 @@ color: oklch(from hsl(346.1 100% 50%) l c h)  ;
 color: oklch(from hwb(346 0 0) l c h)  ;
 `).then((result) =>
             expect(render(result.arena, result.ast, { beautify: true }).code).equals(`.selector {
- color: #ff003b
+ color: #ff003c
 }`),
         );
     });
@@ -1372,12 +1468,12 @@ html { --color: green; }
   --darker-accent: lch(from var(--color) calc(l / 2) c h);
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(
                 render(result.arena, result.ast, {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                     removeComments: false,
                 }).code,
             ).equals(`html {
@@ -1397,7 +1493,7 @@ html { --base:  oklch(52.6% 0.115 44.6deg) }
   background:  oklch(from var(--base) l c  calc(h + 90));
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`html {
  /* --base: oklch(52.6% .115 44.6deg) */
@@ -1419,7 +1515,7 @@ html {
 background: var(--darker-accent);
 }
 `,
-            { inlineCssVariables: true, removeComments: false, beautify: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, removeComments: false, beautify: true },
         ).then((result) =>
             expect(result.code).equals(`html {
  /* --color: green */
@@ -1438,7 +1534,7 @@ background: var(--darker-accent);
 background: color(from color(srgb 0 0 0 / 60%) srgb alpha 0.6 0.6 / 0.9);
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`.foo {
  background: #999999e6
@@ -1453,7 +1549,7 @@ background: color(from color(srgb 0 0 0 / 60%) srgb alpha 0.6 0.6 / 0.9);
 background: rgb(from rgb(0 0 0 / 60%) alpha 153 153 / 0.9);
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`.foo {
  background: #019999e6
@@ -1469,7 +1565,7 @@ html { --bluegreen:  oklab(54.3% -22.5% -5%); }
   background:  oklab(from var(--bluegreen) calc(1.0 - l) calc(a * 0.8) b);
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`html {
  /* --bluegreen: oklab(54.3% -22.5% -5%) */
@@ -1487,7 +1583,7 @@ html { --bluegreen:  oklab(54.3% -22.5% -5%); }
   background: color(from color(xyz-d50 0.9642 1.0000 0.8249) srgb r 0 b)
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`.overlay {
  background: #f0f
@@ -1502,7 +1598,7 @@ html { --bluegreen:  oklab(54.3% -22.5% -5%); }
   background: color(from color(xyz-d50 0.9642 1.0000 0.8249) xyz-d65 x 0 z)
 }
 `,
-            { inlineCssVariables: true },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES },
         ).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`.overlay {
  background: #f0f
@@ -1539,7 +1635,7 @@ color: light-dark(rgb(0 0 0), rgb(255 255 255));
     line-height:1
     }
 `,
-            { inlineCssVariables: true, beautify: true, removeComments: false },
+            { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES, beautify: true, removeComments: false },
         ).then((result) =>
             expect(result.code).equals(`:root {
  /* --light: #fff */
@@ -1588,12 +1684,15 @@ color: light-dark(rgb(0 0 0), rgb(255 255 255));
  
 a {color:lch(from slateblue calc(l + 10%) c h) ;
 `,
-            { minify: false, validation: true },
-        ).then((result) =>
-            expect(result.code).equals(`a {
- color: lch(from #6a5acd calc(l + 10%) c h)
-}`),
-        );
+            { minify: false, validation: true, lenient: false },
+        ).then(async (result) => {
+            // adding a percentage to a number is not valid: the declaration is dropped when the declarations are
+            // validated and lenient is false, it is kept as it is written otherwise
+            expect(result.code).equals(``);
+            expect((await transform(`a {color:lch(from slateblue calc(l + 10%) c h)}`, { minify: false })).code).equals(`a {
+ color: lch(from slateblue calc(l + 10%) c h)
+}`);
+        });
     });
 
     it("percentage in calc() #129", function () {
@@ -1726,7 +1825,7 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
 }}
 `,
             {
-                computeCalcExpression: true,
+                features: Features.DEFAULT,
                 beautify: true,
             },
         ).then((result) =>
@@ -1798,12 +1897,16 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
             {
                 beautify: true,
                 validation: true,
+                lenient: false,
             },
-        ).then((result) =>
-            expect(result.code).equals(`.foo {
+        ).then(async (result) => {
+            // `l` is not a channel of hwb(): the declaration is dropped when the declarations are validated and lenient
+            // is false, it is kept as it is written otherwise
+            expect(result.code).equals(``);
+            expect((await transform(`.foo{color:hwb(from peru h w calc(l * 0.5))}`, { beautify: true })).code).equals(`.foo {
  color: hwb(from peru h w calc(l*.5))
-}`),
-        );
+}`);
+        });
     });
 
     it("color hwb #138", function () {
@@ -1830,21 +1933,33 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
         return expect(
             okLabDistance(
                 arena,
-                parseString(arena, "color(srgb .651595 .412381 .000822)")[0],
-                parseString(arena, "color-mix(red, green)")[0],
+                parseString(arena, "color(srgb .651595 .412381 .000822)").tokens[0],
+                parseString(arena, "color-mix(red, green)").tokens[0],
             ),
         ).equals(0);
     });
 
+    it("isOkLabClose() compares the alpha: css color 4, the standardized oklab epsilon", function () {
+        const [red, , opaque, , translucent, , close] = parseString(arena, "red #f00f #ff000080 rgb(255 0 0 / 0.501965)").tokens;
+
+        // an omitted alpha is 1
+        expect(isOkLabClose(arena, red, opaque)).equals(true);
+        expect(isOkLabClose(arena, red, translucent)).equals(false);
+        expect(isOkLabClose(arena, red, translucent, 0.5)).equals(true);
+        // the alphas differ by less than 1e-5
+        expect(isOkLabClose(arena, parseString(arena, "rgb(255 0 0 / 0.501960784314)").tokens[0], close)).equals(true);
+        expect(isOkLabClose(arena, parseString(arena, "rgb(255 0 0 / 0.5)").tokens[0], close)).equals(false);
+    });
+
     it("color distance #140", function () {
-        return expect(okLabDistance(arena, parseString(arena, "currentColor")[0], parseString(arena, "color-mix(red, green)")[0])).equals(
+        return expect(okLabDistance(arena, parseString(arena, "currentColor").tokens[0], parseString(arena, "color-mix(red, green)").tokens[0])).equals(
             null,
         );
     });
 
     it("color distance #141", function () {
         return expect(
-            okLabDistance(arena, parseString(arena, "color(srgb .651595 .412381 .000822)")[0], parseString(arena, "currentcolor")[0]),
+            okLabDistance(arena, parseString(arena, "color(srgb .651595 .412381 .000822)").tokens[0], parseString(arena, "currentcolor").tokens[0]),
         ).equals(null);
     });
 
@@ -1852,8 +1967,8 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
         return expect(
             okLabDistance(
                 arena,
-                parseString(arena, "color(srgb .651595 .412381 .000822)")[0],
-                parseString(arena, "color-mix(red, var(--color))")[0],
+                parseString(arena, "color(srgb .651595 .412381 .000822)").tokens[0],
+                parseString(arena, "color-mix(red, var(--color))").tokens[0],
             ),
         ).equals(null);
     });
@@ -1890,12 +2005,522 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
 
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).code,
         ).equals(`.s {
  color: #ff7612
 }`);
+    });
+
+    // the arguments of light-dark() resolve to the same value: light-dark() is the first argument when it is a color,
+    // an image or a generic value (var(), env(), if())
+    it("light-dark() with the same arguments #127", function () {
+        const cases = [
+            ["color:light-dark(red, #f00)", "color:red"],
+            ["color:light-dark(rgb(255 0 0), hsl(0 100% 50%))", "color:red"],
+            ["border:1px solid light-dark(#000, black)", "border:1px solid #000"],
+            ["color:light-dark(light-dark(red, red), red)", "color:red"],
+            ["color:light-dark(red, blue)", "color:light-dark(red,blue)"],
+            ["color:light-dark(red, #ff0001)", "color:light-dark(red,#ff0001)"],
+        ];
+
+        for (const [input, output] of cases) {
+            expect(transformSync(`.a{${input}}`).code, input).equals(`.a{${output}}`);
+        }
+
+        // the colors are kept as they are written
+        expect(transformSync(".a{color:light-dark(red, red)}", { convertColor: false }).code).equals(
+            ".a{color:light-dark(red,red)}",
+        );
+    });
+
+    it("light-dark() with the same generic arguments #145", function () {
+        const cases = [
+            ["color:light-dark(var(--a), var(--a))", "color:var(--a)"],
+            ["color:light-dark(var(--a, red), var(--a, #f00))", "color:var(--a,red)"],
+            ["color:light-dark(env(--a), env(--a))", "color:env(--a)"],
+            [
+                "color:light-dark(if(media(print): red; else: blue), if(media(print): red; else: blue))",
+                "color:if(media(print):red;else:blue)",
+            ],
+            ["color:light-dark(light-dark(var(--a), var(--a)), var(--a))", "color:var(--a)"],
+            ["border:1px solid light-dark(var(--a), var(--a))", "border:1px solid var(--a)"],
+            ["background-image:light-dark(var(--a), var(--a))", "background-image:var(--a)"],
+            // the arguments do not resolve to the same value
+            ["color:light-dark(var(--a), var(--b))", "color:light-dark(var(--a),var(--b))"],
+            ["color:light-dark(var(--a), red)", "color:light-dark(var(--a),red)"],
+            ["color:light-dark(red, var(--a))", "color:light-dark(red,var(--a))"],
+        ];
+
+        for (const [input, output] of cases) {
+            const result = transformSync(`.a{${input}}`);
+
+            expect(result.code, input).equals(`.a{${output}}`);
+            expect(result.errors.length, input).equals(0);
+        }
+
+        // the generic values are not colors: they are replaced when the colors are not converted
+        expect(transformSync(".a{color:light-dark(var(--a), var(--a))}", { convertColor: false }).code).equals(
+            ".a{color:var(--a)}",
+        );
+
+        // the values are kept as they are written
+        expect(transformSync(".a{color:light-dark(var(--a), var(--a))}", { minifyValues: false }).code).equals(
+            ".a{color:light-dark(var(--a),var(--a))}",
+        );
+    });
+
+    it("light-dark() with the same images #146", function () {
+        const cases = [
+            ["background-image:light-dark(url(a.png),url(a.png))", "background-image:url(a.png)"],
+            ["background-image:light-dark(url(a.png), url('a.png'))", "background-image:url(a.png)"],
+            [
+                "background-image:light-dark(linear-gradient(to right, red, blue), linear-gradient(90deg, #f00, blue))",
+                "background-image:linear-gradient(90deg,red,blue)",
+            ],
+            [
+                "background-image:light-dark(light-dark(url(a.png), url(a.png)), url(a.png))",
+                "background-image:url(a.png)",
+            ],
+            [
+                "background-image:light-dark(url(a.png), url(a.png)), light-dark(url(b.png), url(b.png))",
+                "background-image:url(a.png),url(b.png)",
+            ],
+            ["mask-image:light-dark(image-set('a.png' 1x), image-set('a.png' 1x))", "mask-image:image-set('a.png' 1x)"],
+            ["list-style-image:light-dark(url(a.png), url(a.png))", "list-style-image:url(a.png)"],
+            // the images do not resolve to the same value
+            ["background-image:light-dark(url(a.png),url(b.png))", "background-image:light-dark(url(a.png),url(b.png))"],
+            [
+                "background-image:light-dark(none,linear-gradient(red,blue))",
+                "background-image:light-dark(none,linear-gradient(red,blue))",
+            ],
+            // the images do not resolve to the same value: none is image(transparent)
+            ["background-image:light-dark(none,url(a.png))", "background-image:light-dark(none,url(a.png))"],
+        ];
+
+        for (const [input, output] of cases) {
+            const result = transformSync(`.a{${input}}`);
+
+            expect(result.code, input).equals(`.a{${output}}`);
+            expect(result.errors.length, input).equals(0);
+        }
+
+        // the images are not colors: they are replaced when the colors are not converted
+        expect(
+            transformSync(".a{background-image:light-dark(url(a.png), url(a.png))}", { convertColor: false }).code,
+        ).equals(".a{background-image:url(a.png)}");
+
+        // the values are kept as they are written
+        expect(
+            transformSync(".a{background-image:light-dark(url(a.png), url(a.png))}", { minifyValues: false }).code,
+        ).equals(".a{background-image:light-dark(url(a.png),url(a.png))}");
+    });
+
+    // none is image(transparent): light-dark(none, none) is image(transparent), minified as image(#0000)
+    it("light-dark() of none #147", function () {
+        const cases = [
+            ["background-image:light-dark(none,none)", "background-image:image(#0000)"],
+            ["background-image:light-dark(NONE, none)", "background-image:image(#0000)"],
+            ["background-image:light-dark(none, image(transparent))", "background-image:image(#0000)"],
+            ["background-image:light-dark(image(transparent), none)", "background-image:image(#0000)"],
+            ["background-image:light-dark(light-dark(none, none), none)", "background-image:image(#0000)"],
+            ["list-style-image:light-dark(none, none)", "list-style-image:image(#0000)"],
+            ["background-image:light-dark(none, none), url(a.png)", "background-image:image(#0000),url(a.png)"],
+            // the images do not resolve to the same value
+            ["background-image:light-dark(none, url(a.png))", "background-image:light-dark(none,url(a.png))"],
+            ["background-image:light-dark(var(--a), none)", "background-image:light-dark(var(--a),none)"],
+        ];
+
+        for (const [input, output] of cases) {
+            const result = transformSync(`.a{${input}}`);
+
+            expect(result.code, input).equals(`.a{${output}}`);
+            expect(result.errors.length, input).equals(0);
+        }
+
+        // the color is not converted
+        expect(transformSync(".a{background-image:light-dark(none, none)}", { convertColor: false }).code).equals(
+            ".a{background-image:image(transparent)}",
+        );
+
+        // the values are kept as they are written
+        expect(transformSync(".a{background-image:light-dark(none, none)}", { minifyValues: false }).code).equals(
+            ".a{background-image:light-dark(none,none)}",
+        );
+    });
+
+    // the conditions of @supports and supports() are kept as they are written: light-dark() is not minified or replaced
+    // with its arguments. `@supports (color: light-dark(red, red))` is not `@supports (color: red)`
+    it("light-dark() in @supports and supports() #148", function () {
+        const cases = [
+            [
+                "@supports (color: light-dark(red, #f00)) { .a{color:light-dark(red, #f00)}}",
+                "@supports (color:light-dark(red,#f00)){.a{color:red}}",
+            ],
+            [
+                "@supports (color: light-dark(white, white)) or (color: red) { .a{color:red}}",
+                "@supports (color:light-dark(white,white)) or (color:red){.a{color:red}}",
+            ],
+            [
+                "@supports not (color: light-dark(rgb(255 0 0), red)) { .a{color:red}}",
+                "@supports not (color:light-dark(rgb(255 0 0),red)){.a{color:red}}",
+            ],
+            [
+                "@supports (color: light-dark(var(--a), var(--a))) { .a{color:light-dark(var(--a), var(--a))}}",
+                "@supports (color:light-dark(var(--a),var(--a))){.a{color:var(--a)}}",
+            ],
+            [
+                "@supports (background-image: light-dark(url('a.png'), url(a.png))) { .a{color:red}}",
+                "@supports (background-image:light-dark(url('a.png'),url(a.png))){.a{color:red}}",
+            ],
+            [
+                "@supports (background-image: light-dark(none, none)) { .a{background-image:light-dark(none, none)}}",
+                "@supports (background-image:light-dark(none,none)){.a{background-image:image(#0000)}}",
+            ],
+            [
+                ".a{ @supports (color: light-dark(white, white)) { color: light-dark(white, white) }}",
+                ".a{@supports (color:light-dark(white,white)){color:#fff}}",
+            ],
+            [
+                "@import url(a.css) supports(color: light-dark(white, white));",
+                "@import \"a.css\" supports(color: light-dark(white,white));",
+            ],
+            [
+                "@import url(a.css) supports(background-image: light-dark(none, none));",
+                "@import \"a.css\" supports(background-image: light-dark(none,none));",
+            ],
+            [
+                ".a{color: if(supports(color: light-dark(var(--a), var(--a))): light-dark(var(--a), var(--a)); else: blue)}",
+                ".a{color:if(supports(color:light-dark(var(--a),var(--a))):var(--a);else:blue)}",
+            ],
+            [
+                ".a{background-image: if(supports(background-image: light-dark(none, none)): light-dark(none, none); else: none)}",
+                ".a{background-image:if(supports(background-image:light-dark(none,none)):image(#0000);else:none)}",
+            ],
+            [
+                "@when supports(color: light-dark(white, white)) { .a{color:red}} @else supports(color: light-dark(red, red)) { .a{color:blue}}",
+                "@when supports(color:light-dark(white,white)){.a{color:red}}@else supports(color:light-dark(red,red)){.a{color:blue}}",
+            ],
+        ];
+
+        for (const [input, output] of cases) {
+            // the values that are minified explicitly are not minified in the conditions
+            for (const options of [{}, { minifyValues: true }]) {
+                expect(transformSync(input, options).code, input).equals(output);
+            }
+        }
+    });
+
+    // light-dark() is validated with its definition in the syntax configuration (webref): `light-dark() =
+    // <light-dark-color> | <light-dark-image>`. var(), env() and if() are accepted for any value:
+    // `light-dark(url(a.png), var(--a))` is an image
+    it("light-dark() of images validation #149", function () {
+        for (const css of [
+            ".a{background-image:light-dark(url(a.png),var(--a))}",
+            ".a{background-image:light-dark(var(--a))}",
+            ".a{background-image:light-dark(var(--a),url(a.png))}",
+            ".a{background-image:light-dark(var(--a),none)}",
+            ".a{background-image:light-dark(url(a.png),url(b.png))}",
+            ".a{background-image:url(a.png),light-dark(url(a.png),url(b.png))}",
+            ".a{background-image:light-dark(none,linear-gradient(red,blue))}",
+            ".a{background:light-dark(url(a.png),url(b.png))no-repeat}",
+            ".a{list-style-image:light-dark(none,url(a.png))}",
+            ".a{mask-image:light-dark(url(a.png),var(--a))}",
+            ".a{border-image-source:light-dark(url(a.png),url(b.png))}",
+            ".a{color:light-dark(red,var(--a))}",
+            ".a{color:light-dark(var(--a),var(--b))}",
+        ]) {
+            for (const options of [{}, { validation: true, lenient: false }]) {
+                const result = transformSync(css, options);
+
+                expect(result.code, css).equals(css);
+                expect(result.errors.length, css).equals(0);
+            }
+        }
+
+        // the arguments are not colors or images: the values are validated with the definition of light-dark()
+        for (const css of [
+            ".a{color:light-dark(red,none)}",
+            ".a{background-image:light-dark(red,url(a.png))}",
+            ".a{background-image:light-dark(url(a.png))}",
+        ]) {
+            expect(
+                transformSync(css, { validation: true }).errors.map((error) => error.message),
+                css,
+            ).deep.equals(["could not match syntax"]);
+        }
+
+        // an image is not a color
+        for (const css of [".a{color:light-dark(url(a.png),url(b.png))}", ".a{width:light-dark(url(a.png),url(b.png))}"]) {
+            expect(transformSync(css, { validation: true, lenient: false }).errors.length, css).equals(1);
+        }
+    });
+
+    describe("invalid color functions", function () {
+        it("an invalid color makes its declaration invalid #1", function () {
+            for (const [color, message] of [
+                // the number of arguments
+                ["rgb(300 0 0 / 2 3)", "invalid number of arguments in rgb()"],
+                ["rgb(255 0 0 0.5)", "invalid number of arguments in rgb()"],
+                ["rgb(1 2 3 /)", "invalid number of arguments in rgb()"],
+                ["rgb()", "invalid number of arguments in rgb()"],
+                ["rgba(300, 0, 0, 2, 3)", "invalid number of arguments in rgba()"],
+                ["rgb(255,0,0,)", "invalid number of arguments in rgb()"],
+                ["rgb(255 0, 0)", "invalid number of arguments in rgb()"],
+                ["hsl(0 100% 50% / 2 3)", "invalid number of arguments in hsl()"],
+                ["lab(29.2345% 39.3825 20.0664 / 1 2)", "invalid number of arguments in lab()"],
+                ["lch(50% 40 120 / .5 1)", "invalid number of arguments in lch()"],
+                ["device-cmyk(0 0 0)", "invalid number of arguments in device-cmyk()"],
+                ["color(srgb 1 0 0 / 1 2)", "invalid number of arguments in color()"],
+                ["color(srgb 1 0)", "invalid number of arguments in color()"],
+                // the type of the arguments
+                ["rgb(10px 0 0)", "invalid argument in rgb()"],
+                ["hsl(120% 50% 50%)", "invalid argument in hsl()"],
+                ["oklch(70% .1 120%)", "invalid argument in oklch()"],
+                ["color(foo 1 0 0)", "invalid color space in color()"],
+                // comma separated arguments are only allowed in rgb() and hsl()
+                ["hwb(195, 0%, 0%)", "comma separated arguments are not allowed in hwb()"],
+                ["lab(54.291, 80.805, 69.891)", "comma separated arguments are not allowed in lab()"],
+                ["lch(50%, 40, 120)", "comma separated arguments are not allowed in lch()"],
+                ["oklab(.5, .1, .1)", "comma separated arguments are not allowed in oklab()"],
+                ["oklch(.7, .1, 120)", "comma separated arguments are not allowed in oklch()"],
+                ["device-cmyk(0, 0, 0, 1)", "comma separated arguments are not allowed in device-cmyk()"],
+                ["color(srgb, 1, 0, 0)", "comma separated arguments are not allowed in color()"],
+                ["lab(var(--a), 1)", "comma separated arguments are not allowed in lab()"],
+                // a substitution function (var(), env(), if(), attr(), --fn()): at most the channels and the alpha
+                ["rgb(var(--a) 0 0 / 2 3)", "invalid number of arguments in rgb()"],
+                ["rgb(var(--a) 0 0 0 0)", "invalid number of arguments in rgb()"],
+                ["rgb(var(--a) 0 0 0 / 1)", "invalid number of arguments in rgb()"],
+                ["rgb(env(--a) / 1 2)", "invalid number of arguments in rgb()"],
+                ["rgb(/ var(--a))", "invalid number of arguments in rgb()"],
+                ["rgba(var(--a), 1, 2, 3, 4)", "invalid number of arguments in rgba()"],
+                ["rgb(attr(x type(<number>)) 0 0 0 0)", "invalid number of arguments in rgb()"],
+                ["rgb(--fn() / 1 2)", "invalid number of arguments in rgb()"],
+                // the relative colors: the origin is a color, the number and the type of the channels
+                ["rgb(from red r g b 1 2)", "invalid number of arguments in rgb()"],
+                ["rgb(from red r g)", "invalid number of arguments in rgb()"],
+                ["rgb(from red r g b / alpha 1)", "invalid number of arguments in rgb()"],
+                ["rgb(from red r g b var(--a) 1)", "invalid number of arguments in rgb()"],
+                ["color(from red srgb r g b 1)", "invalid number of arguments in color()"],
+                ["rgb(from red r g x)", "invalid argument in rgb()"],
+                ["hsl(from red 10% s l)", "invalid argument in hsl()"],
+                ["color(from red xyz r g b)", "invalid argument in color()"],
+                ["rgb(from foo r g b)", "invalid origin color in rgb()"],
+                ["rgb(from)", "invalid origin color in rgb()"],
+                ["rgb(from red r, g, b)", "comma separated arguments are not allowed in a relative color"],
+                ["device-cmyk(from red c m y k)", "relative color syntax is not allowed in device-cmyk()"],
+                // color-mix(): nothing follows the percentage of a color
+                ["color-mix(in srgb, red 10% 20%, blue)", "invalid argument in color-mix()"],
+                ["color-mix(in srgb, red 10% blue)", "invalid argument in color-mix()"],
+                ["color-mix(in srgb, red var(--a) 10%, blue)", "invalid argument in color-mix()"],
+                // a color that contains an invalid color
+                ["color-mix(in srgb, red 10%, rgb(300 0 0 / 2 3))", "invalid number of arguments in rgb()"],
+            ]) {
+                // the declaration is preserved in lenient mode (the default), dropped otherwise. the syntax is invalid:
+                // the error is reported with the action "drop" in both modes
+                for (const options of [{}, { validation: true, lenient: false }]) {
+                    const result = transformSync(`.a{color:${color};width:1px}`, options);
+
+                    if (options.lenient === false) {
+                        expect(result.code, color).equals(`.a{width:1px}`);
+                    } else {
+                        expect(result.code, color).match(/^\.a\{color:.+;width:1px\}$/);
+                    }
+
+                    expect(
+                        result.errors.map((error) => error.message),
+                        color,
+                    ).include(message);
+                    expect(
+                        result.errors.find((error) => error.message === message).action,
+                        color,
+                    ).equals("drop");
+                }
+            }
+        });
+
+        it("valid colors #2", function () {
+            for (const [color, expected] of [
+                // the channels and the alpha out of range are clamped
+                ["rgb(300 0 0)", "red"],
+                ["rgb(255 0 0 / 2)", "red"],
+                ["rgb(-20 0 0 / -1)", "#0000"],
+                ["rgb(255, 0, 0)", "red"],
+                ["rgba(255, 0, 0, 50%)", "#ff000080"],
+                ["hsla(120, 50%, 50%, .5)", "#40bf4080"],
+                ["hwb(195 0% 0%)", "#00bfff"],
+                ["device-cmyk(0 0 0 1 / .5)", "#00000080"],
+                ["color(srgb 1 0 0 / .5)", "#ff000080"],
+                ["color-mix(in srgb, red 10%, blue)", "#1a00e6"],
+                ["rgb(from red r g b / alpha)", "red"],
+                ["rgb(from red b g r)", "blue"],
+                ["color(from red xyz x y z)", "red"],
+                // the colors that contain a wildcard function are valid, they are not converted
+                ["rgb(var(--a) 0 / .5)", "rgb(var(--a) 0/.5)"],
+                ["rgb(env(--a) 0 0)", "rgb(env(--a) 0 0)"],
+                // the comma separated arguments are kept when var() may be replaced with several values
+                ["rgba(var(--rgb), .5)", "rgba(var(--rgb),.5)"],
+                ["rgb(var(--a), 0, 0)", "rgb(var(--a),0,0)"],
+                ["rgba(0, 0, 0, var(--a))", "rgb(0 0 0/var(--a))"],
+                ["color(srgb var(--a))", "color(srgb var(--a))"],
+                // a substitution function may be replaced with several values: at most the channels and the alpha
+                ["rgb(var(--a) 0 0 0)", "rgb(var(--a) 0 0 0)"],
+                ["rgba(13, 110, 253, var(--a))", "rgb(13 110 253/var(--a))"],
+                ["rgb(attr(data-r type(<number>)) 0 0)", "rgb(attr(data-r type(<number>)) 0 0)"],
+                ["rgb(--fn() 0 0)", "rgb(--fn() 0 0)"],
+                ["rgba(--fn(), .5)", "rgba(--fn(),.5)"],
+                ["rgb(from red r g b var(--a))", "rgb(from red r g b var(--a))"],
+                ["color-mix(in srgb, red, var(--a) 20%)", "color-mix(in srgb,red,var(--a) 20%)"],
+                // the relative colors whose origin cannot be converted are valid, they are not converted
+                ["rgb(from currentcolor r g b)", "rgb(from currentcolor r g b)"],
+                ["rgb(from var(--a) r g b)", "rgb(from var(--a) r g b)"],
+                // the percentage precedes the color
+                ["color-mix(in srgb, 10% red, blue)", "color-mix(in srgb,10% red,blue)"],
+                ["color(--custom 1 2 3 4)", "color(--custom 1 2 3 4)"],
+                // the channel keywords of a custom color space are the components of its color profile
+                ["color(from red --custom a b c d)", "color(from red --custom a b c d)"],
+            ]) {
+                for (const options of [{}, { validation: true, lenient: false }]) {
+                    const result = transformSync(`.a{color:${color}}`, options);
+
+                    expect(result.code, color).equals(`.a{color:${expected}}`);
+                    expect(result.errors.length, color).equals(0);
+                }
+            }
+        });
+
+        it("an invalid color in a custom property is kept as it is written #3", function () {
+            const result = transformSync(`.a{--a: rgb(300 0 0 / 2 3); --b: lab(54.291, 80.805, 69.891); --c: rgb(10px 0 0)}`);
+
+            expect(result.code).equals(`.a{--a:rgb(300 0 0 / 2 3);--b:lab(54.291,80.805,69.891);--c:rgb(10px 0 0)}`);
+            expect(result.errors.length).equals(0);
+        });
+
+        it("the validation failed flag #4", function () {
+            const arena = new AstArena();
+
+            for (const [color, invalid] of [
+                ["rgb(300 0 0 / 2 3)", true],
+                ["rgba(300, 0, 0, 2, 3)", true],
+                ["lab(54.291, 80.805, 69.891)", true],
+                ["rgb(var(--a) 0 0 / 2 3)", true],
+                ["rgb(10px 0 0)", true],
+                ["rgb(300 0 0)", false],
+                ["rgb(255 0 0 / 50%)", false],
+                ["rgb(var(--a) 0 / .5)", false],
+                ["rgb(from red r g b / alpha)", false],
+            ]) {
+                const [token] = parseString(arena, color).tokens;
+
+                expect(arena.dataTypes[token], color).equals(EnumToken.ColorTokenType);
+                expect((arena.flags[token] & EnumAstNodeStatus.ValidationFailed) !== 0, color).equals(invalid);
+
+                if (invalid) {
+                    // the color is not parsed nor converted
+                    expect(arena.colorType[token], color).equals(ColorType.NONE);
+                    expect(isValidColor(arena, token), color).equals(false);
+                    expect(convertColor(arena, token, ColorType.HEX), color).equals(null);
+                }
+            }
+        });
+
+        it("isColor() is true if the color is valid and can be converted #5", function () {
+            const arena = new AstArena();
+
+            for (const [color, convertible] of [
+                ["rgb(from red r g b)", true],
+                ["rgb(from red calc(r * 2) g b)", true],
+                ["hsl(from red calc(h + 180) s l)", true],
+                ["color(from red xyz x y z)", true],
+                ["color-mix(in srgb, red 10%, blue)", true],
+                ["alpha(from red / .5)", true],
+                // the origin is a relative color in another color space
+                ["oklch(from rgb(from red r g b) l c h)", true],
+                // valid colors that cannot be converted
+                ["rgb(var(--a) 0 0)", false],
+                ["rgb(env(--a) 0 0)", false],
+                ["rgb(calc(var(--a) * 2) 0 0)", false],
+                ["rgb(from red calc(r + var(--x)) g b)", false],
+                ["rgb(from currentcolor r g b)", false],
+                ["rgb(from canvas r g b)", false],
+                ["rgb(from var(--x) r g b)", false],
+                ["color-mix(in srgb, 10% red, blue)", false],
+                ["color-mix(in srgb, red, var(--c))", false],
+                ["light-dark(red, var(--a))", false],
+                ["rgb(attr(data-r type(<number>)) 0 0)", false],
+                ["rgb(--fn() 0 0)", false],
+                ["color(from red --custom a b c d)", false],
+            ]) {
+                const [token] = parseString(arena, color).tokens;
+
+                expect(isColor(arena, token), color).equals(convertible);
+                expect(isValidColor(arena, token), color).equals(true);
+                expect(convertColor(arena, token, ColorType.HEX) != null, color).equals(convertible);
+            }
+        });
+    });
+
+    // the color functions, the color spaces and the named colors are updated by the syntax update script
+    // (src/data/constants.json, see scripts/constants.ts)
+    describe("color constants", function () {
+        const cases = [
+            // the named colors have the values of CSS Color
+            [".a{color:mediumpurple}", {}, ".a{color:#9370db}", []],
+            [".a{color:palevioletred}", {}, ".a{color:#db7093}", []],
+            [".a{color:#9370db}", {}, ".a{color:#9370db}", []],
+            [".a{color:rgb(102 51 153)}", {}, ".a{color:#639}", []],
+            [".a{color:transparent}", {}, ".a{color:#0000}", []],
+            // the rec2100 color spaces of color() are valid, the colors are not converted
+            [".a{color:color(rec2100-pq 1 0 0)}", { validation: true }, ".a{color:color(rec2100-pq 1 0 0)}", []],
+            [".a{color:color(rec2100-hlg .5 .5 .5/.5)}", { validation: true }, ".a{color:color(rec2100-hlg .5 .5 .5/.5)}", []],
+            [".a{color:color(rec2100-linear 1 0 0)}", { validation: true }, ".a{color:color(rec2100-linear 1 0 0)}", []],
+            [".a{color:color(from red rec2100-pq r g b)}", { validation: true }, ".a{color:color(from red rec2100-pq r g b)}", []],
+            [
+                ".a{color:rgb(from color(rec2100-hlg 1 0 0) r g b)}",
+                { validation: true },
+                ".a{color:rgb(from color(rec2100-hlg 1 0 0) r g b)}",
+                [],
+            ],
+            [
+                ".a{color:color-mix(in srgb,color(rec2100-pq 1 0 0),blue)}",
+                { validation: true },
+                ".a{color:color-mix(in srgb,color(rec2100-pq 1 0 0),blue)}",
+                [],
+            ],
+            // the rec2100 color spaces are not interpolation color spaces
+            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true }, ".a{color:color-mix(in rec2100-pq,red,blue)}", ["could not match syntax", "invalid color"]],
+            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true, lenient: false }, "", ["could not match syntax", "invalid color"]],
+            // the other color spaces are converted
+            [".a{color:color(display-p3-linear 1 0 0)}", {}, ".a{color:red}", []],
+            [".a{color:color(from red display-p3-linear r g b)}", {}, ".a{color:red}", []],
+            [".a{color:color-mix(in display-p3-linear,red,blue)}", {}, ".a{color:#bc00bc}", []],
+            [".a{color:color(xyz-d65 .2 .1 .05)}", {}, ".a{color:#b6003b}", []],
+            // the lab and oklab color spaces of color() are converted like lab() and oklab()
+            [".a{color:color(lab 50 20 30)}", {}, ".a{color:#a16945}", []],
+            [".a{color:color(lab 50% 16% 24% / .5)}", {}, ".a{color:#a1694580}", []],
+            [".a{color:color(oklab .5 .1 .1)}", {}, ".a{color:#a14203}", []],
+            // the hue is not interpolated in a rectangular color space: the b of lab is not a hue
+            [".a{color:color-mix(in lab,red,blue)}", {}, ".a{color:#c10088}", []],
+            [".a{color:color-mix(in lch,red,blue)}", {}, ".a{color:#f50086}", []],
+            // the color functions of <color> are colors, they are not converted
+            [".a{color:ictcp(.5 .1 .2)}", { validation: true }, ".a{color:ictcp(.5 .1 .2)}", []],
+            [".a{color:jzazbz(.5 .1 .2)}", { validation: true }, ".a{color:jzazbz(.5 .1 .2)}", []],
+            [".a{color:jzczhz(.5 .1 20)}", { validation: true }, ".a{color:jzczhz(.5 .1 20)}", []],
+            [".a{color:color-hdr(red,blue 2)}", { validation: true }, ".a{color:color-hdr(red,blue 2)}", []],
+            [".a{color:color-mix(in srgb,ictcp(.5 .1 .2),blue)}", { validation: true }, ".a{color:color-mix(in srgb,ictcp(.5 .1 .2),blue)}", []],
+            // color-layers() is a color function of the local patch
+            [".a{color:color-layers(red,blue)}", { validation: true }, ".a{color:color-layers(red,blue)}", []],
+        ];
+
+        for (const [css, options, expected, errors] of cases) {
+            it(`${css} ${JSON.stringify(options)}`, async function () {
+                const result = await transform(css, { beautify: false, ...options });
+
+                expect(result.code).equals(expected);
+                expect(result.errors.map((error) => error.message)).deep.equals(errors);
+            });
+        }
     });
 }

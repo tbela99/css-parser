@@ -1,5 +1,6 @@
 ---
 title: Rust crate
+description: "Use CSS-Parser as a Rust crate: installation, parsing and transforming CSS from Rust, and the modules of the crate."
 group: Documents
 category: Guides
 ---

@@ -137,13 +137,13 @@ export function run(describe, expect, it, transform, parse, render) {
             ];
 
             for (const value of values) {
-                const [token] = parseString(arena, value);
+                const [token] = parseString(arena, value).tokens;
 
                 expect(arena.dataTypes[token]).equals(EnumToken.NumberTokenType);
                 expect(Object.is(arena.numericValue[token], parseFloat(value))).equals(true, value);
             }
 
-            const [dimension] = parseString(arena, "1.5e2px");
+            const [dimension] = parseString(arena, "1.5e2px").tokens;
 
             expect(arena.dataTypes[dimension]).equals(EnumToken.LengthTokenType);
             expect(arena.numericValue[dimension]).equals(150);

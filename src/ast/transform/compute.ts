@@ -17,7 +17,7 @@ import { getAngle, getNumber } from "../../syntax/color/color.ts";
 import { rotate, rotate3D } from "./rotate.ts";
 import { scale, scale3d, scaleX, scaleY, scaleZ } from "./scale.ts";
 import { minify } from "./minify.ts";
-import { skew, skewX, skewY } from "./skew.ts";
+import { skew, skewY } from "./skew.ts";
 import { serialize, setMatrixValues } from "./matrix.ts";
 import { perspective } from "./perspective.ts";
 import type { Matrix } from "./type.d.ts";
@@ -374,12 +374,11 @@ export function computeTransform(arena: AstArena, token: Token, matrixVar: Matri
                 return false;
             }
 
-            if (kind === TransformKind.Skew) {
-                skew(args[0], count > 1 ? args[1] : undefined, matrixVar);
-            } else if (kind === TransformKind.SkewX) {
-                skewX(args[0], matrixVar);
-            } else {
+            // `skewX(a)` is `skew(a)`, see minifyTransformFunctions()
+            if (kind === TransformKind.SkewY) {
                 skewY(args[0], matrixVar);
+            } else {
+                skew(args[0], count > 1 ? args[1] : undefined, matrixVar);
             }
 
             return true;

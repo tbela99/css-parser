@@ -2,16 +2,17 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { eq, eqToken } from '../parser/utils/eq.js';
 import { renderValue, NodeRenderer } from '../printer/render.js';
 import * as index from './features/index.js';
-import { EnumToken, EnumAstNodeStatus, MergeRulesEnum } from './types.js';
+import { Features, EnumToken, EnumAstNodeStatus, MergeRulesEnum } from './types.js';
 import { StringBuilder } from './strings.js';
 import { isWhiteSpace, isIdent, isFunction, isIdentStart } from '../syntax/syntax.js';
 import { FeatureWalkMode } from './features/type.js';
+import { resolveFeatures } from '../parser/feature-options.js';
 import { moveResult } from './mixins/utils.js';
 import { trimArray } from '../validation/match.js';
 import { combinators } from '../syntax/constants.js';
@@ -38,27 +39,31 @@ function minify(arena, ast, options = {}, recursive = false, errors, nestingCont
     let preprocess = false;
     let postprocess = false;
     let { sourcemap, module, ...options2 } = options;
-    if (!(options2.features != null)) {
+    if (!(options2.featureList != null)) {
         options2 = {
-            removeDuplicateDeclarations: true,
-            computeShorthand: true,
-            computeCalcExpression: true,
-            removePrefix: false,
-            features: [],
+            features: Features.DEFAULT,
+            featureList: [],
             ...options2,
         };
+        // the deprecated options of the features set their flag, see FeaturesEnum
+        const deprecations = resolveFeatures(options2);
+        errors?.push(...deprecations);
         for (const feature of features) {
             feature.register(options2);
         }
-        options2.features.sort((a, b) => a.ordering - b.ordering);
+        options2.featureList.sort((a, b) => a.ordering - b.ordering);
     }
-    for (const feature of options2.features) {
+    for (const feature of options2.featureList) {
         if (feature.processMode & FeatureWalkMode.Pre) {
             preprocess = true;
         }
         if (feature.processMode & FeatureWalkMode.Post) {
             postprocess = true;
         }
+    }
+    // the features report their errors: the colors that are invalid after the variables are inlined
+    if (errors != null && context.errors == null) {
+        context.errors = errors;
     }
     /**
      * run the features on every node of the tree
@@ -77,7 +82,7 @@ function minify(arena, ast, options = {}, recursive = false, errors, nestingCont
                 continue;
             }
             replacement = node;
-            for (const feature of options2.features) {
+            for (const feature of options2.featureList) {
                 if ((feature.processMode & mode) === 0 || (feature.accept != null && !feature.accept.has(typ))) {
                     continue;
                 }
@@ -103,7 +108,7 @@ function minify(arena, ast, options = {}, recursive = false, errors, nestingCont
                 }
             }
         }
-        for (const feature of options2.features) {
+        for (const feature of options2.featureList) {
             if (feature.processMode & mode && "cleanup" in feature) {
                 // @ts-ignore
                 feature.cleanup(arena, ast, options2, context, mode);
@@ -249,7 +254,7 @@ function factorSelector(optimized) {
     const members = [];
     for (const selector of optimized.selector) {
         // the parts that follow the prefix. the whitespace around the combinators is removed
-        const suffix = (selector[0] === "&" ? selector.slice(1) : selector.slice()).filter((part, index, parts) => part.trim() !== "" ||
+        const suffix = (selector[0] === "&" ? selector.slice(1) : selector).filter((part, index, parts) => part.trim() !== "" ||
             (!combinators.includes(parts[index - 1]) && !combinators.includes(parts[index + 1])));
         // the prefix itself
         if (suffix.length === 0) {
@@ -298,7 +303,11 @@ function factorSelector(optimized) {
  * @private
  */
 function mergeRules(arena, ast, options) {
-    return doMinify(arena, ast, { ...options, nestingRules: false, optimizeSelectors: false }, true, undefined, false, {
+    return doMinify(arena, ast, {
+        ...options,
+        // the rules are not nested
+        features: ((options.features ?? Features.DEFAULT) | Features.EXPAND_NESTING_RULES) & ~Features.OPTIMIZE_SELECTORS,
+    }, true, undefined, false, {
         mergeOnly: true,
     });
 }
@@ -312,8 +321,10 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
     context.nodes.add(ast);
     if (arena.flags[ast] & EnumAstNodeStatus.HasChildren && arena.firstChild[ast] !== 0) {
         const reducer = reduce.bind(ast);
+        // the rules are nested unless the nested rules are expanded
+        const nestingRules = ((options.features ?? Features.DEFAULT) & Features.EXPAND_NESTING_RULES) === 0;
         if (!nestingContent) {
-            nestingContent = options.nestingRules && arena.dataTypes[ast] === EnumToken.RuleNodeType;
+            nestingContent = nestingRules && arena.dataTypes[ast] === EnumToken.RuleNodeType;
         }
         // the children list is modified while it is visited: every branch sets the next child to visit
         let cursor = arena.firstChild[ast];
@@ -428,7 +439,8 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
                             arena.stringValue[node] = arena.internString(slice.reduce(renderPrelude, ""));
                         }
                     }
-                    if (["all", ""].includes(arena.resolveString(arena.stringValue[node]))) {
+                    if (arena.stringEquals(arena.stringValue[node], "all") ||
+                        arena.stringEquals(arena.stringValue[node], "")) {
                         // the node is replaced by its children
                         cursor = arena.firstChild[node] || arena.nextSibling[node];
                         arena.moveChildren(node, ast, node);
@@ -492,14 +504,14 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
             }
             else if (nodeType === EnumToken.RuleNodeType) {
                 // a single selector that does not end with a combinator is not reduced (see isSimpleSelector()): the
-                // selector is not read. the nesting reads the reduced selectors: optimizeSelectors only applies without it
-                if ((options.optimizeSelectors !== false || options.nestingRules) &&
+                // selector is not read. the nesting reads the reduced selectors: OPTIMIZE_SELECTORS only applies without it
+                if (((options.features ?? Features.DEFAULT) & Features.OPTIMIZE_SELECTORS || nestingRules) &&
                     !isSimpleSelector(arena, arena.name[node])) {
                     reduceRuleSelector(arena, node);
                 }
                 let wrapper = null;
                 let match;
-                if (options.nestingRules) {
+                if (nestingRules) {
                     // the rules that apply a mixin are not merged
                     if (previousType === EnumToken.RuleNodeType &&
                         !hasAtRuleStatement(arena, previous) &&
@@ -663,7 +675,7 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
                             else if (options.mergeRules !== false &&
                                 options.mergeRules !== MergeRulesEnum.None &&
                                 nodeType === previousType &&
-                                [EnumToken.KeyframesRuleNodeType, EnumToken.RuleNodeType].includes(nodeType)) {
+                                (nodeType === EnumToken.KeyframesRuleNodeType || nodeType === EnumToken.RuleNodeType)) {
                                 const intersect = diff(arena, previous, node, options, context);
                                 if (intersect != null) {
                                     // [result, node2] take the place of node1 (previous), node1 takes the place of node2 (node)
@@ -897,7 +909,7 @@ function optimizeSelector(selector) {
         selector: selector.reduce((acc, curr) => {
             let hasCompound = true;
             if (hasCompound && curr.length > 0) {
-                hasCompound = !["&"].concat(combinators).includes(curr[0].charAt(0));
+                hasCompound = curr[0].charAt(0) !== "&" && !combinators.includes(curr[0].charAt(0));
             }
             // @ts-ignore
             if (hasCompound && curr[0] === " ") {
@@ -916,7 +928,7 @@ function optimizeSelector(selector) {
             acc.push(hasCompound ? ["&"].concat(curr) : curr);
             return acc;
         }, []),
-        reducible: selector.every((selector) => ![">", "+", "~", "&"].includes(selector[0])),
+        reducible: selector.every((selector) => selector[0] !== ">" && selector[0] !== "+" && selector[0] !== "~" && selector[0] !== "&"),
     };
 }
 /**
@@ -1046,7 +1058,7 @@ function reduceSelector(acc, curr) {
         break;
     }
     if (hasCompoundSelector && curr.length > 0) {
-        hasCompoundSelector = !["&"].concat(combinators).includes(curr[0].charAt(0));
+        hasCompoundSelector = curr[0].charAt(0) !== "&" && !combinators.includes(curr[0].charAt(0));
     }
     if (curr[0] === ":is(") {
         let canReduce = true;
@@ -1202,7 +1214,7 @@ function matchSelectors(selector1, selector2) {
 function fixSelector(arena, node) {
     const sel = arena.resolveString(arena.name[node]);
     if (sel.includes("&")) {
-        const attributes = parseString(arena, sel);
+        const attributes = parseString(arena, sel).tokens;
         // inlined: arena.walkValues(attributes)
         for (const attr of new ValueWalker(arena, attributes)) {
             if (arena.dataTypes[attr] === EnumToken.PseudoClassFuncTokenType &&
@@ -1239,6 +1251,11 @@ function wrapNodes(arena, previous, node, match, reducer) {
     // @ts-ignore
     let nSel = match.selector2.reduce(reducer, []).join(",");
     const wrapper = arena.cloneNode(previous);
+    // the selector of the wrapper is the common part of both selectors: it has no unknown pseudo (see diff()) when one
+    // of the selectors has none
+    if (!(arena.flags[node] & EnumAstNodeStatus.Unknown)) {
+        arena.flags[wrapper] &= ~EnumAstNodeStatus.Unknown;
+    }
     // inlined: arena.setSelector(wrapper, match.match.reduce(reducer, []).join(","))
     // @ts-ignore
     arena.name[wrapper] = arena.internString(match.match.reduce(reducer, []).join(","));
@@ -1419,6 +1436,12 @@ function diff(arena, n1, n2, options, context) {
     if (hasAtRuleStatement(arena, n1) || hasAtRuleStatement(arena, n2)) {
         return null;
     }
+    // a rule whose selector contains an unknown pseudo class or pseudo element (preserved in lenient mode) is not
+    // merged: a browser that does not support the pseudo drops the whole selector list, the merged rule would not
+    // apply to the selectors of the other rule. `.a{color:red} b:foo{color:red}` is not `.a,b:foo{color:red}`
+    if ((arena.flags[n1] | arena.flags[n2]) & EnumAstNodeStatus.Unknown) {
+        return null;
+    }
     // only the rules that have the same declarations are merged: the rules that have a different number of
     // declarations are not compared
     if (options.mergeRules === MergeRulesEnum.Identical && declarationCount(arena, n1) !== declarationCount(arena, n2)) {
@@ -1561,7 +1584,9 @@ function diff(arena, n1, n2, options, context) {
     if (arena.optimized.get(result) != null) {
         arena.optimized.set(result, null);
     }
-    const optimized = options.optimizeSelectors === false ? null : optimizeSelector(splitRule(arena.resolveString(arena.name[result])));
+    const optimized = ((options.features ?? Features.DEFAULT) & Features.OPTIMIZE_SELECTORS) === 0
+        ? null
+        : optimizeSelector(splitRule(arena.resolveString(arena.name[result])));
     if (optimized?.match) {
         const sel = factorSelector(optimized);
         if (sel != null && sel.length < arena.resolveString(arena.name[result]).length) {

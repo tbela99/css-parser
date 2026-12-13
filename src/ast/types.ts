@@ -72,6 +72,45 @@ export enum EnumAstNodeStatus {
      * @private
      */
     Matched = 1 << 20,
+    /**
+     * the arguments of a color function are written with the legacy syntax, separated by commas: `rgba(var(--a), .5)`.
+     * the flag is set when the color is parsed, the arguments are checked with it after the variables are inlined
+     */
+    LegacyColorSyntax = 1 << 21,
+    /**
+     * the arguments of a color function are written with the modern syntax, separated by spaces, the alpha after a
+     * `/`: `rgba(var(--a) .5)`. the flag is set when the color is parsed: the arguments cannot be separated by commas
+     * after the variables are inlined. a color whose arguments are a single variable (`rgb(var(--a))`) has neither
+     * flag
+     */
+    ModernColorSyntax = 1 << 22,
+
+    /**
+     * a channel of a color converted from an hdr color space: it is rendered with {@link hdrColorPrecision} decimals
+     * and the values close to 0 are kept (the dark hdr colors need more precision than the sdr colors)
+     */
+    HdrPrecision = 1 << 23,
+
+    /**
+     * a declaration whose value contains an hdr color, see {@link hdrColorTypes}: a converted copy is inserted before
+     * it when the hdr colors are converted (`Features.HDR_COLORS`)
+     */
+    HdrColor = 1 << 24,
+
+    /**
+     * a color converted by the syntax lowering (`Features.HDR_COLORS`): it is not converted again when it is
+     * rendered (`convertColor`)
+     */
+    ColorFallback = 1 << 25,
+
+    /**
+     * a declaration that is preserved: it is not removed as a duplicate or an overridden declaration. the declarations
+     * inserted by the syntax lowering are preserved (the converted copy of a declaration that contains an hdr color,
+     * `Features.HDR_COLORS`)
+     */
+    Preserve = 1 << 26,
+
+    /* bits 27 - 31: the syntax lowering features applied to the node, see SyntaxLoweredEnum */
 }
 
 /**
@@ -689,6 +728,24 @@ export enum EnumToken {
      * unicode range token type: `U+0025-00FF`, `U+4??`. the token is rendered as it is
      */
     UniCodeRange,
+
+    /**
+     * attr function token type 'attr('. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted
+     * by any value
+     */
+    AttrFunctionTokenDefType,
+
+    /**
+     * attr function 'attr()'. like the wildcard functions (`var()`, `env()`, `if()`), attr() is substituted by any
+     * value
+     */
+    AttrFunctionTokenType,
+
+    /**
+     * line names token type: the identifiers of `[a b]` in the value of a grid property (`'[' <custom-ident>* ']'`).
+     * the brackets are not tokens of the list: they are added when the token is rendered
+     */
+    LineNamesTokenType,
     /* aliases */
 
     /**
@@ -771,6 +828,10 @@ export enum EnumToken {
      * alias for identifier list token type
      */
     IdenList = IdenListTokenType,
+    /**
+     * alias for line names token type
+     */
+    LineNames = LineNamesTokenType,
     /**
      * alias for dashed identifier token type
      */
@@ -928,6 +989,30 @@ export enum ColorType {
      */
     COLOR_LAYERS,
     /**
+     * color using rec2100-pq (hdr, `color(rec2100-pq r g b)`), see {@link hdrColorTypes}
+     */
+    REC2100_PQ,
+    /**
+     * color using rec2100-hlg (hdr, `color(rec2100-hlg r g b)`), see {@link hdrColorTypes}
+     */
+    REC2100_HLG,
+    /**
+     * color using rec2100-linear (hdr, `color(rec2100-linear r g b)`), see {@link hdrColorTypes}
+     */
+    REC2100_LINEAR,
+    /**
+     * jzazbz() color function (hdr), see {@link hdrColorTypes}
+     */
+    JZAZBZ,
+    /**
+     * jzczhz() color function (hdr), see {@link hdrColorTypes}
+     */
+    JZCZHZ,
+    /**
+     * ictcp() color function (hdr), see {@link hdrColorTypes}
+     */
+    ICTCP,
+    /**
      * alias for rgba
      */
     RGB = RGBA,
@@ -1068,4 +1153,166 @@ export enum MergeRulesEnum {
      * the rules that share declarations are merged when the output is smaller
      */
     All = 2,
+}
+
+/**
+ * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern
+ * css syntax into a syntax that the older browsers support, the minification features compute the values. the flags are
+ * combined: {@link Features.DEFAULT} is the default value, a flag is added with `|` and removed with `& ~`
+ *
+ * ```ts
+ * import {transform, Features} from '@tbela99/css-parser';
+ *
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // the default features and the hdr colors
+ * await transform(css, {features: Features.DEFAULT | Features.HDR_COLORS});
+ * // every feature but the nested rules, they are kept
+ * await transform(css, {features: Features.ALL & ~Features.EXPAND_NESTING_RULES});
+ * ```
+ */
+export enum Features {
+    /**
+     * no feature
+     */
+    NONE = 0,
+    /**
+     * expand the nested rules (`.a { .b { color: red } }` is `.a .b { color: red }`). replaces the deprecated option
+     * `expandNestingRules`
+     */
+    EXPAND_NESTING_RULES = 1 << 0,
+    /**
+     * convert the `if()` function into legacy syntax. replaces the deprecated option `expandIfSyntax`
+     */
+    IF_SYNTAX = 1 << 1,
+    /**
+     * evaluate the mixins and the custom functions. replaces the deprecated option `evaluateMixins`
+     */
+    MIXINS = 1 << 2,
+    /**
+     * remove the vendor prefixes. replaces the deprecated option `removePrefix`
+     */
+    REMOVE_PREFIXES = 1 << 3,
+    /**
+     * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
+     * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
+     */
+    HDR_COLORS = 1 << 4,
+    /**
+     * compute the math functions (`calc()`, `min()`, `clamp()`, ...). set by default. replaces the deprecated option
+     * `computeCalcExpression`
+     */
+    COMPUTE_CALC_EXPRESSION = 1 << 5,
+    /**
+     * compute the shorthand properties (`margin-top`, `margin-right`, ... are `margin`). set by default. replaces the
+     * deprecated option `computeShorthand`
+     */
+    COMPUTE_SHORTHAND = 1 << 6,
+    /**
+     * compute the css transform functions. set by default. replaces the deprecated option `computeTransform`
+     */
+    COMPUTE_TRANSFORM = 1 << 7,
+    /**
+     * replace the css variables with their value when it can be done safely. replaces the deprecated option
+     * `inlineCssVariables`
+     */
+    INLINE_CSS_VARIABLES = 1 << 8,
+    /**
+     * optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`. set by default. it is
+     * only cleared with {@link EXPAND_NESTING_RULES}: the nesting of the rules reads the optimized selectors
+     */
+    OPTIMIZE_SELECTORS = 1 << 9,
+    /**
+     * minify the ast: the rules are merged and nested, the duplicate declarations are removed and the minification
+     * features are applied. set by default. it only applies with `minify: true`: `minify: false` does not minify the ast.
+     * replaces the deprecated option `minifyAST`
+     */
+    MINIFY_AST = 1 << 10,
+    /**
+     * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
+     * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
+     */
+    REMOVE_EMPTY_RULES = 1 << 11,
+    /**
+     * remove the `@charset` at-rules. set by default. replaces the deprecated option `removeCharset`
+     */
+    REMOVE_CHARSET = 1 << 12,
+    /**
+     * remove the duplicate and overridden declarations. set by default. the properties listed in
+     * {@link ParserOptions.preserveDeclarations} or {@link ParserOptions.removeDuplicateDeclarations} (a string or an
+     * array of strings) keep their duplicate declarations. replaces the deprecated boolean values of the option
+     * `removeDuplicateDeclarations`
+     */
+    REMOVE_DUPLICATE_DECLARATIONS = 1 << 13,
+    /**
+     * keep the mixins and the custom functions once they are evaluated by {@link MIXINS}: by default, the evaluated
+     * mixins and custom functions, and the mixins that are not referenced, are dropped and replaced with a comment. it
+     * is not set by {@link ALL}. replaces the deprecated option `keepMixins`
+     */
+    KEEP_MIXINS = 1 << 14,
+    /**
+     * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
+     * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
+     * {@link REMOVE_DUPLICATE_DECLARATIONS}
+     */
+    DEFAULT = COMPUTE_CALC_EXPRESSION |
+        COMPUTE_SHORTHAND |
+        COMPUTE_TRANSFORM |
+        OPTIMIZE_SELECTORS |
+        MINIFY_AST |
+        REMOVE_EMPTY_RULES |
+        REMOVE_CHARSET |
+        REMOVE_DUPLICATE_DECLARATIONS,
+    /**
+     * every feature but {@link KEEP_MIXINS}: the evaluated mixins are dropped
+     */
+    ALL = EXPAND_NESTING_RULES |
+        IF_SYNTAX |
+        MIXINS |
+        REMOVE_PREFIXES |
+        HDR_COLORS |
+        COMPUTE_CALC_EXPRESSION |
+        COMPUTE_SHORTHAND |
+        COMPUTE_TRANSFORM |
+        INLINE_CSS_VARIABLES |
+        OPTIMIZE_SELECTORS |
+        MINIFY_AST |
+        REMOVE_EMPTY_RULES |
+        REMOVE_CHARSET |
+        REMOVE_DUPLICATE_DECLARATIONS,
+}
+
+/**
+ * the bit of the arena `flags` column of the first syntax lowering feature, see {@link SyntaxLoweredEnum}
+ * @private
+ */
+export const SYNTAX_LOWERED_SHIFT: number = 27;
+
+/**
+ * the syntax lowering features applied to a node, stored in the arena `flags` column (bits 27 - 31): a node is lowered
+ * once by each feature, a node may be lowered by several features. each flag is the flag of the feature in
+ * {@link Features} shifted by {@link SYNTAX_LOWERED_SHIFT}. for internal use
+ * @private
+ */
+export enum SyntaxLoweredEnum {
+    /**
+     * the nested rules of the node are expanded, see {@link Features.EXPAND_NESTING_RULES}
+     */
+    ExpandNestingRulesLowered = Features.EXPAND_NESTING_RULES << SYNTAX_LOWERED_SHIFT,
+    /**
+     * the `if()` functions of the node are converted, see {@link Features.IF_SYNTAX}
+     */
+    IfSyntaxLowered = Features.IF_SYNTAX << SYNTAX_LOWERED_SHIFT,
+    /**
+     * the mixins of the node are evaluated, see {@link Features.MIXINS}
+     */
+    MixinsLowered = Features.MIXINS << SYNTAX_LOWERED_SHIFT,
+    /**
+     * the vendor prefixes of the node are removed, see {@link Features.REMOVE_PREFIXES}
+     */
+    PrefixesLowered = Features.REMOVE_PREFIXES << SYNTAX_LOWERED_SHIFT,
+    /**
+     * the converted copy of the declaration is inserted before it, see {@link Features.HDR_COLORS}
+     */
+    HdrColorLowered = Features.HDR_COLORS << SYNTAX_LOWERED_SHIFT,
 }

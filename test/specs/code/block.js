@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(
     describe,
     expect,
@@ -106,7 +107,7 @@ border-left-color: red;
 `;
             return transform(file, {
                 minify: true,
-                nestingRules: false,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
             }).then((result) =>
                 expect(result.code).equals(
                     `.blockquote{margin-bottom:1rem;font-size:1.25rem}.blockquote>:last-child{margin-bottom:0}.blockquote-footer{margin-top:-1rem;margin-bottom:1rem;font-size:.875em;color:#6c757d}.blockquote-footer:before{content:"— "}.img-fluid,.img-thumbnail{max-width:100%;height:auto}.img-thumbnail{padding:.25rem;background-color:var(--bs-body-bg);border:var(--bs-border-width) solid var(--bs-border-color);border-radius:var(--bs-border-radius)}`,
@@ -125,7 +126,7 @@ border-left-color: red;
 `;
             return transform(file, {
                 minify: true,
-                nestingRules: false,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
             }).then((result) =>
                 expect(result.code).equals(
                     `.nav-pills .nav-link.active,.nav-pills .show>.nav-link{color:var(--bs-nav-pills-link-active-color);background-color:var(--bs-nav-pills-link-active-bg)}`,
@@ -167,7 +168,7 @@ content: '\\21 now\\21';
                 minify: true,
             }).then((result) =>
                 expect(result.code).equals(
-                    `@media (width<=575.98px) and (prefers-reduced-motion:reduce){.offcanvas-sm{transition:0s}}`,
+                    `@media (width<=575.98px) and (prefers-reduced-motion:reduce){.offcanvas-sm{transition:none}}`,
                 ),
             );
         });
@@ -183,7 +184,7 @@ content: '\\21 now\\21';
 `;
             return transform(file, {
                 minify: true,
-                nestingRules: false,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
             }).then((result) =>
                 expect(result.code).equals(
                     `:root :is(.fa-flip-both,.fa-flip-horizontal,.fa-flip-vertical,.fa-rotate-180,.fa-rotate-270,.fa-rotate-90){-webkit-filter:none;filter:none}`,
@@ -220,7 +221,7 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return transform(file, {
                 minify: true,
-                nestingRules: false,
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
             }).then((result) =>
                 expect(result.code).equals(
                     `abbr[title],abbr[data-original-title],abbr>[data-original-title]{text-decoration:underline dotted;-webkit-text-decoration:underline dotted;cursor:help;border-bottom:0;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}`,
@@ -305,7 +306,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -333,7 +333,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -363,7 +362,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -394,7 +392,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -425,7 +422,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -456,7 +452,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -489,7 +484,6 @@ abbr[title], abbr[data-original-title], abbr>[data-original-title] {
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -519,7 +513,6 @@ transition: all 0s ease 0s; flex: 0 1 auto; position: relative; align-self: stre
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -529,7 +522,7 @@ transition: all 0s ease 0s; flex: 0 1 auto; position: relative; align-self: stre
                     }).code,
                 ).equals(`.site-header .logo {
  transition: 0s;
- flex: initial;
+ flex: 0 auto;
  position: relative;
  align-self: stretch;
  display: flex;
@@ -552,12 +545,11 @@ overflow-y: hidden;
 `;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
                         minify: false,
-                        removeEmpty: true,
+                        features: Features.DEFAULT,
                         removeComments: true,
                         preserveLicense: true,
                     }).code,
@@ -580,7 +572,6 @@ content: '\\21 now\\21';
 \\`;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -608,7 +599,6 @@ content: '\\21 now\\21';
 \\`;
             return parse(file, {
                 minify: true,
-                nestingRules: true,
             }).then((result) =>
                 expect(
                     render(result.arena, result.ast, {
@@ -639,7 +629,7 @@ content: '\\21 now\\21';
 }
 
 `;
-        return transform(file).then((result) => expect(result.code).equals(`.selector{background:0 0;transition:0s}`));
+        return transform(file).then((result) => expect(result.code).equals(`.selector{background:0 0;transition:none}`));
     });
 
     it("namespace selector attribute #24", function () {
@@ -651,7 +641,7 @@ content: '\\21 now\\21';
 }
 
 `;
-        return transform(file).then((result) => expect(result.code).equals(`.selector{background:red;transition:0s}`));
+        return transform(file).then((result) => expect(result.code).equals(`.selector{background:red;transition:none}`));
     });
 
     it("namespace selector attribute #25", function () {
@@ -664,7 +654,7 @@ content: '\\21 now\\21';
 
 `;
         return transform(file).then((result) =>
-            expect(result.code).equals(`.selector{background:padding-box red;transition:0s}`),
+            expect(result.code).equals(`.selector{background:padding-box red;transition:none}`),
         );
     });
 
@@ -678,7 +668,7 @@ content: '\\21 now\\21';
 
 `;
         return transform(file).then((result) =>
-            expect(result.code).equals(`.selector{background:border-box padding-box red;transition:0s}`),
+            expect(result.code).equals(`.selector{background:border-box padding-box red;transition:none}`),
         );
     });
 
@@ -692,7 +682,7 @@ content: '\\21 now\\21';
 
 `;
         return transform(file).then((result) =>
-            expect(result.code).equals(`.selector{background:border-box red;transition:0s}`),
+            expect(result.code).equals(`.selector{background:border-box red;transition:none}`),
         );
     });
 
@@ -757,7 +747,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
             minify: true,
-            nestingRules: false,
+            features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
         }).then((result) =>
             expect(result.code).equals(`.invisible-scrollbar::-webkit-scrollbar {
  display: none
@@ -783,7 +773,7 @@ content: '\\21 now\\21';
 }
 
 `;
-        return transform(file, { nestingRules: false }).then((result) =>
+        return transform(file, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).then((result) =>
             expect(result.code).equals(
                 `.invisible-scrollbar:is(::-moz-range-thumb,:has(::-moz-range-thumb)){display:none}`,
             ),
@@ -808,7 +798,7 @@ content: '\\21 now\\21';
 }
 
 `;
-        return parse(file, { nestingRules: true }).then((result) =>
+        return parse(file, {}).then((result) =>
             expect(render(result.arena, result.ast).code).equals(
                 `.invisible-scrollbar{&::-webkit-scrollbar{display:none}&::-moz-range-thumb,&:has(::-moz-range-thumb){display:none}}`,
             ),
@@ -831,7 +821,7 @@ content: '\\21 now\\21';
     width: calc(calc(var(--preferred-width) + 1px) / 3 + 5px);
     height: calc(100% / 4);}
 `;
-        return parse(file, { inlineCssVariables: true }).then((result) =>
+        return parse(file, { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES }).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`:root {
  /* --color: green */
 }
@@ -855,7 +845,7 @@ content: '\\21 now\\21';
   color: red;
 }
 `;
-        return parse(file, { inlineCssVariables: true }).then((result) =>
+        return parse(file, { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES }).then((result) =>
             expect(render(result.arena, result.ast, { minify: false }).code).equals(`::selection {
  color: red
 }`),
@@ -1055,7 +1045,7 @@ content: '\\21 now\\21';
             beautify: true,
         }).then((result) =>
             expect(result.code).equals(`.markdown-body kbd {
- background: #fff url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3e%3cpath fill='%2328a745' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e")center right 1.75rem/calc(.75em + .375rem)calc(.75em + .375rem)calc(.75em + .375rem)no-repeat
+ background: #fff url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3e%3cpath fill='%2328a745' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e")center right 1.75rem/calc(.75em + .375rem)calc(.75em + .375rem)no-repeat
 }`),
         );
     });
@@ -1103,6 +1093,24 @@ div-2 {
  }
 }`),
         );
+    });
+
+    // a number of stroke-width is a length in px
+    it("stroke-width in px #47", function () {
+        const cases = [
+            ["stroke-width:2px", "stroke-width:2"],
+            ["stroke-width:1.5px", "stroke-width:1.5"],
+            ["stroke-width:.5PX", "stroke-width:.5"],
+            ["stroke-width:1px, 2px", "stroke-width:1,2"],
+            ["stroke-width:2px !important", "stroke-width:2!important"],
+            ["stroke-width:2em", "stroke-width:2em"],
+            ["stroke-width:10%", "stroke-width:10%"],
+            ["stroke-width:var(--a, 2px)", "stroke-width:var(--a,2px)"],
+        ];
+
+        for (const [input, output] of cases) {
+            expect(transformSync(`.a{${input}}`).code, input).equals(`.a{${output}}`);
+        }
     });
 
     it("transform-origin #47", function () {
@@ -1430,7 +1438,7 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
 
     `,
             beautify: true,
-            inlineCssVariables: true,
+            features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
         };
 
         const result = transformSync(options);
@@ -1468,7 +1476,7 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
 
     `,
             beautify: true,
-            inlineCssVariables: true,
+            features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
         };
 
         return transform(options).then((result) =>
@@ -1516,7 +1524,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
             }
     `,
             beautify: true,
-            removeDuplicateDeclarations: false,
+            features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS,
         };
 
         return transform(options).then((result) =>
@@ -1550,7 +1558,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
             }
     `,
             beautify: true,
-            removeDuplicateDeclarations: false,
+            features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS,
             convertColor: ColorType.SRGB,
         };
 
@@ -1559,7 +1567,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
  color: color(srgb .78255 .272052 .15745);
  color: color(srgb .5852 .32384 .2948);
  color: color(srgb .5 .5 .5);
- color: color(srgb .843871 -.026576 .636173/50%);
+ color: color(srgb .843871 -.026576 .636172/50%);
  color: color(srgb .11 .33 .44);
  color: color(srgb .764947 .131643 .788822)
 }`),

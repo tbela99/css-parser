@@ -125,3 +125,49 @@ html[data-theme="dark"] {
 .tsd-kind-icon {
     width: 16px;
 }
+
+/* the search box of the header, see scripts/typedoc-search.js. the layer of the header of the theme */
+@layer layout {
+    .page-header {
+        & .header-search {
+            display: flex;
+            align-items: center;
+            gap: 0.4em;
+            padding: 0.2em 0.6em;
+            border: 1px solid var(--border-grey);
+            border-radius: 6px;
+            color: var(--color-text-light);
+            cursor: text;
+
+            &:focus-within {
+                border-color: var(--blue-dark);
+                color: var(--color-text);
+            }
+
+            & input {
+                inline-size: 12rem;
+                border: none;
+                outline: none;
+                background: transparent;
+                color: var(--color-text);
+                font-size: 16px;
+            }
+        }
+
+        & .header-search + button[popovertarget="search-dialog"] {
+            display: none;
+        }
+    }
+
+    @media (width < 700px) {
+        .page-header {
+            & .header-search {
+                display: none;
+            }
+
+            & .header-search + button[popovertarget="search-dialog"] {
+                display: flex;
+            }
+        }
+    }
+}

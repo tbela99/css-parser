@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(describe, expect, it, transform, parse, render, dirname, readFile) {
 
     describe('CSS translate', function () {
@@ -9,9 +10,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: translateY(-100px)
 }`));
         });
@@ -24,9 +24,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: translate(-100px)
 }`));
         });
@@ -39,9 +38,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: translate(-100px)
 }`));
         });
@@ -54,9 +52,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: translateZ(-100px)
 }`));
         });
@@ -69,9 +66,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: none
 }`));
         });
@@ -84,9 +80,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: none
 }`));
         });
@@ -99,9 +94,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: translateZ(14px)
 }`));
         });
@@ -114,9 +108,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: translate3d(14px,0,14px)
 }`));
         });
@@ -133,9 +126,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: rotateX(45deg)
 }`));
         });
@@ -148,9 +140,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: rotate(45deg)
 }`));
         });
@@ -164,9 +155,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: rotate3d(-2,1,1,72deg)
 }`));
         });
@@ -179,9 +169,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: scale3d(.5,1,1.7)rotate3d(1,1,1,67deg)
 }`));
         });
@@ -194,9 +183,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: rotateY(180deg)
 }`));
         });
@@ -209,9 +197,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: rotate3d(1,1,1,180deg)
 }`));
         });
@@ -224,9 +211,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: rotate(-10deg)
 }`));
         });
@@ -243,9 +229,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: scale3d(.5,.5,.5)
 }`));
         });
@@ -258,9 +243,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: none
 }`));
         });
@@ -274,9 +258,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: none
 }`));
         });
@@ -289,9 +272,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: none
 }`));
         });
@@ -304,9 +286,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: none
 }`));
         });
@@ -319,9 +300,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: none
 }`));
         });
@@ -338,9 +318,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: scale(1.5,2)
 }`));
         });
@@ -353,9 +332,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: scale3d(0,0,0)
 }`));
         });
@@ -372,9 +350,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: translate(100px,100px)rotate(1215deg)skew(10deg)
 }`));
         });
@@ -391,9 +368,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: perspective(50px)translateZ(100px)
 }`));
         });
@@ -410,9 +386,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: translateY(20px)
 }`));
         });
@@ -442,9 +417,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: matrix3d(.5,0,-.866025,0,.595877,1.2,-1.03209,0,.866025,0,.5,0,25.9808,0,15,1)
 }`));
         });
@@ -474,9 +448,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: matrix3d(-.6,1.34788,0,0,-2.34788,-.6,0,0,0,0,1,0,0,0,10,1)
 }`));
         });
@@ -490,12 +463,11 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
-                validation: true
-            }).then((result) => expect(result.code).equals(`.now {
- transform: scale()
-}`));
+                validation: true,
+                lenient: false
+            }).then((result) => expect(result.code).equals(``));
         });
 
         it('matrix #28', function () {
@@ -507,9 +479,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 }
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.now {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.now {
  transform: rotate3d(0,0,1,-10deg)
 }`));
         });
@@ -521,12 +492,11 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
     transform: matrix(2, 0, 0, 1, 0, 0, 5);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
-                validation: true
-            }).then((result) => expect(result.code).equals(`.foo-bar {
- transform: matrix(2,0,0,1,0,0,5)
-}`));
+                validation: true,
+                lenient: false
+            }).then((result) => expect(result.code).equals(``));
         });
 
         it('matrix #30', function () {
@@ -536,8 +506,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 transform: translateY(20px) translateZ(20px) translateX(0);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`.foo-bar {
  transform: translate3d(0,20px,20px)
@@ -551,8 +521,8 @@ transform: translateY(20px) translateZ(20px) translateX(0);
 transform: translateY(20px) translateZ(0) translateX(0);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`.foo-bar {
  transform: translateY(20px)
@@ -566,8 +536,8 @@ transform: translateY(20px) translateZ(0) translateX(0);
 transform: translateY(0) translateZ(20px) translateX(0);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`.foo-bar {
  transform: translateZ(20px)
@@ -581,8 +551,8 @@ transform: translateY(0) translateZ(20px) translateX(0);
 transform: translateY(0) translateZ(0) translateX(20px);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`.foo-bar {
  transform: translate(20px)
@@ -596,8 +566,8 @@ transform: translateY(0) translateZ(0) translateX(20px);
 transform: translateY(0) translateZ(20px) translateX(5px);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`.foo-bar {
  transform: translate3d(5px,0,20px)
@@ -611,8 +581,8 @@ transform: translateY(0) translateZ(20px) translateX(5px);
 transform: skewY(10deg) translateX(10px) translateY(10px);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`.foo-bar {
  transform: matrix(1,.176327,0,1,10,11.7633)
@@ -626,8 +596,8 @@ transform: skewY(10deg) translateX(10px) translateY(10px);
 transform: skewX(10deg);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`.foo-bar {
  transform: skew(10deg)
@@ -641,8 +611,8 @@ transform: skewX(10deg);
 transform: perspective(500px) translate3d(10px, 0, 20px) rotateY(30deg);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`.foo-bar {
  transform: perspective(500px)translate3d(10px,0,20px)rotateY(30deg)
@@ -656,8 +626,8 @@ transform: perspective(500px) translate3d(10px, 0, 20px) rotateY(30deg);
 transform: perspective(500px) translate3d(10px, 0, 20px) rotateY(30deg) scaleX(2) scaleY(2) scaleZ(4);
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT,
                 beautify: true,
-                computeTransform: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`.foo-bar {
  transform: matrix3d(1.73205,0,-1,.002,0,2,0,0,2,0,3.4641,-.006928,10,0,20,.96)
@@ -723,10 +693,10 @@ transform: translate3d(0, 100%, 0);
             return transform(nesting1, {
                 beautify: true,
                 validation: true,
+                lenient: false,
                 removeDuplicateDeclarations: ['transform']
             }).then((result) => expect(result.code).equals(`.scale {
  transform: scaleY(-.5);
- transform: scale(100%,-50%,100%);
  transform: scale3d(.5,1,1.5);
  transform: none;
  transform: scale3d(.5,1,1.7);
@@ -815,9 +785,8 @@ transform: translate3d(0, 100%, 0);
 transform: translateY(20px) translateZ(20px, 50px) translateX(0);
 `;
             return transform(nesting1, {
-                beautify: true,
-                computeTransform: true
-            }).then((result) => expect(result.code).equals(`.foo-bar {
+                features: Features.DEFAULT,
+                beautify: true,}).then((result) => expect(result.code).equals(`.foo-bar {
  transform: translateY(20px)translateZ(20px,50px)translateX(0)
 }`));
         });

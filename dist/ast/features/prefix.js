@@ -2,14 +2,13 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
-import { EnumAstNodeStatus, EnumToken } from '../types.js';
-import { pseudoAliasMap } from '../../syntax/syntax.js';
+import { Features, EnumAstNodeStatus, EnumToken } from '../types.js';
+import { funcLike, regMatchLinearGradient, regMatchRadialGradient, pseudoAliasMap } from '../../syntax/constants.js';
 import { splitRule } from '../minify.js';
 import { renderValue } from '../../printer/render.js';
-import { funcLike, regMatchLinearGradient, regMatchRadialGradient } from '../../syntax/constants.js';
 import { TokenField } from '../arena.js';
 import { FeatureWalkMode } from './type.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
@@ -75,7 +74,8 @@ function replaceAstNodes(arena, tokens) {
             typ === EnumToken.PseudoClassFuncTokenType ||
             typ === EnumToken.PseudoClassTokenType ||
             typ === EnumToken.PseudoElementTokenType) {
-            let key = arena.resolveString(arena.stringValue[value]) + (typ === EnumToken.PseudoClassFuncTokenType ? "()" : "");
+            let key = arena.resolveString(arena.stringValue[value]) +
+                (typ === EnumToken.PseudoClassFuncTokenType ? "()" : "");
             if (key in pseudoAliasMap) {
                 const isPseudClass = pseudoAliasMap[key].startsWith("::");
                 // inlined: arena.setStr(value, pseudoAliasMap[key])
@@ -116,9 +116,10 @@ class ComputePrefixFeature {
         return FeatureWalkMode.Pre;
     }
     static register(options) {
-        if (options.removePrefix) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.REMOVE_PREFIXES) {
             // @ts-ignore
-            options.features.push(new ComputePrefixFeature(options));
+            options.featureList.push(new ComputePrefixFeature(options));
         }
     }
     /**
@@ -255,7 +256,7 @@ class ComputePrefixFeature {
                         360;
             }
             else if (arena.dataTypes[tokens[i]] === EnumToken.IdenTokenType) {
-                key = arena.resolveString(arena.stringValue[tokens[i]]).toLowerCase();
+                key = arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[i]]));
                 switch (key) {
                     case "right":
                     case "left":

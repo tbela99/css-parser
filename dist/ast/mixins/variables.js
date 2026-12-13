@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from '../types.js';
@@ -470,7 +470,7 @@ function matchesType(arena, syntax, value, options) {
         return true;
     }
     // the value is parsed as a declaration value: the math functions are parsed into expressions
-    const declaration = parseDeclarations("--value:" + value, arena).nodes.find((node) => arena.dataTypes[node] === EnumToken.DeclarationNodeType);
+    const declaration = parseDeclarations(arena, "--value:" + value).nodes.find((node) => arena.dataTypes[node] === EnumToken.DeclarationNodeType);
     if (declaration == null) {
         return false;
     }

@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(describe, expect, it, transform, parse, render, dirname) {
     describe("media queries level 5", function () {
         it("empty query #1", function () {
@@ -11,7 +12,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
 }
 
 `,
-                { nestingRules: false },
+                { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES },
             ).then((result) => expect(result.code).equals(`p .a,p .b{color:red}`));
         });
 
@@ -26,7 +27,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
     }
 
 `,
-                { nestingRules: false },
+                { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES },
             ).then((result) => expect(result.code).equals(`p .a,p .b{color:red}`));
         });
 
@@ -381,7 +382,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset  "UTF-8"
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -389,7 +390,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset "UTF-8"
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(`@charset "UTF-8";`));
         });
 
@@ -397,7 +398,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset 'UTF-8'
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -405,7 +406,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset /* erw */ 'UTF-8';
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -413,7 +414,7 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset /* erw */ "UTF-8";
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
         });
 
@@ -421,8 +422,96 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             return transform(
                 `@charset /* erw */"UTF-8";
 `,
-                { beautify: true, removeCharset: false },
+                { beautify: true, features: Features.DEFAULT & ~Features.REMOVE_CHARSET },
             ).then((result) => expect(result.code).equals(``));
+        });
+
+        it("viewport segments #1", function () {
+            return transform(
+                `.wrapper {
+height: 100%;
+display: flex;
+}
+
+
+@media (horizontal-viewport-segments: 2) {
+.wrapper {
+flex-direction: row;
+  }
+
+
+.list-view {
+width: env(viewport-segment-width 0 0);
+  }
+
+
+.fold {
+width: calc(
+      env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)
+    );
+background-color: black;
+height: 100%;
+  }
+
+
+.detail-view {
+width: env(viewport-segment-width 1 0);
+  }
+}
+`,
+                { beautify: true, validation: true, lenient: false },
+            ).then((result) => {
+                expect(result.errors).deep.equals([]);
+                expect(result.code).equals(`.wrapper {
+ height: 100%;
+ display: flex
+}
+@media (horizontal-viewport-segments:2) {
+ .wrapper {
+  flex-direction: row
+ }
+ .list-view {
+  width: env(viewport-segment-width 0 0)
+ }
+ .fold {
+  width: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+  background-color: #000;
+  height: 100%
+ }
+ .detail-view {
+  width: env(viewport-segment-width 1 0)
+ }
+}`);
+            });
+        });
+
+        it("media feature range #2", async function () {
+            // the range of horizontal-viewport-segments is {"min": 1}: the value the feature is equal to must be in the
+            // range, the value it is compared to is not restricted
+            for (const [query, expected, errors] of [
+                ["(horizontal-viewport-segments: 1)", "@media (horizontal-viewport-segments:1){a{color:red}}", []],
+                ["(horizontal-viewport-segments = 2)", "@media (horizontal-viewport-segments=2){a{color:red}}", []],
+                ["(horizontal-viewport-segments: 0)", "", ["expected <mf-value> >= 1"]],
+                ["(horizontal-viewport-segments: -1)", "", ["expected <mf-value> >= 1"]],
+                ["(horizontal-viewport-segments = 0)", "", ["expected <mf-value> >= 1"]],
+                ["(horizontal-viewport-segments: calc(1 - 1))", "", ["expected <mf-value> >= 1"]],
+                ["(horizontal-viewport-segments: 1.5)", "", ["expected <mf-value>"]],
+                ["(horizontal-viewport-segments > 0)", "@media (horizontal-viewport-segments>0){a{color:red}}", []],
+                ["(0 < horizontal-viewport-segments)", "@media (horizontal-viewport-segments>0){a{color:red}}", []],
+                ["(0 < horizontal-viewport-segments < 3)", "@media (0<horizontal-viewport-segments<3){a{color:red}}", []],
+                ["(horizontal-viewport-segments)", "@media (horizontal-viewport-segments){a{color:red}}", []],
+            ]) {
+                const result = await transform(`@media ${query} { a { color: red } }`, {
+                    validation: true,
+                    lenient: false,
+                });
+
+                expect(result.code, query).equals(expected);
+                expect(
+                    result.errors.map((error) => error.message),
+                    query,
+                ).deep.equals(errors);
+            }
         });
     });
 
@@ -1126,7 +1215,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
 `,
                 {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                     removeComments: false,
                     validation: true,
                 },
@@ -1151,7 +1240,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
 `,
                 {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                     validation: true,
                 },
             ).then((result) =>
@@ -1171,7 +1260,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
 }`,
                 {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                     validation: true,
                 },
             ).then((result) => expect(result.code).equals(``));
@@ -1191,7 +1280,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
   `,
                 {
                     beautify: true,
-                    removeEmpty: false,
+                    features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES,
                 },
             ).then((result) =>
                 expect(result.code).equals(`@media (4/3<=device-aspect-ratio<=16/9) {
@@ -1558,8 +1647,8 @@ body {
 
   `,
                 {
+                    features: Features.DEFAULT | Features.IF_SYNTAX,
                     beautify: true,
-                    expandIfSyntax: true,
                     validation: true,
                 },
             ).then((result) =>

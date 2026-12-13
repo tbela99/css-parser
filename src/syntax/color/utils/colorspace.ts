@@ -2,6 +2,7 @@ import type { Token } from "../../../@types/index.d.ts";
 import type { AstArena } from "../../../ast/arena.ts";
 import { equalsIgnoreCase } from "../../../parser/utils/text.ts";
 import { getColorComponents } from "./components.ts";
+import { predefinedRgbColorSpaces } from "../../constants.ts";
 
 /**
  * Return the color space of the color
@@ -37,7 +38,7 @@ export function getColorSpace(arena: AstArena, color: Token) {
         ? "cmyk"
         : name!.startsWith("xyz")
           ? "xyz"
-          : ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "rgb"].some((t) =>
+          : ["rgb", ...predefinedRgbColorSpaces].some((t) =>
                   equalsIgnoreCase(t, name),
               )
             ? "rgb"

@@ -1,16 +1,41 @@
 import type { AstDeclaration, AstNode, ErrorDescription, ParserOptions, Token } from "../../@types/index.d.ts";
 import { ColorType, EnumAstNodeStatus, EnumToken } from "../../ast/types.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
-import { COLORS_NAMES, deprecatedSystemColors, nonStandardColors, systemColors, tokensfuncDefMap, tokensMap, trimTokenSpace, isFunctionDefType } from "../../syntax/constants.ts";
-import { isColor, isColorName, isWhiteSpace, parseColor, renamedStandardProperties } from "../../syntax/syntax.ts";
+import {
+    COLORS_NAMES,
+    deprecatedSystemColors,
+    nonStandardColors,
+    systemColors,
+    tokensfuncDefMap,
+    tokensMap,
+    trimTokenSpace,
+    isFunctionDefType,
+    isSubstitutionType,
+} from "../../syntax/constants.ts";
+import {
+    findUnknownUnit,
+    getColorStatus,
+    isColor,
+    isColorName,
+    isValidColor,
+    isWhiteSpace,
+    parseColor,
+    renamedStandardProperties,
+} from "../../syntax/syntax.ts";
+import { ColorStatus, leafOperand, MathType, mathType } from "../../syntax/color/utils/validate.ts";
+import type { MathTypeError } from "../../syntax/color/utils/validate.ts";
+import { aliasColorSpace, isHdrColor } from "../../syntax/color/utils/color-type.ts";
 import { StringFlag } from "../../ast/strings.ts";
+import { StructuralMemo } from "../../ast/cache.ts";
 import { getParsedSyntax, getSyntaxRule, ValidationSyntaxRule } from "../../validation/config.ts";
-import { matchDeclarationSyntax, trimArray } from "../../validation/match.ts";
+import { matchDeclarationSyntax, trimArray, validationCache } from "../../validation/match.ts";
+import type { ValidationCache } from "../../validation/match.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "../../validation/parser/typedef.ts";
-import type { ValidationPropertyToken } from "../../validation/parser/types.d.ts";
+import type { ValidationPropertyToken, ValidationToken } from "../../validation/parser/types.d.ts";
 import { equalsIgnoreCase, lowercase } from "./text.ts";
 import { buildExpression } from "../../ast/math/expression.ts";
+import { remapUnits, remapUnitsOf } from "../declaration/remap.ts";
 import { splitTokenList } from "../../validation/utils/list.ts";
 
 /**
@@ -52,6 +77,240 @@ function parseGridTemplate(template: string): string {
 }
 
 /**
+ * the line names of a grid property: the identifiers between `[` and `]` are a line names token
+ * ({@link EnumToken.LineNamesTokenType}), in the arguments of the functions too (`repeat(2, [a] 1fr)`)
+ * @param arena
+ * @param tokens
+ * @returns the tokens, with the line names
+ */
+function parseLineNames(arena: AstArena, tokens: Token[]): Token[] {
+    let result: Token[] = tokens;
+
+    for (let i = 0; i < result.length; i++) {
+        const token: Token = result[i];
+
+        if (arena.dataTypes[token] === EnumToken.AttrStartTokenType) {
+            let j: number = i + 1;
+
+            while (
+                j < result.length &&
+                (arena.dataTypes[result[j]] === EnumToken.IdenTokenType ||
+                    arena.dataTypes[result[j]] === EnumToken.WhitespaceTokenType ||
+                    arena.dataTypes[result[j]] === EnumToken.CommentTokenType)
+            ) {
+                j++;
+            }
+
+            if (j === result.length || arena.dataTypes[result[j]] !== EnumToken.AttrEndTokenType) {
+                continue;
+            }
+
+            const list: Token = arena.createToken(EnumToken.LineNamesTokenType);
+
+            arena.setSpan(list, arena.getSourceId(token), arena.getSpanStart(token), arena.getSpanEnd(result[j]));
+            // the identifiers, separated by a whitespace: `[a b]`
+            const names: Token[] = [];
+
+            for (let k = i + 1; k < j; k++) {
+                if (arena.dataTypes[result[k]] === EnumToken.IdenTokenType) {
+                    if (names.length > 0) {
+                        names.push(arena.createToken(EnumToken.WhitespaceTokenType));
+                    }
+
+                    names.push(result[k]);
+                }
+            }
+
+            arena.setTokenList(list, names);
+
+            if (result === tokens) {
+                result = tokens.slice();
+            }
+
+            result.splice(i, j - i + 1, list);
+            continue;
+        }
+
+        if (arena.firstToken[token] !== 0 && arena.dataTypes[token] !== EnumToken.LineNamesTokenType) {
+            const children: Token[] = arena.tokens(token);
+            const values: Token[] = parseLineNames(arena, children);
+
+            if (values !== children) {
+                arena.setTokenList(token, values);
+            }
+        }
+    }
+
+    return result;
+}
+
+/**
+ * the flags set by the check of the arguments of a color, see {@link checkColor}
+ */
+const colorCheckFlags: number =
+    EnumAstNodeStatus.LegacyColorSyntax | EnumAstNodeStatus.ModernColorSyntax | EnumAstNodeStatus.ValidationFailed;
+
+/**
+ * the status of a color whose arguments are checked (see {@link getColorStatus}), the flags the check sets on the
+ * color and the message of the last error
+ *
+ * @internal
+ */
+export interface ColorCheck {
+    status: ColorStatus;
+    flags: number;
+    message: string | undefined;
+}
+
+/**
+ * the token that makes an invalid color invalid (see {@link getColorStatus}), the color when it is valid. the color is
+ * checked again: the check of a color marked as invalid stops at its flag, the flags are restored. a color that
+ * contains an invalid color points to the token that makes that color invalid
+ * @param arena
+ * @param color
+ */
+export function colorErrorNode(arena: AstArena, color: Token): Token {
+    while (
+        arena.dataTypes[color] === EnumToken.ColorTokenType &&
+        (arena.flags[color] & EnumAstNodeStatus.ValidationFailed) !== 0
+    ) {
+        const flags: number = arena.flags[color];
+        const errors: ErrorDescription[] = [];
+
+        arena.flags[color] &= ~EnumAstNodeStatus.ValidationFailed;
+        getColorStatus(arena, color, errors, true);
+        arena.flags[color] = flags;
+
+        const node: Token | AstNode | null | undefined = errors.at(-1)?.node;
+
+        if (typeof node !== "number" || node === color) {
+            break;
+        }
+
+        color = node;
+    }
+
+    return color;
+}
+
+/**
+ * the token an error points to, see {@link ErrorDescription.node}: the token of an invalid color that makes it invalid
+ * (see {@link colorErrorNode}), the operand of a math function whose operands have incompatible types: `2deg` in
+ * `min(1px, 2deg)`. other tokens are returned as they are
+ * @param arena
+ * @param node
+ */
+export function errorNode(arena: AstArena, node: Token): Token {
+    if (node === 0 || node == null) {
+        return node;
+    }
+
+    if (
+        arena.dataTypes[node] === EnumToken.ColorTokenType &&
+        (arena.flags[node] & EnumAstNodeStatus.ValidationFailed) !== 0
+    ) {
+        return colorErrorNode(arena, node);
+    }
+
+    if (arena.dataTypes[node] === EnumToken.MathFunctionTokenType) {
+        const error: MathTypeError = { node: 0 };
+
+        if (mathType(arena, node, null, error) === MathType.Invalid && error.node !== 0) {
+            return leafOperand(arena, error.node);
+        }
+    }
+
+    return node;
+}
+
+/**
+ * point an error of the validation to the token that is not valid, with its location, see {@link errorNode}. an error
+ * without a token (a value that ends before a mandatory syntax) is located at the last token of the value
+ * @param arena
+ * @param options
+ * @param error
+ * @param tokens the value tokens
+ */
+export function preciseError(arena: AstArena, options: ParserOptions, error: ErrorDescription, tokens: Token[]): void {
+    const node: Token | null = typeof error.node === "number" && error.node !== 0 ? errorNode(arena, error.node) : null;
+
+    if (node != null && node !== error.node) {
+        error.node = node;
+        error.location = errorLocation(arena, options, node) ?? error.location;
+    } else if (error.location == null) {
+        error.location = errorLocation(arena, options, node ?? tokens[tokens.length - 1]);
+    }
+}
+
+/**
+ * the location of an error, see {@link ErrorDescription.location}: the location of the token, of the closest of its
+ * parents that has one when it has none. undefined when there is no source
+ * @param arena
+ * @param options
+ * @param node
+ */
+export function errorLocation(
+    arena: AstArena,
+    options: ParserOptions,
+    node: Token | null | undefined,
+): [string | null, number, number] | undefined {
+    if (options.source == null) {
+        return undefined;
+    }
+
+    while (node != null && node !== 0 && (arena.flags[node] & EnumAstNodeStatus.HasLocation) === 0) {
+        node = arena.parents[node];
+    }
+
+    if (node == null || node === 0) {
+        return undefined;
+    }
+
+    return [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(node))] as [
+        string | null,
+        number,
+        number,
+    ];
+}
+
+/**
+ * check a color and its arguments when it is parsed, see {@link getColorStatus}. the check only depends on the
+ * structure of the color (its tokens and the invalid colors it contains): identical colors are checked once per arena
+ * (a memo of the validation cache of the arena, see {@link validationCache}), the flags of the check are set on the
+ * other occurrences. a color already checked (a flag
+ * of the check is set) is checked again
+ * @param arena
+ * @param token
+ *
+ * @internal
+ */
+export function checkColor(arena: AstArena, token: Token): ColorCheck {
+    const memo: StructuralMemo<ColorCheck> | null =
+        (arena.flags[token] & colorCheckFlags) === 0
+            ? ((validationCache(arena, true) as ValidationCache).colors ??= new StructuralMemo())
+            : null;
+    const slot: number = memo === null ? -1 : memo.token(arena, token);
+    // inlined: memo.get(slot)
+    let check: ColorCheck | undefined = memo === null ? undefined : memo.values[slot];
+
+    if (check !== undefined) {
+        arena.flags[token] |= check.flags;
+        return check;
+    }
+
+    const errors: ErrorDescription[] = [];
+    const status: ColorStatus = getColorStatus(arena, token, errors, true);
+
+    check = { status, flags: arena.flags[token] & colorCheckFlags, message: errors.at(-1)?.message };
+
+    if (memo !== null) {
+        memo.values[slot] = check;
+    }
+
+    return check;
+}
+
+/**
  * parse the color of an identifier or a color token, see {@link AstArena.visitValues}
  * @param arena
  * @param value
@@ -60,11 +319,17 @@ function parseColorToken(arena: AstArena, value: Token): void {
     if (arena.dataTypes[value] === EnumToken.IdenTokenType && isColor(arena, value)) {
         parseColor(arena, value);
     } else if (arena.dataTypes[value] === EnumToken.ColorTokenType) {
-        if (isColor(arena, value)) {
+        // a valid color that cannot be converted is parsed: rgb(var(--a) 0 0)
+        if (isValidColor(arena, value)) {
             parseColor(arena, value);
         }
     }
 }
+
+/**
+ * the value visited by {@link parseColorIdent} contains an hdr color, see {@link EnumAstNodeStatus.HdrColor}
+ */
+let hasHdrColor: boolean = false;
 
 /**
  * parse the color of an identifier, see {@link AstArena.visitValues}
@@ -74,6 +339,9 @@ function parseColorToken(arena: AstArena, value: Token): void {
 function parseColorIdent(arena: AstArena, value: Token): void {
     if (arena.dataTypes[value] === EnumToken.IdenTokenType && isColor(arena, value)) {
         parseColor(arena, value);
+    } else if (!hasHdrColor && isHdrColor(arena, value) && isColor(arena, value)) {
+        // the hdr colors are validated like the other colors: the colors that have a valid syntax are lowered
+        hasHdrColor = true;
     }
 }
 
@@ -106,6 +374,74 @@ function createDeclarationNode(
 }
 
 /**
+ * the syntax of a declaration: the syntax of the property, or of the descriptor of the at-rule that contains it. null
+ * when the property or the descriptor is not known
+ * @param nam the name of the declaration
+ * @param isAtRule the declaration is in the block of an at-rule
+ * @param parentNam the name of the at-rule
+ */
+function getDeclarationSyntax(nam: string, isAtRule: boolean, parentNam: string | null): ValidationToken[] | null {
+    let rules: ValidationSyntaxRule | null;
+    let syntaxRules: ValidationToken[] | null | undefined = null;
+
+    if (isAtRule && parentNam !== "import" && parentNam !== "supports" && parentNam !== "media") {
+        // check @at-rule description
+        // pick up the syntax or reject immediately
+
+        // else do this
+        rules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
+
+        if (rules != null) {
+            const propertyDescriptors = rules.getPropertyDescriptors();
+
+            if (propertyDescriptors != null) {
+                syntaxRules = propertyDescriptors[lowercase(nam)];
+            } else {
+                syntaxRules =
+                    rules.acceptAnyDeclaration && rules.acceptAnyRule
+                        ? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
+                        : rules.getBlockRules();
+            }
+        }
+    } else {
+        syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+    }
+
+    // <declaration-list>, <declaration-rule-list> or <block-contents>
+    // else
+    if (
+        syntaxRules == null ||
+        (syntaxRules.length === 1 &&
+            syntaxRules[0].typ === ValidationTokenEnum.PropertyType &&
+            ((syntaxRules[0] as ValidationPropertyToken).val === "declaration-list" ||
+                (syntaxRules[0] as ValidationPropertyToken).val === "declaration-rule-list" ||
+                (syntaxRules[0] as ValidationPropertyToken).val === "block-contents"))
+    ) {
+        if (
+            isAtRule &&
+            (parentNam === "swash" ||
+                parentNam === "annotation" ||
+                parentNam === "ornaments" ||
+                parentNam === "stylistic" ||
+                parentNam === "historical-forms")
+        ) {
+            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident");
+        } else if (isAtRule && parentNam === "styleset") {
+            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-list");
+        } else if (isAtRule && parentNam === "character-variant") {
+            syntaxRules = getParsedSyntax(
+                ValidationSyntaxGroupEnum.Syntaxes,
+                "font-feature-custom-ident-character-variant",
+            );
+        } else {
+            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+        }
+    }
+
+    return syntaxRules ?? null;
+}
+
+/**
  * Parse declaration
  * @param arena
  * @param tokens
@@ -129,9 +465,14 @@ export function parseDeclaration(
     const isAtRule: boolean =
         parent != null && typeof parent === "number" && arena.dataTypes[parent] === EnumToken.AtRuleNodeType;
     const parentNam: string | null = isAtRule ? arena.resolveString(arena.name[parent as AstNode]) : null;
-    let rules: ValidationSyntaxRule | null = null;
-    let syntaxRules = null;
+    let syntaxRules: ValidationToken[] | null = null;
     let success: boolean = true;
+    // the value contains a color whose arguments are invalid, or a malformed calc() expression: the declaration is
+    // invalid
+    let invalidValue: boolean = false;
+    // the value contains a malformed calc() expression: the declaration is malformed, it is always dropped, whatever the
+    // values of `validation` and `lenient`, a custom property included
+    let malformedValue: boolean = false;
     let hasImportantFlag: boolean = false;
 
     let validate: boolean = !!options.validation;
@@ -187,61 +528,18 @@ export function parseDeclaration(
 
     tokens = tokens.slice(start, end);
 
+    // a dimension whose unit is not known: the declaration is unknown, like a rule that contains an unknown pseudo
+    // (`width: 10foo`). it is preserved in lenient mode, rejected otherwise, whatever the value of `validation`: its
+    // syntax is not matched. the value of a custom property is any value
+    const unknownUnit: Token =
+        arena.dataTypes[name] === EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)
+            ? findUnknownUnit(arena, tokens)
+            : 0;
+
+    // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
     // inlined: arena.typeOf(name)
-    if (validate && arena.dataTypes[name] === EnumToken.IdenTokenType) {
-        if (isAtRule && parentNam !== "import" && parentNam !== "supports" && parentNam !== "media") {
-            // check @at-rule description
-            // pick up the syntax or reject immediately
-
-            // else do this
-            rules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
-
-            if (rules != null) {
-                const propertyDescriptors = rules.getPropertyDescriptors();
-
-                if (propertyDescriptors != null) {
-                    syntaxRules = propertyDescriptors[lowercase(nam)];
-                } else {
-                    syntaxRules =
-                        rules.acceptAnyDeclaration && rules.acceptAnyRule
-                            ? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
-                            : rules.getBlockRules();
-                }
-            }
-        } else {
-            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
-        }
-
-        // <declaration-list>, <declaration-rule-list> or <block-contents>
-        // else
-        if (
-            syntaxRules == null ||
-            (syntaxRules.length === 1 &&
-                syntaxRules[0].typ === ValidationTokenEnum.PropertyType &&
-                ((syntaxRules[0] as ValidationPropertyToken).val === "declaration-list" ||
-                    (syntaxRules[0] as ValidationPropertyToken).val === "declaration-rule-list" ||
-                    (syntaxRules[0] as ValidationPropertyToken).val === "block-contents"))
-        ) {
-            if (
-                isAtRule &&
-                (parentNam === "swash" ||
-                    parentNam === "annotation" ||
-                    parentNam === "ornaments" ||
-                    parentNam === "stylistic" ||
-                    parentNam === "historical-forms")
-            ) {
-                syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident");
-            } else if (isAtRule && parentNam === "styleset") {
-                syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-list");
-            } else if (isAtRule && parentNam === "character-variant") {
-                syntaxRules = getParsedSyntax(
-                    ValidationSyntaxGroupEnum.Syntaxes,
-                    "font-feature-custom-ident-character-variant",
-                );
-            } else {
-                syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
-            }
-        }
+    if (validate && arena.dataTypes[name] === EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)) {
+        syntaxRules = getDeclarationSyntax(nam, isAtRule, parentNam);
     }
 
     // inlined: arena.typeOf(name)
@@ -263,12 +561,23 @@ export function parseDeclaration(
     }
 
     const stack: Token[] = [];
+    // the state of the open calc() expression, reset when it is closed: malformed (an operator without an operand,
+    // operands without an operator), or containing a substitution function that may complete it:
+    // `calc(1px var(--op) 2px)`
+    let calcMalformed: boolean = false;
+    let calcSubstitution: boolean = false;
 
     let result: ValidationMatch | null = null;
     let token: Token;
     let index: number;
+    // the errors of the validation of the value: they are removed when the value is malformed, the malformed
+    // expression is reported
+    const validationStart: number = errors.length;
+    let validationEnd: number = validationStart;
+    // the value contains an hdr color, see EnumAstNodeStatus.HdrColor
+    let hdrColor: boolean = false;
 
-    if (syntaxRules != null) {
+    if (syntaxRules != null && unknownUnit === 0) {
         const doNotValidate: boolean = options.validation === false;
         result = doNotValidate ? null : matchDeclarationSyntax(arena, syntaxRules, tokens, options);
 
@@ -283,6 +592,8 @@ export function parseDeclaration(
                 for (index = 0; index < result!.errors!.length; index++) {
                     errors.push(result!.errors![index]);
                 }
+
+                validationEnd = errors.length;
             }
         }
     }
@@ -290,16 +601,63 @@ export function parseDeclaration(
     for (i = 0; i < tokens.length; i++) {
         token = tokens[i];
 
+        // the top of the stack is a calc() expression, an expression in parentheses or an operator of the expression:
+        // the operators are checked. an operator is on the stack until the next operator or `)`, like `(` until `)`
+        let expression: boolean = false;
+
+        if (
+            stack.length > 0 &&
+            (arena.dataTypes[token] === EnumToken.EndParensTokenType ||
+                arena.dataTypes[token] === EnumToken.LiteralTokenType ||
+                arena.dataTypes[token] === EnumToken.Plus ||
+                arena.dataTypes[token] === EnumToken.Star ||
+                arena.dataTypes[token] === EnumToken.Add ||
+                arena.dataTypes[token] === EnumToken.Sub ||
+                arena.dataTypes[token] === EnumToken.Mul ||
+                arena.dataTypes[token] === EnumToken.Div ||
+                arena.dataTypes[token] === EnumToken.MathFunctionTokenDefType ||
+                isSubstitutionType(arena.dataTypes[token]))
+        ) {
+            expression =
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div ||
+                (arena.dataTypes[stack[stack.length - 1]] === EnumToken.MathFunctionTokenDefType &&
+                    arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"));
+        }
+
         if (
             isFunctionDefType(arena.dataTypes[token]) ||
             arena.dataTypes[token] === EnumToken.StartParensTokenType ||
             arena.dataTypes[token] === EnumToken.BlockStartTokenType
         ) {
+            // a substitution function may complete the calc() expression: `calc(1px var(--op) 2px)`
+            if (expression && isSubstitutionType(arena.dataTypes[token])) {
+                calcSubstitution = true;
+            }
+            // the outermost calc() expression
+            else if (
+                !expression &&
+                arena.dataTypes[token] === EnumToken.MathFunctionTokenDefType &&
+                arena.stringEqualsIgnoreCase(arena.stringValue[token], "calc")
+            ) {
+                calcMalformed = false;
+                calcSubstitution = false;
+            }
+
             stack.push(token);
             continue;
         }
 
-        if (arena.dataTypes[token] === EnumToken.ColonTokenType && stack.length === 0) {
+        // a colon that is not in a function is not balanced: the declaration is invalid. the value of a custom property
+        // is any value: `--a: b:c`
+        if (
+            arena.dataTypes[token] === EnumToken.ColonTokenType &&
+            stack.length === 0 &&
+            arena.dataTypes[name] !== EnumToken.DashedIdenTokenType
+        ) {
             stack.push(token);
             continue;
         }
@@ -309,13 +667,13 @@ export function parseDeclaration(
                 // inlined: arena.typeOf(stack.at(-1))
                 if (
                     arena.resolveString(arena.stringValue[token]) === "/" &&
-                    arena.dataTypes[stack.at(-1) as number] === EnumToken.MathFunctionTokenDefType
+                    (expression || arena.dataTypes[stack.at(-1) as number] === EnumToken.MathFunctionTokenDefType)
                 ) {
                     arena.dataTypes[token] = EnumToken.Div;
                 } else if (
                     arena.resolveString(arena.stringValue[token]) === "-" &&
                     // inlined: arena.typeOf(stack.at(-1))
-                    arena.dataTypes[stack.at(-1) as number] === EnumToken.MathFunctionTokenDefType
+                    (expression || arena.dataTypes[stack.at(-1) as number] === EnumToken.MathFunctionTokenDefType)
                 ) {
                     arena.dataTypes[token] = EnumToken.Sub;
                 }
@@ -345,6 +703,38 @@ export function parseDeclaration(
                 break;
 
             case EnumToken.EndParensTokenType:
+                // the end of a calc() expression or of its parentheses: one value follows the operator on the stack,
+                // or the start of the expression, and the operator is closed: `calc(1px +)`, `calc()`, `calc(1px 2px)`
+                // are malformed
+                if (expression) {
+                    let values: number = 0;
+
+                    for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
+                        if (
+                            arena.dataTypes[tokens[index]] !== EnumToken.WhitespaceTokenType &&
+                            arena.dataTypes[tokens[index]] !== EnumToken.CommentTokenType
+                        ) {
+                            values++;
+                        }
+                    }
+
+                    if (values !== 1) {
+                        calcMalformed = true;
+                    }
+
+                    if (
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div
+                    ) {
+                        stack.pop();
+                    }
+
+                    // the calc() expression is closed, not the parentheses
+                    expression = arena.dataTypes[stack[stack.length - 1]] === EnumToken.MathFunctionTokenDefType;
+                }
+
                 if (
                     stack.length > 0 &&
                     (arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType ||
@@ -359,6 +749,10 @@ export function parseDeclaration(
                             ? EnumToken.ParensTokenType
                             : (tokensfuncDefMap.get(arena.dataTypes[stack[stack.length - 1]]) as EnumToken);
                     arena.setTokenList(tokens[index], trimArray(arena, tokens.splice(index + 1, i - index - 1)));
+
+                    if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
+                        aliasColorSpace(arena, tokens[index]);
+                    }
 
                     if (
                         arena.dataTypes[tokens[index]] === EnumToken.WildCardFunctionTokenType &&
@@ -468,22 +862,37 @@ export function parseDeclaration(
 
                     i = index;
 
-                    if (
-                        arena.dataTypes[tokens[index]] === EnumToken.MathFunctionTokenType &&
-                        equalsIgnoreCase("calc", arena.resolveString(arena.stringValue[tokens[index]]))
-                    ) {
-                        // inlined: arena.setTokens(tokens[index], buildExpression(arena, arena.tokens(tokens[index])))
-                        arena.setTokenList(tokens[index], [buildExpression(arena, arena.tokens(tokens[index]))]);
-                    } else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
-                        if (isColor(arena, tokens[index])) {
-                            parseColor(arena, tokens[index]);
-                        } else {
-                            success = false;
-                            arena.dataTypes[tokens[index]] = EnumToken.FunctionTokenType;
+                    if (expression) {
+                        // the expression is checked while its tokens are read
+                        const expression: Token | null = calcMalformed
+                            ? null
+                            : buildExpression(arena, arena.tokens(tokens[index]));
+
+                        if (expression != null) {
+                            // inlined: arena.setTokens(tokens[index], buildExpression(arena, arena.tokens(tokens[index])))
+                            arena.setTokenList(tokens[index], [expression]);
+                        }
+                        // a substituted function may complete the expression: `calc(1px var(--op) 2px)`. the expression
+                        // is kept as it is, it is not evaluated
+                        else if (calcSubstitution) {
+                            arena.flags[tokens[index]] |= EnumAstNodeStatus.Malformed;
+                            calcMalformed = false;
+                        }
+                        // a malformed expression: `calc(1px +)`, `calc( / 1px)`, `calc( + )`. the declaration is
+                        // malformed, a custom property included
+                        else {
+                            // the errors of the validation are not reported: the value is malformed
+                            if (!malformedValue && validationEnd > validationStart) {
+                                errors.splice(validationStart, validationEnd - validationStart);
+                            }
+
+                            malformedValue = true;
+                            // the expressions that contain the expression are not reported
+                            calcMalformed = false;
 
                             errors.push({
                                 action: "drop",
-                                message: `invalid color`,
+                                message: "malformed calc() expression",
                                 node: tokens[index],
                                 // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
                                 location: [
@@ -491,6 +900,81 @@ export function parseDeclaration(
                                     ...options.source!.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
                                 ],
                             });
+                        }
+                    } else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
+                        // the color type is set from the name of the function
+                        const unit: number = arena.unit[tokens[index]];
+                        // a valid color may not be converted: `rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`
+                        const check: ColorCheck = checkColor(arena, tokens[index]);
+                        const status: ColorStatus = check.status;
+
+                        parseColor(arena, tokens[index]);
+
+                        // the arguments of the color are invalid (see checkColorArguments()): `rgb(300 0 0 / 2 3)`.
+                        // the color is kept, it is not converted. the declaration is invalid, except a custom
+                        // property: its value is any value, it is validated where it is used
+                        if (status === ColorStatus.Invalid) {
+                            if (arena.dataTypes[name] !== EnumToken.DashedIdenTokenType) {
+                                // the token that makes the color invalid: `50%` in `hsl(from red h s l / max(alpha, 50%))`
+                                const node: Token = colorErrorNode(arena, tokens[index]);
+
+                                invalidValue = true;
+
+                                errors.push({
+                                    action: "drop",
+                                    message: check.message ?? "invalid color",
+                                    node,
+                                    // the location of the color when the token has none
+                                    location: [
+                                        options.source!.file,
+                                        ...options.source!.lineStarts.getOffsets(
+                                            arena.getSpanStart(
+                                                (arena.flags[node] & EnumAstNodeStatus.HasLocation) !== 0
+                                                    ? node
+                                                    : tokens[index],
+                                            ),
+                                        ),
+                                    ],
+                                });
+                            }
+                        }
+                        // `light-dark()` is a color or an image, it is validated with its definition
+                        // (`light-dark() = <light-dark-color> | <light-dark-image>`):
+                        // `light-dark(url(a.png), var(--a))`
+                        else if (
+                            status === ColorStatus.NotColor &&
+                            !(
+                                arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType &&
+                                arena.colorType[tokens[index]] === ColorType.LIGHT_DARK
+                            )
+                        ) {
+                            arena.colorType[tokens[index]] = ColorType.NONE;
+                            arena.unit[tokens[index]] = unit;
+                            arena.dataTypes[tokens[index]] = EnumToken.FunctionTokenType;
+
+                            // a legacy Microsoft filter named like a color function (`name=value` arguments) is a value
+                            // of the syntax of the declaration: `filter: alpha(opacity=50)`
+                            // (`<-ms-filter-function-legacy>`). the other functions are invalid colors
+                            if (
+                                result?.success !== true ||
+                                arena.findToken(
+                                    tokens[index],
+                                    (arena: AstArena, t: Token) => arena.dataTypes[t] === EnumToken.DelimTokenType,
+                                ) == null
+                            ) {
+                                success = false;
+
+                                errors.push({
+                                    action: "drop",
+                                    message: `invalid color`,
+                                    node: tokens[index],
+                                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[index]))
+                                    location: [
+                                        options.source!.file,
+                                        ...options.source!.lineStarts.getOffsets(arena.getSpanStart(tokens[index])),
+                                    ],
+                                });
+                            }
                         }
                     }
 
@@ -502,7 +986,7 @@ export function parseDeclaration(
             case EnumToken.IdenTokenType:
                 // the identifiers that are not colors are skipped without reading the string (computed once per id)
                 if (arena.stringFlag(arena.stringValue[token], StringFlag.Color, isColorName)) {
-                    const val: string = lowercase(arena.resolveString(arena.stringValue[token]));
+                    const val: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
 
                     if (val in COLORS_NAMES || val === "currentcolor") {
                         // the lowercase string id: no string is created
@@ -532,6 +1016,45 @@ export function parseDeclaration(
                 break;
         }
 
+        // an operator of the calc() expression: one value follows the operator on the stack, or the start of the
+        // expression, and the operator is closed. the operator is on the stack until the next operator or `)`, like `(`
+        // until `)`: `calc( + 1px)`, `calc(1px + * 2px)`, `calc(1px 2px + 3px)` are malformed. the operator is read
+        // again when the whitespace that follows it is removed
+        if (
+            expression &&
+            token !== stack[stack.length - 1] &&
+            (arena.dataTypes[token] === EnumToken.Add ||
+                arena.dataTypes[token] === EnumToken.Sub ||
+                arena.dataTypes[token] === EnumToken.Mul ||
+                arena.dataTypes[token] === EnumToken.Div)
+        ) {
+            let values: number = 0;
+
+            for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
+                if (
+                    arena.dataTypes[tokens[index]] !== EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[tokens[index]] !== EnumToken.CommentTokenType
+                ) {
+                    values++;
+                }
+            }
+
+            if (values !== 1) {
+                calcMalformed = true;
+            }
+
+            if (
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
+                arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div
+            ) {
+                stack.pop();
+            }
+
+            stack.push(token);
+        }
+
         if (trimTokenSpace.has(arena.dataTypes[token])) {
             if (arena.dataTypes[tokens[i + 1]] === EnumToken.WhitespaceTokenType) {
                 for (let index = i + 1; index < tokens.length - 1; index++) {
@@ -554,6 +1077,14 @@ export function parseDeclaration(
         }
     }
 
+    // the errors of the validation point to the token that is not valid, now that the math functions are parsed and
+    // the colors are checked: the operand of a math function, the token that makes a color invalid
+    if (result != null && !result.success) {
+        for (const error of result.errors) {
+            preciseError(arena, options, error, tokens);
+        }
+    }
+
     if (stack.length > 0) {
         errors.push({
             action: "drop",
@@ -573,7 +1104,9 @@ export function parseDeclaration(
         return createDeclarationNode(arena, name, tokens, EnumAstNodeStatus.Invalid, result?.errors ?? null);
     }
 
+    hasHdrColor = false;
     arena.visitValues(tokens, parseColorIdent);
+    hdrColor = hasHdrColor;
 
     if (
         nam === "grid" ||
@@ -602,20 +1135,76 @@ export function parseDeclaration(
         }
     }
 
+    // the line names of the grid properties: `[a b]` is `'[' <custom-ident>* ']'`, see
+    // {@link EnumToken.LineNamesTokenType}, matched by the type `<line-names>` of the validation
+    if (nam.startsWith("grid")) {
+        tokens = parseLineNames(arena, tokens);
+    }
+
     // inlined: arena.typeOf(name)
-    if (validate && syntaxRules == null && arena.dataTypes[name] === EnumToken.IdenTokenType) {
+    // an unknown declaration: the property, or the descriptor of the at-rule, has no syntax definition. it is looked up
+    // when the declarations are validated, or when the unknown declarations are rejected (`lenient: false`). it is
+    // preserved in lenient mode. `composes` is a declaration of the CSS modules
+    if (
+        arena.dataTypes[name] === EnumToken.IdenTokenType &&
+        !equalsIgnoreCase("composes", nam) &&
+        (validate
+            ? syntaxRules == null
+            : options.lenient === false && getDeclarationSyntax(nam, isAtRule, parentNam) == null)
+    ) {
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
+        }
+
+        if (options.lenient === false && !invalidValue && !malformedValue) {
+            errors.push({
+                action: "drop",
+                message: "unknown declaration",
+                node: name,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(name))
+                location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(name))],
+            });
         }
 
         return createDeclarationNode(
             arena,
             name,
             tokens,
-            hasImportantFlag
-                ? EnumAstNodeStatus.Unknown | EnumAstNodeStatus.ImportantDeclaration
-                : EnumAstNodeStatus.Unknown,
+            (malformedValue
+                ? EnumAstNodeStatus.Malformed
+                : invalidValue
+                  ? options.lenient === true
+                      ? EnumAstNodeStatus.ValidationFailed
+                      : EnumAstNodeStatus.Invalid
+                  : EnumAstNodeStatus.Unknown) | (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0),
             result?.errors ?? null,
+        );
+    }
+
+    // a dimension whose unit is not known, see above. an invalid or a malformed value is not unknown
+    if (unknownUnit !== 0 && !invalidValue && !malformedValue) {
+        if (tokens.length > 0) {
+            arena.spanLocation(name, name, tokens[tokens.length - 1]);
+        }
+
+        const error: ErrorDescription = {
+            action: options.lenient === false ? "drop" : "ignore",
+            message: "unknown unit",
+            node: unknownUnit,
+            // inlined: options.source!.getSourceLocation(arena.getSpanStart(unknownUnit))
+            location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(unknownUnit))],
+        };
+
+        if (options.lenient === false) {
+            errors.push(error);
+        }
+
+        return createDeclarationNode(
+            arena,
+            name,
+            tokens,
+            EnumAstNodeStatus.Unknown | (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0),
+            [error],
         );
     }
 
@@ -657,15 +1246,42 @@ export function parseDeclaration(
         arena.spanLocation(name, name, tokens[tokens.length - 1]);
     }
 
-    let state: EnumAstNodeStatus = success
-        ? result == null
-            ? EnumAstNodeStatus.Unvalidated
-            : EnumAstNodeStatus.Validated
-        : EnumAstNodeStatus.ValidationFailed;
+    // a declaration that does not match its syntax is invalid when the declarations are validated (`validation: true`): and lenient is false
+    // it is dropped, like the error says. a visitor may preserve it with the state `ValidationFailed`
+    let state: EnumAstNodeStatus = malformedValue
+        ? EnumAstNodeStatus.Malformed
+        : invalidValue
+          ? options.lenient === true
+              ? EnumAstNodeStatus.ValidationFailed
+              : EnumAstNodeStatus.Invalid
+          : success
+            ? result == null
+                ? EnumAstNodeStatus.Unvalidated
+                : EnumAstNodeStatus.Validated
+            : validate && options.lenient !== true
+              ? EnumAstNodeStatus.Invalid
+              : EnumAstNodeStatus.ValidationFailed;
+
+    // a value that is the equivalent value of another token type is replaced when it is not longer (`remapUnits`):
+    // `opacity: 50%` is `opacity: .5`. the values that do not match the syntax are kept
+    if (options.minify && (state === EnumAstNodeStatus.Validated || state === EnumAstNodeStatus.Unvalidated)) {
+        remapUnits(arena, tokens, remapUnitsOf(lowercase(nam)));
+    }
+
+    // the hdr colors of a valid declaration are lowered, see Features.HDR_COLORS
+    const lowersHdrColor: boolean =
+        hdrColor && (state === EnumAstNodeStatus.Validated || state === EnumAstNodeStatus.Unvalidated);
 
     if (hasImportantFlag) {
         state |= EnumAstNodeStatus.ImportantDeclaration;
     }
 
-    return createDeclarationNode(arena, name, tokens, state, result?.errors ?? null);
+    const node: AstDeclaration = createDeclarationNode(arena, name, tokens, state, result?.errors ?? null);
+
+    // the flag is not a state: it is set on the node
+    if (lowersHdrColor) {
+        arena.flags[node] |= EnumAstNodeStatus.HdrColor;
+    }
+
+    return node;
 }

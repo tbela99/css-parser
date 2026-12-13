@@ -6,6 +6,7 @@ import { createValidationContext, matchAllSyntaxes, trimArray } from "../../vali
 import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationFunctionToken, ValidationToken } from "../../validation/parser/types.d.ts";
 import { parseDeclaration } from "./declaration.ts";
+import { minifyNthExpression } from "./selector.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
 
 export function parseAtRuleSupportSyntax(
@@ -121,11 +122,13 @@ export function parseAtRuleSupportSyntax(
                         // match declaration
                         const index: number = tokens.indexOf(stack[stack.length - 2]);
                         const slice: Token[] = trimArray(arena, tokens.splice(index + 1, tokens.length - index - 2));
+                        // a supports condition tests the support of a declaration: it is not validated, an unknown
+                        // declaration or an unknown unit (`@supports (width: 10foo)`) is not reported
                         const declaration: Token = parseDeclaration(
                             arena,
                             slice,
                             context,
-                            { ...options, validation: false },
+                            { ...options, validation: false, lenient: true },
                             errors,
                         );
 
@@ -179,6 +182,18 @@ export function parseAtRuleSupportSyntax(
                                     success: false,
                                     errors: result.errors,
                                 };
+                            }
+
+                            // the an+b expression: the sign of the offset is kept, `2n+1` was written `2n1`
+                            const name: string = arena.resolveString(arena.stringValue[tokens[index]]);
+
+                            if (
+                                name === ":nth-child" ||
+                                name === ":nth-last-child" ||
+                                name === ":nth-of-type" ||
+                                name === ":nth-last-of-type"
+                            ) {
+                                minifyNthExpression(arena, tokens[index]);
                             }
 
                             stack.pop();
@@ -255,7 +270,7 @@ export function parseAtRuleSupportSyntax(
 
             case EnumToken.IdenTokenType:
                 {
-                    const val = arena.resolveString(arena.stringValue[stream[i]]).toLowerCase();
+                    const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
                     if ("not" === val) {
                         stack.push(stream[i]);
                         arena.dataTypes[stream[i]] = EnumToken.NotTokenType;

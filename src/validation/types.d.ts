@@ -34,12 +34,6 @@ export interface ValidationContext {
     peekRange(close?: EnumToken, counter?: number): Token[];
 
     /**
-     *
-     * @param split
-     */
-    split(split?: EnumToken): Token[][];
-
-    /**
      * return the current token that is not consumed yet
      */
     current(): Token | null;

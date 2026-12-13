@@ -1,7 +1,11 @@
 import type { AstNode, ErrorDescription, ParserOptions, Token, ValidationOptions } from "../@types/index.d.ts";
 import { type AstArena, TokenField } from "../ast/arena.ts";
 import { matchesCalcType } from "./calc-type.ts";
+import { canonicalValue } from "../ast/math/expression.ts";
 import { StringDerived } from "../ast/strings.ts";
+import { ArenaMemos } from "../ast/cache.ts";
+import type { StructuralMemo } from "../ast/cache.ts";
+import type { ColorCheck } from "../parser/utils/declaration.ts";
 import { getParsedSyntax, getSyntax, getSyntaxConfig, hasSyntax } from "./config.ts";
 import { ColorType, EnumToken } from "../ast/types.ts";
 import type {
@@ -24,9 +28,17 @@ import type {
 } from "./parser/types.d.ts";
 import { MediaFeatureType, ValidationSyntaxGroupEnum, ValidationTokenEnum } from "./parser/typedef.ts";
 import type { ValidationContext, ValidationMatch } from "./types.d.ts";
-import type { ValidationConfiguration, ValidationMediaFeature } from "../@types/validation.d.ts";
-import { funcLike, mFGT, mFLT, tokensfuncDefMap, isFunctionDefType, isFunctionType } from "../syntax/constants.ts";
-import { isColor } from "../syntax/syntax.ts";
+import type { MediaFeatureRange, ValidationConfiguration, ValidationMediaFeature } from "../@types/validation.d.ts";
+import {
+    funcLike,
+    mFGT,
+    mFLT,
+    tokensfuncDefMap,
+    isFunctionDefType,
+    isFunctionType,
+    isWildCardType,
+} from "../syntax/constants.ts";
+import { findUnknownUnit, isValidColor } from "../syntax/syntax.ts";
 import { equalsIgnoreCase, lowercase } from "../parser/utils/text.ts";
 import { parseTokens } from "../parser/parse.ts";
 import { isNullable, matchingAlternatives, mayStartWith } from "./first.ts";
@@ -278,19 +290,9 @@ export function matchSimpleSelector(arena: AstArena, tokens: Token[]): boolean {
  */
 export function getMFInfo(featureName: string): ValidationMediaFeature | null {
     // @ts-expect-error
-    return config.mediaFeatures[featureName.toLowerCase()] as ValidationMediaFeature;
+    return config.mediaFeatures[lowercase(featureName)] as ValidationMediaFeature;
 }
 
-/**
- *
- * @param arena
- * @param featureName
- * @param tokens
- * @param isMFRange
- * @returns object with:
- * - valid: boolean. true the media feaure is known or is a custom property. false otherwise
- * - success: boolean. validation result
- */
 /**
  * the type of the math functions that are the value of a media feature, by type of media feature
  */
@@ -303,12 +305,74 @@ const mediaFeatureCalcTypes: Map<MediaFeatureType, string> = new Map([
     [MediaFeatureType.BooleanType, "integer"],
 ]);
 
+/**
+ * the value of a number token
+ * @param arena
+ * @param token
+ */
+function mfNumber(arena: AstArena, token: Token): number {
+    const fraction: Token = arena.getFraction(token);
+
+    return fraction !== 0
+        ? arena.numericValue[arena.firstChild[fraction]] / arena.numericValue[arena.lastChild[fraction]]
+        : arena.numericValue[token];
+}
+
+/**
+ * the numeric value of a media feature, compared with its range (see {@link ValidationMediaFeature.range}): a length in
+ * `px`, a resolution in `dppx`, a ratio is the quotient of its terms. null when the value is not known: a math function
+ * that is not computed, a length in a relative unit (`em`)
+ * @param arena
+ * @param type the type of the media feature
+ * @param tokens the value, without whitespace and comments. it matches the type of the media feature
+ */
+function mfNumericValue(arena: AstArena, type: MediaFeatureType, tokens: Token[]): number | null {
+    const token: Token = tokens[0];
+
+    switch (arena.dataTypes[token]) {
+        case EnumToken.NumberTokenType:
+            // a ratio: `16 / 9`
+            if (tokens.length === 3) {
+                return mfNumber(arena, token) / mfNumber(arena, tokens[2]);
+            }
+
+            return mfNumber(arena, token);
+
+        case EnumToken.LengthTokenType:
+        case EnumToken.ResolutionTokenType:
+            return canonicalValue(
+                arena.dataTypes[token],
+                arena.resolveString(arena.lowerStringId(arena.unit[token])),
+                mfNumber(arena, token),
+            );
+    }
+
+    return null;
+}
+
+/**
+ * validate the value of a media feature
+ * @param arena
+ * @param featureName
+ * @param tokens the value of the media feature
+ * @param isMFRange the media feature is in a range context: `(width >= 600px)`, `(width = 600px)`
+ * @param checkRange the value must be in the range of the media feature (see {@link ValidationMediaFeature.range}): the
+ * media feature is equal to the value, `(horizontal-viewport-segments: 2)`, `(horizontal-viewport-segments = 2)`. the
+ * value a media feature is compared to is not checked: `(horizontal-viewport-segments > 0)`
+ * @returns object with:
+ * - valid: boolean. true the media feaure is known or is a custom property. false otherwise
+ * - success: boolean. validation result
+ * - isValueAllowed: false when a value is not allowed: a custom media query or a min/max prefixed media feature in a
+ * range context
+ * - range: the range of the media feature, when the value is not in the range
+ */
 export function isMFValue(
     arena: AstArena,
     featureName: string,
     tokens: Token[],
     isMFRange?: boolean,
-): { valid: boolean; success: boolean; isValueAllowed?: boolean } {
+    checkRange: boolean = true,
+): { valid: boolean; success: boolean; isValueAllowed?: boolean; range?: MediaFeatureRange } {
     // mf-value: <number> | <dimension> | <ident> | <ratio>
 
     tokens = tokens.filter(
@@ -327,7 +391,7 @@ export function isMFValue(
         return { valid: true, success: false, isValueAllowed: false };
     }
 
-    featureName = featureName.toLowerCase();
+    featureName = lowercase(featureName);
 
     // @ts-expect-error
     if (config.mediaFeatures[featureName] == null) {
@@ -337,98 +401,101 @@ export function isMFValue(
     // @ts-expect-error
     const mediaFeature = config.mediaFeatures[featureName] as ValidationMediaFeature;
 
-    // a math function: its type is the type of the feature (`(width >= min(1px, 2px))`, `(aspect-ratio >= calc(1/2))`)
+    // a math function: its type is the type of the feature (`(width >= min(1px, 2px))`, `(aspect-ratio >= calc(1/2))`).
+    // its value is not known, it is not compared with the range of the feature
     if (tokens.length === 1 && arena.dataTypes[tokens[0]] === EnumToken.MathFunctionTokenType) {
         const syntax: string | undefined = mediaFeatureCalcTypes.get(mediaFeature.type);
 
         return { valid: true, success: syntax !== undefined && matchesCalcType(arena, tokens[0], syntax) };
     }
 
+    // a dimension whose unit is not known (`(width >= 10foo)`) is not matched: the prelude is kept, the at-rule is
+    // unknown (see checkUnknownUnit() in src/parser/parse.ts). it is preserved in lenient mode, rejected otherwise
+    if (findUnknownUnit(arena, tokens) !== 0) {
+        return { valid: true, success: true };
+    }
+
+    let success: boolean;
+
     switch (mediaFeature.type) {
         case MediaFeatureType.BooleanType:
-            return {
-                valid: true,
-                success:
-                    tokens.length === 1 &&
-                    arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
-                    (arena.numericValue[tokens[0]] === 0 || arena.numericValue[tokens[0]] === 1),
-            };
+            success =
+                tokens.length === 1 &&
+                arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
+                (arena.numericValue[tokens[0]] === 0 || arena.numericValue[tokens[0]] === 1);
+            break;
 
         case MediaFeatureType.KeywordType:
-            return {
-                valid: true,
-                success:
-                    tokens.length === 1 &&
-                    arena.dataTypes[tokens[0]] === EnumToken.IdenTokenType &&
-                    (mediaFeature.values as string[]).includes(
-                        arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase(),
-                    ),
-            };
+            success =
+                tokens.length === 1 &&
+                arena.dataTypes[tokens[0]] === EnumToken.IdenTokenType &&
+                (mediaFeature.values as string[]).includes(
+                    arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[0]])),
+                );
+            break;
 
         case MediaFeatureType.LengthType:
-            return {
-                valid: true,
-                success:
-                    tokens.length === 1 &&
-                    (arena.dataTypes[tokens[0]] === EnumToken.LengthTokenType ||
-                        // a length may be the number 0: `(width > 0)`
-                        (arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
-                            arena.numericValue[tokens[0]] === 0 &&
-                            !arena.hasFraction(tokens[0]))),
-            };
+            success =
+                tokens.length === 1 &&
+                (arena.dataTypes[tokens[0]] === EnumToken.LengthTokenType ||
+                    // a length may be the number 0: `(width > 0)`
+                    (arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
+                        arena.numericValue[tokens[0]] === 0 &&
+                        !arena.hasFraction(tokens[0])));
+            break;
 
         case MediaFeatureType.IntergerType:
-            return {
-                valid: true,
-                success:
-                    tokens.length === 1 &&
-                    arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
-                    !arena.numericValue[tokens[0]].toString().includes("."),
-            };
+            success =
+                tokens.length === 1 &&
+                arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
+                !arena.numericValue[tokens[0]].toString().includes(".");
+            break;
 
         case MediaFeatureType.NumberType:
-            return {
-                valid: true,
-                success:
-                    tokens.length === 1 &&
-                    arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
-                    !arena.hasFraction(tokens[0]),
-            };
+            success =
+                tokens.length === 1 &&
+                arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
+                !arena.hasFraction(tokens[0]);
+            break;
 
         case MediaFeatureType.StringType:
-            return {
-                valid: true,
-                success: tokens.length === 1 && arena.dataTypes[tokens[0]] === EnumToken.StringTokenType,
-            };
+            success = tokens.length === 1 && arena.dataTypes[tokens[0]] === EnumToken.StringTokenType;
+            break;
 
         case MediaFeatureType.ResolutionType:
-            return {
-                valid: true,
-                success: tokens.length === 1 && arena.dataTypes[tokens[0]] === EnumToken.ResolutionTokenType,
-            };
+            success = tokens.length === 1 && arena.dataTypes[tokens[0]] === EnumToken.ResolutionTokenType;
+            break;
 
         case MediaFeatureType.RatioType:
-            return {
-                valid: true,
-                success:
-                    (tokens.length === 1 && arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType) ||
-                    (tokens.length === 3 &&
-                        arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
-                        !arena.hasFraction(tokens[0]) &&
-                        arena.dataTypes[tokens[1]] === EnumToken.LiteralTokenType &&
-                        arena.resolveString(arena.stringValue[tokens[1]]) === "/" &&
-                        arena.dataTypes[tokens[2]] === EnumToken.NumberTokenType &&
-                        !arena.hasFraction(tokens[2])),
-            };
+            success =
+                (tokens.length === 1 && arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType) ||
+                (tokens.length === 3 &&
+                    arena.dataTypes[tokens[0]] === EnumToken.NumberTokenType &&
+                    !arena.hasFraction(tokens[0]) &&
+                    arena.dataTypes[tokens[1]] === EnumToken.LiteralTokenType &&
+                    arena.resolveString(arena.stringValue[tokens[1]]) === "/" &&
+                    arena.dataTypes[tokens[2]] === EnumToken.NumberTokenType &&
+                    !arena.hasFraction(tokens[2]));
+            break;
 
         default:
             console.debug("Unknown media feature type " + mediaFeature.type);
+            return { valid: true, success: true };
     }
 
-    return {
-        valid: true,
-        success: true,
-    };
+    if (success && checkRange && mediaFeature.range != null) {
+        const value: number | null = mfNumericValue(arena, mediaFeature.type, tokens);
+
+        if (
+            value !== null &&
+            ((mediaFeature.range.min != null && value < mediaFeature.range.min) ||
+                (mediaFeature.range.max != null && value > mediaFeature.range.max))
+        ) {
+            return { valid: true, success: false, range: mediaFeature.range };
+        }
+    }
+
+    return { valid: true, success };
 }
 
 /**
@@ -527,37 +594,6 @@ export class ValidationTokenContext implements ValidationContext {
 
             if (matchCount <= 0 && counter <= 0) {
                 break;
-            }
-        }
-
-        return tokens;
-    }
-
-    // 2
-    split(split: EnumToken = EnumToken.CommaTokenType): Token[][] {
-        let index: number = this.index;
-        let token: Token = this.tokens[index];
-        // track balanced parens
-        let matchCount: number = 0;
-        const tokens: Token[][] = [[]];
-
-        while (index + 1 < this.tokens.length) {
-            token = this.tokens[++index];
-
-            if (
-                this.arena.dataTypes[token] === EnumToken.StartParensTokenType ||
-                isFunctionDefType(this.arena.dataTypes[token])
-            ) {
-                matchCount++;
-            } else if (this.arena.dataTypes[token] === EnumToken.EndParensTokenType) {
-                matchCount--;
-            }
-
-            if (matchCount === 0 && this.arena.dataTypes[token] === split) {
-                (tokens.at(-1) as number[]).push(token);
-                tokens.push([]);
-            } else {
-                (tokens.at(-1) as number[]).push(token);
             }
         }
 
@@ -736,6 +772,48 @@ export function matchSelectorSyntax(
                 stack.pop();
             }
 
+            // the arguments of a pseudo function that has no syntax (an unknown pseudo function, see
+            // isKnownPseudo()) are not validated: the tokens are kept until the closing parenthesis. `:foo(1)`
+            if (
+                arena.dataTypes[token] === EnumToken.PseudoClassFunctionTokenDefType &&
+                selectorFunctionSyntax(arena, token) == null
+            ) {
+                let depth: number = 1;
+
+                while (depth > 0 && ++i < stream.length) {
+                    const type: EnumToken = arena.dataTypes[stream[i]];
+
+                    tokens.push(stream[i]);
+
+                    if (isFunctionDefType(type) || type === EnumToken.StartParensTokenType) {
+                        depth++;
+                    } else if (type === EnumToken.EndParensTokenType) {
+                        depth--;
+                    }
+                }
+
+                // the parentheses are not balanced: the selector is malformed
+                if (depth > 0) {
+                    return {
+                        success: false,
+                        errors: [
+                            {
+                                action: "drop",
+                                message: `Unmatched token ${EnumToken[arena.dataTypes[token]]}`,
+                                node: token,
+                                // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
+                                location: [
+                                    options.source!.file,
+                                    ...options.source!.lineStarts.getOffsets(arena.getSpanStart(token)),
+                                ],
+                            },
+                        ],
+                    };
+                }
+
+                continue;
+            }
+
             stack.push(token);
             continue;
         }
@@ -753,7 +831,8 @@ export function matchSelectorSyntax(
 
         switch (arena.dataTypes[token]) {
             case EnumToken.PseudoClassFuncTokenType:
-                {
+                // the arguments of a pseudo function that has no syntax are not validated
+                if (selectorFunctionSyntax(arena, token as Token) != null) {
                     const result = matchAllSyntaxes(
                         arena,
                         ((
@@ -1205,16 +1284,13 @@ interface CachedValidation {
 }
 
 /**
- * declaration validations (successful and failed), by string table of the arena, by syntax and by hash of the value
- * encoding (see {@link encodeToken}). the encoding contains interned string ids: the identity of the string ids is the
- * key, it is replaced when the arena is compacted and the ids change (see {@link AstArena.stringEpoch})
+ * declaration validations (successful and failed) of an arena, by syntax and by hash of the value encoding (see
+ * {@link encodeToken}). the encoding contains interned string ids: the cache is a memo of the arena, dropped when the
+ * string ids change (see {@link ArenaMemos})
+ *
+ * @internal
  */
-const declarationValidations: WeakMap<object, ValidationCache> = new WeakMap();
-
-/**
- * the validations cached for the string table of an arena, see {@link declarationValidations}
- */
-interface ValidationCache {
+export interface ValidationCache {
     /**
      * the cached validations, by syntax and by hash of the value encoding
      */
@@ -1228,26 +1304,27 @@ interface ValidationCache {
      * used length of the pool
      */
     used: number;
+    /**
+     * the colors checked by the parser, by structure (see {@link ColorCheck}): created on first use
+     */
+    colors: StructuralMemo<ColorCheck> | null;
 }
 
 /**
  * the validation cache of the string table of an arena
  * @param arena
  * @param create create the cache when missing
+ *
+ * @internal
  */
-function validationCache(arena: AstArena, create: boolean): ValidationCache | null {
-    let cache: ValidationCache | undefined = declarationValidations.get(arena.stringEpoch);
+export function validationCache(arena: AstArena, create: boolean): ValidationCache | null {
+    const memos: ArenaMemos = ArenaMemos.of(arena);
 
-    if (cache === undefined) {
-        if (!create) {
-            return null;
-        }
-
-        cache = { bySyntax: new Map(), pool: new Float64Array(1024), used: 0 };
-        declarationValidations.set(arena.stringEpoch, cache);
+    if (memos.validation === null && create) {
+        memos.validation = { bySyntax: new Map(), pool: new Float64Array(1024), used: 0, colors: null };
     }
 
-    return cache;
+    return memos.validation;
 }
 
 /**
@@ -1337,8 +1414,7 @@ function encodeToken(arena: AstArena, token: Token): void {
     const typ: EnumToken = arena.dataTypes[token];
 
     if (
-        typ === EnumToken.WildCardFunctionTokenType ||
-        typ === EnumToken.WildCardFunctionTokenDefType ||
+        isWildCardType(typ) ||
         typ === EnumToken.CustomFunctionTokenType ||
         typ === EnumToken.CustomFunctionTokenDefType ||
         typ === EnumToken.BadCdoTokenType ||
@@ -2247,8 +2323,7 @@ function isInRange(arena: AstArena, token: Token, syntax: ValidationToken): bool
         syntax.range == null ||
         arena.dataTypes[token] === EnumToken.MathFunctionTokenType ||
         arena.dataTypes[token] === EnumToken.MathFunctionTokenDefType ||
-        arena.dataTypes[token] === EnumToken.WildCardFunctionTokenType ||
-        arena.dataTypes[token] === EnumToken.WildCardFunctionTokenDefType
+        isWildCardType(arena.dataTypes[token])
     ) {
         return true;
     }
@@ -2535,9 +2610,11 @@ function matchSyntax(
             break;
         }
 
+        // var() and attr(): their arguments are validated, then they are matched like a wildcard function
         if (
-            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenType &&
-            arena.resolveString(arena.stringValue[token]) === "var" &&
+            ((arena.dataTypes[token] === EnumToken.WildCardFunctionTokenType &&
+                arena.resolveString(arena.stringValue[token]) === "var") ||
+                arena.dataTypes[token] === EnumToken.AttrFunctionTokenType) &&
             wildCardProbes.get(token) !== syntaxes[i]
         ) {
             result = matchSyntax(
@@ -2599,8 +2676,8 @@ function matchSyntax(
         }
 
         if (
-            // @ts-ignore
-            arena.dataTypes[token] === EnumToken.WildCardFunctionTokenDefType &&
+            (arena.dataTypes[token] === EnumToken.WildCardFunctionTokenDefType ||
+                arena.dataTypes[token] === EnumToken.AttrFunctionTokenDefType) &&
             wildCardProbes.get(token) !== syntaxes[i]
         ) {
             const range = trimArray(arena, context.peekRange());
@@ -2746,7 +2823,7 @@ function matchSyntax(
                 case ValidationTokenEnum.Keyword:
                     if (
                         arena.dataTypes[token] === EnumToken.IdenTokenType &&
-                        lowercase(arena.resolveString(arena.stringValue[token])) ===
+                        arena.resolveString(arena.lowerStringId(arena.stringValue[token])) ===
                             lowercase((syntaxes[i] as ValidationKeywordToken).val)
                     ) {
                         success = true;
@@ -3041,7 +3118,7 @@ function matchSyntax(
                             !funcTypes.includes(arena.dataTypes[token])) ||
                         !equalsIgnoreCase(
                             (syntaxes[i] as ValidationFunctionToken).val,
-                            arena.resolveString(arena.stringValue[token]).toLowerCase(),
+                            arena.resolveString(arena.lowerStringId(arena.stringValue[token])),
                         )
                     ) {
                         return setMatch(out, false, true, token, context, syntaxes[i], [
@@ -3127,21 +3204,24 @@ function matchSyntax(
                     ) {
                         if (isFunctionDefType(arena.dataTypes[token])) {
                             const children = trimArray(arena, context.peekRange());
-
-                            result = matchSyntax(
-                                arena,
-                                (
-                                    (
-                                        getParsedSyntax(
-                                            ValidationSyntaxGroupEnum.Syntaxes,
-                                            (syntaxes[i] as ValidationFunctionDefinitionToken).val + "()",
-                                        ) as ValidationFunctionToken[] as ValidationToken[]
-                                    )?.[0] as ValidationFunctionToken
-                                ).chi ?? [],
-                                createValidationContext(arena, children, 1, children.length - 1),
-                                options,
-                                out,
+                            const definition: ValidationToken[] | null = getParsedSyntax(
+                                ValidationSyntaxGroupEnum.Syntaxes,
+                                (syntaxes[i] as ValidationFunctionDefinitionToken).val + "()",
                             );
+
+                            result =
+                                definition?.[0]?.typ === ValidationTokenEnum.Function
+                                    ? // the arguments are matched with the arguments of the function: `image-set( <image-set-option># )`
+                                      matchSyntax(
+                                          arena,
+                                          (definition[0] as ValidationFunctionToken).chi ?? [],
+                                          createValidationContext(arena, children, 1, children.length - 1),
+                                          options,
+                                          out,
+                                      )
+                                    : // the function is defined by other types: `light-dark() = <light-dark-color> |
+                                      // <light-dark-image>`, the function is matched with the definition
+                                      matchSyntax(arena, definition ?? [], createValidationContext(arena, children), options, out);
 
                             if (result.success && result.context.done()) {
                                 success = true;
@@ -3563,7 +3643,7 @@ export function matchProperty(
     let checkCalc: boolean =
         (t === EnumToken.MathFunctionTokenDefType || t === EnumToken.MathFunctionTokenType) &&
         calcTypes.has(property.val) &&
-        !notCalculationFunctions.has(arena.resolveString(arena.stringValue[token as Token]).toLowerCase());
+        !notCalculationFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token as Token])));
 
     if (checkCalc) {
         let result: ValidationMatch;
@@ -3884,7 +3964,7 @@ export function matchProperty(
             // inlined: arena.typeOf(token)
             success =
                 arena.dataTypes[token as number] === EnumToken.IdenTokenType &&
-                values.has(arena.resolveString(arena.stringValue[token as Token]).toLowerCase());
+                values.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token as Token])));
             break;
         }
 
@@ -3894,10 +3974,25 @@ export function matchProperty(
                 success =
                     // inlined: arena.typeOf(token)
                     arena.dataTypes[token as number] === EnumToken.IdenTokenType &&
-                    arena.resolveString(arena.stringValue[token as Token]).toLowerCase() in config.mediaFeatures;
+                    arena.resolveString(arena.lowerStringId(arena.stringValue[token as Token])) in config.mediaFeatures;
             }
 
             break;
+
+        case "line-names":
+            // the line names of a grid property are a token, see parseLineNames(): `[a b]`. the brackets are matched by
+            // the definition otherwise
+            if (arena.dataTypes[token as number] === EnumToken.LineNamesTokenType) {
+                success = true;
+                break;
+            }
+
+            return matchSyntax(
+                arena,
+                getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, property.val),
+                context,
+                options,
+            );
 
         case "dashed-ident":
         case "extension-name":
@@ -3919,29 +4014,57 @@ export function matchProperty(
 
             // inlined: arena.typeOf(token)
             if (success && arena.dataTypes[token as number] === EnumToken.IdenTokenType) {
-                const val: string = arena.resolveString(arena.stringValue[token as Token]).toLowerCase();
+                const val: string = arena.resolveString(arena.lowerStringId(arena.stringValue[token as Token]));
                 success = "none" !== val && !allValues.includes(val);
             }
             break;
 
         case "any-value": {
-            const token = context.peek();
+            // any sequence of tokens without an unmatched `)`, `]` or `}` and without a bad token (CSS Syntax): the
+            // tokens that precede the unmatched closing token are matched. `alpha(opacity=75)` in
+            // `<-ms-filter-function-legacy>`, `attr(data-a type(<length>), 1px 2px)`
+            if (context.peek() == null) {
+                success = true;
+                break;
+            }
 
-            success =
-                token == null ||
-                [
-                    EnumToken.String,
-                    EnumToken.NumberTokenType,
-                    EnumToken.DashedIdenTokenType,
-                    EnumToken.IdenTokenType,
-                    EnumToken.DashedIdenTokenType,
-                    EnumToken.FunctionTokenType,
-                    EnumToken.ImageFunctionTokenType,
-                    EnumToken.UrlFunctionTokenType,
-                    EnumToken.TimingFunctionTokenType,
-                    EnumToken.TimelineFunctionTokenType,
-                    EnumToken.TransformFunctionTokenType,
-                ].includes(arena.dataTypes[token]);
+            let depth: number = 0;
+            let count: number = 0;
+
+            for (let token: Token | null | undefined = context.peek(); token != null; token = context.peek(count)) {
+                const type: EnumToken = arena.dataTypes[token];
+
+                if (
+                    type === EnumToken.EndParensTokenType ||
+                    type === EnumToken.BlockEndTokenType ||
+                    type === EnumToken.AttrEndTokenType
+                ) {
+                    if (depth === 0) {
+                        break;
+                    }
+
+                    depth--;
+                } else if (
+                    type === EnumToken.StartParensTokenType ||
+                    type === EnumToken.BlockStartTokenType ||
+                    type === EnumToken.AttrStartTokenType ||
+                    isFunctionDefType(type)
+                ) {
+                    depth++;
+                } else if (type === EnumToken.BadStringTokenType || type === EnumToken.BadUrlTokenType) {
+                    break;
+                }
+
+                count++;
+            }
+
+            success = count > 0 && depth === 0;
+
+            // the last token is consumed below
+            for (let i = 1; success && i < count; i++) {
+                context.next();
+            }
+
             break;
         }
 
@@ -4163,9 +4286,9 @@ export function matchProperty(
 
                     const newRange = range.map((t) => arena.clone(t, true));
 
-                    parseTokens(arena, newRange, { parseColor: true }, errors);
+                    parseTokens(arena, newRange, { parseColor: true, source: (options as ParserOptions).source ?? undefined }, errors);
 
-                    success = newRange.length === 1 && isColor(arena, newRange[0], errors);
+                    success = newRange.length === 1 && isValidColor(arena, newRange[0], errors);
 
                     if (success) {
                         context.update(range.at(-1));
@@ -4189,7 +4312,7 @@ export function matchProperty(
                     };
                 }
 
-                success = token != null && isColor(arena, token, errors);
+                success = token != null && isValidColor(arena, token, errors);
 
                 if (!success) {
                     return {

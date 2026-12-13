@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { doParse, doParseSync } from './parser/parse.js';
@@ -11,22 +11,22 @@ import { doRender } from './printer/render.js';
 export { renderValue } from './printer/render.js';
 import { TransformResult, RenderResult } from './printer/result.js';
 import { ModuleScopeEnumOptions } from './ast/types.js';
-export { ColorType, EnumAstNodeStatus, EnumToken, MergeRulesEnum, ModuleCaseTransformEnum, WalkerEvent, WalkerOptionEnum } from './ast/types.js';
+export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, WalkerEvent, WalkerOptionEnum } from './ast/types.js';
 import { createParseInfo, Tokenizer } from './parser/tokenize.js';
 import { setStreamSize, responseSize, isCssInput } from './parser/input.js';
 import { matchUrl, resolve, dirname } from './fs/resolve.js';
 import { ResponseType } from './types.js';
 import { SourceFile } from './parser/source.js';
 import { validateSyncArguments, parseResult } from './utils/sync.js';
+import { renderFeatures } from './parser/feature-options.js';
 export { minify } from './ast/minify.js';
 export { convertColor } from './syntax/color/color.js';
-export { isOkLabClose, okLabDistance } from './syntax/color/utils/distance.js';
+export { hdr1ColorDistance, isHDR1ColorClose, isOkLabClose, okLabDistance } from './syntax/color/utils/distance.js';
 export { Arena, AstArena, TokenField, arenaColumns } from './ast/arena.js';
 export { ARENA, ARENAID, AstArenaNode } from './ast/arena-node.js';
-export { PropertyList } from './parser/declaration/list.js';
 export { SourceMap } from './printer/sourcemap.js';
-export { ValidationTokenEnum } from './validation/parser/typedef.js';
-export { LOC } from './syntax/constants.js';
+export { MediaFeatureType, ValidationSyntaxGroupEnum, ValidationTokenEnum } from './validation/parser/typedef.js';
+export { LOC, hdrColorTypes, hdrConversionColorType } from './syntax/constants.js';
 export { FeatureWalkMode } from './ast/features/type.js';
 export { parseSyntax } from './validation/parser/parse.js';
 export { version } from './version.js';
@@ -40,6 +40,8 @@ export { version } from './version.js';
  *
  * ```ts
  * import {load, ResponseType} from '@tbela99/css-parser/web';
+ *
+ * const file = 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css';
  * const result = await load(file, '.', ResponseType.ArrayBuffer) as ArrayBuffer;
  * ```
  */
@@ -87,17 +89,15 @@ async function load(url, currentDirectory = ".", responseType = false) {
  * Example:
  *
  * ```ts
+ * import {parse, render, ColorType} from '@tbela99/css-parser/web';
  *
- *  import {render, ColorType} from '@tbela99/css-parser/web';
- *
- *  const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
- *  const parseResult = await parse(css);
+ * const css = 'body { color: color(from hsl(0 100% 50%) xyz x y z); }';
+ * const parseResult = await parse(css);
  *
  * let renderResult = render(parseResult.arena, parseResult.ast);
- * console.log(result.code);
+ * console.log(renderResult.code);
  *
  * // body{color:red}
- *
  *
  * renderResult = render(parseResult.arena, parseResult.ast, {beautify: true, convertColor: ColorType.SRGB});
  * console.log(renderResult.code);
@@ -126,12 +126,13 @@ function render(arena, data, options = {}, mapping) {
  * Parsing a string
  *
  * ```ts
- *
  * import {parseSync} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  let result = await parseSync(css, {nestingRules: true});
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = parseSync(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  */
@@ -184,12 +185,13 @@ function parseSyncInput(stream, options) {
  * Transform CSS
  *
  * ```ts
- *
  * import {transformSync} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  const result = transformSync(css);
- *  console.log(result.code);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = transformSync(css);
+ * console.log(result.code);
  * ```
  *
  * @param args
@@ -212,7 +214,7 @@ function transformSync(...args) {
     }
     // the options of the caller are not modified: they may be reused
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), removeEmpty: true, removeCharset: true, ...options };
+    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
     const startTime = performance.now();
     const parseResult = parseSyncInput(stream, options);
     let mapping = null;
@@ -225,10 +227,7 @@ function transformSync(...args) {
         importMapping = parseResult.importMapping;
     }
     // ast already expanded by parse
-    const rendered = render(parseResult.arena, parseResult.ast, {
-        ...options,
-        expandNestingRules: false,
-    }, mapping != null ? { mapping, importMapping } : null);
+    const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(options), mapping != null ? { mapping, importMapping } : null);
     return new TransformResult(parseResult, rendered, {
         bytesOut: RenderResult.codeLength(rendered),
         ...parseResult.stats,
@@ -242,24 +241,24 @@ function transformSync(...args) {
  * Example:
  *
  * ```ts
- *
  * import {parse} from '@tbela99/css-parser/web';
  *
- *  // css string
- *  const result = await parse(css);
- *  console.log(result.ast);
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // css string
+ * const result = await parse(css);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  *
  * Example using fetch and readable stream
  *
  * ```ts
+ * import {parse} from '@tbela99/css-parser/web';
  *
- *  import {parse} from '@tbela99/css-parser/web';
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * const result = await parse(response.body);
  *
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  const result = await parse(response.body, {beautify: true});
- *
- *  console.log(result.ast);
+ * console.log(result.arena.toObject(result.ast));
  * ```
  * @param args
  */
@@ -275,10 +274,12 @@ async function parse(...args) {
         const { file, input, ...opt } = args[0];
         options = opt;
         if (file != null) {
-            return Promise.resolve((options.load != null
+            return Promise.resolve(options.load != null
                 ? options.load(file, "", options.asStream ?? false)
                 : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-                    load(file, "", options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer))).then((stream) => parse(stream, { src: file, ...options }));
+                    load(file, "", options.asStream
+                        ? ResponseType.ReadableStream
+                        : ResponseType.ArrayBuffer)).then((stream) => parse(stream, { src: file, ...options }));
         }
         else {
             stream = input;
@@ -323,18 +324,19 @@ async function parseInput(stream, options) {
  * Example:
  *
  * ```ts
+ * import {transform} from '@tbela99/css-parser/web';
  *
- *  import {transform} from '@tbela99/css-parser/web';
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
  *
- *  // css string
- *  let result = await transform(css);
- *  console.log(result.code);
+ * // css string
+ * let result = await transform(css);
+ * console.log(result.code);
  *
- *  // using readable stream
- *  const response = await fetch('https://docs.deno.com/styles.css');
- *  result = await transform(response.body, {beautify: true});
+ * // using readable stream
+ * const response = await fetch('https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css');
+ * result = await transform(response.body, {beautify: true});
  *
- *  console.log(result.code);
+ * console.log(result.code);
  * ```
  * @param args
  */
@@ -350,17 +352,19 @@ async function transform(...args) {
         const { file, input, ...opt } = args[0];
         options = opt;
         if (file != null) {
-            return Promise.resolve((options.load != null
+            return Promise.resolve(options.load != null
                 ? options.load(file, "", options.asStream ?? false)
                 : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-                    load(file, "", options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer))).then((stream) => transform(stream, { src: file, ...options }));
+                    load(file, "", options.asStream
+                        ? ResponseType.ReadableStream
+                        : ResponseType.ArrayBuffer)).then((stream) => transform(stream, { src: file, ...options }));
         }
         else {
             stream = input;
         }
     }
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), removeEmpty: true, removeCharset: true, ...options };
+    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
     const startTime = performance.now();
     return parseInput(stream, options).then((parseResult) => {
         let mapping = null;
@@ -373,10 +377,7 @@ async function transform(...args) {
             importMapping = parseResult.importMapping;
         }
         // ast already expanded by parse
-        const rendered = render(parseResult.arena, parseResult.ast, {
-            ...options,
-            expandNestingRules: false,
-        }, mapping != null ? { mapping, importMapping } : null);
+        const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(options), mapping != null ? { mapping, importMapping } : null);
         return new TransformResult(parseResult, rendered, {
             bytesOut: RenderResult.codeLength(rendered),
             ...parseResult.stats,
