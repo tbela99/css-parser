@@ -8,6 +8,7 @@ import { equalsIgnoreCase } from "../../parser/utils/text.ts";
 import { colorTypeKey, colorTypeOf } from "./utils/color-type.ts";
 import { getColorComponents } from "./utils/components.ts";
 import { ValueWalker } from "../../ast/walk.ts";
+import { renderValue } from "../../node.ts";
 
 type RGBKeyType = "r" | "g" | "b" | "alpha";
 type HSLKeyType = "h" | "s" | "l" | "alpha";
@@ -61,9 +62,7 @@ export function parseRelativeColorComponents(
     // colorFuncColorSpace x,y,z or r,g,b
     const names: string = relativeKeys.startsWith("xyz")
         ? "xyz"
-        : ["rgb", ...predefinedRgbColorSpaces].some((t) =>
-                equalsIgnoreCase(t, relativeKeys),
-            )
+        : ["rgb", ...predefinedRgbColorSpaces].some((t) => equalsIgnoreCase(t, relativeKeys))
           ? "rgb"
           : relativeKeys.slice(-3);
 
@@ -144,11 +143,7 @@ export function parseRelativeColorComponents(
         }
     }
 
-    const converted: Token | null = convertColor(
-        arena,
-        original,
-        colorTypeOf(relativeKeys) ?? ColorType.NONE,
-    );
+    const converted: Token | null = convertColor(arena, original, colorTypeOf(relativeKeys) ?? ColorType.NONE);
 
     if (converted == null) {
         return null;
@@ -172,7 +167,8 @@ export function parseRelativeColorComponents(
         alpha:
             alpha == null
                 ? numberToken(arena, 1, b)
-                : arena.dataTypes[alpha] === EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[alpha]) === "none"
+                : arena.dataTypes[alpha] === EnumToken.IdenTokenType &&
+                    arena.resolveString(arena.stringValue[alpha]) === "none"
                   ? numberToken(arena, 0, alpha)
                   : arena.dataTypes[alpha] === EnumToken.PercentageTokenType
                     ? numberToken(arena, getNumber(arena, alpha), alpha)
@@ -188,7 +184,8 @@ export function parseRelativeColorComponents(
             arena,
             aExp == null
                 ? numberToken(arena, 1, bExp)
-                : arena.dataTypes[aExp] === EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[aExp]) === "none"
+                : arena.dataTypes[aExp] === EnumToken.IdenTokenType &&
+                    arena.resolveString(arena.stringValue[aExp]) === "none"
                   ? numberToken(arena, 0, aExp)
                   : aExp,
         ),
@@ -263,24 +260,38 @@ function computeComponentValue(
         if ("h" in object) {
             // inlined: arena.walkValues([object.h as Token])
             for (const k of new ValueWalker(arena, [object.h as Token])) {
+                // if it is a math function, ensure all arguments are compatible
+                if (arena.dataTypes[k] === EnumToken.MathFunctionTokenType) {
+                    for (const t of arena.tokens(k)) {
+                        switch (arena.dataTypes[t]) {
+                            case EnumToken.PercentageTokenType:
+                            case EnumToken.AngleTokenType:
+                                return null;
+                        }
+                    }
+                }
+
                 normalizeHueValue(arena, k);
             }
         }
     }
 
+    let k: RelativeColorTypes;
+
     for (const [key, exp] of Object.entries(expr)) {
+        k = arena.resolveString(arena.stringValue[exp]) as RelativeColorTypes;
+
         if (
             arena.dataTypes[exp] === EnumToken.NumberTokenType ||
             arena.dataTypes[exp] === EnumToken.PercentageTokenType ||
             arena.dataTypes[exp] === EnumToken.AngleTokenType ||
             arena.dataTypes[exp] === EnumToken.LengthTokenType
         ) {
-        } else if (arena.dataTypes[exp] === EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[exp]) in values) {
-            expr[<RelativeColorTypes>key] = values[<RelativeColorTypes>arena.resolveString(arena.stringValue[exp])] as Token;
+        } else if (arena.dataTypes[exp] === EnumToken.IdenTokenType && values[k] != null) {
+            expr[<RelativeColorTypes>key] = values[k] as Token;
         } else if (
             arena.dataTypes[exp] === EnumToken.MathFunctionTokenType ||
-            (arena.dataTypes[exp] === EnumToken.FunctionTokenType &&
-                mathFuncs.includes(arena.resolveString(arena.stringValue[exp])))
+            (arena.dataTypes[exp] === EnumToken.FunctionTokenType && mathFuncs.includes(k))
         ) {
             // inlined: arena.walkValues(arena.tokens(exp))
             for (const value of new ValueWalker(arena, arena.tokens(exp))) {
@@ -302,9 +313,9 @@ function computeComponentValue(
 
             const result: Token[] =
                 (arena.dataTypes[exp] === EnumToken.MathFunctionTokenType ||
-                    (arena.dataTypes[exp] === EnumToken.FunctionTokenType &&
-                        mathFuncs.includes(arena.resolveString(arena.stringValue[exp])))) &&
-                arena.resolveString(arena.stringValue[exp]) !== "calc"
+                    (arena.dataTypes[exp] === EnumToken.FunctionTokenType && mathFuncs.includes(k))) &&
+                // @ts-ignore
+                k !== "calc"
                     ? (evaluateFunc(arena, exp) as Token[])
                     : evaluate(arena, arena.tokens(exp));
 

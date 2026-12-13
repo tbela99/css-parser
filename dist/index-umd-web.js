@@ -18185,6 +18185,13 @@
         }
         return groups.map((group) => shortestSum(arena, group, sumTerms));
     }
+    /**
+     *
+     * @param arena
+     * @param a
+     * @param b
+     * @returns
+     */
     function canConvertUnits(arena, a, b) {
         if (arena.dataTypes[a] !== arena.dataTypes[b]) {
             return false;
@@ -21215,7 +21222,8 @@
             // @ts-ignore
             alpha: alpha == null
                 ? numberToken(arena, 1, b)
-                : arena.dataTypes[alpha] === exports.EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[alpha]) === "none"
+                : arena.dataTypes[alpha] === exports.EnumToken.IdenTokenType &&
+                    arena.resolveString(arena.stringValue[alpha]) === "none"
                     ? numberToken(arena, 0, alpha)
                     : arena.dataTypes[alpha] === exports.EnumToken.PercentageTokenType
                         ? numberToken(arena, getNumber(arena, alpha), alpha)
@@ -21228,7 +21236,8 @@
             // @ts-ignore
             alpha: getValue(arena, aExp == null
                 ? numberToken(arena, 1, bExp)
-                : arena.dataTypes[aExp] === exports.EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[aExp]) === "none"
+                : arena.dataTypes[aExp] === exports.EnumToken.IdenTokenType &&
+                    arena.resolveString(arena.stringValue[aExp]) === "none"
                     ? numberToken(arena, 0, aExp)
                     : aExp),
         };
@@ -21287,21 +21296,32 @@
             if ("h" in object) {
                 // inlined: arena.walkValues([object.h as Token])
                 for (const k of new ValueWalker(arena, [object.h])) {
+                    // if it is a math function, ensure all arguments are compatible
+                    if (arena.dataTypes[k] === exports.EnumToken.MathFunctionTokenType) {
+                        for (const t of arena.tokens(k)) {
+                            switch (arena.dataTypes[t]) {
+                                case exports.EnumToken.PercentageTokenType:
+                                case exports.EnumToken.AngleTokenType:
+                                    return null;
+                            }
+                        }
+                    }
                     normalizeHueValue(arena, k);
                 }
             }
         }
+        let k;
         for (const [key, exp] of Object.entries(expr)) {
+            k = arena.resolveString(arena.stringValue[exp]);
             if (arena.dataTypes[exp] === exports.EnumToken.NumberTokenType ||
                 arena.dataTypes[exp] === exports.EnumToken.PercentageTokenType ||
                 arena.dataTypes[exp] === exports.EnumToken.AngleTokenType ||
                 arena.dataTypes[exp] === exports.EnumToken.LengthTokenType) ;
-            else if (arena.dataTypes[exp] === exports.EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[exp]) in values) {
-                expr[key] = values[arena.resolveString(arena.stringValue[exp])];
+            else if (arena.dataTypes[exp] === exports.EnumToken.IdenTokenType && values[k] != null) {
+                expr[key] = values[k];
             }
             else if (arena.dataTypes[exp] === exports.EnumToken.MathFunctionTokenType ||
-                (arena.dataTypes[exp] === exports.EnumToken.FunctionTokenType &&
-                    mathFuncs.includes(arena.resolveString(arena.stringValue[exp])))) {
+                (arena.dataTypes[exp] === exports.EnumToken.FunctionTokenType && mathFuncs.includes(k))) {
                 // inlined: arena.walkValues(arena.tokens(exp))
                 for (const value of new ValueWalker(arena, arena.tokens(exp))) {
                     if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType) {
@@ -21319,9 +21339,9 @@
                     }
                 }
                 const result = (arena.dataTypes[exp] === exports.EnumToken.MathFunctionTokenType ||
-                    (arena.dataTypes[exp] === exports.EnumToken.FunctionTokenType &&
-                        mathFuncs.includes(arena.resolveString(arena.stringValue[exp])))) &&
-                    arena.resolveString(arena.stringValue[exp]) !== "calc"
+                    (arena.dataTypes[exp] === exports.EnumToken.FunctionTokenType && mathFuncs.includes(k))) &&
+                    // @ts-ignore
+                    k !== "calc"
                     ? evaluateFunc(arena, exp)
                     : evaluate$1(arena, arena.tokens(exp));
                 if (result.length === 1 && arena.dataTypes[result[0]] !== exports.EnumToken.BinaryExpressionTokenType) {

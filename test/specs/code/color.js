@@ -305,13 +305,14 @@ color: hsl(from green calc(h * 2) s l / calc(alpha / 2))
         });
 
         it("relative color hue math with nested functions", function () {
-            expect(transformSync(".a{color:lch(from red l c min(h,10deg))}").code).equals(".a{color:#ff006a}");
-            expect(transformSync(".b{color:lch(from red l c calc(min(h,max(10deg,.1turn))))}").code).equals(".b{color:#ff001b}");
-            expect(transformSync(".c{color:lch(from red l c min(h,.1rad))}").code).equals(".c{color:#ff0076}");
-            expect(transformSync(".d{color:lch(from red l c min(h,10grad))}").code).equals(".d{color:#ff006d}");
+            expect(transformSync(".a{color:lch(from red l c min(h,10))}").code).equals(".a{color:#ff006a}");
+            expect(transformSync(".a{color:lch(from red l c min(h,10deg))}").code).equals(".a{color:lch(from red l c min(h,10deg))}");
+            expect(transformSync(".b{color:lch(from red l c calc(min(h,max(10deg,.1turn))))}").code).equals(".b{color:lch(from red l c min(h,max(10deg,36deg)))}");
+            expect(transformSync(".c{color:lch(from red l c min(h,.1rad))}").code).equals(".c{color:lch(from red l c min(h,.1rad))}");
+            expect(transformSync(".d{color:lch(from red l c min(h,10grad))}").code).equals(".d{color:lch(from red l c min(h,9deg))}");
             expect(
                 transformSync(".e{color:lch(from red l c min(h / 6, 10deg))}", { convertColor: ColorType.LCH }).code,
-            ).equals(".e{color:lch(54.290541 106.837182 6.809609)}");
+            ).equals(".e{color:lch(from lch(54.290541 106.837182 40.857657) l c min(h/6,10deg))}");
         });
 
         it("relative color calc() and var() #25", function () {

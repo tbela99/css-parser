@@ -290,6 +290,13 @@ function mergeCompatibleValues(arena, values, sumTerms) {
     }
     return groups.map((group) => shortestSum(arena, group, sumTerms));
 }
+/**
+ *
+ * @param arena
+ * @param a
+ * @param b
+ * @returns
+ */
 function canConvertUnits(arena, a, b) {
     if (arena.dataTypes[a] !== arena.dataTypes[b]) {
         return false;

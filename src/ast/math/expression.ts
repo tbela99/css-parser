@@ -388,6 +388,14 @@ function mergeCompatibleValues(arena: AstArena, values: Token[], sumTerms: Token
     return groups.map((group: Token[]): Token => shortestSum(arena, group, sumTerms));
 }
 
+
+/**
+ * 
+ * @param arena 
+ * @param a 
+ * @param b 
+ * @returns 
+ */
 function canConvertUnits(arena: AstArena, a: Token, b: Token): boolean {
     if (arena.dataTypes[a] !== arena.dataTypes[b]) {
         return false;

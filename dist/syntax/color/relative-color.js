@@ -119,7 +119,8 @@ function parseRelativeColorComponents(arena, relativeKeys, original, rExp, gExp,
         // @ts-ignore
         alpha: alpha == null
             ? numberToken(arena, 1, b)
-            : arena.dataTypes[alpha] === EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[alpha]) === "none"
+            : arena.dataTypes[alpha] === EnumToken.IdenTokenType &&
+                arena.resolveString(arena.stringValue[alpha]) === "none"
                 ? numberToken(arena, 0, alpha)
                 : arena.dataTypes[alpha] === EnumToken.PercentageTokenType
                     ? numberToken(arena, getNumber(arena, alpha), alpha)
@@ -132,7 +133,8 @@ function parseRelativeColorComponents(arena, relativeKeys, original, rExp, gExp,
         // @ts-ignore
         alpha: getValue(arena, aExp == null
             ? numberToken(arena, 1, bExp)
-            : arena.dataTypes[aExp] === EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[aExp]) === "none"
+            : arena.dataTypes[aExp] === EnumToken.IdenTokenType &&
+                arena.resolveString(arena.stringValue[aExp]) === "none"
                 ? numberToken(arena, 0, aExp)
                 : aExp),
     };
@@ -191,21 +193,32 @@ function computeComponentValue(arena, expr, values) {
         if ("h" in object) {
             // inlined: arena.walkValues([object.h as Token])
             for (const k of new ValueWalker(arena, [object.h])) {
+                // if it is a math function, ensure all arguments are compatible
+                if (arena.dataTypes[k] === EnumToken.MathFunctionTokenType) {
+                    for (const t of arena.tokens(k)) {
+                        switch (arena.dataTypes[t]) {
+                            case EnumToken.PercentageTokenType:
+                            case EnumToken.AngleTokenType:
+                                return null;
+                        }
+                    }
+                }
                 normalizeHueValue(arena, k);
             }
         }
     }
+    let k;
     for (const [key, exp] of Object.entries(expr)) {
+        k = arena.resolveString(arena.stringValue[exp]);
         if (arena.dataTypes[exp] === EnumToken.NumberTokenType ||
             arena.dataTypes[exp] === EnumToken.PercentageTokenType ||
             arena.dataTypes[exp] === EnumToken.AngleTokenType ||
             arena.dataTypes[exp] === EnumToken.LengthTokenType) ;
-        else if (arena.dataTypes[exp] === EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[exp]) in values) {
-            expr[key] = values[arena.resolveString(arena.stringValue[exp])];
+        else if (arena.dataTypes[exp] === EnumToken.IdenTokenType && values[k] != null) {
+            expr[key] = values[k];
         }
         else if (arena.dataTypes[exp] === EnumToken.MathFunctionTokenType ||
-            (arena.dataTypes[exp] === EnumToken.FunctionTokenType &&
-                mathFuncs.includes(arena.resolveString(arena.stringValue[exp])))) {
+            (arena.dataTypes[exp] === EnumToken.FunctionTokenType && mathFuncs.includes(k))) {
             // inlined: arena.walkValues(arena.tokens(exp))
             for (const value of new ValueWalker(arena, arena.tokens(exp))) {
                 if (arena.dataTypes[value] === EnumToken.IdenTokenType) {
@@ -223,9 +236,9 @@ function computeComponentValue(arena, expr, values) {
                 }
             }
             const result = (arena.dataTypes[exp] === EnumToken.MathFunctionTokenType ||
-                (arena.dataTypes[exp] === EnumToken.FunctionTokenType &&
-                    mathFuncs.includes(arena.resolveString(arena.stringValue[exp])))) &&
-                arena.resolveString(arena.stringValue[exp]) !== "calc"
+                (arena.dataTypes[exp] === EnumToken.FunctionTokenType && mathFuncs.includes(k))) &&
+                // @ts-ignore
+                k !== "calc"
                 ? evaluateFunc(arena, exp)
                 : evaluate(arena, arena.tokens(exp));
             if (result.length === 1 && arena.dataTypes[result[0]] !== EnumToken.BinaryExpressionTokenType) {
