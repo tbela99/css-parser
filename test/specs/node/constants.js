@@ -5,18 +5,19 @@ import { readFile } from "node:fs/promises";
 
 export function run(describe, expect, it, dirname) {
     describe("syntax update script constants", function () {
-        const root = dirname(new URL(import.meta.url).pathname) + "/../../../";
+        // a URL, not a path: the pathname of a file URL is not a path on Windows (`/D:/a/...`)
+        const root = new URL("../../../", import.meta.url);
         let module = null;
 
         before(async function () {
             try {
-                module = await import(root + "scripts/constants.ts");
+                module = await import(new URL("scripts/constants.ts", root).href);
             } catch (error) {
                 this.skip();
             }
         });
 
-        const readJson = async (path) => JSON.parse(await readFile(root + path, "utf8"));
+        const readJson = async (path) => JSON.parse(await readFile(new URL(path, root), "utf8"));
 
         /**
          * a module of the color-name package, see parseColorNames()
