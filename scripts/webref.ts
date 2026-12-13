@@ -1,11 +1,21 @@
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import localPatch from "./local-patch.json" with { type: "json" };
+import { info, summary, warn } from "./terminal.ts";
+import {
+    buildConstants,
+    colorNamesUrl,
+    type ConstantsFile,
+    type ConstantsPatch,
+    parseColorNames,
+    splitTopLevelAlternatives,
+    summarizeConstantsChanges,
+} from "./constants.ts";
 
 // syntax definitions of the W3C Webref repository: the consolidated css definitions of the @webref/css package
 // (https://github.com/w3c/webref/tree/main/packages/css), pulled from the remote url. the definitions of the levels of a
 // spec and their extensions are merged (the latest level is used). a new version of the package may introduce breaking
 // changes: the version is updated manually
-const webrefUrl = "https://cdn.jsdelivr.net/npm/@webref/css@8.8.1/css.json";
+const webrefUrl = "https://cdn.jsdelivr.net/npm/@webref/css@8.8.2/css.json";
 // the renamed properties are renamed by the parser (renamedStandardProperties), they are updated manually
 const renamedPropertiesFile = import.meta.dirname! + "/../src/syntax/syntax.ts";
 // the csstree patch, written for mdn-data. the version is pinned: the generated syntax file must not change when a new
@@ -123,7 +133,7 @@ const renamedMissing: Set<string> = new Set();
 for (const atRule of webref.atrules ?? []) {
     // the scoped at-rules (`@swash` for `@font-feature-values`) are stored with the other at-rules
     if (atRule.syntax == null) {
-        console.error(`>> skipping at-rule without syntax >> ${atRule.name}`);
+        warn(`>> skipping at-rule without syntax >> ${atRule.name}`);
         continue;
     }
 
@@ -161,13 +171,13 @@ for (const property of webref.properties ?? []) {
 
         // the other legacy name aliases are renamed properties (`word-wrap` is a legacy name alias of `overflow-wrap`):
         // they are not added, the parser renames them (renamedStandardProperties)
-        console.error(`>> renamed property >> ${property.name} >> ${property.legacyAliasOf}`);
+        info(`>> renamed property >> ${property.name} >> ${property.legacyAliasOf}`);
         renamed.declarations![property.name] = property.legacyAliasOf;
         continue;
     }
 
     if (property.syntax == null) {
-        console.error(`>> skipping property without syntax >> ${property.name}`);
+        warn(`>> skipping property without syntax >> ${property.name}`);
         continue;
     }
 
@@ -237,7 +247,7 @@ normalizeAtRuleForms();
 
 for (const [name, declaration] of Object.entries(json.declarations as Record<string, { alias?: string }>)) {
     if (declaration.alias != null && !(declaration.alias in json.declarations)) {
-        console.error(`>> alias of an undefined property >> ${name} >> ${declaration.alias}`);
+        warn(`>> alias of an undefined property >> ${name} >> ${declaration.alias}`);
     }
 }
 
@@ -261,55 +271,38 @@ const previousOrigins: Origins = await readFile(originsFile, "utf8").then(
     () => createOrigins(),
 );
 
+// the constants derived from the syntax file and from the local patch (color functions, color spaces, named colors,
+// vendor prefixed aliases), read by src/syntax/constants.ts. they are updated every time the syntax file is updated,
+// see scripts/constants.ts
+const constantsFile: string = outputDirectory + "/constants.json";
+const previousConstants: Partial<ConstantsFile> | null = await readFile(constantsFile, "utf8").then(
+    (content: string) => JSON.parse(content) as Partial<ConstantsFile>,
+    () => null,
+);
+const constants: ConstantsFile = buildConstants(
+    json,
+    localPatch as ConstantsPatch,
+    parseColorNames(await fetchText(colorNamesUrl)),
+);
+
 await writeFile(outputFile, JSON.stringify(json));
 await writeFile(originsFile, serializeOrigins(collectOrigins(json as SyntaxFile, origins)));
+await writeFile(constantsFile, JSON.stringify(constants, null, 2) + "\n");
 
-const summary: string = await summarizeChanges(previous, json as SyntaxFile, previousOrigins, renamed);
+const constantsChanges: string[] = summarizeConstantsChanges(previousConstants, constants);
+const report: string = [
+    (await summarizeChanges(previous, json as SyntaxFile, previousOrigins, renamed)).replace(
+        /\nno changes$/,
+        constantsChanges.length > 0 ? "\nno syntax changes" : "\nno changes",
+    ),
+    ...constantsChanges,
+].join("\n");
 
-console.log(summary);
+summary(report);
 
-if (previous != null && summary.includes("\n### ")) {
-    await appendFile(changesFile, summary + "\n\n");
-    console.error(`>> syntax changes appended to ${changesFile}`);
-}
-
-/**
- * split a syntax at its top level `|`: the `|` inside `[ ]`, `( )` and `{ }` are not separators
- * @param syntax
- */
-function splitTopLevelAlternatives(syntax: string): string[] {
-    const parts: string[] = [];
-    let depth: number = 0;
-    let start: number = 0;
-    let quote: string | null = null;
-
-    for (let i = 0; i < syntax.length; i++) {
-        const char: string = syntax.charAt(i);
-
-        if (quote != null) {
-            if (char === quote) {
-                quote = null;
-            }
-        } else if (char === "'" || char === '"') {
-            quote = char;
-        } else if (char === "[" || char === "(" || char === "{") {
-            depth++;
-        } else if (char === "]" || char === ")" || char === "}") {
-            depth--;
-        } else if (
-            char === "|" &&
-            depth === 0 &&
-            syntax.charAt(i - 1) !== "|" &&
-            syntax.charAt(i + 1) !== "|"
-        ) {
-            parts.push(syntax.slice(start, i).trim());
-            start = i + 1;
-        }
-    }
-
-    parts.push(syntax.slice(start).trim());
-
-    return parts;
+if (previous != null && report.includes("\n### ")) {
+    await appendFile(changesFile, report + "\n\n");
+    info(`>> syntax changes appended to ${changesFile}`);
 }
 
 /**
@@ -337,7 +330,7 @@ function normalizeAtRuleForms(): void {
 
         for (const form of forms) {
             if (form !== kept) {
-                console.error(`>> at-rule form not validated >> ${name} >> ${form}`);
+                warn(`>> at-rule form not validated >> ${name} >> ${form}`);
             }
         }
     }
@@ -355,6 +348,20 @@ async function fetchJson(url: string): Promise<unknown> {
     }
 
     return response.json();
+}
+
+/**
+ * fetch a text file
+ * @param url
+ */
+async function fetchText(url: string): Promise<string> {
+    const response: Response = await fetch(url, fetchInit);
+
+    if (!response.ok) {
+        throw new Error(`${url}: ${response.status} ${response.statusText}`);
+    }
+
+    return response.text();
 }
 
 /**
@@ -422,10 +429,10 @@ async function checkRenamedProperties() {
 
     for (const [name, target] of Object.entries(renamed.declarations!)) {
         if (!known.has(name)) {
-            console.error(`>> renamed property missing from renamedStandardProperties >> ${name} >> ${target}`);
+            warn(`>> renamed property missing from renamedStandardProperties >> ${name} >> ${target}`);
             renamedMissing.add(name);
         } else if (known.get(name) != target) {
-            console.error(
+            warn(
                 `>> renamed property with another target in renamedStandardProperties >> ${name} >> ${target} >> ${known.get(name)}`,
             );
         }
@@ -433,7 +440,7 @@ async function checkRenamedProperties() {
 
     for (const [name, target] of known) {
         if (/^-[a-z]+-/.test(name)) {
-            console.error(`>> vendor prefixed property renamed by renamedStandardProperties >> ${name} >> ${target}`);
+            warn(`>> vendor prefixed property renamed by renamedStandardProperties >> ${name} >> ${target}`);
         }
     }
 }
@@ -621,11 +628,11 @@ function resolveScopedDefinitions() {
             }
 
             if (inline(definition)) {
-                console.error(
+                info(
                     `>> inlining scoped definition >> ${name} >> ${definition.scope.group} ${definition.scope.name}`,
                 );
             } else {
-                console.error(
+                warn(
                     `>> ignoring scoped definition >> ${name} >> ${definition.scope.group} ${definition.scope.name} >> ${definition.syntax}`,
                 );
             }
@@ -670,12 +677,12 @@ function applyPatches(replace: boolean, url: string, ...patches: PatchSyntax[]) 
             }
 
             if (localPatch.skipped.some((t) => key.slice(1).startsWith(t))) {
-                console.error(`>> skipping at-rule >> ${key}`);
+                info(`>> skipping at-rule >> ${key}`);
                 continue;
             }
 
             if (replace || !(key in json.atRules) || json.atRules[key].syntax == null) {
-                console.error(`>> adding at-rule >> ${key}`);
+                info(`>> adding at-rule >> ${key}`);
                 json.atRules[key] = { syntax: value.syntax };
                 origins.atRules[key] = url;
 
@@ -691,7 +698,7 @@ function applyPatches(replace: boolean, url: string, ...patches: PatchSyntax[]) 
 
         for (const [key, value] of Object.entries(patch.properties)) {
             if (localPatch.skipped.some((t) => key.startsWith(t))) {
-                console.error(`>> skipping property >> ${key}`);
+                info(`>> skipping property >> ${key}`);
                 continue;
             }
 
@@ -702,24 +709,24 @@ function applyPatches(replace: boolean, url: string, ...patches: PatchSyntax[]) 
             }
 
             if (!(key in json.declarations)) {
-                console.error(`>> adding declarations >> ${key}`);
+                info(`>> adding declarations >> ${key}`);
                 json.declarations[key] = { syntax: value.syntax };
                 origins.declarations[key] = url;
             } else if (isExtension(value)) {
-                console.error(`>> extending declaration syntax >> ${key}`);
+                info(`>> extending declaration syntax >> ${key}`);
                 json.declarations[key].syntax += " " + value.syntax;
             } else if (replace) {
-                console.error(`>> replacing declaration syntax >> ${key}`);
+                info(`>> replacing declaration syntax >> ${key}`);
                 json.declarations[key] = { syntax: " " + value.syntax };
                 origins.declarations[key] = url;
             } else {
-                console.error(`>> keeping webref declaration syntax >> ${key}`);
+                info(`>> keeping webref declaration syntax >> ${key}`);
             }
         }
 
         for (const [key, value] of Object.entries(patch.types)) {
             if (localPatch.skipped.some((t) => key.startsWith(t))) {
-                console.error(`>> skipping type >> ${key}`);
+                info(`>> skipping type >> ${key}`);
                 continue;
             }
 
@@ -727,18 +734,18 @@ function applyPatches(replace: boolean, url: string, ...patches: PatchSyntax[]) 
             const type: ParsedSyntax | null = findTypeSyntax(key);
 
             if (type == null) {
-                console.error(`>> adding type syntax >> ${key}`);
+                info(`>> adding type syntax >> ${key}`);
                 json.syntaxes[key] = { syntax: value.syntax };
                 origins.types[originName("types", key)] = url;
             } else if (isExtension(value)) {
-                console.error(`>> extending type syntax >> ${key} >> ${JSON.stringify(value)}`);
+                info(`>> extending type syntax >> ${key} >> ${JSON.stringify(value)}`);
                 type.syntax += " " + value.syntax;
             } else if (replace) {
-                console.error(`>> replacing type syntax >> ${key} >> ${JSON.stringify(value)}`);
+                info(`>> replacing type syntax >> ${key} >> ${JSON.stringify(value)}`);
                 type.syntax = value.syntax;
                 origins.types[originName("types", key)] = url;
             } else {
-                console.error(`>> keeping webref type syntax >> ${key}`);
+                info(`>> keeping webref type syntax >> ${key}`);
             }
         }
 
@@ -747,7 +754,7 @@ function applyPatches(replace: boolean, url: string, ...patches: PatchSyntax[]) 
                 // webref does not provide a syntax for some selectors, or provides a prose one:
                 // `:nth-child(An+B [of S]?)`
                 if (replace || !(key in json.selectors)) {
-                    console.error(`>> adding selector syntax >> ${key}`);
+                    info(`>> adding selector syntax >> ${key}`);
                     json.selectors[key] = { syntax: value.syntax };
                     origins.selectors[key] = url;
                 }
@@ -818,7 +825,7 @@ async function addLegacyDefinitions() {
             continue;
         }
 
-        console.error(`>> adding mdn-data declaration >> ${name}`);
+        info(`>> adding mdn-data declaration >> ${name}`);
         json.declarations[name] = { syntax: property.syntax };
         origins.declarations[name] = legacyUrl + "properties.json";
         added.push(property.syntax);
@@ -830,7 +837,7 @@ async function addLegacyDefinitions() {
             continue;
         }
 
-        console.error(`>> adding mdn-data selector >> ${name}`);
+        info(`>> adding mdn-data selector >> ${name}`);
         json.selectors[name] = { syntax: selector.syntax };
         origins.selectors[name] = legacyUrl + "selectors.json";
     }
@@ -844,7 +851,7 @@ async function addLegacyDefinitions() {
                 continue;
             }
 
-            console.error(`>> adding mdn-data type syntax >> ${name}`);
+            info(`>> adding mdn-data type syntax >> ${name}`);
             json.syntaxes[name] = { syntax: syntaxes[name].syntax };
             origins.types[originName("types", name)] = legacyUrl + "syntaxes.json";
             added.push(syntaxes[name].syntax as string);
@@ -952,7 +959,7 @@ function applyLegacySyntaxes() {
             }
 
             if (localPatch.skipped.some((t: string) => name.startsWith(t))) {
-                console.error(`>> skipping property >> ${name}`);
+                info(`>> skipping property >> ${name}`);
                 continue;
             }
 
@@ -966,7 +973,7 @@ function applyLegacySyntaxes() {
                 urls = [url];
             } else {
                 // the patch provides the syntax of the standard property: there is no legacy syntax
-                console.error(`>> no legacy syntax for the vendor prefixed alias >> ${name} >> ${originLabel(url)}`);
+                warn(`>> no legacy syntax for the vendor prefixed alias >> ${name} >> ${originLabel(url)}`);
                 legacy = null;
                 extensions = [];
                 urls = [];
@@ -974,7 +981,7 @@ function applyLegacySyntaxes() {
         }
 
         if (legacy == null && extensions.length == 0) {
-            console.error(`>> vendor prefixed alias >> ${name} >> ${standard}`);
+            info(`>> vendor prefixed alias >> ${name} >> ${standard}`);
             continue;
         }
 
@@ -984,13 +991,13 @@ function applyLegacySyntaxes() {
 
         const sources: string = [...new Set(urls.map(originLabel))].join(", ");
 
-        console.error(`>> legacy syntax of a vendor prefixed alias >> ${name} >> ${sources}`);
+        info(`>> legacy syntax of a vendor prefixed alias >> ${name} >> ${sources}`);
 
         json.declarations[name] = { syntax };
         origins.declarations[name] = urls.at(-1) as string;
 
         for (const reference of undefinedReferences(syntax)) {
-            console.error(
+            warn(
                 `>> undefined reference in the legacy syntax of a vendor prefixed alias >> ${name} >> ${reference}`,
             );
         }
@@ -1270,7 +1277,7 @@ function collectOrigins(file: SyntaxFile, origins: Origins): Origins {
                 "";
 
             if (result[group][name] == "") {
-                console.error(`>> unknown origin >> ${group} >> ${name}`);
+                warn(`>> unknown origin >> ${group} >> ${name}`);
             }
         }
     }
@@ -1294,7 +1301,7 @@ function legacyOrigins(): Promise<Origins> {
 
         const mdn = async (file: string): Promise<Record<string, any>> =>
             ((await fetchMdn(file).catch((error: Error) => {
-                console.error(`>> legacy mdn-data not available >> ${error.message}`);
+                warn(`>> legacy mdn-data not available >> ${error.message}`);
                 return {};
             })) ?? {}) as Record<string, any>;
 

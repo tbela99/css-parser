@@ -1,5 +1,4 @@
 import { type NativeBufferClass, nativeBufferClass } from "../printer/writer.ts";
-import { fromCodes } from "./utils/codes.ts";
 
 /**
  * css input: the utf-8 encoded css in an ArrayBuffer or in a view of an ArrayBuffer (Uint8Array, Buffer), the preferred
@@ -206,7 +205,7 @@ function scanUtf8(bytes: Uint8Array, content: string | null): Utf8Text | null {
 /**
  * the text of a utf-8 css that is not ascii, read from its bytes: the tokenizer reads the bytes, the offsets of the
  * tokens are byte offsets. the values of the tokens that are interned as ranges of the source are ascii (see
- * `Tokenizer.internValue()`): {@link charCodeAt} and {@link slice} read the bytes like the methods of a string. the
+ * `Tokenizer.internValue()`): they are read from the bytes. the
  * locations of the nodes and the columns of the source maps are utf-16 offsets, see {@link utf16}
  */
 export class Utf8Text {
@@ -238,30 +237,6 @@ export class Utf8Text {
      */
     get isAscii(): boolean {
         return this.positions.length === 0;
-    }
-
-    /**
-     * the number of bytes
-     */
-    get length(): number {
-        return this.bytes.length;
-    }
-
-    /**
-     * the byte at an offset, NaN after the end
-     * @param offset
-     */
-    charCodeAt(offset: number): number {
-        return this.bytes[offset] ?? NaN;
-    }
-
-    /**
-     * the string of a range of ascii bytes
-     * @param start
-     * @param end
-     */
-    slice(start: number, end: number): string {
-        return fromCodes(this.bytes, start, end);
     }
 
     /**

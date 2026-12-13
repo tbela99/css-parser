@@ -2,9 +2,11 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
+import { EnumToken, EnumAstNodeStatus } from './types.js';
+
 /**
  * flags of the header of a serialized token: the fields that follow the header. the header is never negative
  * (8 bits type, 8 bits color type, flags)
@@ -22,6 +24,9 @@ var Field;
     Field[Field["Tokens"] = 2097152] = "Tokens";
     // children list, terminated by an end marker
     Field[Field["Children"] = 4194304] = "Children";
+    // a color token that did not pass validation: a color function whose arguments do not match its syntax is
+    // rendered as written, a valid one is converted
+    Field[Field["ValidationFailed"] = 8388608] = "ValidationFailed";
 })(Field || (Field = {}));
 /**
  * end of a token list or of a children list
@@ -217,6 +222,11 @@ class StructuralMemo {
         if (firstChild !== 0) {
             header |= 4194304 /* Field.Children */;
         }
+        // the validation state of the other tokens and of the nodes is not part of the key
+        if (arena.dataTypes[token] === EnumToken.ColorTokenType &&
+            (arena.flags[token] & EnumAstNodeStatus.ValidationFailed) !== 0) {
+            header |= 8388608 /* Field.ValidationFailed */;
+        }
         buffer[used++] = header;
         hash = Math.imul(hash ^ header, 0x01000193);
         if (name !== 0) {
@@ -350,5 +360,77 @@ function grow(buffer, size) {
     result.set(buffer);
     return result;
 }
+/**
+ * The memos of an arena, shared by everything that uses the arena (the parser, the minifier, the shorthands, the
+ * validation and the renderer) and by the calls that use the same arena. The registry is static, keyed by arena: no
+ * memo is passed with the options or the contexts, the options are not altered.
+ *
+ * The memo keys contain interned string ids: every memo is dropped when the strings of the arena are renumbered
+ * ({@link AstArena.stringEpoch}). The memos that hold node ids (detached template tokens) are dropped when the nodes are
+ * renumbered too ({@link AstArena.nodeEpoch}). The memos are reclaimed with their arena.
+ *
+ * @internal
+ */
+class ArenaMemos {
+    strings;
+    nodes;
+    /**
+     * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
+     * collection when no instance is alive, and the optimized code that depends on it discarded (deoptimized)
+     */
+    static shape = new ArenaMemos({}, {});
+    /**
+     * the memos, by arena
+     */
+    static arenas = new WeakMap();
+    /**
+     * rendered values, by signature of the options that change them (see `renderMemo()` in the printer)
+     */
+    render = new Map();
+    /**
+     * the options of the last render memo lookup and their memo: the tokens of a render are rendered with the same
+     * options object
+     */
+    renderOptions = null;
+    lastRender = null;
+    /**
+     * declaration validations, see {@link ValidationCache}
+     */
+    validation = null;
+    /**
+     * keys, templates and computed shorthands of the declarations: holds node ids, see {@link DeclarationMemo}
+     */
+    declarations = null;
+    /**
+     * minified transform values: holds node ids, see {@link TransformMemo}
+     */
+    transforms = null;
+    /**
+     * @param strings the string ids the memos are valid for
+     * @param nodes the node ids the memos are valid for
+     */
+    constructor(strings, nodes) {
+        this.strings = strings;
+        this.nodes = nodes;
+    }
+    /**
+     * the memos of an arena
+     * @param arena
+     */
+    static of(arena) {
+        let memos = ArenaMemos.arenas.get(arena);
+        if (memos === undefined || memos.strings !== arena.stringEpoch) {
+            memos = new ArenaMemos(arena.stringEpoch, arena.nodeEpoch);
+            ArenaMemos.arenas.set(arena, memos);
+        }
+        else if (memos.nodes !== arena.nodeEpoch) {
+            // the node ids are no longer valid
+            memos.declarations = null;
+            memos.transforms = null;
+            memos.nodes = arena.nodeEpoch;
+        }
+        return memos;
+    }
+}
 
-export { StructuralMemo };
+export { ArenaMemos, StructuralMemo };

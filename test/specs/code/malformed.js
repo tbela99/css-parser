@@ -1,4 +1,4 @@
-import { EnumToken } from "../../../dist/ast/types.js";
+import { EnumToken, Features } from "../../../dist/ast/types.js";
 
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile) {
@@ -157,7 +157,7 @@ color:
 
             return transform(css, {minify: true}).then(result => expect(render(result.arena, result.ast, {
                 minify: false,
-                removeEmpty: true
+                features: Features.DEFAULT
             }).code).equals(``));
         });
 
@@ -171,8 +171,7 @@ color:
 ;
 `;
 
-            return transform(css, {minify: transform,
-                computeTransform: true, resolveImport: true}).then(result => expect(render(result.arena, result.ast, {
+            return transform(css, { features: Features.DEFAULT, minify: transform, resolveImport: true }).then(result => expect(render(result.arena, result.ast, {
                 minify: false,
                 removeComments: false,
                 preserveLicense: true
@@ -192,8 +191,7 @@ color:
 ;
 `;
 
-            return transform(css, {minify: transform,
-                computeTransform: true, resolveImport: true}).then(result => expect(render(result.arena, result.ast, {
+            return transform(css, { features: Features.DEFAULT, minify: transform, resolveImport: true }).then(result => expect(render(result.arena, result.ast, {
                 minify: false,
                 removeComments: false,
                 preserveLicense: true
@@ -210,8 +208,7 @@ color:
 ;
 `;
 
-            return transform(css, {minify: transform,
-                computeTransform: true, resolveImport: true}).then(result => expect(render(result.arena, result.ast, {
+            return transform(css, { features: Features.DEFAULT, minify: transform, resolveImport: true }).then(result => expect(render(result.arena, result.ast, {
                 minify: false,
                 removeComments: false,
                 preserveLicense: true
@@ -244,11 +241,11 @@ color:
 
 `;
 
+            // `none` is not a color: the color is invalid, the declaration is dropped when lenient is false
             return transform(css, {
-                beautify: true
-            }).then(result => expect(result.code).equals(`a:hover {
- color: color-mix(in oklabor,#000,#fff,none)
-}`));
+                beautify: true,
+                lenient: false
+            }).then(result => expect(result.code).equals(``));
         });
         
         it('bad selector #15', async function () {
@@ -260,11 +257,12 @@ color:
 
 `;
 
+            // a custom color space has at least one channel: the color is invalid, the declaration is dropped when
+            // lenient is false
             return transform(css, {
-                beautify: true
-            }).then(result => expect(result.code).equals(`a:hover {
- color: color(--swopc)
-}`));
+                beautify: true,
+                lenient: false
+            }).then(result => expect(result.code).equals(``));
         });
         
         it('generic at-rule #16', async function () {
@@ -384,7 +382,7 @@ color:
                 beautify: true
             }).then(result => expect(result.code).equals(`blockquote:after {
  display: block;
- content: " (source: " attr(cite)") "
+ content: " (source: " attr(cite) ") "
 }`));
         });
         

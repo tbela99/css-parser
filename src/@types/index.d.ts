@@ -7,7 +7,14 @@ import type {
 import type { AstAtRule, AstDeclaration, AstNode, AstRule, AstStyleSheet } from "./ast.d.ts";
 import { SourceMap } from "../printer/sourcemap.ts";
 import type { ParseInfo, PropertyListOptions } from "./parse.d.ts";
-import { ColorType, EnumToken, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions } from "../ast/types.ts";
+import {
+    ColorType,
+    EnumToken,
+    MergeRulesEnum,
+    ModuleCaseTransformEnum,
+    ModuleScopeEnumOptions,
+    Features,
+} from "../ast/types.ts";
 import type { Token } from "./token.d.ts";
 import type { AstArenaNode } from "../ast/arena-node.ts";
 import { FeatureWalkMode } from "../ast/features/type.ts";
@@ -70,12 +77,41 @@ export interface ValidationOptions {
     nestedRule?: boolean;
 
     /**
-     * Enable CSS validation
+     * the handling of the declarations that fail the syntax validation. the declarations used to compute a shorthand,
+     * or to remove a duplicate, are always validated
+     *
+     * - `true`: every declaration is validated. a declaration that fails the validation is marked
+     *   `EnumAstNodeStatus.Invalid` and dropped, an error is reported
+     * - `false` (default): the other declarations are not validated. a declaration that fails the validation is marked
+     *   `EnumAstNodeStatus.ValidationFailed` and preserved
+     *
+     * a declaration that fails the validation never replaces a valid declaration: `color: #321; color: foo(1)` is
+     * `color: #321; color: foo(1)` with `validation: false`, `color: #321` with `validation: true`. a valid declaration
+     * replaces the declarations of the same property that precede it, valid or not: they are removed from the last to
+     * the first without being validated. `width: 2px; width: foo(1); width: 1vh; width: bar` is
+     * `width: 1vh; width: bar` with `validation: false`.
+     *
+     * the custom properties are never dropped by the validation, whatever the values of `validation` and {@link lenient}.
+     * a malformed node is always dropped, a custom property included: `--a: calc(1px +)`.
+     *
+     * enabling the validation has a performance impact: every declaration is matched against the syntax of its
+     * property when it is parsed.
      */
     validation?: boolean;
 
     /**
-     * Lenient validation. retain nodes that failed validation
+     * the handling of the unknown nodes, whatever the value of `validation`: the declarations and the at-rules that have
+     * no syntax definition, the rules whose selector contains an unknown pseudo class or pseudo element, and the
+     * declarations and the at-rules whose value or prelude contains a dimension with an unknown unit (`10foo`)
+     *
+     * - `true` (default): the unknown nodes are preserved (`foo: #333`, `@unknown {}`, `b:foo {}`, `width: 10foo`,
+     *   `@media (width > 10foo) {}`), marked `EnumAstNodeStatus.Unknown`
+     * - `false`: the unknown nodes are rejected, an error is reported. a rule is dropped when its selector contains an
+     *   unknown pseudo: `.a, b:foo {}`
+     *
+     * the known pseudo classes and pseudo elements are listed in the selectors of the syntax definitions. the malformed
+     * nodes are always dropped (a malformed `calc()` expression: `calc(1px +)`), the custom properties that are not
+     * malformed are never dropped.
      */
     lenient?: boolean;
 
@@ -126,6 +162,9 @@ export interface MinifyOptions {
 
     /**
      * enable ast minification
+     *
+     * @deprecated use {@link ParserOptions.features} with {@link Features.MINIFY_AST}. the ast is minified only with
+     * `minify: true`
      */
     minifyAST?: boolean;
     
@@ -134,7 +173,10 @@ export interface MinifyOptions {
      */
     parseColor?: boolean;
     /**
-     * Generate nested rules
+     * Generate nested rules. `false` expands the nested rules, like {@link Features.EXPAND_NESTING_RULES}
+     *
+     * @deprecated use {@link ParserOptions.features}: `nestingRules: false` is {@link Features.EXPAND_NESTING_RULES},
+     * `nestingRules: true` is the default ({@link Features.DEFAULT})
      */
     nestingRules?: boolean;
     /**
@@ -154,6 +196,8 @@ export interface MinifyOptions {
      *
      * ```ts
      * import {transformSync, MergeRulesEnum} from '@tbela99/css-parser';
+     *
+     * const css = `.a { color: red } .b { color: red }`;
      *
      * // the adjacent rules that have the same declarations are merged, the ast is not minified
      * const result = transformSync(css, {minify: false, mergeRules: MergeRulesEnum.Identical});
@@ -175,21 +219,18 @@ export interface MinifyOptions {
      * ```ts
      * import {transformSync} from '@tbela99/css-parser';
      *
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
      * const result = transformSync(css, {fastMode: true});
      * ```
      */
     fastMode?: boolean;
     /**
-     * Optimize the selectors (default `true`): remove the redundant selectors, factor the selectors with `:is()`.
-     * `false` only applies when {@link nestingRules} is `false`: the nesting of the rules reads the optimized selectors.
-     */
-    optimizeSelectors?: boolean;
-    /**
-     * Remove duplicate declarations from the same rule. if passed as a string array, duplicated declarations are removed, except for those in the array
+     * Remove duplicate declarations from the same rule. {@link preserveDeclarations} keeps the declarations of the listed properties when
+     * {@link Features.REMOVE_DUPLICATE_DECLARATIONS} is enabled.
      *
      *
      * ```ts
-     *
      * import {transform} from '@tbela99/css-parser';
      *
      * const css = `
@@ -207,31 +248,64 @@ export interface MinifyOptions {
      *
      *     beautify: true,
      *     validation: true,
-     *     removeDuplicateDeclarations: ['width']
+     *     preserveDeclarations: ['width']
      * }
      * );
      *
      * console.log(result.code);
-     *
      * ```
+     *
+     * the duplicate declarations are removed with {@link Features.REMOVE_DUPLICATE_DECLARATIONS}, set by default.
+     * {@link preserveDeclarations} lists the properties whose duplicate declarations are kept. the boolean values of
+     * `removeDuplicateDeclarations` are deprecated; its string and array values remain supported.
+     *
+     * @deprecated `true` and `false` are deprecated: use {@link ParserOptions.features} with
+     * {@link Features.REMOVE_DUPLICATE_DECLARATIONS}. a string or an array of strings is not deprecated
      */
     removeDuplicateDeclarations?: boolean | string | string[];
     /**
+     * Preserve every declaration of the provided properties when duplicate removal is enabled.
+     *
+     * ```ts
+     * import {transformSync} from '@tbela99/css-parser';
+     *
+     * const result = transformSync('.a { color: red; color: blue; width: 1px; width: 2px }', {
+     *     preserveDeclarations: ['color']
+     * });
+     * // .a{color:red;color:blue;width:2px}
+     * ```
+     */
+    preserveDeclarations?: string | string[];
+    /**
      * Compute shorthand properties
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.COMPUTE_SHORTHAND}
      */
     computeShorthand?: boolean;
     /**
      * Compute css transform functions
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.COMPUTE_TRANSFORM}
      */
     computeTransform?: boolean;
     /**
      * Compute css math functions
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.COMPUTE_CALC_EXPRESSION}
      */
     computeCalcExpression?: boolean;
     /**
      * Inline css variables
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.INLINE_CSS_VARIABLES}
      */
     inlineCssVariables?: boolean;
+    /**
+     * Optimize the selectors: remove the redundant selectors, factor the selectors with `:is()`
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.OPTIMIZE_SELECTORS}
+     */
+    optimizeSelectors?: boolean;
     /**
      * Evaluate css mixins and custom functions: the `@apply` rules are replaced by the body of the mixin they reference,
      * the private variables (`@private`, mixin arguments and the custom properties of the rule) are substituted.
@@ -239,8 +313,7 @@ export interface MinifyOptions {
      * see https://drafts.csswg.org/css-mixins-1/
      *
      * ```ts
-     *
-     * import {transform} from '@tbela99/css-parser';
+     * import {transform, Features} from '@tbela99/css-parser';
      *
      * const css = `
      * @mixin --only-descs(--arg) {
@@ -252,25 +325,35 @@ export interface MinifyOptions {
      * }
      * `;
      *
-     * const result = await transform(css, {evaluateMixins: true, expandNestingRules: true});
+     * const result = await transform(css, {
+     *     features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES,
+     * });
      *
      * console.log(result.code);
      * // .foo,.foo *{color:green}
      * ```
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.MIXINS}
      */
     evaluateMixins?: boolean;
     /**
-     * Keep the mixins and the custom functions once they are evaluated, see {@link evaluateMixins}.
+     * Keep the mixins and the custom functions once they are evaluated, see {@link Features.MIXINS}.
      * By default, the evaluated mixins and custom functions, and the mixins that are not referenced, are dropped and
      * replaced with a comment
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.KEEP_MIXINS}
      */
     keepMixins?: boolean;
     /**
      * Remove empty ast nodes
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_EMPTY_RULES}
      */
     removeEmpty?: boolean;
     /**
      * Remove css prefix
+     *
+     * @deprecated use {@link ParserSyncOptions.features} with {@link Features.REMOVE_PREFIXES}
      */
     removePrefix?: boolean;
     /**
@@ -340,10 +423,9 @@ export declare interface ModuleSyncOptions {
      * - base64url
      *
      * ```typescript
-     *
-     * import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
+     * import {transform} from '@tbela99/css-parser';
      * import type {TransformResult} from '@tbela99/css-parser';
-     * css = `
+     * const css = `
      * :local(.className) {
      *   background: red;
      *   color: yellow;
@@ -355,7 +437,7 @@ export declare interface ModuleSyncOptions {
      * }
      * `;
      *
-     * let result: TransformResult = await transform(css, {
+     * const result: TransformResult = await transform(css, {
      *
      *     beautify:true,
      *     module: {
@@ -442,10 +524,9 @@ export declare interface ModuleAsyncOptions extends Omit<ModuleSyncOptions, "gen
      * - sha512
      *
      * ```typescript
-     *
-     * import {transform, ModuleCaseTransformEnum} from '@tbela99/css-parser';
+     * import {transform} from '@tbela99/css-parser';
      * import type {TransformResult} from '@tbela99/css-parser';
-     * css = `
+     * const css = `
      * :local(.className) {
      *   background: red;
      *   color: yellow;
@@ -457,7 +538,7 @@ export declare interface ModuleAsyncOptions extends Omit<ModuleSyncOptions, "gen
      * }
      * `;
      *
-     * let result: TransformResult = await transform(css, {
+     * const result: TransformResult = await transform(css, {
      *
      *     beautify:true,
      *     module: {
@@ -584,6 +665,8 @@ export declare interface ParserSyncOptions
     src?: string;
     /**
      * Remove at-rule charset
+     *
+     * @deprecated use {@link features} with {@link Features.REMOVE_CHARSET}
      */
     removeCharset?: boolean;
     /**
@@ -594,13 +677,63 @@ export declare interface ParserSyncOptions
     cwd?: string;
     /**
      * Expand nested rules
+     *
+     * @deprecated use {@link features} with {@link Features.EXPAND_NESTING_RULES}
      */
     expandNestingRules?: boolean;
 
     /**
      * Experimental, convert css if() function into legacy syntax.
+     *
+     * @deprecated use {@link features} with {@link Features.IF_SYNTAX}
      */
     expandIfSyntax?: boolean;
+
+    /**
+     * The features of the parser, see {@link Features}: the syntax lowering features (nested rules, `if()`, mixins,
+     * vendor prefixes, hdr colors), the minification features (math functions, shorthands, transform functions,
+     * css variables, selectors) and the cleanup features (ast minification, empty nodes, `@charset`, duplicate
+     * declarations, evaluated mixins). the default is {@link Features.DEFAULT}: the math functions, the shorthands and
+     * the transform functions are computed, the selectors are optimized, the ast is minified, the empty nodes, the
+     * `@charset` at-rules and the duplicate declarations are removed, the other features are opt-in. a flag is added
+     * with `|`, removed with `& ~`. the deprecated options `expandNestingRules`, `nestingRules`, `expandIfSyntax`,
+     * `evaluateMixins`, `removePrefix`, `computeCalcExpression`, `computeShorthand`, `computeTransform`,
+     * `inlineCssVariables`, `optimizeSelectors`, `minifyAST`, `removeEmpty`, `removeCharset`, `keepMixins` and the
+     * boolean values of `removeDuplicateDeclarations` set or clear their flag.
+     *
+     * {@link Features.HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
+     * `color(rec2100-pq …)`, `color(rec2100-hlg …)`, `color(rec2100-linear …)`): a copy of each declaration that contains
+     * an hdr color is inserted before it, its hdr colors converted to {@link hdrColorType}. the browsers that do not
+     * support the hdr colors use the copy. the copy is not removed as a duplicate declaration and its colors are not
+     * converted by {@link RenderOptions.convertColor}. a `color-mix()` that mixes hdr colors is converted when it is
+     * interpolated in an xyz color space: `color-mix(in xyz-d65, jzazbz(.2 .01 -.02), red)`
+     *
+     * ```ts
+     * import {transform, Features} from '@tbela99/css-parser';
+     *
+     * // every feature but the nested rules: the output keeps the css nesting
+     * const result = await transform(`
+     * :root { --accent: color(rec2100-pq .58 .58 .58) }
+     * .card {
+     *     margin: 0 calc(2 * 4px) 0 0;
+     *     border-color: var(--accent);
+     *     & .title { margin-top: 1px; margin-left: 1px; margin-right: 1px; margin-bottom: 1px }
+     * }`, {
+     *     features: Features.ALL & ~Features.EXPAND_NESTING_RULES
+     * });
+     *
+     * console.log(result.code);
+     * // .card{margin:0 8px 0 0;border-color:color(xyz .9442113 .99342986 1.08190249);border-color:color(rec2100-pq .58 .58 .58);& .title{margin:1px}}
+     * ```
+     */
+    features?: Features;
+
+    /**
+     * The color space of the hdr colors converted by {@link Features.HDR_COLORS}. the default is `xyz-d65`
+     * ({@link hdrConversionColorType}): the values are not clamped, the colors brighter than the hdr reference white and
+     * out of the srgb gamut are kept. the colors converted to srgb (hex, `rgb()`, `hsl()`, `hwb()`) are clamped
+     */
+    hdrColorType?: ColorType;
 
     /**
      * Get directory name
@@ -718,11 +851,11 @@ export declare interface ParserOptions extends Omit<ParserSyncOptions, "visitor"
  */
 export declare interface MinifyFeatureOptions {
     /**
-     * Minify features
+     * the registered minify features
      *
      * @private
      */
-    features?: MinifyFeature[];
+    featureList?: MinifyFeature[];
 }
 
 /**
@@ -815,6 +948,7 @@ export declare interface RenderOptions {
      * Remove empty nodes. Empty nodes are removed by default
      *
      * ```ts
+     * import {transform, Features} from '@tbela99/css-parser';
      *
      * const css = `
      * @supports selector(:-ms-input-placeholder) {
@@ -823,14 +957,25 @@ export declare interface RenderOptions {
      *
      * }
      * }`;
-     * const result = await transform(css, {removeEmpty: false});
+     * const result = await transform(css, {features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES});
      * ```
+     *
+     * @deprecated use {@link features} with {@link Features.REMOVE_EMPTY_RULES}
      */
     removeEmpty?: boolean;
     /**
      * Expand nesting rules
+     *
+     * @deprecated use {@link features} with {@link Features.EXPAND_NESTING_RULES}
      */
     expandNestingRules?: boolean;
+    /**
+     * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
+     * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY_RULES}. the other
+     * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY_RULES}
+     * when the output is not minified (`minify: false`)
+     */
+    features?: Features;
     /**
      * Preserve license comments. License comments are comments that start with '/*!'
      */
@@ -852,7 +997,9 @@ export declare interface RenderOptions {
      */
     removeComments?: boolean;
     /**
-     * Convert color to the specified color space. 'true' will convert to HEX
+     * Convert color to the specified color space. 'true' will convert to HEX. the hdr colors (`jzazbz()`, `jzczhz()`,
+     * `ictcp()`, `color(rec2100-pq …)`, …) are converted to {@link ColorType.XYZ_D65} and to the hdr color spaces only:
+     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}
      */
     convertColor?: boolean | ColorType;
     /**
@@ -1081,6 +1228,11 @@ export declare interface VariableScopeInfo {
      * Replaceable
      */
     replaceable: boolean;
+    /**
+     * the variable is still referenced: a declaration is kept as it is written because its substitution produced an
+     * invalid value. the declaration of the variable is not removed
+     */
+    referenced?: boolean;
     /**
      * Declaration node
      */

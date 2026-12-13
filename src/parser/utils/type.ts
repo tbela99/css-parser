@@ -1,7 +1,7 @@
-import { EnumToken } from "../../ast/types.ts";
+import { ColorType, EnumToken } from "../../ast/types.ts";
 import type { PropertyMapType, Token } from "../../@types/index.d.ts";
 import { isFunctionType } from "../../syntax/constants.ts";
-import { isColor } from "../../syntax/syntax.ts";
+import { isColor, isValidColor } from "../../syntax/syntax.ts";
 import type { AstArena } from "../../ast/arena.ts";
 
 const mathTokenTypes: EnumToken[] = [
@@ -29,7 +29,16 @@ const mathTokenTypes: EnumToken[] = [
  * @param properties
  */
 export function matchType(arena: AstArena, val: Token, properties: PropertyMapType): boolean {
-    const typ: EnumToken = arena.dataTypes[val];
+    let typ: EnumToken = arena.dataTypes[val];
+
+    // `light-dark()` whose arguments are not colors is an image: `light-dark(url(a.png), url(b.png))`
+    if (
+        typ === EnumToken.ColorTokenType &&
+        arena.colorType[val] === ColorType.LIGHT_DARK &&
+        !isValidColor(arena, val)
+    ) {
+        typ = EnumToken.ImageFunctionTokenType;
+    }
 
     if (
         (typ === EnumToken.IdenTokenType &&

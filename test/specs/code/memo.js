@@ -71,10 +71,12 @@ width: 10px;
                 input: `.a {\n  content: "a" 10px;\n}\n.b {\n  content: "b c" 10px;\n}\n.c {\n  content: "x";\n}\n.d {\n  content: "y";\n}\n`,
                 src: "v.css",
                 validation: true,
+                lenient: false,
             });
 
-            // the declarations of .b and .d are found in the cache: the errors are rebuilt with their own tokens
-            expect(result.code).equals('.a{content:"a" 10px}.b{content:"b c" 10px}.c{content:"x"}.d{content:"y"}');
+            // the declarations of .b and .d are found in the cache: the errors are rebuilt with their own tokens. the
+            // declarations of .a and .b are not valid: they are dropped (lenient: false)
+            expect(result.code).equals('.c{content:"x"}.d{content:"y"}');
             expect(result.errors.map((error) => [error.action, error.message, error.location])).deep.equals([
                 ["drop", "unexpected token", ["v.css", 2, 16]],
                 ["drop", "unexpected token", ["v.css", 5, 18]],
@@ -139,6 +141,42 @@ width: 10px;
                 expect(toPrecision6(value)).equals(+value.toPrecision(6));
                 expect(toPrecision6(-value)).equals(+(-value).toPrecision(6));
             }
+        });
+    });
+
+    describe("arena memos", function () {
+        it("the renders of an arena with different options are the renders of a new arena #1", function () {
+            const css = `a { border-color: #fffff0; color: rgb(255 0 0 / 50%); background: linear-gradient(to right, #ff0000, blue) }
+/*! license */
+b { margin: 0px 0px; width: calc(1px + 2px) }`;
+            const options = [{}, { minify: false }, { beautify: true }, { convertColor: false }, { convertColor: ColorType.OKLCH }, { removeComments: true }, { removeComments: true, preserveLicense: true }, { minifyValues: false }, {}];
+            const shared = parseSync(css, { minify: false });
+
+            for (const option of options) {
+                const fresh = parseSync(css, { minify: false });
+
+                expect(render(shared.arena, shared.ast, option).code).equals(render(fresh.arena, fresh.ast, option).code);
+            }
+        });
+
+        it("a converted color is not modified #2", function () {
+            const result = parseSync(`a { border-color: #fffff0 }`, { minify: false });
+
+            expect(render(result.arena, result.ast, {}).code).equals("a{border-color:ivory}");
+            expect(render(result.arena, result.ast, { convertColor: false }).code).equals("a{border-color:#fffff0}");
+        });
+
+        it("the identical colors are checked once, the errors are reported for each of them #3", function () {
+            const result = transformSync(`a { color: rgb(300 0 0 / 2 3) } b { color: rgb(300 0 0 / 2 3) } c { background: color-mix(in srgb, red, rgb(1 2)) } d { background: color-mix(in srgb, red, rgb(1 2)) }`);
+
+            expect(result.errors.map((error) => error.message)).deep.equals([
+                "invalid number of arguments in rgb()",
+                "invalid number of arguments in rgb()",
+                "invalid number of arguments in rgb()",
+                "invalid color in color-mix()",
+                "invalid number of arguments in rgb()",
+                "invalid color in color-mix()",
+            ]);
         });
     });
 }

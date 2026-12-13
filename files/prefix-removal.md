@@ -1,12 +1,13 @@
 ---
 title: Prefix Removal
+description: "Remove the vendor prefixes of properties, values, selectors and at-rules with CSS-Parser and Features.REMOVE_PREFIXES."
 group: Documents
 category: Guides
 ---
 
 ## Prefix Removal
 
-Vendor prefixes can be removed by enabling the `removePrefix` flag.
+Vendor prefixes are removed with the `Features.REMOVE_PREFIXES` flag: `{features: Features.DEFAULT | Features.REMOVE_PREFIXES}`.
 
 ```ts   
 
@@ -118,9 +119,9 @@ const css = `
 
 `;
 const result = await transformSync(css, {
+            features: Features.DEFAULT | Features.REMOVE_PREFIXES,
 
-            beautify: true,
-            removePrefix: true
+            beautify: true
         }
 );
 
@@ -170,13 +171,13 @@ Output:
  grid-area: 1/1/auto/2
 }
 .page-title {
- grid-area: 2/1/auto/auto
+ grid-area: 2/1
 }
 .main-content {
- grid-area: 3/1/auto/auto
+ grid-area: 3/1
 }
 .sidebar {
- grid-area: 2/2/2/auto
+ grid-area: 2/2/2
 }
 .footer {
  grid-area: 4/1/auto/2
@@ -184,4 +185,4 @@ Output:
 ```
 
 ------
-[← Syntax Lowering](./syntax-lowering.md) | [Ast Manipulation →](./ast.md) 
+[← Custom Functions](./custom-functions.md) | [Ast Manipulation →](./ast.md) 

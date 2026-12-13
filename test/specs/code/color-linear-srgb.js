@@ -255,10 +255,7 @@ export function run(describe, expect, it, transform, parse, render) {
                             typ: EnumToken.LiteralTokenType,
                             val: "/"
                         },
-                        {
-                            typ: EnumToken.PercentageTokenType,
-                            val: 50
-                        }
+                        {typ: EnumToken.NumberTokenType, val: '.501960784314'}
                     ],
                     kin: ColorType.COLOR
                 }

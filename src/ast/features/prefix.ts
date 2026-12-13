@@ -1,6 +1,6 @@
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import type { AstNode, ParserOptions, Token } from "../../@types/index.d.ts";
-import { pseudoAliasMap } from "../../syntax/syntax.ts";
+import { pseudoAliasMap } from "../../syntax/constants.ts";
 import { splitRule } from "../minify.ts";
 import type { ValidationConfiguration } from "../../@types/validation.d.ts";
 import { renderValue } from "../../printer/render.ts";
@@ -89,7 +89,8 @@ function replaceAstNodes(arena: AstArena, tokens: Token[]): boolean {
             typ === EnumToken.PseudoElementTokenType
         ) {
             let key: string =
-                arena.resolveString(arena.stringValue[value]) + (typ === EnumToken.PseudoClassFuncTokenType ? "()" : "");
+                arena.resolveString(arena.stringValue[value]) +
+                (typ === EnumToken.PseudoClassFuncTokenType ? "()" : "");
 
             if (key in pseudoAliasMap) {
                 const isPseudClass: boolean = pseudoAliasMap[key].startsWith("::");
@@ -144,9 +145,10 @@ export class ComputePrefixFeature {
     }
 
     static register(options: ParserOptions) {
-        if (options.removePrefix) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.REMOVE_PREFIXES) {
             // @ts-ignore
-            options.features.push(new ComputePrefixFeature(options));
+            options.featureList.push(new ComputePrefixFeature(options));
         }
     }
 
@@ -319,7 +321,7 @@ export class ComputePrefixFeature {
                             : arena.numericValue[toDegrees(arena, tokens[i])])) %
                     360;
             } else if (arena.dataTypes[tokens[i]] === EnumToken.IdenTokenType) {
-                key = arena.resolveString(arena.stringValue[tokens[i]]).toLowerCase();
+                key = arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[i]]));
                 switch (key) {
                     case "right":
                     case "left":
@@ -544,16 +546,12 @@ export class ComputePrefixFeature {
                         ...arena
                             .tokens(tokens[i])
                             .reverse()
-                            .map(
-                                (t: Token): Token =>
-                                    arena.dataTypes[t] === EnumToken.CommaTokenType
-                                        ? arena.createToken(EnumToken.WhitespaceTokenType)
-                                        : arena.dataTypes[t] === EnumToken.NumberTokenType
-                                          ? arena.createToken(
-                                                EnumToken.PercentageTokenType,
-                                                arena.numericValue[t] * 100,
-                                            )
-                                          : t,
+                            .map((t: Token): Token =>
+                                arena.dataTypes[t] === EnumToken.CommaTokenType
+                                    ? arena.createToken(EnumToken.WhitespaceTokenType)
+                                    : arena.dataTypes[t] === EnumToken.NumberTokenType
+                                      ? arena.createToken(EnumToken.PercentageTokenType, arena.numericValue[t] * 100)
+                                      : t,
                             ),
                     );
                     i += k;

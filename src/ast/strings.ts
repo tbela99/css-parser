@@ -84,10 +84,19 @@ export const enum StringDerived {
      * true if the rules are allowed in the block of an at-rule (by name, without `@`), see `parseSelector()`
      */
     AtRuleAcceptsRules = 3,
+    /**
+     * the pseudo class or pseudo element (`:name`, `::name`) is known, as a pseudo and as a pseudo function (`:name()`),
+     * see `knownPseudo()`
+     */
+    KnownPseudo = 4,
+    /**
+     * the unit of a dimension is known, see `isKnownUnit()`
+     */
+    KnownUnit = 5,
 }
 
 /**
- * structured-cloneable copy of a string table, see {@link StringTable.export}
+ * structured-cloneable copy of a string table, see `StringTable.export()`
  */
 export interface StringTableData {
     /**

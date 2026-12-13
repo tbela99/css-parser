@@ -24,7 +24,6 @@ const { code, stats } = await transformSync(
               ...options,
               minify: false,
               beautify: false,
-              removeEmpty: true,
               removeComments: true,
               convertColor: true,
               minifyValues: true,

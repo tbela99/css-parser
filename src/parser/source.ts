@@ -48,7 +48,8 @@ export class SourceFile {
      * Source file content
      */
     get content(): string {
-        return typeof this.text === "string" ? this.text : this.text.content;
+        // the sources of an input source map without content (`sourcesContent` null) have no text
+        return typeof this.text === "string" || this.text == null ? (this.text as string) : this.text.content;
     }
 
     set content(content: string) {
@@ -62,14 +63,6 @@ export class SourceFile {
     setText(text: SourceText): void {
         this.text = text;
         this.lineStarts.utf8 = typeof text === "string" ? null : text;
-    }
-
-    /**
-     * Update source content
-     * @param content
-     */
-    append(content: string): void {
-        this.content += content;
     }
 
     /**

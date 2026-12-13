@@ -1,5 +1,6 @@
 ---
 title: Native build (N-API)
+description: "The native N-API build of CSS-Parser for Node.js: performance, installation from NPM or JSR, usage and differences with the TypeScript library."
 group: Documents
 category: Guides
 ---
@@ -96,6 +97,10 @@ The package has one entry point, for Node.js: `@tbela99/rust-css-parser-napi` (o
 - The addon is built on install (see above).
 - The AST lives in Rust memory: the nodes are views of the arena columns, read when their properties are accessed (see
   [Arena Memory](./arena.md)).
+- The memory of an arena is released when the arena is garbage collected, or at once by `arena.dispose()`. The arenas
+  and the results of `parse()`, `parseSync()`, `transform()` and `transformSync()` have a `[Symbol.dispose]()` method:
+  declared with `using`, their arena is disposed at the end of the block. See
+  [Disposing an arena](./arena.md#disposing-an-arena-n-api-and-webassembly).
 - Do not mix the builds: an AST parsed by `@tbela99/rust-css-parser-napi` must be rendered and transformed by
   `@tbela99/rust-css-parser-napi`. Passed to `@tbela99/css-parser` or to `@tbela99/rust-css-parser-wasm`, it throws or
   renders an empty string.

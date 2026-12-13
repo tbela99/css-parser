@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 var atRules = {
@@ -572,7 +572,7 @@ var declarations = {
 		syntax: "grippers | none"
 	},
 	"-ms-user-select": {
-		syntax: "none | element | text"
+		syntax: "none | element | text | auto"
 	},
 	"-ms-wrap-flow": {
 		syntax: "auto | both | start | end | maximum | clear"
@@ -1682,16 +1682,16 @@ var declarations = {
 		syntax: "show | hide"
 	},
 	environment: {
-		syntax: "[ [ auto | none | <dashed-ident> ] || <number [0,∞]> || <angle> ]#"
+		syntax: "auto | none | [ <dashed-ident> || <'environment-intensity'> || <'environment-rotate'> ]#"
 	},
 	"environment-intensity": {
 		syntax: "<number [0,∞]>#"
 	},
 	"environment-map": {
-		syntax: "[ auto | none | <dashed-ident> ]#"
+		syntax: "auto | none | <dashed-ident>#"
 	},
 	"environment-rotate": {
-		syntax: "<angle>#"
+		syntax: "[ <angle> && [ x | y | z | <number>{3} ]? ]#"
 	},
 	"event-trigger": {
 		syntax: "none | [ <'event-trigger-name'> <'event-trigger-source'> ]#"
@@ -3492,6 +3492,11 @@ var mediaFeatures = {
 		status: "obsolete",
 		type: "number"
 	},
+	"-o-min-device-pixel-ratio": {
+		category: "-o-",
+		status: "obsolete",
+		type: "number"
+	},
 	"-webkit-device-pixel-ratio": {
 		category: "-webkit-",
 		equivalent: "resolution",
@@ -3625,6 +3630,13 @@ var mediaFeatures = {
 	height: {
 		category: "viewport",
 		type: "length"
+	},
+	"horizontal-viewport-segments": {
+		category: "viewport-segments",
+		range: {
+			min: 1
+		},
+		type: "integer"
 	},
 	hover: {
 		category: "input",
@@ -3855,6 +3867,9 @@ var mediaFeatures = {
 	}
 };
 var selectors = {
+	":-moz-focusring": {
+		syntax: ":-moz-focusring"
+	},
 	":-webkit-any-link": {
 		syntax: ":-webkit-any-link"
 	},
@@ -3915,8 +3930,14 @@ var selectors = {
 	"::-ms-value": {
 		syntax: "::-ms-value"
 	},
+	"::-webkit-details-marker": {
+		syntax: "::-webkit-details-marker"
+	},
 	"::-webkit-input-placeholder": {
 		syntax: "::-webkit-input-placeholder"
+	},
+	"::-webkit-outer-spin-button": {
+		syntax: "::-webkit-outer-spin-button"
 	},
 	"::-webkit-progress-bar": {
 		syntax: "::-webkit-progress-bar"
@@ -3926,6 +3947,9 @@ var selectors = {
 	},
 	"::-webkit-progress-value": {
 		syntax: "::-webkit-progress-value"
+	},
+	"::-webkit-search-decoration": {
+		syntax: "::-webkit-search-decoration"
 	},
 	"::-webkit-slider-runnable-track": {
 		syntax: "::-webkit-slider-runnable-track"
@@ -3998,9 +4022,6 @@ var selectors = {
 	},
 	"::marker": {
 		syntax: "::marker"
-	},
-	"::overscroll-backdrop": {
-		syntax: "::overscroll-backdrop"
 	},
 	"::part()": {
 		syntax: "::part( <ident>+ )"
@@ -4566,7 +4587,7 @@ var syntaxes = {
 		syntax: "change()"
 	},
 	"circle()": {
-		syntax: "circle( <radial-size>? [ at <position> ]? )"
+		syntax: "circle( [ <length-percentage [0,∞]> | <radial-extent> ]? [ at <position> ]? )"
 	},
 	"clamp()": {
 		syntax: "clamp( [ <calc-sum> | none ], <calc-sum>, [ <calc-sum> | none ] )"
@@ -4587,7 +4608,7 @@ var syntaxes = {
 		syntax: "color( [from <color>]? <colorspace-params> [ / [ <alpha-value> | none ] ]? )"
 	},
 	"composes-selector": {
-		syntax: "<ident>+ [from [global&&<string>]]?"
+		syntax: "<ident>+ [ from [ global | <string> ] ]?"
 	},
 	"composite-style": {
 		syntax: "clear | copy | source-over | source-in | source-out | source-atop | destination-over | destination-in | destination-out | destination-atop | xor"
@@ -4647,7 +4668,7 @@ var syntaxes = {
 		syntax: "element( <id-selector> )"
 	},
 	"ellipse()": {
-		syntax: "ellipse( <radial-size>? [ at <position> ]? )"
+		syntax: "ellipse( [ <radial-extent> | [ <length-percentage [0,∞]> | <radial-extent> ]{2} ]? [ at <position> ]? )"
 	},
 	"env()": {
 		syntax: "env( <custom-ident> <integer [0,∞]>* , <declaration-value>? )"
@@ -5726,7 +5747,7 @@ var types = {
 		syntax: "supports( [ <ident> : <declaration-value> ] | <supports-condition> ) | media( <media-feature> | <media-condition> ) | style( <style-query> )"
 	},
 	image: {
-		syntax: "<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient>"
+		syntax: "<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark()>"
 	},
 	"image-1D": {
 		syntax: "<stripes()>"
@@ -6497,6 +6518,12 @@ var units = [
 	"cap",
 	"ch",
 	"cm",
+	"cqb",
+	"cqh",
+	"cqi",
+	"cqmax",
+	"cqmin",
+	"cqw",
 	"dB",
 	"deg",
 	"dpcm",

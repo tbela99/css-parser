@@ -2,10 +2,10 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
-import { EnumToken, EnumAstNodeStatus } from '../types.js';
+import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
 import { renderValue } from '../../printer/render.js';
 import { splitRule } from '../minify.js';
 import { FeatureWalkMode } from './type.js';
@@ -13,6 +13,8 @@ import { mathFuncs } from '../../syntax/constants.js';
 import { TokenField } from '../arena.js';
 import { ValueWalker } from '../walk.js';
 import { isInTemplate } from '../mixins/utils.js';
+import { getColorStatus } from '../../syntax/syntax.js';
+import { ColorStatus } from '../../syntax/color/utils/validate.js';
 
 /**
  * inline a binary expression into a parens token: (l op r)
@@ -34,7 +36,54 @@ function inlineExpression(arena, token) {
     }
     return result;
 }
-function replace(arena, node, variableScope) {
+/**
+ * the variable replaced with its value: `var(--a)` whose value is defined in a replaceable declaration
+ * @param arena
+ * @param value
+ * @param variableScope
+ */
+function getReplaceableVariable(arena, value, variableScope) {
+    const typ = arena.dataTypes[value];
+    if (typ === EnumToken.MathFunctionTokenType ||
+        (typ === EnumToken.WildCardFunctionTokenType && arena.resolveString(arena.stringValue[value]) === "var")) {
+        const first = arena.firstToken[value];
+        if (first !== 0 &&
+            arena.nextSibling[first] === 0 &&
+            arena.dataTypes[first] === EnumToken.DashedIdenTokenType) {
+            const info = variableScope.get(arena.resolveString(arena.stringValue[first]));
+            // the variable declaration may have been released
+            if (info?.replaceable && arena.name[info.node] !== 0 && arena.parents[value] !== 0) {
+                return info;
+            }
+        }
+    }
+    return null;
+}
+/**
+ * the declaration contains a variable that can be replaced with its value
+ * @param arena
+ * @param node
+ * @param variableScope
+ */
+function hasReplaceableVariable(arena, node, variableScope) {
+    // inlined: arena.walkValues(node)
+    for (const value of new ValueWalker(arena, node)) {
+        if (getReplaceableVariable(arena, value, variableScope) != null) {
+            return true;
+        }
+    }
+    return false;
+}
+/**
+ * replace the variables of a declaration with their values
+ * @param arena
+ * @param node
+ * @param variableScope
+ * @param replacedVariables records the variables that are replaced
+ * @returns true if a variable is replaced
+ */
+function replace(arena, node, variableScope, replacedVariables = null) {
+    let replaced = false;
     // inlined: arena.walkValues(node)
     for (const value of new ValueWalker(arena, node)) {
         // the parent of a detached token is the declaration
@@ -49,21 +98,57 @@ function replace(arena, node, variableScope) {
     }
     // inlined: arena.walkValues(node)
     for (const value of new ValueWalker(arena, node)) {
-        const typ = arena.dataTypes[value];
-        if (typ === EnumToken.MathFunctionTokenType ||
-            (typ === EnumToken.WildCardFunctionTokenType && arena.resolveString(arena.stringValue[value]) === "var")) {
-            const first = arena.firstToken[value];
-            if (first !== 0 &&
-                arena.nextSibling[first] === 0 &&
-                arena.dataTypes[first] === EnumToken.DashedIdenTokenType) {
-                const info = (variableScope.get(arena.resolveString(arena.stringValue[first])));
-                // the variable declaration may have been released
-                if (info?.replaceable && arena.name[info.node] !== 0 && arena.parents[value] !== 0) {
-                    arena.replaceToken(value, ...arena.tokens(info.node).map((t) => arena.clone(t, true)));
-                }
-            }
+        const info = getReplaceableVariable(arena, value, variableScope);
+        if (info != null) {
+            arena.replaceToken(value, ...arena.tokens(info.node).map((t) => arena.clone(t, true)));
+            // the value of the variable contains an hdr color: the declaration is lowered, see Features.HDR_COLORS
+            arena.flags[node] |= arena.flags[info.node] & EnumAstNodeStatus.HdrColor;
+            replacedVariables?.add(info);
+            replaced = true;
         }
     }
+    return replaced;
+}
+/**
+ * check the colors of a declaration whose variables are replaced: the number of their arguments may have changed,
+ * their commas may come from a variable (see {@link EnumAstNodeStatus.ModernColorSyntax}). `rgba(var(--rgb) .03)` is
+ * `rgba(0, 0, 0 .03)` with `--rgb: 0, 0, 0`: the color is invalid, the substitution is not completed
+ * @param arena
+ * @param node
+ * @param errors
+ * @param options
+ * @returns true if a color is invalid
+ */
+function hasInvalidColor(arena, node, errors, options) {
+    const colors = [];
+    // inlined: arena.walkValues(node)
+    for (const value of new ValueWalker(arena, node)) {
+        if (arena.dataTypes[value] === EnumToken.ColorTokenType && arena.firstToken[value] !== 0) {
+            colors.push(value);
+        }
+    }
+    let invalid = false;
+    // a color is checked after the colors it contains: `color-mix(in srgb, red, rgb(var(--a) 0 / .5))`
+    for (let i = colors.length - 1; i >= 0; i--) {
+        const colorErrors = [];
+        // a color may be invalid before the variables are inlined: the value of a variable is a custom property
+        if (getColorStatus(arena, colors[i], colorErrors, true) === ColorStatus.Invalid) {
+            invalid = true;
+            // the substitution is not completed: the declaration is kept as it is written
+            errors?.push({
+                action: "ignore",
+                message: colorErrors[colorErrors.length - 1]?.message ?? "invalid color",
+                node,
+                location: options.source == null
+                    ? undefined
+                    : [
+                        options.source.file,
+                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(node)),
+                    ],
+            });
+        }
+    }
+    return invalid;
 }
 class InlineCssVariablesFeature {
     accept = new Set([EnumToken.RuleNodeType, EnumToken.AtRuleNodeType]);
@@ -74,9 +159,9 @@ class InlineCssVariablesFeature {
         return FeatureWalkMode.Post;
     }
     static register(options) {
-        if (options.inlineCssVariables) {
+        if ((options.features ?? Features.DEFAULT) & Features.INLINE_CSS_VARIABLES) {
             // @ts-ignore
-            options.features.push(new InlineCssVariablesFeature());
+            options.featureList.push(new InlineCssVariablesFeature());
         }
     }
     /**
@@ -100,7 +185,9 @@ class InlineCssVariablesFeature {
             arena.dataTypes[ast] === EnumToken.RuleNodeType &&
             (arena.raw.get(ast) ?? splitRule(arena.resolveString(arena.name[ast]))).some((segment) => segment.some((s) => s === ":root" || s === "html"));
         const variableScope = context.variableScope;
-        for (let node = arena.firstChild[ast]; node !== 0; node = arena.nextSibling[node]) {
+        let next;
+        for (let node = arena.firstChild[ast]; node !== 0; node = next) {
+            next = arena.nextSibling[node];
             if (arena.dataTypes[node] !== EnumToken.DeclarationNodeType) {
                 continue;
             }
@@ -130,8 +217,32 @@ class InlineCssVariablesFeature {
                         break;
                     }
                 }
-                if (recursive) {
-                    replace(arena, node, variableScope);
+                // a custom property is any value: its invalid colors are not converted, it is kept
+                if (recursive && replace(arena, node, variableScope)) {
+                    hasInvalidColor(arena, node, undefined, _options);
+                }
+            }
+            else if (hasReplaceableVariable(arena, node, variableScope)) {
+                // the values are restored when the substitution produces an invalid value
+                const values = arena.tokens(node).map((t) => arena.clone(t, true));
+                const replacedVariables = new Set();
+                if (replace(arena, node, variableScope, replacedVariables) &&
+                    hasInvalidColor(arena, node, context.errors, _options)) {
+                    // the substitution produces an invalid color: the declaration is kept as it is written
+                    const substituted = arena.tokens(node);
+                    arena.setTokenList(node, values);
+                    for (const token of substituted) {
+                        arena.release(token, true);
+                    }
+                    // the declarations of the variables are still referenced, they are not removed
+                    for (const info of replacedVariables) {
+                        info.referenced = true;
+                    }
+                }
+                else {
+                    for (const token of values) {
+                        arena.release(token, true);
+                    }
                 }
             }
             else {
@@ -153,7 +264,8 @@ class InlineCssVariablesFeature {
             return;
         }
         for (const info of variableScope.values()) {
-            if (info.replaceable) {
+            // the declarations of the variables that are still referenced are kept
+            if (info.replaceable && !info.referenced) {
                 // drop declarations from :root{}
                 for (const parent of info.parent) {
                     if (arena.parents[info.node] === parent) {

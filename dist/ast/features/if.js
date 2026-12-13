@@ -2,10 +2,10 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
-import { EnumToken } from '../types.js';
+import { EnumToken, Features } from '../types.js';
 import { renderValue } from '../../printer/render.js';
 import { FeatureWalkMode } from './type.js';
 import { equalsIgnoreCase } from '../../parser/utils/text.js';
@@ -132,7 +132,8 @@ function substituteIfElseNode(arena, declaration, node, wrapper, parentWrapper, 
             return result;
         }
         const leftType = arena.dataTypes[left];
-        if (leftType === EnumToken.IdenTokenType && equalsIgnoreCase("else", arena.resolveString(arena.stringValue[left]))) {
+        if (leftType === EnumToken.IdenTokenType &&
+            equalsIgnoreCase("else", arena.resolveString(arena.stringValue[left]))) {
             clonedDeclaration = cloneDeclaration(arena, declaration, nodeMap);
             arena.replaceToken(mapped(targetWrapper === declaration ? node : targetWrapper), ...conditionValue(arena, node, nodeMap));
             result.push(clonedDeclaration);
@@ -227,9 +228,10 @@ class ExpandIfFeature {
         return FeatureWalkMode.Pre;
     }
     static register(options) {
-        if (options.expandIfSyntax) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.IF_SYNTAX) {
             // @ts-ignore
-            options.features.push(new ExpandIfFeature());
+            options.featureList.push(new ExpandIfFeature());
         }
     }
     /**

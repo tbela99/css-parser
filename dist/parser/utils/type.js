@@ -2,12 +2,12 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
-import { EnumToken } from '../../ast/types.js';
+import { EnumToken, ColorType } from '../../ast/types.js';
 import { isFunctionType } from '../../syntax/constants.js';
-import { isColor } from '../../syntax/syntax.js';
+import { isValidColor, isColor } from '../../syntax/syntax.js';
 
 const mathTokenTypes = [
     EnumToken.Add,
@@ -33,7 +33,13 @@ const mathTokenTypes = [
  * @param properties
  */
 function matchType(arena, val, properties) {
-    const typ = arena.dataTypes[val];
+    let typ = arena.dataTypes[val];
+    // `light-dark()` whose arguments are not colors is an image: `light-dark(url(a.png), url(b.png))`
+    if (typ === EnumToken.ColorTokenType &&
+        arena.colorType[val] === ColorType.LIGHT_DARK &&
+        !isValidColor(arena, val)) {
+        typ = EnumToken.ImageFunctionTokenType;
+    }
     if ((typ === EnumToken.IdenTokenType &&
         // a property may have no keyword (`text-emphasis-color`)
         properties.keywords?.includes(arena.resolveString(arena.stringValue[val]))) ||

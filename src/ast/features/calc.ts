@@ -1,13 +1,14 @@
 import type { AstArena } from "../arena.ts";
 import { numericTokenTypes, TokenField } from "../arena.ts";
 import type { AstAtRule, AstNode, AstRule, ParserOptions, Token } from "../../@types/index.d.ts";
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import { evaluate } from "../math/expression.ts";
 import { FeatureWalkMode } from "./type.ts";
 import { mathFuncs, isFunctionType } from "../../syntax/constants.ts";
 import { ValueWalker } from "../walk.ts";
 import { isInTemplate } from "../mixins/utils.ts";
 import { renderValue } from "../../printer/render.ts";
+import { minifyNumber } from "../../syntax/syntax.ts";
 
 // the computed value is compared with the original one in its minified form
 const renderOptions = { minify: true };
@@ -34,9 +35,9 @@ export class ComputeCalcExpressionFeature {
     }
 
     static register(options: ParserOptions): void {
-        if (options.computeCalcExpression) {
+        if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
             // @ts-ignore
-            options.features.push(new ComputeCalcExpressionFeature());
+            options.featureList.push(new ComputeCalcExpressionFeature());
         }
     }
 
@@ -97,9 +98,12 @@ export class ComputeCalcExpressionFeature {
 
                         if (parent != null) {
                             const name: string = arena.resolveString(arena.stringValue[value]);
+                            // a malformed expression that a substituted function may complete is not evaluated:
+                            // `calc(1px var(--op) 2px)`, see parseDeclaration()
                             const shouldEvaluate: boolean =
-                                typ === EnumToken.MathFunctionTokenType ||
-                                (typ === EnumToken.FunctionTokenType && mathFuncs.includes(name));
+                                (arena.flags[value] & EnumAstNodeStatus.Malformed) === 0 &&
+                                (typ === EnumToken.MathFunctionTokenType ||
+                                    (typ === EnumToken.FunctionTokenType && mathFuncs.includes(name)));
 
                             if (shouldEvaluate) {
                                 // the value is kept if the computed value is longer: calc(asin(2) * 1px)
@@ -135,13 +139,8 @@ export class ComputeCalcExpressionFeature {
                                     values.length === 1 &&
                                     arena.dataTypes[values[0]] !== EnumToken.BinaryExpressionTokenType
                                 ) {
-                                    const parentType: EnumToken = arena.dataTypes[parent];
                                     const wrap: boolean =
-                                        !(
-                                            parentType === EnumToken.MathFunctionTokenType ||
-                                            (parentType === EnumToken.FunctionTokenType &&
-                                                arena.resolveString(arena.stringValue[parent]) === "calc")
-                                        ) &&
+                                        !isMathFunction(arena, parent) &&
                                         // inlined: arena.isNumeric(values[0])
                                         (!numericTokenTypes.has(arena.dataTypes[values[0]]) ||
                                             arena.hasFraction(values[0])) &&
@@ -151,12 +150,23 @@ export class ComputeCalcExpressionFeature {
                                                 mathFuncs.includes(arena.resolveString(arena.stringValue[values[0]])))
                                         );
 
-                                    replaceIfShorter(
-                                        arena,
-                                        value,
-                                        wrap ? createCalc(arena, value, values) : values[0],
-                                        length,
-                                    );
+                                    let computed: Token = wrap ? createCalc(arena, value, values) : values[0];
+
+                                    // a fraction is replaced by its value when it is exact and shorter: calc(1/8) -> .125,
+                                    // calc(100/3) is kept
+                                    if (
+                                        wrap &&
+                                        arena.hasFraction(values[0]) &&
+                                        +minifyNumber(arena.numericValue[values[0]]) === arena.numericValue[values[0]]
+                                    ) {
+                                        const quotient: Token = withoutFraction(arena, values[0]);
+
+                                        if (renderedLength(arena, quotient) < renderedLength(arena, computed)) {
+                                            computed = quotient;
+                                        }
+                                    }
+
+                                    replaceIfShorter(arena, value, computed, length);
                                 } else {
                                     replaceIfShorter(arena, value, createCalc(arena, value, values), length);
                                 }
@@ -182,6 +192,32 @@ function replaceIfShorter(arena: AstArena, value: Token, computed: Token, length
     if (renderedLength(arena, computed) <= length) {
         arena.replaceToken(value, computed);
     }
+}
+
+/**
+ * the token is a math function
+ * @param arena
+ * @param token
+ */
+function isMathFunction(arena: AstArena, token: Token): boolean {
+    return (
+        arena.dataTypes[token] === EnumToken.MathFunctionTokenType ||
+        (arena.dataTypes[token] === EnumToken.FunctionTokenType &&
+            arena.resolveString(arena.stringValue[token]) === "calc")
+    );
+}
+
+/**
+ * copy of a numeric token without its fraction: 1/8 -> .125, 1px/8 -> .125px
+ * @param arena
+ * @param token numeric token with a fraction
+ */
+function withoutFraction(arena: AstArena, token: Token): Token {
+    const quotient: Token = arena.createToken(arena.dataTypes[token], arena.numericValue[token]);
+
+    arena.unit[quotient] = arena.unit[token];
+    arena.copyLocation(quotient, token);
+    return quotient;
 }
 
 /**

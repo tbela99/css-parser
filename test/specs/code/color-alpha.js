@@ -1,4 +1,4 @@
-import { ColorType, EnumToken } from "../../../dist/ast/types.js";
+import { ColorType, EnumToken, Features } from "../../../dist/ast/types.js";
 import { isOkLabClose as okLabClose } from "../../../dist/syntax/color/utils/distance.js";
 import { AstArena } from "../../../dist/ast/arena.js";
 
@@ -26,8 +26,8 @@ body {
 color: var(--palemarker);
 }`,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`body {
@@ -52,8 +52,8 @@ color: var(--palemarker);
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`body {
@@ -78,8 +78,8 @@ color: var(--palemarker);
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`body {
@@ -102,8 +102,8 @@ color: alpha(from var(--mycolor) / 80%);
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`body {
@@ -127,8 +127,8 @@ color: alpha(from color-mix(in oklab,white,black) / 80%);
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`body {
@@ -153,8 +153,8 @@ color: alpha(from OkLcH(from color-mix(in oklab,white 80%,black 80%)  l    c  h)
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`body {
@@ -179,8 +179,8 @@ color: alpha(from OkLcH(from OkLcH(from peru  l    c  h) l c calc(h / 2) / 20%)/
 }
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`body {
@@ -203,8 +203,8 @@ color: alpha(from OkLcH(from OkLcH(from peru  l    c  h) l c calc(h / 2) / 20%)/
 
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`.s {
@@ -237,8 +237,8 @@ color: alpha(from OkLcH(from OkLcH(from peru  l    c  h) l c calc(h / 2) / 20%)/
 color: alpha(from OkLcH(from OkLcH(from peru  l    c  h) l c calc(h / 2) / 20% )/calc(20% / 0)); 
  `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`.s {
@@ -274,8 +274,8 @@ background: color(srgb 1 0.752941 0.796078 / 0.5);
 
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`.s {
@@ -301,8 +301,8 @@ background: color(srgb 1 0.752941 0.796078 / none);
 
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`.s {
@@ -327,8 +327,8 @@ background: color(srgb 1 0.752941 0.796078 / none);
 
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`.s {
@@ -352,8 +352,8 @@ background: color(srgb 1 0.752941 0.796078 / none);
 
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`.s {
@@ -377,8 +377,8 @@ background: color(srgb 1 0.752941 0.796078 / none);
 
 `,
                 {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
                     beautify: true,
-                    inlineCssVariables: true,
                 },
             ).then((result) =>
                 expect(result.code).equals(`.s {

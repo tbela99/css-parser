@@ -56,17 +56,18 @@
  * comments only in the arguments list is applied without arguments.
  *
  * the evaluated mixins and the mixins that are not referenced are replaced with a comment, unless
- * {@link ParserOptions.keepMixins} is set. the mixins that are kept are reduced to their last definition in the same
+ * {@link Features.KEEP_MIXINS} is set. the mixins that are kept are reduced to their last definition in the same
  * scope
  *
  * @module
  * @internal
  */
 import type { AstNode, AstStyleSheet, ParserOptions, Token } from "../../@types/index.d.ts";
-import { EnumAstNodeStatus, EnumToken } from "../types.ts";
+import { EnumAstNodeStatus, EnumToken, Features } from "../types.ts";
 import { FeatureWalkMode } from "./type.ts";
 import type { AstArena } from "../arena.ts";
 import { splitRule } from "../minify.ts";
+import { lowercase } from "../../parser/utils/text.ts";
 import { parseDeclarations, parseRuleContent } from "../../parser/parse.ts";
 import {
     type FunctionEvaluator,
@@ -92,12 +93,7 @@ import {
     resolveDefinitions,
     RuleScope,
 } from "../mixins/variables.ts";
-import {
-    evaluateFunctions,
-    findCalls,
-    FunctionRegistry,
-    parseFunction,
-} from "../mixins/custom-function.ts";
+import { evaluateFunctions, findCalls, FunctionRegistry, parseFunction } from "../mixins/custom-function.ts";
 
 /**
  * the subject of the rule is the element the mixin is applied to: `&`, `&.active`, `&::before`
@@ -141,7 +137,6 @@ interface MixinDefinition {
     node: AstNode;
     name: string;
     parameters: Parameter[];
-
 }
 
 /**
@@ -381,12 +376,10 @@ class MixinScope implements VariableScope {
      * @param masked custom properties declared in the nested rule
      */
     child(relation: number, masked: Set<string>): MixinScope {
-        const levels: ScopeLevel[] = this.levels.map(
-            (level: ScopeLevel): ScopeLevel => ({
-                privates: level.privates,
-                relation: compose(level.relation, relation),
-            }),
-        );
+        const levels: ScopeLevel[] = this.levels.map((level: ScopeLevel): ScopeLevel => ({
+            privates: level.privates,
+            relation: compose(level.relation, relation),
+        }));
 
         levels.push({ privates: new Map(), relation: SELF });
 
@@ -487,8 +480,10 @@ function initialValueOf(syntax: string): string | null {
             return match[2];
         }
 
-        if (match[1].toLowerCase() in defaults) {
-            return defaults[match[1].toLowerCase()];
+        const key: string = lowercase(match[1]);
+
+        if (key in defaults) {
+            return defaults[key];
         }
     }
 
@@ -995,8 +990,8 @@ function registerProperty(arena: AstArena, property: RegisteredProperty): AstNod
     arena.appendChildList(
         node,
         parseDeclarations(
-            `syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`,
             arena,
+            `syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`,
         ).nodes,
     );
 
@@ -1134,7 +1129,6 @@ function apply(arena: AstArena, node: AstNode, state: EvaluationState): AstNode[
         state.pending.add(definition.node);
         return null;
     }
-
 
     if (application.registered.length > 0) {
         // the top level node that contains the `@apply` rule
@@ -1326,19 +1320,21 @@ function evaluate(arena: AstArena, ast: AstNode, options: ParserOptions): void {
 
     const kept: Set<AstNode> = keptDefinitions(arena, state, registry);
 
-    finalizeDefinitions(arena, ast, "mixin", kept, !!options.keepMixins, invalidMixins);
-    finalizeDefinitions(arena, ast, "function", kept, !!options.keepMixins, []);
+    const keepMixins: boolean = ((options.features ?? Features.DEFAULT) & Features.KEEP_MIXINS) !== 0;
+
+    finalizeDefinitions(arena, ast, "mixin", kept, keepMixins, invalidMixins);
+    finalizeDefinitions(arena, ast, "function", kept, keepMixins, []);
 }
 
 /**
  * Evaluate the css mixins and the custom functions: the `@apply` rules are replaced by the body of the mixin they
  * reference, the custom function calls are replaced by the result of the function.
- * the feature is enabled with the {@link ParserOptions.evaluateMixins} option.
+ * the feature is enabled with the {@link Features.MIXINS} flag of the `features` option.
  *
  * https://drafts.csswg.org/css-mixins-1/
  *
  * ```ts
- * import {transform} from '@tbela99/css-parser';
+ * import {transform, Features} from '@tbela99/css-parser';
  *
  * const css = `
  * @mixin --only-descs(--arg) {
@@ -1351,7 +1347,10 @@ function evaluate(arena: AstArena, ast: AstNode, options: ParserOptions): void {
  * }
  * `;
  *
- * const result = await transform(css, {evaluateMixins: true, expandNestingRules: true, beautify: true});
+ * const result = await transform(css, {
+ *     features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES,
+ *     beautify: true,
+ * });
  *
  * console.log(result.code);
  * // .foo,.foo * {
@@ -1374,9 +1373,10 @@ export class EvaluateMixinFeature {
     }
 
     static register(options: ParserOptions): void {
-        if (options.evaluateMixins) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.MIXINS) {
             // @ts-ignore
-            options.features.push(new EvaluateMixinFeature());
+            options.featureList.push(new EvaluateMixinFeature());
         }
     }
 

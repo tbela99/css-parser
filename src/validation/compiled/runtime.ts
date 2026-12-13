@@ -460,7 +460,9 @@ function inRange(c: MatchContext, token: Token, min: number, max: number, unit: 
         type === EnumToken.MathFunctionTokenType ||
         type === EnumToken.MathFunctionTokenDefType ||
         type === EnumToken.WildCardFunctionTokenType ||
-        type === EnumToken.WildCardFunctionTokenDefType
+        type === EnumToken.WildCardFunctionTokenDefType ||
+        type === EnumToken.AttrFunctionTokenType ||
+        type === EnumToken.AttrFunctionTokenDefType
     ) {
         return true;
     }
@@ -664,7 +666,8 @@ export function num(value: number, unit: string | null, unitText: string | null)
         }
 
         return c.arena.dataTypes[token] === unitType &&
-            c.arena.resolveString(c.arena.unit[token]).toLowerCase() === lowerUnit
+            lowerUnit !== null &&
+            c.arena.stringEqualsIgnoreCase(c.arena.unit[token], lowerUnit)
             ? p + 1
             : FAIL;
     };

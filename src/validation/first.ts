@@ -218,6 +218,8 @@ const builtinTypes: Map<string, EnumToken[] | null> = new Map<string, EnumToken[
     ["display-legacy", [EnumToken.IdenTokenType]],
     ["content-position", [EnumToken.IdenTokenType]],
     ["mf-name", [EnumToken.IdenTokenType]],
+    // a line names token, or the brackets of the definition
+    ["line-names", [EnumToken.LineNamesTokenType, EnumToken.AttrStartTokenType]],
     ["language-code", [EnumToken.IdenTokenType]],
     ["url", [EnumToken.UrlFunctionTokenDefType, EnumToken.UrlFunctionTokenType]],
     // `isColor()`: the color tokens, the color names and the color functions
@@ -539,6 +541,8 @@ function matchesAnySyntax(arena: AstArena, token: Token, typ: EnumToken): boolea
     switch (typ) {
         case EnumToken.WildCardFunctionTokenType:
         case EnumToken.WildCardFunctionTokenDefType:
+        case EnumToken.AttrFunctionTokenType:
+        case EnumToken.AttrFunctionTokenDefType:
         case EnumToken.MathFunctionTokenType:
         case EnumToken.MathFunctionTokenDefType:
         // a custom function call is substituted by its result, like var()

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { epsilon } from '../../syntax/constants.js';
@@ -185,7 +185,7 @@ function toPrecision6(value) {
  */
 function round(number) {
     const rounded = Math.round(number);
-    return Math.abs(rounded - number) <= epsilon ? rounded : toPrecision6(number);
+    return rounded - epsilon <= number && number <= rounded + epsilon ? rounded : toPrecision6(number);
 }
 /**
  * working copy of the matrix being decomposed
@@ -353,7 +353,7 @@ function decompose(original, result) {
  * @param value
  */
 function toZeroValue(value) {
-    if (Math.abs(value) <= epsilon) {
+    if (-epsilon <= value && value <= epsilon) {
         return 0;
     }
     // the integers that have at most 6 digits are not changed by the rounding: no string is created

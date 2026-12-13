@@ -2,12 +2,13 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
-import { EnumToken, EnumAstNodeStatus } from '../types.js';
+import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
 import { FeatureWalkMode } from './type.js';
 import { splitRule } from '../minify.js';
+import { lowercase } from '../../parser/utils/text.js';
 import { parseRuleContent, parseDeclarations } from '../../parser/parse.js';
 import { collectDefinitions, isCustomProperty, isAtRule, finalizeDefinitions, resolveDefinitions, ruleProperties, firstToken, parseParameters, parseArguments, UNDEFINED, RuleScope, substitute, resolve, matchesType, render, declarationValue, splitArguments, trim } from '../mixins/variables.js';
 import { FunctionRegistry, evaluateFunctions, parseFunction, findCalls } from '../mixins/custom-function.js';
@@ -228,8 +229,9 @@ function initialValueOf(syntax) {
         if (match[2] != null) {
             return match[2];
         }
-        if (match[1].toLowerCase() in defaults) {
-            return defaults[match[1].toLowerCase()];
+        const key = lowercase(match[1]);
+        if (key in defaults) {
+            return defaults[key];
         }
     }
     return null;
@@ -635,7 +637,7 @@ function bindParameters(arena, definition, args, caller, scope, options) {
  */
 function registerProperty(arena, property) {
     const node = arena.createAtRule(EnumToken.AtRuleNodeType, "property", property.name, true, [arena.createToken(EnumToken.DashedIdenTokenType, property.name)], EnumAstNodeStatus.Validated, null);
-    arena.appendChildList(node, parseDeclarations(`syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`, arena).nodes);
+    arena.appendChildList(node, parseDeclarations(arena, `syntax:${JSON.stringify(property.syntax)};inherits:true;initial-value:${property.initialValue}`).nodes);
     return node;
 }
 /**
@@ -880,18 +882,19 @@ function evaluate(arena, ast, options) {
         evaluateFunctions(arena, ast, registry);
     }
     const kept = keptDefinitions(arena, state, registry);
-    finalizeDefinitions(arena, ast, "mixin", kept, !!options.keepMixins, invalidMixins);
-    finalizeDefinitions(arena, ast, "function", kept, !!options.keepMixins, []);
+    const keepMixins = ((options.features ?? Features.DEFAULT) & Features.KEEP_MIXINS) !== 0;
+    finalizeDefinitions(arena, ast, "mixin", kept, keepMixins, invalidMixins);
+    finalizeDefinitions(arena, ast, "function", kept, keepMixins, []);
 }
 /**
  * Evaluate the css mixins and the custom functions: the `@apply` rules are replaced by the body of the mixin they
  * reference, the custom function calls are replaced by the result of the function.
- * the feature is enabled with the {@link ParserOptions.evaluateMixins} option.
+ * the feature is enabled with the {@link Features.MIXINS} flag of the `features` option.
  *
  * https://drafts.csswg.org/css-mixins-1/
  *
  * ```ts
- * import {transform} from '@tbela99/css-parser';
+ * import {transform, Features} from '@tbela99/css-parser';
  *
  * const css = `
  * @mixin --only-descs(--arg) {
@@ -904,7 +907,10 @@ function evaluate(arena, ast, options) {
  * }
  * `;
  *
- * const result = await transform(css, {evaluateMixins: true, expandNestingRules: true, beautify: true});
+ * const result = await transform(css, {
+ *     features: Features.DEFAULT | Features.MIXINS | Features.EXPAND_NESTING_RULES,
+ *     beautify: true,
+ * });
  *
  * console.log(result.code);
  * // .foo,.foo * {
@@ -924,9 +930,10 @@ class EvaluateMixinFeature {
         return FeatureWalkMode.Pre;
     }
     static register(options) {
-        if (options.evaluateMixins) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.MIXINS) {
             // @ts-ignore
-            options.features.push(new EvaluateMixinFeature());
+            options.featureList.push(new EvaluateMixinFeature());
         }
     }
     /**

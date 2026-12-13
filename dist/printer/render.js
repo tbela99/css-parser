@@ -2,22 +2,26 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
+import { keepsZeroUnit } from '../parser/declaration/remap.js';
+import { colorTypeOf } from '../syntax/color/utils/color-type.js';
 import { getAngle, convertColor } from '../syntax/color/color.js';
 import { reduceHexValue } from '../syntax/color/hex.js';
-import { EnumToken, ColorType, EnumAstNodeStatus } from '../ast/types.js';
+import { isInvalidColor, hasWildCard } from '../syntax/color/utils/validate.js';
+import { EnumToken, EnumAstNodeStatus, ColorType, Features } from '../ast/types.js';
+import { resolveFeatures } from '../parser/feature-options.js';
 import { SourceMap } from './sourcemap.js';
-import { pseudoElements, anglePrecision, urlTokenMatcher, isFunctionType } from '../syntax/constants.js';
-import { minifyNumber, toPrecisionAngle, toPrecisionValue, reducegradientBackgroundPosition, reduceConicColorStops, reduceColorStops, parseColor, isWhiteSpace } from '../syntax/syntax.js';
+import { pseudoElements, anglePrecision, urlTokenMatcher, isFunctionType, isWildCardType } from '../syntax/constants.js';
+import { minifyHdrNumber, minifyNumber, toPrecisionAngle, toPrecisionValue, reducegradientBackgroundPosition, reduceConicColorStops, reduceColorStops, parseColor, isColor, isWhiteSpace } from '../syntax/syntax.js';
 import { equalsIgnoreCase } from '../parser/utils/text.js';
 import { toDegrees } from '../parser/utils/angle.js';
 import { LineMap } from '../parser/linesmap.js';
 import { dirname } from '../fs/resolve.js';
 import { SourceFile } from '../parser/source.js';
 import { TokenField } from '../ast/arena.js';
-import { StructuralMemo } from '../ast/cache.js';
+import { ArenaMemos, StructuralMemo } from '../ast/cache.js';
 import { Writer, DEFAULT_CAPACITY } from './writer.js';
 import { RenderResult } from './result.js';
 
@@ -45,13 +49,6 @@ class RenderMemo {
      */
     static shape = new RenderMemo();
     /**
-     * cleared memos, reused by the next renders: their buffers are not allocated again. read by the library
-     * (see {@link acquire})
-     *
-     * @internal
-     */
-    static free = [];
-    /**
      * rendered declarations (`name:value`), by name and value tokens
      */
     declarations = new StructuralMemo();
@@ -70,26 +67,6 @@ class RenderMemo {
      * buffer is not rendered again
      */
     values = [];
-    /**
-     * a cleared memo
-     */
-    static acquire() {
-        return RenderMemo.free.pop() ?? new RenderMemo();
-    }
-    /**
-     * clear a memo that is no longer used and keep it for the next renders. the large memos (more than 4 MB) are not
-     * kept: they are reclaimed by the garbage collector
-     * @param memo
-     */
-    static release(memo) {
-        if (RenderMemo.free.length < 4 && memo.declarations.footprint + memo.constructs.footprint <= 1 << 20) {
-            memo.declarations.clear();
-            memo.constructs.clear();
-            memo.values.length = 0;
-            // the writer ids are never reused: the locations are not cleared
-            RenderMemo.free.push(memo);
-        }
-    }
     /**
      * record the location of a declaration in a render buffer
      * @param slot declaration slot
@@ -142,13 +119,53 @@ class RenderCache {
     }
 }
 /**
- * render memo of the cache, if the tokens are rendered with the options the memo was created for. the memo is not used
- * when a token is rendered with other options (a copy of the options, the default options, ...)
+ * the options that change the rendered value of a token: the values rendered with options that have the same
+ * signature are identical. the other options (indentation of the nodes, source maps, ...) only change the rendering of
+ * the nodes. `minifyValues` defaults to `minify`, `convertColor` to `true`, see {@link renderValue}
+ * @param options
+ */
+function renderSignature(options) {
+    return (((options.minifyValues ?? options.minify) ? "1" : "0") +
+        (options.minify ? "1" : "0") +
+        (options.removeComments ? "1" : "0") +
+        (options.preserveLicense ? "1" : "0") +
+        (options.convertColor === false ? "f" : String(options.convertColor ?? true)) +
+        "|" +
+        (options.indent ?? ""));
+}
+/**
+ * the memo of the values of an arena rendered with options, shared by everything that renders the tokens of the arena
+ * (the parser, the minifier, the shorthands and the renderer), see {@link ArenaMemos}. One memo per signature of the
+ * options that change the rendered values (see {@link renderSignature}): the options are not altered
+ * @param arena
+ * @param options
+ *
+ * @internal
+ */
+function renderMemo(arena, options) {
+    const memos = ArenaMemos.of(arena);
+    if (memos.renderOptions === options) {
+        return memos.lastRender;
+    }
+    const signature = renderSignature(options);
+    let memo = memos.render.get(signature);
+    if (memo === undefined) {
+        memo = new RenderMemo();
+        memos.render.set(signature, memo);
+    }
+    memos.renderOptions = options;
+    memos.lastRender = memo;
+    return memo;
+}
+/**
+ * render memo of the tokens: the memo of the cache if the tokens are rendered with the options of the cache, the memo of
+ * the arena otherwise (see {@link renderMemo})
+ * @param arena
  * @param cache
  * @param options
  */
-function getRenderMemo(cache, options) {
-    return cache instanceof RenderCache && cache.options === options ? cache.memo : null;
+function getRenderMemo(arena, cache, options) {
+    return cache instanceof RenderCache && cache.options === options ? cache.memo : renderMemo(arena, options);
 }
 /**
  * legacy color functions: comma separated values and an alias with the `a` suffix
@@ -183,7 +200,7 @@ function addSource(sourcemaps, srcId) {
  *
  * @internal
  */
-function resolveRenderOptions(options) {
+function resolveRenderOptions(options, warnings) {
     const minify = options.minify ?? true;
     const beautify = options.beautify ?? !minify;
     // a copy of the options (a spread into an empty object is a fast clone), then the defaults of the missing
@@ -195,8 +212,9 @@ function resolveRenderOptions(options) {
     if (!("newLine" in options)) {
         options.newLine = beautify ? "\n" : "";
     }
-    if (!("removeEmpty" in options)) {
-        options.removeEmpty = minify;
+    // the empty nodes are removed when the output is minified, unless the features are set
+    if (options.features == null) {
+        options.features = minify ? Features.DEFAULT : Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES;
     }
     if (!("removeComments" in options)) {
         options.removeComments = minify;
@@ -213,8 +231,10 @@ function resolveRenderOptions(options) {
     if (!("convertColor" in options)) {
         options.convertColor = true;
     }
-    if (!("expandNestingRules" in options)) {
-        options.expandNestingRules = false;
+    // the deprecated options `expandNestingRules` and `removeEmpty` set their flag, a warning is reported
+    const deprecations = resolveFeatures(options);
+    if (warnings != null) {
+        warnings.push(...deprecations);
     }
     if (!("preserveLicense" in options)) {
         options.preserveLicense = false;
@@ -231,7 +251,8 @@ function resolveRenderOptions(options) {
 /**
  * `CSS_PARSER_CHECK_SIZE`: the computed sizes are checked against the rendered sizes (tests)
  */
-const checkSize = globalThis.process?.env?.CSS_PARSER_CHECK_SIZE != null;
+const checkSize = globalThis.process?.env?.CSS_PARSER_CHECK_SIZE !=
+    null;
 class NodeRenderer {
     /**
      * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
@@ -279,14 +300,19 @@ class NodeRenderer {
      */
     writer = new Writer();
     /**
+     * the string ids the memo of the renderer is valid for, see {@link AstArena.stringEpoch}
+     */
+    epoch = null;
+    /**
      * @param options render options
      */
     constructor(options) {
         this.options = options;
         this.resolved = resolveRenderOptions(options);
-        this.cache = new RenderCache(new RenderMemo(), this.resolved);
+        // replaced by the memo of the arena on first use, see size()
+        this.cache = RenderCache.shape;
         this.direct =
-            !this.resolved.expandNestingRules &&
+            (this.resolved.features & Features.EXPAND_NESTING_RULES) === 0 &&
                 !this.resolved.withParents &&
                 !this.resolved.sourcemap &&
                 this.resolved.output == null;
@@ -297,11 +323,11 @@ class NodeRenderer {
      * @param node
      */
     size(arena, node) {
-        if (this.arena !== arena) {
-            if (this.arena != null) {
-                this.cache = new RenderCache(new RenderMemo(), this.resolved);
-            }
+        if (this.arena !== arena || this.epoch !== arena.stringEpoch) {
+            // the memo of the arena (see ArenaMemos): replaced when the strings of the arena are renumbered
+            this.cache = new RenderCache(renderMemo(arena, this.resolved), this.resolved);
             this.arena = arena;
+            this.epoch = arena.stringEpoch;
             this.reducer = createReducer(arena, this.resolved, this.cache);
         }
         if (!this.direct) {
@@ -355,11 +381,15 @@ function outputCapacity(arena, node) {
  * @private
  */
 function doRender(arena, data, options = {}, mapping, memo) {
-    options = resolveRenderOptions(options);
+    // the warnings of the deprecated options, reported in the errors of the result
+    const deprecations = [];
+    options = resolveRenderOptions(options, deprecations);
     // estimated from the node to render: the nodes rendered below may be copies
     const capacity = outputCapacity(arena, data);
-    const expandNesting = options.expandNestingRules &&
-        [EnumToken.StyleSheetNodeType, EnumToken.AtRuleNodeType, EnumToken.RuleNodeType].includes(arena.dataTypes[data]) &&
+    const expandNesting = (options.features & Features.EXPAND_NESTING_RULES) !== 0 &&
+        (arena.dataTypes[data] === EnumToken.StyleSheetNodeType ||
+            arena.dataTypes[data] === EnumToken.AtRuleNodeType ||
+            arena.dataTypes[data] === EnumToken.RuleNodeType) &&
         (arena.flags[data] & EnumAstNodeStatus.HasChildren) !== 0;
     // temporary stylesheet holding the rendered copy
     let sheet = 0;
@@ -384,16 +414,14 @@ function doRender(arena, data, options = {}, mapping, memo) {
         }
     }
     const startTime = performance.now();
-    const errors = [];
+    const errors = deprecations;
     const sourcemap = options.sourcemap ? new SourceMap() : null;
     const sourcemaps = options.sourcemap
         ? { sources: [], sourceIds: new Set(), maps: [] }
         : null;
-    // identical values are rendered once. the memo is valid for these options only. a memo that is not provided is
-    // reused by the next renders
-    const ownMemo = memo == null;
-    // inlined: RenderMemo.acquire()
-    const cache = new RenderCache(memo ?? RenderMemo.free.pop() ?? new RenderMemo(), options);
+    // identical values are rendered once. the memo is valid for these options only: by default, the memo of the arena
+    // shared by the parser, the minifier and the renderer (see ArenaMemos)
+    const cache = new RenderCache(memo ?? renderMemo(arena, options), options);
     const sourceLocation = {
         end: 0,
     };
@@ -426,9 +454,6 @@ function doRender(arena, data, options = {}, mapping, memo) {
     const stats = {
         total: `${(performance.now() - startTime).toFixed(2)}ms`,
     };
-    if (ownMemo) {
-        RenderMemo.release(cache.memo);
-    }
     if (sheet !== 0) {
         // drop the temporary stylesheet. the tokens allocated while rendering (color conversion, gradients, ...)
         // are not attached to the tree either: the memory is not reclaimed, the ids are never reused
@@ -841,7 +866,7 @@ function renderAstNode(arena, data, options, sourcemaps, sourceLocation, linesMa
             }
             // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
             // an empty mixin or custom function is a definition
-            if (options.removeEmpty &&
+            if (options.features & Features.REMOVE_EMPTY_RULES &&
                 writer.length === body &&
                 !(typ === EnumToken.AtRuleNodeType &&
                     (arena.stringEquals(nameId, "apply") ||
@@ -900,6 +925,20 @@ function renderTokenList(tokens, reducer) {
     return result;
 }
 /**
+ * `image(transparent)`, the value of `none` in `light-dark()` of images. the tokens are created when they are rendered,
+ * like the converted colors
+ * @param arena
+ * @param options
+ * @param cache
+ */
+function renderTransparentImage(arena, options, cache) {
+    const image = arena.createToken(EnumToken.ImageFunctionTokenType, "image");
+    const transparent = arena.createToken(EnumToken.ColorTokenType, "transparent");
+    arena.colorType[transparent] = ColorType.LIT;
+    arena.appendToken(image, transparent);
+    return renderValue(arena, image, options, cache);
+}
+/**
  * true if a token is rendered as a fraction (`10/3`): a fraction token, or a number whose value is a fraction
  * @param arena
  * @param token
@@ -943,7 +982,7 @@ function calculationContext(arena, token) {
             case EnumToken.BinaryExpressionTokenType:
                 return 2 /* CalculationContext.Operand */;
             case EnumToken.MathFunctionTokenType:
-                return notCalculationFunctions.has(arena.resolveString(arena.stringValue[parent]).toLowerCase())
+                return notCalculationFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[parent])))
                     ? 0 /* CalculationContext.None */
                     : 1 /* CalculationContext.Argument */;
             default:
@@ -960,10 +999,20 @@ function calculationContext(arena, token) {
  * @param token
  * @param percentage
  */
+/**
+ * true if the zero of a token keeps its unit in the value of its declaration, see {@link keepsZeroUnit}
+ * @param arena
+ * @param token
+ */
+function keepsZeroUnitOf(arena, token) {
+    const parent = arena.getParent(token);
+    return (arena.dataTypes[parent] === EnumToken.DeclarationNodeType &&
+        keepsZeroUnit(arena.resolveString(arena.lowerStringId(arena.name[parent])), arena.dataTypes[token]));
+}
 function isFlexBasis(arena, token, percentage) {
     const parent = arena.getParent(token);
     if (arena.dataTypes[parent] !== EnumToken.DeclarationNodeType ||
-        arena.resolveString(arena.name[parent]).toLowerCase() !== "flex") {
+        !arena.stringEqualsIgnoreCase(arena.name[parent], "flex")) {
         return false;
     }
     let numbers = 0;
@@ -973,6 +1022,47 @@ function isFlexBasis(arena, token, percentage) {
         }
     }
     return percentage || numbers < 2;
+}
+/**
+ * the functions whose angles may be a unitless zero (`<zero>`, CSS Values 4, or `<number>`): the transform functions,
+ * `hue-rotate()`, the gradients whose direction or color stops are angles, the hue of a color
+ */
+const unitlessZeroAngleFunctions = new Set([
+    "rotate",
+    "rotatex",
+    "rotatey",
+    "rotatez",
+    "rotate3d",
+    "skew",
+    "skewx",
+    "skewy",
+    "hue-rotate",
+    "linear-gradient",
+    "repeating-linear-gradient",
+    "conic-gradient",
+    "repeating-conic-gradient",
+    // `<hue>` is `<number> | <angle>`
+    "hsl",
+    "hsla",
+    "hwb",
+    "lch",
+    "oklch",
+]);
+/**
+ * true if a zero angle may be a unitless zero: it is an argument of a function that accepts `<zero>` for an angle.
+ * `rotate: 0deg`, `offset-rotate: auto 0deg`, `font-style: oblique 0deg` and `ray(0deg)` keep the unit, `rotate(0)`,
+ * `hue-rotate(0)` and `linear-gradient(0, red, blue)` are valid
+ * @param arena
+ * @param token
+ */
+function isUnitlessZeroAngle(arena, token) {
+    let parent = arena.getParent(token);
+    while (parent !== 0 && arena.dataTypes[parent] === EnumToken.ListTokenType) {
+        parent = arena.getParent(parent);
+    }
+    return (parent !== 0 &&
+        isFunctionType(arena.dataTypes[parent]) &&
+        unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[parent]))));
 }
 /**
  * render a number, a percentage or a dimension that is NaN or infinite: a calculation (`NaN*1px`, `1/0*1rad`), in
@@ -1032,10 +1122,7 @@ function isUnminifiedDeclaration(arena, node) {
  * @param reducer
  */
 function renderDeclaration(arena, node, options, cache, reducer) {
-    const memo = getRenderMemo(cache, options);
-    if (memo == null) {
-        return renderDeclarationString(arena, node, options, cache, reducer);
-    }
+    const memo = getRenderMemo(arena, cache, options);
     // the name is part of the key
     const slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
     // inlined: memo.declarations.get(slot)
@@ -1057,16 +1144,14 @@ function renderDeclaration(arena, node, options, cache, reducer) {
  * @param slot the memo slot of the declaration when it has been looked up, -1 otherwise
  */
 function declarationValue(arena, node, options, cache, reducer, slot = -1) {
-    const memo = getRenderMemo(cache, options);
-    if (memo !== null) {
-        if (slot === -1) {
-            // the name is part of the key
-            slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
-        }
-        const value = memo.values[slot];
-        if (value !== undefined) {
-            return value;
-        }
+    const memo = getRenderMemo(arena, cache, options);
+    if (slot === -1) {
+        // the name is part of the key
+        slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
+    }
+    const cached = memo.values[slot];
+    if (cached !== undefined) {
+        return cached;
     }
     if (options.minifyValues && isUnminifiedDeclaration(arena, node)) {
         // override options to avoid minifying values for custom properties
@@ -1075,23 +1160,18 @@ function declarationValue(arena, node, options, cache, reducer, slot = -1) {
         reducer = createReducer(arena, options, cache);
     }
     const value = renderDeclarationValue(arena, node, options.minifyValues, reducer).trimEnd();
-    if (memo !== null) {
-        memo.values[slot] = value;
-    }
+    memo.values[slot] = value;
     return value;
 }
 function writeDeclaration(arena, node, options, cache, reducer, writer) {
-    const memo = getRenderMemo(cache, options);
-    let slot = -1;
-    if (memo !== null) {
-        // the name is part of the key
-        slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
-        const index = slot << 2;
-        // an identical declaration is already written to the buffer: its bytes are copied
-        if (index < memo.locations.length && memo.locations[index] === writer.id) {
-            writer.copy(memo.locations[index + 1], memo.locations[index + 2], memo.locations[index + 3]);
-            return;
-        }
+    const memo = getRenderMemo(arena, cache, options);
+    // the name is part of the key
+    const slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
+    const index = slot << 2;
+    // an identical declaration is already written to the buffer: its bytes are copied
+    if (index < memo.locations.length && memo.locations[index] === writer.id) {
+        writer.copy(memo.locations[index + 1], memo.locations[index + 2], memo.locations[index + 3]);
+        return;
     }
     const start = writer.length;
     const extra = writer.extra;
@@ -1104,9 +1184,7 @@ function writeDeclaration(arena, node, options, cache, reducer, writer) {
         writer.write(options.indent);
     }
     writer.write(value);
-    if (memo !== null) {
-        memo.locate(slot, writer, start, extra);
-    }
+    memo.locate(slot, writer, start, extra);
 }
 /**
  * the size of a rendered node, computed without rendering it: the declarations are measured from their rendered values
@@ -1200,7 +1278,8 @@ function nodeSize(arena, data, options, reducer, cache, level) {
                 }
                 else if (nodeType === EnumToken.CommentNodeType) {
                     const commentId = arena.stringValue[node];
-                    if (options.removeComments && (!options.preserveLicense || !arena.stringStartsWith(commentId, "/*!"))) {
+                    if (options.removeComments &&
+                        (!options.preserveLicense || !arena.stringStartsWith(commentId, "/*!"))) {
                         continue;
                     }
                     const length = arena.stringLength(commentId);
@@ -1235,7 +1314,7 @@ function nodeSize(arena, data, options, reducer, cache, level) {
                     }
                 }
             }
-            if (options.removeEmpty &&
+            if (options.features & Features.REMOVE_EMPTY_RULES &&
                 body === 0 &&
                 !(typ === EnumToken.AtRuleNodeType &&
                     (arena.stringEquals(nameId, "apply") ||
@@ -1279,7 +1358,7 @@ function renderDeclarationValue(arena, node, minifyValues, reducer) {
     // the value of a custom property is kept as it is written
     const custom = name.startsWith("--");
     // a ratio whose denominator is 1 is a number: `aspect-ratio: 3/1` is `aspect-ratio: 3`
-    const ratio = name.toLowerCase() === "aspect-ratio";
+    const ratio = equalsIgnoreCase(name, "aspect-ratio");
     // the denominator that is skipped, see ratio
     let skipUntil = 0;
     for (; token !== 0; token = arena.nextSibling[token]) {
@@ -1344,7 +1423,7 @@ function renderDeclarationValue(arena, node, minifyValues, reducer) {
         else if (isFunctionType(type) &&
             // color keywords and hex colors are not functions
             (type !== EnumToken.ColorTokenType || arena.firstToken[token] !== 0) &&
-            type !== EnumToken.WildCardFunctionTokenType &&
+            !isWildCardType(type) &&
             arena.nextSibling[token] !== 0 &&
             dataTypes[arena.nextSibling[token]] === EnumToken.WhitespaceTokenType) {
             afterFunction = true;
@@ -1458,7 +1537,7 @@ function isRatioFeature(arena, token) {
     return (token !== 0 &&
         (arena.dataTypes[token] === EnumToken.MediaFeatureTokenType ||
             arena.dataTypes[token] === EnumToken.IdenTokenType) &&
-        ratioFeatures.has(arena.resolveString(arena.stringValue[token]).toLowerCase()));
+        ratioFeatures.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token]))));
 }
 /**
  * the tokens of a ratio without the denominators that are 1: `3/1` is `3`, `3 / 1` is `3`
@@ -1468,7 +1547,8 @@ function isRatioFeature(arena, token) {
 function withoutUnitDenominator(arena, tokens) {
     const result = [];
     for (let i = 0; i < tokens.length; i++) {
-        if (arena.dataTypes[tokens[i]] === EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[tokens[i]]) === "/") {
+        if (arena.dataTypes[tokens[i]] === EnumToken.LiteralTokenType &&
+            arena.resolveString(arena.stringValue[tokens[i]]) === "/") {
             let next = i + 1;
             while (next < tokens.length && arena.dataTypes[tokens[next]] === EnumToken.WhitespaceTokenType) {
                 next++;
@@ -1507,6 +1587,34 @@ function renderRatioField(arena, token, field, options, cache, reducer, errors) 
     return renderTokenList(withoutUnitDenominator(arena, arena.fieldTokens(token, field)), reducer ?? createReducer(arena, options, cache));
 }
 /**
+ * true if the arguments of a color that contains a wildcard function are known: they are not comma separated, or each
+ * comma separated value is a single token and the 3 channels and the alpha are present (a wildcard function may be
+ * replaced with several comma separated values). `rgba(var(--rgb), .5)` and `rgb(var(--a), 0, 0)` have unknown
+ * arguments
+ * @param arena
+ * @param token
+ */
+function hasKnownArguments(arena, token) {
+    let values = 1;
+    let tokens = 0;
+    let commas = 0;
+    for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+        const type = arena.dataTypes[child];
+        if (type === EnumToken.CommaTokenType) {
+            if (tokens !== 1) {
+                return false;
+            }
+            commas++;
+            values++;
+            tokens = 0;
+        }
+        else if (type !== EnumToken.WhitespaceTokenType && type !== EnumToken.CommentTokenType) {
+            tokens++;
+        }
+    }
+    return commas === 0 || (tokens === 1 && values === 4);
+}
+/**
  * render a color token
  * @param arena
  * @param token
@@ -1516,12 +1624,13 @@ function renderRatioField(arena, token, field, options, cache, reducer, errors) 
  * @param errors
  */
 function renderColor(arena, token, options, cache, reducer, errors) {
-    if (options.convertColor !== false) {
-        const value = convertColor(arena, token, typeof options.convertColor === "boolean"
-            ? ColorType.HEX
-            : (ColorType[ColorType[options.convertColor ?? "HEX"]
-                ?.toUpperCase?.()
-                .replaceAll?.("-", "_")] ?? ColorType.HEX));
+    // the colors converted from the hdr colors are not converted again, see Features.HDR_COLORS
+    if (options.convertColor !== false && (arena.flags[token] & EnumAstNodeStatus.ColorFallback) === 0) {
+        const value = convertColor(arena, token, typeof options.convertColor === "number" && ColorType[options.convertColor] != null
+            ? options.convertColor
+            : typeof options.convertColor === "string"
+                ? (colorTypeOf(options.convertColor) ?? ColorType.HEX)
+                : ColorType.HEX);
         if (value != null) {
             token = value;
         }
@@ -1544,11 +1653,30 @@ function renderColor(arena, token, options, cache, reducer, errors) {
             renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
             ")");
     }
+    // the comma separated arguments of a color that contains a wildcard function are kept when the number of values
+    // of `var()` is not known: `rgba(var(--rgb), .5)` is not `rgb(var(--rgb) .5)`. `rgba(0, 0, 0, var(--a))` is
+    // `rgb(0 0 0/var(--a))`
+    const wildCard = hasWildCard(arena, token);
+    if (wildCard && !hasKnownArguments(arena, token)) {
+        return (arena.resolveString(arena.stringValue[token]) +
+            "(" +
+            renderReduced(arena, arena.firstToken[token], options, cache, reducer) +
+            ")");
+    }
     const fnName = arena.resolveString(arena.stringValue[token]);
     const count = arena.tokenCount(token);
     const isLegacy = legacyColorFunctions.has(fnName);
     const hasAlpha = alphaColorFunctions.has(fnName);
-    const useAlpha = (hasAlpha && count === (isLegacy ? 7 : 4)) || ("color" === fnName && count === 5);
+    // the alpha follows the last comma (`rgba(0, 0, 0, var(--a))` is `rgb(0 0 0/var(--a))`), the colors created by
+    // the library write the alpha after the channels, without a `/`. the number of values of a substitution function
+    // is not known: `rgb(var(--a) 0 0 0)` is not `rgb(var(--a) 0 0/0)`
+    const useAlpha = wildCard
+        ? hasAlpha &&
+            isLegacy &&
+            count === 7 &&
+            arena.dataTypes[arena.firstToken[token]] !== EnumToken.CommaTokenType &&
+            arena.findToken(token, (arena, t) => arena.dataTypes[t] === EnumToken.CommaTokenType) != null
+        : (hasAlpha && count === (isLegacy ? 7 : 4)) || ("color" === fnName && count === 5);
     let result = "";
     let index = 0;
     for (let curr = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr], index++) {
@@ -1567,7 +1695,8 @@ function renderColor(arena, token, options, cache, reducer, errors) {
             result = result.trimEnd() + " ";
         }
         else if (arena.dataTypes[curr] === EnumToken.CommaTokenType ||
-            (arena.dataTypes[curr] === EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[curr]) === "/")) {
+            (arena.dataTypes[curr] === EnumToken.LiteralTokenType &&
+                arena.resolveString(arena.stringValue[curr]) === "/")) {
             result = result.trimEnd() + (arena.dataTypes[curr] === EnumToken.CommaTokenType ? "," : "/");
         }
         else {
@@ -1594,18 +1723,16 @@ function renderValue(arena, token, options = defaultRenderOptions, cache = defau
     if (arena.dataTypes[token] === EnumToken.ColorTokenType ||
         arena.firstToken[token] !== 0 ||
         arena.firstChild[token] !== 0) {
-        const memo = getRenderMemo(cache, options);
-        if (memo != null) {
-            const slot = memo.constructs.token(arena, token);
-            // inlined: memo.constructs.get(slot)
-            let rendered = memo.constructs.values[slot];
-            if (rendered === undefined) {
-                rendered = renderToken(arena, token, options, cache, reducer);
-                // inlined: memo.constructs.set(slot, rendered)
-                memo.constructs.values[slot] = rendered;
-            }
-            return rendered;
+        const memo = getRenderMemo(arena, cache, options);
+        const slot = memo.constructs.token(arena, token);
+        // inlined: memo.constructs.get(slot)
+        let rendered = memo.constructs.values[slot];
+        if (rendered === undefined) {
+            rendered = renderToken(arena, token, options, cache, reducer);
+            // inlined: memo.constructs.set(slot, rendered)
+            memo.constructs.values[slot] = rendered;
         }
+        return rendered;
     }
     return renderToken(arena, token, options, cache, reducer);
 }
@@ -1621,6 +1748,8 @@ function renderValue(arena, token, options = defaultRenderOptions, cache = defau
 function renderToken(arena, token, options, cache, reducer, errors) {
     if (arena.dataTypes[token] === EnumToken.WhenElseFunctionTokenType &&
         equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "supports")) {
+        // the condition is rendered as it is written: the values are not minified, `light-dark()` is not replaced
+        // with its arguments. `supports(color: light-dark(red, red))` is kept
         options = { ...options, minifyValues: false, minify: false, convertColor: false };
         reducer = null;
     }
@@ -1644,6 +1773,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
         case EnumToken.GeneralEnclosedFunctionTokenDefType:
         case EnumToken.CustomFunctionTokenDefType:
         case EnumToken.WildCardFunctionTokenDefType:
+        case EnumToken.AttrFunctionTokenDefType:
             return arena.resolveString(arena.stringValue[token]) + "(";
         case EnumToken.ListToken:
             return renderList(arena, arena.firstToken[token], options, cache);
@@ -1691,10 +1821,15 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             const numerator = arena.firstChild[token];
             // inlined: arena.denominator(token)
             const denominator = arena.lastChild[token];
-            const fraction = renderValue(arena, numerator) + "/" + renderValue(arena, denominator);
-            if (arena.numericValue[denominator] !== 0) {
-                const value = minifyNumber(arena.numericValue[numerator] / arena.numericValue[denominator]);
-                if (value.length <= fraction.length) {
+            const fraction = renderValue(arena, numerator, options, cache) + "/" + renderValue(arena, denominator, options, cache);
+            const numeratorValue = arena.numericValue[numerator];
+            const denominatorValue = arena.numericValue[denominator];
+            if (denominatorValue !== 0) {
+                const quotient = numeratorValue / denominatorValue;
+                const value = minifyNumber(quotient);
+                const fractionLength = minifyNumber(numeratorValue).length + 1 + minifyNumber(denominatorValue).length;
+                // the fraction is not rounded: 1/8 is rendered .125, 1/3 is kept
+                if (+value === quotient && value.length <= fractionLength) {
                     return value;
                 }
             }
@@ -1712,20 +1847,87 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             return "/";
         case EnumToken.WrappedValuesTokenType:
             return "{" + renderList(arena, arena.firstToken[token], options, cache) + "}";
-        case EnumToken.ColorTokenType: {
-            if (arena.colorType[token] === ColorType.LIGHT_DARK ||
-                (arena.firstToken[token] !== 0 && options.convertColor === false && arena.tokenCount(token) === 2)) {
+        case EnumToken.ColorTokenType:
+        case EnumToken.ImageFunctionTokenType: {
+            const isColorToken = arena.dataTypes[token] === EnumToken.ColorTokenType;
+            const isLightDark = (isColorToken && arena.colorType[token] === ColorType.LIGHT_DARK) ||
+                (!isColorToken && equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "light-dark"));
+            // the arguments of the color do not match its syntax: it is rendered as written, it is not converted nor
+            // minified. `rgb(300 0 0 / 2 3)` is not `#12c0000`. the colors it contains are not converted either: the
+            // origin of `lch(from red l c min(h, 10deg))` is `red`. the reducer renders with its own options: the
+            // arguments are rendered without it, the comments are handled the same way, see renderReduced()
+            if (isColorToken && isInvalidColor(arena, token)) {
+                const keep = options.convertColor === false;
+                return (arena.resolveString(arena.stringValue[token]) +
+                    "(" +
+                    renderReduced(arena, arena.firstToken[token], keep ? options : { ...options, convertColor: false }, cache, keep ? reducer : null) +
+                    ")");
+            }
+            if (isLightDark ||
+                (isColorToken &&
+                    arena.firstToken[token] !== 0 &&
+                    options.convertColor === false &&
+                    arena.tokenCount(token) === 2)) {
                 let result = "";
+                // the rendered arguments
+                const values = [];
+                // the arguments can replace light-dark(), see below
+                let replaceable = true;
                 for (let curr = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
                     if (arena.dataTypes[curr] === EnumToken.IdenTokenType) {
                         // the token is updated in place
                         parseColor(arena, curr);
                     }
-                    result += renderValue(arena, curr, options, cache);
+                    const value = renderValue(arena, curr, options, cache);
+                    if (arena.dataTypes[curr] !== EnumToken.CommaTokenType &&
+                        arena.dataTypes[curr] !== EnumToken.WhitespaceTokenType &&
+                        arena.dataTypes[curr] !== EnumToken.CommentTokenType) {
+                        switch (arena.dataTypes[curr]) {
+                            case EnumToken.ColorTokenType:
+                                // a color, when the colors are converted. `light-dark()` of images is an image
+                                values.push(value);
+                                replaceable &&= isColor(arena, curr)
+                                    ? options.convertColor !== false
+                                    : !!options.minifyValues;
+                                break;
+                            case EnumToken.UrlFunctionTokenType:
+                            case EnumToken.ImageFunctionTokenType:
+                            case EnumToken.WildCardFunctionTokenType:
+                            case EnumToken.AttrFunctionTokenType:
+                            case EnumToken.CustomFunctionTokenType:
+                                // an image or a generic value (`var()`, `env()`, `if()`, `attr()`, `--fn()`), when the
+                                // values are minified
+                                values.push(value);
+                                replaceable &&= !!options.minifyValues;
+                                break;
+                            case EnumToken.IdenTokenType:
+                                // `none` is `image(transparent)`: `light-dark(none, none)` is `image(#0000)`
+                                if (options.minifyValues && equalsIgnoreCase(value, "none")) {
+                                    values.push(renderTransparentImage(arena, options, cache));
+                                    break;
+                                }
+                            default:
+                                values.push(value);
+                                replaceable = false;
+                        }
+                    }
+                    result += value;
+                }
+                // the arguments of light-dark() resolve to the same value: light-dark() is its first argument.
+                // `light-dark(red, #f00)` is `red`, `light-dark(url(a.png), url('a.png'))` is `url(a.png)`,
+                // `light-dark(var(--a), var(--a))` is `var(--a)`. the values are not minified in the conditions of
+                // `@supports` and `supports()`: `light-dark()` is kept
+                if (isLightDark &&
+                    replaceable &&
+                    values.length === 2 &&
+                    values[0] === values[1]) {
+                    return values[0];
                 }
                 return arena.resolveString(arena.stringValue[token]) + "(" + result + ")";
             }
-            return renderColor(arena, token, options, cache, reducer);
+            if (isColorToken) {
+                return renderColor(arena, token, options, cache, reducer);
+            }
         }
         case EnumToken.UrlFunctionTokenType:
             if (options.minifyValues && arena.dataTypes[token] === EnumToken.UrlFunctionTokenType) {
@@ -1748,7 +1950,6 @@ function renderToken(arena, token, options, cache, reducer, errors) {
         case EnumToken.ParensTokenType:
         case EnumToken.FunctionTokenType:
         case EnumToken.MathFunctionTokenType:
-        case EnumToken.ImageFunctionTokenType:
             if (options.minifyValues && arena.dataTypes[token] === EnumToken.ImageFunctionTokenType) {
                 const slice = arena.tokens(token);
                 switch (arena.resolveString(arena.stringValue[token])) {
@@ -1774,7 +1975,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                                     }
                                     if (k < slice.length && arena.dataTypes[slice[k]] === EnumToken.IdenTokenType) {
                                         // convert keyword to angle
-                                        key = arena.resolveString(arena.stringValue[slice[k]]).toLowerCase();
+                                        key = arena.resolveString(arena.lowerStringId(arena.stringValue[slice[k]]));
                                         switch (key) {
                                             case "right":
                                                 slice.splice(i, k - i + 1, arena.createToken(EnumToken.AngleTokenType, 90, "deg"));
@@ -2177,6 +2378,16 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                         }
                         break;
                 }
+                // the angles of the gradients may be a unitless zero: the direction and the color stops are created by
+                // the minification, they are not attached to the gradient, see isUnitlessZeroAngle()
+                if (unitlessZeroAngleFunctions.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))) {
+                    for (let i = 0; i < slice.length; i++) {
+                        if (arena.dataTypes[slice[i]] === EnumToken.AngleTokenType &&
+                            arena.numericValue[slice[i]] === 0) {
+                            slice[i] = arena.createToken(EnumToken.NumberTokenType, 0);
+                        }
+                    }
+                }
                 return (arena.resolveString(arena.stringValue[token]) +
                     "(" +
                     renderTokenList(slice, reducer ?? createReducer(arena, options, cache)) +
@@ -2193,6 +2404,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
         case EnumToken.GeneralEnclosedFunctionTokenType:
         case EnumToken.CustomFunctionTokenType:
         case EnumToken.WildCardFunctionTokenType:
+        case EnumToken.AttrFunctionTokenType:
             if (arena.dataTypes[token] === EnumToken.MathFunctionTokenType && arena.tokenCount(token) === 1) {
                 // a single argument
                 const first = arena.firstToken[token];
@@ -2279,6 +2491,8 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             return "|";
         case EnumToken.AttrTokenType:
         case EnumToken.IdenListTokenType:
+        // the brackets of the line names are not tokens: `[a b]`
+        case EnumToken.LineNamesTokenType:
             return "[" + renderReduced(arena, arena.firstToken[token], options, cache, reducer) + "]";
         case EnumToken.TimeTokenType:
         case EnumToken.AngleTokenType:
@@ -2353,6 +2567,10 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 if (arena.dataTypes[token] === EnumToken.ResolutionTokenType) {
                     return "0x";
                 }
+                // a zero angle is not a number, except in some functions: `rotate: 0deg` is not `rotate: 0`
+                if (arena.dataTypes[token] === EnumToken.AngleTokenType && !isUnitlessZeroAngle(arena, token)) {
+                    return options.minifyValues ? "0deg" : "0" + unit;
+                }
                 return options.minifyValues && !isFlexBasis(arena, token, false) ? "0" : "0" + unit;
             }
             if (arena.dataTypes[token] === EnumToken.TimeTokenType) {
@@ -2382,7 +2600,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             if (perc === "0" && calculationContext(arena, token) !== 0 /* CalculationContext.None */) {
                 return (Object.is(arena.numericValue[token], -0) ? "-0" : "0") + uni;
             }
-            return options.minifyValues && perc === "0" && !isFlexBasis(arena, token, true)
+            return options.minifyValues && perc === "0" && !keepsZeroUnitOf(arena, token)
                 ? "0"
                 : perc.includes("/")
                     ? perc.replace("/", uni + "/")
@@ -2396,7 +2614,9 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             }
             return arena.hasFraction(token)
                 ? renderValue(arena, arena.getFraction(token), options, cache)
-                : minifyNumber(arena.numericValue[token]);
+                : arena.flags[token] & EnumAstNodeStatus.HdrPrecision
+                    ? minifyHdrNumber(arena.numericValue[token])
+                    : minifyNumber(arena.numericValue[token]);
         case EnumToken.InfinityTokenType:
             return "1/0";
         case EnumToken.NegativeInfinityTokenType:
@@ -2556,7 +2776,7 @@ function filterValues(arena, values) {
         else if (isFunctionType(arena.dataTypes[values[i]]) &&
             // color keywords and hex colors are not functions
             (arena.dataTypes[values[i]] !== EnumToken.ColorTokenType || arena.firstToken[values[i]] !== 0) &&
-            arena.dataTypes[values[i]] !== EnumToken.WildCardFunctionTokenType &&
+            !isWildCardType(arena.dataTypes[values[i]]) &&
             arena.dataTypes[values[i + 1]] === EnumToken.WhitespaceTokenType) {
             values.splice(i + 1, 1);
         }
@@ -2564,4 +2784,4 @@ function filterValues(arena, values) {
     return values;
 }
 
-export { NodeRenderer, RenderMemo, doRender, filterValues, move, outputCapacity, renderValue };
+export { NodeRenderer, RenderMemo, doRender, filterValues, move, outputCapacity, renderMemo, renderValue };

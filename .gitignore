@@ -1,6 +1,7 @@
 /errors.txt
 /syntax.txt
 /deno.lock
+/bun.lock
 /.repl_history
 /ROADMAP.draft.md
 /SYNTAX-CHANGELOG.md
@@ -10,6 +11,8 @@
 /.idea
 /.DS_Store
 /ROADMAP.md
+/benchmark/pnpm-lock.yaml
+/benchmark/pnpm-workspace.yaml
 /package-lock.json
 test/*.ts
 test/*.js

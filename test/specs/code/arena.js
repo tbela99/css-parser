@@ -1,4 +1,4 @@
-import { EnumToken, EnumAstNodeStatus, ColorType } from "../../../dist/ast/types.js";
+import { EnumToken, EnumAstNodeStatus, ColorType, Features } from "../../../dist/ast/types.js";
 import { Arena, AstArena, TokenField, arenaColumns } from "../../../dist/ast/arena.js";
 import { ARENA, ARENAID, AstArenaNode } from "../../../dist/ast/arena-node.js";
 import { parseDeclarations, parseString } from "../../../dist/parser/parse.js";
@@ -347,7 +347,7 @@ h1 { font-size: 2em }
             const result = await parse(css, { minify: false });
             const arena = result.arena;
             const rule = arena.firstChild[arena.getChildAt(result.ast, 2)];
-            const { arena: target, nodes } = parseDeclarations("height: 3px; /* comment */ margin: 0", arena);
+            const { arena: target, nodes } = parseDeclarations(arena, "height: 3px; /* comment */ margin: 0");
 
             expect(target).equals(arena);
             expect(nodes.length).equals(3);
@@ -369,6 +369,15 @@ h1 { font-size: 2em }
             expect(other.arena).not.equals(arena);
             expect(other.nodes.length).equals(1);
             expect(other.arena.getName(other.nodes[0])).equals("color");
+        });
+
+        it("parseDeclarations() accepts the deprecated order: the declaration first #12b", async function () {
+            const arena = (await parse(".a{color:red}", { minify: false })).arena;
+            const { arena: target, nodes } = parseDeclarations("height: 3px", arena);
+
+            expect(target).equals(arena);
+            expect(arena.getName(nodes[0])).equals("height");
+            expect(parseDeclarations("color: red").arena).not.equals(arena);
         });
 
         it("replaceChild() and release() #13", async function () {
@@ -395,10 +404,52 @@ h1 { font-size: 2em }
             expect(render(arena, result.ast).code).equals(".b{color:blue}");
         });
 
+        it("parseString() returns the arena it allocates the tokens in", function () {
+            const arena = new AstArena();
+            const result = parseString(arena, "red 1px");
+
+            expect(result.arena).equals(arena);
+            expect(result.tokens.map((token) => renderToken(arena, token)).join("")).equals("red 1px");
+
+            // without an arena, the tokens are allocated in a new arena
+            const { arena: created, tokens } = parseString("#c322c980 1px");
+
+            expect(created).instanceOf(AstArena);
+            expect(created).not.equals(arena);
+            expect(created.colorType[tokens[0]]).equals(ColorType.HEX);
+            expect(tokens.map((token) => renderToken(created, token)).join("")).equals("#c322c980 1px");
+        });
+
+        it("parseString() parses the colors unless parseColor is false", function () {
+            for (const result of [
+                parseString("red"),
+                parseString("red", null),
+                parseString("red", { parseColor: true }),
+                parseString(new AstArena(), "red"),
+            ]) {
+                expect(result.arena.dataTypes[result.tokens[0]]).equals(EnumToken.ColorTokenType);
+            }
+
+            for (const result of [parseString("red", { parseColor: false }), parseString(new AstArena(), "red", { parseColor: false })]) {
+                expect(result.arena.dataTypes[result.tokens[0]]).equals(EnumToken.IdenTokenType);
+            }
+        });
+
+        it("parseString() adds the parse errors to the errors argument", function () {
+            const errors = [];
+            const arena = new AstArena();
+
+            parseString(arena, "a(", { parseColor: true }, errors);
+            expect(errors.map((error) => error.message)).deep.equals(["Unbalanced token. Expecting )'"]);
+
+            parseString("a(", null, errors);
+            expect(errors.length).equals(2);
+        });
+
         it("tokens are allocated in the arena #15", async function () {
             const arena = new AstArena();
             const before = arena.current;
-            const tokens = parseString(arena, "linear-gradient(to bottom, white, black) 1px/3");
+            const tokens = parseString(arena, "linear-gradient(to bottom, white, black) 1px/3").tokens;
 
             // every token is an id allocated in the arena
             expect(tokens.every((token) => typeof token == "number" && token > before)).equals(true);
@@ -503,7 +554,7 @@ h1 { font-size: 2em }
         it("rendering does not modify the arena tree #17", async function () {
             const result = await parse(
                 ".a{color:rgb(255 0 0 / 50%);background:linear-gradient(to right, red 0%, blue 100%);width:calc(1px + 2px);.b{color:red}}",
-                { minify: false, expandNestingRules: false },
+                { features: Features.DEFAULT & ~Features.EXPAND_NESTING_RULES, minify: false },
             );
             const arena = result.arena;
             const children = arena.children(result.ast);
@@ -520,7 +571,7 @@ h1 { font-size: 2em }
             expect(arena.current).to.be.at.least(current);
 
             // copies (expandNestingRules, withParents) are rendered from a temporary stylesheet that is not attached to the tree
-            expect(render(arena, result.ast, { expandNestingRules: true }).code).equals(
+            expect(render(arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).code).equals(
                 ".a{color:#ff000080;background:linear-gradient(90deg,red,blue);width:calc(1px + 2px)}.a .b{color:red}",
             );
             expect(render(arena, nested, { withParents: true }).code).equals(".a{.b{color:red}}");
@@ -626,8 +677,10 @@ h1 { font-size: 2em }
 
             expect(properties.kind).equals("AstArena");
             expect(properties.current).equals(arena.current);
-            expect(transferables.length).equals(arenaColumns.length);
+            // the columns are views of one buffer
+            expect(transferables.length).equals(1);
             expect(transferables[0]).equals(arena.dataTypes.buffer);
+            expect(arenaColumns.every((column) => arena[column].buffer === transferables[0])).equals(true);
             expect(transferables.every((buffer) => buffer instanceof ArrayBuffer)).equals(true);
 
             // the properties are cloned, the buffers are moved (zero copy)
@@ -687,6 +740,21 @@ h1 { font-size: 2em }
             expect(baseCopy).not.to.be.instanceOf(AstArena);
             expect(baseCopy.dataTypes[2]).equals(EnumToken.CommentTokenType);
             expect(baseCopy.current).equals(2);
+        });
+
+        it("an arena is imported from one buffer per column #24", async function () {
+            const result = await parse(css, { minify: false });
+            const arena = result.arena;
+            const expected = render(arena, result.ast).code;
+            const [properties] = AstArena.toTransferableArenaObject(arena);
+            // one buffer per column, in the order of arenaColumns
+            const columns = arenaColumns.map((column) => arena[column].slice().buffer);
+            const copy = AstArena.fromTransferableArenaObjects(properties, columns);
+
+            expect(copy.getCapacity()).equals(arena.getCapacity());
+            expect(arenaColumns.every((column) => copy[column].buffer === copy.dataTypes.buffer)).equals(true);
+            expect(render(copy, result.ast).code).equals(expected);
+            expect(() => AstArena.fromTransferableArenaObjects(properties, columns.slice(1))).throws("expected 1 or 15 column buffers, got 14");
         });
 
         it("the arena is trimmed by compact() #14", async function () {
@@ -763,6 +831,36 @@ h1 { font-size: 2em }
             arena.compact();
             expect(arena.getCapacity()).to.be.at.most(capacity);
             expect(arena.getLastId()).equals(arena.current);
+        });
+
+        it("an error thrown into a walker ends the walk #22", async function () {
+            const result = await parse(".a { color: red; width: calc(1px + 2px) }", { minify: false });
+            const arena = result.arena;
+            const nodes = arena.walk(result.ast);
+
+            expect(nodes.next().done).equals(false);
+            expect(() => nodes.throw(new Error("stop"))).to.throw("stop");
+            expect(nodes.next().done).equals(true);
+
+            const values = arena.walkValues(arena.firstChild[arena.firstChild[result.ast]]);
+
+            expect(values.next().done).equals(false);
+            expect(() => values.throw(new Error("stop"))).to.throw("stop");
+            expect(values.next().done).equals(true);
+        });
+
+        it("the arena of a utf-8 css is transferable #23", async function () {
+            const result = await parse(new TextEncoder().encode('.été { content: "😀"; color: #ff0000 }'), { minify: false });
+            const expected = render(result.arena, result.ast).code;
+            const location = result.arena.getLocation(result.arena.firstChild[result.ast]);
+            const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
+            const message = structuredClone({ ast: result.ast, properties, transferables }, { transfer: transferables });
+            const copy = AstArena.fromTransferableArenaObjects(message.properties, message.transferables);
+
+            expect(expected).equals('.été{content:"😀";color:red}');
+            expect(render(copy, message.ast).code).equals(expected);
+            // the locations are utf-16 offsets
+            expect(copy.getLocation(copy.firstChild[message.ast])).deep.equals(location);
         });
     });
 }

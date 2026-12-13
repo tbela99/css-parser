@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus, ColorType } from './types.js';
@@ -161,6 +161,54 @@ const arenaColumnTypes = {
     colorType: Uint8Array,
     spans: BigUint64Array,
 };
+/**
+ * bytes of a node in the columns
+ */
+const NODE_SIZE = 62;
+/**
+ * the columns of `capacity` nodes in one buffer (struct of arrays): one allocation instead of one per column. the
+ * columns of 8 bytes come first, then the columns of 4 bytes and of 1 byte: every column is aligned
+ * @param capacity
+ * @param buffer the buffer to use, a new zeroed buffer when omitted. its length is `capacity * NODE_SIZE` bytes
+ */
+function createColumns(capacity, buffer = new ArrayBuffer(capacity * NODE_SIZE)) {
+    const c4 = capacity << 2;
+    let offset = capacity << 4;
+    const numericValue = new Float64Array(buffer, 0, capacity);
+    const spans = new BigUint64Array(buffer, capacity << 3, capacity);
+    const spans32 = new Uint32Array(buffer, capacity << 3, capacity << 1);
+    const parents = new Uint32Array(buffer, offset, capacity);
+    const nextSibling = new Uint32Array(buffer, (offset += c4), capacity);
+    const previousSibling = new Uint32Array(buffer, (offset += c4), capacity);
+    const firstToken = new Uint32Array(buffer, (offset += c4), capacity);
+    const lastToken = new Uint32Array(buffer, (offset += c4), capacity);
+    const firstChild = new Uint32Array(buffer, (offset += c4), capacity);
+    const lastChild = new Uint32Array(buffer, (offset += c4), capacity);
+    const name = new Uint32Array(buffer, (offset += c4), capacity);
+    const stringValue = new Uint32Array(buffer, (offset += c4), capacity);
+    const unit = new Uint32Array(buffer, (offset += c4), capacity);
+    const flags = new Uint32Array(buffer, (offset += c4), capacity);
+    const dataTypes = new Uint8Array(buffer, (offset += c4), capacity);
+    const colorType = new Uint8Array(buffer, offset + capacity, capacity);
+    return {
+        dataTypes,
+        parents,
+        nextSibling,
+        previousSibling,
+        firstToken,
+        lastToken,
+        firstChild,
+        lastChild,
+        name,
+        stringValue,
+        numericValue,
+        unit,
+        flags,
+        colorType,
+        spans,
+        spans32,
+    };
+}
 // the nesting rules of these nodes are not expanded
 const skipStates = EnumAstNodeStatus.Invalid |
     EnumAstNodeStatus.Disallowed |
@@ -181,9 +229,13 @@ let visitTop = 0;
  */
 class Arena {
     /**
-     * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see {@link StringTable}
+     * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
      */
     stringTable = new StringTable();
+    /**
+     * identity of the node ids, see {@link nodeEpoch}
+     */
+    nodeIdentity = {};
     /**
      * root node
      */
@@ -258,6 +310,12 @@ class Arena {
      */
     errors = new Map();
     /**
+     * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
+     * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
+     * removed from the map again when it is recycled
+     */
+    errorMarks = new Uint8Array(0);
+    /**
      * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
      */
     freeList = 0;
@@ -276,24 +334,48 @@ class Arena {
      * @param size initial number of nodes the columns can hold. the columns grow when they are full
      */
     constructor(size = 4096) {
-        this.dataTypes = new Uint8Array(size);
+        const columns = createColumns(size);
+        this.dataTypes = columns.dataTypes;
         this.capacity = size;
-        this.parents = new Uint32Array(size);
-        this.nextSibling = new Uint32Array(size);
-        this.previousSibling = new Uint32Array(size);
-        this.lastToken = new Uint32Array(size);
-        this.firstToken = new Uint32Array(size);
-        this.firstChild = new Uint32Array(size);
-        this.lastChild = new Uint32Array(size);
-        this.name = new Uint32Array(size);
-        this.stringValue = new Uint32Array(size);
-        this.numericValue = new Float64Array(size);
-        this.unit = new Uint32Array(size);
-        this.flags = new Uint32Array(size);
-        this.colorType = new Uint8Array(size);
-        this.spans = new BigUint64Array(size);
-        this.spans32 = new Uint32Array(this.spans.buffer);
+        this.parents = columns.parents;
+        this.nextSibling = columns.nextSibling;
+        this.previousSibling = columns.previousSibling;
+        this.lastToken = columns.lastToken;
+        this.firstToken = columns.firstToken;
+        this.firstChild = columns.firstChild;
+        this.lastChild = columns.lastChild;
+        this.name = columns.name;
+        this.stringValue = columns.stringValue;
+        this.numericValue = columns.numericValue;
+        this.unit = columns.unit;
+        this.flags = columns.flags;
+        this.colorType = columns.colorType;
+        this.spans = columns.spans;
+        this.spans32 = columns.spans32;
         this.dataTypes[this.root] = EnumToken.StyleSheetNodeType;
+    }
+    /**
+     * use the columns of another buffer
+     * @param columns
+     */
+    setColumns(columns) {
+        this.dataTypes = columns.dataTypes;
+        this.capacity = columns.dataTypes.length;
+        this.parents = columns.parents;
+        this.nextSibling = columns.nextSibling;
+        this.previousSibling = columns.previousSibling;
+        this.lastToken = columns.lastToken;
+        this.firstToken = columns.firstToken;
+        this.firstChild = columns.firstChild;
+        this.lastChild = columns.lastChild;
+        this.name = columns.name;
+        this.stringValue = columns.stringValue;
+        this.numericValue = columns.numericValue;
+        this.unit = columns.unit;
+        this.flags = columns.flags;
+        this.colorType = columns.colorType;
+        this.spans = columns.spans;
+        this.spans32 = columns.spans32;
     }
     /**
      * true when the column buffers have been transferred to another thread: the arena can no longer be used
@@ -372,7 +454,8 @@ class Arena {
         // the 32 bits view: no bigint
         this.spans32[id << 1] = 0;
         this.spans32[(id << 1) + 1] = 0;
-        if (this.errors.size > 0) {
+        if (id < this.errorMarks.length && this.errorMarks[id] !== 0) {
+            this.errorMarks[id] = 0;
             this.errors.delete(id);
         }
         this.nextSibling[id] = this.freeList;
@@ -572,6 +655,13 @@ class Arena {
      */
     get stringEpoch() {
         return this.stringTable.epoch;
+    }
+    /**
+     * identity of the node ids: a new object when the nodes are renumbered ({@link compact}, an import of exported
+     * columns). the caches that hold node ids (detached template tokens) use it as a key
+     */
+    get nodeEpoch() {
+        return this.nodeIdentity;
     }
     /**
      * Type of a node or a token, see {@link EnumToken}
@@ -1209,6 +1299,9 @@ class Arena {
      *
      * ```ts
      * import {EnumToken, transform, WalkerOptionEnum} from '@tbela99/css-parser';
+     * import type {AstArena} from '@tbela99/css-parser';
+     *
+     * const css = `html { margin: 0 } .a { color: red }`;
      *
      * const result = await transform(css);
      * const arena = result.arena;
@@ -1260,7 +1353,7 @@ class Arena {
      * // walk the value tokens of the declaration in reverse order
      * for (const value of arena.walkValues(declaration, null, true)) {
      *
-     *     console.error([EnumToken[arena.getType(value)], arena.getValue(value)]);
+     *     console.log([EnumToken[arena.getType(value)], arena.getValue(value)]);
      * }
      * ```
      *
@@ -1354,6 +1447,8 @@ class Arena {
      * // find the first declaration which name is 'aspect-ratio'
      * import { EnumToken, transform } from "@tbela99/css-parser";
      *
+     * const css = `.a { aspect-ratio: 1; width: 30px }`;
+     *
      * const result = await transform(css);
      * const arena = result.arena;
      *
@@ -1417,9 +1512,13 @@ class Arena {
      * // find the first node which contains the length token '30px'
      * import { EnumToken, transform } from "@tbela99/css-parser";
      *
+     * const css = `.a { aspect-ratio: 1; width: 30px }`;
+     *
      * const result = await transform(css);
      * const {node, value} = result.arena.findByValue(result.ast, (arena, value) =>
      *     arena.getType(value) == EnumToken.LengthTokenType && arena.getNumericValue(value) == 30 && arena.getUnit(value) == 'px') ?? {};
+     *
+     * console.log(node, value); // the node id and the token id, or undefined
      * ```
      *
      * @param node node id
@@ -1852,53 +1951,23 @@ class Arena {
         if (newSize <= this.dataTypes.length) {
             return;
         }
-        const newDataTypes = new Uint8Array(newSize);
-        newDataTypes.set(this.dataTypes);
-        this.dataTypes = newDataTypes;
-        this.capacity = newSize;
-        const newParents = new Uint32Array(newSize);
-        newParents.set(this.parents);
-        this.parents = newParents;
-        const newNextSibling = new Uint32Array(newSize);
-        newNextSibling.set(this.nextSibling);
-        this.nextSibling = newNextSibling;
-        const newPreviousSibling = new Uint32Array(newSize);
-        newPreviousSibling.set(this.previousSibling);
-        this.previousSibling = newPreviousSibling;
-        const newFirstToken = new Uint32Array(newSize);
-        newFirstToken.set(this.firstToken);
-        this.firstToken = newFirstToken;
-        const newLastToken = new Uint32Array(newSize);
-        newLastToken.set(this.lastToken);
-        this.lastToken = newLastToken;
-        const newFirstChild = new Uint32Array(newSize);
-        newFirstChild.set(this.firstChild);
-        this.firstChild = newFirstChild;
-        const newLastChild = new Uint32Array(newSize);
-        newLastChild.set(this.lastChild);
-        this.lastChild = newLastChild;
-        const newName = new Uint32Array(newSize);
-        newName.set(this.name);
-        this.name = newName;
-        const newStringValue = new Uint32Array(newSize);
-        newStringValue.set(this.stringValue);
-        this.stringValue = newStringValue;
-        const newNumericValue = new Float64Array(newSize);
-        newNumericValue.set(this.numericValue);
-        this.numericValue = newNumericValue;
-        const newUnit = new Uint32Array(newSize);
-        newUnit.set(this.unit);
-        this.unit = newUnit;
-        const newFlags = new Uint32Array(newSize);
-        newFlags.set(this.flags);
-        this.flags = newFlags;
-        const newColorType = new Uint8Array(newSize);
-        newColorType.set(this.colorType);
-        this.colorType = newColorType;
-        const newSpans = new BigUint64Array(newSize);
-        newSpans.set(this.spans);
-        this.spans = newSpans;
-        this.spans32 = new Uint32Array(this.spans.buffer);
+        const columns = createColumns(newSize);
+        columns.dataTypes.set(this.dataTypes);
+        columns.parents.set(this.parents);
+        columns.nextSibling.set(this.nextSibling);
+        columns.previousSibling.set(this.previousSibling);
+        columns.firstToken.set(this.firstToken);
+        columns.lastToken.set(this.lastToken);
+        columns.firstChild.set(this.firstChild);
+        columns.lastChild.set(this.lastChild);
+        columns.name.set(this.name);
+        columns.stringValue.set(this.stringValue);
+        columns.numericValue.set(this.numericValue);
+        columns.unit.set(this.unit);
+        columns.flags.set(this.flags);
+        columns.colorType.set(this.colorType);
+        columns.spans.set(this.spans);
+        this.setColumns(columns);
     }
     /**
      * drop the interned strings that are no longer referenced by any node
@@ -1954,22 +2023,9 @@ class Arena {
             }
         }
         const capacity = next + Math.max(64, next >> 5);
-        const dataTypes = new Uint8Array(capacity);
-        const parents = new Uint32Array(capacity);
-        const nextSibling = new Uint32Array(capacity);
-        const previousSibling = new Uint32Array(capacity);
-        const firstToken = new Uint32Array(capacity);
-        const lastToken = new Uint32Array(capacity);
-        const firstChild = new Uint32Array(capacity);
-        const lastChild = new Uint32Array(capacity);
-        const name = new Uint32Array(capacity);
-        const stringValue = new Uint32Array(capacity);
-        const numericValue = new Float64Array(capacity);
-        const unit = new Uint32Array(capacity);
-        const flags = new Uint32Array(capacity);
-        const colorType = new Uint8Array(capacity);
-        const spans = new BigUint64Array(capacity);
-        const spans32 = new Uint32Array(spans.buffer);
+        const columns = createColumns(capacity);
+        const { dataTypes, parents, nextSibling, previousSibling, firstToken, lastToken, firstChild, lastChild } = columns;
+        const { name, stringValue, numericValue, unit, flags, colorType, spans32 } = columns;
         const nodeErrors = new Map();
         const used = new Uint8Array(this.stringTable.count);
         // the empty string is always kept
@@ -2021,26 +2077,12 @@ class Arena {
                 }
             }
         }
-        this.dataTypes = dataTypes;
-        this.capacity = dataTypes.length;
-        this.parents = parents;
-        this.nextSibling = nextSibling;
-        this.previousSibling = previousSibling;
-        this.firstToken = firstToken;
-        this.lastToken = lastToken;
-        this.firstChild = firstChild;
-        this.lastChild = lastChild;
-        this.name = name;
-        this.stringValue = stringValue;
-        this.numericValue = numericValue;
-        this.unit = unit;
-        this.flags = flags;
-        this.colorType = colorType;
-        this.spans = spans;
-        this.spans32 = new Uint32Array(spans.buffer);
+        this.setColumns(columns);
         this.errors = nodeErrors;
+        this.markAllErrors();
         this.current = next - 1;
         this.freeList = 0;
+        this.nodeIdentity = {};
         return mapping;
     }
     /**
@@ -2112,6 +2154,29 @@ class Arena {
         return this.compact(errors);
     }
     /**
+     * store the errors of an id and mark it, see `errorMarks`
+     * @param id
+     * @param errors
+     */
+    setErrorList(id, errors) {
+        if (id >= this.errorMarks.length) {
+            const marks = new Uint8Array(Math.max(id + 1, this.errorMarks.length * 2, 1024));
+            marks.set(this.errorMarks);
+            this.errorMarks = marks;
+        }
+        this.errorMarks[id] = 1;
+        this.errors.set(id, errors);
+    }
+    /**
+     * mark every id of {@link errors}: the map is replaced
+     */
+    markAllErrors() {
+        this.errorMarks = new Uint8Array(0);
+        for (const [id, errors] of this.errors) {
+            this.setErrorList(id, errors);
+        }
+    }
+    /**
      * Set the validation errors of a node. null or an empty list removes them
      *
      * @param id
@@ -2123,7 +2188,7 @@ class Arena {
             this.errors.delete(id);
         }
         else {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
     }
     /**
@@ -2159,16 +2224,10 @@ class Arena {
         };
     }
     /**
-     * column buffers, in the order of {@link arenaColumns}. the `spans` buffer is shared with the `spans32` view
+     * the buffer of the columns: the columns are views of one buffer, see `createColumns()`
      */
     exportTransferables() {
-        const buffers = [];
-        for (const column of arenaColumns) {
-            const array = this[column];
-            // the columns always own their buffer: no offset or partial view
-            buffers.push(array.buffer);
-        }
-        return buffers;
+        return [this.dataTypes.buffer];
     }
     /**
      * initialize the arena from exported properties and column buffers
@@ -2176,19 +2235,29 @@ class Arena {
      * @param transferables
      */
     importProperties(properties, transferables) {
-        if (transferables.length !== arenaColumns.length) {
-            throw new TypeError(`expected ${arenaColumns.length} column buffers, got ${transferables.length}`);
+        if (transferables.length === 1) {
+            // the buffer of the columns (see exportTransferables)
+            this.setColumns(createColumns(transferables[0].byteLength / NODE_SIZE, transferables[0]));
         }
-        for (let i = 0; i < arenaColumns.length; i++) {
-            const column = arenaColumns[i];
-            // @ts-ignore
-            this[column] = new arenaColumnTypes[column](transferables[i]);
+        else if (transferables.length === arenaColumns.length) {
+            // one buffer per column, in the order of arenaColumns: copied into one buffer
+            const capacity = transferables[0].byteLength;
+            const columns = createColumns(capacity);
+            for (let i = 0; i < arenaColumns.length; i++) {
+                const column = arenaColumns[i];
+                // @ts-ignore
+                columns[column].set(new arenaColumnTypes[column](transferables[i]));
+            }
+            this.setColumns(columns);
         }
-        this.spans32 = new Uint32Array(this.spans.buffer);
-        this.capacity = this.dataTypes.length;
+        else {
+            throw new TypeError(`expected 1 or ${arenaColumns.length} column buffers, got ${transferables.length}`);
+        }
         this.current = properties.current;
+        this.nodeIdentity = {};
         this.stringTable.import(properties.strings);
         this.errors = new Map(properties.errors);
+        this.markAllErrors();
     }
     /**
      * link a node before a reference node of the given parent
@@ -2435,7 +2504,7 @@ class AstArena extends Arena {
             this.appendTokenList(id, tokens);
         }
         if (errors != null && errors.length > 0) {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
         return id;
     }
@@ -2461,7 +2530,7 @@ class AstArena extends Arena {
             this.appendTokenList(id, tokens);
         }
         if (errors != null && errors.length > 0) {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
         return id;
     }
@@ -2483,7 +2552,7 @@ class AstArena extends Arena {
             this.appendTokenList(id, val);
         }
         if (errors != null && errors.length > 0) {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
         return id;
     }
@@ -2936,7 +3005,7 @@ class AstArena extends Arena {
         this.flags[target] = this.flags[id];
         this.copySpan(target, id);
         if (this.errors.size > 0 && this.errors.has(id)) {
-            this.errors.set(target, this.errors.get(id));
+            this.setErrorList(target, this.errors.get(id));
         }
         return target;
     }
@@ -2966,7 +3035,7 @@ class AstArena extends Arena {
             this.optimized.set(target, this.optimized.get(id));
         }
         if (this.errors.size > 0 && this.errors.has(id)) {
-            this.errors.set(target, this.errors.get(id));
+            this.setErrorList(target, this.errors.get(id));
         }
         const isNode = (flags & (EnumAstNodeStatus.HasChildren | EnumAstNodeStatus.HasValues)) !== 0;
         // declaration values are cloned only when requested
@@ -3016,7 +3085,7 @@ class AstArena extends Arena {
             this.setLocation(target, source.sources[source.getSourceId(id)] ?? 0, source.getSpanStart(id), source.getSpanEnd(id));
         }
         if (source.errors.has(id)) {
-            this.errors.set(target, source.errors.get(id));
+            this.setErrorList(target, source.errors.get(id));
         }
         let token = source.firstToken[id];
         while (token !== 0) {
@@ -3198,7 +3267,7 @@ class AstArena extends Arena {
      * @param replace
      */
     replaceCompound(input, replace) {
-        const tokens = parseString(this, input);
+        const tokens = parseString(this, input).tokens;
         // inlined: this.walkValues(tokens)
         for (const t of new ValueWalker(this, tokens)) {
             if (this.dataTypes[t] === EnumToken.NestingSelectorTokenType) {
@@ -3301,7 +3370,7 @@ class AstArena extends Arena {
         }
         const errors = node.errors;
         if (errors != null && errors.length > 0) {
-            this.errors.set(id, errors);
+            this.setErrorList(id, errors);
         }
         if (Array.isArray(node.chi) && this.flags[id] & EnumAstNodeStatus.HasChildren) {
             for (const child of node.chi) {

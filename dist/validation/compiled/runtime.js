@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
@@ -349,7 +349,9 @@ function inRange(c, token, min, max, unit) {
     if (type === EnumToken.MathFunctionTokenType ||
         type === EnumToken.MathFunctionTokenDefType ||
         type === EnumToken.WildCardFunctionTokenType ||
-        type === EnumToken.WildCardFunctionTokenDefType) {
+        type === EnumToken.WildCardFunctionTokenDefType ||
+        type === EnumToken.AttrFunctionTokenType ||
+        type === EnumToken.AttrFunctionTokenDefType) {
         return true;
     }
     let success = !c.arena.hasFraction(token) && c.arena.numericValue[token] >= min;
@@ -510,7 +512,8 @@ function num(value, unit, unitText) {
             return c.arena.dataTypes[token] === EnumToken.NumberTokenType ? p + 1 : FAIL;
         }
         return c.arena.dataTypes[token] === unitType &&
-            c.arena.resolveString(c.arena.unit[token]).toLowerCase() === lowerUnit
+            lowerUnit !== null &&
+            c.arena.stringEqualsIgnoreCase(c.arena.unit[token], lowerUnit)
             ? p + 1
             : FAIL;
     };

@@ -71,7 +71,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                     }
 
                     const arena = new AstArena();
-                    const token = parseString(arena, color)[0];
+                    const token = parseString(arena, color).tokens[0];
                     const result = convertColor(arena, token, ColorType[target]);
 
                     // either not converted, or returned as is
@@ -90,7 +90,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                     }
 
                     const arena = new AstArena();
-                    const token = parseString(arena, color)[0];
+                    const token = parseString(arena, color).tokens[0];
                     const result = convertColor(arena, token, ColorType[target]);
 
                     expect(result, `${color} -> ${target}`).not.equals(null);

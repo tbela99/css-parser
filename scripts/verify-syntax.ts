@@ -9,6 +9,7 @@
 import { transformSync } from "../src/node.ts";
 import { compiledMismatches, compiledStats, setCompiledValidation } from "../src/validation/match.ts";
 import { readdirSync, readFileSync } from "node:fs";
+import { error, info } from "./terminal.ts";
 
 const root: string = import.meta.dirname! + "/..";
 const directories: string[] = [root + "/test/files/css/", root + "/benchmark/fixtures/"];
@@ -46,14 +47,14 @@ function bySyntax(values: Array<{ syntax: string; value: string }>): Map<string,
 
 const { rejectedValidSamples, ...stats } = compiledStats;
 
-console.log(">> validations:", stats);
+info(`>> validations >> ${JSON.stringify(stats)}`);
 
 for (const [syntax, values] of bySyntax(rejectedValidSamples)) {
-    console.log(`>> deferred to the interpreter >> ${syntax} >> ${JSON.stringify([...values].slice(0, 3))}`);
+    info(`>> deferred to the interpreter >> ${syntax} >> ${JSON.stringify([...values].slice(0, 3))}`);
 }
 
 for (const [syntax, values] of bySyntax(compiledMismatches)) {
-    console.error(`>> ERROR accepted by the compiled matcher, rejected by the interpreter >> ${syntax} >> ${JSON.stringify([...values].slice(0, 3))}`);
+    error(`>> ERROR accepted by the compiled matcher, rejected by the interpreter >> ${syntax} >> ${JSON.stringify([...values].slice(0, 3))}`);
 }
 
 if (compiledMismatches.length > 0) {

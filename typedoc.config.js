@@ -20,8 +20,14 @@ export default {
         "typedoc-plugin-coverage",
         "typedoc-plugin-redirect",
         "typedoc-plugin-llms-txt",
+        // a search box in the header of the pages, see scripts/typedoc-search.js
         "@boneskull/typedoc-plugin-mermaid",
+        "./scripts/typedoc-search.js",
+        // the description, the canonical url and the social network tags of the pages, see scripts/typedoc-seo.js
+        "./scripts/typedoc-seo.js",
     ],
+    // the canonical urls and the sitemap.xml of the documentation
+    hostedBaseUrl: "https://tbela99.github.io/css-parser/docs/",
     redirects: {
         "documents/Guide.html": "documents/Guide.Getting_started.html",
     },

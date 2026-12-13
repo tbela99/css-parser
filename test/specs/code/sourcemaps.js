@@ -1,4 +1,4 @@
-import { ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions } from "../../../dist/ast/types.js";
+import { ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, Features } from "../../../dist/ast/types.js";
 
 export function run(
     describe,
@@ -23,6 +23,7 @@ export function run(
         const url = new URL(dirname(import.meta.url) + "/../../files/css/nested.css"); // const file = `@import '${dir}/files/css/line-awesome.css`;
 
         const options = {
+            features: Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.IF_SYNTAX,
             input: `
 @import '${url.pathname.replace(root.pathname, "")}';
 h1 {
@@ -38,8 +39,6 @@ button {
     `,
             beautify: true,
             sourcemap: "inline",
-            expandNestingRules: true,
-            expandIfSyntax: true,
             resolveImport: true,
             output: "test/sourcemap.html",
         };
@@ -56,7 +55,7 @@ button {
             return transform(options).then(async (result) => {
                 const result2 = transformSync({
                     input: result.code,
-                    nestingRules: false,
+                    features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
                     sourcemap: "inline",
                     output: "test/sourcemap.html",
                 });
@@ -100,6 +99,22 @@ width: 10px;
             // second occurrences
             expect(result.map.find(9, 2)?.map((p) => p.slice(0, 3))).deep.equals([["in.css", 10, 3]]);
             expect(result.map.find(10, 2)?.map((p) => p.slice(0, 3))).deep.equals([["in.css", 11, 3]]);
+        });
+
+        it("an input source map without sourcesContent is rendered #3", async () => {
+            // the sources of the input map have no content: sourcesContent is null
+            const map = {
+                version: 3,
+                sources: ["a.css"],
+                sourcesContent: [null],
+                names: [],
+                mappings: "AAAA",
+            };
+            const css = `.a{color:red}\n/*# sourceMappingURL=data:application/json;base64,${btoa(JSON.stringify(map))} */`;
+            const result = await transform(css, { sourcemap: true });
+
+            expect(result.code).equals(".a{color:red}");
+            expect(result.map.toJSON().sources).includes("a.css");
         });
     });
 }

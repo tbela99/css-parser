@@ -2,11 +2,11 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { EnumToken, ColorType } from '../ast/types.js';
-import { validationUnits, pseudoElements, containerFunc, urlFunc, gridTemplateFunc, imageFunc, timelineFunc, supportFunc, timingFunc, colorsFunc, mathFuncs, transformFunctions, whenElseFunc, wildCardFuncs } from '../syntax/constants.js';
+import { validationUnits, pseudoElements, containerFunc, urlFunc, gridTemplateFunc, imageFunc, timelineFunc, supportFunc, timingFunc, colorsFunc, mathFuncs, transformFunctions, whenElseFunc, wildCardFuncs, attrFuncs } from '../syntax/constants.js';
 import { isNewLine, isWhiteSpace, isLetter, isIdentStart, isDigit, isIdentCodepoint, isNonPrintable, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
 import { SourceFile } from './source.js';
 import { getStreamSize, isCssInput, toCodeUnits } from './input.js';
@@ -504,6 +504,7 @@ assignTokenMap(mathFuncs, EnumToken.MathFunctionTokenDefType, "(");
 assignTokenMap(transformFunctions, EnumToken.TransformFunctionTokenDefType, "(", true);
 assignTokenMap(whenElseFunc, EnumToken.WhenElseFunctionTokenDefType, "(");
 assignTokenMap(wildCardFuncs, EnumToken.WildCardFunctionTokenDefType, "(");
+assignTokenMap(attrFuncs, EnumToken.AttrFunctionTokenDefType, "(");
 // the table is keyed by the hash of the lowercase symbols
 for (const [key, type] of symbolDefinitions) {
     symbolTable.set(key, type);
@@ -749,6 +750,12 @@ class Tokenizer {
      * true when the whole css is in {@link ParseInfo.codes}: the input is not a stream, or the stream is read to its end
      */
     streamDone = true;
+    /**
+     * true while the input is a stream that is not read to its end
+     */
+    get isStreaming() {
+        return !this.streamDone;
+    }
     /**
      * the last call of {@link next} reached the end of the code units read from the stream: the token may continue in
      * the next chunk. no token is returned, the stream must be read ({@link read}) before {@link next} is called again
@@ -1323,6 +1330,7 @@ class Tokenizer {
                 case EnumToken.MathFunctionTokenDefType:
                 case EnumToken.WhenElseFunctionTokenDefType:
                 case EnumToken.WildCardFunctionTokenDefType:
+                case EnumToken.AttrFunctionTokenDefType:
                     isList = true;
                     break;
                 case EnumToken.FrequencyTokenType:

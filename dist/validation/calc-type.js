@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.4.0
+	Version: 2.5.0
 	License: MIT
  */
 import { TokenField } from '../ast/arena.js';
@@ -182,7 +182,7 @@ function argumentOf(arena, tokens) {
     return {
         typed: tokenType(arena, tokens[0]),
         ident: arena.dataTypes[tokens[0]] === EnumToken.IdenTokenType
-            ? arena.resolveString(arena.stringValue[tokens[0]]).toLowerCase()
+            ? arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[0]]))
             : null,
     };
 }
@@ -301,7 +301,7 @@ function functionType(name, args) {
  * @param token
  */
 function treeFunctionType(arena, token) {
-    const name = arena.resolveString(arena.stringValue[token]).toLowerCase();
+    const name = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
     if (notCalculations.has(name)) {
         return UNKNOWN;
     }
@@ -406,7 +406,7 @@ class RangeParser {
         }
         if (type === EnumToken.MathFunctionTokenDefType) {
             this.index++;
-            const name = this.arena.resolveString(this.arena.stringValue[token]).toLowerCase();
+            const name = this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]));
             const args = [];
             while (this.peek() !== null && this.peek() !== EndParens) {
                 args.push(this.sum());
@@ -431,7 +431,7 @@ class RangeParser {
         return {
             typed: tokenType(this.arena, token),
             ident: type === EnumToken.IdenTokenType
-                ? this.arena.resolveString(this.arena.stringValue[token]).toLowerCase()
+                ? this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]))
                 : null,
         };
     }
@@ -477,7 +477,7 @@ function tokenType(arena, token) {
         case EnumToken.NaNTokenType:
             return numberType();
         case EnumToken.IdenTokenType:
-            return numberKeywords.has(arena.resolveString(arena.stringValue[token]).toLowerCase())
+            return numberKeywords.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])))
                 ? numberType()
                 : UNKNOWN;
         case EnumToken.BinaryExpressionTokenType: {
@@ -504,6 +504,17 @@ function tokenType(arena, token) {
     }
     const base = baseTypes.get(type);
     return base === undefined ? UNKNOWN : baseType(base);
+}
+/**
+ * true if two values of a calculation can be added (`+`, `-`): they have the same type, or one is a percentage and the
+ * other is a base type (`0% + 1px`, `0px + 1em`). `0px + 1s` and `0 + 1px` cannot be added. the values that cannot be
+ * typed (`var()`) can be added
+ * @param arena
+ * @param a
+ * @param b
+ */
+function canAdd(arena, a, b) {
+    return add(tokenType(arena, a), tokenType(arena, b)) !== null;
 }
 /**
  * the base types and the percentage types: `<length>` is a length, `<length-percentage>` a length or a percentage
@@ -561,4 +572,4 @@ function matchesCalcType(arena, token, syntax) {
     return base === target.base || (target.percent && base === 6 /* Base.Percent */);
 }
 
-export { matchesCalcType };
+export { canAdd, matchesCalcType };

@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 export function run(describe, expect, it, transform, parse, render) {
 
     describe('flatten nested css rules', function () {
@@ -10,8 +11,8 @@ export function run(describe, expect, it, transform, parse, render) {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`.foo {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo {
  color: blue
 }
 Bar.foo {
@@ -34,8 +35,8 @@ Bar.foo {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`.header {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.header {
  background-color: blue
 }
 .header p {
@@ -59,8 +60,8 @@ Bar.foo {
   }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`.foo {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo {
  display: grid
 }
 @media (orientation:landscape) {
@@ -81,8 +82,8 @@ Bar.foo {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`.foo {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo {
  display: grid
 }
 @media (orientation:landscape) {
@@ -107,8 +108,8 @@ Bar.foo {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`.foo {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo {
  display: grid
 }
 @media (orientation:landscape) {
@@ -133,8 +134,8 @@ html {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`@layer base {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`@layer base {
  html {
   block-size: 100%
  }
@@ -161,8 +162,8 @@ html {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`@layer base {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`@layer base {
  html {
   block-size: 100%
  }
@@ -188,8 +189,8 @@ html {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`.card {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.card {
  inline-size: 40ch;
  aspect-ratio: 3/4
 }
@@ -208,8 +209,8 @@ html {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`.foo {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo {
  color: blue
 }
 .foo.foo {
@@ -232,8 +233,8 @@ html {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`@scope (.card) to (>header) {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`@scope (.card) to (>header) {
  :scope {
   inline-size: 40ch;
   aspect-ratio: 3/4
@@ -256,7 +257,7 @@ html {
     }
   }
 }
-`, {beautify: true, expandNestingRules: true}).then((result) => expect(result.code).equals(`.parent {
+`, { beautify: true, features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).then((result) => expect(result.code).equals(`.parent {
  color: blue
 }
 @scope (.parent>.scope) to (.parent .limit) {
@@ -281,9 +282,8 @@ html {
         `;
 
             return transform(css, {
-                beautify: true,
-                expandNestingRules: true
-            }).then(result => expect(result.code).equals(`.foo,.foo:before,.foo:after {
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
+                beautify: true,}).then(result => expect(result.code).equals(`.foo,.foo:before,.foo:after {
  color: red
 }
 .foo:hover {
@@ -303,9 +303,8 @@ html {
         `;
 
             return transform(css, {
-                beautify: true,
-                expandNestingRules: true
-            }).then(result => expect(result.code).equals(`.foo,.foo:before,.foo:after {
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
+                beautify: true,}).then(result => expect(result.code).equals(`.foo,.foo:before,.foo:after {
  color: red
 }
 .foo .bar {
@@ -325,9 +324,8 @@ html {
         `;
 
             return transform(css, {
-                beautify: true,
-                expandNestingRules: true
-            }).then(result => expect(result.code).equals(`.foo:before,.foo:after {
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
+                beautify: true,}).then(result => expect(result.code).equals(`.foo:before,.foo:after {
  color: red
 }`))
         });
@@ -344,9 +342,8 @@ html {
         `;
 
             return transform(css, {
-                beautify: true,
-                expandNestingRules: true
-            }).then(result => expect(result.code).equals(`.foo:before,.foo:after {
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
+                beautify: true,}).then(result => expect(result.code).equals(`.foo:before,.foo:after {
  color: red
 }`))
         });;
@@ -365,9 +362,8 @@ html {
         `;
 
             return transform(css, {
-                beautify: true,
-                expandNestingRules: true
-            }).then(result => expect(result.code).equals(`.foo,.foo:active,.foo:before {
+                features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
+                beautify: true,}).then(result => expect(result.code).equals(`.foo,.foo:active,.foo:before {
  color: red
 }
 :hover.foo:is(*,:active) {
@@ -390,8 +386,8 @@ html {
 }
 `;
             return parse(nesting1, {
-                minify: true, nestingRules: true
-            }).then((result) => expect(render(result.arena, result.ast, {minify: false, expandNestingRules: true}).code).equals(`.foo {
+                minify: true
+            }).then((result) => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo {
  display: grid
 }
 @media (orientation:landscape) {
@@ -414,8 +410,8 @@ button {
 }
 `;
             return transform(nesting1, {
-                beautify: true, expandIfSyntax: true
-            }).then((result) => expect(result.code).equals(`button {
+                features: Features.DEFAULT | Features.IF_SYNTAX,
+                beautify: true,}).then((result) => expect(result.code).equals(`button {
  aspect-ratio: 1;
  width: 44px;
  @media (any-pointer:fine) {
@@ -452,8 +448,8 @@ div-4 {
 }
 `;
             return transform(nesting1, {
-                beautify: true, expandIfSyntax: true
-            }).then((result) => expect(result.code).equals(`div-1,div-2 {
+                features: Features.DEFAULT | Features.IF_SYNTAX,
+                beautify: true,}).then((result) => expect(result.code).equals(`div-1,div-2 {
  background-image: none
 }
 div-2 {
@@ -487,8 +483,8 @@ button {
 }
 `;
             return transform(nesting1, {
-                beautify: true, expandIfSyntax: true
-            }).then((result) => expect(result.code).equals(`button {
+                features: Features.DEFAULT | Features.IF_SYNTAX,
+                beautify: true,}).then((result) => expect(result.code).equals(`button {
  background: linear-gradient(#fff,#ccc);
  @media (min-width:768px) {
   background: linear-gradient(90deg,#fff,#ccc);
@@ -516,8 +512,8 @@ div-4 {
 }
 `;
             return transform(nesting1, {
-                beautify: true, expandIfSyntax: true
-            }).then((result) => expect(result.code).equals(`div-4 {
+                features: Features.DEFAULT | Features.IF_SYNTAX,
+                beautify: true,}).then((result) => expect(result.code).equals(`div-4 {
  color: if();
  background: light-dark(#fff,#000);
  @container style(--dark-mode) {
@@ -527,7 +523,7 @@ div-4 {
   }
  }
  @media (min-width:768px) {
-  background: light-dark(#fff,#fff)
+  background: #fff
  }
 }`));
         });
@@ -552,8 +548,8 @@ body {
 
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 beautify: true,
-                removePrefix: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`body {
  background-color: if(supports(color:oklch(.7 .185 232)): #00aefc; else: #00adf3);
@@ -576,8 +572,8 @@ div {
 }
 `;
             return transform(nesting1, {
+                features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 beautify: true,
-                removePrefix: true,
                 validation: true
             }).then((result) => expect(result.code).equals(`div {
  background-image: if(style(--scheme:ice): linear-gradient(#caf0f8,#fff,#caf0f8); else: none)

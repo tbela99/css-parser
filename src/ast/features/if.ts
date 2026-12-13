@@ -1,12 +1,5 @@
-import type {
-    AstAtRule,
-    AstDeclaration,
-    AstNode,
-    ParserOptions,
-    RenderOptions,
-    Token,
-} from "../../@types/index.d.ts";
-import { EnumToken } from "../types.ts";
+import type { AstAtRule, AstDeclaration, AstNode, ParserOptions, RenderOptions, Token } from "../../@types/index.d.ts";
+import { EnumToken, Features } from "../types.ts";
 import { renderValue } from "../../printer/render.ts";
 import { FeatureWalkMode } from "./type.ts";
 import { equalsIgnoreCase } from "../../parser/utils/text.ts";
@@ -199,7 +192,10 @@ function substituteIfElseNode(
 
         const leftType: EnumToken = arena.dataTypes[left];
 
-        if (leftType === EnumToken.IdenTokenType && equalsIgnoreCase("else", arena.resolveString(arena.stringValue[left]))) {
+        if (
+            leftType === EnumToken.IdenTokenType &&
+            equalsIgnoreCase("else", arena.resolveString(arena.stringValue[left]))
+        ) {
             clonedDeclaration = cloneDeclaration(arena, declaration, nodeMap);
 
             arena.replaceToken(
@@ -342,9 +338,10 @@ export class ExpandIfFeature {
     }
 
     static register(options: ParserOptions): void {
-        if (options.expandIfSyntax) {
+        // the deprecated option is read when the ast is minified directly
+        if ((options.features ?? Features.DEFAULT) & Features.IF_SYNTAX) {
             // @ts-ignore
-            options.features.push(new ExpandIfFeature());
+            options.featureList.push(new ExpandIfFeature());
         }
     }
 
