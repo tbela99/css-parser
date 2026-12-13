@@ -243,7 +243,7 @@
                                     />
                                     <label class="form-check-label" for="parseoptionscomputeCalcExpression">
                                         Math expressions </label
-                                    >xx
+                                    >
                                 </div>
                                 <div class="form-check">
                                     <input
@@ -719,6 +719,7 @@
                 transform,
                 EnumToken,
                 ColorType,
+                Features,
                 version,
             } from "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.5.0/dist/web.js";
             import { buildTree } from "./tree.js";
@@ -746,6 +747,21 @@
                 return (Number.isInteger(size) ? size : size.toFixed(2)) + " " + (units?.[e] ?? s[e]);
             }
 
+            function setFlag(options, key, flag) {
+
+                    if (!options[key]) {
+
+                        options.features &= ~Features[flag]
+                    }
+
+                    else {
+
+                        options.features |= Features[flag]
+                    }
+
+                   delete options[key];
+
+            }
             css.addEventListener("change", async (e) => {
                 e.stopPropagation();
 
@@ -808,7 +824,22 @@
                     console.error({ parseOptions, renderOptions });
                     console.debug("parsing");
 
-                    transform(css.value, { ...parseOptions, ...renderOptions }).then((transformResult) => {
+                    const options = { ...parseOptions, ...renderOptions, features: Features.DEFAULT };
+
+                    setFlag(options, 'expandNestingRules', 'EXPAND_NESTING_RULES');
+                    setFlag(options, 'expandIfSyntax', 'IF_SYNTAX');
+                    setFlag(options, 'evaluateMixins', 'MIXINS');
+                    setFlag(options, 'removePrefix', 'REMOVE_PREFIXES');
+                    setFlag(options, 'computeCalcExpression', 'COMPUTE_CALC_EXPRESSION');
+                    setFlag(options, 'computeShorthand', 'COMPUTE_SHORTHAND');
+                    setFlag(options, 'computeTransform', 'COMPUTE_TRANSFORM');
+                    setFlag(options, 'inlineCssVariables', 'INLINE_CSS_VARIABLES');
+                    setFlag(options, 'nestingRules', 'EXPAND_NESTING_RULES');
+                    setFlag(options, 'removeEmpty', 'REMOVE_EMPTY');
+                    setFlag(options, 'removeCharset', 'REMOVE_CHARSET');
+                    setFlag(options, 'removeDuplicateDeclarations', 'REMOVE_DUPLICATE_DECLARATIONS');
+
+                    transform(css.value, options).then((transformResult) => {
                         console.error({ transformResult });
 
                         mapping.value = transformResult.mapping ? JSON.stringify(transformResult.mapping, null, 1) : "";
