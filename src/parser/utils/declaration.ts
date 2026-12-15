@@ -10,6 +10,7 @@ import {
     tokensMap,
     trimTokenSpace,
     isFunctionDefType,
+    isFunctionType,
     isSubstitutionType,
 } from "../../syntax/constants.ts";
 import {
@@ -20,6 +21,7 @@ import {
     isValidColor,
     isWhiteSpace,
     parseColor,
+    renamedPrefixedProperties,
     renamedStandardProperties,
 } from "../../syntax/syntax.ts";
 import { ColorStatus, leafOperand, MathType, mathType } from "../../syntax/color/utils/validate.ts";
@@ -742,6 +744,24 @@ function getDeclarationSyntax(nam: string, isAtRule: boolean, parentNam: string 
  * @param errors
  */
 
+/**
+ * true if a value token is vendor prefixed: an identifier or a function whose name starts with a vendor prefix,
+ * `-webkit-box`, `-moz-calc()`
+ * @param arena
+ * @param token
+ */
+function isVendorPrefixed(arena: AstArena, token: Token): boolean {
+    const type: EnumToken = arena.dataTypes[token];
+
+    if (type !== EnumToken.IdenTokenType && !isFunctionType(type) && !isFunctionDefType(type)) {
+        return false;
+    }
+
+    const value: string = arena.resolveString(arena.stringValue[token]);
+
+    return value.charCodeAt(0) === 0x2d && value.charCodeAt(1) !== 0x2d && value.indexOf("-", 2) > 1;
+}
+
 export function parseDeclaration(
     arena: AstArena,
     tokens: Token[],
@@ -819,6 +839,34 @@ export function parseDeclaration(
     }
 
     tokens = tokens.slice(start, end);
+
+    // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
+    // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
+    // a duplicate. with the validation, the renamed value matches the syntax of the standard property
+    const prefixed: [string, Map<string, string>] | undefined = renamedPrefixedProperties.get(lowercase(nam));
+
+    if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token: Token): boolean => isVendorPrefixed(arena, token))) {
+        const first: Token = tokens[0];
+        const value: number = arena.stringValue[first];
+        const renamed: string | undefined =
+            arena.dataTypes[first] === EnumToken.IdenTokenType
+                ? prefixed[1].get(lowercase(arena.resolveString(value)))
+                : undefined;
+
+        if (renamed !== undefined) {
+            arena.stringValue[first] = arena.internString(renamed);
+        }
+
+        const rules: ValidationToken[] | null = validate ? getDeclarationSyntax(prefixed[0], isAtRule, parentNam) : null;
+
+        if (!validate || (rules !== null && matchDeclarationSyntax(arena, rules, tokens, options).success)) {
+            nam = prefixed[0];
+            // inlined: arena.setStr(name, nam)
+            arena.stringValue[name] = arena.internString(nam);
+        } else {
+            arena.stringValue[first] = value;
+        }
+    }
 
     // a dimension whose unit is not known: the declaration is unknown, like a rule that contains an unknown pseudo
     // (`width: 10foo`). it is preserved in lenient mode, rejected otherwise, whatever the value of `validation`: its

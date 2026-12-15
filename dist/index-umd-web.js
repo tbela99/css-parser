@@ -26956,8 +26956,11 @@
                         }
                         slice.shift();
                         slice.shift();
+                        // the value is unquoted when it is an identifier: `[a="b"]` -> `[a=b]`, `[a="-1"]` is kept, `-1` is
+                        // not an identifier
                         if (arena.dataTypes[slice[0]] === exports.EnumToken.StringTokenType &&
-                            /^[a-zA-Z0-9_-]+$/.test(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))) {
+                            /^[a-zA-Z0-9_-]+$/.test(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1)) &&
+                            isIdent(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))) {
                             // inlined: arena.setStr(slice[0], arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))
                             arena.stringValue[slice[0]] = arena.internString(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1));
                             arena.dataTypes[slice[0]] = exports.EnumToken.IdenTokenType;
@@ -33238,6 +33241,77 @@
         return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues, reducer).trimEnd()}`;
     }
     /**
+     * the keywords that a font family name made of identifiers cannot contain: the css-wide keywords and `default`, the
+     * quotes of `"inherit Foo"` are kept
+     */
+    const reservedFontFamilyWords = new Set(["default", "inherit", "initial", "revert", "revert-layer", "unset"]);
+    /**
+     * the generic families: a font family name that is a generic family is quoted, `"serif"` is not `serif`
+     */
+    const genericFontFamilies = new Set([
+        "cursive",
+        "emoji",
+        "fangsong",
+        "fantasy",
+        "math",
+        "monospace",
+        "sans-serif",
+        "serif",
+        "system-ui",
+        "ui-monospace",
+        "ui-rounded",
+        "ui-sans-serif",
+        "ui-serif",
+    ]);
+    /**
+     * true if the quotes of a font family name can be removed: the name is made of identifiers separated by a single space,
+     * it is not a generic family and it does not contain an escape or a css-wide keyword
+     * @param value the quoted name: `"Segoe UI"`
+     */
+    function isUnquotedFontFamily(value) {
+        const name = value.slice(1, -1);
+        return (name.length > 0 &&
+            !name.includes("\\") &&
+            !name.includes('"') &&
+            !name.includes("'") &&
+            !genericFontFamilies.has(lowercase(name)) &&
+            name.split(" ").every((word) => isIdent(word) && !reservedFontFamilyWords.has(lowercase(word))));
+    }
+    /**
+     * the font family names of a `font-family` declaration whose quotes are removed, by token: `"Segoe UI"` is `Segoe UI`. a
+     * name is unquoted when it is a family by itself (between commas) made of identifiers separated by a single space. the
+     * names that contain an escape, a generic family (`"serif"`), a css-wide keyword (`"inherit Foo"`) or a word that is not an identifier
+     * (`"Font 3"`) are kept quoted. null when no name is unquoted
+     * @param arena
+     * @param node declaration
+     */
+    function unquotedFontFamilies(arena, node) {
+        let result = null;
+        // the previous significant token is a comma, or the string is the first token
+        let separated = true;
+        for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
+            const type = arena.dataTypes[token];
+            if (type === exports.EnumToken.WhitespaceTokenType || type === exports.EnumToken.CommentTokenType) {
+                continue;
+            }
+            if (type === exports.EnumToken.StringTokenType && separated) {
+                let next = arena.nextSibling[token];
+                while (next !== 0 &&
+                    (arena.dataTypes[next] === exports.EnumToken.WhitespaceTokenType ||
+                        arena.dataTypes[next] === exports.EnumToken.CommentTokenType)) {
+                    next = arena.nextSibling[next];
+                }
+                if ((next === 0 || arena.dataTypes[next] === exports.EnumToken.CommaTokenType) &&
+                    // computed once per string
+                    arena.stringFlag(arena.stringValue[token], 4 /* StringFlag.UnquotedFontFamily */, isUnquotedFontFamily)) {
+                    (result ??= new Map()).set(token, arena.resolveString(arena.stringValue[token]).slice(1, -1));
+                }
+            }
+            separated = type === exports.EnumToken.CommaTokenType;
+        }
+        return result;
+    }
+    /**
      * true if the value of the declaration is not minified:
      * - the custom properties
      * - the `initial-value` descriptor of `@property`: the value is parsed with the syntax of the registered custom
@@ -33506,6 +33580,17 @@
         const ratio = equalsIgnoreCase(name, "aspect-ratio");
         // the denominator that is skipped, see ratio
         let skipUntil = 0;
+        // the font family names that are rendered without quotes: `font-family: "Segoe UI"`
+        const unquoted = equalsIgnoreCase(name, "font-family")
+            ? unquotedFontFamilies(arena, node)
+            : null;
+        if (unquoted !== null) {
+            const render = reducer;
+            reducer = (acc, curr) => {
+                const family = unquoted.get(curr);
+                return family === undefined ? render(acc, curr) : acc + family;
+            };
+        }
         for (; token !== 0; token = arena.nextSibling[token]) {
             const type = dataTypes[token];
             if (skipUntil !== 0) {
@@ -44255,7 +44340,7 @@
         StringSource[StringSource["Value"] = -3] = "Value";
     })(StringSource || (StringSource = {}));
     /**
-     * boolean properties of the strings computed once per string id, see {@link StringTable.flag}. 4 flags at most
+     * boolean properties of the strings computed once per string id, see {@link StringTable.flag}. 8 flags at most
      */
     var StringFlag;
     (function (StringFlag) {
@@ -44275,6 +44360,10 @@
          * the string is a CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`), ignoring the case
          */
         StringFlag[StringFlag["CssWideKeyword"] = 3] = "CssWideKeyword";
+        /**
+         * the string is a quoted font family name whose quotes can be removed: `"Segoe UI"` (see `unquotedFontFamilies()`)
+         */
+        StringFlag[StringFlag["UnquotedFontFamily"] = 4] = "UnquotedFontFamily";
     })(StringFlag || (StringFlag = {}));
     /**
      * values derived from the strings computed once per string id, see {@link StringTable.derived}
@@ -44451,7 +44540,7 @@
         /**
          * properties of the strings, by id (see {@link flag})
          */
-        flags = new Uint8Array(0);
+        flags = new Uint16Array(0);
         /**
          * id of the lowercase string + 1, by id. 0 when it is not computed (see {@link lower})
          */
@@ -44695,7 +44784,7 @@
          */
         flag(id, flag, compute) {
             if (id >= this.flags.length) {
-                const flags = new Uint8Array(Math.max(this.count, id + 1) * 2);
+                const flags = new Uint16Array(Math.max(this.count, id + 1) * 2);
                 flags.set(this.flags);
                 this.flags = flags;
             }
@@ -44717,7 +44806,7 @@
          */
         flagId(id, flag, compute) {
             if (id >= this.flags.length) {
-                const flags = new Uint8Array(Math.max(this.count, id + 1) * 2);
+                const flags = new Uint16Array(Math.max(this.count, id + 1) * 2);
                 flags.set(this.flags);
                 this.flags = flags;
             }
@@ -45157,7 +45246,7 @@
             this.cache = [];
             this.epoch = {};
             this.lowers = new Int32Array(0);
-            this.flags = new Uint8Array(0);
+            this.flags = new Uint16Array(0);
             this.derivedValues = [];
             this.hashes = new Int32Array(size);
             this.sources = new Int32Array(size);
@@ -51305,6 +51394,28 @@
         ["grid-row-gap", "row-gap"],
         ["word-wrap", "overflow-wrap"],
     ]);
+    // the keywords of the renamed Internet Explorer 10 flexbox properties: `-ms-flex-pack: justify` is
+    // `justify-content: space-between`. the other keywords are the same
+    const flexAlignValues = new Map([
+        ["start", "flex-start"],
+        ["end", "flex-end"],
+    ]);
+    const flexPackValues = new Map([
+        ["start", "flex-start"],
+        ["end", "flex-end"],
+        ["justify", "space-between"],
+        ["distribute", "space-around"],
+    ]);
+    /**
+     * the flexbox properties of Internet Explorer 10: the standard property and the renamed keywords. the declaration is
+     * renamed when its renamed value matches the syntax of the standard property, see parseDeclaration()
+     */
+    const renamedPrefixedProperties = new Map([
+        ["-ms-flex-align", ["align-items", flexAlignValues]],
+        ["-ms-flex-item-align", ["align-self", flexAlignValues]],
+        ["-ms-flex-line-pack", ["align-content", flexPackValues]],
+        ["-ms-flex-pack", ["justify-content", flexPackValues]],
+    ]);
     /**
      * the known units, lower case: the units of the syntax definitions (`validationUnits`) and the units of the dimension
      * tokens (lengths, angles, times, frequencies, resolutions, flex). created when it is used: the lists are initialized
@@ -56643,6 +56754,20 @@
      * @param options
      * @param errors
      */
+    /**
+     * true if a value token is vendor prefixed: an identifier or a function whose name starts with a vendor prefix,
+     * `-webkit-box`, `-moz-calc()`
+     * @param arena
+     * @param token
+     */
+    function isVendorPrefixed(arena, token) {
+        const type = arena.dataTypes[token];
+        if (type !== exports.EnumToken.IdenTokenType && !isFunctionType(type) && !isFunctionDefType(type)) {
+            return false;
+        }
+        const value = arena.resolveString(arena.stringValue[token]);
+        return value.charCodeAt(0) === 0x2d && value.charCodeAt(1) !== 0x2d && value.indexOf("-", 2) > 1;
+    }
     function parseDeclaration(arena, tokens, parent, options, errors) {
         const name = tokens.shift();
         let i;
@@ -56697,6 +56822,29 @@
             end--;
         }
         tokens = tokens.slice(start, end);
+        // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
+        // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
+        // a duplicate. with the validation, the renamed value matches the syntax of the standard property
+        const prefixed = renamedPrefixedProperties.get(lowercase(nam));
+        if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token) => isVendorPrefixed(arena, token))) {
+            const first = tokens[0];
+            const value = arena.stringValue[first];
+            const renamed = arena.dataTypes[first] === exports.EnumToken.IdenTokenType
+                ? prefixed[1].get(lowercase(arena.resolveString(value)))
+                : undefined;
+            if (renamed !== undefined) {
+                arena.stringValue[first] = arena.internString(renamed);
+            }
+            const rules = validate ? getDeclarationSyntax(prefixed[0], isAtRule, parentNam) : null;
+            if (!validate || (rules !== null && matchDeclarationSyntax(arena, rules, tokens, options).success)) {
+                nam = prefixed[0];
+                // inlined: arena.setStr(name, nam)
+                arena.stringValue[name] = arena.internString(nam);
+            }
+            else {
+                arena.stringValue[first] = value;
+            }
+        }
         // a dimension whose unit is not known: the declaration is unknown, like a rule that contains an unknown pseudo
         // (`width: 10foo`). it is preserved in lenient mode, rejected otherwise, whatever the value of `validation`: its
         // syntax is not matched. the value of a custom property is any value
@@ -59967,7 +60115,8 @@
      */
     const fastModeOptions = Object.freeze({
         minify: false,
-        mergeRules: exports.MergeRulesEnum.None,
+        // the adjacent rules that have the same declarations are merged: `.a{color:red}.b{color:red}` is `.a,.b{color:red}`
+        mergeRules: exports.MergeRulesEnum.Identical,
     });
     /**
      * a file imports a file that is being imported: `a.css` imports `b.css` that imports `a.css`. the parse is rejected
@@ -62403,6 +62552,9 @@
                 else if (options.lenient || arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType) {
                     // inlined: arena.appendChildren(context, node)
                     arena.appendChildList(context, [node]);
+                    if (contextType === exports.EnumToken.RuleNodeType) {
+                        dropFastDuplicate(arena, context, node, options);
+                    }
                 }
                 if (arena.flags[node] &
                     (exports.EnumAstNodeStatus.Invalid |
@@ -62416,6 +62568,131 @@
         }
         return null;
     }
+    /**
+     * the declarations of the rule being parsed, by lowercase name id: see {@link dropFastDuplicate}
+     */
+    const fastDeclarations = new Map();
+    /**
+     * the `-ms-` aliases of the rule being parsed that are not renamed, by lowercase id of the standard property
+     */
+    const msAliases = new Map();
+    /**
+     * the standard properties of the rule being parsed that have `-ms-` aliases, by lowercase id
+     */
+    const msStandards = new Set();
+    let fastDeclarationsArena = null;
+    let fastDeclarationsRule = 0;
+    /**
+     * the declarations of a rule are tracked while it is parsed:
+     *
+     * the `-ms-` aliases of a standard property are dropped when the rule contains the standard property (see
+     * {@link renamedPrefixedProperties}): `-ms-flex-pack: -ms-foo; justify-content: center` is `justify-content: center`
+     *
+     * the fast mode does not minify the ast: the duplicate declarations are dropped, the declaration that follows wins,
+     * following the rules of {@link PropertyList.addDeclaration} without the shorthands:
+     * - the invalid, unknown and preserved declarations, the custom properties, `composes` and the declarations of the
+     *   properties preserved by `preserveDeclarations` or `removeDuplicateDeclarations` are kept
+     * - a declaration is dropped when it follows an `!important` declaration of the same property and it is not
+     *   `!important`: `color: red !important; color: blue` is `color: red!important`
+     * - `all` resets every property: the declarations that precede it are kept
+     *
+     * the names are tracked for the rule being parsed: the declarations that follow a nested rule are not compared with
+     * the declarations that precede it
+     * @param arena
+     * @param rule
+     * @param declaration
+     * @param options
+     */
+    function dropFastDuplicate(arena, rule, declaration, options) {
+        if (arena.dataTypes[declaration] !== exports.EnumToken.DeclarationNodeType) {
+            return;
+        }
+        // the first child of the rule, or a nested rule precedes the declaration: the names are tracked again
+        if (fastDeclarationsArena !== arena ||
+            fastDeclarationsRule !== rule ||
+            arena.previousSibling[declaration] === 0 ||
+            (arena.dataTypes[arena.previousSibling[declaration]] !== exports.EnumToken.DeclarationNodeType &&
+                arena.dataTypes[arena.previousSibling[declaration]] !== exports.EnumToken.CommentNodeType)) {
+            fastDeclarations.clear();
+            msAliases.clear();
+            msStandards.clear();
+            fastDeclarationsArena = arena;
+            fastDeclarationsRule = rule;
+        }
+        const name = arena.resolveString(arena.name[declaration]);
+        const key = arena.lowerStringId(arena.name[declaration]);
+        if (equalsIgnoreCase("all", name)) {
+            fastDeclarations.clear();
+            msAliases.clear();
+            msStandards.clear();
+            return;
+        }
+        // a `-ms-` alias that is not renamed
+        const alias = name.charCodeAt(0) === 0x2d ? renamedPrefixedProperties.get(arena.resolveString(key)) : undefined;
+        if (alias !== undefined) {
+            const standard = arena.internString(alias[0]);
+            if (msStandards.has(standard)) {
+                arena.detach(declaration);
+            }
+            else {
+                let aliases = msAliases.get(standard);
+                if (aliases === undefined) {
+                    aliases = [];
+                    msAliases.set(standard, aliases);
+                }
+                aliases.push(declaration);
+            }
+            return;
+        }
+        if (renamedStandardNames.has(arena.resolveString(key))) {
+            msStandards.add(key);
+            const aliases = msAliases.get(key);
+            if (aliases !== undefined) {
+                for (const node of aliases) {
+                    if (arena.parents[node] === rule) {
+                        arena.detach(node);
+                    }
+                }
+                msAliases.delete(key);
+            }
+        }
+        if (!options.fastMode) {
+            return;
+        }
+        const option = options.removeDuplicateDeclarations;
+        if (option == null || typeof option === "string" || Array.isArray(option)
+            ? ((options.features ?? exports.Features.DEFAULT) & exports.Features.REMOVE_DUPLICATE_DECLARATIONS) === 0
+            : !option) {
+            return;
+        }
+        const includes = (list) => typeof list === "string" ? list === name : Array.isArray(list) && list.includes(name);
+        if (arena.flags[declaration] &
+            (exports.EnumAstNodeStatus.Invalid |
+                exports.EnumAstNodeStatus.Unknown |
+                exports.EnumAstNodeStatus.ValidationFailed |
+                exports.EnumAstNodeStatus.Preserve) ||
+            equalsIgnoreCase("composes", name) ||
+            // the custom properties are kept, like the minified ast does
+            name.startsWith("--") ||
+            includes(options.preserveDeclarations) ||
+            (typeof option !== "boolean" && includes(option))) {
+            return;
+        }
+        const previous = fastDeclarations.get(key);
+        if (previous !== undefined && arena.parents[previous] === rule) {
+            if (arena.flags[previous] & exports.EnumAstNodeStatus.ImportantDeclaration &&
+                !(arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration)) {
+                arena.detach(declaration);
+                return;
+            }
+            arena.detach(previous);
+        }
+        fastDeclarations.set(key, declaration);
+    }
+    /**
+     * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
+     */
+    const renamedStandardNames = new Set([...renamedPrefixedProperties.values()].map((value) => value[0]));
     /**
      * an at-rule whose prelude contains a dimension with an unknown unit (see {@link isKnownUnit}) is unknown, like a rule
      * whose selector contains an unknown pseudo: `@media (min-width: 10foo)`. it is preserved in lenient mode, rejected

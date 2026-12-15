@@ -254,7 +254,8 @@ minified:
 - the last `@keyframes` of a name is kept
 - the rules with different selectors are merged as above
 
-The [fast mode](./performance.md#minification-vs-execution-speed) does not merge the rules (`MergeRulesEnum.None`).
+The [fast mode](./performance.md#minification-vs-execution-speed) only merges the rules that have the same declarations
+(`MergeRulesEnum.Identical`).
 
 ```ts
 import { transformSync, MergeRulesEnum } from "@tbela99/css-parser";

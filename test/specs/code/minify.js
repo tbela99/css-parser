@@ -1142,19 +1142,19 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         const css =
             ".a{color:red;width:1px}.b{width:1px;color:red}.c{margin:0px 0px 0px 0px;color:blue}.c .d{color:green}.e{color:red;width:1px;height:2px}";
 
-        it("fastMode does not minify the ast and does not merge the rules", function () {
+        it("fastMode does not minify the ast and merges the rules that have the same declarations", function () {
             expect(transformSync(css, { fastMode: true }).code).equals(
-                transformSync(css, { minify: false, beautify: false, mergeRules: MergeRulesEnum.None }).code,
+                transformSync(css, { minify: false, beautify: false, mergeRules: MergeRulesEnum.Identical }).code,
             );
             expect(transformSync(css, { fastMode: true }).code).equals(
-                ".a{color:red;width:1px}.b{width:1px;color:red}.c{margin:0 0 0 0;color:blue}.c .d{color:green}.e{color:red;width:1px;height:2px}",
+                ".a,.b{color:red;width:1px}.c{margin:0 0 0 0;color:blue}.c .d{color:green}.e{color:red;width:1px;height:2px}",
             );
         });
 
         it("an option given explicitly takes precedence over fastMode", function () {
-            // the ast is minified, the rules are not merged (mergeRules of fastMode)
+            // the ast is minified, the rules that have the same declarations are merged (mergeRules of fastMode)
             expect(transformSync(css, { fastMode: true, minify: true }).code).equals(
-                ".a{color:red;width:1px}.b{width:1px;color:red}.c{margin:0;color:blue;.d{color:green}}.e{color:red;width:1px;height:2px}",
+                ".a,.b{color:red;width:1px}.c{margin:0;color:blue;.d{color:green}}.e{color:red;width:1px;height:2px}",
             );
             expect(transformSync(css, { fastMode: true, minify: true, mergeRules: MergeRulesEnum.All }).code).equals(
                 ".a,.b{color:red;width:1px}.c{margin:0;color:blue;.d{color:green}}.e{color:red;width:1px;height:2px}",
@@ -1163,6 +1163,113 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
 
         it("fastMode: false does not change the default settings", function () {
             expect(transformSync(css, { fastMode: false }).code).equals(transformSync(css).code);
+        });
+
+        it("fastMode drops the duplicate declarations of a rule", function () {
+            const fast = (css) => transformSync(css, { fastMode: true }).code;
+
+            // the declaration that follows wins
+            expect(fast("a{color:red;width:1px;color:blue}")).equals("a{width:1px;color:blue}");
+            expect(fast("a{color:red;COLOR:blue}")).equals("a{COLOR:blue}");
+            // a declaration that follows an !important declaration is dropped unless it is !important
+            expect(fast("a{color:red!important;color:blue}")).equals("a{color:red!important}");
+            expect(fast("a{color:red;color:blue!important;color:green}")).equals("a{color:blue!important}");
+            // the custom properties are kept
+            expect(fast("a{--a:1;--a:2}")).equals("a{--a:1;--a:2}");
+            // `all` resets the properties
+            expect(fast("a{color:red;all:unset;color:blue}")).equals("a{color:red;all:unset;color:blue}");
+            // the declarations that follow a nested rule are not compared with those that precede it
+            expect(fast("a{color:red;&:hover{color:green}color:blue}")).equals(
+                "a{color:red;&:hover{color:green}color:blue}",
+            );
+            // the preserved declarations
+            expect(transformSync("a{color:red;color:blue}", { fastMode: true, removeDuplicateDeclarations: "color" }).code).equals(
+                "a{color:red;color:blue}",
+            );
+            // the duplicates are kept without Features.REMOVE_DUPLICATE_DECLARATIONS
+            expect(
+                transformSync("a{color:red;color:blue}", {
+                    fastMode: true,
+                    features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS,
+                }).code,
+            ).equals("a{color:red;color:blue}");
+        });
+    });
+
+    describe("Internet Explorer 10 flexbox properties", function () {
+        it("the -ms- flexbox properties are renamed with their keywords", function () {
+            const css =
+                "a{-ms-flex-align:start;-ms-flex-item-align:end;-ms-flex-pack:justify;-ms-flex-line-pack:distribute}b{-ms-flex-align:center}";
+
+            expect(transformSync(css, { fastMode: true }).code).equals(
+                "a{align-items:flex-start;align-self:flex-end;justify-content:space-between;align-content:space-around}b{align-items:center}",
+            );
+        });
+
+        it("the -ms- flexbox properties whose value contains a vendor prefixed value are not renamed", function () {
+            const css = "a{-ms-flex-pack:-ms-foo;-ms-flex-align:-webkit-center}";
+
+            expect(transformSync(css, { fastMode: true }).code).equals(css);
+            expect(transformSync(css).code).equals(css);
+        });
+
+        it("the -ms- aliases are dropped when the rule contains the standard property", function () {
+            const css = "a{-ms-flex-pack:-ms-foo;-ms-flex-align:-ms-x;align-items:center}b{justify-content:end;-ms-flex-pack:-ms-foo}";
+
+            for (const options of [{ fastMode: true }, {}, { validation: true }]) {
+                expect(transformSync(css, { ...options, mergeRules: MergeRulesEnum.None }).code).equals(
+                    "a{-ms-flex-pack:-ms-foo;align-items:center}b{justify-content:end}",
+                );
+            }
+        });
+
+        it("with the validation, the renamed value matches the syntax of the standard property", function () {
+            const css = "a{-ms-flex-pack:foo}";
+
+            // the value is not validated without the validation
+            expect(transformSync(css, { fastMode: true }).code).equals("a{justify-content:foo}");
+            expect(transformSync(css, { validation: true }).code).equals(css);
+            expect(transformSync("a{-ms-flex-pack:justify}", { validation: true }).code).equals(
+                "a{justify-content:space-between}",
+            );
+        });
+
+        it("the renamed property is a duplicate of the standard property", function () {
+            const css = "a{-ms-flex-align:center;align-items:center;-ms-flex-pack:justify;justify-content:space-between}";
+
+            expect(transformSync(css, { fastMode: true }).code).equals("a{align-items:center;justify-content:space-between}");
+            expect(transformSync(css).code).equals("a{align-items:center;justify-content:space-between}");
+        });
+    });
+
+    describe("attribute selector", function () {
+        it("the value is unquoted when it is an identifier", function () {
+            expect(transformSync(`[a="b"],[c="--1"],[d="-e"]{color:red}`).code).equals("[a=b],[c=--1],[d=-e]{color:red}");
+            // `-1` and `1` are not identifiers: `[tabindex=-1]` is not a valid selector
+            expect(transformSync(`[tabindex="-1"]:focus{outline:0}`).code).equals(`[tabindex="-1"]:focus{outline:0}`);
+            expect(transformSync(`[a="1"]{color:red}`, { fastMode: true }).code).equals(`[a="1"]{color:red}`);
+        });
+    });
+
+    describe("font-family", function () {
+        it("the quotes of the family names made of identifiers are removed", function () {
+            const css = `a{font-family:"Segoe UI",'Helvetica Neue',"Apple Color Emoji",serif}`;
+
+            expect(transformSync(css).code).equals("a{font-family:Segoe UI,Helvetica Neue,Apple Color Emoji,serif}");
+            expect(transformSync(css, { fastMode: true }).code).equals(
+                "a{font-family:Segoe UI,Helvetica Neue,Apple Color Emoji,serif}",
+            );
+            expect(transformSync(`@font-face{font-family:"My Font"}`).code).equals("@font-face{font-family:My Font}");
+        });
+
+        it("the quotes are kept when they are required", function () {
+            // a generic family, a css-wide keyword, a word that is not an identifier, a comma. the escape is decoded:
+            // `"a\\62"` is `ab`
+            const css = `a{font-family:"serif","inherit Foo","Font 3","-1a","a,b","a\\62"}`;
+
+            expect(transformSync(css).code).equals(`a{font-family:"serif","inherit Foo","Font 3","-1a","a,b",ab}`);
+            // the shorthand is not changed
+            expect(transformSync(`a{font:12px "Segoe UI"}`).code).equals(`a{font:12px "Segoe UI"}`);
         });
     });
 

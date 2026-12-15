@@ -13,7 +13,7 @@ import { getParsedSyntax, syntaxKey, hasSyntax, getSyntax, getSyntaxConfig } fro
 import { EnumToken, ColorType } from '../ast/types.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum, MediaFeatureType } from './parser/typedef.js';
 import { isFunctionDefType, isFunctionType, funcLike, isImageConstant, tokensfuncDefMap, mFLT, mFGT, isWildCardType } from '../syntax/constants.js';
-import { findUnknownUnit, isValidColor } from '../syntax/syntax.js';
+import { isIdent, findUnknownUnit, isValidColor } from '../syntax/syntax.js';
 import { equalsIgnoreCase, lowercase } from '../parser/utils/text.js';
 import { parseTokens } from '../parser/parse.js';
 import { matchingAlternatives, isNullable, mayStartWith } from './first.js';
@@ -767,8 +767,11 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
                     }
                     slice.shift();
                     slice.shift();
+                    // the value is unquoted when it is an identifier: `[a="b"]` -> `[a=b]`, `[a="-1"]` is kept, `-1` is
+                    // not an identifier
                     if (arena.dataTypes[slice[0]] === EnumToken.StringTokenType &&
-                        /^[a-zA-Z0-9_-]+$/.test(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))) {
+                        /^[a-zA-Z0-9_-]+$/.test(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1)) &&
+                        isIdent(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))) {
                         // inlined: arena.setStr(slice[0], arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))
                         arena.stringValue[slice[0]] = arena.internString(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1));
                         arena.dataTypes[slice[0]] = EnumToken.IdenTokenType;

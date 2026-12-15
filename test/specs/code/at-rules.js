@@ -1435,7 +1435,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
                 },
             ).then((result) =>
                 expect(result.code).equals(`@font-palette-values --Alternate {
- font-family: "Bungee Spice";
+ font-family: Bungee Spice;
  override-colors: 0 #0fb,1 #074
 }
 .alternate {

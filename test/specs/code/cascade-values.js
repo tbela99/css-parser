@@ -508,7 +508,8 @@ export function run(describe, expect, it, transform) {
     const lineHeight = (value) => (value === "normal" ? value : lengthPercentage(value));
     const family = (value) =>
         items(split(value))
-            .map((item) => item.join(" ").replace(/'/g, '"'))
+            // the quotes of a family name made of identifiers are removed by the minification: `"Segoe UI"` is `Segoe UI`
+            .map((item) => item.join(" ").replace(/^(["'])(.*)\1$/, "$2"))
             .join(", ");
 
     function fontLonghand(name, value) {

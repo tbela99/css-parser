@@ -1,4 +1,4 @@
-import { findUnknownUnit, isIdentColor, isValidColor, parseColor } from "../syntax/syntax.ts";
+import { findUnknownUnit, isIdentColor, isValidColor, parseColor, renamedPrefixedProperties } from "../syntax/syntax.ts";
 import { camelize, dasherize, equalsIgnoreCase, lowercase } from "./utils/text.ts";
 import { renderValue } from "../printer/render.ts";
 import {
@@ -1033,7 +1033,8 @@ function parseVisitors(
  */
 export const fastModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
     minify: false,
-    mergeRules: MergeRulesEnum.None,
+    // the adjacent rules that have the same declarations are merged: `.a{color:red}.b{color:red}` is `.a,.b{color:red}`
+    mergeRules: MergeRulesEnum.Identical,
 });
 
 /**
@@ -4264,6 +4265,10 @@ function parseNode(
             } else if (options.lenient || arena.dataTypes[node] === EnumToken.DeclarationNodeType) {
                 // inlined: arena.appendChildren(context, node)
                 arena.appendChildList(context, [node]);
+
+                if (contextType === EnumToken.RuleNodeType) {
+                    dropFastDuplicate(arena, context, node, options);
+                }
             }
 
             if (
@@ -4281,6 +4286,167 @@ function parseNode(
 
     return null;
 }
+
+/**
+ * the declarations of the rule being parsed, by lowercase name id: see {@link dropFastDuplicate}
+ */
+const fastDeclarations: Map<number, AstNode> = new Map();
+/**
+ * the `-ms-` aliases of the rule being parsed that are not renamed, by lowercase id of the standard property
+ */
+const msAliases: Map<number, AstNode[]> = new Map();
+/**
+ * the standard properties of the rule being parsed that have `-ms-` aliases, by lowercase id
+ */
+const msStandards: Set<number> = new Set();
+let fastDeclarationsArena: AstArena | null = null;
+let fastDeclarationsRule: AstNode = 0;
+
+/**
+ * the declarations of a rule are tracked while it is parsed:
+ *
+ * the `-ms-` aliases of a standard property are dropped when the rule contains the standard property (see
+ * {@link renamedPrefixedProperties}): `-ms-flex-pack: -ms-foo; justify-content: center` is `justify-content: center`
+ *
+ * the fast mode does not minify the ast: the duplicate declarations are dropped, the declaration that follows wins,
+ * following the rules of {@link PropertyList.addDeclaration} without the shorthands:
+ * - the invalid, unknown and preserved declarations, the custom properties, `composes` and the declarations of the
+ *   properties preserved by `preserveDeclarations` or `removeDuplicateDeclarations` are kept
+ * - a declaration is dropped when it follows an `!important` declaration of the same property and it is not
+ *   `!important`: `color: red !important; color: blue` is `color: red!important`
+ * - `all` resets every property: the declarations that precede it are kept
+ *
+ * the names are tracked for the rule being parsed: the declarations that follow a nested rule are not compared with
+ * the declarations that precede it
+ * @param arena
+ * @param rule
+ * @param declaration
+ * @param options
+ */
+function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode, options: ParserOptions): void {
+    if (arena.dataTypes[declaration] !== EnumToken.DeclarationNodeType) {
+        return;
+    }
+
+    // the first child of the rule, or a nested rule precedes the declaration: the names are tracked again
+    if (
+        fastDeclarationsArena !== arena ||
+        fastDeclarationsRule !== rule ||
+        arena.previousSibling[declaration] === 0 ||
+        (arena.dataTypes[arena.previousSibling[declaration]] !== EnumToken.DeclarationNodeType &&
+            arena.dataTypes[arena.previousSibling[declaration]] !== EnumToken.CommentNodeType)
+    ) {
+        fastDeclarations.clear();
+        msAliases.clear();
+        msStandards.clear();
+        fastDeclarationsArena = arena;
+        fastDeclarationsRule = rule;
+    }
+
+    const name: string = arena.resolveString(arena.name[declaration]);
+    const key: number = arena.lowerStringId(arena.name[declaration]);
+
+    if (equalsIgnoreCase("all", name)) {
+        fastDeclarations.clear();
+        msAliases.clear();
+        msStandards.clear();
+        return;
+    }
+
+    // a `-ms-` alias that is not renamed
+    const alias: [string, Map<string, string>] | undefined =
+        name.charCodeAt(0) === 0x2d ? renamedPrefixedProperties.get(arena.resolveString(key)) : undefined;
+
+    if (alias !== undefined) {
+        const standard: number = arena.internString(alias[0]);
+
+        if (msStandards.has(standard)) {
+            arena.detach(declaration);
+        } else {
+            let aliases: AstNode[] | undefined = msAliases.get(standard);
+
+            if (aliases === undefined) {
+                aliases = [];
+                msAliases.set(standard, aliases);
+            }
+
+            aliases.push(declaration);
+        }
+
+        return;
+    }
+
+    if (renamedStandardNames.has(arena.resolveString(key))) {
+        msStandards.add(key);
+
+        const aliases: AstNode[] | undefined = msAliases.get(key);
+
+        if (aliases !== undefined) {
+            for (const node of aliases) {
+                if (arena.parents[node] === rule) {
+                    arena.detach(node);
+                }
+            }
+
+            msAliases.delete(key);
+        }
+    }
+
+    if (!options.fastMode) {
+        return;
+    }
+
+    const option: boolean | string | string[] | undefined = options.removeDuplicateDeclarations;
+
+    if (
+        option == null || typeof option === "string" || Array.isArray(option)
+            ? ((options.features ?? Features.DEFAULT) & Features.REMOVE_DUPLICATE_DECLARATIONS) === 0
+            : !option
+    ) {
+        return;
+    }
+
+    const includes = (list: string | string[] | undefined): boolean =>
+        typeof list === "string" ? list === name : Array.isArray(list) && list.includes(name);
+
+    if (
+        arena.flags[declaration] &
+            (EnumAstNodeStatus.Invalid |
+                EnumAstNodeStatus.Unknown |
+                EnumAstNodeStatus.ValidationFailed |
+                EnumAstNodeStatus.Preserve) ||
+        equalsIgnoreCase("composes", name) ||
+        // the custom properties are kept, like the minified ast does
+        name.startsWith("--") ||
+        includes(options.preserveDeclarations) ||
+        (typeof option !== "boolean" && includes(option))
+    ) {
+        return;
+    }
+
+    const previous: AstNode | undefined = fastDeclarations.get(key);
+
+    if (previous !== undefined && arena.parents[previous] === rule) {
+        if (
+            arena.flags[previous] & EnumAstNodeStatus.ImportantDeclaration &&
+            !(arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration)
+        ) {
+            arena.detach(declaration);
+            return;
+        }
+
+        arena.detach(previous);
+    }
+
+    fastDeclarations.set(key, declaration);
+}
+
+/**
+ * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
+ */
+const renamedStandardNames: Set<string> = new Set(
+    [...renamedPrefixedProperties.values()].map((value: [string, Map<string, string>]): string => value[0]),
+);
 
 /**
  * an at-rule whose prelude contains a dimension with an unknown unit (see {@link isKnownUnit}) is unknown, like a rule

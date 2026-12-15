@@ -112,6 +112,30 @@ export const renamedStandardProperties = new Map([
     ["word-wrap", "overflow-wrap"],
 ]);
 
+// the keywords of the renamed Internet Explorer 10 flexbox properties: `-ms-flex-pack: justify` is
+// `justify-content: space-between`. the other keywords are the same
+const flexAlignValues = new Map([
+    ["start", "flex-start"],
+    ["end", "flex-end"],
+]);
+const flexPackValues = new Map([
+    ["start", "flex-start"],
+    ["end", "flex-end"],
+    ["justify", "space-between"],
+    ["distribute", "space-around"],
+]);
+
+/**
+ * the flexbox properties of Internet Explorer 10: the standard property and the renamed keywords. the declaration is
+ * renamed when its renamed value matches the syntax of the standard property, see parseDeclaration()
+ */
+export const renamedPrefixedProperties: Map<string, [string, Map<string, string>]> = new Map([
+    ["-ms-flex-align", ["align-items", flexAlignValues]],
+    ["-ms-flex-item-align", ["align-self", flexAlignValues]],
+    ["-ms-flex-line-pack", ["align-content", flexPackValues]],
+    ["-ms-flex-pack", ["justify-content", flexPackValues]],
+]);
+
 /**
  * the known units, lower case: the units of the syntax definitions (`validationUnits`) and the units of the dimension
  * tokens (lengths, angles, times, frequencies, resolutions, flex). created when it is used: the lists are initialized

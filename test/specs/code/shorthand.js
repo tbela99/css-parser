@@ -277,7 +277,7 @@ border: #333 solid 1px;
                 options,
             ).then((result) =>
                 expect(result.code).equals(
-                    'html{font-family:Blanco,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol";font-size:clamp(12px,.8rem + .25vw,20px);font-weight:400;line-height:1.7}',
+                    'html{font-family:Blanco,system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol;font-size:clamp(12px,.8rem + .25vw,20px);font-weight:400;line-height:1.7}',
                 ),
             );
         });
@@ -330,7 +330,7 @@ button.jetpack-instant-search__overlay-close {
                 options,
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`html {
- font-family: Blanco,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol";
+ font-family: Blanco,system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol;
  font-size: clamp(12px,.8rem + .25vw,20px);
  font-weight: 400;
  line-height: 1.7

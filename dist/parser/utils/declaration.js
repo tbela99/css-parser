@@ -7,15 +7,15 @@
  */
 import { EnumToken, ColorType, EnumAstNodeStatus } from '../../ast/types.js';
 import { TokenField } from '../../ast/arena.js';
-import { isSubstitutionType, isFunctionDefType, COLORS_NAMES, nonStandardColors, systemColors, deprecatedSystemColors, tokensfuncDefMap, tokensMap, trimTokenSpace } from '../../syntax/constants.js';
-import { getColorStatus, renamedStandardProperties, findUnknownUnit, isColorName, parseColor, isColor, isValidColor, isWhiteSpace } from '../../syntax/syntax.js';
+import { isSubstitutionType, isFunctionDefType, COLORS_NAMES, nonStandardColors, systemColors, deprecatedSystemColors, tokensfuncDefMap, tokensMap, trimTokenSpace, isFunctionType } from '../../syntax/constants.js';
+import { getColorStatus, renamedStandardProperties, renamedPrefixedProperties, findUnknownUnit, isColorName, parseColor, isColor, isValidColor, isWhiteSpace } from '../../syntax/syntax.js';
 import { ColorStatus, mathType, MathType, leafOperand } from '../../syntax/color/utils/validate.js';
 import { aliasColorSpace, isHdrColor } from '../../syntax/color/utils/color-type.js';
 import { StructuralMemo } from '../../ast/cache.js';
 import { getSyntaxRule, getParsedSyntax } from '../../validation/config.js';
 import { validationCache, matchDeclarationSyntax, trimArray } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from '../../validation/parser/typedef.js';
-import { equalsIgnoreCase, lowercase } from './text.js';
+import { lowercase, equalsIgnoreCase } from './text.js';
 import { buildExpression } from '../../ast/math/expression.js';
 import { remapUnits, remapUnitsOf } from '../declaration/remap.js';
 import { splitTokenList } from '../../validation/utils/list.js';
@@ -560,6 +560,20 @@ function getDeclarationSyntax(nam, isAtRule, parentNam) {
  * @param options
  * @param errors
  */
+/**
+ * true if a value token is vendor prefixed: an identifier or a function whose name starts with a vendor prefix,
+ * `-webkit-box`, `-moz-calc()`
+ * @param arena
+ * @param token
+ */
+function isVendorPrefixed(arena, token) {
+    const type = arena.dataTypes[token];
+    if (type !== EnumToken.IdenTokenType && !isFunctionType(type) && !isFunctionDefType(type)) {
+        return false;
+    }
+    const value = arena.resolveString(arena.stringValue[token]);
+    return value.charCodeAt(0) === 0x2d && value.charCodeAt(1) !== 0x2d && value.indexOf("-", 2) > 1;
+}
 function parseDeclaration(arena, tokens, parent, options, errors) {
     const name = tokens.shift();
     let i;
@@ -614,6 +628,29 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
         end--;
     }
     tokens = tokens.slice(start, end);
+    // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
+    // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
+    // a duplicate. with the validation, the renamed value matches the syntax of the standard property
+    const prefixed = renamedPrefixedProperties.get(lowercase(nam));
+    if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token) => isVendorPrefixed(arena, token))) {
+        const first = tokens[0];
+        const value = arena.stringValue[first];
+        const renamed = arena.dataTypes[first] === EnumToken.IdenTokenType
+            ? prefixed[1].get(lowercase(arena.resolveString(value)))
+            : undefined;
+        if (renamed !== undefined) {
+            arena.stringValue[first] = arena.internString(renamed);
+        }
+        const rules = validate ? getDeclarationSyntax(prefixed[0], isAtRule, parentNam) : null;
+        if (!validate || (rules !== null && matchDeclarationSyntax(arena, rules, tokens, options).success)) {
+            nam = prefixed[0];
+            // inlined: arena.setStr(name, nam)
+            arena.stringValue[name] = arena.internString(nam);
+        }
+        else {
+            arena.stringValue[first] = value;
+        }
+    }
     // a dimension whose unit is not known: the declaration is unknown, like a rule that contains an unknown pseudo
     // (`width: 10foo`). it is preserved in lenient mode, rejected otherwise, whatever the value of `validation`: its
     // syntax is not matched. the value of a custom property is any value

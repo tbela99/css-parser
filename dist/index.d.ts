@@ -1810,7 +1810,7 @@ declare class SourceFile {
  */
 
 /**
- * boolean properties of the strings computed once per string id, see {@link StringTable.flag}. 4 flags at most
+ * boolean properties of the strings computed once per string id, see {@link StringTable.flag}. 8 flags at most
  */
 declare const enum StringFlag {
     /**
@@ -1828,7 +1828,11 @@ declare const enum StringFlag {
     /**
      * the string is a CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`), ignoring the case
      */
-    CssWideKeyword = 3
+    CssWideKeyword = 3,
+    /**
+     * the string is a quoted font family name whose quotes can be removed: `"Segoe UI"` (see `unquotedFontFamilies()`)
+     */
+    UnquotedFontFamily = 4
 }
 /**
  * values derived from the strings computed once per string id, see {@link StringTable.derived}
@@ -9389,14 +9393,14 @@ interface MinifyOptions {
      */
     mergeRules?: boolean | MergeRulesEnum;
     /**
-     * Fast mode: the ast is not minified and the rules are not merged, the values are minified when they are
-     * rendered. The output is larger and the minification is faster. It sets the default value of these options, an option given
+     * Fast mode: the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the
+     * adjacent rules that have the same declarations are merged and the values are minified when they are rendered. The output is larger and the minification is faster. It sets the default value of these options, an option given
      * explicitly takes precedence:
      *
      * ```ts
      * {
      *     minify: false,
-     *     mergeRules: MergeRulesEnum.None,
+     *     mergeRules: MergeRulesEnum.Identical,
      * }
      * ```
      *

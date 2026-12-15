@@ -39,7 +39,7 @@ import {
     isImageConstant,
     isWildCardType,
 } from "../syntax/constants.ts";
-import { findUnknownUnit, isValidColor } from "../syntax/syntax.ts";
+import { findUnknownUnit, isIdent, isValidColor } from "../syntax/syntax.ts";
 import { equalsIgnoreCase, lowercase } from "../parser/utils/text.ts";
 import { parseTokens } from "../parser/parse.ts";
 import { isNullable, matchingAlternatives, mayStartWith } from "./first.ts";
@@ -1045,9 +1045,12 @@ export function matchSelectorSyntax(
                     slice.shift();
                     slice.shift();
 
+                    // the value is unquoted when it is an identifier: `[a="b"]` -> `[a=b]`, `[a="-1"]` is kept, `-1` is
+                    // not an identifier
                     if (
                         arena.dataTypes[slice[0]] === EnumToken.StringTokenType &&
-                        /^[a-zA-Z0-9_-]+$/.test(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))
+                        /^[a-zA-Z0-9_-]+$/.test(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1)) &&
+                        isIdent(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))
                     ) {
                         // inlined: arena.setStr(slice[0], arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))
                         arena.stringValue[slice[0]] = arena.internString(

@@ -1024,6 +1024,10 @@
           "type": "number",
           "status": "deprecated"
         },
+        "-webkit-min-device-pixel-ratio": {
+          "type": "number",
+          "status": "deprecated"
+        },
         "-webkit-transform-3d": {
           "type": "boolean",
           "values": [
@@ -1039,10 +1043,6 @@
             1
           ],
           "status": "non-standard"
-        },
-        "-webkit-min-device-pixel-ratio": {
-          "type": "number",
-          "status": "deprecated"
         }
       },
       "-moz-": {

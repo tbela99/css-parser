@@ -15,8 +15,8 @@ import { isInvalidColor, hasWildCard } from '../syntax/color/utils/validate.js';
 import { EnumToken, EnumAstNodeStatus, ColorType, Features } from '../ast/types.js';
 import { resolveFeatures } from '../parser/feature-options.js';
 import { SourceMap } from './sourcemap.js';
-import { minifyHdrNumber, minifyNumber, toPrecisionAngle, toPrecisionValue, reducegradientBackgroundPosition, reduceConicColorStops, reduceColorStops, parseColor, isColor, isWhiteSpace } from '../syntax/syntax.js';
-import { equalsIgnoreCase } from '../parser/utils/text.js';
+import { minifyHdrNumber, minifyNumber, toPrecisionAngle, toPrecisionValue, reducegradientBackgroundPosition, reduceConicColorStops, reduceColorStops, parseColor, isColor, isWhiteSpace, isIdent } from '../syntax/syntax.js';
+import { equalsIgnoreCase, lowercase } from '../parser/utils/text.js';
 import { toDegrees } from '../parser/utils/angle.js';
 import { LineMap } from '../parser/linesmap.js';
 import { dirname } from '../fs/resolve.js';
@@ -1159,6 +1159,77 @@ function renderDeclarationString(arena, node, options, cache, reducer) {
     return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues, reducer).trimEnd()}`;
 }
 /**
+ * the keywords that a font family name made of identifiers cannot contain: the css-wide keywords and `default`, the
+ * quotes of `"inherit Foo"` are kept
+ */
+const reservedFontFamilyWords = new Set(["default", "inherit", "initial", "revert", "revert-layer", "unset"]);
+/**
+ * the generic families: a font family name that is a generic family is quoted, `"serif"` is not `serif`
+ */
+const genericFontFamilies = new Set([
+    "cursive",
+    "emoji",
+    "fangsong",
+    "fantasy",
+    "math",
+    "monospace",
+    "sans-serif",
+    "serif",
+    "system-ui",
+    "ui-monospace",
+    "ui-rounded",
+    "ui-sans-serif",
+    "ui-serif",
+]);
+/**
+ * true if the quotes of a font family name can be removed: the name is made of identifiers separated by a single space,
+ * it is not a generic family and it does not contain an escape or a css-wide keyword
+ * @param value the quoted name: `"Segoe UI"`
+ */
+function isUnquotedFontFamily(value) {
+    const name = value.slice(1, -1);
+    return (name.length > 0 &&
+        !name.includes("\\") &&
+        !name.includes('"') &&
+        !name.includes("'") &&
+        !genericFontFamilies.has(lowercase(name)) &&
+        name.split(" ").every((word) => isIdent(word) && !reservedFontFamilyWords.has(lowercase(word))));
+}
+/**
+ * the font family names of a `font-family` declaration whose quotes are removed, by token: `"Segoe UI"` is `Segoe UI`. a
+ * name is unquoted when it is a family by itself (between commas) made of identifiers separated by a single space. the
+ * names that contain an escape, a generic family (`"serif"`), a css-wide keyword (`"inherit Foo"`) or a word that is not an identifier
+ * (`"Font 3"`) are kept quoted. null when no name is unquoted
+ * @param arena
+ * @param node declaration
+ */
+function unquotedFontFamilies(arena, node) {
+    let result = null;
+    // the previous significant token is a comma, or the string is the first token
+    let separated = true;
+    for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
+        const type = arena.dataTypes[token];
+        if (type === EnumToken.WhitespaceTokenType || type === EnumToken.CommentTokenType) {
+            continue;
+        }
+        if (type === EnumToken.StringTokenType && separated) {
+            let next = arena.nextSibling[token];
+            while (next !== 0 &&
+                (arena.dataTypes[next] === EnumToken.WhitespaceTokenType ||
+                    arena.dataTypes[next] === EnumToken.CommentTokenType)) {
+                next = arena.nextSibling[next];
+            }
+            if ((next === 0 || arena.dataTypes[next] === EnumToken.CommaTokenType) &&
+                // computed once per string
+                arena.stringFlag(arena.stringValue[token], 4 /* StringFlag.UnquotedFontFamily */, isUnquotedFontFamily)) {
+                (result ??= new Map()).set(token, arena.resolveString(arena.stringValue[token]).slice(1, -1));
+            }
+        }
+        separated = type === EnumToken.CommaTokenType;
+    }
+    return result;
+}
+/**
  * true if the value of the declaration is not minified:
  * - the custom properties
  * - the `initial-value` descriptor of `@property`: the value is parsed with the syntax of the registered custom
@@ -1427,6 +1498,17 @@ function renderDeclarationValue(arena, node, minifyValues, reducer) {
     const ratio = equalsIgnoreCase(name, "aspect-ratio");
     // the denominator that is skipped, see ratio
     let skipUntil = 0;
+    // the font family names that are rendered without quotes: `font-family: "Segoe UI"`
+    const unquoted = equalsIgnoreCase(name, "font-family")
+        ? unquotedFontFamilies(arena, node)
+        : null;
+    if (unquoted !== null) {
+        const render = reducer;
+        reducer = (acc, curr) => {
+            const family = unquoted.get(curr);
+            return family === undefined ? render(acc, curr) : acc + family;
+        };
+    }
     for (; token !== 0; token = arena.nextSibling[token]) {
         const type = dataTypes[token];
         if (skipUntil !== 0) {

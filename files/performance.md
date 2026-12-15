@@ -39,8 +39,9 @@ is up to 1.9 times faster than the TypeScript library.
 ## Minification vs execution speed
 
 The default settings apply the safe [minifications](./minification.md); the others are opt-in
-(`Features.INLINE_CSS_VARIABLES`, `Features.REMOVE_PREFIXES`, `Features.MIXINS`, ..., see [Features](./syntax-lowering.md)). The fast mode does not minify the ast and does not merge
-the rules: the values are minified when they are rendered. The output is larger, the
+(`Features.INLINE_CSS_VARIABLES`, `Features.REMOVE_PREFIXES`, `Features.MIXINS`, ..., see [Features](./syntax-lowering.md)). The fast mode does not minify the ast: the duplicate
+declarations of a rule are dropped while it is parsed, the adjacent rules that have the same declarations are merged and
+the values are minified when they are rendered. The output is larger, the
 minification is faster. See
 [Minification performance vs execution speed](./usage.md#minification-performance-vs-execution-speed).
 
@@ -55,8 +56,8 @@ minifies the ast):
 {
     // the ast is not minified
     minify: false,
-    // the rules are not merged
-    mergeRules: MergeRulesEnum.None,
+    // the adjacent rules that have the same declarations are merged
+    mergeRules: MergeRulesEnum.Identical,
 }
 ```
 

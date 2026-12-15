@@ -5,6 +5,7 @@
 - **Feature flags**: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX` and `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases of `Features.EXPAND_IF_SYNTAX`, `Features.LOWER_HDR_COLORS` and `Features.REMOVE_EMPTY_RULES`.
 - **Multiple inputs and bundling**: `input` and `file` accept arrays, merged into one stylesheet. `bundle()` merges files with the imports resolved by default, and `arena.appendText()` / `arena.appendFile()` append css to a parsed stylesheet.
 - **Custom media queries**: the new flag `Features.INLINE_CUSTOM_MEDIA` replaces the `@custom-media` queries used by the `@media` rules with their definition.
+- **Smaller output in fast mode**: `fastMode` drops the duplicate declarations, merges the adjacent rules that have the same declarations and renames the Internet Explorer 10 flexbox properties. bootstrap 4 is 4.5% smaller (160,131 bytes → 152,866 bytes).
 
 ## Feature
 - [x] inputs: `input` and `file` accept arrays, merged into one stylesheet: `transform({file: ['a.css', 'b.css']})`
@@ -17,8 +18,13 @@
 - [x] none: `none` matches `<image>` (`EnumToken.ImageTokenType`): `background-image: none`
 - [x] hdr colors: `Features.ALL` does not include `Features.LOWER_HDR_COLORS`: the hdr colors are not supported by the browsers yet, their fallbacks are opt-in (`Features.ALL | Features.LOWER_HDR_COLORS`)
 - [x] hdr colors: with `Features.LOWER_HDR_COLORS`, the converted copy of a declaration is rendered, not inserted in the ast: the stylesheet is not walked by the parser. `SyntaxLoweredEnum.HdrColorLowered` is deprecated
+- [x] fast mode: the duplicate declarations of a rule are dropped, the adjacent rules that have the same declarations are merged (`mergeRules: MergeRulesEnum.Identical`): `.a{color:red;color:blue}.b{color:blue}` is `.a,.b{color:blue}`
+- [x] flexbox: the Internet Explorer 10 properties are renamed: `-ms-flex-pack: justify` is `justify-content: space-between`, `-ms-flex-align: start` is `align-items: flex-start`. a value that contains a vendor prefixed value is not renamed. with `validation`, the renamed value must match the syntax of the standard property
+- [x] flexbox: the `-ms-` property is dropped when the rule contains the standard property: `-ms-flex-pack: -ms-foo; justify-content: center` is `justify-content:center`
+- [x] font-family: the quotes of the family names made of identifiers are removed: `font-family: "Segoe UI", serif` is `font-family:Segoe UI,serif`
 
 ## Fix
+- [x] selectors: an attribute value that is not an identifier was unquoted: `[tabindex="-1"]` was `[tabindex=-1]`, an invalid selector that browsers drop
 - [x] @import: an `@import` after a rule or nested in an at-rule was accepted. it is dropped with an error
 - [x] @import: a circular `@import` (`a.css` imports `b.css` that imports `a.css`) ran out of memory. the promise is rejected with a `CircularImportError`
 - [x] @import: the imports of an imported file were resolved against the wrong directory

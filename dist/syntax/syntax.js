@@ -91,6 +91,28 @@ const renamedStandardProperties = new Map([
     ["grid-row-gap", "row-gap"],
     ["word-wrap", "overflow-wrap"],
 ]);
+// the keywords of the renamed Internet Explorer 10 flexbox properties: `-ms-flex-pack: justify` is
+// `justify-content: space-between`. the other keywords are the same
+const flexAlignValues = new Map([
+    ["start", "flex-start"],
+    ["end", "flex-end"],
+]);
+const flexPackValues = new Map([
+    ["start", "flex-start"],
+    ["end", "flex-end"],
+    ["justify", "space-between"],
+    ["distribute", "space-around"],
+]);
+/**
+ * the flexbox properties of Internet Explorer 10: the standard property and the renamed keywords. the declaration is
+ * renamed when its renamed value matches the syntax of the standard property, see parseDeclaration()
+ */
+const renamedPrefixedProperties = new Map([
+    ["-ms-flex-align", ["align-items", flexAlignValues]],
+    ["-ms-flex-item-align", ["align-self", flexAlignValues]],
+    ["-ms-flex-line-pack", ["align-content", flexPackValues]],
+    ["-ms-flex-pack", ["justify-content", flexPackValues]],
+]);
 /**
  * the known units, lower case: the units of the syntax definitions (`validationUnits`) and the units of the dimension
  * tokens (lengths, angles, times, frequencies, resolutions, flex). created when it is used: the lists are initialized
@@ -1496,4 +1518,4 @@ function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true
     return angle;
 }
 
-export { angleUnits, dimensionUnits, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };
+export { angleUnits, dimensionUnits, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };

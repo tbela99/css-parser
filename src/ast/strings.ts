@@ -43,7 +43,7 @@ export const enum StringSource {
 }
 
 /**
- * boolean properties of the strings computed once per string id, see {@link StringTable.flag}. 4 flags at most
+ * boolean properties of the strings computed once per string id, see {@link StringTable.flag}. 8 flags at most
  */
 export const enum StringFlag {
     /**
@@ -62,6 +62,10 @@ export const enum StringFlag {
      * the string is a CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`), ignoring the case
      */
     CssWideKeyword = 3,
+    /**
+     * the string is a quoted font family name whose quotes can be removed: `"Segoe UI"` (see `unquotedFontFamilies()`)
+     */
+    UnquotedFontFamily = 4,
 }
 
 /**
@@ -292,7 +296,7 @@ export class StringTable {
     /**
      * properties of the strings, by id (see {@link flag})
      */
-    private flags: Uint8Array = new Uint8Array(0);
+    private flags: Uint16Array = new Uint16Array(0);
     /**
      * id of the lowercase string + 1, by id. 0 when it is not computed (see {@link lower})
      */
@@ -585,7 +589,7 @@ export class StringTable {
      */
     flag(id: number, flag: StringFlag, compute: (str: string) => boolean): boolean {
         if (id >= this.flags.length) {
-            const flags: Uint8Array = new Uint8Array(Math.max(this.count, id + 1) * 2);
+            const flags: Uint16Array = new Uint16Array(Math.max(this.count, id + 1) * 2);
 
             flags.set(this.flags);
             this.flags = flags;
@@ -612,7 +616,7 @@ export class StringTable {
      */
     flagId(id: number, flag: StringFlag, compute: (id: number) => boolean): boolean {
         if (id >= this.flags.length) {
-            const flags: Uint8Array = new Uint8Array(Math.max(this.count, id + 1) * 2);
+            const flags: Uint16Array = new Uint16Array(Math.max(this.count, id + 1) * 2);
 
             flags.set(this.flags);
             this.flags = flags;
@@ -1162,7 +1166,7 @@ export class StringTable {
         this.cache = [];
         this.epoch = {};
         this.lowers = new Int32Array(0);
-        this.flags = new Uint8Array(0);
+        this.flags = new Uint16Array(0);
         this.derivedValues = [];
         this.hashes = new Int32Array(size);
         this.sources = new Int32Array(size);

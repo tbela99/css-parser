@@ -93,7 +93,8 @@ The output is the smallest of the benchmarked tools (lightningcss, esbuild, cssn
 | bootstrap-4.css (200,078 bytes) | 153,616 | 160,755 | 144,638 |
 | bootstrap-5.css (205,484 bytes) | 159,987 | 162,024 | 150,807 |
 
-`fastMode: true` trades the size for speed: the AST is not minified and the rules are not merged. The 12 files of
+`fastMode: true` trades the size for speed: the AST is not minified, only the duplicate declarations are dropped and
+only the rules that have the same declarations are merged. The 12 files of
 the benchmark (3.0 MB), total of the median times (Apple M2, Node.js 27):
 
 | Library | Time | Output vs lightningcss |
