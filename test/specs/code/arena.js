@@ -742,6 +742,32 @@ h1 { font-size: 2em }
             expect(baseCopy.current).equals(2);
         });
 
+        it("the source files are transferred with the arena: the source map is rendered #25", async function () {
+            const input = ".a {\n color: red\n}\n.b {\n width: 10px\n}";
+            const result = await parse(input, { src: "in.css" });
+            const options = { sourcemap: true, beautify: true };
+            const expected = render(result.arena, result.ast, options).map.toJSON();
+            const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
+
+            // a file name, line starts and an input source map: plain data
+            expect(properties.sourceFiles.map(({ file }) => file)).deep.equals(["in.css"]);
+            expect(properties.sourceFiles[0].lines.every((line) => Number.isInteger(line))).equals(true);
+            expect(properties.sourceFiles[0].map).equals(null);
+
+            const message = structuredClone({ ast: result.ast, properties, transferables }, { transfer: transferables });
+            const copy = AstArena.fromTransferableArenaObjects(message.properties, message.transferables);
+            const rendered = render(copy, message.ast, options).map.toJSON();
+
+            // the source content is the text of the source
+            expect(rendered).deep.equals(expected);
+            expect(rendered.sourcesContent).deep.equals([input]);
+
+            // transferred back: the same source map
+            const [back, backTransferables] = AstArena.toTransferableArenaObject(copy);
+
+            expect(render(AstArena.fromTransferableArenaObjects(back, backTransferables), message.ast, options).map.toJSON()).deep.equals(expected);
+        });
+
         it("an arena is imported from one buffer per column #24", async function () {
             const result = await parse(css, { minify: false });
             const arena = result.arena;

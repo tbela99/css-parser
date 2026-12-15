@@ -1,6 +1,6 @@
 ---
 title: Usage
-description: "How to use CSS-Parser: the parse(), transform(), parseSync(), transformSync() and render() functions, their inputs, options and results."
+description: "How to use CSS-Parser: the parse(), transform(), bundle(), parseSync(), transformSync() and render() functions, their inputs, options and results."
 group: Documents
 category: Guides
 ---
@@ -13,12 +13,14 @@ The library has two APIs, asynchronous and synchronous, to parse and transform C
 |-------------------|-------|------------|------------|-------------------------------------------------------------|
 | `parse()`         | async | ✅          | ❌          | string, UTF-8 bytes, file url or path, readable stream      |
 | `transform()`     | async | ✅          | ✅          | string, UTF-8 bytes, file url or path, readable stream      |
+| `bundle()`        | async | ✅          | ✅          | file url or path, array of files, options of `transform()` |
 | `parseSync()`     | sync  | ✅          | ❌          | string, UTF-8 bytes                                         |
 | `transformSync()` | sync  | ✅          | ✅          | string, UTF-8 bytes                                         |
 | `render()`        | sync  | ❌          | ✅          | an ast returned by any of the functions above               |
 
 - `parse()` and `parseSync()` return the AST, without CSS output: render it with [`render()`](#rendering-an-ast).
 - `transform()` and `transformSync()` parse the CSS **and** return the generated CSS.
+- `bundle()` is `transform()` with the `@import` at-rules resolved by default: it merges files into one stylesheet.
 
 The **synchronous API** is marginally faster, but it cannot load anything: it does not read files or streams and does
 not resolve `@import`.
@@ -38,7 +40,7 @@ see [Ast Manipulation](./ast.md).
 
 ## Asynchronous API
 
-`parse()` and `transform()` return a promise.
+`parse()`, `transform()` and `bundle()` return a promise.
 
 ### Usage
 
@@ -50,9 +52,16 @@ parse({file: url_or_path, asStream: false, ...parserOptions})
 transform(css, transformOptions = {})
 transform({input: css, ...transformOptions})
 transform({file: url_or_path, asStream: false, ...transformOptions})
+
+bundle(url_or_path, transformOptions = {})
+bundle([url_or_path, ...], transformOptions = {})
+bundle({file: url_or_path, ...transformOptions})
+bundle({input: css, ...transformOptions})
+bundle({input: [css, ...], ...transformOptions})
 ```
 
-`css` is a string, UTF-8 bytes (`ArrayBuffer`, `Uint8Array`, `Buffer`) or a readable stream.
+`css` is a string, UTF-8 bytes (`ArrayBuffer`, `Uint8Array`, `Buffer`) or a readable stream. `input` and `file` also
+accept an array, see [merging several inputs](#merging-several-inputs).
 
 ### parse()
 
@@ -88,6 +97,33 @@ console.debug(result.errors);
 console.debug(result.stats);
 ```
 
+### bundle()
+
+`bundle()` merges css files into one stylesheet, in order, and resolves their `@import` at-rules: it is `transform()`
+with `resolveImport` enabled by default (`options.resolveImport ?? true`). The first argument is a file url or path, an
+array of files, or the options of `transform()` (`{file}` or `{input}`). The second argument holds the options of
+`transform()`. It returns the result of `transform()`.
+
+A string or an array passed as the first argument is a list of **files**, never css: css text is passed with `{input}`.
+`bundle('a { color: red }')` and `bundle(['@import "a.css";'])` fail with `File not found`.
+
+```ts
+import {bundle} from '@tbela99/css-parser';
+
+// the files are merged in order, their imports are resolved against each file
+const result = await bundle(['reset.css', 'theme.css', 'app.css'], {beautify: true});
+
+console.debug(result.code);
+console.debug(result.errors);
+console.debug(result.stats.inputs); // the stats of the files that follow the first one
+
+// css text is passed with {input}: the imports are resolved against the current directory, or options.src
+const fromCss = await bundle({input: ['@import "reset.css";', '.app { color: red }']});
+
+// the imports are kept: an @import is then only valid in the first file
+const unresolved = await bundle(['a.css', 'b.css'], {resolveImport: false});
+```
+
 ### Parsing files
 
 `parse()` and `transform()` load the file url or path passed with `{file}`.
@@ -103,6 +139,46 @@ console.debug(result.code);
 // load file as readable stream
 result = await transform({file: css, asStream: true});
 console.debug(result.code);
+```
+
+### Merging several inputs
+
+`input` and `file` accept arrays: the inputs are parsed in order and merged into one stylesheet, which is then
+processed once (features, minification, visitors). Each input keeps its own source: the urls and the imports of a file
+are resolved against the file, and the errors and the source maps point to the file. `stats.bytesIn` counts every
+input, `stats.inputs` holds the stats of the inputs that follow the first one. The sync api accepts an array of
+`input`.
+
+```ts
+import {transform, transformSync} from '@tbela99/css-parser';
+
+let result = await transform({file: ['reset.css', 'theme.css', 'app.css']});
+console.debug(result.code);
+
+result = transformSync({input: [':root { --c: red }', '.a { color: var(--c) }']});
+console.debug(result.code);
+```
+
+An `@import` is only valid in the first input: the `@import` of the other inputs is dropped with an error, unless the
+imports are resolved (`resolveImport: true`).
+
+### Appending css to a stylesheet
+
+`arena.appendText(css)` and `arena.appendFile(file)` parse css with the options of the stylesheet of the arena
+and append its nodes to the stylesheet: they act as calling `parse()` with the css, the options cannot be changed. The
+arena keeps a copy of the options of the last `parse()`, `parseSync()`, `transform()` or `transformSync()` call that
+created or used it. The css is processed on its own: it is not minified with the nodes of the stylesheet, and the css
+variables of the stylesheet are not inlined in it. Its `@import` rules are dropped unless they are resolved.
+
+```ts
+import {parse, render} from '@tbela99/css-parser';
+
+const result = await parse({file: 'a.css'});
+
+await result.arena.appendText('.b { color: blue }');
+await result.arena.appendFile('c.css');
+
+console.debug(render(result.arena, result.ast).code);
 ```
 
 ### Flattening @import
@@ -378,7 +454,7 @@ The CSS can be sent to the worker the same way: the functions accept the CSS as 
 
 `worker.js`: the minifier runs in the worker. The example uses a bundler (`new URL('./worker.js', import.meta.url)`,
 package names): without one, import the url of the module, e.g.
-`https://unpkg.com/@tbela99/css-parser@2.5.0/dist/web.js` (a worker does not use the import map of the page).
+`https://unpkg.com/@tbela99/css-parser@2.6.0/dist/web.js` (a worker does not use the import map of the page).
 
 ```javascript
 // the handler is set before the library is loaded: a message received while the library loads is not lost
@@ -551,7 +627,7 @@ button {
 }`;
 
 const result = await transform(css, {
-    features: Features.DEFAULT | Features.IF_SYNTAX,
+    features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX,
     beautify: true
 });
 

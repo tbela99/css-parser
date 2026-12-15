@@ -221,5 +221,169 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
                 `:root{--a:0,0,0}.p{color:rgb(var(--a)/.5);border-color:#000}.q{background-color:#000}`,
             );
         });
+
+        it("a variable with a fallback is inlined #5", async function () {
+            for (const [css, expected] of [
+                [":root{--c:red}.a{color:var(--c, blue)}", ".a{color:red}"],
+                [":root{--c:red}.a{color:var( --c , blue)}", ".a{color:red}"],
+                [
+                    "@custom-media --modern (color), (hover) and (color);:root{--color:color(rec2100-linear 0.9 1.0 0.8)}@media (--modern) and (width > 1024px){.a{color:var( --color, green)}}",
+                    "@media ((color) or ((hover) and (color))) and (width>1024px){.a{color:color(rec2100-linear .9 1 .8)}}",
+                ],
+            ]) {
+                const result = await transform(css, {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES | Features.INLINE_CUSTOM_MEDIA,
+                });
+
+                expect(result.code, css).equals(expected);
+            }
+        });
+
+        it("a variable used before its declaration is not inlined #6", async function () {
+            // the stylesheets that are merged may declare the same variable: the reference is ignored
+            const result = await transform(".a{color:var(--c)}:root{--c:red}", {
+                features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
+                removeComments: false,
+            });
+
+            expect(result.code).equals(".a{color:var(--c)}:root{/* --c: red */}");
+        });
+    });
+
+    describe("Inline custom media", function () {
+        const features = Features.DEFAULT | Features.INLINE_CUSTOM_MEDIA;
+
+        it("custom media inlined #1", async function () {
+            for (const [css, expected, options = {}] of [
+                [
+                    "@custom-media --modern (color), (hover);@media (--modern) and (width > 1024px){.a{color:red}}",
+                    "@media ((color) or (hover)) and (width>1024px){.a{color:red}}",
+                ],
+                ["@custom-media --modern (color), (hover);@media (--modern){.a{color:red}}", "@media (color),(hover){.a{color:red}}"],
+                [
+                    "@custom-media --modern (color), (hover);@media (--modern){.a{color:red}}",
+                    "/* @custom-media --modern (color),(hover) */@media (color),(hover){.a{color:red}}",
+                    { removeComments: false },
+                ],
+                [
+                    "@custom-media --narrow (max-width: 30em);@custom-media --n2 (--narrow) and (hover);@media (--n2),print{.a{color:red}}",
+                    "/* @custom-media --narrow (max-width:30em) *//* @custom-media --n2 (--narrow) and (hover) */@media (width<=30em) and (hover),print{.a{color:red}}",
+                    { removeComments: false },
+                ],
+                [
+                    "@custom-media --s screen;@custom-media --ns not screen;@media not (--s){.a{color:red}}@media not (--ns){.b{color:red}}",
+                    "@media not screen{.a{color:red}}@media screen{.b{color:red}}",
+                ],
+                [
+                    "@custom-media --t true;@custom-media --f false;@media (--t){.a{color:red}}@media (--f){.b{color:red}}",
+                    "@media all{.a{color:red}}@media not all{.b{color:red}}",
+                ],
+                ["@custom-media --m (color),(hover);@media not (--m){.a{color:red}}", "@media not ((color) or (hover)){.a{color:red}}"],
+                [
+                    "@custom-media --a (color);@custom-media --a (hover);@media (--a){.a{color:red}}",
+                    "/* @custom-media --a (color) *//* @custom-media --a (hover) */@media (hover){.a{color:red}}",
+                    { removeComments: false },
+                ],
+                ["@custom-media --unused (hover);.a{color:red}", "/* @custom-media --unused (hover) */.a{color:red}", { removeComments: false }],
+            ]) {
+                const result = await transform(css, { features, ...options });
+
+                expect(result.code, css).equals(expected);
+            }
+        });
+
+        it("custom media not inlined #2", async function () {
+            for (const css of [
+                // invalid
+                "@custom-media --bad foo bar;@media (--bad){.a{color:red}}",
+                // a media type in a media condition
+                "@custom-media --s screen;@media (--s) and (hover){.a{color:red}}",
+                // undefined
+                "@media (--undefined){.a{color:red}}",
+            ]) {
+                const result = await transform(css, { features, removeComments: false });
+
+                expect(result.code, css).equals(css);
+            }
+
+            // the feature is disabled
+            const result = await transform("@custom-media --modern (color), (hover);@media (--modern){.a{color:red}}");
+
+            expect(result.code).equals("@custom-media --modern (color),(hover);@media (--modern){.a{color:red}}");
+        });
+
+        it("custom media scope: a definition is used until a new definition replaces it #3", async function () {
+            for (const [css, expected] of [
+                [
+                    "@media (--a){.x{color:red}}@custom-media --a (color);@media (--a){.y{color:red}}@custom-media --a (hover);@media (--a){.z{color:red}}",
+                    "@media (--a){.x{color:red}}/* @custom-media --a (color) */@media (color){.y{color:red}}/* @custom-media --a (hover) */@media (hover){.z{color:red}}",
+                ],
+                [
+                    "@layer x{@media (--a){.x{color:red}}}@custom-media --a (color);@layer y{@media (--a){.y{color:red}}}",
+                    "@layer x{@media (--a){.x{color:red}}}/* @custom-media --a (color) */@layer y{@media (color){.y{color:red}}}",
+                ],
+                // the scope is the first ancestor at-rule or the stylesheet
+                [
+                    "@layer x{@custom-media --a (color);@media (--a){.x{color:red}}}@media (--a){.y{color:red}}",
+                    "@layer x{/* @custom-media --a (color) */@media (color){.x{color:red}}}@media (--a){.y{color:red}}",
+                ],
+                [
+                    "@custom-media --a (color);@layer x{@custom-media --a (hover);@media (--a){.x{color:red}}}@media (--a){.y{color:red}}",
+                    "/* @custom-media --a (color) */@layer x{/* @custom-media --a (hover) */@media (hover){.x{color:red}}}@media (color){.y{color:red}}",
+                ],
+                [
+                    "@media screen{@custom-media --a (color);@media (--a){.x{color:red}}}@media (--a){.y{color:red}}",
+                    "@media screen{/* @custom-media --a (color) */@media (color){.x{color:red}}}@media (--a){.y{color:red}}",
+                ],
+                [
+                    "@container card (width > 30em){@custom-media --a (hover);@media (--a){.x{color:red}}}@media (--a){.y{color:red}}",
+                    "@container card (width>30em){/* @custom-media --a (hover) */@media (hover){.x{color:red}}}@media (--a){.y{color:red}}",
+                ],
+                // the prelude of a @media rule is in the scope of its parent
+                ["@media (--a){@custom-media --a (color);.x{color:red}}", "@media (--a){/* @custom-media --a (color) */.x{color:red}}"],
+                // a style rule is not a scope
+                [".p{@custom-media --a (color);}@media (--a){.y{color:red}}", ".p{/* @custom-media --a (color) */}@media (color){.y{color:red}}"],
+            ]) {
+                const result = await transform(css, { features, removeComments: false });
+
+                expect(result.code, css).equals(expected);
+                expect(result.errors, css).deep.equals([]);
+            }
+        });
+
+        it("custom media circular references are invalid #4", async function () {
+            for (const [css, expected, errors] of [
+                [
+                    "@custom-media --a (--a);@media (--a){.x{color:red}}",
+                    "@custom-media --a (--a);@media (--a){.x{color:red}}",
+                    ["circular custom media reference: --a"],
+                ],
+                [
+                    "@custom-media --a (--b);@custom-media --b (--a);@media (--a){.a{color:red}}",
+                    "@custom-media --a (--b);@custom-media --b (--a);@media (--a){.a{color:red}}",
+                    ["circular custom media reference: --a", "circular custom media reference: --b"],
+                ],
+                // --c is not part of the loop: it is not reported
+                [
+                    "@custom-media --a (--b);@custom-media --b (--a);@custom-media --c (--a) and (hover);@media (--c){.x{color:red}}",
+                    "@custom-media --a (--b);@custom-media --b (--a);@custom-media --c (--a) and (hover);@media (--c){.x{color:red}}",
+                    ["circular custom media reference: --a", "circular custom media reference: --b"],
+                ],
+                // the loop does not update the rules before it
+                [
+                    "@custom-media --a (--b);@custom-media --b (color);@media (--a){.x{color:red}}@custom-media --b (--a);@media (--a){.y{color:red}}",
+                    "@custom-media --a (--b);/* @custom-media --b (color) */@media (color){.x{color:red}}@custom-media --b (--a);@media (--a){.y{color:red}}",
+                    ["circular custom media reference: --a", "circular custom media reference: --b"],
+                ],
+            ]) {
+                const result = await transform(css, { features, removeComments: false });
+
+                expect(result.code, css).equals(expected);
+                expect(
+                    result.errors.map((error) => error.message),
+                    css,
+                ).deep.equals(errors);
+            }
+        });
     });
 }

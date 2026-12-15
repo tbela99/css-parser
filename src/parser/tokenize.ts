@@ -964,6 +964,13 @@ export class Tokenizer {
     }
 
     /**
+     * the source file being tokenized
+     */
+    get sourceFile(): SourceFile {
+        return (this.parseInfo as ParseInfo).source;
+    }
+
+    /**
      * length of the css input, in code units. 0 when the input is a stream
      */
     get streamLength(): number {

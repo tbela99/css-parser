@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken, ColorType, EnumAstNodeStatus } from '../../ast/types.js';
@@ -226,6 +226,230 @@ function checkColor(arena, token) {
  * @param arena
  * @param value
  */
+/**
+ * the kind of the arguments of `light-dark()`, see {@link lightDarkKind}
+ */
+var LightDarkKind;
+(function (LightDarkKind) {
+    /**
+     * an argument is not an image: `light-dark(red, url(a.png))`
+     */
+    LightDarkKind[LightDarkKind["NotImage"] = 0] = "NotImage";
+    /**
+     * the arguments are generic values (`var()`, `env()`, `attr()`, `--fn()`): the context tells whether it is a color
+     * or an image: `light-dark(var(--a), var(--b))`
+     */
+    LightDarkKind[LightDarkKind["Generic"] = 1] = "Generic";
+    /**
+     * the arguments are images (`<light-dark-image>`): `url()`, an image function, `none`, `light-dark()` of images, or
+     * a generic value: `light-dark(var(--a), url(a.png))`
+     */
+    LightDarkKind[LightDarkKind["Image"] = 2] = "Image";
+})(LightDarkKind || (LightDarkKind = {}));
+/**
+ * the kind of the arguments of `light-dark()`
+ * @param arena
+ * @param token the `light-dark()` token
+ *
+ * @private
+ */
+function lightDarkKind(arena, token) {
+    let count = 0;
+    let image = false;
+    for (let curr = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
+        switch (arena.dataTypes[curr]) {
+            case EnumToken.CommaTokenType:
+            case EnumToken.WhitespaceTokenType:
+            case EnumToken.CommentTokenType:
+                continue;
+            case EnumToken.UrlFunctionTokenType:
+            case EnumToken.ImageFunctionTokenType:
+            case EnumToken.ImageTokenType:
+                image = true;
+                break;
+            case EnumToken.IdenTokenType:
+                if (!equalsIgnoreCase(arena.resolveString(arena.stringValue[curr]), "none")) {
+                    return 0 /* LightDarkKind.NotImage */;
+                }
+                image = true;
+                break;
+            case EnumToken.ColorTokenType: {
+                // `light-dark()` of images: `light-dark(light-dark(url(a.png), none), url(b.png))`
+                const kind = arena.colorType[curr] === ColorType.LIGHT_DARK ? lightDarkKind(arena, curr) : 0 /* LightDarkKind.NotImage */;
+                if (kind === 0 /* LightDarkKind.NotImage */) {
+                    return kind;
+                }
+                image ||= kind === 2 /* LightDarkKind.Image */;
+                break;
+            }
+            case EnumToken.WildCardFunctionTokenType:
+            case EnumToken.AttrFunctionTokenType:
+            case EnumToken.CustomFunctionTokenType:
+                break;
+            default:
+                return 0 /* LightDarkKind.NotImage */;
+        }
+        count++;
+    }
+    return count !== 2 ? 0 /* LightDarkKind.NotImage */ : image ? 2 /* LightDarkKind.Image */ : 1 /* LightDarkKind.Generic */;
+}
+/**
+ * `light-dark()` is an image: its arguments are images, or generic values where the declaration accepts an image and
+ * not a color, see {@link isImageContext}
+ * @param arena
+ * @param token the `light-dark()` token
+ * @param nam the name of the declaration
+ * @param isAtRule the declaration is in the block of an at-rule
+ * @param parentNam the name of the at-rule
+ *
+ * @private
+ */
+function isLightDarkImage(arena, token, nam, isAtRule, parentNam) {
+    const kind = lightDarkKind(arena, token);
+    if (kind !== 1 /* LightDarkKind.Generic */) {
+        return kind === 2 /* LightDarkKind.Image */;
+    }
+    const syntax = nam.startsWith("--") ? null : getDeclarationSyntax(nam, isAtRule, parentNam);
+    return syntax != null && isImageContext(syntax);
+}
+/**
+ * `none` is the alternative of `<image>` in the syntax of a declaration, by syntax, see {@link isNoneImageContext}
+ */
+const noneImageContexts = new WeakMap();
+/**
+ * true if `none` is the alternative of `<image>` in the syntax of a declaration (`<bg-image> = <image> | none`), and
+ * nowhere else: `background-image`, `mask-image`, `list-style-image`, `border-image-source`, `background`. `none` is a
+ * constant that matches `<image>` there. `list-style: none` may be `list-style-type: none`, `content: none` is a keyword
+ * @param syntax the syntax of the declaration
+ *
+ * @private
+ */
+function isNoneImageContext(syntax) {
+    let result = noneImageContexts.get(syntax);
+    if (result === undefined) {
+        // `<image> | none` is found
+        let found = false;
+        // `none` is found elsewhere
+        let other = false;
+        // the types and the properties that are visited
+        const visited = new Set();
+        const visit = (value) => {
+            if (Array.isArray(value)) {
+                for (const item of value) {
+                    visit(item);
+                }
+                return;
+            }
+            if (value == null || typeof value !== "object") {
+                return;
+            }
+            const token = value;
+            if (token.typ === ValidationTokenEnum.PipeToken && Array.isArray(token.chi)) {
+                // the alternatives that are a single token
+                const single = token.chi
+                    .filter((alternative) => Array.isArray(alternative) && alternative.length === 1)
+                    .map((alternative) => alternative[0]);
+                if (single.some((t) => t.typ === ValidationTokenEnum.PropertyType && t.val === "image") &&
+                    single.some((t) => t.typ === ValidationTokenEnum.Keyword && t.val === "none")) {
+                    found = true;
+                    // the other alternatives
+                    for (const alternative of token.chi) {
+                        if (!(Array.isArray(alternative) &&
+                            alternative.length === 1 &&
+                            alternative[0].typ === ValidationTokenEnum.Keyword)) {
+                            visit(alternative);
+                        }
+                    }
+                    return;
+                }
+            }
+            if (token.typ === ValidationTokenEnum.Keyword && token.val === "none") {
+                other = true;
+                return;
+            }
+            if ((token.typ === ValidationTokenEnum.PropertyType || token.typ === ValidationTokenEnum.DeclarationType) &&
+                typeof token.val === "string" &&
+                token.val !== "image") {
+                const key = token.typ + ":" + token.val;
+                if (!visited.has(key)) {
+                    visited.add(key);
+                    visit(getParsedSyntax(token.typ === ValidationTokenEnum.PropertyType
+                        ? ValidationSyntaxGroupEnum.Syntaxes
+                        : ValidationSyntaxGroupEnum.Declarations, token.val));
+                }
+            }
+            for (const key in token) {
+                if (key !== "typ" && key !== "val" && typeof token[key] === "object") {
+                    visit(token[key]);
+                }
+            }
+        };
+        visit(syntax);
+        result = found && !other;
+        noneImageContexts.set(syntax, result);
+    }
+    return result;
+}
+/**
+ * the syntax of a declaration accepts `<image>` and does not accept `<color>`, by syntax, see {@link isImageContext}
+ */
+const imageContexts = new WeakMap();
+/**
+ * true if the syntax of a declaration accepts `<image>` and does not accept `<color>`: `background-image`,
+ * `mask-image`, `list-style-image`. `light-dark(var(--a), var(--b))` is an image there. `background` accepts both: it
+ * is a color
+ * @param syntax the syntax of the declaration
+ *
+ * @private
+ */
+function isImageContext(syntax) {
+    let result = imageContexts.get(syntax);
+    if (result === undefined) {
+        let image = false;
+        let color = false;
+        // the types and the properties that are visited
+        const visited = new Set();
+        const visit = (value) => {
+            if (Array.isArray(value)) {
+                for (const item of value) {
+                    visit(item);
+                }
+                return;
+            }
+            if (value == null || typeof value !== "object") {
+                return;
+            }
+            const token = value;
+            if ((token.typ === ValidationTokenEnum.PropertyType || token.typ === ValidationTokenEnum.DeclarationType) &&
+                typeof token.val === "string") {
+                if (token.typ === ValidationTokenEnum.PropertyType && token.val === "image") {
+                    image = true;
+                }
+                else if (token.typ === ValidationTokenEnum.PropertyType && token.val === "color") {
+                    color = true;
+                }
+                else {
+                    const key = token.typ + ":" + token.val;
+                    if (!visited.has(key)) {
+                        visited.add(key);
+                        visit(getParsedSyntax(token.typ === ValidationTokenEnum.PropertyType
+                            ? ValidationSyntaxGroupEnum.Syntaxes
+                            : ValidationSyntaxGroupEnum.Declarations, token.val));
+                    }
+                }
+            }
+            for (const key in token) {
+                if (key !== "typ" && key !== "val" && typeof token[key] === "object") {
+                    visit(token[key]);
+                }
+            }
+        };
+        visit(syntax);
+        result = image && !color;
+        imageContexts.set(syntax, result);
+    }
+    return result;
+}
 function parseColorToken(arena, value) {
     if (arena.dataTypes[value] === EnumToken.IdenTokenType && isColor(arena, value)) {
         parseColor(arena, value);
@@ -689,6 +913,26 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                                 });
                             }
                         }
+                        // `light-dark()` whose arguments are images is an image: `light-dark(url(a.png), none)`.
+                        // a query of the images retrieves it, a query of the colors does not.
+                        // the arguments are generic values: the syntax of the declaration tells whether it is a color or
+                        // an image. `background-image: light-dark(var(--a), var(--b))` is an image
+                        else if (status !== ColorStatus.Invalid &&
+                            arena.colorType[tokens[index]] === ColorType.LIGHT_DARK &&
+                            isLightDarkImage(arena, tokens[index], nam, isAtRule, parentNam)) {
+                            arena.colorType[tokens[index]] = ColorType.NONE;
+                            arena.unit[tokens[index]] = unit;
+                            arena.dataTypes[tokens[index]] = EnumToken.ImageFunctionTokenType;
+                            // `none` is a constant that matches `<image>` (`image(transparent)`), it is not a function, like
+                            // a named color is a color: `light-dark(none, url(a.png))`
+                            for (let curr = arena.firstToken[tokens[index]]; curr !== 0; curr = arena.nextSibling[curr]) {
+                                if (arena.dataTypes[curr] === EnumToken.IdenTokenType &&
+                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[curr]), "none")) {
+                                    arena.stringValue[curr] = arena.lowerStringId(arena.stringValue[curr]);
+                                    arena.dataTypes[curr] = EnumToken.ImageTokenType;
+                                }
+                            }
+                        }
                         // `light-dark()` is a color or an image, it is validated with its definition
                         // (`light-dark() = <light-dark-color> | <light-dark-image>`):
                         // `light-dark(url(a.png), var(--a))`
@@ -824,6 +1068,23 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     hasHdrColor = false;
     arena.visitValues(tokens, parseColorIdent);
     hdrColor = hasHdrColor;
+    // `none` is the alternative of `<image>` (`<image> | none`): it is a constant that matches `<image>`, like in
+    // `light-dark(none, url(a.png))`. `background-image: none`, `mask-image: none`. `content: none` and
+    // `list-style: none` (`list-style-type: none`) are keywords
+    if (arena.dataTypes[name] === EnumToken.IdenTokenType) {
+        let syntax;
+        for (const token of tokens) {
+            if (arena.dataTypes[token] === EnumToken.IdenTokenType &&
+                equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "none")) {
+                syntax ??= getDeclarationSyntax(nam, isAtRule, parentNam);
+                if (syntax == null || !isNoneImageContext(syntax)) {
+                    break;
+                }
+                arena.stringValue[token] = arena.lowerStringId(arena.stringValue[token]);
+                arena.dataTypes[token] = EnumToken.ImageTokenType;
+            }
+        }
+    }
     if (nam === "grid" ||
         nam === "grid-template-areas" ||
         nam === "grid-template-rows" ||
@@ -941,7 +1202,7 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     if (options.minify && (state === EnumAstNodeStatus.Validated || state === EnumAstNodeStatus.Unvalidated)) {
         remapUnits(arena, tokens, remapUnitsOf(lowercase(nam)));
     }
-    // the hdr colors of a valid declaration are lowered, see Features.HDR_COLORS
+    // the hdr colors of a valid declaration are lowered, see Features.LOWER_HDR_COLORS
     const lowersHdrColor = hdrColor && (state === EnumAstNodeStatus.Validated || state === EnumAstNodeStatus.Unvalidated);
     if (hasImportantFlag) {
         state |= EnumAstNodeStatus.ImportantDeclaration;

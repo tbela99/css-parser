@@ -1,4 +1,4 @@
-import { parse, render, resolve, transform, transformSync, parseSync } from "../../dist/node.js";
+import { parse, render, resolve, transform, transformSync, parseSync, bundle } from "../../dist/node.js";
 import { ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions } from "../../dist/ast/types.js";
 import * as tests from "./code/index.js";
 import * as streamTests from "./node/stream.js";
@@ -30,6 +30,7 @@ for (const test of Object.values(tests)) {
         ModuleScopeEnumOptions,
         transformSync,
         parseSync,
+        bundle,
     );
 }
 

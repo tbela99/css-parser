@@ -64,13 +64,13 @@ REMOVE_CHARSET | REMOVE_DUPLICATE_DECLARATIONS`.
    six others on each node, in this order:
     - **Prefix removal** (`Features.REMOVE_PREFIXES`): the vendor prefixes are removed (see
       [Prefix Removal](./prefix-removal.md))
-    - **`if()`** (`Features.IF_SYNTAX`): the `if()` functions are replaced by the value they select
+    - **`if()`** (`Features.EXPAND_IF_SYNTAX`): the `if()` functions are replaced by the value they select
     - **CSS variables** (`Features.INLINE_CSS_VARIABLES`): the variables are replaced by their value
     - **`calc()`** (`Features.COMPUTE_CALC_EXPRESSION`, on by default): the math functions are computed
     - **Transforms** (`Features.COMPUTE_TRANSFORM`, on by default): the transform functions are made shorter
     - **Shorthands** (`Features.COMPUTE_SHORTHAND`, on by default): the longhand properties are merged into
       shorthands
-5. **HDR colors** (`Features.HDR_COLORS`): a fallback is added for the declarations that use HDR colors (see
+5. **HDR colors** (`Features.LOWER_HDR_COLORS`): a fallback is added for the declarations that use HDR colors (see
    [Colors](./colors.md))
 6. **CSS modules** (`module`): the class names are made unique (see [CSS Modules](./css-module.md))
 

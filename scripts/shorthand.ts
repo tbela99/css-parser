@@ -21,7 +21,7 @@ import { pseudoAliasMap } from "../src/syntax/constants.ts";
  * the css definitions of the W3C Webref repository, see scripts/webref.ts (same version): the shorthands, the
  * properties they reset and the logical property groups. `CSS_WEBREF` is a local file or an url that replaces it
  */
-const webrefUrl: string = process.env.CSS_WEBREF ?? "https://cdn.jsdelivr.net/npm/@webref/css@8.8.2/css.json";
+const webrefUrl: string = process.env.CSS_WEBREF ?? "https://cdn.jsdelivr.net/npm/@webref/css@8.8.3/css.json";
 
 function createProperties(data: ShorthandPropertyType) {
     const map: string = <string>data.map;
@@ -2440,30 +2440,64 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
         {
             // `<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>? | [
             // auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>`. grid-template is a shorthand with
-            // its own definition, like border-block-color in border-block. the values of grid are the values of
-            // grid-template when the implicit grid is its initial value: the other values of grid-auto-rows,
-            // grid-auto-columns and grid-auto-flow are not matched, `grid: auto-flow / 1fr` is kept as it is written
+            // its own definition merged into grid, like grid-row in grid-area: its longhands are longhands of grid. the
+            // values of grid are the values of grid-template when the implicit grid is its initial value: the other
+            // values of grid-auto-rows, grid-auto-columns and grid-auto-flow are not matched, `grid: auto-flow / 1fr` is
+            // kept as it is written
             shorthand: "grid",
-            pattern: "grid-template grid-auto-rows grid-auto-columns grid-auto-flow",
+            pattern:
+                "grid-template-areas grid-template-rows grid-template-columns grid-auto-rows grid-auto-columns grid-auto-flow",
             keywords: ["none"],
             default: ["none"],
+            multiple: false,
             mapping: {
                 "none / none": "none",
             },
         },
         [
             {
-                shorthand: "grid-template",
+                shorthand: "grid-template-areas",
                 properties: {
-                    // repeat(), minmax() and fit-content() are values of the template: `repeat(2, 1fr) / auto`
-                    types: ["String", "Perc", "Length", "Flex", "LineNames", "GridTemplateFunc"],
+                    map: "grid",
+                    shorthand: "grid-template",
+                    types: ["String"],
                     default: ["none"],
-                    // `grid: none / 1fr` is not `grid: / 1fr`
+                    multiple: true,
+                    keepDefault: true,
+                    keywords: ["none"],
+                },
+            },
+            {
+                shorthand: "grid-template-rows",
+                properties: {
+                    map: "grid",
+                    shorthand: "grid-template",
+                    // a track list: the line names (`[a b]`, LineNames), the sizes, minmax(), repeat() and fit-content()
+                    types: ["Perc", "Length", "Flex", "LineNames"],
+                    default: ["none"],
+                    // the rows are written before the columns: `none / 1fr` is not `/ 1fr`
                     keepDefault: true,
                     multiple: true,
                     keywords: [
                         "none", "auto", "subgrid", "masonry", "auto-fit", "auto-fill", "min-content", "max-content",
                     ],
+                    // the size of a row follows its string: `'a' 10px 'b' 20px`. repeat() is not a size of a row
+                    interleave: { with: "grid-template-areas", exclude: ["repeat"] },
+                },
+            },
+            {
+                shorthand: "grid-template-columns",
+                properties: {
+                    map: "grid",
+                    shorthand: "grid-template",
+                    types: ["Length", "Flex", "Perc", "Iden", "LineNames"],
+                    default: ["none"],
+                    keepDefault: true,
+                    // the columns follow the rows: `1fr / 2fr`
+                    previous: "grid-template-rows",
+                    prefix: { typ: "Literal", val: "/" },
+                    multiple: true,
+                    keywords: ["none", "auto", "subgrid"],
                 },
             },
             {
@@ -2497,8 +2531,9 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
     [
         {
             // `none | [ <'grid-template-rows'> / <'grid-template-columns'> ] | [ <line-names>? <string> <track-size>?
-            // <line-names>? ]+ [ / <explicit-track-list> ]?`
+            // <line-names>? ]+ [ / <explicit-track-list> ]?`. merged into grid, like grid-row in grid-area
             shorthand: "grid-template",
+            map: "grid",
             pattern: "grid-template-areas grid-template-rows grid-template-columns",
             keywords: ["none"],
             default: ["none"],
@@ -2508,6 +2543,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             {
                 shorthand: "grid-template-areas",
                 properties: {
+                    map: "grid",
+                    shorthand: "grid-template",
                     types: ["String"],
                     default: ["none"],
                     multiple: true,
@@ -2518,6 +2555,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             {
                 shorthand: "grid-template-rows",
                 properties: {
+                    map: "grid",
+                    shorthand: "grid-template",
                     // a track list: the line names (`[a b]`, LineNames), the sizes, minmax(), repeat() and fit-content()
                     types: ["Perc", "Length", "Flex", "LineNames"],
                     default: ["none"],
@@ -2534,6 +2573,8 @@ export const map: ShorthandMapType = (<ShorthandMapType[][]>[
             {
                 shorthand: "grid-template-columns",
                 properties: {
+                    map: "grid",
+                    shorthand: "grid-template",
                     types: ["Length", "Flex", "Perc", "Iden", "LineNames"],
                     default: ["none"],
                     keepDefault: true,

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 var atRules = {
@@ -1672,6 +1672,9 @@ var declarations = {
 	display: {
 		syntax: "[ <display-outside> || <display-inside> ] | <display-listitem> | <display-internal> | <display-box> | <display-legacy> | grid-lanes | inline-grid-lanes | <display-outside> || [ <display-inside> | math ] | <-non-standard-display>"
 	},
+	"display-visibility": {
+		syntax: "normal | none"
+	},
 	"dominant-baseline": {
 		syntax: "auto | <baseline-metric>"
 	},
@@ -1823,7 +1826,7 @@ var declarations = {
 		syntax: "normal | italic | left | right | oblique <angle [-90deg,90deg]>?"
 	},
 	"font-synthesis": {
-		syntax: "none | [ weight || style || small-caps || position]"
+		syntax: "none | [ weight || [ style | oblique-only ] || small-caps || position ]"
 	},
 	"font-synthesis-position": {
 		syntax: "auto | none"
@@ -4844,9 +4847,6 @@ var syntaxes = {
 	"log()": {
 		syntax: "log( <calc-sum>, <calc-sum>? )"
 	},
-	"marker-ref": {
-		syntax: "<url>"
-	},
 	"matrix()": {
 		syntax: "matrix( <number>#{6} )"
 	},
@@ -5554,6 +5554,9 @@ var types = {
 	"custom-selector": {
 		syntax: "<custom-arg>? : <extension-name> [ ( <custom-arg>+#? ) ]?"
 	},
+	dasharray: {
+		syntax: "[ [ <length-percentage> | <number> ]+ ]#"
+	},
 	"dashndashdigit-ident": {
 		syntax: "<ident-token>"
 	},
@@ -5892,6 +5895,9 @@ var types = {
 	},
 	"location-rule": {
 		syntax: "@location <dashed-ident> { <declaration-list> }"
+	},
+	"marker-ref": {
+		syntax: "<url>"
 	},
 	"mask-layer": {
 		syntax: "<mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || <geometry-box> || [ <geometry-box> | no-clip ] || <compositing-operator> || <masking-mode>"

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken, ColorType } from '../../ast/types.js';
@@ -40,7 +40,8 @@ function matchType(arena, val, properties) {
         !isValidColor(arena, val)) {
         typ = EnumToken.ImageFunctionTokenType;
     }
-    if ((typ === EnumToken.IdenTokenType &&
+    // `none`, a constant that matches `<image>`, is the keyword `none` of the property: `background-image: none`
+    if (((typ === EnumToken.IdenTokenType || typ === EnumToken.ImageTokenType) &&
         // a property may have no keyword (`text-emphasis-color`)
         properties.keywords?.includes(arena.resolveString(arena.stringValue[val]))) ||
         properties.types?.some(

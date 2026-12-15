@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { TokenField } from '../ast/arena.js';
@@ -12,7 +12,7 @@ import { ArenaMemos } from '../ast/cache.js';
 import { getParsedSyntax, syntaxKey, hasSyntax, getSyntax, getSyntaxConfig } from './config.js';
 import { EnumToken, ColorType } from '../ast/types.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum, MediaFeatureType } from './parser/typedef.js';
-import { isFunctionDefType, isFunctionType, funcLike, tokensfuncDefMap, mFLT, mFGT, isWildCardType } from '../syntax/constants.js';
+import { isFunctionDefType, isFunctionType, funcLike, isImageConstant, tokensfuncDefMap, mFLT, mFGT, isWildCardType } from '../syntax/constants.js';
 import { findUnknownUnit, isValidColor } from '../syntax/syntax.js';
 import { equalsIgnoreCase, lowercase } from '../parser/utils/text.js';
 import { parseTokens } from '../parser/parse.js';
@@ -1962,7 +1962,8 @@ function matchSyntax(arena, syntaxes, context, options, out = createMatch()) {
                     }
                     return setMatch(out, false, true, token, context, syntaxes[i], noErrors);
                 case ValidationTokenEnum.Keyword:
-                    if (arena.dataTypes[token] === EnumToken.IdenTokenType &&
+                    // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
+                    if ((arena.dataTypes[token] === EnumToken.IdenTokenType || isImageConstant(arena, token)) &&
                         arena.resolveString(arena.lowerStringId(arena.stringValue[token])) ===
                             lowercase(syntaxes[i].val)) {
                         success = true;

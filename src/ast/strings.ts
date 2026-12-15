@@ -332,7 +332,15 @@ export class StringTable {
     }
 
     /**
-     * the utf-16 offset of an offset of a source: the offsets of utf-8 sources are byte offsets
+     * the text of a source, see {@link setText}
+     * @param source source index
+     */
+    sourceText(source: number): SourceText {
+        return this.utf8Texts[source] ?? this.texts[source] ?? "";
+    }
+
+    /**
+     * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
      * @param source source index
      * @param offset
      */

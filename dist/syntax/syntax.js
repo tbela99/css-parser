@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { TokenField } from '../ast/arena.js';
@@ -599,7 +599,7 @@ function isConvertible(arena, token) {
     }
     // a color function that the library does not convert (its color type is not known): `color-hdr()`, the color
     // functions added by the syntax update script. the hdr colors (`ictcp()`, `jzazbz()`, `jzczhz()`) are validated
-    // like the other colors, their conversion is opt-in: see convertColor() and Features.HDR_COLORS
+    // like the other colors, their conversion is opt-in: see convertColor() and Features.LOWER_HDR_COLORS
     if (typ !== EnumToken.ColorTokenType ||
         arena.colorType[token] === ColorType.NONE ||
         arena.colorType[token] === ColorType.CUSTOM_COLOR ||

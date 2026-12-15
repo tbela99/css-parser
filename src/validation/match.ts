@@ -36,6 +36,7 @@ import {
     tokensfuncDefMap,
     isFunctionDefType,
     isFunctionType,
+    isImageConstant,
     isWildCardType,
 } from "../syntax/constants.ts";
 import { findUnknownUnit, isValidColor } from "../syntax/syntax.ts";
@@ -2821,8 +2822,9 @@ function matchSyntax(
                     return setMatch(out, false, true, token, context, syntaxes[i], noErrors);
 
                 case ValidationTokenEnum.Keyword:
+                    // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
                     if (
-                        arena.dataTypes[token] === EnumToken.IdenTokenType &&
+                        (arena.dataTypes[token] === EnumToken.IdenTokenType || isImageConstant(arena, token)) &&
                         arena.resolveString(arena.lowerStringId(arena.stringValue[token])) ===
                             lowercase((syntaxes[i] as ValidationKeywordToken).val)
                     ) {

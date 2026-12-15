@@ -13,16 +13,17 @@ computed, the other features are opt-in.
 | Flag                               | Feature                                      | Default | Deprecated option       |
 |------------------------------------|----------------------------------------------|---------|-------------------------|
 | `Features.EXPAND_NESTING_RULES`    | expand the nested rules                      |         | `expandNestingRules`    |
-| `Features.IF_SYNTAX`               | convert the `if()` function                  |         | `expandIfSyntax`        |
+| `Features.EXPAND_IF_SYNTAX`        | convert the `if()` function (deprecated alias `Features.IF_SYNTAX`) |         | `expandIfSyntax`        |
 | `Features.MIXINS`                  | evaluate the [mixins](./mixins.md) and the [custom functions](./custom-functions.md) |         | `evaluateMixins`        |
 | `Features.REMOVE_PREFIXES`                | remove the vendor prefixes                   |         | `removePrefix`          |
-| `Features.HDR_COLORS`              | convert the [HDR colors](./colors.md)        |         |                         |
+| `Features.LOWER_HDR_COLORS`              | convert the [HDR colors](./colors.md)        |         |                         |
 | `Features.COMPUTE_CALC_EXPRESSION` | compute the math functions (`calc()`, ...)   | yes     | `computeCalcExpression` |
 | `Features.COMPUTE_SHORTHAND`       | compute the shorthand properties             | yes     | `computeShorthand`      |
 | `Features.COMPUTE_TRANSFORM`       | compute the transform functions              | yes     | `computeTransform`      |
 | `Features.INLINE_CSS_VARIABLES`    | inline the css variables                     |         | `inlineCssVariables`    |
+| `Features.INLINE_CUSTOM_MEDIA`     | inline the [custom media queries](#custom-media-queries) |         |                         |
 | `Features.DEFAULT`                 | the features enabled by default              |         |                         |
-| `Features.ALL`                     | every feature                                |         |                         |
+| `Features.ALL`                     | every feature but `LOWER_HDR_COLORS` and `KEEP_MIXINS` |         |                         |
 
 A flag is added with `|` and removed with `& ~`. Setting `features` replaces the default: start from
 `Features.DEFAULT` to keep the default features.
@@ -98,7 +99,7 @@ button {
 `;
 
 const result = await transform(css, {
-    features: Features.DEFAULT | Features.IF_SYNTAX,
+    features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX,
     beautify: true
 }); 
 
@@ -177,6 +178,59 @@ table.colortable th {
  color: #fff
 }
 ```
+
+## Custom media queries
+
+With `Features.INLINE_CUSTOM_MEDIA`, the custom media queries (`@custom-media`) used by the `@media` rules are
+replaced with their definition. Only the prelude of `@media` is changed: the media queries of `@import` and
+`@when`/`@else media()` are kept. A comma is `or`: a custom media query used in a media condition is wrapped in parens.
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const css = `
+@custom-media --modern (color), (hover);
+@custom-media --narrow (max-width: 30em);
+
+@media (--modern) and (width > 1024px) { .a { color: red } }
+@media (--narrow), print { .b { color: red } }
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    removeComments: false,
+    features: Features.DEFAULT | Features.INLINE_CUSTOM_MEDIA
+});
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+/* @custom-media --modern (color),(hover) */
+/* @custom-media --narrow (max-width:30em) */
+@media ((color) or (hover)) and (width>1024px) {
+ .a {
+  color: red
+ }
+}
+@media (width<=30em),print {
+ .b {
+  color: red
+ }
+}
+```
+
+- the definitions are replaced with a comment, like the inlined css variables. a definition that is still used is kept
+- a definition is used by the `@media` rules that follow it in its scope, until a new definition with the same name
+  replaces it. the scope is the first ancestor at-rule (`@media`, `@container`, `@supports`, `@layer`, ...) or the
+  stylesheet. the rules before a definition are not updated
+- `true` is `all`, `false` is `not all`, and a custom media query can use other custom media queries
+- a custom media query that refers to itself, directly or through other custom media queries, is invalid: an error
+  is reported and it is not inlined
+- a `@media` rule is unchanged when a custom media query is not defined, is invalid, or cannot be replaced (a media
+  type in a media condition: `@custom-media --s screen; @media (--s) and (hover)`), or when the result is not valid
 
 ## CSS mixins (experimental)
 

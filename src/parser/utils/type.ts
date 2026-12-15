@@ -40,8 +40,9 @@ export function matchType(arena: AstArena, val: Token, properties: PropertyMapTy
         typ = EnumToken.ImageFunctionTokenType;
     }
 
+    // `none`, a constant that matches `<image>`, is the keyword `none` of the property: `background-image: none`
     if (
-        (typ === EnumToken.IdenTokenType &&
+        ((typ === EnumToken.IdenTokenType || typ === EnumToken.ImageTokenType) &&
             // a property may have no keyword (`text-emphasis-color`)
             properties.keywords?.includes(arena.resolveString(arena.stringValue[val]))) ||
         properties.types?.some(

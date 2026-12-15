@@ -33,8 +33,9 @@
 - transform(css, options): async API that parses and renders; returns code with the parse result.
 - transformSync(css, options): synchronous equivalent of transform().
 - arena.walk(ast, filter): traverses node IDs; filters receive (arena, id).
-- parseString(arena, css): parses tokens into the supplied arena.
-- parseDeclarations(css, arena?): parses declarations in the supplied arena or a new one; returns {arena, nodes}.
+- parseString(arena, css) or parseString(css): parses value tokens into the supplied arena or a new one; returns {arena, tokens} (it returned the tokens before 2.5.0).
+- parseDeclarations(arena, css) or parseDeclarations(css): parses declarations into the supplied arena or a new one; returns {arena, nodes}. The detached nodes are added to a rule with arena.appendChildren(rule, ...nodes). The old order parseDeclarations(css, arena) is deprecated and logs a warning.
+- Color distance: isOkLabClose(arena, a, b) (alpha included, CSS Color 4 comparison), hdr1ColorDistance(arena, a, b) (deltaE ITP of CSS Color HDR 1) and isHDR1ColorClose(arena, a, b, threshold = 1).
 - parse() and transform() also accept input objects for files and readable streams.
 - The package is ES module only. Entry points are @tbela99/css-parser, @tbela99/css-parser/node, and @tbela99/css-parser/web.
 
@@ -46,7 +47,7 @@
 - AST operations take the arena explicitly: render(arena, ast); use arena.replaceToken(id, ...tokens) to replace a value token.
 - Visitors and traversal callbacks receive (arena, id); parent and value data are retrieved through arena methods.
 - Detached nodes remain allocated until released or the arena is compacted.
-- Transfer an arena between the main thread and a worker with AstArena.toTransferableArenaObject() and AstArena.fromTransferableArenaObjects(). The arena columns are typed-array buffers; this is a zero-copy transfer of node data.
+- Transfer an arena between the main thread and a worker with AstArena.toTransferableArenaObject() and AstArena.fromTransferableArenaObjects(). The 15 arena columns are typed-array views of one ArrayBuffer; this is a zero-copy transfer of node data.
 
 ```ts
 import {AstArena, parseSync} from '@tbela99/css-parser';
@@ -65,11 +66,21 @@ const workerArena = AstArena.fromTransferableArenaObjects(properties, transferab
 - Parse CSS into an AST and inspect or modify it.
 - Validate declarations against CSS syntax definitions (`validation` option), and keep or reject unknown declarations, at-rules and pseudo-classes/pseudo-elements (`lenient` option).
 - Support CSS Modules with scoped class generation.
-- Minify CSS safely with options such as inlineCssVariables, computeCalcExpression, removeDuplicateDeclarations, mergeRules (MergeRulesEnum.All, Identical or None; true and false are shortcuts; with minify: false it merges the rules without minifying the ast), optimizeSelectors, and beautify.
+- Minify CSS safely. The features are flags of the `features` option (see "Feature flags"); the other options include mergeRules (MergeRulesEnum.All, Identical or None; true and false are shortcuts; with minify: false it merges the rules without minifying the ast), removeDuplicateDeclarations and preserveDeclarations (the properties whose duplicate declarations are kept), fastMode, and beautify.
 - Transform ASTs through arena methods, visitors, and custom traversal logic.
 - Support plugin-style extensions through visitors; handlers receive (arena, id) and inspect or mutate nodes through the arena or an object view.
-- Lower modern CSS syntax such as nested CSS and if() to broadly compatible output.
-- Generate source maps and handle advanced color functions and conversions.
+- Lower modern CSS syntax such as nested CSS and if() to broadly compatible output, and HDR colors to fallback declarations (`Features.LOWER_HDR_COLORS`).
+- Generate source maps and handle advanced color functions and conversions, including the HDR colors of CSS Color HDR 1 (ictcp(), jzazbz(), jzczhz(), the rec2100-pq, rec2100-hlg and rec2100-linear color spaces), converted without loss through xyz-d65.
+
+## Feature flags
+- `input` and `file` accept arrays: the inputs are parsed in order and merged into one stylesheet (`transform({file: ['a.css', 'b.css']})`, `transformSync({input: [css1, css2]})`). each input keeps its own source; `stats.inputs` holds the stats of the inputs after the first. an `@import` is only valid in the first input unless `resolveImport` is set.
+- `bundle(input, options?)`: `transform()` with `resolveImport` on by default (`options.resolveImport ?? true`); `input` is a file, an array of files or the options of `transform()`. a string or an array is a list of files, never css: css text is passed with `{input}` (`bundle({input: [css1, css2]})`).
+- `arena.appendText(css)` / `arena.appendFile(file)`: parse css with the options of the arena's stylesheet (the arena keeps a copy of the options of the last parse/transform call) and append its nodes to the stylesheet. the css is processed on its own, like a separate `parse()` call. both return a promise of a `ParseResult` whose `ast` is the stylesheet.
+- The features are the flags of the `features` option (the `Features` enum), combined with `|` and removed with `& ~`: `features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES`, `features: Features.ALL & ~Features.EXPAND_NESTING_RULES`.
+- `Features.DEFAULT`: COMPUTE_CALC_EXPRESSION, COMPUTE_SHORTHAND, COMPUTE_TRANSFORM, OPTIMIZE_SELECTORS, MINIFY_AST, REMOVE_EMPTY_RULES (deprecated alias REMOVE_EMPTY), REMOVE_CHARSET, REMOVE_DUPLICATE_DECLARATIONS. `Features.ALL` sets every flag except KEEP_MIXINS, `Features.NONE` none.
+- Other flags: EXPAND_NESTING_RULES, EXPAND_IF_SYNTAX (deprecated alias IF_SYNTAX), MIXINS, REMOVE_PREFIXES, LOWER_HDR_COLORS (opt-in, not part of DEFAULT nor ALL: renders a fallback declaration converted to `hdrColorType` before each declaration that contains an HDR color), INLINE_CSS_VARIABLES, INLINE_CUSTOM_MEDIA (replaces the `@custom-media` queries used by `@media` with their definition: `@custom-media --modern (color), (hover); @media (--modern) and (width > 1024px)` is `@media ((color) or (hover)) and (width>1024px)`; the definitions in scope are the ones before the rule in its first ancestor at-rule or the stylesheet; circular references are invalid; the inlined definitions are replaced with a comment), KEEP_MIXINS.
+- The minifier features (calc, shorthand, transform, inline variables, if(), prefix removal, ...) only run with `minify: true`.
+- The boolean options they replace are deprecated but still work, with a warning in the errors of the result: expandNestingRules, nestingRules (inverse of EXPAND_NESTING_RULES), expandIfSyntax, evaluateMixins, removePrefix, computeCalcExpression, computeShorthand, computeTransform, inlineCssVariables, optimizeSelectors, minifyAST, removeEmpty, removeCharset, keepMixins, and the boolean values of removeDuplicateDeclarations. Use the flags in new code.
 
 ## Visitor-based plugin model
 - The parser exposes a visitor option that accepts node-specific handlers keyed by AST node type and event type.
@@ -95,18 +106,21 @@ For one-step parsing and output generation, use `transform()` or `transformSync(
 - parse(), parseSync(), transform() and transformSync() are lenient by default and preserve unknown constructs unless configured otherwise (see "Validation and lenient options").
 - Comments are removed by default; preserve them with removeComments: false or preserveLicense: true.
 - Validation errors are available through the parse/transform result and through arena.getState(id) (EnumAstNodeStatus: Validated, Unvalidated, ValidationFailed, Invalid, Unknown, ...) and arena.getErrors(id).
+- The `node` and `location` of an error are the token that is not valid, not the declaration, so a linter can point to it: `hsl(from red h s l / max(alpha, 50%))` points to `50%`, `width: calc(1px + 2deg)` to `2deg`, `@keyframes a b {}` to `b`. A missing argument points to the color (`rgb(1 2)`).
 - The library prioritizes compact output while preserving semantics.
 - Render results expose the CSS in two forms: result.write is a Uint8Array of UTF-8 bytes (the render output itself); result.code is a getter that decodes result.write on first read and caches the string. Write result.write to files, streams, responses and blobs to avoid creating a string. The functions also accept CSS input as UTF-8 bytes.
 - result.write is a view of the first bytes of a larger buffer. Transfer it between threads with postMessage(result.write, [result.write.buffer]) (zero copy; the sender's buffer becomes empty, and result.code read for the first time afterwards is ""). Without a transfer list the whole buffer is copied; send result.write.slice() to copy only the CSS. postMessage()/structuredClone() of the whole result drop code (a getter) and turn arena into an unusable plain object.
 - In the napi build, result.write is memory owned by the addon and cannot be transferred (DataCloneError): transfer result.write.slice() instead.
-- Mixins and custom functions are evaluated with `evaluateMixins: true` (experimental).
+- Mixins and custom functions are evaluated with the flag `Features.MIXINS` (experimental).
+- Math functions are computed with `Features.COMPUTE_CALC_EXPRESSION` (set by default). A division is never rounded: its value replaces the fraction only when it is written exactly and is shorter: `calc(1/8)` is `.125`, `calc(1/3)` and `calc(100/3)` are kept.
+- Relative colors: the channel keywords (`l`, `c`, `h`, `r`, `alpha`, ...) are numbers. `h` is the hue of the origin in degrees, without its unit: `oklch(from var(--base) l c calc(h + 90))`. A math function that mixes a channel keyword with an angle or a percentage is an invalid color (`lch(from red l c min(h, 10deg))`, error "incompatible types in math function in lch()"), kept as written.
 
 ## Validation and lenient options
-- The option is named `validation`, not `validate`. Both `validation` and `lenient` are booleans and are independent.
+- The option is named `validation`, not `validate`. Both are booleans: `validation` decides whether the declarations are validated and the failures reported, `lenient` decides whether the nodes that fail or are unknown are kept.
 - `validation` handles the declarations that fail the syntax validation:
-  - `validation: true`: every declaration is validated. A declaration that fails is marked EnumAstNodeStatus.Invalid, dropped and reported (action "drop").
-  - `validation: false` (default): the declarations are not validated, except the declarations used to compute a shorthand or to remove a duplicate, which are always validated. A declaration that fails is marked EnumAstNodeStatus.ValidationFailed and preserved. A declaration that is not validated is EnumAstNodeStatus.Unvalidated.
-  - A declaration that fails the validation never replaces a valid declaration: `.s{color:#321;color:foo(1)}` is `.s{color:#321;color:foo(1)}` with `validation: false` (kept after the valid one, like a fallback) and `.s{color:#321}` with `validation: true`. A valid declaration replaces every declaration of the same property that precedes it, valid or not; the minifier visits the declarations from the last to the first and does not validate the declarations that precede the last valid one: `width: 2px; width: foo(1); width: 1vh; width: bar` is `width: 1vh; width: bar` (`validation: false`). An !important declaration is only replaced by a valid !important declaration. `removeDuplicateDeclarations: false` and `computeShorthand: false` preserve the declarations. `foo(1)` is not a `<color>`: a function is a color only when it is a color function (rgb(), hsl(), color-mix(), light-dark(), ictcp(), color-hdr(), ...) or a substituted function (var(), env(), if(), attr(), --custom()). The colors in a color space the library does not convert (`color(rec2100-pq 1 0 0)`) and the color functions without a conversion (ictcp(), jzazbz(), jzczhz(), color-hdr()) are valid and kept as written.
+  - `validation: true`: every declaration is validated, a declaration that fails is reported (action "drop"). With `lenient: true` (default) it is preserved and marked EnumAstNodeStatus.ValidationFailed; with `lenient: false` it is dropped (EnumAstNodeStatus.Invalid).
+  - `validation: false` (default): the declarations are not validated nor reported, except the declarations used to compute a shorthand or to remove a duplicate, which are always validated. A declaration that fails is marked EnumAstNodeStatus.ValidationFailed and preserved. A declaration that is not validated is EnumAstNodeStatus.Unvalidated.
+  - A declaration that fails the validation never replaces a valid declaration: `.s{color:#321;color:foo(1)}` is `.s{color:#321;color:foo(1)}` (kept after the valid one, like a fallback) unless `validation: true` and `lenient: false` are both set: then it is `.s{color:#321}`. A valid declaration replaces every declaration of the same property that precedes it, valid or not; the minifier visits the declarations from the last to the first and does not validate the declarations that precede the last valid one: `width: 2px; width: foo(1); width: 1vh; width: bar` is `width: 1vh; width: bar` (`validation: false`). An !important declaration is only replaced by a valid !important declaration. `removeDuplicateDeclarations: false` (or `preserveDeclarations` for the listed properties) and clearing `Features.COMPUTE_SHORTHAND` preserve the declarations. `foo(1)` is not a `<color>`: a function is a color only when it is a color function (rgb(), hsl(), color-mix(), light-dark(), ictcp(), color-hdr(), ...) or a substituted function (var(), env(), if(), attr(), --custom()). The colors in a color space the library does not convert (`color(rec2100-pq 1 0 0)`) and the color functions without a conversion (ictcp(), jzazbz(), jzczhz(), color-hdr()) are valid and kept as written.
   - Enabling `validation` has a performance impact: every declaration is matched against the syntax of its property when it is parsed (parsing is about 10% to 60% slower on the benchmark files; the results are cached by value). The impact on a minifying transform() is smaller.
 - `lenient` handles the unknown nodes, whatever the value of `validation`: the declarations and at-rules that have no syntax definition, the rules whose selector contains an unknown pseudo-class or pseudo-element, and the declarations and at-rules whose value or prelude contains a dimension with an unknown unit (`width: 10foo`, `@media (width > 10foo)`).
   - `lenient: true` (default): the unknown nodes are preserved and marked EnumAstNodeStatus.Unknown: `foo: #333`, `@unknown {}`, `b:foo {}`, `b::foo {}`, `b:foo(1) {}` (the arguments of an unknown pseudo function are not validated). An unknown at-rule is reported with the action "ignore".
@@ -119,7 +133,7 @@ For one-step parsing and output generation, use `transform()` or `transformSync(
 - Malformed nodes are always dropped, whatever the options: unbalanced values (`color: rgb(1 2 3`), malformed calc() expressions (`calc(1px +)`), malformed selectors (`.a: {}`), a known pseudo written in a form that is not defined (`:hover()`, `:not` without arguments).
 - Rules and at-rules are always validated, whatever the value of `validation`.
 - Summary:
-  - declaration that fails the validation: preserved (ValidationFailed) with `validation: false`, dropped (Invalid) with `validation: true`.
+  - declaration that fails the validation: reported only with `validation: true`; dropped (Invalid) only with `validation: true` and `lenient: false`, otherwise preserved (ValidationFailed when it was validated).
   - unknown declaration, unknown at-rule, rule with an unknown pseudo: preserved (Unknown) with `lenient: true`, dropped with `lenient: false`, whatever `validation`.
   - malformed node: always dropped.
 - Example:
@@ -130,7 +144,7 @@ import {transformSync} from '@tbela99/css-parser';
 const css = `.s{color:#321;color:foo(1)}.s,b:foo{color:yellow}`;
 
 transformSync(css).code;                                     // .s{color:#321;color:foo(1)}.s,b:foo{color:#ff0}
-transformSync(css, {validation: true}).code;                 // .s{color:#321}.s,b:foo{color:#ff0}
+transformSync(css, {validation: true}).code;                 // .s{color:#321;color:foo(1)}.s,b:foo{color:#ff0}, foo(1) reported
 transformSync(css, {lenient: false}).code;                   // .s{color:#321;color:foo(1)}
 transformSync(css, {validation: true, lenient: false}).code; // .s{color:#321}
 ```
@@ -156,6 +170,14 @@ transformSync(css, {validation: true, lenient: false}).code; // .s{color:#321}
 - files/arena.md
 - files/migration.md
 - files/utilities.md
+- files/colors.md
+- files/plugins.md
+- files/mixins.md
+- files/custom-functions.md
+- files/prefix-removal.md
+- files/sourcemap.md
+- files/rust.md
+- files/architecture.md
 
 ## Repository layout
 - src/: parser implementation and core library code

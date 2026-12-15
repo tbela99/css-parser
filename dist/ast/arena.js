@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus, ColorType } from './types.js';
@@ -12,6 +12,7 @@ import { splitRule } from './minify.js';
 import { combinators } from '../syntax/constants.js';
 import { parseString } from '../parser/parse.js';
 import { renderValue } from '../printer/render.js';
+import { SourceFile } from '../parser/source.js';
 import { StringTable } from './strings.js';
 
 /**
@@ -2302,10 +2303,21 @@ class AstArena extends Arena {
      */
     sources = [];
     /**
+     * the source files of the nodes, by source id: the source maps are rendered from them when the render options do
+     * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
+     */
+    sourceFiles = new Map();
+    /**
      * length of the css parsed into a stylesheet, imported files included. sparse: only the stylesheets created by
      * the parser have an entry. the render buffer is allocated from this length
      */
     inputLengths = [];
+    /**
+     * the parser of {@link appendText} and {@link appendFile}: registered by `parse()`, `parseSync()`,
+     * `transform()` and `transformSync()` with the options of the stylesheet
+     * @internal
+     */
+    appender = null;
     /**
      * create an arena that holds an empty stylesheet
      * @param size initial number of nodes the columns can hold. the columns grow when they are full
@@ -2315,6 +2327,52 @@ class AstArena extends Arena {
         // string id 0 is the null / empty string
         this.internString("");
         this.flags[this.root] = EnumAstNodeStatus.HasChildren;
+    }
+    /**
+     * parse css with the options of the stylesheet of the arena, and append its nodes to the stylesheet: it acts as
+     * calling `parse()` with the css. the options cannot be changed. the stylesheet is the stylesheet of the last
+     * `parse()`, `parseSync()`, `transform()` or `transformSync()` call that created or used the arena
+     *
+     * ```ts
+     * import {parse, render} from '@tbela99/css-parser';
+     *
+     * const result = await parse('.a { color: red }', {beautify: true});
+     *
+     * await result.arena.appendText('.b { color: blue }');
+     * console.debug(render(result.arena, result.ast).code);
+     * ```
+     *
+     * @param input the css: a string, an ArrayBuffer or a view of an ArrayBuffer (utf-8), or a stream
+     * @returns the stylesheet (`ast`) with the errors and the stats of the css
+     * @throws Error the arena was not created by the parser: the promise is rejected
+     */
+    appendText(input) {
+        return this.appender == null
+            ? Promise.reject(new Error("appendText(): the arena was not created by the parser"))
+            : this.appender.text(input);
+    }
+    /**
+     * load a file with the loader of the stylesheet, parse it with the options of the stylesheet and append its nodes
+     * to the stylesheet: it acts as calling `parse()` with the file. the urls and the imports of the file are resolved
+     * against the file
+     *
+     * ```ts
+     * import {parse, render} from '@tbela99/css-parser';
+     *
+     * const result = await parse({file: 'a.css'});
+     *
+     * await result.arena.appendFile('b.css');
+     * console.debug(render(result.arena, result.ast).code);
+     * ```
+     *
+     * @param file the path or the url of the file
+     * @returns the stylesheet (`ast`) with the errors and the stats of the file
+     * @throws Error the arena was not created by the parser: the promise is rejected
+     */
+    appendFile(file) {
+        return this.appender == null
+            ? Promise.reject(new Error("appendFile(): the arena was not created by the parser"))
+            : this.appender.file(file);
     }
     /**
      * release nodes: detach them and drop their data (interned strings, errors) and their minification caches. node
@@ -3289,6 +3347,14 @@ class AstArena extends Arena {
             ...super.exportProperties(),
             kind: "AstArena",
             sources: this.sources,
+            sourceFiles: [...this.sourceFiles.values()]
+                .filter((source) => this.sources.includes(source.id))
+                .map((source) => ({
+                id: source.id,
+                file: source.file,
+                lines: source.lineStarts.lineStarts,
+                map: source.getInputSourceMap()?.toJSON() ?? null,
+            })),
             raw: [...this.raw],
             optimized: [...this.optimized],
             inputLengths: this.inputLengths,
@@ -3303,6 +3369,20 @@ class AstArena extends Arena {
     importProperties(properties, transferables) {
         super.importProperties(properties, transferables);
         this.sources = properties.sources?.slice() ?? [];
+        this.sourceFiles = new Map();
+        // the source files keep their id: the ids allocated by this thread follow them
+        for (const exported of properties.sourceFiles ?? []) {
+            const index = this.sources.indexOf(exported.id);
+            if (index === -1) {
+                continue;
+            }
+            const source = new SourceFile("", exported.lines.slice(), exported.file, exported.id);
+            source.setText(this.stringTable.sourceText(index));
+            if (exported.map != null) {
+                source.setInputSourceMap(exported.map);
+            }
+            this.sourceFiles.set(source.id, source);
+        }
         this.raw = new Map(properties.raw ?? []);
         this.optimized = new Map(properties.optimized ?? []);
         this.inputLengths = properties.inputLengths?.slice() ?? [];

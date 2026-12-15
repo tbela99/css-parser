@@ -1,4 +1,4 @@
-import { dirname, parse, render, resolve, transform, transformSync, parseSync } from "../../dist/web.js";
+import { dirname, parse, render, resolve, transform, transformSync, parseSync, bundle } from "../../dist/web.js";
 import { ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions } from "../../dist/ast/types.js";
 import { expect, use } from "chai";
 import * as tests from "./code/index.js";
@@ -33,5 +33,6 @@ for (const [name, test] of Object.entries(tests)) {
         ModuleScopeEnumOptions,
         transformSync,
         parseSync,
+        bundle,
     );
 }

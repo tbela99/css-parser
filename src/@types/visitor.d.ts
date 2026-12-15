@@ -631,6 +631,10 @@ export declare type VisitorSyncTokenMap = {
      */
     LineNamesTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.ImageTokenType}: a constant that matches `<image>` (`none`)
+     */
+    ImageTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
@@ -766,6 +770,10 @@ export declare type VisitorSyncTokenMap = {
      * visitor of {@link EnumToken.ImageFunc}: alias for image function token type
      */
     ImageFunc?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Image}: alias for image token type
+     */
+    Image?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.CommentNodeType}: alias for comment node type
      */
@@ -1582,6 +1590,10 @@ export declare type VisitorTokenMap = {
      */
     LineNamesTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.ImageTokenType}: a constant that matches `<image>` (`none`)
+     */
+    ImageTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
@@ -1717,6 +1729,10 @@ export declare type VisitorTokenMap = {
      * visitor of {@link EnumToken.ImageFunc}: alias for image function token type
      */
     ImageFunc?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Image}: alias for image token type
+     */
+    Image?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.CommentNodeType}: alias for comment node type
      */

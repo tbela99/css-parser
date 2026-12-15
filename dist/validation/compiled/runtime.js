@@ -2,12 +2,12 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
 import { lowercase } from '../../parser/utils/text.js';
-import { isFunctionDefType, funcLike, isFunctionType } from '../../syntax/constants.js';
+import { isFunctionDefType, funcLike, isFunctionType, isImageConstant } from '../../syntax/constants.js';
 import { ValidationTokenEnum } from '../parser/typedef.js';
 import { isCssWideKeyword, matchProperty, funcTypes, ValidationTokenContext } from '../match.js';
 import { keys, builders } from './syntaxes.js';
@@ -109,7 +109,8 @@ function alt(alternatives) {
  * @param token
  */
 function identValue(c, token) {
-    return c.arena.dataTypes[token] === EnumToken.IdenTokenType
+    // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
+    return c.arena.dataTypes[token] === EnumToken.IdenTokenType || isImageConstant(c.arena, token)
         ? lowercase(c.arena.resolveString(c.arena.stringValue[token]))
         : null;
 }

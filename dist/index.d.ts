@@ -85,19 +85,17 @@ declare enum EnumAstNodeStatus {
      */
     HdrPrecision = 8388608,
     /**
-     * a declaration whose value contains an hdr color, see {@link hdrColorTypes}: a converted copy is inserted before
-     * it when the hdr colors are converted (`Features.HDR_COLORS`)
+     * a declaration whose value contains an hdr color, see {@link hdrColorTypes}: a converted copy is rendered before
+     * it when the hdr colors are converted (`Features.LOWER_HDR_COLORS`)
      */
     HdrColor = 16777216,
     /**
-     * a color converted by the syntax lowering (`Features.HDR_COLORS`): it is not converted again when it is
+     * a color converted by the syntax lowering (`Features.LOWER_HDR_COLORS`): it is not converted again when it is
      * rendered (`convertColor`)
      */
     ColorFallback = 33554432,
     /**
-     * a declaration that is preserved: it is not removed as a duplicate or an overridden declaration. the declarations
-     * inserted by the syntax lowering are preserved (the converted copy of a declaration that contains an hdr color,
-     * `Features.HDR_COLORS`)
+     * a declaration that is preserved: it is not removed as a duplicate or an overridden declaration
      */
     Preserve = 67108864
 }
@@ -688,6 +686,12 @@ declare enum EnumToken {
      */
     LineNamesTokenType = 144,
     /**
+     * image token type: a constant that matches `<image>`. `none`, the alternative of `<image>` (`<image> | none`):
+     * `background-image: none`, `light-dark(none, url(a.png))`. it is not a function, like a named color is a color. the
+     * images are the tokens of type {@link ImageTokenType} and {@link ImageFunctionTokenType}
+     */
+    ImageTokenType = 145,
+    /**
      * alias for time token type
      */
     Time = 26,
@@ -783,6 +787,10 @@ declare enum EnumToken {
      * alias for image function token type
      */
     ImageFunc = 20,
+    /**
+     * alias for image token type
+     */
+    Image = 145,
     /**
      * alias for comment node type
      */
@@ -1095,7 +1103,7 @@ declare enum MergeRulesEnum {
  * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
  *
  * // the default features and the hdr colors
- * await transform(css, {features: Features.DEFAULT | Features.HDR_COLORS});
+ * await transform(css, {features: Features.DEFAULT | Features.LOWER_HDR_COLORS});
  * // every feature but the nested rules, they are kept
  * await transform(css, {features: Features.ALL & ~Features.EXPAND_NESTING_RULES});
  * ```
@@ -1111,9 +1119,15 @@ declare enum Features {
      */
     EXPAND_NESTING_RULES = 1,
     /**
-     * convert the `if()` function into legacy syntax. replaces the deprecated option `expandIfSyntax`
+     * alias of {@link EXPAND_IF_SYNTAX}
+     *
+     * @deprecated use {@link EXPAND_IF_SYNTAX}
      */
     IF_SYNTAX = 2,
+    /**
+     * convert the `if()` function into legacy syntax. replaces the deprecated option `expandIfSyntax`
+     */
+    EXPAND_IF_SYNTAX = 2,
     /**
      * evaluate the mixins and the custom functions. replaces the deprecated option `evaluateMixins`
      */
@@ -1123,10 +1137,17 @@ declare enum Features {
      */
     REMOVE_PREFIXES = 8,
     /**
-     * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
-     * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
+     * alias of {@link LOWER_HDR_COLORS}
+     *
+     * @deprecated use {@link LOWER_HDR_COLORS}
      */
     HDR_COLORS = 16,
+    /**
+     * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
+     * declaration that contains an hdr color is rendered before it, for the browsers that do not support the hdr colors.
+     * the copy is not inserted in the ast. opt-in: not part of {@link DEFAULT} nor of {@link ALL}
+     */
+    LOWER_HDR_COLORS = 16,
     /**
      * compute the math functions (`calc()`, `min()`, `clamp()`, ...). set by default. replaces the deprecated option
      * `computeCalcExpression`
@@ -1158,6 +1179,12 @@ declare enum Features {
      */
     MINIFY_AST = 1024,
     /**
+     * alias of {@link REMOVE_EMPTY_RULES}
+     *
+     * @deprecated use {@link REMOVE_EMPTY_RULES}
+     */
+    REMOVE_EMPTY = 2048,
+    /**
      * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
      * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
      */
@@ -1180,15 +1207,22 @@ declare enum Features {
      */
     KEEP_MIXINS = 16384,
     /**
+     * replace the custom media queries (`@custom-media`) with their value: `@custom-media --modern (color), (hover);
+     * @media (--modern) and (width > 1024px)` is `@media ((color) or (hover)) and (width > 1024px)`. the custom media
+     * queries that are replaced are replaced with a comment, the invalid custom media queries are not replaced
+     */
+    INLINE_CUSTOM_MEDIA = 32768,
+    /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
      * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
      * {@link REMOVE_DUPLICATE_DECLARATIONS}
      */
     DEFAULT = 16096,
     /**
-     * every feature but {@link KEEP_MIXINS}: the evaluated mixins are dropped
+     * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
+     * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`
      */
-    ALL = 16383
+    ALL = 49135
 }
 
 /**
@@ -1549,6 +1583,211 @@ declare class Utf8Text {
 }
 
 /**
+ * Generate and parse source map
+ *
+ * ```ts
+ * const sourcemap = new SourceMap();
+ *
+ * // you can also pass an input sourcemap
+ * // const sourcemap = new SourceMap(sourcemapObjectOrJSONString);
+ *
+ * sourcemap.addSourceContent(0, '/css/styles.css', null);
+ * sourcemap.addSourceContent(1, '/css/typography.css', null);
+ *
+ * const maps = [];
+ *
+ * maps.add([
+     1, 1, 0, 1, 1]);
+ * maps.add([
+     2, 1, 1, 1, 1
+ ]);
+
+    sourcemap.add(maps);
+
+    // convert to inline sourcemap
+    sourcemap.toUrl();
+
+    // convert to JSON
+    sourcemap.toJSON();
+
+    // find the original file, line and column
+    sourcemap.find(2, 1);
+    ```
+ */
+declare class SourceMap {
+    /**
+     *
+     * @private
+     */
+    private keys;
+    /**
+     * Last location
+     */
+    private lastLocation;
+    /**
+     * Version
+     * @private
+     */
+    private version;
+    /**
+     * Sources map
+     * @private
+     */
+    private sourcesMap;
+    /**
+     * Sources content
+     * @private
+     */
+    private readonly sourcesContent;
+    /**
+     * Sources
+     * @private
+     */
+    private readonly sources;
+    /**
+     * Map
+     * @private
+     *
+     */
+    private map;
+    /**
+     * Map
+     * @private
+     *
+     */
+    private reverseMap;
+    /**
+     * Line
+     * @private
+     */
+    private line;
+    /**
+     * Constructor
+     */
+    constructor();
+    /**
+     * Constructor
+     * @param sourcemaps
+     */
+    constructor(sourcemaps: string | SourceMapObject);
+    /**
+     * add source
+     * @param id source id
+     * @param fileName source file
+     * @param content source content
+     * @returns
+     */
+    addSourceContent(id: number, fileName: string | null, content: string | null): void;
+    /**
+     * Add multiple sourcemaps
+     * @param maps
+     * @throws
+     */
+    add(maps: Array<[newLine: number, newColumn: number, srcId: number, ln: number, col: number]>): void;
+    /**
+     * compute original positions
+     */
+    computePositions(): void;
+    /**
+     * retrieve original sources, lines and columns
+     * @param line generated line
+     * @param column generated column
+     */
+    find(line: number, column: number): Array<[string | null, number, number, string | null]> | null;
+    /**
+     * Convert to URL encoded string
+     */
+    toUrl(): string;
+    /**
+     * Convert to JSON object
+     */
+    toJSON(): SourceMapObject;
+}
+
+/**
+ * Compute line and column of the offset
+ */
+declare class LineMap {
+    /**
+     * utf-8 css: the offsets are byte offsets, the columns are utf-16 columns
+     */
+    utf8: Utf8Text | null;
+    /**
+     * line starts
+     */
+    readonly lineStarts: number[];
+    /**
+     * Constructor
+     * @param lines
+     */
+    constructor(lines?: number[]);
+    /**
+     * Compute line and column of the offset
+     * @param offset
+     * @returns
+     */
+    getOffsets(offset: number): [number, number];
+    /**
+     * search the greatest index of the value less than or equal to offset
+     * @param offset
+     * @returns
+     */
+    search(offset: number): number;
+}
+
+/**
+ * Source file helper class
+ */
+declare class SourceFile {
+    /**
+     * Source file ID
+     */
+    readonly id: number;
+    /**
+     * Source file path
+     */
+    readonly file: string | null;
+    /**
+     * Line map
+     */
+    readonly lineStarts: LineMap;
+    /**
+     * the text the tokens are read from: the offsets of the tokens are offsets of the text. utf-8 css: the bytes of the
+     * css (a {@link Utf8Text}), the offsets are byte offsets
+     */
+    text: SourceText;
+    private inputSourceMap;
+    /**
+     * Constructor
+     * @param content
+     * @param lines
+     * @param file
+     * @param id the id of a source file of another thread (an arena transferred to a worker): the next ids follow it
+     */
+    constructor(content: string, lines: number[], file?: string | null, id?: number);
+    /**
+     * Source file content
+     */
+    get content(): string;
+    set content(content: string);
+    /**
+     * set the text the tokens are read from, see {@link text}
+     * @param text
+     */
+    setText(text: SourceText): void;
+    /**
+     * set input source map
+     * @param inputSourceMap
+     */
+    setInputSourceMap(inputSourceMap: SourceMapObject | string | null): void;
+    /**
+     * return input source map
+     * @returns
+     */
+    getInputSourceMap(): SourceMap | null;
+}
+
+/**
  * String table of an arena.
  *
  * The strings of the nodes (selectors, names, identifiers, strings, units, ...) are interned: a node stores a string id.
@@ -1799,7 +2038,12 @@ declare class StringTable {
      */
     setText(source: number, text: SourceText, codes?: CodeUnits | null): void;
     /**
-     * the utf-16 offset of an offset of a source: the offsets of utf-8 sources are byte offsets
+     * the text of a source, see {@link setText}
+     * @param source source index
+     */
+    sourceText(source: number): SourceText;
+    /**
+     * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
      * @param source source index
      * @param offset
      */
@@ -2059,6 +2303,16 @@ interface ArenaProperties {
      */
     sources?: number[];
     /**
+     * the source files of the nodes ({@link AstArena}): their id, file name, line starts and input source map. their
+     * text is the text of the source in {@link strings}
+     */
+    sourceFiles?: Array<{
+        id: number;
+        file: string | null;
+        lines: number[];
+        map: SourceMapObject | null;
+    }>;
+    /**
      * raw selectors cache ({@link AstArena})
      */
     raw?: Array<[number, RawSelectorTokens | null | undefined]>;
@@ -2080,6 +2334,20 @@ type ArenaTransferables = ArrayBuffer[];
  * arena columns stored as typed arrays, in the order of the transferable buffers
  */
 declare const arenaColumns: readonly ["dataTypes", "parents", "nextSibling", "previousSibling", "firstToken", "lastToken", "firstChild", "lastChild", "name", "stringValue", "numericValue", "unit", "flags", "colorType", "spans"];
+/**
+ * the parser of {@link AstArena.appendText} and {@link AstArena.appendFile}
+ * @internal
+ */
+interface CssAppender {
+    /**
+     * parse css and append its nodes to the stylesheet
+     */
+    text(input: CssInput | ReadableStream<Uint8Array>): Promise<ParseResult>;
+    /**
+     * load and parse a file and append its nodes to the stylesheet
+     */
+    file(file: string): Promise<ParseResult>;
+}
 /**
  * Arena memory manager.
  *
@@ -3176,15 +3444,64 @@ declare class AstArena extends Arena {
      */
     sources: number[];
     /**
+     * the source files of the nodes, by source id: the source maps are rendered from them when the render options do
+     * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
+     */
+    sourceFiles: Map<number, SourceFile>;
+    /**
      * length of the css parsed into a stylesheet, imported files included. sparse: only the stylesheets created by
      * the parser have an entry. the render buffer is allocated from this length
      */
     inputLengths: Array<number | undefined>;
     /**
+     * the parser of {@link appendText} and {@link appendFile}: registered by `parse()`, `parseSync()`,
+     * `transform()` and `transformSync()` with the options of the stylesheet
+     * @internal
+     */
+    appender: CssAppender | null;
+    /**
      * create an arena that holds an empty stylesheet
      * @param size initial number of nodes the columns can hold. the columns grow when they are full
      */
     constructor(size?: number);
+    /**
+     * parse css with the options of the stylesheet of the arena, and append its nodes to the stylesheet: it acts as
+     * calling `parse()` with the css. the options cannot be changed. the stylesheet is the stylesheet of the last
+     * `parse()`, `parseSync()`, `transform()` or `transformSync()` call that created or used the arena
+     *
+     * ```ts
+     * import {parse, render} from '@tbela99/css-parser';
+     *
+     * const result = await parse('.a { color: red }', {beautify: true});
+     *
+     * await result.arena.appendText('.b { color: blue }');
+     * console.debug(render(result.arena, result.ast).code);
+     * ```
+     *
+     * @param input the css: a string, an ArrayBuffer or a view of an ArrayBuffer (utf-8), or a stream
+     * @returns the stylesheet (`ast`) with the errors and the stats of the css
+     * @throws Error the arena was not created by the parser: the promise is rejected
+     */
+    appendText(input: CssInput | ReadableStream<Uint8Array>): Promise<ParseResult>;
+    /**
+     * load a file with the loader of the stylesheet, parse it with the options of the stylesheet and append its nodes
+     * to the stylesheet: it acts as calling `parse()` with the file. the urls and the imports of the file are resolved
+     * against the file
+     *
+     * ```ts
+     * import {parse, render} from '@tbela99/css-parser';
+     *
+     * const result = await parse({file: 'a.css'});
+     *
+     * await result.arena.appendFile('b.css');
+     * console.debug(render(result.arena, result.ast).code);
+     * ```
+     *
+     * @param file the path or the url of the file
+     * @returns the stylesheet (`ast`) with the errors and the stats of the file
+     * @throws Error the arena was not created by the parser: the promise is rejected
+     */
+    appendFile(file: string): Promise<ParseResult>;
     /**
      * release nodes: detach them and drop their data (interned strings, errors) and their minification caches. node
      * ids are never reused: the memory is reclaimed by {@link trim}
@@ -3885,6 +4202,20 @@ export declare interface IdentListToken extends BaseToken {
      * ident list value
      */
     val: string;
+}
+
+/**
+ * Image token: a constant that matches `<image>`, `none` (`<image> | none`). it is not a function
+ */
+export declare interface ImageToken extends BaseToken {
+    /**
+     * token type: {@link EnumToken.ImageTokenType}
+     */
+    typ: EnumToken.ImageTokenType;
+    /**
+     * the constant: `none`
+     */
+    val: "none";
 }
 
 /**
@@ -5448,6 +5779,7 @@ export declare type PlainToken =
     | IdentToken
     | IdentListToken
     | LineNamesToken
+    | ImageToken
     | DashedIdentToken
     | WrappedValuesToken
     | CommaToken
@@ -6168,6 +6500,10 @@ export declare type VisitorSyncTokenMap = {
      */
     LineNamesTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.ImageTokenType}: a constant that matches `<image>` (`none`)
+     */
+    ImageTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
@@ -6303,6 +6639,10 @@ export declare type VisitorSyncTokenMap = {
      * visitor of {@link EnumToken.ImageFunc}: alias for image function token type
      */
     ImageFunc?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Image}: alias for image token type
+     */
+    Image?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.CommentNodeType}: alias for comment node type
      */
@@ -7119,6 +7459,10 @@ export declare type VisitorTokenMap = {
      */
     LineNamesTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.ImageTokenType}: a constant that matches `<image>` (`none`)
+     */
+    ImageTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
@@ -7254,6 +7598,10 @@ export declare type VisitorTokenMap = {
      * visitor of {@link EnumToken.ImageFunc}: alias for image function token type
      */
     ImageFunc?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Image}: alias for image token type
+     */
+    Image?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.CommentNodeType}: alias for comment node type
      */
@@ -7520,210 +7868,6 @@ type CheckVisitorTokenMap = ExactKeys<
     | Exclude<keyof typeof EnumToken, keyof VisitorTokenMap>
     | Exclude<keyof VisitorTokenMap, keyof typeof EnumToken>
 >;
-
-/**
- * Generate and parse source map
- *
- * ```ts
- * const sourcemap = new SourceMap();
- *
- * // you can also pass an input sourcemap
- * // const sourcemap = new SourceMap(sourcemapObjectOrJSONString);
- *
- * sourcemap.addSourceContent(0, '/css/styles.css', null);
- * sourcemap.addSourceContent(1, '/css/typography.css', null);
- *
- * const maps = [];
- *
- * maps.add([
-     1, 1, 0, 1, 1]);
- * maps.add([
-     2, 1, 1, 1, 1
- ]);
-
-    sourcemap.add(maps);
-
-    // convert to inline sourcemap
-    sourcemap.toUrl();
-
-    // convert to JSON
-    sourcemap.toJSON();
-
-    // find the original file, line and column
-    sourcemap.find(2, 1);
-    ```
- */
-declare class SourceMap {
-    /**
-     *
-     * @private
-     */
-    private keys;
-    /**
-     * Last location
-     */
-    private lastLocation;
-    /**
-     * Version
-     * @private
-     */
-    private version;
-    /**
-     * Sources map
-     * @private
-     */
-    private sourcesMap;
-    /**
-     * Sources content
-     * @private
-     */
-    private readonly sourcesContent;
-    /**
-     * Sources
-     * @private
-     */
-    private readonly sources;
-    /**
-     * Map
-     * @private
-     *
-     */
-    private map;
-    /**
-     * Map
-     * @private
-     *
-     */
-    private reverseMap;
-    /**
-     * Line
-     * @private
-     */
-    private line;
-    /**
-     * Constructor
-     */
-    constructor();
-    /**
-     * Constructor
-     * @param sourcemaps
-     */
-    constructor(sourcemaps: string | SourceMapObject);
-    /**
-     * add source
-     * @param id source id
-     * @param fileName source file
-     * @param content source content
-     * @returns
-     */
-    addSourceContent(id: number, fileName: string | null, content: string | null): void;
-    /**
-     * Add multiple sourcemaps
-     * @param maps
-     * @throws
-     */
-    add(maps: Array<[newLine: number, newColumn: number, srcId: number, ln: number, col: number]>): void;
-    /**
-     * compute original positions
-     */
-    computePositions(): void;
-    /**
-     * retrieve original sources, lines and columns
-     * @param line generated line
-     * @param column generated column
-     */
-    find(line: number, column: number): Array<[string | null, number, number, string | null]> | null;
-    /**
-     * Convert to URL encoded string
-     */
-    toUrl(): string;
-    /**
-     * Convert to JSON object
-     */
-    toJSON(): SourceMapObject;
-}
-
-/**
- * Compute line and column of the offset
- */
-declare class LineMap {
-    /**
-     * utf-8 css: the offsets are byte offsets, the columns are utf-16 columns
-     */
-    utf8: Utf8Text | null;
-    /**
-     * line starts
-     */
-    readonly lineStarts: number[];
-    /**
-     * Constructor
-     * @param lines
-     */
-    constructor(lines?: number[]);
-    /**
-     * Compute line and column of the offset
-     * @param offset
-     * @returns
-     */
-    getOffsets(offset: number): [number, number];
-    /**
-     * search the greatest index of the value less than or equal to offset
-     * @param offset
-     * @returns
-     */
-    search(offset: number): number;
-}
-
-/**
- * Source file helper class
- */
-declare class SourceFile {
-    /**
-     * Source file ID
-     */
-    readonly id: number;
-    /**
-     * Source file path
-     */
-    readonly file: string | null;
-    /**
-     * Line map
-     */
-    readonly lineStarts: LineMap;
-    /**
-     * the text the tokens are read from: the offsets of the tokens are offsets of the text. utf-8 css: the bytes of the
-     * css (a {@link Utf8Text}), the offsets are byte offsets
-     */
-    text: SourceText;
-    private inputSourceMap;
-    /**
-     * Constructor
-     * @param content
-     * @param lines
-     * @param file
-     */
-    constructor(content: string, lines: number[], file?: string | null);
-    /**
-     * Source file content
-     */
-    get content(): string;
-    set content(content: string);
-    /**
-     * set the text the tokens are read from, see {@link text}
-     * @param text
-     */
-    setText(text: SourceText): void;
-    /**
-     * set input source map
-     * @param inputSourceMap
-     */
-    setInputSourceMap(inputSourceMap: SourceMapObject | string | null): void;
-    /**
-     * return input source map
-     * @returns
-     */
-    getInputSourceMap(): SourceMap | null;
-}
 
 /**
  * property list options
@@ -9623,9 +9767,9 @@ export declare interface ModuleAsyncOptions extends Omit<ModuleSyncOptions, "gen
  */
 export declare interface ParseInputFileOptions {
     /**
-     * File path or url
+     * File path or url. the files of an array are parsed in order and merged into one stylesheet
      */
-    file: string;
+    file: string | string[];
     /**
      * Load file as stream
      */
@@ -9638,18 +9782,20 @@ export declare interface ParseInputFileOptions {
  */
 export declare interface ParseInputOptions {
     /**
-     * Input css: an ArrayBuffer or a view of an ArrayBuffer (utf-8, the preferred input), or a string
+     * Input css: an ArrayBuffer or a view of an ArrayBuffer (utf-8, the preferred input), or a string. the inputs of an
+     * array are parsed in order and merged into one stylesheet
      */
-    input: CssInput;
+    input: CssInput | CssInput[];
 }
 /**
  * Input options for string or stream
  */
 export declare interface ParseInputStreamOptions {
     /**
-     * Input css: an ArrayBuffer or a view of an ArrayBuffer (utf-8, the preferred input), a string or a stream
+     * Input css: an ArrayBuffer or a view of an ArrayBuffer (utf-8, the preferred input), a string or a stream. the
+     * inputs of an array are parsed in order and merged into one stylesheet
      */
-    input: CssInput | ReadableStream<Uint8Array>;
+    input: CssInput | ReadableStream<Uint8Array> | Array<CssInput | ReadableStream<Uint8Array>>;
 }
 
 /**
@@ -9672,6 +9818,37 @@ export declare interface ParseSourceOptions {
      * Nested parses (`@import`) allocate their nodes in the parent arena.
      */
     arena?: AstArena;
+    /**
+     * the inputs that follow the first input: they are parsed in order and merged into the stylesheet
+     * @internal
+     */
+    inputs?: MergedInput[];
+    /**
+     * the files being imported, from the stylesheet to the file being parsed: they detect the circular imports
+     * @internal
+     */
+    importChain?: string[];
+    /**
+     * the last node of the stylesheet before the input being parsed: the inputs of an array are parsed into the same
+     * stylesheet, an `@import` is checked against the beginning of its input
+     * @internal
+     */
+    inputStart?: number;
+}
+
+/**
+ * an input merged into the stylesheet, see {@link ParseInputOptions.input} and {@link ParseInputFileOptions.file}
+ * @internal
+ */
+export declare interface MergedInput {
+    /**
+     * the css
+     */
+    stream: CssInput | ReadableStream<Uint8Array>;
+    /**
+     * the file of the css, resolved against the current directory
+     */
+    src: string;
 }
 
 /**
@@ -9725,7 +9902,7 @@ export declare interface ParserSyncOptions
     /**
      * Experimental, convert css if() function into legacy syntax.
      *
-     * @deprecated use {@link features} with {@link Features.IF_SYNTAX}
+     * @deprecated use {@link features} with {@link Features.EXPAND_IF_SYNTAX}
      */
     expandIfSyntax?: boolean;
 
@@ -9741,11 +9918,11 @@ export declare interface ParserSyncOptions
      * `inlineCssVariables`, `optimizeSelectors`, `minifyAST`, `removeEmpty`, `removeCharset`, `keepMixins` and the
      * boolean values of `removeDuplicateDeclarations` set or clear their flag.
      *
-     * {@link Features.HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
+     * {@link Features.LOWER_HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
      * `color(rec2100-pq …)`, `color(rec2100-hlg …)`, `color(rec2100-linear …)`): a copy of each declaration that contains
-     * an hdr color is inserted before it, its hdr colors converted to {@link hdrColorType}. the browsers that do not
-     * support the hdr colors use the copy. the copy is not removed as a duplicate declaration and its colors are not
-     * converted by {@link RenderOptions.convertColor}. a `color-mix()` that mixes hdr colors is converted when it is
+     * an hdr color is rendered before it, its hdr colors converted to {@link hdrColorType}. the browsers that do not
+     * support the hdr colors use the copy. the copy is not inserted in the ast and its colors are not converted by
+     * {@link RenderOptions.convertColor}. a `color-mix()` that mixes hdr colors is converted when it is
      * interpolated in an xyz color space: `color-mix(in xyz-d65, jzazbz(.2 .01 -.02), red)`
      *
      * ```ts
@@ -9769,7 +9946,7 @@ export declare interface ParserSyncOptions
     features?: Features;
 
     /**
-     * The color space of the hdr colors converted by {@link Features.HDR_COLORS}. the default is `xyz-d65`
+     * The color space of the hdr colors converted by {@link Features.LOWER_HDR_COLORS}. the default is `xyz-d65`
      * ({@link hdrConversionColorType}): the values are not clamped, the colors brighter than the hdr reference white and
      * out of the srgb gamut are kept. the colors converted to srgb (hex, `rgb()`, `hsl()`, `hwb()`) are clamped
      */
@@ -10013,9 +10190,21 @@ export declare interface RenderOptions {
      * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
      * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY_RULES}. the other
      * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY_RULES}
-     * when the output is not minified (`minify: false`)
+     * when the output is not minified (`minify: false`). with {@link Features.LOWER_HDR_COLORS}, a converted copy of each
+     * declaration that contains an hdr color is rendered before it
      */
     features?: Features;
+    /**
+     * The color space of the hdr colors converted by {@link Features.LOWER_HDR_COLORS}. the default is `xyz-d65`
+     * ({@link hdrConversionColorType})
+     */
+    hdrColorType?: ColorType;
+    /**
+     * the color space the hdr colors are converted to: the converted copy of a declaration is being rendered, see
+     * {@link Features.LOWER_HDR_COLORS}
+     * @internal
+     */
+    hdrFallback?: ColorType;
     /**
      * Preserve license comments. License comments are comments that start with '/*!'
      */
@@ -10121,6 +10310,11 @@ export declare interface ParseResultStats {
      * Imported files stats
      */
     imports: ParseResultStats[];
+    /**
+     * the stats of the inputs that follow the first input, when the input is an array. {@link bytesIn} counts every
+     * input
+     */
+    inputs?: ParseResultStats[];
 
     /**
      * Nodes count
@@ -10554,6 +10748,20 @@ interface ValidationSyntaxResult extends ValidationResult {
 declare function minify(arena: AstArena, ast: AstNode, options: ParserOptions | MinifyFeatureOptions, recursive: boolean, errors?: ErrorDescription[], nestingContent?: boolean): AstNode;
 
 /**
+ * a file imports a file that is being imported: `a.css` imports `b.css` that imports `a.css`. the parse is rejected
+ */
+declare class CircularImportError extends Error {
+    /**
+     * the files being imported, from the stylesheet to the file imported again
+     */
+    files: string[];
+    /**
+     * the error code: `ERR_CIRCULAR_IMPORT`
+     */
+    readonly code = "ERR_CIRCULAR_IMPORT";
+    constructor(files: string[]);
+}
+/**
  * the declarations parsed by {@link parseDeclarations}
  */
 interface ParsedDeclarations {
@@ -10822,7 +11030,7 @@ declare function parseSyntax(syntax: string): ValidationToken[];
 /**
  * Version number
  */
-declare const version = "2.5.0";
+declare const version = "2.6.0";
 
 /**
  * Load file or url
@@ -11157,6 +11365,26 @@ declare function transform(options: ParseInputStreamOptions & TransformOptions):
  * ```
  */
 declare function transform(options: ParseInputFileOptions & TransformOptions): Promise<TransformResult>;
+/**
+ * Bundle css files: the files are merged into one stylesheet, in order, and the imports are resolved
+ * (`options.resolveImport ?? true`). it is {@link transform} with `resolveImport` enabled by default
+ * @param input a file, an array of files, or the options of {@link transform} (`{file}` or `{input}`). a string or an
+ * array is a list of files, never css: css text is passed with `{input}`
+ * @param options the options of {@link transform}
+ *
+ * ```ts
+ * import {bundle} from '@tbela99/css-parser';
+ *
+ * // files
+ * const result = await bundle(['reset.css', 'theme.css', 'app.css'], {beautify: true});
+ * console.log(result.code);
+ *
+ * // css text
+ * const fromCss = await bundle({input: ['@import "reset.css";', '.app { color: red }']});
+ * console.log(fromCss.code);
+ * ```
+ */
+declare function bundle(input: string | string[] | ((ParseInputFileOptions | ParseInputStreamOptions) & TransformOptions), options?: TransformOptions): Promise<TransformResult>;
 
-export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, ColorType, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, arenaColumns, convertColor, dirname, hdr1ColorDistance, hdrColorTypes, hdrConversionColorType, isHDR1ColorClose, isOkLabClose, load, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, render, renderValue, resolve, transform, transformSync, version };
+export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, CircularImportError, ColorType, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, arenaColumns, bundle, convertColor, dirname, hdr1ColorDistance, hdrColorTypes, hdrConversionColorType, isHDR1ColorClose, isOkLabClose, load, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, render, renderValue, resolve, transform, transformSync, version };
 export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, CheckVisitorSyncTokenMap, CheckVisitorTokenMap, CodeUnits, CssInput, ExactKeys, MinifyOptions, ParseStringOptions, ParsedDeclarations, ParsedString, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, RemapUnitsType, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationValueRangeMatch };

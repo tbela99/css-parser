@@ -3,6 +3,8 @@
 )](https://jsr.io/@tbela99/css-parser) [![cov](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftbela99.github.io%2Fcss-parser%2Fcoverage%2Fcoverage-summary.json&query=total.branches.pct&suffix=%25&label=coverage)](https://github.com/tbela99/css-parser/actions) [![Doc](https://tbela99.github.io/css-parser/docs/coverage.svg)](https://tbela99.github.io/css-parser/docs) [![NPM Downloads](https://img.shields.io/npm/dm/%40tbela99%2Fcss-parser)](https://www.npmjs.com/package/@tbela99/css-parser) [![bundle size](https://img.shields.io/bundlejs/size/%40tbela99/css-parser
 )](https://www.npmjs.com/package/@tbela99/css-parser)
 
+<!-- [![](https://data.jsdelivr.com/v1/package/npm/@tbela99/css-parser/badge)](https://www.jsdelivr.com/package/npm/@tbela99/css-parser) -->
+
 # css-parser
 
 A high-performance CSS parser, validator, minifier and transformer for Node.js, Bun, Deno and the browser, with no
@@ -19,8 +21,8 @@ dependencies. Every stylesheet is parsed into a typed AST, a reliable base for t
   colors, `light-dark()`), and the HDR colors of CSS Color HDR 1, converted without loss and lowered with a
   fallback.
 - **Standards-based validation**: the declarations are checked against the W3C definitions
-  ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), the invalid ones are dropped and reported
-  with their reason (`validation: true`).
+  ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), the invalid ones are reported with their
+  reason and the exact token and location that failed (`validation: true`), and dropped with `lenient: false`.
 - **Modern CSS for every browser**: nesting, `if()`, mixins and custom functions, vendor prefixes and HDR colors are
   lowered for the browsers that do not support them yet. The transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or

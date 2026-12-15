@@ -76,6 +76,27 @@ computed is simplified:
 }
 ```
 
+A division is never rounded: its value replaces the fraction only when it is written exactly and is shorter. Otherwise
+the fraction is kept:
+
+```css
+.a {
+  line-height: calc(1/8);
+  width: calc(1px/8);
+  flex-grow: calc(100/3);
+  height: calc(10px/4);
+}
+```
+
+```css
+.a {
+ line-height: .125;
+ width: .125px;
+ flex-grow: calc(100/3);
+ height: 2.5px
+}
+```
+
 The math functions of a mixin body are computed when the mixin is applied.
 
 ### Transform functions

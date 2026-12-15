@@ -1647,7 +1647,7 @@ body {
 
   `,
                 {
-                    features: Features.DEFAULT | Features.IF_SYNTAX,
+                    features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX,
                     beautify: true,
                     validation: true,
                 },
@@ -2297,6 +2297,161 @@ a {
  result: var(--a)
 }`),
             );
+        });
+    });
+
+    describe("@import position", function () {
+        const message = "@import is only valid at the beginning of the stylesheet, after @charset and @layer statements";
+
+        it("an @import that follows comments, @charset, @layer statements and @import is valid #1", async function () {
+            for (const css of [
+                '@import "a.css";.a{color:red}',
+                '/* a */@import "a.css";.a{color:red}',
+                '@import "a.css";@import "b.css";.a{color:red}',
+                '@layer a, b;@import "a.css";.a{color:red}',
+            ]) {
+                const result = await transform(css, { removeComments: false });
+
+                expect(result.errors.map((error) => error.message), css).not.include(message);
+                expect(result.code, css).include("@import");
+            }
+
+            const charset = await transform('@charset "utf-8";@import "a.css";.a{color:red}');
+
+            expect(charset.errors.map((error) => error.message)).not.include(message);
+            expect(charset.code).equals('@import "a.css";.a{color:red}');
+        });
+
+        it("an @import that follows a rule is dropped #2", async function () {
+            for (const [css, expected] of [
+                ['.a{color:red}@import "a.css";', ".a{color:red}"],
+                ['@media screen{.a{color:red}}@import "a.css";', "@media screen{.a{color:red}}"],
+                // a @layer block is not a @layer statement
+                ['@layer a{.a{color:red}}@import "a.css";', "@layer a{.a{color:red}}"],
+                ['@font-face{font-family:x;src:url(x.woff)}@import "a.css";', "@font-face{font-family:x;src:url(x.woff)}"],
+                // an @import is only valid in the stylesheet
+                ['@media screen{@import "a.css";.a{color:red}}', "@media screen{.a{color:red}}"],
+            ]) {
+                const result = await transform(css);
+
+                expect(result.code, css).equals(expected);
+                expect(result.errors.map((error) => [error.action, error.message]), css).deep.include(["drop", message]);
+            }
+        });
+
+        it("an @import that follows a rule is not resolved #3", async function () {
+            const root = new URL(dirname(import.meta.url) + "/../../../");
+            const file = new URL(dirname(import.meta.url) + "/../../files/css/inputs/sub/c.css").pathname.replace(root.pathname, "");
+            const result = await transform(`.a{color:red}@import "${file}";`, { resolveImport: true });
+
+            expect(result.code).equals(".a{color:red}");
+            expect(result.errors.map((error) => error.message)).deep.equals([message]);
+        });
+
+        it("the @import of an imported file must be at the beginning of the file #4", async function () {
+            const files = {
+                "a.css": '@import "b.css";.a{color:red}',
+                "b.css": '@import "c.css";.b{color:red}@import "d.css";',
+                "c.css": ".c{color:blue}",
+                "d.css": ".d{color:blue}",
+            };
+            const result = await transform('@import "a.css";', {
+                resolveImport: true,
+                load: (url) => files[(typeof url === "string" ? url : url.absolute).split("/").pop()],
+            });
+
+            expect(result.code).equals(".c{color:blue}.b,.a{color:red}");
+            expect(result.errors.map((error) => error.message)).deep.equals([message]);
+        });
+    });
+
+    describe("circular @import", function () {
+        // in memory files: the loader receives the resolved path
+        const loader = (files) => (url) => {
+            const path = typeof url === "string" ? url : url.absolute;
+            const name = Object.keys(files).find((file) => path.endsWith("/" + file) || path === file);
+
+            if (name == null) {
+                throw new Error(`File not found: '${path}'`);
+            }
+
+            return files[name];
+        };
+
+        it("a file that imports itself is rejected #1", async function () {
+            await expect(
+                transform('@import "s.css";', { resolveImport: true, load: loader({ "s.css": '@import "s.css";.s{color:red}' }) }),
+            ).to.be.rejectedWith(/circular @import: .*s\.css -> .*s\.css$/);
+        });
+
+        it("a circular chain of imports is rejected #2", async function () {
+            await expect(
+                transform('@import "a.css";', {
+                    resolveImport: true,
+                    load: loader({ "a.css": '@import "b.css";.a{color:red}', "b.css": '@import "a.css";.b{color:blue}' }),
+                }),
+            ).to.be.rejectedWith(/circular @import: .*a\.css -> .*b\.css -> .*a\.css$/);
+
+            await expect(
+                transform('@import "a.css";', {
+                    resolveImport: true,
+                    load: loader({ "a.css": '@import "b.css";', "b.css": '@import "c.css";', "c.css": '@import "a.css";' }),
+                }),
+            ).to.be.rejectedWith(/circular @import: .*a\.css -> .*b\.css -> .*c\.css -> .*a\.css$/);
+        });
+
+        it("the error has a name, a code and the chain of files #7", async function () {
+            const error = await transform('@import "a.css";', {
+                resolveImport: true,
+                load: loader({ "a.css": '@import "b.css";', "b.css": '@import "a.css";' }),
+            }).then(
+                () => null,
+                (error) => error,
+            );
+
+            expect(error).instanceOf(Error);
+            expect(error.name).equals("CircularImportError");
+            expect(error.code).equals("ERR_CIRCULAR_IMPORT");
+            expect(error.files.map((file) => file.split("/").pop())).deep.equals(["a.css", "b.css", "a.css"]);
+        });
+
+        it("a file imported twice without a cycle is not a circular import #3", async function () {
+            const result = await transform('@import "b.css";@import "c.css";', {
+                resolveImport: true,
+                load: loader({ "b.css": '@import "d.css";.b{color:red}', "c.css": '@import "d.css";.c{color:red}', "d.css": ".d{color:blue}" }),
+            });
+
+            expect(result.code).equals(".d{color:blue}.b{color:red}.d{color:blue}.c{color:red}");
+            expect(result.errors).deep.equals([]);
+        });
+
+        it("the imports of an imported file are resolved against its directory #4", async function () {
+            const result = await transform('@import "sub/b.css";', {
+                resolveImport: true,
+                load: loader({ "sub/b.css": '@import "c.css";.b{color:red}', "sub/c.css": '@import "../d.css";.c{color:red}', "d.css": ".d{color:blue}" }),
+            });
+
+            expect(result.code).equals(".d{color:blue}.c,.b{color:red}");
+            expect(result.errors).deep.equals([]);
+        });
+
+        it("files with the same name in different directories are not a circular import #5", async function () {
+            const result = await transform('@import "a.css";', {
+                resolveImport: true,
+                load: loader({ "sub/a.css": ".sub{color:blue}", "a.css": '@import "sub/a.css";.a{color:red}' }),
+            });
+
+            expect(result.code).equals(".sub{color:blue}.a{color:red}");
+            expect(result.errors).deep.equals([]);
+        });
+
+        it("paths are normalized before detecting cycles #6", async function () {
+            await expect(
+                transform('@import "a.css";', {
+                    resolveImport: true,
+                    load: loader({ "a.css": '@import "./sub/../b.css";', "b.css": '@import "./a.css";' }),
+                }),
+            ).to.be.rejectedWith(/circular @import: .*a\.css -> .*b\.css -> .*a\.css$/);
         });
     });
 }

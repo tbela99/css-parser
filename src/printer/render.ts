@@ -1,5 +1,7 @@
 import { keepsZeroUnit } from "../parser/declaration/remap.ts";
-import { colorTypeOf } from "../syntax/color/utils/color-type.ts";
+import { colorTypeOf, isHdrColor } from "../syntax/color/utils/color-type.ts";
+import { lowerColor } from "../parser/lowering.ts";
+import { hdrConversionColorType } from "../syntax/constants.ts";
 import type { AstNode, ErrorDescription, RenderOptions, SourceLocation, Token } from "../@types/index.d.ts";
 import { convertColor, getAngle } from "../syntax/color/color.ts";
 import { reduceHexValue } from "../syntax/color/hex.ts";
@@ -12,6 +14,7 @@ import {
     pseudoElements,
     urlTokenMatcher,
     isFunctionType,
+    isGenericLightDark,
     isWildCardType,
 } from "../syntax/constants.ts";
 import {
@@ -155,9 +158,62 @@ function renderSignature(options: RenderOptions): string {
         (options.removeComments ? "1" : "0") +
         (options.preserveLicense ? "1" : "0") +
         (options.convertColor === false ? "f" : String(options.convertColor ?? true)) +
+        (options.hdrFallback != null ? "h" + options.hdrFallback : "") +
         "|" +
         (options.indent ?? "")
     );
+}
+
+/**
+ * the rendered value of an hdr color that cannot be converted: the converted copy of the declaration is not rendered,
+ * it would not be a fallback. the character cannot be part of the css: the memoized values keep it
+ */
+const hdrFallbackFailure: string = "\u0000";
+
+/**
+ * the options of the converted copies of the declarations, by render options, see {@link renderHdrFallback}
+ */
+const hdrFallbackOptions: WeakMap<RenderOptions, RenderOptions> = new WeakMap();
+
+/**
+ * the converted copy of a declaration that contains an hdr color ({@link EnumAstNodeStatus.HdrColor}), rendered before
+ * it with {@link Features.LOWER_HDR_COLORS}: `name:value`, its hdr colors converted to {@link RenderOptions.hdrColorType}.
+ * null when the feature is off, when the declaration has no hdr color or when one of its hdr colors cannot be converted.
+ * the copy is not inserted in the ast: each render renders it once
+ * @param arena
+ * @param node declaration
+ * @param options
+ * @param cache
+ */
+function renderHdrFallback(
+    arena: AstArena,
+    node: AstNode,
+    options: RenderOptions,
+    cache: RenderCache | { [key: string]: any },
+): string | null {
+    if (
+        (arena.flags[node] & EnumAstNodeStatus.HdrColor) === 0 ||
+        !((options.features ?? 0) & Features.LOWER_HDR_COLORS)
+    ) {
+        return null;
+    }
+
+    let fallback: RenderOptions | undefined = hdrFallbackOptions.get(options);
+
+    if (fallback === undefined) {
+        fallback = { ...options, hdrFallback: options.hdrColorType ?? hdrConversionColorType };
+        hdrFallbackOptions.set(options, fallback);
+    }
+
+    const rendered: string = renderDeclaration(
+        arena,
+        node,
+        fallback,
+        cache as RenderCache,
+        createReducer(arena, fallback, cache),
+    );
+
+    return rendered.includes(hdrFallbackFailure) ? null : rendered;
 }
 
 /**
@@ -625,7 +681,7 @@ export function doRender(
     if (sourcemap != null) {
         let source: SourceFile;
         for (const sourceId of sourcemaps!.sources) {
-            source = options!.sourcesMap!.get(sourceId)! as SourceFile;
+            source = (options!.sourcesMap ?? arena.sourceFiles).get(sourceId)! as SourceFile;
             // inlined: source.getFileName(), source.getContent()
             sourcemap.addSourceContent(source.id, source.file, source.content);
         }
@@ -677,7 +733,9 @@ function updateSourceMap(
     if (arena.flags[node] & EnumAstNodeStatus.HasLocation) {
         // inlined: arena.getSource(node)
         let srcId: number = arena.sources[arena.getSourceId(node)] ?? 0;
-        const source = options.sourcesMap!.get(srcId) as SourceFile;
+        // the sources of the parse, or the source files of the arena
+        const sourcesMap: Map<number, SourceFile> = options.sourcesMap ?? arena.sourceFiles;
+        const source = sourcesMap.get(srcId) as SourceFile;
         const inputSourceMap = source.getInputSourceMap();
         // inlined: source.getOffsets(arena.getSpanStart(node))
         const offsets: [number, number] = source.lineStarts.getOffsets(arena.getSpanStart(node)) as [number, number];
@@ -724,7 +782,7 @@ function updateSourceMap(
                     sourceFileName = cache.paths[sourceFileName];
                 }
 
-                for (const [id, file] of options.sourcesMap!.entries()) {
+                for (const [id, file] of sourcesMap.entries()) {
                     // inlined: file.getFileName()
                     if (file.file === sourceFileName) {
                         newId = id;
@@ -741,7 +799,7 @@ function updateSourceMap(
                 if (newId == null) {
                     const source = new SourceFile(sourceContent as string, [], sourceFileName);
 
-                    options.sourcesMap!.set(source.id, source);
+                    sourcesMap.set(source.id, source);
                     newId = source.id;
                 }
 
@@ -880,6 +938,15 @@ function renderAstNode(
 
     switch (typ) {
         case EnumToken.DeclarationNodeType:
+            // the converted copy of a declaration that contains an hdr color is rendered before it
+            if (arena.flags[data] & EnumAstNodeStatus.HdrColor) {
+                const fallback: string | null = renderHdrFallback(arena, data, options, cache);
+
+                if (fallback != null) {
+                    writer.write(fallback + ";" + (options.newLine as string) + indent);
+                }
+            }
+
             writeString(arena, arena.name[data], writer);
             writer.writeByte(0x3a);
             writer.write(options.indent as string);
@@ -1046,6 +1113,15 @@ function renderAstNode(
                         writer.write(indentSub);
                     }
 
+                    // the converted copy of a declaration that contains an hdr color is written before it
+                    if (arena.flags[node] & EnumAstNodeStatus.HdrColor) {
+                        const fallback: string | null = renderHdrFallback(arena, node, options, cache);
+
+                        if (fallback != null) {
+                            writer.write(fallback + ";" + newLine + indentSub);
+                        }
+                    }
+
                     writeDeclaration(arena, node, options, cache, reducer, writer);
                     semicolon = true;
                     continue;
@@ -1066,6 +1142,15 @@ function renderAstNode(
                 } else if (nodeType === EnumToken.DeclarationNodeType) {
                     // the semicolon is not part of the rendered declaration
                     str = renderDeclaration(arena, node, options, cache, reducer);
+
+                    // the converted copy of a declaration that contains an hdr color is rendered before it
+                    if (arena.flags[node] & EnumAstNodeStatus.HdrColor) {
+                        const fallback: string | null = renderHdrFallback(arena, node, options, cache);
+
+                        if (fallback != null) {
+                            str = fallback + ";" + newLine + indentSub + str;
+                        }
+                    }
                 } else {
                     mark = writer.length;
 
@@ -1605,9 +1690,19 @@ function nodeSize(
     switch (typ) {
         case EnumToken.DeclarationNodeType: {
             const value: string = declarationValue(arena, data, options, cache, reducer);
+            // the converted copy of a declaration that contains an hdr color is rendered before it
+            const fallback: string | null =
+                arena.flags[data] & EnumAstNodeStatus.HdrColor
+                    ? renderHdrFallback(arena, data, options, cache)
+                    : null;
 
             return (
-                (arena.stringLength(arena.name[data]) + 1 + optIndent.length + value.length) * 2 +
+                ((fallback == null ? 0 : fallback.length + 1 + newLine.length + indentLength) +
+                    arena.stringLength(arena.name[data]) +
+                    1 +
+                    optIndent.length +
+                    value.length) *
+                    2 +
                 (value.endsWith(";") ? 1 : 0)
             );
         }
@@ -1886,6 +1981,8 @@ function renderDeclarationValue(
             // color keywords and hex colors are not functions
             (type !== EnumToken.ColorTokenType || arena.firstToken[token] !== 0) &&
             !isWildCardType(type) &&
+            // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b)) none`
+            !isGenericLightDark(arena, token) &&
             arena.nextSibling[token] !== 0 &&
             dataTypes[arena.nextSibling[token]] === EnumToken.WhitespaceTokenType
         ) {
@@ -2168,7 +2265,7 @@ function renderColor(
     reducer?: null | ((acc: string, curr: Token) => string),
     errors?: ErrorDescription[],
 ): string {
-    // the colors converted from the hdr colors are not converted again, see Features.HDR_COLORS
+    // the colors converted from the hdr colors are not converted again, see Features.LOWER_HDR_COLORS
     if (options.convertColor !== false && (arena.flags[token] & EnumAstNodeStatus.ColorFallback) === 0) {
         const value: Token | null = convertColor(
             arena,
@@ -2473,6 +2570,20 @@ function renderToken(
         case EnumToken.ColorTokenType:
         case EnumToken.ImageFunctionTokenType: {
             const isColorToken: boolean = arena.dataTypes[token] === EnumToken.ColorTokenType;
+
+            // the converted copy of a declaration is rendered: its hdr colors are converted, see Features.LOWER_HDR_COLORS
+            if (options.hdrFallback != null && isColorToken && isHdrColor(arena, token)) {
+                const converted: Token | null = lowerColor(arena, token, options.hdrFallback);
+
+                if (converted == null) {
+                    return hdrFallbackFailure;
+                }
+
+                // the converted color is not converted again
+                arena.flags[converted] |= EnumAstNodeStatus.ColorFallback;
+                return renderValue(arena, converted, options, cache, reducer, errors);
+            }
+
             const isLightDark: boolean =
                 (isColorToken && arena.colorType[token] === ColorType.LIGHT_DARK) ||
                 (!isColorToken && equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "light-dark"));
@@ -2534,8 +2645,15 @@ function renderToken(
                                     : !!options.minifyValues;
                                 break;
 
-                            case EnumToken.UrlFunctionTokenType:
+                            case EnumToken.ImageTokenType:
+                                // `none` is `image(transparent)`: `light-dark(none, none)` is `image(#0000)`
+                                if (options.minifyValues) {
+                                    values.push(renderTransparentImage(arena, options, cache));
+                                    break;
+                                }
+
                             case EnumToken.ImageFunctionTokenType:
+                            case EnumToken.UrlFunctionTokenType:
                             case EnumToken.WildCardFunctionTokenType:
                             case EnumToken.AttrFunctionTokenType:
                             case EnumToken.CustomFunctionTokenType:
@@ -3423,6 +3541,10 @@ function renderToken(
 
         case EnumToken.PipeTokenType:
             return "|";
+        // a constant that matches `<image>`: `none` in `light-dark(none, url(a.png))`, `background-image: none`
+        case EnumToken.ImageTokenType:
+            return arena.resolveString(arena.stringValue[token]);
+
         case EnumToken.AttrTokenType:
         case EnumToken.IdenListTokenType:
         // the brackets of the line names are not tokens: `[a b]`
@@ -3816,6 +3938,8 @@ export function filterValues(arena: AstArena, values: Token[]): Token[] {
             // color keywords and hex colors are not functions
             (arena.dataTypes[values[i]] !== EnumToken.ColorTokenType || arena.firstToken[values[i]] !== 0) &&
             !isWildCardType(arena.dataTypes[values[i]]) &&
+            // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b)) none`
+            !isGenericLightDark(arena, values[i]) &&
             arena.dataTypes[values[i + 1]] === EnumToken.WhitespaceTokenType
         ) {
             values.splice(i + 1, 1);

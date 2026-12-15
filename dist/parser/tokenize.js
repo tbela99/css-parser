@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken, ColorType } from '../ast/types.js';
@@ -822,6 +822,12 @@ class Tokenizer {
      */
     get sourceId() {
         return this.parseInfo.source.id;
+    }
+    /**
+     * the source file being tokenized
+     */
+    get sourceFile() {
+        return this.parseInfo.source;
     }
     /**
      * length of the css input, in code units. 0 when the input is a stream

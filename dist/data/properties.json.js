@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 var properties = {
@@ -4670,25 +4670,41 @@ var map = {
 	},
 	grid: {
 		shorthand: "grid",
-		pattern: "grid-template grid-auto-rows grid-auto-columns grid-auto-flow",
+		pattern: "grid-template-areas grid-template-rows grid-template-columns grid-auto-rows grid-auto-columns grid-auto-flow",
 		keywords: [
 			"none"
 		],
 		"default": [
 			"none"
 		],
+		multiple: false,
 		mapping: {
 			"none / none": "none"
 		},
 		properties: {
-			"grid-template": {
+			"grid-template-areas": {
+				map: "grid",
+				shorthand: "grid-template",
 				types: [
-					"String",
+					"String"
+				],
+				"default": [
+					"none"
+				],
+				multiple: true,
+				keepDefault: true,
+				keywords: [
+					"none"
+				]
+			},
+			"grid-template-rows": {
+				map: "grid",
+				shorthand: "grid-template",
+				types: [
 					"Perc",
 					"Length",
 					"Flex",
-					"LineNames",
-					"GridTemplateFunc"
+					"LineNames"
 				],
 				"default": [
 					"none"
@@ -4704,6 +4720,38 @@ var map = {
 					"auto-fill",
 					"min-content",
 					"max-content"
+				],
+				interleave: {
+					"with": "grid-template-areas",
+					exclude: [
+						"repeat"
+					]
+				}
+			},
+			"grid-template-columns": {
+				map: "grid",
+				shorthand: "grid-template",
+				types: [
+					"Length",
+					"Flex",
+					"Perc",
+					"Iden",
+					"LineNames"
+				],
+				"default": [
+					"none"
+				],
+				keepDefault: true,
+				previous: "grid-template-rows",
+				prefix: {
+					typ: "Literal",
+					val: "/"
+				},
+				multiple: true,
+				keywords: [
+					"none",
+					"auto",
+					"subgrid"
 				]
 			},
 			"grid-auto-rows": {
@@ -4736,8 +4784,33 @@ var map = {
 			}
 		}
 	},
+	"grid-template-areas": {
+		map: "grid",
+		shorthand: "grid-template"
+	},
+	"grid-template-rows": {
+		map: "grid",
+		shorthand: "grid-template"
+	},
+	"grid-template-columns": {
+		map: "grid",
+		shorthand: "grid-template"
+	},
+	"grid-auto-rows": {
+		map: "grid",
+		shorthand: "grid"
+	},
+	"grid-auto-columns": {
+		map: "grid",
+		shorthand: "grid"
+	},
+	"grid-auto-flow": {
+		map: "grid",
+		shorthand: "grid"
+	},
 	"grid-template": {
 		shorthand: "grid-template",
+		map: "grid",
 		pattern: "grid-template-areas grid-template-rows grid-template-columns",
 		keywords: [
 			"none"
@@ -4748,6 +4821,8 @@ var map = {
 		multiple: false,
 		properties: {
 			"grid-template-areas": {
+				map: "grid",
+				shorthand: "grid-template",
 				types: [
 					"String"
 				],
@@ -4761,6 +4836,8 @@ var map = {
 				]
 			},
 			"grid-template-rows": {
+				map: "grid",
+				shorthand: "grid-template",
 				types: [
 					"Perc",
 					"Length",
@@ -4790,6 +4867,8 @@ var map = {
 				}
 			},
 			"grid-template-columns": {
+				map: "grid",
+				shorthand: "grid-template",
 				types: [
 					"Length",
 					"Flex",
@@ -4814,30 +4893,6 @@ var map = {
 				]
 			}
 		}
-	},
-	"grid-auto-rows": {
-		map: "grid",
-		shorthand: "grid"
-	},
-	"grid-auto-columns": {
-		map: "grid",
-		shorthand: "grid"
-	},
-	"grid-auto-flow": {
-		map: "grid",
-		shorthand: "grid"
-	},
-	"grid-template-areas": {
-		map: "grid-template",
-		shorthand: "grid-template"
-	},
-	"grid-template-rows": {
-		map: "grid-template",
-		shorthand: "grid-template"
-	},
-	"grid-template-columns": {
-		map: "grid-template",
-		shorthand: "grid-template"
 	},
 	"border-top": {
 		map: "border",
@@ -5578,17 +5633,7 @@ var overrides = {
 	grid: [
 		"all",
 		"-ms-grid-columns",
-		"-ms-grid-rows",
-		"grid-template",
-		"grid-template-areas",
-		"grid-template-columns",
-		"grid-template-rows"
-	],
-	"grid-template": [
-		"all",
-		"-ms-grid-columns",
-		"-ms-grid-rows",
-		"grid"
+		"-ms-grid-rows"
 	]
 };
 var resets = {

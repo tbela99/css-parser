@@ -51,6 +51,7 @@ export * as colorMix from './color-mix.js';
 export * as sync from './sync.js';
 export * as arena from './arena.js';
 export * as memo from './memo.js';
+export * as inputs from './inputs.js';
 
 export * as input from './input.js';
 export * as renderResult from './render-result.js';
@@ -60,3 +61,4 @@ export * as arenaApi from './arena-api.js';
 export * as colorConvert from './color-convert.js';
 export * as options from './options.js';
 export * as renderValues from './render-values.js';
+export * as resolve from './resolve.js';

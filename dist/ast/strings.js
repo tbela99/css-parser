@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { hashString, fromCodes, hashRange } from '../parser/utils/codes.js';
@@ -284,7 +284,14 @@ class StringTable {
         this.codes[source] = codes ?? undefined;
     }
     /**
-     * the utf-16 offset of an offset of a source: the offsets of utf-8 sources are byte offsets
+     * the text of a source, see {@link setText}
+     * @param source source index
+     */
+    sourceText(source) {
+        return this.utf8Texts[source] ?? this.texts[source] ?? "";
+    }
+    /**
+     * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
      * @param source source index
      * @param offset
      */

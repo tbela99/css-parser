@@ -23,7 +23,7 @@ export function run(
         const url = new URL(dirname(import.meta.url) + "/../../files/css/nested.css"); // const file = `@import '${dir}/files/css/line-awesome.css`;
 
         const options = {
-            features: Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.IF_SYNTAX,
+            features: Features.DEFAULT | Features.EXPAND_NESTING_RULES | Features.EXPAND_IF_SYNTAX,
             input: `
 @import '${url.pathname.replace(root.pathname, "")}';
 h1 {
@@ -99,6 +99,26 @@ width: 10px;
             // second occurrences
             expect(result.map.find(9, 2)?.map((p) => p.slice(0, 3))).deep.equals([["in.css", 10, 3]]);
             expect(result.map.find(10, 2)?.map((p) => p.slice(0, 3))).deep.equals([["in.css", 11, 3]]);
+        });
+
+        it("the source map of a parsed stylesheet is rendered by render() #4", async () => {
+            // the stylesheet is parsed without source map: the locations of the nodes are kept
+            const result = await parse(".a {\n color: red\n}\n.b {\n width: 10px\n}", { src: "in.css" });
+            const rendered = render(result.arena, result.ast, { sourcemap: true, beautify: true });
+
+            expect(rendered.code).equals(".a {\n color: red\n}\n.b {\n width: 10px\n}");
+            expect(rendered.map.toJSON().sources).deep.equals(["in.css"]);
+            expect(rendered.map.find(1, 1)?.map((p) => p.slice(0, 3))).deep.equals([["in.css", 1, 1]]);
+            expect(rendered.map.find(4, 1)?.map((p) => p.slice(0, 3))).deep.equals([["in.css", 4, 1]]);
+            // the same source map as transform()
+            expect(rendered.map.toJSON()).deep.equals(
+                (await transform(".a {\n color: red\n}\n.b {\n width: 10px\n}", { src: "in.css", sourcemap: true, beautify: true })).map.toJSON(),
+            );
+
+            // rendered again: the same source map
+            expect(render(result.arena, result.ast, { sourcemap: true, beautify: true }).map.toJSON()).deep.equals(
+                rendered.map.toJSON(),
+            );
         });
 
         it("an input source map without sourcesContent is rendered #3", async () => {

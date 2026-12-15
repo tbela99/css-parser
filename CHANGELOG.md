@@ -1,5 +1,39 @@
 # Changelog
 
+# v2.6.0
+
+- **Feature flags**: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX` and `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases of `Features.EXPAND_IF_SYNTAX`, `Features.LOWER_HDR_COLORS` and `Features.REMOVE_EMPTY_RULES`.
+- **Multiple inputs and bundling**: `input` and `file` accept arrays, merged into one stylesheet. `bundle()` merges files with the imports resolved by default, and `arena.appendText()` / `arena.appendFile()` append css to a parsed stylesheet.
+- **Custom media queries**: the new flag `Features.INLINE_CUSTOM_MEDIA` replaces the `@custom-media` queries used by the `@media` rules with their definition.
+
+## Feature
+- [x] inputs: `input` and `file` accept arrays, merged into one stylesheet: `transform({file: ['a.css', 'b.css']})`
+- [x] bundle: `bundle(input, options?)` is `transform()` with `resolveImport` on by default: `bundle(['a.css', 'b.css'])`
+- [x] arena: `arena.appendText(css)` and `arena.appendFile(file)` parse css with the options of the stylesheet and append it to the stylesheet
+- [x] custom media: `Features.INLINE_CUSTOM_MEDIA` inlines `@custom-media` in `@media` rules: `@custom-media --modern (color), (hover); @media (--modern)` is `@media (color),(hover)`
+- [x] features: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX`, `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases
+- [x] @import: `CircularImportError` is exported (`error.code` is `ERR_CIRCULAR_IMPORT`, `error.files` is the chain of imports)
+- [x] light-dark(): `light-dark()` of images is an image, not a color: `light-dark(url(a.png), none)`
+- [x] none: `none` matches `<image>` (`EnumToken.ImageTokenType`): `background-image: none`
+- [x] hdr colors: `Features.ALL` does not include `Features.LOWER_HDR_COLORS`: the hdr colors are not supported by the browsers yet, their fallbacks are opt-in (`Features.ALL | Features.LOWER_HDR_COLORS`)
+- [x] hdr colors: with `Features.LOWER_HDR_COLORS`, the converted copy of a declaration is rendered, not inserted in the ast: the stylesheet is not walked by the parser. `SyntaxLoweredEnum.HdrColorLowered` is deprecated
+
+## Fix
+- [x] @import: an `@import` after a rule or nested in an at-rule was accepted. it is dropped with an error
+- [x] @import: a circular `@import` (`a.css` imports `b.css` that imports `a.css`) ran out of memory. the promise is rejected with a `CircularImportError`
+- [x] @import: the imports of an imported file were resolved against the wrong directory
+- [x] dirname: `dirname('/a.css')` was an empty string instead of `/`
+- [x] source maps: `render(arena, ast, {sourcemap: true})` after `parse()` threw `Cannot read properties of undefined (reading 'get')`
+- [x] source maps: an arena transferred to or from a worker (`toTransferableArenaObject()`) lost its source files: its source map had no mappings
+- [x] dirname: `dirname('https://cdn.example.com')` was `https:/`
+- [x] resolve: `resolve('../../q.css', 'a/b/c')` was `a/b/c/q.css` instead of `a/q.css`
+- [x] resolve: `resolve('fonts/a.woff2', 'https://cdn.example.com/css/')` was `https:/cdn.example.com/css/fonts/a.woff2`
+- [x] css variables: `:root{--c:red}.a{color:var(--c, blue)}` removed `--c` but kept `var(--c, blue)`. it is `.a{color:red}`
+- [x] custom media: an invalid `@custom-media` rule was flagged valid
+- [x] light-dark(): `background: light-dark(var(--a), var(--b)) none` dropped `none`
+- [x] grid: `grid-template` and its longhands were not merged into `grid`: `grid-template: auto 1fr / auto 1fr` with the initial implicit grid is `grid: auto 1fr / auto 1fr`
+- [x] shorthands: `grid: 1fr / 2fr; grid-auto-flow: row` kept the initial value of `grid-auto-flow`. it is `grid: 1fr / 2fr`
+
 # v2.5.0
 
 This release improves parser accuracy, introduces 38 features and fixes 62 bugs.

@@ -339,7 +339,7 @@ export class ExpandIfFeature {
 
     static register(options: ParserOptions): void {
         // the deprecated option is read when the ast is minified directly
-        if ((options.features ?? Features.DEFAULT) & Features.IF_SYNTAX) {
+        if ((options.features ?? Features.DEFAULT) & Features.EXPAND_IF_SYNTAX) {
             // @ts-ignore
             options.featureList.push(new ExpandIfFeature());
         }
