@@ -999,6 +999,30 @@ export function canonicalValue(type: EnumToken, unit: string, value: number): nu
 }
 
 /**
+ * a value converted from a unit to another unit of the same type: `192dpi` is `2dppx`, `1in` is `96px`. null when the
+ * units cannot be converted (the relative lengths, the flexible lengths, the unknown units)
+ * @param type
+ * @param unit lowercase
+ * @param value
+ * @param target lowercase
+ */
+export function convertValue(type: EnumToken, unit: string, value: number, target: string): number | null {
+    if (unit === target) {
+        return value;
+    }
+
+    const a: number | null = canonicalValue(type, unit, value);
+    const b: number | null = a === null ? null : canonicalValue(type, target, 1);
+
+    return a === null || b === null ? null : a / b;
+}
+
+/**
+ * the units a resolution is rendered with, the shortest result is kept: `192dpi` is `2x`, `100dpi` is kept
+ */
+export const resolutionRenderUnits: readonly string[] = ["x", "dpi", "dpcm"];
+
+/**
  * the results of a sum are compared in their minified form
  */
 const minifyOptions = { minify: true };
@@ -1018,15 +1042,14 @@ function convertUnit(arena: AstArena, token: Token, target: Token): Token | null
         return null;
     }
 
-    const unit: string = arena.resolveString(arena.unit[target]);
-    const a: number | null = canonicalValue(
+    const converted: number | null = convertValue(
         typ,
         arena.resolveString(arena.lowerStringId(arena.unit[token])),
         typeof value === "number" ? value : value[0] / value[1],
+        arena.resolveString(arena.lowerStringId(arena.unit[target])),
     );
-    const b: number | null = canonicalValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[target])), 1);
 
-    return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
+    return converted === null ? null : tokenAt(arena, typ, token, converted, arena.resolveString(arena.unit[target]));
 }
 
 /**

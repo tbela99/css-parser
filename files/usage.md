@@ -678,10 +678,10 @@ console.debug(result.code);
 console.debug(result.stats);
 ```
 
-`fastMode: true` sets `minify: false` and `mergeRules: MergeRulesEnum.Identical`: the ast is not minified, the duplicate
-declarations of a rule are dropped while it is parsed, the adjacent rules that have the same declarations are merged, the
-values are minified when they are rendered. An option given explicitly takes precedence: `{fastMode: true, minify: true}`
-minifies the ast and only merges the rules that have the same declarations.
+`fastMode: true` sets `minify: false` and `mergeRules: MergeRulesEnum.None`: the ast is not minified, the duplicate
+declarations of a rule are dropped while it is parsed, the rules are not merged, the values are minified when they are
+rendered. An option given explicitly takes precedence: `{fastMode: true, minify: true}` minifies the ast without merging
+the rules.
 
 The measures of both settings, and a comparison with lightningcss and esbuild, are on the
 [Performance](./performance.md) page.

@@ -771,6 +771,26 @@ function canonicalValue(type, unit, value) {
     return null;
 }
 /**
+ * a value converted from a unit to another unit of the same type: `192dpi` is `2dppx`, `1in` is `96px`. null when the
+ * units cannot be converted (the relative lengths, the flexible lengths, the unknown units)
+ * @param type
+ * @param unit lowercase
+ * @param value
+ * @param target lowercase
+ */
+function convertValue(type, unit, value, target) {
+    if (unit === target) {
+        return value;
+    }
+    const a = canonicalValue(type, unit, value);
+    const b = a === null ? null : canonicalValue(type, target, 1);
+    return a === null || b === null ? null : a / b;
+}
+/**
+ * the units a resolution is rendered with, the shortest result is kept: `192dpi` is `2x`, `100dpi` is kept
+ */
+const resolutionRenderUnits = ["x", "dpi", "dpcm"];
+/**
  * the results of a sum are compared in their minified form
  */
 const minifyOptions = { minify: true };
@@ -787,10 +807,8 @@ function convertUnit(arena, token, target) {
     if (value === null) {
         return null;
     }
-    const unit = arena.resolveString(arena.unit[target]);
-    const a = canonicalValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[token])), typeof value === "number" ? value : value[0] / value[1]);
-    const b = canonicalValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[target])), 1);
-    return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
+    const converted = convertValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[token])), typeof value === "number" ? value : value[0] / value[1], arena.resolveString(arena.lowerStringId(arena.unit[target])));
+    return converted === null ? null : tokenAt(arena, typ, token, converted, arena.resolveString(arena.unit[target]));
 }
 /**
  * the quotient of two dimensions: a number when the units are compatible (the same unit, or units of the same type
@@ -1524,4 +1542,4 @@ function factor(arena, tokens, ops) {
     return tokens;
 }
 
-export { buildExpression, canonicalValue, evaluate, evaluateFunc, inlineExpression };
+export { buildExpression, canonicalValue, convertValue, evaluate, evaluateFunc, inlineExpression, resolutionRenderUnits };

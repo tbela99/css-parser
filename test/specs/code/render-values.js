@@ -65,7 +65,37 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
         it("frequency and resolution #3", function () {
             expect(transformSync(".a{voice-pitch:200Hz}").code).equals(".a{voice-pitch:200Hz}");
-            expect(transformSync("@media (resolution: 96dpi){.a{color:red}}").code).equals("@media (resolution:96dpi){.a{color:red}}");
+            expect(transformSync("@media (resolution: 96dpi){.a{color:red}}").code).equals("@media (resolution:1x){.a{color:red}}");
+        });
+
+        it("a resolution is rendered with its shortest unit", function () {
+            for (const [css, expected] of [
+                ["@media (min-resolution: 192dpi) { .ruler { width: 25px}}", "@media (resolution>=2x){.ruler{width:25px}}"],
+                ["@media (min-resolution: 2dppx){.a{color:red}}", "@media (resolution>=2x){.a{color:red}}"],
+                ["@media (min-resolution: 144dpi){.a{color:red}}", "@media (resolution>=1.5x){.a{color:red}}"],
+                // the conversion is longer: the unit is kept
+                ["@media (min-resolution: 100dpi){.a{color:red}}", "@media (resolution>=100dpi){.a{color:red}}"],
+                ["@media (min-resolution: 2.54dpcm){.a{color:red}}", "@media (resolution>=2.54dpcm){.a{color:red}}"],
+                [".a{background-image:image-set(url(a.png) 192dpi,url(b.png) 96dpi)}", ".a{background-image:image-set(url(a.png) 2x,url(b.png) 1x)}"],
+                // the result of a calculation
+                ["@media (min-resolution: calc(1dppx + 96dpi)){.a{color:red}}", "@media (resolution>=2x){.a{color:red}}"],
+                ["@media (min-resolution: calc(1dppx + 1.5dpi)){.a{color:red}}", "@media (resolution>=97.5dpi){.a{color:red}}"],
+                ["@media (min-resolution: calc(1x + 48dpi)){.a{color:red}}", "@media (resolution>=1.5x){.a{color:red}}"],
+            ]) {
+                expect(transformSync(css).code, css).equals(expected);
+            }
+        });
+
+        it("the whitespace after a function is kept in the beautified output", function () {
+            const css = ".a{background:url(a.png) no-repeat;margin:min(1px, 2vw) auto;grid-template-columns:repeat(2, 1fr) 10px}";
+
+            expect(transformSync(css, { beautify: true }).code).equals(
+                ".a {\n background: url(a.png) no-repeat;\n margin: min(1px,2vw) auto;\n grid-template-columns: repeat(2,1fr) 10px\n}",
+            );
+            // the minified output drops it
+            expect(transformSync(css).code).equals(
+                ".a{background:url(a.png)no-repeat;margin:min(1px,2vw)auto;grid-template-columns:repeat(2,1fr)10px}",
+            );
         });
     });
 }

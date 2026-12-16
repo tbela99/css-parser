@@ -18805,6 +18805,26 @@
         return null;
     }
     /**
+     * a value converted from a unit to another unit of the same type: `192dpi` is `2dppx`, `1in` is `96px`. null when the
+     * units cannot be converted (the relative lengths, the flexible lengths, the unknown units)
+     * @param type
+     * @param unit lowercase
+     * @param value
+     * @param target lowercase
+     */
+    function convertValue(type, unit, value, target) {
+        if (unit === target) {
+            return value;
+        }
+        const a = canonicalValue(type, unit, value);
+        const b = a === null ? null : canonicalValue(type, target, 1);
+        return a === null || b === null ? null : a / b;
+    }
+    /**
+     * the units a resolution is rendered with, the shortest result is kept: `192dpi` is `2x`, `100dpi` is kept
+     */
+    const resolutionRenderUnits = ["x", "dpi", "dpcm"];
+    /**
      * the results of a sum are compared in their minified form
      */
     const minifyOptions = { minify: true };
@@ -18821,10 +18841,8 @@
         if (value === null) {
             return null;
         }
-        const unit = arena.resolveString(arena.unit[target]);
-        const a = canonicalValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[token])), typeof value === "number" ? value : value[0] / value[1]);
-        const b = canonicalValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[target])), 1);
-        return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
+        const converted = convertValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[token])), typeof value === "number" ? value : value[0] / value[1], arena.resolveString(arena.lowerStringId(arena.unit[target])));
+        return converted === null ? null : tokenAt(arena, typ, token, converted, arena.resolveString(arena.unit[target]));
     }
     /**
      * the quotient of two dimensions: a number when the units are compatible (the same unit, or units of the same type
@@ -32781,7 +32799,7 @@
                 writeString(arena, arena.name[data], writer);
                 writer.writeByte(0x3a);
                 writer.write(options.indent);
-                writer.write(renderDeclarationValue(arena, data, options.minifyValues, reducer));
+                writer.write(renderDeclarationValue(arena, data, options.minifyValues, reducer, !!options.indent));
                 return;
             case exports.EnumToken.CommentNodeType:
             case exports.EnumToken.CDOCOMMNodeType: {
@@ -33238,7 +33256,7 @@
             // override the reducer
             reducer = createReducer(arena, options, cache);
         }
-        return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues, reducer).trimEnd()}`;
+        return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues, reducer, !!options.indent).trimEnd()}`;
     }
     /**
      * the keywords that a font family name made of identifiers cannot contain: the css-wide keywords and `default`, the
@@ -33369,7 +33387,7 @@
             // override the reducer
             reducer = createReducer(arena, options, cache);
         }
-        const value = renderDeclarationValue(arena, node, options.minifyValues, reducer).trimEnd();
+        const value = renderDeclarationValue(arena, node, options.minifyValues, reducer, !!options.indent).trimEnd();
         memo.values[slot] = value;
         return value;
     }
@@ -33555,8 +33573,9 @@
      * @param node declaration
      * @param minifyValues
      * @param reducer
+     * @param beautify the whitespace after a function is kept: `url(a.png) no-repeat`
      */
-    function renderDeclarationValue(arena, node, minifyValues, reducer) {
+    function renderDeclarationValue(arena, node, minifyValues, reducer, beautify = false) {
         let rendered = "";
         let token = arena.firstToken[node];
         if (!minifyValues) {
@@ -33650,7 +33669,8 @@
                 pending = 0;
                 check = false;
             }
-            else if (isFunctionType(type) &&
+            else if (!beautify &&
+                isFunctionType(type) &&
                 // color keywords and hex colors are not functions
                 (type !== exports.EnumToken.ColorTokenType || arena.firstToken[token] !== 0) &&
                 !isWildCardType(type) &&
@@ -34835,8 +34855,24 @@
                     }
                     return val + "s";
                 }
-                if (arena.dataTypes[token] === exports.EnumToken.ResolutionTokenType && unit === "dppx") {
-                    unit = "x";
+                // the shortest unit of a resolution: `192dpi` is `2x`, `dppx` is `x`
+                if (arena.dataTypes[token] === exports.EnumToken.ResolutionTokenType && !val.includes("/")) {
+                    const from = lowercase(unit);
+                    let length = val.length + (from === "dppx" ? 1 : unit.length);
+                    if (from === "dppx") {
+                        unit = "x";
+                    }
+                    for (const u of resolutionRenderUnits) {
+                        const converted = convertValue(exports.EnumToken.ResolutionTokenType, from, arena.numericValue[token], u);
+                        if (converted !== null && u !== from) {
+                            const v = minifyNumber(converted);
+                            if (v.length + u.length < length) {
+                                val = v;
+                                unit = u;
+                                length = v.length + u.length;
+                            }
+                        }
+                    }
                 }
                 return val.includes("/") ? val.replace("/", unit + "/") : minifyNumber(toPrecisionValue(val)) + unit;
             case exports.EnumToken.FlexTokenType:
@@ -34929,7 +34965,7 @@
             case exports.EnumToken.DeclarationNodeType:
                 return (arena.resolveString(arena.name[token]) +
                     ":" +
-                    renderDeclarationValue(arena, token, options.minifyValues, (acc, curr) => acc + renderValue(arena, curr, options, cache, reducer)));
+                    renderDeclarationValue(arena, token, options.minifyValues, (acc, curr) => acc + renderValue(arena, curr, options, cache, reducer), !!options.indent));
             case exports.EnumToken.MediaQueryUnaryFeatureTokenType:
                 return (renderValue(arena, arena.field(token, exports.TokenField.L), options, cache, reducer) +
                     " " +
@@ -60115,8 +60151,8 @@
      */
     const fastModeOptions = Object.freeze({
         minify: false,
-        // the adjacent rules that have the same declarations are merged: `.a{color:red}.b{color:red}` is `.a,.b{color:red}`
-        mergeRules: exports.MergeRulesEnum.Identical,
+        // the rules are not merged: the merge costs more than the other fast mode optimizations
+        mergeRules: exports.MergeRulesEnum.None,
     });
     /**
      * a file imports a file that is being imported: `a.css` imports `b.css` that imports `a.css`. the parse is rejected

@@ -641,7 +641,7 @@ transform: rotate(calc(2.5*pi * 1rad))  }
  transform: rotate(450deg)
 }
 .now {
- transform: translate(100px,100px)rotate(1215deg)skew(10deg)
+ transform: translate(100px,100px) rotate(1215deg) skew(10deg)
 }`),
             );
         });

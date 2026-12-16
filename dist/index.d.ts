@@ -9394,13 +9394,13 @@ interface MinifyOptions {
     mergeRules?: boolean | MergeRulesEnum;
     /**
      * Fast mode: the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the
-     * adjacent rules that have the same declarations are merged and the values are minified when they are rendered. The output is larger and the minification is faster. It sets the default value of these options, an option given
+     * rules are not merged and the values are minified when they are rendered. The output is larger and the minification is faster. It sets the default value of these options, an option given
      * explicitly takes precedence:
      *
      * ```ts
      * {
      *     minify: false,
-     *     mergeRules: MergeRulesEnum.Identical,
+     *     mergeRules: MergeRulesEnum.None,
      * }
      * ```
      *

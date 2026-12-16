@@ -474,7 +474,7 @@ background-image: url("logo.png");
             { beautify: true, validation: true },
         ).then((result) =>
             expect(result.code).equals(`.scale {
- border-radius: 0 0 calc(.25rem - 1px)calc(.25rem - 10px)
+ border-radius: 0 0 calc(.25rem - 1px) calc(.25rem - 10px)
 }`),
         );
     });

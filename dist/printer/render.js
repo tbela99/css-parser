@@ -25,6 +25,7 @@ import { TokenField } from '../ast/arena.js';
 import { ArenaMemos, StructuralMemo } from '../ast/cache.js';
 import { Writer, DEFAULT_CAPACITY } from './writer.js';
 import { RenderResult } from './result.js';
+import { resolutionRenderUnits, convertValue } from '../ast/math/expression.js';
 
 /**
  * Rendered strings shared by the renderer.
@@ -699,7 +700,7 @@ function renderAstNode(arena, data, options, sourcemaps, sourceLocation, linesMa
             writeString(arena, arena.name[data], writer);
             writer.writeByte(0x3a);
             writer.write(options.indent);
-            writer.write(renderDeclarationValue(arena, data, options.minifyValues, reducer));
+            writer.write(renderDeclarationValue(arena, data, options.minifyValues, reducer, !!options.indent));
             return;
         case EnumToken.CommentNodeType:
         case EnumToken.CDOCOMMNodeType: {
@@ -1156,7 +1157,7 @@ function renderDeclarationString(arena, node, options, cache, reducer) {
         // override the reducer
         reducer = createReducer(arena, options, cache);
     }
-    return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues, reducer).trimEnd()}`;
+    return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues, reducer, !!options.indent).trimEnd()}`;
 }
 /**
  * the keywords that a font family name made of identifiers cannot contain: the css-wide keywords and `default`, the
@@ -1287,7 +1288,7 @@ function declarationValue(arena, node, options, cache, reducer, slot = -1) {
         // override the reducer
         reducer = createReducer(arena, options, cache);
     }
-    const value = renderDeclarationValue(arena, node, options.minifyValues, reducer).trimEnd();
+    const value = renderDeclarationValue(arena, node, options.minifyValues, reducer, !!options.indent).trimEnd();
     memo.values[slot] = value;
     return value;
 }
@@ -1473,8 +1474,9 @@ function nodeSize(arena, data, options, reducer, cache, level) {
  * @param node declaration
  * @param minifyValues
  * @param reducer
+ * @param beautify the whitespace after a function is kept: `url(a.png) no-repeat`
  */
-function renderDeclarationValue(arena, node, minifyValues, reducer) {
+function renderDeclarationValue(arena, node, minifyValues, reducer, beautify = false) {
     let rendered = "";
     let token = arena.firstToken[node];
     if (!minifyValues) {
@@ -1568,7 +1570,8 @@ function renderDeclarationValue(arena, node, minifyValues, reducer) {
             pending = 0;
             check = false;
         }
-        else if (isFunctionType(type) &&
+        else if (!beautify &&
+            isFunctionType(type) &&
             // color keywords and hex colors are not functions
             (type !== EnumToken.ColorTokenType || arena.firstToken[token] !== 0) &&
             !isWildCardType(type) &&
@@ -2753,8 +2756,24 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 }
                 return val + "s";
             }
-            if (arena.dataTypes[token] === EnumToken.ResolutionTokenType && unit === "dppx") {
-                unit = "x";
+            // the shortest unit of a resolution: `192dpi` is `2x`, `dppx` is `x`
+            if (arena.dataTypes[token] === EnumToken.ResolutionTokenType && !val.includes("/")) {
+                const from = lowercase(unit);
+                let length = val.length + (from === "dppx" ? 1 : unit.length);
+                if (from === "dppx") {
+                    unit = "x";
+                }
+                for (const u of resolutionRenderUnits) {
+                    const converted = convertValue(EnumToken.ResolutionTokenType, from, arena.numericValue[token], u);
+                    if (converted !== null && u !== from) {
+                        const v = minifyNumber(converted);
+                        if (v.length + u.length < length) {
+                            val = v;
+                            unit = u;
+                            length = v.length + u.length;
+                        }
+                    }
+                }
             }
             return val.includes("/") ? val.replace("/", unit + "/") : minifyNumber(toPrecisionValue(val)) + unit;
         case EnumToken.FlexTokenType:
@@ -2847,7 +2866,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
         case EnumToken.DeclarationNodeType:
             return (arena.resolveString(arena.name[token]) +
                 ":" +
-                renderDeclarationValue(arena, token, options.minifyValues, (acc, curr) => acc + renderValue(arena, curr, options, cache, reducer)));
+                renderDeclarationValue(arena, token, options.minifyValues, (acc, curr) => acc + renderValue(arena, curr, options, cache, reducer), !!options.indent));
         case EnumToken.MediaQueryUnaryFeatureTokenType:
             return (renderValue(arena, arena.field(token, TokenField.L), options, cache, reducer) +
                 " " +

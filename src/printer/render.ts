@@ -40,6 +40,7 @@ import { StringFlag } from "../ast/strings.ts";
 import { ArenaMemos, StructuralMemo } from "../ast/cache.ts";
 import { DEFAULT_CAPACITY, Writer } from "./writer.ts";
 import { RenderResult } from "./result.ts";
+import { convertValue, resolutionRenderUnits } from "../ast/math/expression.ts";
 
 /**
  * Rendered strings shared by the renderer.
@@ -952,7 +953,7 @@ function renderAstNode(
             writeString(arena, arena.name[data], writer);
             writer.writeByte(0x3a);
             writer.write(options.indent as string);
-            writer.write(renderDeclarationValue(arena, data, options.minifyValues as boolean, reducer));
+            writer.write(renderDeclarationValue(arena, data, options.minifyValues as boolean, reducer, !!options.indent));
             return;
 
         case EnumToken.CommentNodeType:
@@ -1539,7 +1540,7 @@ function renderDeclarationString(
         reducer = createReducer(arena, options, cache);
     }
 
-    return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues as boolean, reducer).trimEnd()}`;
+    return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues as boolean, reducer, !!options.indent).trimEnd()}`;
 }
 
 /**
@@ -1711,7 +1712,7 @@ function declarationValue(
         reducer = createReducer(arena, options, cache);
     }
 
-    const value: string = renderDeclarationValue(arena, node, options.minifyValues as boolean, reducer).trimEnd();
+    const value: string = renderDeclarationValue(arena, node, options.minifyValues as boolean, reducer, !!options.indent).trimEnd();
 
     memo.values[slot] = value;
     return value;
@@ -1958,12 +1959,14 @@ function nodeSize(
  * @param node declaration
  * @param minifyValues
  * @param reducer
+ * @param beautify the whitespace after a function is kept: `url(a.png) no-repeat`
  */
 function renderDeclarationValue(
     arena: AstArena,
     node: AstNode,
     minifyValues: boolean,
     reducer: (acc: string, curr: Token) => string,
+    beautify: boolean = false,
 ): string {
     let rendered: string = "";
     let token: Token = arena.firstToken[node];
@@ -2082,6 +2085,7 @@ function renderDeclarationValue(
             pending = 0;
             check = false;
         } else if (
+            !beautify &&
             isFunctionType(type) &&
             // color keywords and hex colors are not functions
             (type !== EnumToken.ColorTokenType || arena.firstToken[token] !== 0) &&
@@ -3779,8 +3783,28 @@ function renderToken(
                 return val + "s";
             }
 
-            if (arena.dataTypes[token] === EnumToken.ResolutionTokenType && unit === "dppx") {
-                unit = "x";
+            // the shortest unit of a resolution: `192dpi` is `2x`, `dppx` is `x`
+            if (arena.dataTypes[token] === EnumToken.ResolutionTokenType && !val.includes("/")) {
+                const from: string = lowercase(unit);
+                let length: number = val.length + (from === "dppx" ? 1 : unit.length);
+
+                if (from === "dppx") {
+                    unit = "x";
+                }
+
+                for (const u of resolutionRenderUnits) {
+                    const converted: number | null = convertValue(EnumToken.ResolutionTokenType, from, arena.numericValue[token], u);
+
+                    if (converted !== null && u !== from) {
+                        const v: string = minifyNumber(converted);
+
+                        if (v.length + u.length < length) {
+                            val = v;
+                            unit = u;
+                            length = v.length + u.length;
+                        }
+                    }
+                }
             }
 
             return val.includes("/") ? val.replace("/", unit + "/") : minifyNumber(toPrecisionValue(val)) + unit;
@@ -3912,6 +3936,7 @@ function renderToken(
                     options.minifyValues as boolean,
                     (acc: string, curr: Token): string =>
                         acc + renderValue(arena, curr, options, cache, reducer, errors),
+                    !!options.indent,
                 )
             );
 

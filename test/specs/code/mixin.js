@@ -1151,7 +1151,7 @@ section {
                 expect(result.code).equals(`/* @function --negative(--value) */
 .x {
  padding: calc(-1*var(--gap));
- margin: 1px calc(-1*2px)3px
+ margin: 1px calc(-1*2px) 3px
 }`),
             );
         });

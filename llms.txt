@@ -24,7 +24,7 @@
 - The WebAssembly module is loaded with a top-level await when the package is imported: from a CDN, from dist/ served with the application/wasm content type, or from jsr.io in Deno (`deno run --allow-net=jsr.io`; Deno requires version 2.3.1 or later).
 - In a web worker that uses the WebAssembly build, set self.onmessage before the package is loaded (import it dynamically and await it inside the handler): with a static import, a message received while the module downloads is lost.
 - Do not mix builds: an AST (arena) parsed by one build must be rendered and transformed by the same build; another build throws or renders an empty string.
-- Compared with lightningcss on the benchmark files: with the default settings the output is 11.5% smaller and lightningcss is about 2.3x faster than the napi build; with fastMode: true (sets minify: false and mergeRules: MergeRulesEnum.Identical unless they are given explicitly: the ast is not minified, the adjacent rules are merged) the output is still 2.3% smaller and lightningcss is about 1.2x faster than the napi build.
+- Compared with lightningcss on the benchmark files: with the default settings the output is 11.5% smaller and lightningcss is about 2.3x faster than the napi build; with fastMode: true (sets minify: false and mergeRules: MergeRulesEnum.None unless they are given explicitly: the ast is not minified, the rules are not merged) the output is still 2.3% smaller and lightningcss is about 1.2x faster than the napi build.
 
 ## Core APIs
 - parse(css, options): async API; returns {arena, ast, errors, stats}. ast is a stylesheet node ID.

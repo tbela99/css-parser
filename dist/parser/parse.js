@@ -774,8 +774,8 @@ function parseVisitors(visitorsDef, errors) {
  */
 const fastModeOptions = Object.freeze({
     minify: false,
-    // the adjacent rules that have the same declarations are merged: `.a{color:red}.b{color:red}` is `.a,.b{color:red}`
-    mergeRules: MergeRulesEnum.Identical,
+    // the rules are not merged: the merge costs more than the other fast mode optimizations
+    mergeRules: MergeRulesEnum.None,
 });
 /**
  * a file imports a file that is being imported: `a.css` imports `b.css` that imports `a.css`. the parse is rejected

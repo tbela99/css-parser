@@ -1033,8 +1033,8 @@ function parseVisitors(
  */
 export const fastModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
     minify: false,
-    // the adjacent rules that have the same declarations are merged: `.a{color:red}.b{color:red}` is `.a,.b{color:red}`
-    mergeRules: MergeRulesEnum.Identical,
+    // the rules are not merged: the merge costs more than the other fast mode optimizations
+    mergeRules: MergeRulesEnum.None,
 });
 
 /**
