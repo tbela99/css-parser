@@ -39,6 +39,7 @@ import { separateOperators } from "./at-rule-generic.ts";
 import { equalsIgnoreCase, lowercase } from "./text.ts";
 import { buildExpression } from "../../ast/math/expression.ts";
 import { remapUnits, remapUnitsOf } from "../declaration/remap.ts";
+import { renderValue } from "../../printer/render.ts";
 import { splitTokenList } from "../../validation/utils/list.ts";
 
 /**
@@ -931,6 +932,16 @@ export function parseDeclaration(
             }
 
             if (!doNotValidate && !result?.success && result!.errors!.length > 0) {
+                // the errors are shared by the properties that have the same syntax: the property is added here
+                result!.errors = result!.errors!.map((error: ErrorDescription) =>
+                    error.message === "unexpected token" && error.node != null
+                        ? {
+                              ...error,
+                              message: `unexpected token '${unexpectedTokenText(arena, error.node as Token)}' in '${nam}'`,
+                          }
+                        : error,
+                );
+
                 for (index = 0; index < result!.errors!.length; index++) {
                     errors.push(result!.errors![index]);
                 }

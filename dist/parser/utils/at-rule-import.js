@@ -10,6 +10,7 @@ import { getSyntaxRule } from '../../validation/config.js';
 import { trimArray } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
 import { tokensfuncDefMap, isFunctionDefType } from '../../syntax/constants.js';
+import { minifyConditionFunction, minifyConditionList } from './at-rule-condition.js';
 import { parseMediaqueryList } from './at-rule-media.js';
 import { parseAtRuleSupportSyntax } from './at-rule-support.js';
 
@@ -181,10 +182,16 @@ function matchAtRuleImportSyntax(arena, atRule, stream, options) {
                     errors,
                 };
             }
+            if (options.minify || options.fastMode) {
+                minifyConditionFunction(arena, supports);
+            }
         }
     }
     const splice = stream.splice(index, stream.length - index);
     const sliced = parseMediaqueryList(arena, splice, options);
+    if (sliced.success) {
+        minifyConditionList(arena, "media", splice, options);
+    }
     for (const sp of splice) {
         tokens.push(sp);
     }

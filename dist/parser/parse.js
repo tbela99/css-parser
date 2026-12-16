@@ -31,6 +31,7 @@ import { parseAtRuleContainerQueryList } from './utils/at-rule-container.js';
 import { parseMediaqueryList } from './utils/at-rule-media.js';
 import { matchAtRuleSyntax } from './utils/at-rule.js';
 import { parseAtRuleFontFeatureValues } from './utils/at-rule-font-feature-values.js';
+import { minifyConditionList } from './utils/at-rule-condition.js';
 import { matchGenericSyntax, matchOperatorFunction, separateOperators } from './utils/at-rule-generic.js';
 import { memoize } from './utils/cache.js';
 import { SourceFile } from './source.js';
@@ -3684,6 +3685,9 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
         }
         case "container": {
             const result = parseAtRuleContainerQueryList(arena, stream, atRule, options);
+            if (result.success) {
+                minifyConditionList(arena, atRuleName, stream, options);
+            }
             if (result.errors.length > 0) {
                 for (const error of result.errors) {
                     errors.push(error);
@@ -3853,6 +3857,9 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
             const result = atRuleName === "supports"
                 ? parseAtRuleSupportSyntax(arena, stream, atRule, options)
                 : matchAtRuleWhenElseSyntax(arena, stream, atRule, options);
+            if (result.success) {
+                minifyConditionList(arena, atRuleName, stream, options);
+            }
             if (result.errors.length > 0) {
                 for (const error of result.errors) {
                     errors.push(error);
@@ -3923,6 +3930,9 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
         case "media": {
             options = { ...options, parseColor: false };
             const result = parseMediaqueryList(arena, stream, options);
+            if (result.success) {
+                minifyConditionList(arena, atRuleName, stream, options);
+            }
             if (result.errors.length > 0) {
                 for (const error of result.errors) {
                     errors.push(error);

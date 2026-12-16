@@ -65,6 +65,7 @@ import { parseAtRuleContainerQueryList } from "./utils/at-rule-container.ts";
 import { parseMediaqueryList } from "./utils/at-rule-media.ts";
 import { matchAtRuleSyntax } from "./utils/at-rule.ts";
 import { parseAtRuleFontFeatureValues } from "./utils/at-rule-font-feature-values.ts";
+import { minifyConditionList } from "./utils/at-rule-condition.ts";
 import { matchGenericSyntax, matchOperatorFunction, separateOperators } from "./utils/at-rule-generic.ts";
 import { memoize } from "./utils/cache.ts";
 import { SourceFile } from "./source.ts";
@@ -4948,6 +4949,10 @@ export function parseAtRule(
         case "container": {
             const result = parseAtRuleContainerQueryList(arena, stream, atRule, options);
 
+            if (result.success) {
+                minifyConditionList(arena, atRuleName, stream, options);
+            }
+
             if (result.errors.length > 0) {
                 for (const error of result.errors) {
                     errors.push(error);
@@ -5226,6 +5231,10 @@ export function parseAtRule(
                     ? parseAtRuleSupportSyntax(arena, stream, atRule, options)
                     : matchAtRuleWhenElseSyntax(arena, stream, atRule, options);
 
+            if (result.success) {
+                minifyConditionList(arena, atRuleName, stream, options);
+            }
+
             if (result.errors.length > 0) {
                 for (const error of result.errors) {
                     errors.push(error);
@@ -5316,6 +5325,10 @@ export function parseAtRule(
             options = { ...options, parseColor: false };
 
             const result = parseMediaqueryList(arena, stream, options);
+
+            if (result.success) {
+                minifyConditionList(arena, atRuleName, stream, options);
+            }
 
             if (result.errors.length > 0) {
                 for (const error of result.errors) {

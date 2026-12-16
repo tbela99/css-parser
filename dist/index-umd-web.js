@@ -22397,7 +22397,7 @@
             };
         }
         // @
-        if (first === 64 && isIdent(token.slice(1))) {
+        if (first === 64 && isIdent$1(token.slice(1))) {
             return {
                 typ: exports.ValidationTokenEnum.AtRule,
                 val: token.slice(1),
@@ -25991,7 +25991,7 @@
      * @param tokens
      * @param result
      */
-    function significantTokens(arena, tokens, result) {
+    function significantTokens$1(arena, tokens, result) {
         for (let i = 0; i < tokens.length; i++) {
             const type = arena.dataTypes[tokens[i]];
             if (type !== exports.EnumToken.WhitespaceTokenType &&
@@ -26057,7 +26057,7 @@
                 const close = closingParens(c, p);
                 return close !== -1 && matchRange(c, args, p + 1, close) ? close + 1 : FAIL;
             }
-            const toks = significantTokens(c.arena, c.arena.tokens(token), []);
+            const toks = significantTokens$1(c.arena, c.arena.tokens(token), []);
             const sub = {
                 arena: c.arena,
                 toks,
@@ -26293,7 +26293,7 @@
      * @returns true if the value is valid, false if the interpreter must validate it
      */
     function matchCompiled(arena, matcher, tokens, options) {
-        const toks = significantTokens(arena, tokens, []);
+        const toks = significantTokens$1(arena, tokens, []);
         // a css wide keyword (see matchSyntax())
         if (toks.length === 1 &&
             arena.dataTypes[toks[0]] === exports.EnumToken.IdenTokenType &&
@@ -27064,7 +27064,7 @@
                         // not an identifier
                         if (arena.dataTypes[slice[0]] === exports.EnumToken.StringTokenType &&
                             /^[a-zA-Z0-9_-]+$/.test(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1)) &&
-                            isIdent(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))) {
+                            isIdent$1(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))) {
                             // inlined: arena.setStr(slice[0], arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))
                             arena.stringValue[slice[0]] = arena.internString(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1));
                             arena.dataTypes[slice[0]] = exports.EnumToken.IdenTokenType;
@@ -33298,7 +33298,7 @@
             !name.includes('"') &&
             !name.includes("'") &&
             !genericFontFamilies.has(lowercase(name)) &&
-            name.split(" ").every((word) => isIdent(word) && !reservedFontFamilyWords.has(lowercase(word))));
+            name.split(" ").every((word) => isIdent$1(word) && !reservedFontFamilyWords.has(lowercase(word))));
     }
     /**
      * the font family names of a `font-family` declaration whose quotes are removed, by token: `"Segoe UI"` is `Segoe UI`. a
@@ -45582,7 +45582,7 @@
     function reduce(acc, curr) {
         // trim :is()
         if (curr[0] === "&") {
-            if (curr[1] === " " && !isIdent(curr[2]) && !isFunction(curr[2])) {
+            if (curr[1] === " " && !isIdent$1(curr[2]) && !isFunction(curr[2])) {
                 const all = new Array(Math.max(curr.length - 2, 0));
                 let write = 0;
                 for (let read = 2; read < curr.length; read++) {
@@ -51875,7 +51875,7 @@
             (arena.colorType[token] === exports.ColorType.SYS ||
                 arena.colorType[token] === exports.ColorType.DPSYS ||
                 arena.colorType[token] === exports.ColorType.LIT) &&
-            isIdent(arena.resolveString(arena.stringValue[token])));
+            isIdent$1(arena.resolveString(arena.stringValue[token])));
     }
     /**
      * true if the identifier is a color: a system color, a named color, `currentcolor` or `transparent`, ignoring the case
@@ -52488,7 +52488,7 @@
         // -
         return codepoint === 0x2d || isDigit(codepoint) || isIdentStart(codepoint);
     }
-    const isIdent = memoize(function (name) {
+    const isIdent$1 = memoize(function (name) {
         const j = name.length - 1;
         let i = 0;
         let codepoint = name.charCodeAt(0);
@@ -52590,8 +52590,8 @@
     // }
     function isPseudo(name) {
         return (name.charAt(0) === ":" &&
-            ((name.endsWith("(") && isIdent(name.charAt(1) === ":" ? name.slice(2, -1) : name.slice(1, -1))) ||
-                isIdent(name.charAt(1) === ":" ? name.slice(2) : name.slice(1))));
+            ((name.endsWith("(") && isIdent$1(name.charAt(1) === ":" ? name.slice(2, -1) : name.slice(1, -1))) ||
+                isIdent$1(name.charAt(1) === ":" ? name.slice(2) : name.slice(1))));
     }
     function isHash(name) {
         return name.charAt(0) === "#" && isIdentStart(name.charCodeAt(1));
@@ -52748,7 +52748,7 @@
     //     return true;
     // }
     function isFunction(name) {
-        return name.endsWith("(") && isIdent(name.slice(0, -1));
+        return name.endsWith("(") && isIdent$1(name.slice(0, -1));
     }
     // export function isAtKeyword(name: string): boolean {
     //     return name.charCodeAt(0) == 0x40 && isIdent(name.slice(1));
@@ -54068,7 +54068,7 @@
         /**
          * consume the code points of a name: the ident code points and the escapes. the name ends with the end of the
          * stream, a whitespace, or a delimiter (`:`, `{`, `}`, `(`, `)`, `[`, `]`, `;`, `!`, `/`, `#`, `*`, `=`, `~`,
-         * `|`, `^`, `$`, `,`, `>`, `.`, `+`)
+         * `|`, `^`, `$`, `,`, `<`, `>`, `.`, `+`)
          * @param parseInfo
          * @param position the position of the first code point to consume
          * @param offset the position of the start of the token
@@ -54120,6 +54120,7 @@
                         case 94 /* TokenMap.CARET */:
                         case 36 /* TokenMap.DOLLAR */:
                         case 44 /* TokenMap.COMMA */:
+                        case 60 /* TokenMap.LOWERTHAN */:
                         case 62 /* TokenMap.GREATERTHAN */:
                         case 46 /* TokenMap.DOT */:
                         case 43 /* TokenMap.PLUS */:
@@ -55430,7 +55431,7 @@
                 const split = [
                     arena.createToken(exports.EnumToken.IdenTokenType, text.charAt(0)),
                     arena.createToken(exports.EnumToken.Plus, "+"),
-                    arena.createToken(isIdent(rest) ? exports.EnumToken.IdenTokenType : exports.EnumToken.LiteralTokenType, rest),
+                    arena.createToken(isIdent$1(rest) ? exports.EnumToken.IdenTokenType : exports.EnumToken.LiteralTokenType, rest),
                 ];
                 for (const t of split) {
                     arena.copyLocation(t, token);
@@ -57693,6 +57694,519 @@
         return node;
     }
 
+    /**
+     * the conditions of the at-rules are minified once they are parsed. the functions are shared by `@media`, `@container`,
+     * `@supports`, `@when`, `@else` and `@import`. the conditions that contain a comment are kept as they are written.
+     */
+    /**
+     * the operator of the negated comparison: `not (width <= 1024px)` is `(width > 1024px)`
+     */
+    const negatedOperators = new Map([
+        [exports.EnumToken.LtTokenType, exports.EnumToken.GteTokenType],
+        [exports.EnumToken.LteTokenType, exports.EnumToken.GtTokenType],
+        [exports.EnumToken.GtTokenType, exports.EnumToken.LteTokenType],
+        [exports.EnumToken.GteTokenType, exports.EnumToken.LtTokenType],
+    ]);
+    /**
+     * the types of the media features that are compared with `<`, `<=`, `>` and `>=`
+     */
+    const rangeTypes = new Set([
+        exports.MediaFeatureType.LengthType,
+        exports.MediaFeatureType.RatioType,
+        exports.MediaFeatureType.ResolutionType,
+        exports.MediaFeatureType.IntergerType,
+        exports.MediaFeatureType.NumberType,
+    ]);
+    /**
+     * the features that are false when they have this value: `not (hover: none)` is `(hover)`
+     */
+    const falseValues = new Map([
+        ["hover", "none"],
+        ["any-hover", "none"],
+        ["pointer", "none"],
+        ["any-pointer", "none"],
+        ["prefers-reduced-motion", "no-preference"],
+    ]);
+    /**
+     * minify the list of conditions of an at-rule, in fast mode too:
+     * - `not (width <= 1024px)` is `(width > 1024px)`, `not (orientation: portrait)` is `(orientation: landscape)`
+     * - `not (not (color))`, `((color))`, `(color) and (color)` are `(color)`
+     * - `(width >= 400px) and (width <= 700px)` is `(400px <= width <= 700px)`
+     * - `all and (color)` is `(color)`
+     * @param arena
+     * @param atRuleName lowercase name of the at-rule
+     * @param stream the parsed tokens of the prelude, updated in place
+     * @param options
+     */
+    function minifyConditionList(arena, atRuleName, stream, options) {
+        if (!options.minify && !options.fastMode) {
+            return;
+        }
+        const result = [];
+        let comma = 0;
+        let never = null;
+        let start = 0;
+        for (let i = 0; i <= stream.length; i++) {
+            if (i < stream.length && arena.dataTypes[stream[i]] !== exports.EnumToken.CommaTokenType) {
+                continue;
+            }
+            let part = start === 0 && i === stream.length ? stream.slice() : stream.slice(start, i);
+            part =
+                atRuleName === "media"
+                    ? minifyMediaQuery(arena, part)
+                    : atRuleName === "container"
+                        ? minifyContainerCondition(arena, part)
+                        : unwrapCondition(arena, minifyCondition(arena, part));
+            // `not all` does not match: `not all, (color)` is `(color)`
+            if (atRuleName === "media" && isNotAll(arena, part)) {
+                never = part;
+            }
+            else {
+                if (result.length > 0) {
+                    result.push(comma);
+                }
+                for (const token of part) {
+                    result.push(token);
+                }
+            }
+            comma = stream[i];
+            start = i + 1;
+        }
+        stream.length = 0;
+        for (const token of result.length === 0 && never != null ? never : result) {
+            stream.push(token);
+        }
+    }
+    /**
+     * minify the arguments of `media()` and `supports()`: a feature, a declaration or a condition.
+     * `supports((display: grid))` is `supports(display: grid)`
+     * @param arena
+     * @param token
+     */
+    function minifyConditionFunction(arena, token) {
+        const children = arena.tokens(token);
+        let result = minifyCondition(arena, children);
+        if (result.length === 1 && arena.dataTypes[result[0]] === exports.EnumToken.ParensTokenType) {
+            result = arena.tokens(result[0]);
+        }
+        if (result !== children) {
+            arena.setTokenList(token, result);
+        }
+    }
+    /**
+     * the tokens without the whitespace, null when there is a comment
+     * @param arena
+     * @param tokens
+     */
+    function significantTokens(arena, tokens) {
+        const result = [];
+        for (const token of tokens) {
+            if (arena.dataTypes[token] === exports.EnumToken.CommentTokenType) {
+                return null;
+            }
+            if (arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType) {
+                result.push(token);
+            }
+        }
+        return result;
+    }
+    function isIdent(arena, token, name) {
+        return (arena.dataTypes[token] === exports.EnumToken.IdenTokenType && arena.stringEqualsIgnoreCase(arena.stringValue[token], name));
+    }
+    /**
+     * true if the tokens are `not` and its operand: `not (color)`, `not media(color)`
+     * @param arena
+     * @param tokens tokens without whitespace
+     */
+    function isNegation(arena, tokens) {
+        return (tokens.length === 2 &&
+            (arena.dataTypes[tokens[0]] === exports.EnumToken.NotTokenType || isIdent(arena, tokens[0], "not")) &&
+            (arena.dataTypes[tokens[1]] === exports.EnumToken.ParensTokenType || isFunctionType(arena.dataTypes[tokens[1]])));
+    }
+    function isNotAll(arena, tokens) {
+        const list = tokens.length === 3 ? significantTokens(arena, tokens) : null;
+        return list?.length === 2 && isIdent(arena, list[0], "not") && isIdent(arena, list[1], "all");
+    }
+    /**
+     * the operator of a condition: {@link EnumToken.AndTokenType}, {@link EnumToken.OrTokenType}. 0 for the other tokens
+     * @param arena
+     * @param token
+     */
+    function logicalOperator(arena, token) {
+        const type = arena.dataTypes[token];
+        if (type !== exports.EnumToken.MediaQueryConditionTokenType &&
+            type !== exports.EnumToken.SupportsQueryConditionTokenType &&
+            type !== exports.EnumToken.WhenElseQueryConditionTokenType) {
+            return 0;
+        }
+        const operator = arena.dataTypes[arena.field(token, exports.TokenField.Op)];
+        return operator === exports.EnumToken.AndTokenType || operator === exports.EnumToken.OrTokenType ? operator : 0;
+    }
+    /**
+     * the feature in parentheses with a value: `(width >= 400px)`, `(hover: none)`. 0 for the other tokens
+     * @param arena
+     * @param token
+     */
+    function featureOf(arena, token) {
+        if (arena.dataTypes[token] !== exports.EnumToken.ParensTokenType || arena.tokenCount(token) !== 1) {
+            return 0;
+        }
+        const feature = arena.firstToken[token];
+        return arena.dataTypes[feature] === exports.EnumToken.MediaQueryConditionTokenType &&
+            logicalOperator(arena, feature) === 0 &&
+            featureName(arena, feature) !== 0
+            ? feature
+            : 0;
+    }
+    /**
+     * the name of a feature, 0 when it is not an identifier
+     * @param arena
+     * @param feature
+     */
+    function featureName(arena, feature) {
+        const name = arena.field(feature, exports.TokenField.L);
+        return arena.dataTypes[name] === exports.EnumToken.IdenTokenType && arena.nextSibling[name] === 0 ? name : 0;
+    }
+    /**
+     * true if the values of a feature are ordered, the custom, prefixed and unknown features are not
+     * @param name
+     */
+    function isRangeFeature(name) {
+        if (name === "inline-size" || name === "block-size") {
+            return true;
+        }
+        const type = name.startsWith("-") || name.startsWith("min-") || name.startsWith("max-") ? undefined : getMFInfo(name)?.type;
+        return type != null && rangeTypes.has(type);
+    }
+    /**
+     * minify a condition
+     * @param arena
+     * @param tokens
+     * @returns the tokens of the condition, the same array when it is not changed
+     */
+    function minifyCondition(arena, tokens) {
+        const list = significantTokens(arena, tokens);
+        if (list == null) {
+            return tokens;
+        }
+        if (list.length === 1) {
+            const result = minifyOperand(arena, list[0]);
+            return result === list[0] ? tokens : [result];
+        }
+        if (isNegation(arena, list)) {
+            const operand = minifyOperand(arena, list[1]);
+            const negated = negate(arena, operand);
+            if (negated !== 0) {
+                return [negated];
+            }
+            if (operand !== list[1]) {
+                return [list[0], arena.createToken(exports.EnumToken.WhitespaceTokenType), operand];
+            }
+        }
+        return tokens;
+    }
+    /**
+     * minify an operand of a condition, or a condition made of two operands
+     * @param arena
+     * @param token
+     * @returns the token that replaces it
+     */
+    function minifyOperand(arena, token) {
+        const type = arena.dataTypes[token];
+        if (type === exports.EnumToken.ParensTokenType) {
+            const children = arena.tokens(token);
+            const result = minifyCondition(arena, children);
+            // `((color))` is `(color)`
+            if (result.length === 1 && arena.dataTypes[result[0]] === exports.EnumToken.ParensTokenType) {
+                return result[0];
+            }
+            if (result !== children) {
+                arena.setTokenList(token, result);
+            }
+            minifyFeature(arena, token);
+            return token;
+        }
+        if (type === exports.EnumToken.WhenElseFunctionTokenType || type === exports.EnumToken.SupportsFunctionTokenType) {
+            if (arena.stringEqualsIgnoreCase(arena.stringValue[token], "media") ||
+                arena.stringEqualsIgnoreCase(arena.stringValue[token], "supports")) {
+                minifyConditionFunction(arena, token);
+            }
+            return token;
+        }
+        // `@supports not (display: grid)`
+        if (type === exports.EnumToken.SupportsQueryUnaryConditionTokenType) {
+            const operand = arena.fieldTokens(token, exports.TokenField.R);
+            const result = minifyCondition(arena, operand);
+            if (result.length === 1) {
+                const negated = negate(arena, result[0]);
+                if (negated !== 0) {
+                    return negated;
+                }
+            }
+            if (result !== operand) {
+                arena.setField(token, exports.TokenField.R, ...result);
+            }
+            return token;
+        }
+        const operator = logicalOperator(arena, token);
+        return operator === 0 ? token : minifyOperands(arena, token, operator);
+    }
+    /**
+     * minify `left and right`, `left or right`. the conditions are left associative: `(a) and (b) and (c)` is
+     * `((a) and (b)) and (c)`
+     * @param arena
+     * @param token
+     * @param operator
+     */
+    function minifyOperands(arena, token, operator) {
+        const leftTokens = arena.fieldTokens(token, exports.TokenField.L);
+        const rightTokens = arena.fieldTokens(token, exports.TokenField.R);
+        const left = minifyCondition(arena, leftTokens);
+        const right = minifyCondition(arena, rightTokens);
+        if (left.length === 1 && right.length === 1) {
+            // `(color) and (color)` is `(color)`
+            for (let operand = left[0]; operand !== 0;) {
+                const isCondition = logicalOperator(arena, operand) === operator;
+                if (eqToken(arena, isCondition ? arena.field(operand, exports.TokenField.R) : operand, right[0])) {
+                    return left[0];
+                }
+                operand = isCondition ? arena.field(operand, exports.TokenField.L) : 0;
+            }
+            if (operator === exports.EnumToken.AndTokenType) {
+                const isCondition = logicalOperator(arena, left[0]) === operator;
+                const range = mergeRange(arena, isCondition ? arena.field(left[0], exports.TokenField.R) : left[0], right[0]);
+                if (range !== 0) {
+                    if (!isCondition) {
+                        return range;
+                    }
+                    arena.setField(left[0], exports.TokenField.R, range);
+                    return left[0];
+                }
+            }
+        }
+        if (left !== leftTokens) {
+            arena.setField(token, exports.TokenField.L, ...left);
+        }
+        if (right !== rightTokens) {
+            arena.setField(token, exports.TokenField.R, ...right);
+        }
+        return token;
+    }
+    /**
+     * merge a lower bound and an upper bound of the same feature: `(width >= 400px) and (width < 700px)` is
+     * `(400px <= width < 700px)`. the operators of a range have the same direction: two lower bounds, or two upper bounds
+     * are not merged
+     * @param arena
+     * @param left
+     * @param right
+     * @returns 0 when the features are not merged
+     */
+    function mergeRange(arena, left, right) {
+        let lower = featureOf(arena, left);
+        let upper = lower === 0 ? 0 : featureOf(arena, right);
+        if (upper === 0 ||
+            arena.lowerStringId(arena.stringValue[featureName(arena, lower)]) !==
+                arena.lowerStringId(arena.stringValue[featureName(arena, upper)])) {
+            return 0;
+        }
+        if (isUpperBound(arena, lower)) {
+            [lower, upper] = [upper, lower];
+        }
+        if (!isLowerBound(arena, lower) || !isUpperBound(arena, upper)) {
+            return 0;
+        }
+        const range = arena.createToken(exports.EnumToken.MediaRangeQueryTokenType);
+        const parens = arena.createToken(exports.EnumToken.ParensTokenType);
+        const operator = arena.field(lower, exports.TokenField.Op);
+        // the value is written before the name: `width >= 400px` is `400px <= width`
+        arena.dataTypes[operator] =
+            arena.dataTypes[operator] === exports.EnumToken.GteTokenType ? exports.EnumToken.LteTokenType : exports.EnumToken.LtTokenType;
+        arena.setTokenList(arena.fieldList(range, exports.TokenField.L), arena.fieldTokens(lower, exports.TokenField.R));
+        arena.setTokenList(arena.fieldList(range, exports.TokenField.Val), arena.fieldTokens(lower, exports.TokenField.L));
+        arena.setTokenList(arena.fieldList(range, exports.TokenField.Op), [operator]);
+        arena.setTokenList(arena.fieldList(range, exports.TokenField.Op2), [arena.field(upper, exports.TokenField.Op)]);
+        arena.setTokenList(arena.fieldList(range, exports.TokenField.R), arena.fieldTokens(upper, exports.TokenField.R));
+        arena.spanLocation(range, left, right);
+        arena.setTokenList(parens, [range]);
+        arena.copyLocation(parens, range);
+        return parens;
+    }
+    function isLowerBound(arena, feature) {
+        const operator = arena.dataTypes[arena.field(feature, exports.TokenField.Op)];
+        return operator === exports.EnumToken.GtTokenType || operator === exports.EnumToken.GteTokenType;
+    }
+    function isUpperBound(arena, feature) {
+        const operator = arena.dataTypes[arena.field(feature, exports.TokenField.Op)];
+        return operator === exports.EnumToken.LtTokenType || operator === exports.EnumToken.LteTokenType;
+    }
+    /**
+     * `(color > 0)` and `(color >= 1)` are `(color)`
+     * @param arena
+     * @param token
+     */
+    function minifyFeature(arena, token) {
+        const feature = featureOf(arena, token);
+        if (feature === 0) {
+            return;
+        }
+        const name = featureName(arena, feature);
+        if (!isIdent(arena, name, "color")) {
+            return;
+        }
+        const value = arena.field(feature, exports.TokenField.R);
+        const operator = arena.dataTypes[arena.field(feature, exports.TokenField.Op)];
+        if (arena.dataTypes[value] === exports.EnumToken.NumberTokenType &&
+            arena.nextSibling[value] === 0 &&
+            !arena.hasFraction(value) &&
+            ((operator === exports.EnumToken.GtTokenType && arena.numericValue[value] === 0) ||
+                (operator === exports.EnumToken.GteTokenType && arena.numericValue[value] === 1))) {
+            arena.setTokenList(token, [name]);
+        }
+    }
+    /**
+     * the negation of a condition in parentheses that is written without `not`. the token is updated in place
+     * @param arena
+     * @param token
+     * @returns 0 when there is no such condition
+     */
+    function negate(arena, token) {
+        if (arena.dataTypes[token] !== exports.EnumToken.ParensTokenType) {
+            return 0;
+        }
+        const feature = featureOf(arena, token);
+        if (feature === 0) {
+            // `not (not (color))` is `(color)`
+            const list = significantTokens(arena, arena.tokens(token));
+            if (list == null) {
+                return 0;
+            }
+            if (isNegation(arena, list)) {
+                return list[1];
+            }
+            if (list.length === 1 && arena.dataTypes[list[0]] === exports.EnumToken.SupportsQueryUnaryConditionTokenType) {
+                const operand = arena.fieldTokens(list[0], exports.TokenField.R);
+                return operand.length === 1 ? operand[0] : 0;
+            }
+            return 0;
+        }
+        const nameToken = featureName(arena, feature);
+        const name = arena.resolveString(arena.lowerStringId(arena.stringValue[nameToken]));
+        const operator = arena.field(feature, exports.TokenField.Op);
+        if (arena.dataTypes[operator] !== exports.EnumToken.ColonTokenType) {
+            const negated = negatedOperators.get(arena.dataTypes[operator]);
+            if (negated == null || !isRangeFeature(name)) {
+                return 0;
+            }
+            arena.dataTypes[operator] = negated;
+            return token;
+        }
+        const value = arena.field(feature, exports.TokenField.R);
+        if (arena.nextSibling[value] !== 0) {
+            return 0;
+        }
+        if (name === "orientation") {
+            const negated = isIdent(arena, value, "portrait")
+                ? "landscape"
+                : isIdent(arena, value, "landscape")
+                    ? "portrait"
+                    : null;
+            if (negated != null) {
+                arena.stringValue[value] = arena.internString(negated);
+                return token;
+            }
+            return 0;
+        }
+        const falseValue = falseValues.get(name);
+        if (falseValue != null && isIdent(arena, value, falseValue)) {
+            arena.setTokenList(token, [nameToken]);
+            return token;
+        }
+        return 0;
+    }
+    /**
+     * the parentheses around a whole condition are removed: `(not (color))` is `not (color)`
+     * @param arena
+     * @param tokens
+     */
+    function unwrapCondition(arena, tokens) {
+        if (tokens.length !== 1 || arena.dataTypes[tokens[0]] !== exports.EnumToken.ParensTokenType) {
+            return tokens;
+        }
+        const children = arena.tokens(tokens[0]);
+        const list = significantTokens(arena, children);
+        return list != null &&
+            (isNegation(arena, list) ||
+                (list.length === 1 &&
+                    (logicalOperator(arena, list[0]) !== 0 ||
+                        arena.dataTypes[list[0]] === exports.EnumToken.SupportsQueryUnaryConditionTokenType)))
+            ? children.filter((token) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType || list.length > 1)
+            : tokens;
+    }
+    /**
+     * minify a container condition, the name of the container is kept: `foo ((width > 1px))` is `foo (width > 1px)`
+     * @param arena
+     * @param tokens
+     */
+    function minifyContainerCondition(arena, tokens) {
+        const list = significantTokens(arena, tokens);
+        if (list == null ||
+            list.length < 2 ||
+            arena.dataTypes[list[0]] !== exports.EnumToken.IdenTokenType ||
+            isIdent(arena, list[0], "not")) {
+            return unwrapCondition(arena, minifyCondition(arena, tokens));
+        }
+        const condition = tokens.slice(tokens.indexOf(list[1]));
+        const result = unwrapCondition(arena, minifyCondition(arena, condition));
+        return result === condition
+            ? tokens
+            : [list[0], arena.createToken(exports.EnumToken.WhitespaceTokenType)].concat(result);
+    }
+    /**
+     * minify a media query: `[not | only]? <media-type> [and <condition>]*`, or a condition
+     * @param arena
+     * @param tokens
+     */
+    function minifyMediaQuery(arena, tokens) {
+        const list = significantTokens(arena, tokens);
+        if (list == null || list.length === 0) {
+            return tokens;
+        }
+        const query = list[list.length - 1];
+        if (list.length > 2 || logicalOperator(arena, query) === 0) {
+            return unwrapCondition(arena, minifyCondition(arena, tokens));
+        }
+        const result = minifyOperand(arena, query);
+        // the condition that contains the media type, and the condition that contains it
+        let first = result;
+        let parent = 0;
+        while (logicalOperator(arena, arena.field(first, exports.TokenField.L)) !== 0) {
+            parent = first;
+            first = arena.field(first, exports.TokenField.L);
+        }
+        const isAll = logicalOperator(arena, first) !== 0 && isIdent(arena, arena.field(first, exports.TokenField.L), "all");
+        if (list.length === 1) {
+            if (!isAll) {
+                return result === query ? tokens : [result];
+            }
+            // `all and (color)` is `(color)`
+            const condition = arena.fieldTokens(first, exports.TokenField.R);
+            if (parent === 0) {
+                return unwrapCondition(arena, condition);
+            }
+            arena.setField(parent, exports.TokenField.L, ...condition);
+            return [result];
+        }
+        // `not all and (width <= 1024px)` is `(width > 1024px)`. the query is kept when the negation requires `not`:
+        // `not (color)` is not supported by the browsers that support `not all and (color)`
+        if (isAll && parent === 0 && isIdent(arena, list[0], "not")) {
+            const negated = negate(arena, arena.field(first, exports.TokenField.R));
+            if (negated !== 0) {
+                return unwrapCondition(arena, [negated]);
+            }
+        }
+        return result === query ? tokens : [list[0], arena.createToken(exports.EnumToken.WhitespaceTokenType), result];
+    }
+
     // https://drafts.csswg.org/mediaqueries/#media-descriptor-table:~:text=It%20is%20invalid%20to%20mix%20and%20and%20or%20and%20not%20at%20the%20same%20%E2%80%9Clevel%E2%80%9D%20of%20a%20media%20query%2E
     // 'or' is not allowed at the same level as 'and' and 'not'
     // 'or' is not allowed outside of parentheses
@@ -58264,59 +58778,6 @@
                                     }
                                     tokens[l] = condition;
                                     tokens.length = l + 1;
-                                    // media range query
-                                    if (options.minify && arena.dataTypes[op] === exports.EnumToken.AndTokenType) {
-                                        const leftCondition = left.length === 1 &&
-                                            arena.dataTypes[left[0]] === exports.EnumToken.ParensTokenType &&
-                                            arena.tokenCount(left[0]) === 1
-                                            ? arena.firstToken[left[0]]
-                                            : null;
-                                        const rightCondition = right.length === 1 &&
-                                            arena.dataTypes[right[0]] === exports.EnumToken.ParensTokenType &&
-                                            arena.tokenCount(right[0]) === 1
-                                            ? arena.firstToken[right[0]]
-                                            : null;
-                                        if (leftCondition != null &&
-                                            rightCondition != null &&
-                                            arena.dataTypes[leftCondition] === exports.EnumToken.MediaQueryConditionTokenType &&
-                                            arena.dataTypes[rightCondition] === exports.EnumToken.MediaQueryConditionTokenType) {
-                                            const leftNames = arena.fieldTokens(leftCondition, exports.TokenField.L);
-                                            const rightNames = arena.fieldTokens(rightCondition, exports.TokenField.L);
-                                            const leftOp = arena.field(leftCondition, exports.TokenField.Op);
-                                            const rightOp = arena.field(rightCondition, exports.TokenField.Op);
-                                            if (leftNames.length === 1 &&
-                                                arena.dataTypes[leftNames[0]] === exports.EnumToken.IdenTokenType &&
-                                                (arena.dataTypes[leftOp] === exports.EnumToken.GtTokenType ||
-                                                    arena.dataTypes[leftOp] === exports.EnumToken.GteTokenType) &&
-                                                rightNames.length === 1 &&
-                                                arena.dataTypes[rightNames[0]] === exports.EnumToken.IdenTokenType &&
-                                                (arena.dataTypes[rightOp] === exports.EnumToken.LtTokenType ||
-                                                    arena.dataTypes[rightOp] === exports.EnumToken.LteTokenType) &&
-                                                equalsIgnoreCase(arena.resolveString(arena.stringValue[leftNames[0]]), arena.resolveString(arena.stringValue[rightNames[0]]))) {
-                                                const rangeQuery = arena.createToken(exports.EnumToken.MediaRangeQueryTokenType);
-                                                arena.dataTypes[leftOp] =
-                                                    arena.dataTypes[leftOp] === exports.EnumToken.GteTokenType
-                                                        ? exports.EnumToken.LteTokenType
-                                                        : exports.EnumToken.LtTokenType;
-                                                // inlined: arena.setField(rangeQuery, TokenField.L, ...arena.fieldTokens(leftCondition, TokenField.R))
-                                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.L), arena.fieldTokens(leftCondition, exports.TokenField.R));
-                                                // inlined: arena.setField(rangeQuery, TokenField.Val, ...leftNames)
-                                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.Val), leftNames);
-                                                // inlined: arena.setField(rangeQuery, TokenField.Op, leftOp)
-                                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.Op), [leftOp]);
-                                                // inlined: arena.setField(rangeQuery, TokenField.Op2, rightOp)
-                                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.Op2), [rightOp]);
-                                                // inlined: arena.setField(rangeQuery, TokenField.R, ...arena.fieldTokens(rightCondition, TokenField.R))
-                                                arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.R), arena.fieldTokens(rightCondition, exports.TokenField.R));
-                                                arena.spanLocation(rangeQuery, left[0], right[right.length - 1]);
-                                                const parens = arena.createToken(exports.EnumToken.ParensTokenType);
-                                                // inlined: arena.setTokens(parens, rangeQuery)
-                                                arena.setTokenList(parens, [rangeQuery]);
-                                                arena.copyLocation(parens, rangeQuery);
-                                                tokens[l] = parens;
-                                            }
-                                        }
-                                    }
                                 }
                             }
                             break;
@@ -58741,10 +59202,16 @@
                         errors,
                     };
                 }
+                if (options.minify || options.fastMode) {
+                    minifyConditionFunction(arena, supports);
+                }
             }
         }
         const splice = stream.splice(index, stream.length - index);
         const sliced = parseMediaqueryList(arena, splice, options);
+        if (sliced.success) {
+            minifyConditionList(arena, "media", splice, options);
+        }
         for (const sp of splice) {
             tokens.push(sp);
         }
@@ -59407,74 +59874,6 @@
                                 tokens[l] = condition;
                                 tokens.length = l + 1;
                                 expectAndOr = true;
-                                if (arena.dataTypes[op] === exports.EnumToken.AndTokenType) {
-                                    const notNameOrSpace = (t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType &&
-                                        arena.dataTypes[t] !== exports.EnumToken.IdenTokenType;
-                                    let leftCondition = left.find(notNameOrSpace);
-                                    let rightCondition = right.find(notNameOrSpace);
-                                    if (leftCondition != null &&
-                                        rightCondition != null &&
-                                        arena.dataTypes[leftCondition] === exports.EnumToken.ParensTokenType &&
-                                        arena.dataTypes[rightCondition] === exports.EnumToken.ParensTokenType) {
-                                        leftCondition = arena.tokens(leftCondition).find(notNameOrSpace);
-                                        rightCondition = arena.tokens(rightCondition).find(notNameOrSpace);
-                                        if (leftCondition != null &&
-                                            rightCondition != null &&
-                                            arena.dataTypes[leftCondition] === exports.EnumToken.MediaQueryConditionTokenType &&
-                                            arena.dataTypes[rightCondition] === exports.EnumToken.MediaQueryConditionTokenType) {
-                                            const leftOp = arena.field(leftCondition, exports.TokenField.Op);
-                                            const rightOp = arena.field(rightCondition, exports.TokenField.Op);
-                                            if ((mFLT.has(arena.dataTypes[leftOp]) || mFGT.has(arena.dataTypes[leftOp])) &&
-                                                (mFLT.has(arena.dataTypes[rightOp]) || mFGT.has(arena.dataTypes[rightOp]))) {
-                                                const name = arena
-                                                    .fieldTokens(leftCondition, exports.TokenField.L)
-                                                    .find((t) => arena.dataTypes[t] === exports.EnumToken.IdenTokenType);
-                                                const name2 = arena
-                                                    .fieldTokens(rightCondition, exports.TokenField.L)
-                                                    .find((t) => arena.dataTypes[t] === exports.EnumToken.IdenTokenType);
-                                                if (name != null &&
-                                                    name2 != null &&
-                                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[name]), arena.resolveString(arena.stringValue[name2]))) {
-                                                    switch (arena.dataTypes[leftOp]) {
-                                                        case exports.EnumToken.LtTokenType:
-                                                            arena.dataTypes[leftOp] = exports.EnumToken.GtTokenType;
-                                                            break;
-                                                        case exports.EnumToken.LteTokenType:
-                                                            arena.dataTypes[leftOp] = exports.EnumToken.GteTokenType;
-                                                            break;
-                                                        case exports.EnumToken.GtTokenType:
-                                                            arena.dataTypes[leftOp] = exports.EnumToken.LtTokenType;
-                                                            break;
-                                                        case exports.EnumToken.GteTokenType:
-                                                            arena.dataTypes[leftOp] = exports.EnumToken.LteTokenType;
-                                                            break;
-                                                    }
-                                                    const rangeQuery = arena.createToken(exports.EnumToken.MediaRangeQueryTokenType);
-                                                    // inlined: arena.setField(rangeQuery, TokenField.L, ...arena.fieldTokens(leftCondition, TokenField.R))
-                                                    arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.L), arena.fieldTokens(leftCondition, exports.TokenField.R));
-                                                    // inlined: arena.setField(rangeQuery, TokenField.Val, name)
-                                                    arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.Val), [name]);
-                                                    // inlined: arena.setField(rangeQuery, TokenField.Op, leftOp)
-                                                    arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.Op), [
-                                                        leftOp,
-                                                    ]);
-                                                    // inlined: arena.setField(rangeQuery, TokenField.Op2, rightOp)
-                                                    arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.Op2), [
-                                                        rightOp,
-                                                    ]);
-                                                    // inlined: arena.setField(rangeQuery, TokenField.R, ...arena.fieldTokens(rightCondition, TokenField.R))
-                                                    arena.setTokenList(arena.fieldList(rangeQuery, exports.TokenField.R), arena.fieldTokens(rightCondition, exports.TokenField.R));
-                                                    arena.spanLocation(rangeQuery, leftCondition, rightCondition);
-                                                    const parens = arena.createToken(exports.EnumToken.ParensTokenType);
-                                                    // inlined: arena.setTokens(parens, rangeQuery)
-                                                    arena.setTokenList(parens, [rangeQuery]);
-                                                    arena.copyLocation(parens, rangeQuery);
-                                                    tokens[l] = parens;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
                             }
                             break;
                     }
@@ -63174,6 +63573,9 @@
             }
             case "container": {
                 const result = parseAtRuleContainerQueryList(arena, stream, atRule, options);
+                if (result.success) {
+                    minifyConditionList(arena, atRuleName, stream, options);
+                }
                 if (result.errors.length > 0) {
                     for (const error of result.errors) {
                         errors.push(error);
@@ -63343,6 +63745,9 @@
                 const result = atRuleName === "supports"
                     ? parseAtRuleSupportSyntax(arena, stream, atRule, options)
                     : matchAtRuleWhenElseSyntax(arena, stream, atRule, options);
+                if (result.success) {
+                    minifyConditionList(arena, atRuleName, stream, options);
+                }
                 if (result.errors.length > 0) {
                     for (const error of result.errors) {
                         errors.push(error);
@@ -63413,6 +63818,9 @@
             case "media": {
                 options = { ...options, parseColor: false };
                 const result = parseMediaqueryList(arena, stream, options);
+                if (result.success) {
+                    minifyConditionList(arena, atRuleName, stream, options);
+                }
                 if (result.errors.length > 0) {
                     for (const error of result.errors) {
                         errors.push(error);

@@ -1,5 +1,5 @@
 import { Features } from "../../../dist/ast/types.js";
-export function run(describe, expect, it, transform, parse, render, dirname) {
+export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync) {
     describe("media queries level 5", function () {
         it("empty query #1", function () {
             return transform(
@@ -198,6 +198,96 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
             );
         });
 
+        it("minify the conditions #9.2", function () {
+            const rule = "{.a{color:red}}";
+
+            for (const [prelude, expected] of [
+                // the negation of a comparison
+                ["@media (not (width<=1024px))", "@media (width>1024px)"],
+                ["@media not (width<1024px)", "@media (width>=1024px)"],
+                ["@media not (min-width:1024px)", "@media (width<1024px)"],
+                ["@media not (max-width:1024px)", "@media (width>1024px)"],
+                ["@media not (resolution<2dppx)", "@media (resolution>=2x)"],
+                ["@media not (aspect-ratio<16/9)", "@media (aspect-ratio>=16/9)"],
+                ["@media not all and (width<=1024px)", "@media (width>1024px)"],
+                ["@container not (inline-size<5px)", "@container (inline-size>=5px)"],
+                ["@container foo (not (width<=1024px))", "@container foo (width>1024px)"],
+                ["@when not media(not (width<=1px))", "@when not media(width>1px)"],
+                // the negation is kept
+                ["@media not (width=400px)", "@media not (width=400px)"],
+                ["@media not (400px<=width<=700px)", "@media not (400px<=width<=700px)"],
+                ["@media not (color)", "@media not (color)"],
+                ["@media not (grid:0)", "@media not (grid:0)"],
+                ["@media not (prefers-color-scheme:dark)", "@media not (prefers-color-scheme:dark)"],
+                ["@media not ((color) or (hover))", "@media not ((color) or (hover))"],
+                ["@media not all and (color)", "@media not all and (color)"],
+                ["@media not screen and (width<=1024px)", "@media not screen and (width<=1024px)"],
+                ["@media (not/**/(width<5px))", "@media (not/**/(width<5px))"],
+                // the negation of a keyword
+                ["@media not (orientation:portrait)", "@media (orientation:landscape)"],
+                ["@container not (orientation:landscape)", "@container (orientation:portrait)"],
+                ["@media not (hover:none)", "@media (hover)"],
+                ["@media not (any-pointer:none)", "@media (any-pointer)"],
+                ["@media not (prefers-reduced-motion:no-preference)", "@media (prefers-reduced-motion)"],
+                // the double negation
+                ["@media not (not (color))", "@media (color)"],
+                ["@supports not (not (a:b))", "@supports (a:b)"],
+                ["@supports (not (not (a:b))) and (c:d)", "@supports (a:b) and (c:d)"],
+                // the parentheses
+                ["@media (((color)) and ((hover)))", "@media (color) and (hover)"],
+                ["@media ((color) or (hover)) and (grid)", "@media ((color) or (hover)) and (grid)"],
+                ["@supports (not (a:b))", "@supports not (a:b)"],
+                ["@supports ((a:b) and (c:d))", "@supports (a:b) and (c:d)"],
+                ["@container foo ((width>1px) or (height>1px))", "@container foo (width>1px) or (height>1px)"],
+                ["@when media((width>1px)) and supports((a:b))", "@when media(width>1px) and supports(a:b)"],
+                // all
+                ["@media all and (color) and (hover)", "@media (color) and (hover)"],
+                ["@media all and ((color) or (hover))", "@media (color) or (hover)"],
+                ["@media only all and (color)", "@media only all and (color)"],
+                ["@media not all,(color)", "@media (color)"],
+                ["@media not all", "@media not all"],
+                ["@media not all and (not ((color) and (hover)))", "@media (color) and (hover)"],
+                // the duplicate operands
+                ["@media (color) and (hover) and (color)", "@media (color) and (hover)"],
+                ["@supports (a:b) or (a:b)", "@supports (a:b)"],
+                // the features that are true when they are greater than 0
+                ["@media (color>0)", "@media (color)"],
+                ["@media (min-color:1)", "@media (color)"],
+                ["@media (color>=2)", "@media (color>=2)"],
+                // a lower bound and an upper bound
+                ["@media (width>=400px) and (width<=700px)", "@media (400px<=width<=700px)"],
+                ["@media (width<700px) and (width>=400px)", "@media (400px<=width<700px)"],
+                ["@media (width>400px) and (not (width>=700px))", "@media (400px<width<700px)"],
+                ["@media screen and (width>400px) and (width<700px) and (color)", "@media screen and (400px<width<700px) and (color)"],
+                ["@container (width<700px) and (width>400px)", "@container (400px<width<700px)"],
+                // two bounds of the same side, or of two features
+                ["@media (width>400px) and (width>=500px)", "@media (width>400px) and (width>=500px)"],
+                ["@container (width>400px) and (width>=500px)", "@container (width>400px) and (width>=500px)"],
+                ["@container (width<400px) and (width<=500px)", "@container (width<400px) and (width<=500px)"],
+                ["@media (width>400px) and (height<700px)", "@media (width>400px) and (height<700px)"],
+                ["@media (width>400px) or (width<300px)", "@media (width>400px) or (width<300px)"],
+            ]) {
+                expect(transformSync(prelude + rule).code, prelude).equals(expected + rule);
+                expect(transformSync(prelude + rule, { fastMode: true }).code, prelude).equals(expected + rule);
+            }
+
+            for (const prelude of [
+                "@media not (width<=1024px)",
+                "@media (width>=400px) and (width<=700px)",
+                "@media all and (color)",
+                "@supports ((a:b))",
+                "@container (width>=400px) and (width<=700px)",
+            ]) {
+                expect(
+                    transformSync(prelude + rule, { minify: false, beautify: false, removeComments: false }).code.replace(
+                        /\s+/g,
+                        "",
+                    ),
+                    prelude,
+                ).contains(prelude.replace(/\s+/g, ""));
+            }
+        });
+
         it("the whitespace around and, or #9.1", function () {
             const rule = "{.a{color:red}}";
 
@@ -224,8 +314,10 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
                 ["@container (width>1px) or (height>1px) or (width>5px)", "@container (width>1px) or (height>1px) or (width>5px)"],
                 ["@container (width>1px) or (height>1px) and (width>5px)"],
                 // not
-                ["@container foo not (width>1px)", "@container foo not (width>1px)"],
-                ["@container (width>1px) and (not (height>1px))", "@container (width>1px) and (not (height>1px))"],
+                ["@container foo not (width>1px)", "@container foo (width<=1px)"],
+                ["@container foo not style(--a:1)", "@container foo not style(--a:1)"],
+                ["@container (width>1px) and (not (height>1px))", "@container (width>1px) and (height<=1px)"],
+                ["@container (width>1px) and (not style(--a:1))", "@container (width>1px) and (not style(--a:1))"],
                 ["@container style(not (--a:1))", "@container style(not (--a:1))"],
                 ["@container (width>1px) and not (height>1px)"],
                 // the commas of a list
@@ -1329,7 +1421,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
                 },
             ).then((result) =>
                 expect(result.code).equals(
-                    `@import 'charset.css' layer(layer.one.two.three) supports((selector(h2>p)) and (font-tech(color-COLRv1)))screen and (width>=30em) and (width<=50em),tv and (all),all and (((30em<=width<=50em)) or (all));`,
+                    `@import 'charset.css' layer(layer.one.two.three) supports((selector(h2>p)) and (font-tech(color-COLRv1)))screen and (30em<=width<=50em),tv and (all),(30em<=width<=50em) or (all);`,
                 ),
             );
         });

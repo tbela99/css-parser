@@ -1048,7 +1048,7 @@ p {
                 ["@media (400px = width)", "@media (width=400px)"],
                 ["@media (1/1 <= aspect-ratio)", "@media (aspect-ratio>=1)"],
                 ["@media (3/1 <= aspect-ratio)", "@media (aspect-ratio>=3)"],
-                ["@media screen and (400px <= width) and (width <= 700px)", "@media screen and (width>=400px) and (width<=700px)"],
+                ["@media screen and (400px <= width) and (width <= 700px)", "@media screen and (400px<=width<=700px)"],
                 ["@media (400px <= width <= 700px)", "@media (400px<=width<=700px)"],
                 ["@media (400px < width)", "@media (width>400px)"],
                 ["@media (width < 400px)", "@media (width<400px)"],

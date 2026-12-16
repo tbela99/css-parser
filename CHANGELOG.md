@@ -23,8 +23,15 @@
 - [x] flexbox: the `-ms-` property is dropped when the rule contains the standard property: `-ms-flex-pack: -ms-foo; justify-content: center` is `justify-content:center`
 - [x] font-family: the quotes of the family names made of identifiers are removed: `font-family: "Segoe UI", serif` is `font-family:Segoe UI,serif`
 - [x] resolution: a resolution is rendered with its shortest unit, the result of a calculation included: `@media (min-resolution: 192dpi)` is `@media (resolution>=2x)`, `image-set(url(a.png) 96dpi)` is `image-set(url(a.png) 1x)`
+- [x] conditions: the conditions of `@media`, `@container`, `@supports`, `@when`, `@else` and `@import` are minified, in fast mode too:
+  - the negation of a comparison, or of a keyword: `not (width <= 1024px)` is `(width>1024px)`, `not all and (max-width: 1024px)` is `(width>1024px)`, `not (orientation: portrait)` is `(orientation:landscape)`, `not (hover: none)` is `(hover)`
+  - the double negations, the redundant parentheses, the duplicate operands: `not (not (color))`, `((color))` and `(color) and (color)` are `(color)`
+  - `all and (color)` is `(color)`, `not all, (color)` is `(color)`, `(min-color: 1)` is `(color)`
+  - a lower bound and an upper bound are merged in every at-rule, in any order: `screen and (max-width: 700px) and (min-width: 400px)` is `screen and (400px<=width<=700px)`
 
 ## Fix
+- [x] @container: two lower bounds, or two upper bounds were merged into an invalid range: `(width > 400px) and (width >= 700px)` was `(400px<width>=700px)`
+- [x] tokenizer: a name ends with `<`: the feature of `(width<700px)` was not parsed as an identifier
 - [x] selectors: an attribute value that is not an identifier was unquoted: `[tabindex="-1"]` was `[tabindex=-1]`, an invalid selector that browsers drop
 - [x] beautify: the whitespace after a function was dropped: `background: url(a.png) no-repeat` was `background: url(a.png)no-repeat`
 - [x] values: two tokens that are not separated by a whitespace were merged when a function was rendered as a name or a number, or when a comment was removed: `border: 1px rgb(255 0 0)solid` was `border:1px redsolid`, it is `border:1px red solid`. the arguments of the gradients and the values nested in `light-dark()`, `if()`, `style()` and `{}` are fixed too: `linear-gradient(rgb(255 0 0)10%, blue)` was `linear-gradient(red10%,blue)`

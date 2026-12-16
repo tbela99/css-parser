@@ -1383,7 +1383,7 @@ export class Tokenizer {
     /**
      * consume the code points of a name: the ident code points and the escapes. the name ends with the end of the
      * stream, a whitespace, or a delimiter (`:`, `{`, `}`, `(`, `)`, `[`, `]`, `;`, `!`, `/`, `#`, `*`, `=`, `~`,
-     * `|`, `^`, `$`, `,`, `>`, `.`, `+`)
+     * `|`, `^`, `$`, `,`, `<`, `>`, `.`, `+`)
      * @param parseInfo
      * @param position the position of the first code point to consume
      * @param offset the position of the start of the token
@@ -1441,6 +1441,7 @@ export class Tokenizer {
                     case TokenMap.CARET:
                     case TokenMap.DOLLAR:
                     case TokenMap.COMMA:
+                    case TokenMap.LOWERTHAN:
                     case TokenMap.GREATERTHAN:
                     case TokenMap.DOT:
                     case TokenMap.PLUS:

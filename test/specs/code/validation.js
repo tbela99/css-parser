@@ -387,7 +387,7 @@ html, body, div, span, applet, object, iframe,
                 { validation: true },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code)
-                    .equals(`@supports not (not (transform-origin:2px)) {
+                    .equals(`@supports (transform-origin:2px) {
  div {
   float: right
  }
