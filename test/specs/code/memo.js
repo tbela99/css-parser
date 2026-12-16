@@ -78,9 +78,27 @@ width: 10px;
             // declarations of .a and .b are not valid: they are dropped (lenient: false)
             expect(result.code).equals('.c{content:"x"}.d{content:"y"}');
             expect(result.errors.map((error) => [error.action, error.message, error.location])).deep.equals([
-                ["drop", "unexpected token", ["v.css", 2, 16]],
-                ["drop", "unexpected token", ["v.css", 5, 18]],
+                ["drop", "unexpected token '10px' in 'content'", ["v.css", 2, 16]],
+                ["drop", "unexpected token '10px' in 'content'", ["v.css", 5, 18]],
             ]);
+        });
+
+        it("the error names the unexpected token and the property #2.1", function () {
+            for (const [css, message] of [
+                ["background: rgb(255 0 0)solid no-repeat", "unexpected token 'solid' in 'background'"],
+                // the properties share a syntax, the second validation is found in the cache
+                ["margin-left: 1px solid; margin-right: 1px solid", "unexpected token 'solid' in 'margin-left'"],
+                ["color: red rgb(0 0 0)", "unexpected token 'rgb()' in 'color'"],
+                ["width: 5px, 6px", "unexpected token ',' in 'width'"],
+            ]) {
+                const { errors } = transformSync({ input: `.a{${css}}`, validation: true });
+
+                expect(errors[0].message, css).equals(message);
+
+                if (errors.length > 1) {
+                    expect(errors[1].message, css).equals("unexpected token 'solid' in 'margin-right'");
+                }
+            }
         });
 
         it("prefixed properties share the syntax of the standard property #3", function () {

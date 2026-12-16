@@ -36,12 +36,12 @@ function hwbvalues(arena, token) {
     t = components[2];
     // @ts-ignore
     let b = getNumber(arena, t);
-    // if (arena.dataTypes[components[1]] == EnumToken.NumberTokenType) {
-    w *= 100;
-    // }
-    // if (arena.dataTypes[components[2]] == EnumToken.NumberTokenType) {
-    b *= 100;
-    // }
+    if (arena.dataTypes[components[1]] === EnumToken.PercentageTokenType) {
+        w *= 100;
+    }
+    if (arena.dataTypes[components[2]] === EnumToken.PercentageTokenType) {
+        b *= 100;
+    }
     let a = null;
     if (components.length === 4) {
         // @ts-ignore

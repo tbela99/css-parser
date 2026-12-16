@@ -121,6 +121,28 @@ width: 10px;
             );
         });
 
+        it("a missing input source map file is logged, it does not reject", async function () {
+            const error = console.error;
+            const errors = [];
+
+            console.error = (...args) => errors.push(...args);
+
+            try {
+                const result = await transform(`.a{color:red}\n/*# sourceMappingURL=missing.css.map */`, {
+                    src: "a.css",
+                    sourcemap: true,
+                    load: () => Promise.reject(new Error("File not found")),
+                });
+
+                await new Promise((resolve) => setTimeout(resolve, 10));
+
+                expect(result.code.startsWith(".a{color:red}")).equals(true);
+                expect(errors.map(({ error }) => error.message)).deep.equals(["File not found"]);
+            } finally {
+                console.error = error;
+            }
+        });
+
         it("an input source map without sourcesContent is rendered #3", async () => {
             // the sources of the input map have no content: sourcesContent is null
             const map = {

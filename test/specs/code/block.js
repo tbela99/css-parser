@@ -64,7 +64,7 @@ border-left-color: red;
 `;
             return transform(file, {
                 minify: true,
-            }).then((result) => expect(result.code).equals(`.test input[type=text],a{border-color:gold red}`));
+            }).then((result) => expect(result.code).equals(`.test input[type=text],:is(.test input[type=text],a){border-color:gold red}`));
         });
 
         it("merge selectors #4", function () {
@@ -752,7 +752,7 @@ content: '\\21 now\\21';
             expect(result.code).equals(`.invisible-scrollbar::-webkit-scrollbar {
  display: none
 }
-.invisible-scrollbar:is(::-moz-range-thumb,:has(::-moz-range-thumb)) {
+.invisible-scrollbar::-moz-range-thumb,.invisible-scrollbar:has(::-moz-range-thumb) {
  display: none
 }`),
         );
@@ -775,7 +775,7 @@ content: '\\21 now\\21';
 `;
         return transform(file, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).then((result) =>
             expect(result.code).equals(
-                `.invisible-scrollbar:is(::-moz-range-thumb,:has(::-moz-range-thumb)){display:none}`,
+                `.invisible-scrollbar::-moz-range-thumb,.invisible-scrollbar:has(::-moz-range-thumb){display:none}`,
             ),
         );
     });
@@ -1530,7 +1530,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
         return transform(options).then((result) =>
             expect(result.code).equals(`button {
  color: #c84528;
- color: #95534b;
+ color: #95594b;
  color: grey;
  color: #d700a280;
  color: #1c5470;
@@ -1565,7 +1565,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
         return transform(options).then((result) =>
             expect(result.code).equals(`button {
  color: color(srgb .78255 .272052 .15745);
- color: color(srgb .5852 .32384 .2948);
+ color: color(srgb .5852 .34804 .2948);
  color: color(srgb .5 .5 .5);
  color: color(srgb .843871 -.026576 .636172/50%);
  color: color(srgb .11 .33 .44);

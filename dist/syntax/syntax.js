@@ -114,6 +114,40 @@ const renamedPrefixedProperties = new Map([
     ["-ms-flex-pack", ["justify-content", flexPackValues]],
 ]);
 /**
+ * the keywords of the properties of the 2009 flexbox syntax that are renamed, without their vendor prefix:
+ * `-webkit-box-pack: justify` is `justify-content: space-between`. the standard properties are the aliases of
+ * {@link pseudoAliasMap}. the other keywords are the same
+ */
+const legacyFlexboxValues = new Map([
+    ["box-align", flexAlignValues],
+    ["box-pack", flexPackValues],
+    [
+        "box-orient",
+        new Map([
+            ["horizontal", "row"],
+            ["inline-axis", "row"],
+            ["vertical", "column"],
+            ["block-axis", "column"],
+        ]),
+    ],
+    [
+        "box-direction",
+        new Map([
+            ["normal", "row"],
+            ["reverse", "row-reverse"],
+        ]),
+    ],
+    [
+        "box-lines",
+        new Map([
+            ["single", "nowrap"],
+            ["multiple", "wrap"],
+        ]),
+    ],
+    ["box-flex", new Map()],
+    ["box-ordinal-group", new Map()],
+]);
+/**
  * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
  */
 const renamedStandardNames = new Set([...renamedPrefixedProperties.values()].map((value) => value[0]));
@@ -1080,6 +1114,32 @@ function isIdentCodepoint(codepoint) {
     // -
     return codepoint === 0x2d || isDigit(codepoint) || isIdentStart(codepoint);
 }
+/**
+ * the index of the last code unit of an escape: the character that follows the backslash, or one to six hexadecimal
+ * digits followed by an optional whitespace, `\\31 ` is `1`. the whitespace ends the escape, it is not a separator
+ * @param codeAt the code unit at an index, NaN or undefined after the end
+ * @param position the index of the backslash
+ */
+function escapeEnd(codeAt, position) {
+    let end = position + 1;
+    if (!isHexDigit(codeAt(end))) {
+        return end;
+    }
+    while (end - position < 6 && isHexDigit(codeAt(end + 1))) {
+        end++;
+    }
+    if (isWhiteSpace(codeAt(end + 1))) {
+        end++;
+        // \r\n is a single whitespace
+        if (codeAt(end) === 0xd && codeAt(end + 1) === 0xa) {
+            end++;
+        }
+    }
+    return end;
+}
+function isHexDigit(codepoint) {
+    return (isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66));
+}
 const isIdent = memoize(function (name) {
     const j = name.length - 1;
     let i = 0;
@@ -1106,11 +1166,7 @@ const isIdent = memoize(function (name) {
         if (i + 1 > j) {
             return false;
         }
-        codepoint = name.charCodeAt(i + 1);
-        // if (!isIdentCodepoint(codepoint)) {
-        //     return false;
-        // }
-        i += String.fromCodePoint(codepoint).length;
+        i = escapeEnd((index) => name.charCodeAt(index), i);
         // if (i < j) {
         //     codepoint = name.charCodeAt(i) as number;
         //     if (!isIdentCodepoint(codepoint)) {
@@ -1122,9 +1178,11 @@ const isIdent = memoize(function (name) {
         i += codepoint < 0x80 ? 1 : String.fromCodePoint(codepoint).length;
         codepoint = name.charCodeAt(i);
         if (codepoint === REVERSE_SOLIDUS) {
-            i += codepoint < 0x80 ? 1 : String.fromCodePoint(codepoint).length;
-            codepoint = name.charCodeAt(i);
-            i += codepoint < 0x80 ? 1 : String.fromCodePoint(codepoint).length;
+            if (i + 1 > j) {
+                return false;
+            }
+            i = escapeEnd((index) => name.charCodeAt(index), i);
+            codepoint = 0;
             continue;
         }
         if (codepoint !== 0x2d && !isIdentCodepoint(codepoint)) {
@@ -1522,4 +1580,4 @@ function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true
     return angle;
 }
 
-export { angleUnits, dimensionUnits, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardNames, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };
+export { angleUnits, dimensionUnits, escapeEnd, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, legacyFlexboxValues, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardNames, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };

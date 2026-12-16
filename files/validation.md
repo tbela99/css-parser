@@ -41,7 +41,8 @@ console.debug((await transform(css)).code);
 ```ts
 
 
-import {transform, TransformOptions} from "@tbela99/css-parser";
+import {transform} from "@tbela99/css-parser";
+import type {TransformOptions} from "@tbela99/css-parser";
 
 const options: TransformOptions = {
 
@@ -98,7 +99,7 @@ console.debug((await transform(css, {lenient: false})).code);
 
 ## Validation errors
 
-Validation errors are returned with [parse result](../docs/interfaces/node.ParseResult.html) or [transform result](../docs/interfaces/node.TransformResult.html).
+Validation errors are returned with [parse result](../docs/interfaces/node.ParseResult.html) or [transform result](../docs/classes/node.TransformResult.html).
 Check the [typescript definition](../docs/interfaces/node.ErrorDescription.html) of ErrorDescription for more details.
 
 The `node` of an error is the token that is not valid, not the declaration, and its `location` (`[source, line, column]`) is the location of that token, so a linter can point to it:
@@ -134,7 +135,7 @@ The following example prints the validation state of each node, along with any v
 ```ts
 
 import {EnumToken, EnumAstNodeStatus, transformSync} from "@tbela99/css-parser";
-import type {AstArena, TransformSyncOptions, VisitorNodeMap, AstAtRule, AstRule, AstDeclaration} from "@tbela99/css-parser";
+import type {AstArena, TransformSyncOptions, VisitorSyncNodeMap, AstAtRule, AstRule, AstDeclaration} from "@tbela99/css-parser";
 
 const options: TransformSyncOptions = {
 
@@ -156,7 +157,7 @@ const options: TransformSyncOptions = {
             const node = arena.toObject(id);
             console.debug('>>> ' + node.nam, '\n state: ' + EnumAstNodeStatus[node.state], '\n errors:', node.errors)
         }
-    } as VisitorNodeMap
+    } as VisitorSyncNodeMap
 };
 
 const css = `
@@ -238,7 +239,7 @@ In the example below, the node's validation state is changed from `EnumAstNodeSt
 ```ts
 
 import {EnumAstNodeStatus, transformSync} from "@tbela99/css-parser";
-import type {AstArena, AstAtRule, TransformSyncOptions, VisitorNodeMap} from "@tbela99/css-parser";
+import type {AstArena, AstAtRule, TransformSyncOptions, VisitorSyncNodeMap} from "@tbela99/css-parser";
 
 
 const options: TransformSyncOptions = {
@@ -256,7 +257,7 @@ const options: TransformSyncOptions = {
                 node.state = EnumAstNodeStatus.ValidationFailed;
             }
         },
-    } as VisitorNodeMap
+    } as VisitorSyncNodeMap
 };
 
 const css = `

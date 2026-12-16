@@ -15235,7 +15235,7 @@
     		syntax: "<keyframe-selector># { <declaration-list> }"
     	},
     	"keyframe-selector": {
-    		syntax: "from | to | <percentage [0,100]>"
+    		syntax: "from | to | <percentage [0,100]> | <timeline-range-name> <percentage>"
     	},
     	"keyframes-name": {
     		syntax: "<custom-ident> | <string>"
@@ -16380,7 +16380,22 @@
     	":-moz-ui-valid": ":user-valid",
     	"::-moz-selection": "::selection",
     	"-webkit-grab": "grab",
-    	"-moz-grab": "grab"
+    	"-moz-grab": "grab",
+    	"-webkit-box": "flex",
+    	"-webkit-inline-box": "inline-flex",
+    	"-moz-box": "flex",
+    	"-moz-inline-box": "inline-flex",
+    	"-ms-flexbox": "flex",
+    	"-ms-inline-flexbox": "inline-flex",
+    	"-moz-inline-stack": "inline-block",
+    	"-webkit-fill-available": "stretch",
+    	"-moz-box-align": "align-items",
+    	"-moz-box-direction": "flex-direction",
+    	"-moz-box-flex": "flex-grow",
+    	"-moz-box-lines": "flex-flow",
+    	"-moz-box-ordinal-group": "order",
+    	"-moz-box-orient": "flex-direction",
+    	"-moz-box-pack": "justify-content"
     };
     var vendorExtensions = {
     	webkit: [
@@ -18631,8 +18646,11 @@
                     arena.dataTypes[l] = exports.EnumToken.NaNTokenType;
                     return l;
                 }
-                if (lType !== rType) {
-                    arena.dataTypes[l] = exports.EnumToken.NegativeInfinityTokenType;
+                // Infinity * -Infinity is -Infinity, -Infinity * -Infinity is Infinity. the sign of a sum is the sign of
+                // its left operand: -Infinity - Infinity is -Infinity
+                if (op === exports.EnumToken.Mul) {
+                    arena.dataTypes[l] =
+                        lType === rType ? exports.EnumToken.InfinityTokenType : exports.EnumToken.NegativeInfinityTokenType;
                 }
                 return l;
             }
@@ -18654,7 +18672,8 @@
                 }
                 return defaultReturn();
             }
-            if (sign === -1) {
+            // Infinity * -1 is -Infinity, Infinity + -1 is Infinity
+            if (sign === -1 && op === exports.EnumToken.Mul) {
                 arena.dataTypes[l] =
                     lType === exports.EnumToken.InfinityTokenType
                         ? exports.EnumToken.NegativeInfinityTokenType
@@ -18679,6 +18698,13 @@
                     return l;
                 }
                 return defaultReturn();
+            }
+            // 1 - Infinity is -Infinity, -1 * Infinity is -Infinity
+            if (isNumber && (op === exports.EnumToken.Sub || (op === exports.EnumToken.Mul && sign < 0))) {
+                arena.dataTypes[r] =
+                    rType === exports.EnumToken.InfinityTokenType
+                        ? exports.EnumToken.NegativeInfinityTokenType
+                        : exports.EnumToken.InfinityTokenType;
             }
             return isNumber || value === 0 ? r : defaultReturn();
         }
@@ -18963,7 +18989,11 @@
                 return [
                     name === "asin" || name === "acos" || name === "atan"
                         ? tokenAt(arena, exports.EnumToken.AngleTokenType, value[0], computed, "rad")
-                        : tokenAt(arena, numbers.has(name) ? exports.EnumToken.NumberTokenType : arena.dataTypes[value[0]], value[0], computed),
+                        : tokenAt(arena, numbers.has(name) ? exports.EnumToken.NumberTokenType : arena.dataTypes[value[0]], value[0], computed, 
+                        // `abs(-1px)` is `1px`
+                        name === "abs" && arena.unit[value[0]] !== 0
+                            ? arena.resolveString(arena.unit[value[0]])
+                            : undefined),
                 ];
             }
             case "hypot": {
@@ -18974,7 +19004,10 @@
                 let ref = chi[0];
                 for (let i = 0; i < chi.length; i++) {
                     const val = getValue$1(arena, chi[i]);
-                    if (Number.isNaN(val)) {
+                    // the arguments have the same type and the same unit: `hypot(3px, 4em)` is not computed
+                    if (Number.isNaN(val) ||
+                        arena.dataTypes[chi[i]] !== arena.dataTypes[ref] ||
+                        arena.unit[chi[i]] !== arena.unit[ref]) {
                         return null;
                     }
                     all.push(val);
@@ -18997,7 +19030,10 @@
                             arena.dataTypes[t] === exports.EnumToken.CommentTokenType) {
                             continue;
                         }
-                        if (arena.dataTypes[t] !== typ) {
+                        // the units are the same: `mod(5px, 3em)` is not computed. the angles of atan2() are converted
+                        if (arena.dataTypes[t] !== typ ||
+                            (arena.unit[t] !== arena.unit[first] &&
+                                (name !== "atan2" || typ !== exports.EnumToken.AngleTokenType))) {
                             return null;
                         }
                     }
@@ -19097,19 +19133,20 @@
                         return [ret];
                     }
                     if (name === "round") {
-                        let val = getValue$1(arena, values[0]);
-                        let val2 = getValue$1(arena, values[1]);
-                        if (strategy == null || strategy === "down") {
-                            val = val - (val % val2);
+                        // the step is 1 when it is omitted, the value is a number
+                        if (values.length === 1 && isDimensionType(arena.dataTypes[values[0]])) {
+                            return null;
                         }
-                        else {
-                            val =
-                                strategy === "to-zero"
-                                    ? Math.trunc(val / val2) * val2
-                                    : strategy === "nearest"
-                                        ? Math.round(val / val2) * val2
-                                        : Math.ceil(val / val2) * val2;
-                        }
+                        const step = values.length === 1 ? 1 : Math.abs(getValue$1(arena, values[1]));
+                        const quotient = getValue$1(arena, values[0]) / step;
+                        // `nearest` is the default strategy
+                        const val = (strategy === "up"
+                            ? Math.ceil(quotient)
+                            : strategy === "down"
+                                ? Math.floor(quotient)
+                                : strategy === "to-zero"
+                                    ? Math.trunc(quotient)
+                                    : Math.round(quotient)) * step;
                         const result = arena.clone(values[0], true);
                         setNumericValue(arena, result, val);
                         arena.copyLocation(result, token);
@@ -19756,12 +19793,12 @@
         t = components[2];
         // @ts-ignore
         let b = getNumber(arena, t);
-        // if (arena.dataTypes[components[1]] == EnumToken.NumberTokenType) {
-        w *= 100;
-        // }
-        // if (arena.dataTypes[components[2]] == EnumToken.NumberTokenType) {
-        b *= 100;
-        // }
+        if (arena.dataTypes[components[1]] === exports.EnumToken.PercentageTokenType) {
+            w *= 100;
+        }
+        if (arena.dataTypes[components[2]] === exports.EnumToken.PercentageTokenType) {
+            b *= 100;
+        }
         let a = null;
         if (components.length === 4) {
             // @ts-ignore
@@ -20052,7 +20089,8 @@
             const gray = wNorm / (wNorm + bNorm);
             return [Math.round(gray * 10000) / 10000, Math.round(gray * 10000) / 10000, Math.round(gray * 10000) / 10000];
         }
-        const hPrime = (h % 360) / 60;
+        // the hue is an angle: -120deg and 600deg are 240deg
+        const hPrime = (((h % 360) + 360) % 360) / 60;
         const x = 1 - Math.abs((hPrime % 2) - 1);
         let rChroma = 0;
         let gChroma = 0;
@@ -20114,7 +20152,8 @@
         const sNorm = s / 100;
         const lNorm = l / 100;
         const chroma = (1 - Math.abs(2 * lNorm - 1)) * sNorm;
-        const hPrime = h / 60;
+        // the hue is an angle: -120deg and 600deg are 240deg
+        const hPrime = (((h % 360) + 360) % 360) / 60;
         const x = chroma * (1 - Math.abs((hPrime % 2) - 1));
         let rTmp = 0;
         let gTmp = 0;
@@ -20908,6 +20947,15 @@
             (white - epsilon < lightness && lightness < white + epsilon));
     }
     /**
+     * the hue of an hsl or hwb color that is gray, black or white is powerless: it is a missing component
+     * @param colorSpace
+     * @param color
+     */
+    function isPowerlessHue(colorSpace, color) {
+        return ((colorSpace === "hsl" && (color[1] <= 0.001 || color[2] <= 0.001 || color[2] >= 99.999)) ||
+            (colorSpace === "hwb" && color[1] + color[2] >= 99.999));
+    }
+    /**
      * Compute color mix
      * @param arena
      * @param args
@@ -21016,6 +21064,10 @@
                 totalPercentage += percentages.at(-1);
             }
         }
+        // no color: `color-mix(in srgb)`
+        if (colors.length === 0) {
+            return null;
+        }
         // normalize percentages
         if (missingPercentageCount > 0) {
             let normalizedTotalPercentages = totalPercentage > 1 ? 0 : 1 - totalPercentage;
@@ -21075,7 +21127,8 @@
             if ((stack[stack.length - 1].color[0] === 0 &&
                 arena.dataTypes[colorComponents[0][offset1]] === exports.EnumToken.IdenTokenType &&
                 arena.resolveString(arena.stringValue[colorComponents[0][offset1]]) === "none") ||
-                arena.flags[colorComponents[0][0]] & exports.EnumAstNodeStatus.PowerlessColorComponent) {
+                arena.flags[colorComponents[0][0]] & exports.EnumAstNodeStatus.PowerlessColorComponent ||
+                isPowerlessHue(colorSpace, stack[stack.length - 1].color)) {
                 stack[stack.length - 1].color[0] = stack[stack.length - 2].color[0];
             }
             if ((stack[stack.length - 1].color[1] === 0 &&
@@ -21111,7 +21164,8 @@
             if ((r2.color[0] === 0 &&
                 arena.dataTypes[colorComponents[currentIndex][offset1]] === exports.EnumToken.IdenTokenType &&
                 arena.resolveString(arena.stringValue[colorComponents[currentIndex][offset1]]) === "none") ||
-                arena.flags[colorComponents[currentIndex][offset1]] & exports.EnumAstNodeStatus.PowerlessColorComponent) {
+                arena.flags[colorComponents[currentIndex][offset1]] & exports.EnumAstNodeStatus.PowerlessColorComponent ||
+                isPowerlessHue(colorSpace, r2.color)) {
                 r2.color[0] = r1.color[0];
             }
             if ((r2.color[1] === 0 &&
@@ -21129,15 +21183,11 @@
                 r2.color[2] = r1.color[2];
             }
             if (hueInterpolationMethod != null) {
-                let hueIndex = 2;
-                let multiplier = 1;
-                if (colorSpace === "hwb" || colorSpace === "hsl") {
-                    hueIndex = 0;
-                    multiplier = 360;
-                }
-                const [h1, h2] = interpolateHue(hueInterpolationMethod, r1.color[hueIndex] * multiplier, r2.color[hueIndex] * multiplier);
-                r1.color[hueIndex] = h1 / multiplier;
-                r2.color[hueIndex] = h2 / multiplier;
+                // the hue is in degrees
+                const hueIndex = colorSpace === "hwb" || colorSpace === "hsl" ? 0 : 2;
+                const [h1, h2] = interpolateHue(hueInterpolationMethod, r1.color[hueIndex], r2.color[hueIndex]);
+                r1.color[hueIndex] = h1;
+                r2.color[hueIndex] = h2;
             }
             mult1 = r1.color[3] ?? 1;
             mult2 = r2.color[3] ?? 1;
@@ -21190,11 +21240,7 @@
             case "oklab":
             case "oklch":
                 if (colorSpace === "hsl" || colorSpace === "hwb") {
-                    // @ts-ignore
-                    if (values[2] < 0) {
-                        // @ts-ignore
-                        values[2] += 360;
-                    }
+                    values[0] = ((values[0] % 360) + 360) % 360;
                 }
                 else if (colorSpace === "lch" || colorSpace === "oklch") {
                     // @ts-ignore
@@ -21398,8 +21444,10 @@
             [names[1]]: getValue(arena, gExp, converted, names[1]),
             [names[2]]: getValue(arena, bExp, converted, names[2]),
             // @ts-ignore
-            alpha: getValue(arena, aExp == null
-                ? numberToken(arena, 1, bExp)
+            alpha: getValue(arena, 
+            // the alpha of the origin color when it is omitted
+            aExp == null
+                ? arena.clone(values.alpha, true)
                 : arena.dataTypes[aExp] === exports.EnumToken.IdenTokenType &&
                     arena.resolveString(arena.stringValue[aExp]) === "none"
                     ? numberToken(arena, 0, aExp)
@@ -21442,6 +21490,11 @@
                 if (colorSpace in colorRange) {
                     // @ts-ignore
                     value *= colorRange[colorSpace][component].at(-1);
+                }
+                else if (arena.colorType[converted] === exports.ColorType.HSL ||
+                    arena.colorType[converted] === exports.ColorType.HWB) {
+                    // the channel keywords `s`, `l`, `w` and `b` are numbers between 0 and 100: 50% is 50
+                    value *= 100;
                 }
             }
             return numberToken(arena, value, t);
@@ -21511,13 +21564,16 @@
         return token;
     }
     /**
-     * convert a number token to a percentage (in place)
+     * convert a number between 0 and 100 to a percentage (in place)
      * @param arena
      * @param token
      */
     function toPercentage(arena, token) {
-        arena.numericValue[token] = getNumber(arena, token) * 100;
-        arena.dataTypes[token] = exports.EnumToken.PercentageTokenType;
+        if (arena.dataTypes[token] === exports.EnumToken.NumberTokenType) {
+            arena.numericValue[token] = getNumber(arena, token);
+            arena.setFraction(token, null);
+            arena.dataTypes[token] = exports.EnumToken.PercentageTokenType;
+        }
     }
 
     /**
@@ -25352,7 +25408,7 @@
         /* 1377 types/integrity-modifier */ () => seq([fn("integrity", seq([leaf("string")], [0]))], [0]),
         /* 1378 types/isolation-mode */ () => seq([kws(["auto", "isolate"])], [0]),
         /* 1379 types/keyframe-block */ () => interpreted,
-        /* 1380 types/keyframe-selector */ () => seq([alt([seq([kw("from")], [0]), seq([kw("to")], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], false)], [0])])], [0]),
+        /* 1380 types/keyframe-selector */ () => seq([alt([seq([kw("from")], [0]), seq([kw("to")], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], false)], [0]), seq([ref(1165), leaf("percentage")], [0, 0])])], [0]),
         /* 1381 types/keyframes-name */ () => seq([alt([seq([leaf("custom-ident")], [0]), seq([leaf("string")], [0])])], [0]),
         /* 1382 types/layer-name */ () => seq([leaf("ident"), opt(rep(seq([seq([str("."), leaf("ident")], [0, 0])], [0]), true))], [0, 1]),
         /* 1383 types/layout-box */ () => seq([alt([seq([ref(1616)], [0]), seq([kw("margin-box")], [0])])], [0]),
@@ -26830,7 +26886,9 @@
                 case exports.EnumToken.ChildCombinatorTokenType:
                 case exports.EnumToken.NextSiblingCombinatorTokenType:
                 case exports.EnumToken.SubsequentSiblingCombinatorTokenType:
-                    if (!nested) {
+                // a selector is missing before the comma: `,a`
+                case exports.EnumToken.CommaTokenType:
+                    if (!nested || arena.dataTypes[stream[i]] === exports.EnumToken.CommaTokenType) {
                         return {
                             success: false,
                             errors: [
@@ -26924,24 +26982,8 @@
                 case exports.EnumToken.CommentTokenType:
                 case exports.EnumToken.CDOCOMMTokenType:
                     break;
+                // `&` is allowed in every selector: outside of a nested rule, it is `:scope`
                 case exports.EnumToken.NestingSelectorTokenType:
-                    if (!nested && !options.nestedRule) {
-                        return {
-                            success: false,
-                            errors: [
-                                {
-                                    action: "drop",
-                                    message: `Nesting selector is not allowed`,
-                                    node: token,
-                                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
-                                    location: [
-                                        options.source.file,
-                                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(token)),
-                                    ],
-                                },
-                            ],
-                        };
-                    }
                     break;
                 case exports.EnumToken.Plus:
                     arena.dataTypes[token] = exports.EnumToken.NextSiblingCombinatorTokenType;
@@ -35266,7 +35308,76 @@
         }
         return result;
     }
+    /**
+     * `-ms-grid-column-span: 2` is the number of columns, `grid-column-end: 2` is a line: the value is `span 2`.
+     * the css-wide keywords are kept
+     * @param arena
+     * @param node
+     */
+    function spanValue(arena, node) {
+        const tokens = arena.tokens(node);
+        if (tokens.length === 0 ||
+            tokens.some((t) => arena.dataTypes[t] === exports.EnumToken.IdenTokenType)) {
+            return;
+        }
+        arena.setTokenList(node, [
+            arena.createToken(exports.EnumToken.IdenTokenType, "span"),
+            arena.createToken(exports.EnumToken.WhitespaceTokenType),
+            ...tokens,
+        ]);
+    }
+    /**
+     * a vendor prefixed name: `-webkit-box`. `-apple-system` is the name of a font, `-foo-bar` a custom identifier
+     */
+    const vendorPrefix = /^-(?:webkit|moz|ms|o|khtml)-(.+)$/i;
+    /**
+     * the properties whose value contains names that are not keywords: `animation: -webkit-foo 1s` is the name of a
+     * `@keyframes` rule
+     */
+    const customNames = new Set(["animation", "animation-name", "font", "font-family"]);
+    /**
+     * the shorthands that set the standard properties of the 2009 flexbox syntax
+     */
+    const flexboxShorthands = {
+        "align-items": "place-items",
+        "justify-content": "place-content",
+        "flex-direction": "flex-flow",
+        "flex-grow": "flex",
+    };
+    /**
+     * the keyword of a declaration, lower case. null when the value is not a single keyword, `!important` excluded
+     * @param arena
+     * @param node
+     */
+    function singleKeyword(arena, node) {
+        const token = arena.firstToken[node];
+        const next = token === 0 ? 0 : arena.nextSibling[token];
+        return token !== 0 &&
+            arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
+            (next === 0 || arena.dataTypes[next] === exports.EnumToken.ImportantTokenType)
+            ? arena.resolveString(arena.lowerStringId(arena.stringValue[token]))
+            : null;
+    }
+    /**
+     * true if a declaration of a property precedes the declaration
+     * @param arena
+     * @param node
+     * @param name
+     */
+    function hasPrevious(arena, node, name) {
+        for (let sibling = arena.previousSibling[node]; sibling !== 0; sibling = arena.previousSibling[sibling]) {
+            if (arena.dataTypes[sibling] === exports.EnumToken.DeclarationNodeType &&
+                arena.stringEquals(arena.name[sibling], name)) {
+                return true;
+            }
+        }
+        return false;
+    }
     class ComputePrefixFeature {
+        /**
+         * the declarations that keep their vendor prefix, see {@link legacyFlexbox}
+         */
+        kept = new Set();
         get ordering() {
             return 0;
         }
@@ -35284,13 +35395,17 @@
          *
          * @param arena
          * @param node
+         * @param options
          */
-        run(arena, node) {
+        run(arena, node, options) {
             if (arena.flags[node] &
                 (exports.EnumAstNodeStatus.Disallowed | exports.EnumAstNodeStatus.Invalid | exports.EnumAstNodeStatus.Malformed)) {
                 return null;
             }
             const typ = arena.dataTypes[node];
+            if (typ === exports.EnumToken.RuleNodeType || typ === exports.EnumToken.AtRuleNodeType) {
+                this.legacyFlexbox(arena, node);
+            }
             if (typ === exports.EnumToken.RuleNodeType) {
                 // inlined: arena.setSelector(node, replacePseudo(splitRule(arena.resolveString(arena.name[node]))).reduce((acc, curr, index) => acc + (index > 0 ? "," : "") + curr.join(""), ""))
                 arena.name[node] = arena.internString(replacePseudo(splitRule(arena.resolveString(arena.name[node]))).reduce((acc, curr, index) => acc + (index > 0 ? "," : "") + curr.join(""), ""));
@@ -35301,29 +35416,41 @@
                 }
             }
             else if (typ === exports.EnumToken.DeclarationNodeType) {
+                if (this.kept.delete(node)) {
+                    return node;
+                }
                 const name = arena.resolveString(arena.name[node]);
                 if (name.charAt(0) === "-") {
                     const match = name.match(/^-([^-]+)-(.+)$/);
                     if (match != null) {
-                        let nam = match[2];
-                        if (!(nam in config$1.declarations)) {
-                            if (name in pseudoAliasMap) {
-                                nam = pseudoAliasMap[name];
-                            }
+                        let nam = name in pseudoAliasMap && pseudoAliasMap[name] in config$1.declarations
+                            ? pseudoAliasMap[name]
+                            : match[2];
+                        // `-ms-grid-row: 1` is `grid-row: 1`, unless it follows the number of rows: the shorthand would reset it
+                        if ((name === "-ms-grid-row" || name === "-ms-grid-column") &&
+                            !hasPrevious(arena, node, nam.replace("start", "end"))) {
+                            nam = match[2];
                         }
                         if (nam in config$1.declarations) {
                             arena.name[node] = arena.internString(nam);
+                            if (name === "-ms-grid-row-span" || name === "-ms-grid-column-span") {
+                                spanValue(arena, node);
+                            }
                         }
                     }
                 }
+                const property = arena.resolveString(arena.lowerStringId(arena.name[node]));
+                const keywords = !customNames.has(property);
                 let hasPrefix = false;
                 // inlined: arena.walkValues(node)
                 for (const value of new ValueWalker(arena, node)) {
                     const typ = arena.dataTypes[value];
+                    const isFunction = typ !== exports.EnumToken.ParensTokenType && funcLike.includes(typ);
+                    if (!isFunction && (typ !== exports.EnumToken.IdenTokenType || !keywords)) {
+                        continue;
+                    }
                     const val = arena.resolveString(arena.stringValue[value]);
-                    if ((typ === exports.EnumToken.IdenTokenType ||
-                        (typ !== exports.EnumToken.ParensTokenType && funcLike.includes(typ))) &&
-                        val.match(/^-([^-]+)-(.+)$/) != null) {
+                    if (vendorPrefix.test(val)) {
                         if (val.endsWith("-gradient")) {
                             if (regMatchLinearGradient.test(val)) {
                                 this.webkitLinearToLinearGradient(arena, value);
@@ -35342,15 +35469,31 @@
                     }
                 }
                 if (hasPrefix) {
+                    const changes = [];
                     // inlined: arena.walkValues(node)
                     for (const value of new ValueWalker(arena, node)) {
-                        if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType ||
-                            funcLike.includes(arena.dataTypes[value])) {
-                            const match = arena.resolveString(arena.stringValue[value]).match(/^-([^-]+)-(.+)$/);
+                        const isFunction = funcLike.includes(arena.dataTypes[value]);
+                        if (isFunction || (keywords && arena.dataTypes[value] === exports.EnumToken.IdenTokenType)) {
+                            const val = arena.resolveString(arena.stringValue[value]);
+                            const match = val.match(vendorPrefix);
                             if (match != null) {
-                                // inlined: arena.setStr(value, match[2])
-                                arena.stringValue[value] = arena.internString(match[2]);
+                                const name = pseudoAliasMap[val.toLowerCase() + (isFunction ? "()" : "")] ?? match[1];
+                                changes.push([value, arena.stringValue[value], arena.dataTypes[value]]);
+                                // `-webkit-calc()` is tokenized as an unknown function
+                                if (isFunction && equalsIgnoreCase(name, "calc")) {
+                                    arena.dataTypes[value] = exports.EnumToken.MathFunctionTokenType;
+                                }
+                                // inlined: arena.setStr(value, …)
+                                arena.stringValue[value] = arena.internString(name);
                             }
+                        }
+                    }
+                    // a value that has no standard equivalent keeps its prefix: `-webkit-baseline-middle`
+                    const syntax = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, property);
+                    if (syntax != null && !isValidDeclarationValue(arena, syntax, node, options)) {
+                        for (const [value, id, type] of changes) {
+                            arena.stringValue[value] = id;
+                            arena.dataTypes[value] = type;
                         }
                     }
                 }
@@ -35373,6 +35516,70 @@
                 }
             }
             return node;
+        }
+        /**
+         * rename the properties of the 2009 flexbox syntax in a rule: `-webkit-box-pack: justify` is
+         * `justify-content: space-between`. a property is dropped when the rule contains the standard property.
+         * `-webkit-box-orient` and `-webkit-box-direction` are a single `flex-direction`
+         * @param arena
+         * @param rule
+         */
+        legacyFlexbox(arena, rule) {
+            const legacy = [];
+            const names = new Map();
+            for (let child = arena.firstChild[rule]; child !== 0; child = arena.nextSibling[child]) {
+                if (arena.dataTypes[child] !== exports.EnumToken.DeclarationNodeType ||
+                    arena.flags[child] &
+                        (exports.EnumAstNodeStatus.Disallowed | exports.EnumAstNodeStatus.Invalid | exports.EnumAstNodeStatus.Malformed)) {
+                    continue;
+                }
+                const name = arena.resolveString(arena.lowerStringId(arena.name[child]));
+                names.set(name, child);
+                if (/^-(?:webkit|moz)-box-/.test(name) && legacyFlexboxValues.has(name.replace(vendorPrefix, "$1"))) {
+                    legacy.push(child);
+                }
+            }
+            for (const node of legacy) {
+                const name = arena.resolveString(arena.lowerStringId(arena.name[node]));
+                const property = name.replace(vendorPrefix, "$1");
+                const standard = pseudoAliasMap[name];
+                if (names.has(standard) || names.has(flexboxShorthands[standard])) {
+                    arena.detach(node);
+                    continue;
+                }
+                const token = arena.firstToken[node];
+                const keyword = singleKeyword(arena, node);
+                let value = keyword === null ? null : (legacyFlexboxValues.get(property).get(keyword) ?? null);
+                if (standard === "flex-direction") {
+                    const prefix = name.slice(0, name.indexOf("box-"));
+                    const orient = names.get(prefix + "box-orient");
+                    const direction = names.get(prefix + "box-direction");
+                    if (orient !== undefined) {
+                        value = legacyFlexboxValues.get("box-orient").get(singleKeyword(arena, orient) ?? "") ?? null;
+                        if (value !== null && direction !== undefined && singleKeyword(arena, direction) === "reverse") {
+                            value += "-reverse";
+                        }
+                    }
+                    // not a known keyword: `-webkit-box-orient: var(--a)` is not a flex-direction
+                    if (value === null) {
+                        this.kept.add(node);
+                        continue;
+                    }
+                }
+                if (value !== null) {
+                    arena.stringValue[token] = arena.internString(value);
+                }
+                else if (property === "box-ordinal-group") {
+                    // the first group is 1, the initial order is 0
+                    if (arena.dataTypes[token] !== exports.EnumToken.NumberTokenType) {
+                        this.kept.add(node);
+                        continue;
+                    }
+                    arena.numericValue[token]--;
+                }
+                arena.name[node] = arena.internString(standard);
+                names.set(standard, node);
+            }
         }
         /**
          * Convert -webkit-linear-gradient to linear-gradient syntax
@@ -35520,6 +35727,10 @@
             }
             else if (key === "right bottom left top") {
                 replacements.push(arena.createToken(exports.EnumToken.IdenTokenType, "to"), arena.createToken(exports.EnumToken.WhitespaceTokenType), arena.createToken(exports.EnumToken.IdenTokenType, "top"), arena.createToken(exports.EnumToken.WhitespaceTokenType), arena.createToken(exports.EnumToken.IdenTokenType, "left"));
+            }
+            // the direction is not known, or the gradient is radial: the gradient is not converted
+            if (type === "" || replacements.length === 0) {
+                return;
             }
             tokens.splice(0, i, ...replacements);
             let checkStop = true;
@@ -35966,14 +36177,60 @@
         return false;
     }
     /**
+     * replace the variables that are declared after the declaration of the variable that references them:
+     * `--a: var(--b); --b: red`. a circular reference is not replaced
+     * @param arena
+     * @param info
+     * @param variableScope
+     * @param stack the declarations of the variables that are being resolved
+     */
+    function resolveVariable(arena, info, variableScope, stack) {
+        if (!stack.includes(info.node) && hasReplaceableVariable(arena, info.node, variableScope)) {
+            stack.push(info.node);
+            replace(arena, info.node, variableScope, null, stack);
+            stack.pop();
+        }
+    }
+    /**
+     * the declaration of a variable is important
+     * @param arena
+     * @param node
+     */
+    function isImportant(arena, node) {
+        for (let token = arena.lastToken[node]; token !== 0; token = arena.previousSibling[token]) {
+            if (arena.dataTypes[token] === exports.EnumToken.ImportantTokenType) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * a copy of the value of a variable. `!important` applies to the declaration of the variable, it is not a part of its
+     * value: `--a: red !important` is `red`
+     * @param arena
+     * @param node
+     */
+    function cloneVariableValue(arena, node) {
+        const tokens = arena.tokens(node);
+        if (isImportant(arena, node)) {
+            while (tokens.length > 0 &&
+                (arena.dataTypes[tokens[tokens.length - 1]] === exports.EnumToken.ImportantTokenType ||
+                    arena.dataTypes[tokens[tokens.length - 1]] === exports.EnumToken.WhitespaceTokenType)) {
+                tokens.pop();
+            }
+        }
+        return tokens.map((t) => arena.clone(t, true));
+    }
+    /**
      * replace the variables of a declaration with their values
      * @param arena
      * @param node
      * @param variableScope
      * @param replacedVariables records the variables that are replaced
+     * @param stack the declarations of the variables that are being resolved, see {@link resolveVariable}
      * @returns true if a variable is replaced
      */
-    function replace(arena, node, variableScope, replacedVariables = null) {
+    function replace(arena, node, variableScope, replacedVariables = null, stack = []) {
         let replaced = false;
         // inlined: arena.walkValues(node)
         for (const value of new ValueWalker(arena, node)) {
@@ -35990,8 +36247,9 @@
         // inlined: arena.walkValues(node)
         for (const value of new ValueWalker(arena, node)) {
             const info = getReplaceableVariable(arena, value, variableScope);
-            if (info != null) {
-                arena.replaceToken(value, ...arena.tokens(info.node).map((t) => arena.clone(t, true)));
+            if (info != null && info.node !== node) {
+                resolveVariable(arena, info, variableScope, stack);
+                arena.replaceToken(value, ...cloneVariableValue(arena, info.node));
                 // the value of the variable contains an hdr color: the declaration is lowered, see Features.LOWER_HDR_COLORS
                 arena.flags[node] |= arena.flags[info.node] & exports.EnumAstNodeStatus.HdrColor;
                 replacedVariables?.add(info);
@@ -36307,6 +36565,15 @@
                 const name = arena.resolveString(arena.name[node]);
                 // css variable
                 if (name.startsWith("--")) {
+                    const previous = variableScope.get(name);
+                    // an important declaration is not overridden: `:root{--a:red!important}:root{--a:blue}`
+                    if (isRoot &&
+                        previous?.globalScope &&
+                        arena.name[previous.node] !== 0 &&
+                        isImportant(arena, previous.node) &&
+                        !isImportant(arena, node)) {
+                        continue;
+                    }
                     // the last declaration wins
                     const info = {
                         globalScope: isRoot,
@@ -36877,7 +37144,6 @@
         }
         const tokens = arena.tokens(declaration);
         return matchAllSyntaxes(arena, parsed, createValidationContext(arena, tokens), {
-            ...options,
             source: validationSource,
         }).success;
     }
@@ -37316,7 +37582,7 @@
             try {
                 for (const parameter of definition.parameters) {
                     const value = resolve(arena, values.get(parameter.name), descendant);
-                    if (value === null || !matchesType(arena, parameter.syntax, value, this.options)) {
+                    if (value === null || !matchesType(arena, parameter.syntax, value)) {
                         return undefined;
                     }
                 }
@@ -37326,7 +37592,7 @@
                 }
                 const result = substitute(arena, definition.result, scope, descendant);
                 // an invalid result or a result that does not match the return type: the call is left as is
-                if (result === null || !matchesType(arena, definition.returns, result, this.options)) {
+                if (result === null || !matchesType(arena, definition.returns, result)) {
                     return undefined;
                 }
                 return result;
@@ -38070,7 +38336,7 @@
         declarePrivates(arena, definition.node, scope);
         for (const parameter of definition.parameters) {
             const value = resolve(arena, application.args.get(parameter.name), false);
-            if (value === null || !matchesType(arena, parameter.syntax, value, options)) {
+            if (value === null || !matchesType(arena, parameter.syntax, value)) {
                 return false;
             }
             // the value of a typed argument is computed on the element the mixin is applied to
@@ -38168,7 +38434,7 @@
         // the arguments are evaluated in the context of the `@apply` rule
         const caller = new MixinScope([{ privates: new Map(), relation: SELF }], new MixinApplication(reference.name, properties, null, null), new Set());
         const scope = new MixinScope([{ privates: new Map(), relation: SELF }], application, collectMasked(arena, definition.node));
-        if (!bindParameters(arena, definition, reference.args, caller, scope, state.options)) {
+        if (!bindParameters(arena, definition, reference.args, caller, scope)) {
             state.pending.add(definition.node);
             return null;
         }
@@ -45598,6 +45864,36 @@
         return acc;
     }
     /**
+     * index of the parenthesis that closes the function of a selector part: `:not(.a)[b]`. -1 when it is not closed
+     * @param part
+     */
+    function functionEnd(part) {
+        let depth = 0;
+        for (let i = part.indexOf("("); i !== -1 && i < part.length; i++) {
+            switch (part.charCodeAt(i)) {
+                case 0x5c:
+                    i++;
+                    break;
+                case 0x28:
+                    depth++;
+                    break;
+                case 0x29:
+                    if (--depth === 0) {
+                        return i;
+                    }
+                    break;
+            }
+        }
+        return -1;
+    }
+    /**
+     * true if the selector part is `:is()`. the part may contain other selectors: `:is(.a,.b)[c]`
+     * @param part
+     */
+    function isIsFunction(part) {
+        return part != null && part.startsWith(":is(") && functionEnd(part) === part.length - 1;
+    }
+    /**
      * true if the selector part is a simple selector that can be moved into `:is()`: it is not a combinator, a whitespace
      * (descendant combinator), the nesting selector or a pseudo-element (a pseudo-element is not allowed in `:is()`)
      * @param part
@@ -45610,18 +45906,134 @@
             !/^:(before|after|first-line|first-letter)$/i.test(part));
     }
     /**
+     * the specificity of a complex selector, as a number: two selectors have the same specificity when the numbers are
+     * equal. `&` is counted apart, its specificity is the specificity of the parent rule
+     * @param selector
+     */
+    function selectorSpecificity(selector) {
+        const codeAt = (index) => selector.charCodeAt(index);
+        const length = selector.length;
+        let result = 0;
+        let i = 0;
+        // the index that follows a name
+        const skipName = (position) => {
+            while (position < length && isIdentCodepoint(codeAt(position))) {
+                position = codeAt(position) === 0x5c ? escapeEnd(codeAt, position) + 1 : position + 1;
+            }
+            return position;
+        };
+        while (i < length) {
+            const code = codeAt(i);
+            // #
+            if (code === 0x23) {
+                result += SPECIFICITY_ID;
+                i = skipName(i + 1);
+            }
+            // .
+            else if (code === 0x2e) {
+                result += SPECIFICITY_CLASS;
+                i = skipName(i + 1);
+            }
+            // [
+            else if (code === 0x5b) {
+                let quote = 0;
+                result += SPECIFICITY_CLASS;
+                while (++i < length && (quote !== 0 || codeAt(i) !== 0x5d)) {
+                    if (codeAt(i) === 0x5c) {
+                        i++;
+                    }
+                    else if (quote !== 0) {
+                        quote = codeAt(i) === quote ? 0 : quote;
+                    }
+                    else if (codeAt(i) === 0x22 || codeAt(i) === 0x27) {
+                        quote = codeAt(i);
+                    }
+                }
+                i++;
+            }
+            // &
+            else if (code === 0x26) {
+                result += SPECIFICITY_NESTING;
+                i++;
+            }
+            // :
+            else if (code === 0x3a) {
+                const element = codeAt(i + 1) === 0x3a;
+                const start = element ? i + 2 : i + 1;
+                i = skipName(start);
+                const name = selector.slice(start, i).toLowerCase();
+                let args = "";
+                if (codeAt(i) === 0x28) {
+                    const end = functionEnd(selector.slice(i));
+                    args = end === -1 ? selector.slice(i + 1) : selector.slice(i + 1, i + end);
+                    i = end === -1 ? length : i + end + 1;
+                }
+                if (name === "where") {
+                    continue;
+                }
+                if (element || /^(before|after|first-line|first-letter)$/.test(name)) {
+                    result += SPECIFICITY_TYPE;
+                }
+                else if (!/^(is|not|has|matches|-webkit-any|-moz-any)$/.test(name)) {
+                    result += SPECIFICITY_CLASS;
+                    if (/^nth-(last-)?child$/.test(name)) {
+                        // `:nth-child(2n of .a)`
+                        args = args.match(/\sof\s+(.*)$/is)?.[1] ?? "";
+                    }
+                    else if (!/^host(-context)?$/.test(name)) {
+                        args = "";
+                    }
+                }
+                // the most specific argument
+                if (args !== "" && name !== "part") {
+                    result += splitRule(args).reduce((acc, curr) => Math.max(acc, selectorSpecificity(curr.join(""))), 0);
+                }
+            }
+            // a type selector
+            else if (isIdentCodepoint(code)) {
+                i = skipName(i);
+                // `svg|a`: the namespace is not a type selector
+                if (codeAt(i) !== 0x7c || codeAt(i + 1) === 0x7c) {
+                    result += SPECIFICITY_TYPE;
+                }
+            }
+            else {
+                i++;
+            }
+        }
+        return result;
+    }
+    const SPECIFICITY_TYPE = 1;
+    const SPECIFICITY_CLASS = 0x400;
+    const SPECIFICITY_ID = 0x100000;
+    const SPECIFICITY_NESTING = 0x40000000;
+    /**
+     * true if the selectors have the same specificity. the specificity of `:is()` is the specificity of its most specific
+     * argument: `.a:is(#b,.c)` is not `.a#b,.a.c`, the specificity of `.a.c` is lower
+     * @param selectors
+     */
+    function hasSameSpecificity(selectors) {
+        if (selectors.length < 2) {
+            return true;
+        }
+        const specificity = selectorSpecificity(selectors[0]);
+        return selectors.every((selector, index) => index === 0 || selectorSpecificity(selector) === specificity);
+    }
+    /**
      * factor the common prefix of the selectors of a rule into `:is()`. the selectors are relative to the common prefix,
      * see {@link optimizeSelector}: `["&"]` is the prefix itself, `["&", ".a"]` is a compound selector (`.foo.a`),
      * `["&", " ", ".a"]` a descendant selector (`.foo .a`) and `[">", ".a"]` a child selector (`.foo>.a`).
      *
-     * - `.foo.a,.foo.b` -> `.foo:is(.a,.b)`. `.foo,.foo.b` -> `.foo:is(*,.b)`
+     * - `.foo.a,.foo.b` -> `.foo:is(.a,.b)`
      * - `.foo .a,.foo .b` -> `.foo :is(.a,.b)`, `.foo>.a,.foo>.b` -> `.foo>:is(.a,.b)`
      *
      * the selectors are factored only when the suffixes are compound selectors joined to the prefix with the same
-     * combinator: `.foo .a .b,.foo .c` is not `.foo :is(.a .b,.c)`. null when the selectors cannot be factored
+     * combinator: `.foo .a .b,.foo .c` is not `.foo :is(.a .b,.c)`, and have the same specificity. null when
+     * the selectors cannot be factored, or when the result is not shorter than the selector
      * @param optimized
+     * @param length the length of the selector
      */
-    function factorSelector(optimized) {
+    function factorSelector(optimized, length) {
         const prefix = optimized.optimized;
         if (prefix.length === 0 ||
             !prefix.every((part) => part === " " || isCompoundPart(part) || combinators.includes(part))) {
@@ -45652,9 +46064,11 @@
                 return null;
             }
             combinator = current;
-            members.push(compound.join(""));
+            // `.a.b,.a:is(c,d)` is `.a:is(.b,c,d)`
+            members.push(compound.length === 1 && isIsFunction(compound[0]) ? compound[0].slice(4, -1) : compound.join(""));
         }
-        return prefix.join("") + combinator + ":is(" + members.join(",") + ")";
+        const result = prefix.join("") + combinator + ":is(" + members.join(",") + ")";
+        return result.length < length && hasSameSpecificity(members) ? result : null;
     }
     /**
      * Apply minification rules to the ast tree
@@ -45934,9 +46348,9 @@
                             const optimized = arena.optimized.get(node);
                             wrapper = arena.cloneNode(node);
                             arena.optimized.set(wrapper, arena.optimized.get(node));
-                            // inlined: arena.setSelector(wrapper, optimized.optimized[0])
-                            arena.name[wrapper] = arena.internString(optimized.optimized[0]);
-                            arena.raw.set(wrapper, [[optimized.optimized[0]]]);
+                            // inlined: arena.setSelector(wrapper, optimized.optimized.join(""))
+                            arena.name[wrapper] = arena.internString(optimized.optimized.join(""));
+                            arena.raw.set(wrapper, [optimized.optimized.slice()]);
                             // inlined: arena.setTokens(wrapper)
                             arena.setTokenList(wrapper, []);
                             // inlined: arena.setSelector(node, optimized.selector.reduce(reducer, []).join(","))
@@ -45959,7 +46373,9 @@
                                     ")";
                                 const sel2 = optimized.selector.reduce((acc, curr) => (acc.length > 0 ? acc + "," : "") + optimized.optimized[0] + curr.join(""), "");
                                 // inlined: arena.setSelector(node, sel1.length < sel2.length ? sel1 : sel2)
-                                arena.name[node] = arena.internString(sel1.length < sel2.length ? sel1 : sel2);
+                                arena.name[node] = arena.internString(sel1.length < sel2.length && hasSameSpecificity(optimized.selector.map((parts) => parts.join("")))
+                                    ? sel1
+                                    : sel2);
                                 // inlined: arena.setTokens(node)
                                 arena.setTokenList(node, []);
                             }
@@ -45975,8 +46391,8 @@
                         }
                     }
                     else if (arena.optimized.get(node)?.match) {
-                        const sel = factorSelector(arena.optimized.get(node));
-                        if (sel != null && sel.length < arena.resolveString(arena.name[node]).length) {
+                        const sel = factorSelector(arena.optimized.get(node), arena.stringLength(arena.name[node]));
+                        if (sel != null) {
                             // inlined: arena.setSelector(node, sel)
                             arena.name[node] = arena.internString(sel);
                             // inlined: arena.setTokens(node)
@@ -45989,7 +46405,9 @@
                             const sel1 = optimized.optimized[0] + ":is(" + optimized.selector.reduce(reducer, []).join(",") + ")";
                             const sel2 = optimized.selector.reduce((acc, curr) => (acc.length > 0 ? acc + "," : "") + optimized.optimized[0] + curr.join(""), "");
                             // inlined: arena.setSelector(node, sel1.length < sel2.length ? sel1 : sel2)
-                            arena.name[node] = arena.internString(sel1.length < sel2.length ? sel1 : sel2);
+                            arena.name[node] = arena.internString(sel1.length < sel2.length && hasSameSpecificity(optimized.selector.map((parts) => parts.join("")))
+                                ? sel1
+                                : sel2);
                             // inlined: arena.setTokens(node)
                             arena.setTokenList(node, []);
                         }
@@ -46153,67 +46571,149 @@
         return false;
     }
     /**
-     * Optimize selector
+     * the selectors `:is()` is replaced by, when it is the last part of a selector: `a:is(.b,.c)` is `a.b,a.c`. null when
+     * they do not match the same elements:
+     *
+     * - a complex selector is not relative to the part that precedes `:is()`: `.a:is(.b .c)` is not `.a.b .c`
+     * - a type selector must be the first part of a compound selector: `.a:is(b)` is not `.ab`, `&b` is not valid
+     * - in a nested rule, `& ` is added before a selector that does not contain `&`: `:is(&.b,.c)` is not `&.b,.c`
+     * - the selectors have the same specificity, see {@link hasSameSpecificity}
+     * @param part the parts that precede `:is()`
+     * @param rules the selectors of `:is()`
+     * @param nested the selector is the selector of a nested rule
+     */
+    function expandIs(part, rules, nested) {
+        const last = part.at(-1);
+        const isCompound = (rule) => rule.every((token) => token !== " " && !combinators.includes(token));
+        if (!hasSameSpecificity(rules.map((rule) => rule.join("")))) {
+            return null;
+        }
+        if (last === undefined) {
+            const count = nested ? rules.filter((rule) => rule.join("").includes("&")).length : 0;
+            return !nested || (count === 0 ? rules.every(isCompound) : count === rules.length) ? rules : null;
+        }
+        if (!rules.every(isCompound)) {
+            return null;
+        }
+        if (last === " " || combinators.includes(last)) {
+            return rules.map((rule) => part.concat(rule));
+        }
+        return rules.every((rule) => rule.length > 0 && ".#[:&".includes(rule[0].charAt(0)))
+            ? rules.map((rule) => part.concat(last === "&" && rule[0] === "&" ? rule.slice(1) : rule))
+            : null;
+    }
+    /**
+     * true if a part of the selector that is not the first part contains `&`: `.a &`, `&.a:not(&.b)`. `&` is the parent of
+     * the rule: the parts of the selector cannot be moved into the selector of another rule. `.a &,.a .b` is not
+     * `.a{&,.b}`
      * @param selector
+     * @param start index of the first part tested
+     */
+    function hasNestingSelector(selector, start) {
+        for (let i = start; i < selector.length; i++) {
+            const code = selector[i].charCodeAt(0);
+            // `&` is a part, or it is in the arguments of a function: `:not(&)`
+            if ((code === 0x26 && i > 0) || (code === 0x3a && selector[i].includes("&"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * true if the rule is nested in a rule, directly or in an at-rule
+     * @param arena
+     * @param node
+     */
+    function isNestedRule(arena, node) {
+        let parent = arena.parents[node];
+        while (arena.dataTypes[parent] === exports.EnumToken.AtRuleNodeType) {
+            parent = arena.parents[parent];
+        }
+        return arena.dataTypes[parent] === exports.EnumToken.RuleNodeType;
+    }
+    /**
+     * Optimize a single selector that does not end with `:is()`.
+     * do not inline it in {@link optimizeSelector}: V8 (node 26+) deoptimizes the function in a loop, which is slower
+     * @param current
      *
      * @private
      */
-    function optimizeSelector(selector) {
+    function optimizeSingleSelector(current) {
+        let end = current.length;
+        while (end > 0 && (current[end - 1] === " " || combinators.includes(current[end - 1]))) {
+            end--;
+        }
+        const optimized = [];
+        const remainder = [];
+        let i = end > 1 && current[0] === "&" && current[1] === " " ? 2 : 0;
+        for (; i < end; i++) {
+            optimized.push(current[i]);
+        }
+        for (i = current[end] === "&" && current[end + 1] === " " ? end + 2 : end; i < current.length; i++) {
+            remainder.push(current[i]);
+        }
+        return {
+            match: false,
+            optimized,
+            selector: [remainder],
+            reducible: false,
+        };
+    }
+    /**
+     * Optimize selector
+     * @param selector
+     * @param nested the selector is the selector of a nested rule
+     *
+     * @private
+     */
+    function optimizeSelector(selector, nested = false) {
         if (selector.length === 0) {
             return null;
         }
-        if (selector.length === 1) {
-            const current = selector[0];
-            const last = current.at(-1);
-            if (last == null || !last.startsWith(":is(")) {
-                let end = current.length;
-                while (end > 0 && (current[end - 1] === " " || combinators.includes(current[end - 1]))) {
-                    end--;
+        // outside of a nested rule, `&` is `:scope`: `& .b` is not `.b`
+        if (!nested) {
+            for (const parts of selector) {
+                if (parts[0] === "&") {
+                    return null;
                 }
-                const optimized = current.slice(0, end);
-                if (optimized[0] === "&" && optimized[1] === " ") {
-                    optimized.splice(0, 2);
-                }
-                const remainder = current.slice(end);
-                return {
-                    match: false,
-                    optimized,
-                    selector: [remainder[0] === "&" && remainder[1] === " " ? remainder.slice(2) : remainder],
-                    reducible: false,
-                };
             }
         }
-        const map = new Set();
-        selector = selector
-            .reduce((acc, curr) => {
-            // @ts-ignore
-            if (curr.length > 0 && curr.at(-1).startsWith(":is(")) {
-                // @ts-ignore
-                const rules = splitRule(curr.at(-1).slice(4, -1)).map((x) => {
-                    if (x[0] === "&" && x.length > 1) {
-                        return x.slice(x[1] === " " ? 2 : 1);
-                    }
-                    return x;
-                });
-                const part = curr.slice(0, -1);
-                for (const rule of rules) {
-                    acc.push(part.concat(rule));
+        if (selector.length === 1) {
+            if (hasNestingSelector(selector[0], 0)) {
+                return null;
+            }
+            if (!isIsFunction(selector[0].at(-1))) {
+                return optimizeSingleSelector(selector[0]);
+            }
+        }
+        // plain loops: the array callbacks caused repeated deoptimizations
+        const seen = new Set();
+        const selectors = [];
+        let k = 0;
+        for (const current of selector) {
+            const rules = isIsFunction(current.at(-1))
+                ? expandIs(current.slice(0, -1), splitRule(current[current.length - 1].slice(4, -1)), nested)
+                : null;
+            const count = rules === null ? 1 : rules.length;
+            for (let n = 0; n < count; n++) {
+                const parts = rules === null ? current : rules[n];
+                const str = parts.join("");
+                if (seen.has(str)) {
+                    continue;
                 }
-                return acc;
+                if (hasNestingSelector(parts, 0)) {
+                    return null;
+                }
+                seen.add(str);
+                selectors.push(parts);
+                // the length of the shortest selector
+                if (k === 0 || (parts.length !== 0 && parts.length < k)) {
+                    k = parts.length;
+                }
             }
-            acc.push(curr);
-            return acc;
-        }, [])
-            .filter((x) => {
-            const str = x.join("");
-            if (map.has(str)) {
-                return false;
-            }
-            map.add(str);
-            return true;
-        });
+        }
+        selector = selectors;
         const optimized = [];
-        const k = selector.reduce((acc, curr) => acc === 0 ? curr.length : curr.length === 0 ? acc : Math.min(acc, curr.length), 0);
         let i = 0;
         let j;
         let match;
@@ -46309,6 +46809,107 @@
         };
     }
     /**
+     * true if the selector part separates two compound selectors: a whitespace or a combinator. `|` is the namespace
+     * separator of a type selector
+     * @param part
+     */
+    function isSelectorSeparator(part) {
+        return part === " " || (part !== undefined && part !== "|" && combinators.includes(part));
+    }
+    /**
+     * the selector that represents `&` in a compound selector: the selector of the parent rule, or `:is()` when the selector
+     * cannot be part of the compound selector
+     * @param parents the selectors of the parent rule
+     * @param start `&` is the first part of the selector
+     * @param first `&` is the first part of the compound selector
+     */
+    function nestingSelector(parents, start, first) {
+        const selector = parents.map((parent) => parent.join("")).join(",");
+        if (parents.length === 1 &&
+            // `.a .b` is followed by the other parts: `.a .b:hover`. `.c .a .b` is not `.c :is(.a .b)`
+            (start || !parents[0].some(isSelectorSeparator)) &&
+            // a type selector is the first part of a compound selector: `.c:is(a)`
+            (first || ".#[:".includes(selector.charAt(0)))) {
+            return selector;
+        }
+        return ":is(" + selector + ")";
+    }
+    /**
+     * replace the nesting selectors `&` of the parts of a selector
+     * @param parents the selectors of the parent rule
+     * @param selector the parts of the selector
+     */
+    function replaceNesting(parents, selector) {
+        // the type selector is the first part of the compound selector: `&b` is `b&`
+        if (selector.length > 1 && selector[0] === "&" && /^[^.#[:&*+>~| ]/.test(selector[1])) {
+            selector = [selector[1], "&", ...selector.slice(2)];
+        }
+        return selector
+            .map((part, index) => {
+            if (part === "&") {
+                return nestingSelector(parents, index === 0, index === 0 || isSelectorSeparator(selector[index - 1]));
+            }
+            // the arguments of a function: `:not(&)`, `:has(> &)`
+            if (part.charCodeAt(0) !== 0x3a || !part.includes("&")) {
+                return part;
+            }
+            const start = part.indexOf("(") + 1;
+            const end = functionEnd(part);
+            return (part.slice(0, start) +
+                splitRule(part.slice(start, end))
+                    .map((argument) => argument.length === 1 && argument[0] === "&"
+                    ? parents.map((parent) => parent.join("")).join(",")
+                    : replaceNesting(parents, argument))
+                    .join(",") +
+                part.slice(end));
+        })
+            .join("");
+    }
+    /**
+     * resolve the selectors of a nested rule against the selectors of the parent rule:
+     *
+     * - a selector that does not contain `&` is relative to the parent: `.a{.b{…}}` is `.a .b`, `.a{>.b{…}}` is `.a>.b`
+     * - `&` is replaced by the selector of the parent, or by `:is()` when the parent has several selectors or when its
+     *   selector cannot be part of the compound selector: `.a .b{.c &{…}}` is `.c :is(.a .b)`
+     * - the descendants of the parent that are compound selectors and have the same specificity are grouped:
+     *   `.a{.b,.c{…}}` is `.a :is(.b,.c)`
+     * @param parents the selectors of the parent rule
+     * @param selectors the selectors of the nested rule
+     * @internal
+     */
+    function expandSelector(parents, selectors) {
+        const result = [];
+        // the descendants that have the same specificity, by specificity: they are grouped in `:is()`
+        const descendants = new Map();
+        for (const selector of selectors) {
+            let parts = selector;
+            if (parts[0] !== "&" && !hasNestingSelector(parts, 0)) {
+                parts = isSelectorSeparator(parts[0]) ? ["&", ...parts] : ["&", " ", ...parts];
+            }
+            if (parts[0] === "&" && parts[1] === " " && parts.length > 2 && parts.slice(2).every(isCompoundPart)) {
+                const descendant = parts.slice(2).join("");
+                const specificity = selectorSpecificity(descendant);
+                const group = descendants.get(specificity);
+                if (group === undefined) {
+                    descendants.set(specificity, { index: result.length, selectors: [descendant] });
+                    result.push("");
+                }
+                else {
+                    group.selectors.push(descendant);
+                }
+                continue;
+            }
+            result.push(replaceNesting(parents, parts));
+        }
+        for (const { index, selectors } of descendants.values()) {
+            result[index] =
+                nestingSelector(parents, true, true) +
+                    " " +
+                    (selectors.length === 1 ? selectors[0] : ":is(" + selectors.join(",") + ")");
+        }
+        return result.join(",");
+    }
+    /**
      * Split selector string
      * @param buffer
      *
@@ -46366,6 +46967,15 @@
                 }
                 continue;
             }
+            // &: a part
+            if (code === 0x26) {
+                if (start !== -1) {
+                    group.push(buffer.slice(start, i));
+                    start = -1;
+                }
+                group.push("&");
+                continue;
+            }
             // : ::
             if (code === 0x3a) {
                 if (start !== -1) {
@@ -46382,7 +46992,7 @@
             }
             // \: the escaped character
             if (code === 0x5c) {
-                i++;
+                i = escapeEnd((index) => buffer.charCodeAt(index), i);
                 continue;
             }
             // ( [: the part ends with the matching ) ]
@@ -46566,6 +47176,14 @@
         }
         if (eq([["&"]], match)) {
             return null;
+        }
+        // the selectors relative to the common prefix must not contain `&`
+        for (const selectors of [selector1, selector2]) {
+            for (const selector of selectors) {
+                if (hasNestingSelector(selector, match[0].length)) {
+                    return null;
+                }
+            }
         }
         const reducer = reduceSelector.bind({ match });
         // @ts-ignore
@@ -46963,10 +47581,10 @@
         }
         const optimized = ((options.features ?? exports.Features.DEFAULT) & exports.Features.OPTIMIZE_SELECTORS) === 0
             ? null
-            : optimizeSelector(splitRule(arena.resolveString(arena.name[result])));
+            : optimizeSelector(splitRule(arena.resolveString(arena.name[result])), isNestedRule(arena, node1));
         if (optimized?.match) {
-            const sel = factorSelector(optimized);
-            if (sel != null && sel.length < arena.resolveString(arena.name[result]).length) {
+            const sel = factorSelector(optimized, arena.stringLength(arena.name[result]));
+            if (sel != null) {
                 // inlined: arena.setSelector(result, sel)
                 arena.name[result] = arena.internString(sel);
                 // inlined: arena.setTokens(result)
@@ -47069,7 +47687,7 @@
                 continue;
             }
             if (code === 0x5c) {
-                i++;
+                i = escapeEnd((index) => codes[index], i);
                 continue;
             }
             // ( [: the part ends with the matching ) ]
@@ -47211,7 +47829,7 @@
             }
             // \: the escaped character
             if (code === 0x5c) {
-                i++;
+                i = escapeEnd((index) => arena.stringCodeAt(id, index), i);
                 continue;
             }
             // ( [: the part ends with the matching ) ]
@@ -47268,6 +47886,10 @@
      * @param node2
      */
     function mayMatchSelectors(arena, node1, node2) {
+        // outside of a nested rule, `&` is `:scope`: the selectors are not relative to a parent rule
+        if (arena.stringCodeAt(arena.name[node1], 0) === 0x26 && !isNestedRule(arena, node2)) {
+            return false;
+        }
         if (!firstPart(arena, node1, firstPart1) || !firstPart(arena, node2, firstPart2)) {
             return false;
         }
@@ -47542,51 +48164,20 @@
             arena.raw.set(node, splitRule(arena.resolveString(arena.name[node])));
         }
         const raw = arena.raw.get(node);
-        const singleSelectorWithoutIs = raw.length === 1 && (raw[0].at(-1) == null || !raw[0].at(-1).startsWith(":is("));
+        const singleSelectorWithoutIs = raw.length === 1 && !isIsFunction(raw[0].at(-1));
         let optimized = optimizeSelector(singleSelectorWithoutIs
             ? raw
-            : raw.map((curr) => curr.slice()));
+            : raw.map((curr) => curr.slice()), isNestedRule(arena, node));
         if (optimized != null) {
             arena.optimized.set(node, optimized);
         }
         if (optimized != null && optimized.match && optimized.reducible && optimized.selector.length > 1) {
-            for (const selector of optimized.selector) {
-                if (selector.length > 1 &&
-                    selector[0] === "&" &&
-                    (combinators.includes(selector[1]) || !/^[a-zA-Z:]/.test(selector[1]))) {
-                    const all = new Array(Math.max(selector.length - 1, 0));
-                    let write = 0;
-                    for (let read = 1; read < selector.length; read++) {
-                        all[write++] = selector[read];
-                    }
-                    selector.length = 0;
-                    for (let index = 0; index < write; index++) {
-                        selector[index] = all[index];
-                    }
-                }
-            }
-            const unique = new Set();
-            const reduced = optimized.selector.reduce((acc, curr) => {
-                const sig = curr.join("");
-                if (!unique.has(sig)) {
-                    if (acc.length > 0) {
-                        acc.push(",");
-                    }
-                    unique.add(sig);
-                    for (const c of curr) {
-                        acc.push(c);
-                    }
-                }
-                return acc;
-            }, []);
-            const raw = [
-                [optimized.optimized[0], reduced.length === 1 ? reduced.join("") : ":is("].concat(reduced).concat(")"),
-            ];
-            const sel = raw[0].join("");
-            if (sel.length < arena.resolveString(arena.name[node]).length) {
+            // `a.b,a.c` -> `a:is(.b,.c)`
+            const sel = factorSelector(optimized, arena.stringLength(arena.name[node]));
+            if (sel != null) {
                 // inlined: arena.setSelector(node, sel)
                 arena.name[node] = arena.internString(sel);
-                arena.raw.set(node, raw);
+                arena.raw.set(node, splitRule(sel));
                 // inlined: arena.setTokens(node)
                 arena.setTokenList(node, []);
             }
@@ -51162,120 +51753,18 @@
                     if (typ === exports.EnumToken.RuleNodeType) {
                         const rule = child;
                         const ruleSel = this.resolveString(this.name[rule]);
-                        if (!ruleSel.includes("&")) {
-                            const selRule = splitRule(ruleSel);
-                            const arSelf = splitRule(sel)
-                                .filter((r) => r.every((t) => t !== ":before" && t !== ":after" && !t.startsWith("::")))
-                                .reduce((acc, curr) => acc.concat([curr.join("")]), [])
-                                .join(",");
-                            if (arSelf.length === 0) {
-                                this.detach(rule);
-                                child = next;
-                                continue;
-                            }
-                            for (let i1 = 0; i1 < selRule.length; i1++) {
-                                const arr = selRule[i1];
-                                combinators.includes(arr[0].charAt(0)) ? arr.unshift(arSelf) : arr.unshift(arSelf, " ");
-                            }
-                            // inlined: this.setSelector(rule, selRule .reduce((acc: string[], curr: string[]) => { acc.push(curr.join("")); return acc; }, <string[]>[]) .join(","))
-                            this.name[rule] = this.internString(selRule
-                                .reduce((acc, curr) => {
-                                acc.push(curr.join(""));
-                                return acc;
-                            }, [])
-                                .join(","));
+                        // pseudo elements cannot be used with '&'
+                        // https://www.w3.org/TR/css-nesting-1/#example-7145ff1e
+                        const rules = splitRule(sel).filter((r) => r.every((t) => t !== ":before" && t !== ":after" && !t.startsWith("::")));
+                        if (rules.length === 0) {
+                            this.detach(rule);
+                            child = next;
+                            continue;
                         }
-                        else {
-                            let childSelectorCompound = [];
-                            let withCompound = [];
-                            let withoutCompound = [];
-                            // pseudo elements cannot be used with '&'
-                            // https://www.w3.org/TR/css-nesting-1/#example-7145ff1e
-                            const rules = splitRule(sel).filter((r) => r.every((t) => t !== ":before" && t !== ":after" && !t.startsWith("::")));
-                            const parentSelector = !sel.includes("&");
-                            if (rules.length === 0) {
-                                this.detach(rule);
-                                child = next;
-                                continue;
-                            }
-                            for (const sel of this.raw.get(rule) ?? splitRule(ruleSel)) {
-                                const s = sel.join("");
-                                if (s.includes("&") || parentSelector) {
-                                    if (s.indexOf("&", 1) === -1) {
-                                        if (s.at(0) === "&") {
-                                            if (s.at(1) === " ") {
-                                                childSelectorCompound.push(s.slice(2));
-                                            }
-                                            else {
-                                                if (s === "&" || parentSelector) {
-                                                    withCompound.push(s);
-                                                }
-                                            }
-                                        }
-                                        else {
-                                            withoutCompound.push(s);
-                                        }
-                                    }
-                                    else {
-                                        withCompound.push(s);
-                                    }
-                                }
-                            }
-                            const selectors = [];
-                            const selector = rules.length > 1
-                                ? ":is(" + rules.map((a) => a.join("")).join(",") + ")"
-                                : rules[0].join("");
-                            if (childSelectorCompound.length > 0) {
-                                if (childSelectorCompound.length === 1) {
-                                    selectors.push(this.replaceCompound("& " + childSelectorCompound[0].trim(), selector));
-                                }
-                                else {
-                                    selectors.push(this.replaceCompound("& :is(" +
-                                        childSelectorCompound.reduce((acc, curr) => acc + (acc.length > 0 ? "," : "") + curr.trim(), "") +
-                                        ")", selector));
-                                }
-                            }
-                            if (withCompound.length > 0) {
-                                if (withCompound.every((t) => t[0] === "&" && t.indexOf("&", 1) === -1)) {
-                                    withoutCompound.push(...withCompound.map((t) => t.slice(1)));
-                                    withCompound.length = 0;
-                                }
-                            }
-                            if (withoutCompound.length > 0) {
-                                if (withoutCompound.length === 1) {
-                                    const useIs = rules.length === 1 &&
-                                        selector.match(/^[a-zA-Z.:]/) != null &&
-                                        selector.includes(" ") &&
-                                        withoutCompound.length === 1 &&
-                                        withoutCompound[0].match(/^[a-zA-Z]+$/) != null;
-                                    const compound = useIs ? ":is(&)" : "&";
-                                    selectors.push(this.replaceCompound(rules.length === 1
-                                        ? useIs
-                                            ? withoutCompound[0] + ":is(&)"
-                                            : selector.match(/^[.:]/) && withoutCompound[0].match(/^[a-zA-Z]+$/)
-                                                ? withoutCompound[0] + compound
-                                                : compound + withoutCompound[0]
-                                        : withoutCompound[0].match(/^[a-zA-Z:]+$/)
-                                            ? withoutCompound[0].trim() + compound
-                                            : "&" +
-                                                (withoutCompound[0].match(/^\S+$/)
-                                                    ? withoutCompound[0].trim()
-                                                    : ":is(" + withoutCompound[0].trim() + ")"), selector));
-                                }
-                                else {
-                                    selectors.push(this.replaceCompound("&:is(" +
-                                        withoutCompound.reduce((acc, curr) => acc + (acc.length > 0 ? "," : "") + curr.trim(), "") +
-                                        ")", selector));
-                                }
-                            }
-                            if (withCompound.length > 0) {
-                                if (withCompound.length === 1) {
-                                    selectors.push(this.replaceCompound(withCompound[0], selector));
-                                }
-                            }
-                            // inlined: this.setSelector(rule, selectors.reduce((acc, curr) => (curr.length == 0 ? acc : acc + (acc.length > 0 ? "," : "") + curr), ""))
-                            this.name[rule] = this.internString(selectors.reduce((acc, curr) => (curr.length === 0 ? acc : acc + (acc.length > 0 ? "," : "") + curr), ""));
-                        }
+                        this.name[rule] = this.internString(expandSelector(rules, splitRule(ruleSel)));
+                        // the selector was replaced
+                        this.raw.delete(rule);
+                        this.optimized.delete(rule);
                         place(rule);
                         this.expandRule(rule, parent, before);
                     }
@@ -51520,6 +52009,40 @@
         ["-ms-flex-item-align", ["align-self", flexAlignValues]],
         ["-ms-flex-line-pack", ["align-content", flexPackValues]],
         ["-ms-flex-pack", ["justify-content", flexPackValues]],
+    ]);
+    /**
+     * the keywords of the properties of the 2009 flexbox syntax that are renamed, without their vendor prefix:
+     * `-webkit-box-pack: justify` is `justify-content: space-between`. the standard properties are the aliases of
+     * {@link pseudoAliasMap}. the other keywords are the same
+     */
+    const legacyFlexboxValues = new Map([
+        ["box-align", flexAlignValues],
+        ["box-pack", flexPackValues],
+        [
+            "box-orient",
+            new Map([
+                ["horizontal", "row"],
+                ["inline-axis", "row"],
+                ["vertical", "column"],
+                ["block-axis", "column"],
+            ]),
+        ],
+        [
+            "box-direction",
+            new Map([
+                ["normal", "row"],
+                ["reverse", "row-reverse"],
+            ]),
+        ],
+        [
+            "box-lines",
+            new Map([
+                ["single", "nowrap"],
+                ["multiple", "wrap"],
+            ]),
+        ],
+        ["box-flex", new Map()],
+        ["box-ordinal-group", new Map()],
     ]);
     /**
      * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
@@ -52488,6 +53011,32 @@
         // -
         return codepoint === 0x2d || isDigit(codepoint) || isIdentStart(codepoint);
     }
+    /**
+     * the index of the last code unit of an escape: the character that follows the backslash, or one to six hexadecimal
+     * digits followed by an optional whitespace, `\\31 ` is `1`. the whitespace ends the escape, it is not a separator
+     * @param codeAt the code unit at an index, NaN or undefined after the end
+     * @param position the index of the backslash
+     */
+    function escapeEnd(codeAt, position) {
+        let end = position + 1;
+        if (!isHexDigit$1(codeAt(end))) {
+            return end;
+        }
+        while (end - position < 6 && isHexDigit$1(codeAt(end + 1))) {
+            end++;
+        }
+        if (isWhiteSpace(codeAt(end + 1))) {
+            end++;
+            // \r\n is a single whitespace
+            if (codeAt(end) === 0xd && codeAt(end + 1) === 0xa) {
+                end++;
+            }
+        }
+        return end;
+    }
+    function isHexDigit$1(codepoint) {
+        return (isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66));
+    }
     const isIdent$1 = memoize(function (name) {
         const j = name.length - 1;
         let i = 0;
@@ -52514,11 +53063,7 @@
             if (i + 1 > j) {
                 return false;
             }
-            codepoint = name.charCodeAt(i + 1);
-            // if (!isIdentCodepoint(codepoint)) {
-            //     return false;
-            // }
-            i += String.fromCodePoint(codepoint).length;
+            i = escapeEnd((index) => name.charCodeAt(index), i);
             // if (i < j) {
             //     codepoint = name.charCodeAt(i) as number;
             //     if (!isIdentCodepoint(codepoint)) {
@@ -52530,9 +53075,11 @@
             i += codepoint < 0x80 ? 1 : String.fromCodePoint(codepoint).length;
             codepoint = name.charCodeAt(i);
             if (codepoint === REVERSE_SOLIDUS) {
-                i += codepoint < 0x80 ? 1 : String.fromCodePoint(codepoint).length;
-                codepoint = name.charCodeAt(i);
-                i += codepoint < 0x80 ? 1 : String.fromCodePoint(codepoint).length;
+                if (i + 1 > j) {
+                    return false;
+                }
+                i = escapeEnd((index) => name.charCodeAt(index), i);
+                codepoint = 0;
                 continue;
             }
             if (codepoint !== 0x2d && !isIdentCodepoint(codepoint)) {
@@ -54091,6 +54638,13 @@
                         codepoint === 0x2029) {
                         return 0;
                     }
+                    // `\\31 0`: the whitespace that follows the hexadecimal digits is a part of the escape
+                    if (isHexDigit(codepoint)) {
+                        position = escapeEnd((index) => parseInfo.codes[index], position) + 1;
+                        // the whitespace may be a new line
+                        this.identNonAscii = true;
+                        continue;
+                    }
                     position += 2;
                     continue;
                 }
@@ -54124,6 +54678,8 @@
                         case 62 /* TokenMap.GREATERTHAN */:
                         case 46 /* TokenMap.DOT */:
                         case 43 /* TokenMap.PLUS */:
+                        // `b&`, `.b&`
+                        case 38 /* TokenMap.AMPERSAND */:
                             return position - offset;
                     }
                     if (codepoint === undefined || isWhiteSpace(codepoint)) {
@@ -54190,15 +54746,16 @@
             if (charCode === 34 /* TokenMap.DOUBLE_QUOTE */ || charCode === 39 /* TokenMap.SINGLE_QUOTE */) {
                 return this.consumeStringAsURLToken(parseInfo);
             }
-            do {
-                this.advanceCode(parseInfo);
-                // inlined: this.peekCharCode(parseInfo)
-                charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
-            } while (
+            while (
             // !(value === "/" && this.match(parseInfo, "/*") &&
             charCode !== 41 /* TokenMap.RIGHT_PARENTHESIS */ &&
                 !isWhiteSpace(charCode) &&
-                parseInfo.currentPosition < endPosition);
+                parseInfo.currentPosition < endPosition) {
+                // an escaped character: `url(a\\)b.png)`
+                this.advance(parseInfo, charCode === 92 /* TokenMap.REVERSE_SOLIDUS */ ? 2 : 1);
+                // inlined: this.peekCharCode(parseInfo)
+                charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
+            }
             if (charCode !== 41 /* TokenMap.RIGHT_PARENTHESIS */) {
                 let k = 1;
                 while (k < endPosition) {
@@ -54649,8 +55206,13 @@
          */
         isURLToken(parseInfo) {
             let i = parseInfo.position - parseInfo.offset;
+            const end = parseInfo.currentPosition - parseInfo.offset;
             let c;
-            while (++i < parseInfo.currentPosition) {
+            // the whitespace before the url
+            while (i < end && isWhiteSpace(parseInfo.codes[i])) {
+                i++;
+            }
+            for (; i < end; i++) {
                 c = parseInfo.codes[i];
                 // single quote or double quote or start parenthesis or close parenthesis
                 if (isNonPrintable(c) || c === 0x27 || c === 0x22 || c === 0x28 || c === 0x29) {
@@ -54659,12 +55221,12 @@
                 // valid escape
                 if (c === 92 /* TokenMap.REVERSE_SOLIDUS */) {
                     i++;
-                    if (i >= parseInfo.currentPosition) {
+                    if (i >= end) {
                         return false;
                     }
                     c = parseInfo.codes[i];
                     // c is not '\n' or '\r' or '\f'
-                    if (c === 0x6e || c === 0x72 || c === 0x66) {
+                    if (c === 0x0a || c === 0x0d || c === 0x0c) {
                         return false;
                     }
                     continue;
@@ -54674,7 +55236,7 @@
                     break;
                 }
             }
-            return i === parseInfo.currentPosition;
+            return i === end;
         }
         done() {
             return this.typ === exports.EnumToken.EOF;
@@ -55022,6 +55584,10 @@
                         if (!this.match(parseInfo, "/*")) {
                             this.skip(parseInfo, 1);
                             return this.makeToken(parseInfo, getSymbolHint(parseInfo, parseInfo.position - parseInfo.offset, parseInfo.currentPosition - parseInfo.offset));
+                        }
+                        // the characters that precede the comment are a token: `!/**/important`
+                        if (parseInfo.position < parseInfo.currentPosition) {
+                            return this.makeToken(parseInfo);
                         }
                         this.skip(parseInfo, 2);
                         while ((charCode = this.advanceCode(parseInfo)) === charCode) {
@@ -55520,6 +56086,12 @@
             const result = isSimpleKeyframeSelector(arena, tokens)
                 ? { success: true, errors: [] }
                 : matchAllSyntaxes(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "keyframe-selectors"), createValidationContext(arena, tokens), options);
+            // the rule is dropped: the errors are reported
+            if (!result.success) {
+                for (const error of result.errors) {
+                    errors.push(error);
+                }
+            }
             const parts = splitTokenList(arena, tokens);
             for (const part of parts) {
                 trimArray(arena, part);
@@ -55589,7 +56161,9 @@
             nested =
                 arena.dataTypes[parent] === exports.EnumToken.RuleNodeType ||
                     (arena.dataTypes[parent] === exports.EnumToken.AtRuleNodeType &&
-                        "mixin" === arena.resolveString(arena.name[parent]));
+                        ("mixin" === arena.resolveString(arena.name[parent]) ||
+                            // `@scope (.a) { > .b {} }`: the selectors are relative to the scope
+                            "scope" === arena.resolveString(arena.name[parent])));
             if (nested) {
                 break;
             }
@@ -55622,7 +56196,9 @@
             let token = tokens[read];
             if (arena.dataTypes[token] === exports.EnumToken.ColonTokenType) {
                 const next = tokens[read + 1];
-                if (arena.dataTypes[next] === exports.EnumToken.IdenTokenType) {
+                // `:--name`: a custom selector, see `@custom-selector`
+                if (arena.dataTypes[next] === exports.EnumToken.IdenTokenType ||
+                    arena.dataTypes[next] === exports.EnumToken.DashedIdenTokenType) {
                     arena.dataTypes[token] = exports.EnumToken.PseudoElementTokenType;
                     // ":" + name, no string is created
                     arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), arena.stringValue[next]));
@@ -55680,13 +56256,18 @@
                     all[write++] = token;
                     continue;
                 }
-                const node = arena.createRule(exports.EnumToken.RuleNodeType, renderSelector(arena, tokens), tokens, exports.EnumAstNodeStatus.Invalid, [
-                    {
-                        action: "drop",
-                        node: token,
-                        message: "invalid hash id",
-                    },
-                ]);
+                const error = {
+                    action: "drop",
+                    message: "invalid hash id",
+                    node: token,
+                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
+                    location: [
+                        options.source.file,
+                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(token)),
+                    ],
+                };
+                errors.push(error);
+                const node = arena.createRule(exports.EnumToken.RuleNodeType, renderSelector(arena, tokens), tokens, exports.EnumAstNodeStatus.Invalid, [error]);
                 // inlined: arena.getSource(tokens[0])
                 arena.setLocation(node, arena.sources[arena.getSourceId(tokens[0])] ?? 0, arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
                 return node;
@@ -55701,7 +56282,14 @@
         }
         // a selector made of simple selectors is valid, it has no attribute selector and no function
         const simple = matchSimpleSelector(arena, tokens);
-        const result = simple ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, errors, options, nested);
+        const selectorErrors = [];
+        const result = simple ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, selectorErrors, options, nested);
+        // the rule is dropped: the errors are reported
+        if (!result.success) {
+            for (const error of result.errors) {
+                errors.push(error);
+            }
+        }
         trimArray(arena, tokens);
         if (result.success && !simple) {
             for (let i = 0; i < tokens.length; i++) {
@@ -57003,6 +57591,41 @@
      * @param errors
      */
     /**
+     * the text of a token in an error message: `solid`, `5px`, `rgb()`
+     * @param arena
+     * @param token
+     */
+    function unexpectedTokenText(arena, token) {
+        return renderValue(arena, token) + (isFunctionDefType(arena.dataTypes[token]) ? ")" : "");
+    }
+    /**
+     * `!important` may contain whitespace and comments: `top: 0 ! important`. the tokens are replaced by a single token
+     * @param arena
+     * @param tokens
+     */
+    function joinImportant(arena, tokens) {
+        const last = tokens[tokens.length - 1];
+        if (tokens.length < 2 ||
+            arena.dataTypes[last] !== exports.EnumToken.IdenTokenType ||
+            !arena.stringEqualsIgnoreCase(arena.stringValue[last], "important")) {
+            return;
+        }
+        let i = tokens.length - 2;
+        while (i > 0 &&
+            (arena.dataTypes[tokens[i]] === exports.EnumToken.WhitespaceTokenType ||
+                arena.dataTypes[tokens[i]] === exports.EnumToken.CommentTokenType)) {
+            i--;
+        }
+        if (arena.dataTypes[tokens[i]] !== exports.EnumToken.LiteralTokenType ||
+            !arena.stringEquals(arena.stringValue[tokens[i]], "!")) {
+            return;
+        }
+        arena.dataTypes[tokens[i]] = exports.EnumToken.ImportantTokenType;
+        arena.stringValue[tokens[i]] = arena.internString("!important");
+        arena.spanLocation(tokens[i], tokens[i], last);
+        tokens.length = i + 1;
+    }
+    /**
      * true if a value token is vendor prefixed: an identifier or a function whose name starts with a vendor prefix,
      * `-webkit-box`, `-moz-calc()`
      * @param arena
@@ -57070,6 +57693,7 @@
             end--;
         }
         tokens = tokens.slice(start, end);
+        joinImportant(arena, tokens);
         // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
         // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
         // a duplicate. with the validation, the renamed value matches the syntax of the standard property
@@ -57142,6 +57766,13 @@
                     arena.visitValues(tokens, parseColorToken);
                 }
                 if (!doNotValidate && !result?.success && result.errors.length > 0) {
+                    // the errors are shared by the properties that have the same syntax: the property is added here
+                    result.errors = result.errors.map((error) => error.message === "unexpected token" && error.node != null
+                        ? {
+                            ...error,
+                            message: `unexpected token '${unexpectedTokenText(arena, error.node)}' in '${nam}'`,
+                        }
+                        : error);
                     for (index = 0; index < result.errors.length; index++) {
                         errors.push(result.errors[index]);
                     }
@@ -57396,8 +58027,7 @@
                             // a query of the images retrieves it, a query of the colors does not.
                             // the arguments are generic values: the syntax of the declaration tells whether it is a color or
                             // an image. `background-image: light-dark(var(--a), var(--b))` is an image
-                            else if (status !== ColorStatus.Invalid &&
-                                arena.colorType[tokens[index]] === exports.ColorType.LIGHT_DARK &&
+                            else if (arena.colorType[tokens[index]] === exports.ColorType.LIGHT_DARK &&
                                 isLightDarkImage(arena, tokens[index], nam, isAtRule, parentNam)) {
                                 arena.colorType[tokens[index]] = exports.ColorType.NONE;
                                 arena.unit[tokens[index]] = unit;
@@ -57473,6 +58103,14 @@
                     break;
                 case exports.EnumToken.ImportantTokenType:
                     hasImportantFlag = true;
+                    break;
+                // a string that contains a newline: `content: "a`. the error is reported by the parser. an invalid url is
+                // rendered as `url()`
+                case exports.EnumToken.BadStringTokenType:
+                    if (!malformedValue && validationEnd > validationStart) {
+                        errors.splice(validationStart, validationEnd - validationStart);
+                    }
+                    malformedValue = true;
                     break;
             }
             // an operator of the calc() expression: one value follows the operator on the stack, or the start of the
@@ -59937,9 +60575,35 @@
         "grid-row",
         "grid-row-start",
         "grid-row-end",
+        "grid",
+        "grid-area",
         "grid-template",
         "grid-template-columns",
         "grid-template-rows",
+    ]);
+    /**
+     * the grid properties that contain the names of the areas, in strings
+     */
+    const gridAreasProperties = new Set(["grid", "grid-template", "grid-template-areas"]);
+    /**
+     * the keywords of the grid properties that are not scoped by the css modules: they are not the name of an area or a line
+     */
+    const gridKeywords = new Set([
+        "auto",
+        "auto-fill",
+        "auto-fit",
+        "auto-flow",
+        "dense",
+        "max-content",
+        "min-content",
+        "none",
+        "span",
+        "subgrid",
+        "inherit",
+        "initial",
+        "revert",
+        "revert-layer",
+        "unset",
     ]);
     /**
      * the animation keywords that are not scoped by the css modules
@@ -60277,6 +60941,66 @@
         }
         return key;
     });
+    /**
+     * record that the tokens and their children are global, or local: the names of the global selectors are not scoped
+     * @param arena
+     * @param tokens
+     * @param global the global tokens
+     * @param isGlobal
+     */
+    function setGlobalTokens(arena, tokens, global, isGlobal) {
+        for (const token of tokens) {
+            if (isGlobal) {
+                global.add(token);
+            }
+            else {
+                global.delete(token);
+            }
+            if (arena.firstToken[token] !== 0) {
+                setGlobalTokens(arena, arena.tokens(token), global, isGlobal);
+            }
+        }
+    }
+    /**
+     * record the tokens that follow the keyword `:global` in the selectors of a rule, until `:local` or the end of the
+     * selector: `:global .a :local .b`. the rules nested in a rule whose selectors end in the global scope are global:
+     * `:global { .a {} }`
+     * @param arena
+     * @param rule
+     * @param global the global tokens
+     * @param globalRules the rules whose selectors end in the global scope
+     */
+    function collectGlobalTokens(arena, rule, global, globalRules) {
+        let parent = arena.parents[rule];
+        while (parent !== 0 && arena.dataTypes[parent] !== exports.EnumToken.RuleNodeType) {
+            parent = arena.parents[parent];
+        }
+        const inherited = globalRules.has(parent);
+        // every selector ends in the global scope
+        let globalRule = true;
+        let isGlobal = inherited;
+        for (const token of arena.tokens(rule)) {
+            const type = arena.dataTypes[token];
+            if (type === exports.EnumToken.CommaTokenType) {
+                globalRule &&= isGlobal;
+                isGlobal = inherited;
+            }
+            else if (type === exports.EnumToken.PseudoClassTokenType || type === exports.EnumToken.PseudoElementTokenType) {
+                if (arena.stringEqualsIgnoreCase(arena.stringValue[token], ":global")) {
+                    isGlobal = true;
+                }
+                else if (arena.stringEqualsIgnoreCase(arena.stringValue[token], ":local")) {
+                    isGlobal = false;
+                }
+            }
+            else if (isGlobal) {
+                setGlobalTokens(arena, [token], global, true);
+            }
+        }
+        if (globalRule && isGlobal) {
+            globalRules.add(rule);
+        }
+    }
     /**
      * Generate scoped name
      * @param localName
@@ -61255,6 +61979,7 @@
             const parseModuleTime = performance.now();
             const namesMapping = {};
             const global = new Set();
+            const globalRules = new Set();
             const processed = new Set();
             const pattern = typeof options.module === "boolean" ? null : moduleSettings.pattern;
             const importMapping = {};
@@ -61304,7 +62029,7 @@
                     : exports.ModuleScopeEnumOptions.Global;
             }
             if (moduleSettings.scoped & exports.ModuleScopeEnumOptions.Shortest) {
-                moduleSettings.generateScopedName = generateSyncScopedName;
+                moduleSettings.generateScopedName = getShortNameGenerator;
             }
             moduleSettings.filePath = filePath;
             moduleSettings.pattern =
@@ -61491,7 +62216,8 @@
                     if (gridProperties.has(arena.resolveString(arena.name[node]))) {
                         // inlined: arena.walkValues(node as AstNode)
                         for (const value of new ValueWalker(arena, node)) {
-                            if (arena.dataTypes[value] !== exports.EnumToken.IdenTokenType) {
+                            if (arena.dataTypes[value] !== exports.EnumToken.IdenTokenType ||
+                                gridKeywords.has(arena.resolveString(arena.lowerStringId(arena.stringValue[value])))) {
                                 continue;
                             }
                             let idenToken = arena.resolveString(arena.stringValue[value]);
@@ -61510,20 +62236,18 @@
                                     : moduleSettings.generateScopedName(idenToken, moduleSettings.filePath, moduleSettings.pattern, moduleSettings.hashLength);
                                 mapping[idenToken] = result;
                                 revMapping[result] = idenToken;
-                                if (suffix !== "") {
-                                    idenToken += suffix;
-                                    if (!(idenToken in mapping)) {
-                                        mapping[idenToken] = result + suffix;
-                                        revMapping[result + suffix] = idenToken;
-                                    }
-                                }
                             }
-                            // inlined: arena.setStr(value, mapping[idenToken])
-                            arena.stringValue[value] = arena.internString(mapping[idenToken]);
+                            // the lines `foo-start` and `foo-end` are named after the area `foo`
+                            const scopedName = mapping[idenToken] + suffix;
+                            if (suffix !== "" && !(idenToken + suffix in mapping)) {
+                                mapping[idenToken + suffix] = scopedName;
+                                revMapping[scopedName] = idenToken + suffix;
+                            }
+                            // inlined: arena.setStr(value, scopedName)
+                            arena.stringValue[value] = arena.internString(scopedName);
                         }
                     }
-                    else if (arena.resolveString(arena.name[node]) === "grid-template-areas" ||
-                        arena.resolveString(arena.name[node]) === "grid-template") {
+                    if (gridAreasProperties.has(arena.resolveString(arena.name[node]))) {
                         for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
                             if (arena.dataTypes[token] === exports.EnumToken.StringTokenType) {
                                 const str = arena.resolveString(arena.stringValue[token]);
@@ -61594,6 +62318,7 @@
                     matchSelectorSyntax(arena, tokens, [], options);
                     arena.setTokenList(node, trimArray(arena, tokens));
                     let hasIdOrClass = false;
+                    collectGlobalTokens(arena, node, global, globalRules);
                     // inlined: arena.walkValues(node as AstNode, filter)
                     for (const value of new ValueWalker(arena, node, (arena, value) => {
                         if (arena.dataTypes[value] === exports.EnumToken.PseudoClassTokenType ||
@@ -61618,12 +62343,10 @@
                         else if (arena.dataTypes[value] === exports.EnumToken.PseudoClassFuncTokenType) {
                             switch (arena.resolveString(arena.lowerStringId(arena.stringValue[value]))) {
                                 case ":global":
-                                    for (const token of arena.tokens(value)) {
-                                        global.add(token);
-                                    }
                                 case ":local": {
                                     // replace the function by its arguments. the arguments are visited
                                     const children = arena.tokens(value);
+                                    setGlobalTokens(arena, children, global, arena.stringEqualsIgnoreCase(arena.stringValue[value], ":global"));
                                     arena.replaceToken(value, ...children);
                                     return children;
                                 }
@@ -61710,11 +62433,11 @@
                 }
             }
             if ((moduleSettings.naming & exports.ModuleCaseTransformEnum.IgnoreCase) == 0) {
+                const entries = Object.entries(mapping);
                 revMapping = {};
                 mapping = {};
-                let keyName;
-                for (const [key, value] of Object.entries(mapping)) {
-                    keyName = getKeyName(key, moduleSettings.naming);
+                for (const [key, value] of entries) {
+                    const keyName = getKeyName(key, moduleSettings.naming);
                     mapping[keyName] = value;
                     revMapping[value] = keyName;
                 }
@@ -62359,6 +63082,7 @@
             const parseModuleTime = performance.now();
             const namesMapping = {};
             const global = new Set();
+            const globalRules = new Set();
             const processed = new Set();
             const pattern = typeof options.module === "boolean" ? null : moduleSettings.pattern;
             const importMapping = {};
@@ -62674,7 +63398,8 @@
                     if (gridProperties.has(arena.resolveString(arena.name[node]))) {
                         // inlined: arena.walkValues(node as AstNode)
                         for (const value of new ValueWalker(arena, node)) {
-                            if (arena.dataTypes[value] !== exports.EnumToken.IdenTokenType) {
+                            if (arena.dataTypes[value] !== exports.EnumToken.IdenTokenType ||
+                                gridKeywords.has(arena.resolveString(arena.lowerStringId(arena.stringValue[value])))) {
                                 continue;
                             }
                             let idenToken = arena.resolveString(arena.stringValue[value]);
@@ -62697,20 +63422,18 @@
                                 }
                                 mapping[idenToken] = result;
                                 revMapping[result] = idenToken;
-                                if (suffix !== "") {
-                                    idenToken += suffix;
-                                    if (!(idenToken in mapping)) {
-                                        mapping[idenToken] = result + suffix;
-                                        revMapping[result + suffix] = idenToken;
-                                    }
-                                }
                             }
-                            // inlined: arena.setStr(value, mapping[idenToken])
-                            arena.stringValue[value] = arena.internString(mapping[idenToken]);
+                            // the lines `foo-start` and `foo-end` are named after the area `foo`
+                            const scopedName = mapping[idenToken] + suffix;
+                            if (suffix !== "" && !(idenToken + suffix in mapping)) {
+                                mapping[idenToken + suffix] = scopedName;
+                                revMapping[scopedName] = idenToken + suffix;
+                            }
+                            // inlined: arena.setStr(value, scopedName)
+                            arena.stringValue[value] = arena.internString(scopedName);
                         }
                     }
-                    else if (arena.resolveString(arena.name[node]) === "grid-template-areas" ||
-                        arena.resolveString(arena.name[node]) === "grid-template") {
+                    if (gridAreasProperties.has(arena.resolveString(arena.name[node]))) {
                         for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
                             if (arena.dataTypes[token] === exports.EnumToken.StringTokenType) {
                                 const str = arena.resolveString(arena.stringValue[token]);
@@ -62787,6 +63510,7 @@
                     matchSelectorSyntax(arena, tokens, [], options);
                     arena.setTokenList(node, trimArray(arena, tokens));
                     let hasIdOrClass = false;
+                    collectGlobalTokens(arena, node, global, globalRules);
                     // inlined: arena.walkValues(node as AstNode, filter)
                     for (const value of new ValueWalker(arena, node, (arena, value) => {
                         if (arena.dataTypes[value] === exports.EnumToken.PseudoClassTokenType ||
@@ -62811,12 +63535,10 @@
                         else if (arena.dataTypes[value] === exports.EnumToken.PseudoClassFuncTokenType) {
                             switch (arena.resolveString(arena.lowerStringId(arena.stringValue[value]))) {
                                 case ":global":
-                                    for (const token of arena.tokens(value)) {
-                                        global.add(token);
-                                    }
                                 case ":local": {
                                     // replace the function by its arguments. the arguments are visited
                                     const children = arena.tokens(value);
+                                    setGlobalTokens(arena, children, global, arena.stringEqualsIgnoreCase(arena.stringValue[value], ":global"));
                                     arena.replaceToken(value, ...children);
                                     return children;
                                 }

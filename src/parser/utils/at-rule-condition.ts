@@ -177,7 +177,7 @@ function isNotAll(arena: AstArena, tokens: Token[]): boolean {
  * @param arena
  * @param token
  */
-function logicalOperator(arena: AstArena, token: Token): EnumToken {
+function logicalOperator(arena: AstArena, token: Token): EnumToken | 0 {
     const type: EnumToken = arena.dataTypes[token];
 
     if (
@@ -330,7 +330,7 @@ function minifyOperand(arena: AstArena, token: Token): Token {
         return token;
     }
 
-    const operator: EnumToken = logicalOperator(arena, token);
+    const operator: EnumToken | 0 = logicalOperator(arena, token);
 
     return operator === 0 ? token : minifyOperands(arena, token, operator);
 }

@@ -184,6 +184,9 @@ html, body, div, span, applet, object, iframe,
  >a,+a,~a b,& b {
   color: #fff
  }
+}
+& b {
+ color: #fff
 }`),
             );
         });
@@ -998,11 +1001,11 @@ html, body, div, span, applet, object, iframe,
             });
         });
 
-        it("removePrefix renames to the non standard property #43", function () {
+        it("removePrefix renames the 2009 flexbox properties #43", function () {
             return transform(`.a{-webkit-box-orient:horizontal;-webkit-box-direction:normal;-webkit-font-smoothing:antialiased}`, {
 features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             }).then((result) =>
-                expect(result.code).equals(`.a{box-orient:horizontal;box-direction:normal;font-smooth:antialiased}`),
+                expect(result.code).equals(`.a{flex-direction:row;font-smooth:antialiased}`),
             );
         });
 
@@ -1291,8 +1294,8 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             ["a:not{color:red}", {}, "", ["drop:missing arguments: :not() is a pseudo function"]],
             ["a:foo:hover(){color:red}", {}, "", ["drop:unexpected arguments: :hover is not a pseudo function"]],
             // a malformed selector is dropped, whatever the options
-            [".a:{color:red}.b{color:red}", {}, ".b{color:red}", []],
-            ["a (){color:red}.b{color:red}", {}, ".b{color:red}", []],
+            [".a:{color:red}.b{color:red}", {}, ".b{color:red}", ["drop:Unsupported selector token ColonTokenType"]],
+            ["a (){color:red}.b{color:red}", {}, ".b{color:red}", ["drop:Unexpected token StartParensTokenType"]],
             // a rule whose selector contains an unknown pseudo is not merged with another rule: a browser that does not
             // support the pseudo drops the whole selector list
             [".a{color:red}b:foo{color:red}", {}, ".a{color:red}b:foo{color:red}", []],

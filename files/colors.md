@@ -48,7 +48,8 @@ console.debug(ColorType[arena.getColorType(color)]);
 // OKLCH
 ```
 
-A color that is not valid is reported in the errors of the result, and the declaration that contains it is dropped.
+A color that is not valid is reported in the errors of the result. The declaration that contains it is kept as it is
+written by default, and dropped with `lenient: false`.
 
 ```ts
 import {parseSync} from '@tbela99/css-parser';

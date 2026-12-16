@@ -610,7 +610,7 @@ a {
  opacity: mod(50%,7);
  opacity: rem(50%,7);
  opacity: round(nearest,50%,7);
- opacity: 50.009999%;
+ opacity: hypot(50%,1);
  opacity: 50%;
  color: #bf4040
 }

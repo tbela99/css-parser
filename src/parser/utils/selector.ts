@@ -227,6 +227,13 @@ export function parseSelector(
                   options,
               );
 
+        // the rule is dropped: the errors are reported
+        if (!result.success) {
+            for (const error of result.errors) {
+                errors.push(error);
+            }
+        }
+
         const parts: Token[][] = splitTokenList(arena, tokens);
 
         for (const part of parts) {
@@ -333,7 +340,9 @@ export function parseSelector(
         nested =
             arena.dataTypes[parent] === EnumToken.RuleNodeType ||
             (arena.dataTypes[parent] === EnumToken.AtRuleNodeType &&
-                "mixin" === arena.resolveString(arena.name[parent]));
+                ("mixin" === arena.resolveString(arena.name[parent]) ||
+                    // `@scope (.a) { > .b {} }`: the selectors are relative to the scope
+                    "scope" === arena.resolveString(arena.name[parent])));
 
         if (nested) {
             break;
@@ -374,7 +383,11 @@ export function parseSelector(
         if (arena.dataTypes[token] === EnumToken.ColonTokenType) {
             const next = tokens[read + 1];
 
-            if (arena.dataTypes[next] === EnumToken.IdenTokenType) {
+            // `:--name`: a custom selector, see `@custom-selector`
+            if (
+                arena.dataTypes[next] === EnumToken.IdenTokenType ||
+                arena.dataTypes[next] === EnumToken.DashedIdenTokenType
+            ) {
                 arena.dataTypes[token] = EnumToken.PseudoElementTokenType;
                 // ":" + name, no string is created
                 arena.stringValue[token] = arena.internBuilder(
@@ -454,18 +467,25 @@ export function parseSelector(
                 continue;
             }
 
+            const error: ErrorDescription = {
+                action: "drop",
+                message: "invalid hash id",
+                node: token,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
+                location: [
+                    options.source!.file,
+                    ...options.source!.lineStarts.getOffsets(arena.getSpanStart(token)),
+                ],
+            };
+
+            errors.push(error);
+
             const node: AstRule = arena.createRule(
                 EnumToken.RuleNodeType,
                 renderSelector(arena, tokens),
                 tokens,
                 EnumAstNodeStatus.Invalid,
-                [
-                    {
-                        action: "drop",
-                        node: token,
-                        message: "invalid hash id",
-                    },
-                ],
+                [error],
             );
 
             // inlined: arena.getSource(tokens[0])
@@ -491,7 +511,15 @@ export function parseSelector(
 
     // a selector made of simple selectors is valid, it has no attribute selector and no function
     const simple: boolean = matchSimpleSelector(arena, tokens);
-    const result = simple ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, errors, options, nested);
+    const selectorErrors: ErrorDescription[] = [];
+    const result = simple ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, selectorErrors, options, nested);
+
+    // the rule is dropped: the errors are reported
+    if (!result.success) {
+        for (const error of result.errors) {
+            errors.push(error);
+        }
+    }
 
     trimArray(arena, tokens);
 

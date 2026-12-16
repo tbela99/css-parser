@@ -740,7 +740,9 @@ export function matchSelectorSyntax(
             case EnumToken.ChildCombinatorTokenType:
             case EnumToken.NextSiblingCombinatorTokenType:
             case EnumToken.SubsequentSiblingCombinatorTokenType:
-                if (!nested) {
+            // a selector is missing before the comma: `,a`
+            case EnumToken.CommaTokenType:
+                if (!nested || arena.dataTypes[stream[i]] === EnumToken.CommaTokenType) {
                     return {
                         success: false,
                         errors: [
@@ -862,25 +864,8 @@ export function matchSelectorSyntax(
             case EnumToken.CDOCOMMTokenType:
                 break;
 
+            // `&` is allowed in every selector: outside of a nested rule, it is `:scope`
             case EnumToken.NestingSelectorTokenType:
-                if (!nested && !options.nestedRule) {
-                    return {
-                        success: false,
-                        errors: [
-                            {
-                                action: "drop",
-                                message: `Nesting selector is not allowed`,
-                                node: token,
-                                // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
-                                location: [
-                                    options.source!.file,
-                                    ...options.source!.lineStarts.getOffsets(arena.getSpanStart(token)),
-                                ],
-                            },
-                        ],
-                    };
-                }
-
                 break;
 
             case EnumToken.Plus:

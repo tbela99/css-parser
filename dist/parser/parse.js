@@ -49,9 +49,35 @@ const gridProperties = new Set([
     "grid-row",
     "grid-row-start",
     "grid-row-end",
+    "grid",
+    "grid-area",
     "grid-template",
     "grid-template-columns",
     "grid-template-rows",
+]);
+/**
+ * the grid properties that contain the names of the areas, in strings
+ */
+const gridAreasProperties = new Set(["grid", "grid-template", "grid-template-areas"]);
+/**
+ * the keywords of the grid properties that are not scoped by the css modules: they are not the name of an area or a line
+ */
+const gridKeywords = new Set([
+    "auto",
+    "auto-fill",
+    "auto-fit",
+    "auto-flow",
+    "dense",
+    "max-content",
+    "min-content",
+    "none",
+    "span",
+    "subgrid",
+    "inherit",
+    "initial",
+    "revert",
+    "revert-layer",
+    "unset",
 ]);
 /**
  * the animation keywords that are not scoped by the css modules
@@ -389,6 +415,66 @@ const getKeyName = memoize((key, how) => {
     }
     return key;
 });
+/**
+ * record that the tokens and their children are global, or local: the names of the global selectors are not scoped
+ * @param arena
+ * @param tokens
+ * @param global the global tokens
+ * @param isGlobal
+ */
+function setGlobalTokens(arena, tokens, global, isGlobal) {
+    for (const token of tokens) {
+        if (isGlobal) {
+            global.add(token);
+        }
+        else {
+            global.delete(token);
+        }
+        if (arena.firstToken[token] !== 0) {
+            setGlobalTokens(arena, arena.tokens(token), global, isGlobal);
+        }
+    }
+}
+/**
+ * record the tokens that follow the keyword `:global` in the selectors of a rule, until `:local` or the end of the
+ * selector: `:global .a :local .b`. the rules nested in a rule whose selectors end in the global scope are global:
+ * `:global { .a {} }`
+ * @param arena
+ * @param rule
+ * @param global the global tokens
+ * @param globalRules the rules whose selectors end in the global scope
+ */
+function collectGlobalTokens(arena, rule, global, globalRules) {
+    let parent = arena.parents[rule];
+    while (parent !== 0 && arena.dataTypes[parent] !== EnumToken.RuleNodeType) {
+        parent = arena.parents[parent];
+    }
+    const inherited = globalRules.has(parent);
+    // every selector ends in the global scope
+    let globalRule = true;
+    let isGlobal = inherited;
+    for (const token of arena.tokens(rule)) {
+        const type = arena.dataTypes[token];
+        if (type === EnumToken.CommaTokenType) {
+            globalRule &&= isGlobal;
+            isGlobal = inherited;
+        }
+        else if (type === EnumToken.PseudoClassTokenType || type === EnumToken.PseudoElementTokenType) {
+            if (arena.stringEqualsIgnoreCase(arena.stringValue[token], ":global")) {
+                isGlobal = true;
+            }
+            else if (arena.stringEqualsIgnoreCase(arena.stringValue[token], ":local")) {
+                isGlobal = false;
+            }
+        }
+        else if (isGlobal) {
+            setGlobalTokens(arena, [token], global, true);
+        }
+    }
+    if (globalRule && isGlobal) {
+        globalRules.add(rule);
+    }
+}
 /**
  * Generate scoped name
  * @param localName
@@ -1367,6 +1453,7 @@ function doParseSync(tokenizer, options = {}) {
         const parseModuleTime = performance.now();
         const namesMapping = {};
         const global = new Set();
+        const globalRules = new Set();
         const processed = new Set();
         const pattern = typeof options.module === "boolean" ? null : moduleSettings.pattern;
         const importMapping = {};
@@ -1416,7 +1503,7 @@ function doParseSync(tokenizer, options = {}) {
                 : ModuleScopeEnumOptions.Global;
         }
         if (moduleSettings.scoped & ModuleScopeEnumOptions.Shortest) {
-            moduleSettings.generateScopedName = generateSyncScopedName;
+            moduleSettings.generateScopedName = getShortNameGenerator;
         }
         moduleSettings.filePath = filePath;
         moduleSettings.pattern =
@@ -1603,7 +1690,8 @@ function doParseSync(tokenizer, options = {}) {
                 if (gridProperties.has(arena.resolveString(arena.name[node]))) {
                     // inlined: arena.walkValues(node as AstNode)
                     for (const value of new ValueWalker(arena, node)) {
-                        if (arena.dataTypes[value] !== EnumToken.IdenTokenType) {
+                        if (arena.dataTypes[value] !== EnumToken.IdenTokenType ||
+                            gridKeywords.has(arena.resolveString(arena.lowerStringId(arena.stringValue[value])))) {
                             continue;
                         }
                         let idenToken = arena.resolveString(arena.stringValue[value]);
@@ -1622,20 +1710,18 @@ function doParseSync(tokenizer, options = {}) {
                                 : moduleSettings.generateScopedName(idenToken, moduleSettings.filePath, moduleSettings.pattern, moduleSettings.hashLength);
                             mapping[idenToken] = result;
                             revMapping[result] = idenToken;
-                            if (suffix !== "") {
-                                idenToken += suffix;
-                                if (!(idenToken in mapping)) {
-                                    mapping[idenToken] = result + suffix;
-                                    revMapping[result + suffix] = idenToken;
-                                }
-                            }
                         }
-                        // inlined: arena.setStr(value, mapping[idenToken])
-                        arena.stringValue[value] = arena.internString(mapping[idenToken]);
+                        // the lines `foo-start` and `foo-end` are named after the area `foo`
+                        const scopedName = mapping[idenToken] + suffix;
+                        if (suffix !== "" && !(idenToken + suffix in mapping)) {
+                            mapping[idenToken + suffix] = scopedName;
+                            revMapping[scopedName] = idenToken + suffix;
+                        }
+                        // inlined: arena.setStr(value, scopedName)
+                        arena.stringValue[value] = arena.internString(scopedName);
                     }
                 }
-                else if (arena.resolveString(arena.name[node]) === "grid-template-areas" ||
-                    arena.resolveString(arena.name[node]) === "grid-template") {
+                if (gridAreasProperties.has(arena.resolveString(arena.name[node]))) {
                     for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
                         if (arena.dataTypes[token] === EnumToken.StringTokenType) {
                             const str = arena.resolveString(arena.stringValue[token]);
@@ -1706,6 +1792,7 @@ function doParseSync(tokenizer, options = {}) {
                 matchSelectorSyntax(arena, tokens, [], options);
                 arena.setTokenList(node, trimArray(arena, tokens));
                 let hasIdOrClass = false;
+                collectGlobalTokens(arena, node, global, globalRules);
                 // inlined: arena.walkValues(node as AstNode, filter)
                 for (const value of new ValueWalker(arena, node, (arena, value) => {
                     if (arena.dataTypes[value] === EnumToken.PseudoClassTokenType ||
@@ -1730,12 +1817,10 @@ function doParseSync(tokenizer, options = {}) {
                     else if (arena.dataTypes[value] === EnumToken.PseudoClassFuncTokenType) {
                         switch (arena.resolveString(arena.lowerStringId(arena.stringValue[value]))) {
                             case ":global":
-                                for (const token of arena.tokens(value)) {
-                                    global.add(token);
-                                }
                             case ":local": {
                                 // replace the function by its arguments. the arguments are visited
                                 const children = arena.tokens(value);
+                                setGlobalTokens(arena, children, global, arena.stringEqualsIgnoreCase(arena.stringValue[value], ":global"));
                                 arena.replaceToken(value, ...children);
                                 return children;
                             }
@@ -1822,11 +1907,11 @@ function doParseSync(tokenizer, options = {}) {
             }
         }
         if ((moduleSettings.naming & ModuleCaseTransformEnum.IgnoreCase) == 0) {
+            const entries = Object.entries(mapping);
             revMapping = {};
             mapping = {};
-            let keyName;
-            for (const [key, value] of Object.entries(mapping)) {
-                keyName = getKeyName(key, moduleSettings.naming);
+            for (const [key, value] of entries) {
+                const keyName = getKeyName(key, moduleSettings.naming);
                 mapping[keyName] = value;
                 revMapping[value] = keyName;
             }
@@ -2471,6 +2556,7 @@ async function doParse(iter, options = {}) {
         const parseModuleTime = performance.now();
         const namesMapping = {};
         const global = new Set();
+        const globalRules = new Set();
         const processed = new Set();
         const pattern = typeof options.module === "boolean" ? null : moduleSettings.pattern;
         const importMapping = {};
@@ -2786,7 +2872,8 @@ async function doParse(iter, options = {}) {
                 if (gridProperties.has(arena.resolveString(arena.name[node]))) {
                     // inlined: arena.walkValues(node as AstNode)
                     for (const value of new ValueWalker(arena, node)) {
-                        if (arena.dataTypes[value] !== EnumToken.IdenTokenType) {
+                        if (arena.dataTypes[value] !== EnumToken.IdenTokenType ||
+                            gridKeywords.has(arena.resolveString(arena.lowerStringId(arena.stringValue[value])))) {
                             continue;
                         }
                         let idenToken = arena.resolveString(arena.stringValue[value]);
@@ -2809,20 +2896,18 @@ async function doParse(iter, options = {}) {
                             }
                             mapping[idenToken] = result;
                             revMapping[result] = idenToken;
-                            if (suffix !== "") {
-                                idenToken += suffix;
-                                if (!(idenToken in mapping)) {
-                                    mapping[idenToken] = result + suffix;
-                                    revMapping[result + suffix] = idenToken;
-                                }
-                            }
                         }
-                        // inlined: arena.setStr(value, mapping[idenToken])
-                        arena.stringValue[value] = arena.internString(mapping[idenToken]);
+                        // the lines `foo-start` and `foo-end` are named after the area `foo`
+                        const scopedName = mapping[idenToken] + suffix;
+                        if (suffix !== "" && !(idenToken + suffix in mapping)) {
+                            mapping[idenToken + suffix] = scopedName;
+                            revMapping[scopedName] = idenToken + suffix;
+                        }
+                        // inlined: arena.setStr(value, scopedName)
+                        arena.stringValue[value] = arena.internString(scopedName);
                     }
                 }
-                else if (arena.resolveString(arena.name[node]) === "grid-template-areas" ||
-                    arena.resolveString(arena.name[node]) === "grid-template") {
+                if (gridAreasProperties.has(arena.resolveString(arena.name[node]))) {
                     for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
                         if (arena.dataTypes[token] === EnumToken.StringTokenType) {
                             const str = arena.resolveString(arena.stringValue[token]);
@@ -2899,6 +2984,7 @@ async function doParse(iter, options = {}) {
                 matchSelectorSyntax(arena, tokens, [], options);
                 arena.setTokenList(node, trimArray(arena, tokens));
                 let hasIdOrClass = false;
+                collectGlobalTokens(arena, node, global, globalRules);
                 // inlined: arena.walkValues(node as AstNode, filter)
                 for (const value of new ValueWalker(arena, node, (arena, value) => {
                     if (arena.dataTypes[value] === EnumToken.PseudoClassTokenType ||
@@ -2923,12 +3009,10 @@ async function doParse(iter, options = {}) {
                     else if (arena.dataTypes[value] === EnumToken.PseudoClassFuncTokenType) {
                         switch (arena.resolveString(arena.lowerStringId(arena.stringValue[value]))) {
                             case ":global":
-                                for (const token of arena.tokens(value)) {
-                                    global.add(token);
-                                }
                             case ":local": {
                                 // replace the function by its arguments. the arguments are visited
                                 const children = arena.tokens(value);
+                                setGlobalTokens(arena, children, global, arena.stringEqualsIgnoreCase(arena.stringValue[value], ":global"));
                                 arena.replaceToken(value, ...children);
                                 return children;
                             }

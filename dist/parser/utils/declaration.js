@@ -19,6 +19,7 @@ import { separateOperators } from './at-rule-generic.js';
 import { lowercase, equalsIgnoreCase } from './text.js';
 import { buildExpression } from '../../ast/math/expression.js';
 import { remapUnits, remapUnitsOf } from '../declaration/remap.js';
+import { renderValue } from '../../printer/render.js';
 import { splitTokenList } from '../../validation/utils/list.js';
 
 /**
@@ -562,6 +563,41 @@ function getDeclarationSyntax(nam, isAtRule, parentNam) {
  * @param errors
  */
 /**
+ * the text of a token in an error message: `solid`, `5px`, `rgb()`
+ * @param arena
+ * @param token
+ */
+function unexpectedTokenText(arena, token) {
+    return renderValue(arena, token) + (isFunctionDefType(arena.dataTypes[token]) ? ")" : "");
+}
+/**
+ * `!important` may contain whitespace and comments: `top: 0 ! important`. the tokens are replaced by a single token
+ * @param arena
+ * @param tokens
+ */
+function joinImportant(arena, tokens) {
+    const last = tokens[tokens.length - 1];
+    if (tokens.length < 2 ||
+        arena.dataTypes[last] !== EnumToken.IdenTokenType ||
+        !arena.stringEqualsIgnoreCase(arena.stringValue[last], "important")) {
+        return;
+    }
+    let i = tokens.length - 2;
+    while (i > 0 &&
+        (arena.dataTypes[tokens[i]] === EnumToken.WhitespaceTokenType ||
+            arena.dataTypes[tokens[i]] === EnumToken.CommentTokenType)) {
+        i--;
+    }
+    if (arena.dataTypes[tokens[i]] !== EnumToken.LiteralTokenType ||
+        !arena.stringEquals(arena.stringValue[tokens[i]], "!")) {
+        return;
+    }
+    arena.dataTypes[tokens[i]] = EnumToken.ImportantTokenType;
+    arena.stringValue[tokens[i]] = arena.internString("!important");
+    arena.spanLocation(tokens[i], tokens[i], last);
+    tokens.length = i + 1;
+}
+/**
  * true if a value token is vendor prefixed: an identifier or a function whose name starts with a vendor prefix,
  * `-webkit-box`, `-moz-calc()`
  * @param arena
@@ -629,6 +665,7 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
         end--;
     }
     tokens = tokens.slice(start, end);
+    joinImportant(arena, tokens);
     // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
     // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
     // a duplicate. with the validation, the renamed value matches the syntax of the standard property
@@ -701,6 +738,13 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                 arena.visitValues(tokens, parseColorToken);
             }
             if (!doNotValidate && !result?.success && result.errors.length > 0) {
+                // the errors are shared by the properties that have the same syntax: the property is added here
+                result.errors = result.errors.map((error) => error.message === "unexpected token" && error.node != null
+                    ? {
+                        ...error,
+                        message: `unexpected token '${unexpectedTokenText(arena, error.node)}' in '${nam}'`,
+                    }
+                    : error);
                 for (index = 0; index < result.errors.length; index++) {
                     errors.push(result.errors[index]);
                 }
@@ -955,8 +999,7 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                         // a query of the images retrieves it, a query of the colors does not.
                         // the arguments are generic values: the syntax of the declaration tells whether it is a color or
                         // an image. `background-image: light-dark(var(--a), var(--b))` is an image
-                        else if (status !== ColorStatus.Invalid &&
-                            arena.colorType[tokens[index]] === ColorType.LIGHT_DARK &&
+                        else if (arena.colorType[tokens[index]] === ColorType.LIGHT_DARK &&
                             isLightDarkImage(arena, tokens[index], nam, isAtRule, parentNam)) {
                             arena.colorType[tokens[index]] = ColorType.NONE;
                             arena.unit[tokens[index]] = unit;
@@ -1032,6 +1075,14 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                 break;
             case EnumToken.ImportantTokenType:
                 hasImportantFlag = true;
+                break;
+            // a string that contains a newline: `content: "a`. the error is reported by the parser. an invalid url is
+            // rendered as `url()`
+            case EnumToken.BadStringTokenType:
+                if (!malformedValue && validationEnd > validationStart) {
+                    errors.splice(validationStart, validationEnd - validationStart);
+                }
+                malformedValue = true;
                 break;
         }
         // an operator of the calc() expression: one value follows the operator on the stack, or the start of the

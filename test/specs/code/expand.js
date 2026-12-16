@@ -366,7 +366,7 @@ html {
                 beautify: true,}).then(result => expect(result.code).equals(`.foo,.foo:active,.foo:before {
  color: red
 }
-:hover.foo:is(*,:active) {
+:is(.foo,.foo:active):hover {
  color: blue
 }`))
         });

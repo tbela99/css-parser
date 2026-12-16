@@ -6,13 +6,15 @@
 	License: MIT
  */
 import { Features, EnumAstNodeStatus, EnumToken } from '../types.js';
-import { funcLike, regMatchLinearGradient, regMatchRadialGradient, pseudoAliasMap } from '../../syntax/constants.js';
+import { pseudoAliasMap, regMatchLinearGradient, regMatchRadialGradient, funcLike } from '../../syntax/constants.js';
+import { legacyFlexboxValues } from '../../syntax/syntax.js';
 import { splitRule } from '../minify.js';
 import { renderValue } from '../../printer/render.js';
 import { TokenField } from '../arena.js';
 import { FeatureWalkMode } from './type.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
-import { getSyntaxConfig } from '../../validation/config.js';
+import { getParsedSyntax, getSyntaxConfig } from '../../validation/config.js';
+import { isValidDeclarationValue } from '../../validation/match.js';
 import { splitTokenList } from '../../validation/utils/list.js';
 import { equalsIgnoreCase } from '../../parser/utils/text.js';
 import { toDegrees } from '../../parser/utils/angle.js';
@@ -108,7 +110,76 @@ function replaceAstNodes(arena, tokens) {
     }
     return result;
 }
+/**
+ * `-ms-grid-column-span: 2` is the number of columns, `grid-column-end: 2` is a line: the value is `span 2`.
+ * the css-wide keywords are kept
+ * @param arena
+ * @param node
+ */
+function spanValue(arena, node) {
+    const tokens = arena.tokens(node);
+    if (tokens.length === 0 ||
+        tokens.some((t) => arena.dataTypes[t] === EnumToken.IdenTokenType)) {
+        return;
+    }
+    arena.setTokenList(node, [
+        arena.createToken(EnumToken.IdenTokenType, "span"),
+        arena.createToken(EnumToken.WhitespaceTokenType),
+        ...tokens,
+    ]);
+}
+/**
+ * a vendor prefixed name: `-webkit-box`. `-apple-system` is the name of a font, `-foo-bar` a custom identifier
+ */
+const vendorPrefix = /^-(?:webkit|moz|ms|o|khtml)-(.+)$/i;
+/**
+ * the properties whose value contains names that are not keywords: `animation: -webkit-foo 1s` is the name of a
+ * `@keyframes` rule
+ */
+const customNames = new Set(["animation", "animation-name", "font", "font-family"]);
+/**
+ * the shorthands that set the standard properties of the 2009 flexbox syntax
+ */
+const flexboxShorthands = {
+    "align-items": "place-items",
+    "justify-content": "place-content",
+    "flex-direction": "flex-flow",
+    "flex-grow": "flex",
+};
+/**
+ * the keyword of a declaration, lower case. null when the value is not a single keyword, `!important` excluded
+ * @param arena
+ * @param node
+ */
+function singleKeyword(arena, node) {
+    const token = arena.firstToken[node];
+    const next = token === 0 ? 0 : arena.nextSibling[token];
+    return token !== 0 &&
+        arena.dataTypes[token] === EnumToken.IdenTokenType &&
+        (next === 0 || arena.dataTypes[next] === EnumToken.ImportantTokenType)
+        ? arena.resolveString(arena.lowerStringId(arena.stringValue[token]))
+        : null;
+}
+/**
+ * true if a declaration of a property precedes the declaration
+ * @param arena
+ * @param node
+ * @param name
+ */
+function hasPrevious(arena, node, name) {
+    for (let sibling = arena.previousSibling[node]; sibling !== 0; sibling = arena.previousSibling[sibling]) {
+        if (arena.dataTypes[sibling] === EnumToken.DeclarationNodeType &&
+            arena.stringEquals(arena.name[sibling], name)) {
+            return true;
+        }
+    }
+    return false;
+}
 class ComputePrefixFeature {
+    /**
+     * the declarations that keep their vendor prefix, see {@link legacyFlexbox}
+     */
+    kept = new Set();
     get ordering() {
         return 0;
     }
@@ -126,13 +197,17 @@ class ComputePrefixFeature {
      *
      * @param arena
      * @param node
+     * @param options
      */
-    run(arena, node) {
+    run(arena, node, options) {
         if (arena.flags[node] &
             (EnumAstNodeStatus.Disallowed | EnumAstNodeStatus.Invalid | EnumAstNodeStatus.Malformed)) {
             return null;
         }
         const typ = arena.dataTypes[node];
+        if (typ === EnumToken.RuleNodeType || typ === EnumToken.AtRuleNodeType) {
+            this.legacyFlexbox(arena, node);
+        }
         if (typ === EnumToken.RuleNodeType) {
             // inlined: arena.setSelector(node, replacePseudo(splitRule(arena.resolveString(arena.name[node]))).reduce((acc, curr, index) => acc + (index > 0 ? "," : "") + curr.join(""), ""))
             arena.name[node] = arena.internString(replacePseudo(splitRule(arena.resolveString(arena.name[node]))).reduce((acc, curr, index) => acc + (index > 0 ? "," : "") + curr.join(""), ""));
@@ -143,29 +218,41 @@ class ComputePrefixFeature {
             }
         }
         else if (typ === EnumToken.DeclarationNodeType) {
+            if (this.kept.delete(node)) {
+                return node;
+            }
             const name = arena.resolveString(arena.name[node]);
             if (name.charAt(0) === "-") {
                 const match = name.match(/^-([^-]+)-(.+)$/);
                 if (match != null) {
-                    let nam = match[2];
-                    if (!(nam in config.declarations)) {
-                        if (name in pseudoAliasMap) {
-                            nam = pseudoAliasMap[name];
-                        }
+                    let nam = name in pseudoAliasMap && pseudoAliasMap[name] in config.declarations
+                        ? pseudoAliasMap[name]
+                        : match[2];
+                    // `-ms-grid-row: 1` is `grid-row: 1`, unless it follows the number of rows: the shorthand would reset it
+                    if ((name === "-ms-grid-row" || name === "-ms-grid-column") &&
+                        !hasPrevious(arena, node, nam.replace("start", "end"))) {
+                        nam = match[2];
                     }
                     if (nam in config.declarations) {
                         arena.name[node] = arena.internString(nam);
+                        if (name === "-ms-grid-row-span" || name === "-ms-grid-column-span") {
+                            spanValue(arena, node);
+                        }
                     }
                 }
             }
+            const property = arena.resolveString(arena.lowerStringId(arena.name[node]));
+            const keywords = !customNames.has(property);
             let hasPrefix = false;
             // inlined: arena.walkValues(node)
             for (const value of new ValueWalker(arena, node)) {
                 const typ = arena.dataTypes[value];
+                const isFunction = typ !== EnumToken.ParensTokenType && funcLike.includes(typ);
+                if (!isFunction && (typ !== EnumToken.IdenTokenType || !keywords)) {
+                    continue;
+                }
                 const val = arena.resolveString(arena.stringValue[value]);
-                if ((typ === EnumToken.IdenTokenType ||
-                    (typ !== EnumToken.ParensTokenType && funcLike.includes(typ))) &&
-                    val.match(/^-([^-]+)-(.+)$/) != null) {
+                if (vendorPrefix.test(val)) {
                     if (val.endsWith("-gradient")) {
                         if (regMatchLinearGradient.test(val)) {
                             this.webkitLinearToLinearGradient(arena, value);
@@ -184,15 +271,31 @@ class ComputePrefixFeature {
                 }
             }
             if (hasPrefix) {
+                const changes = [];
                 // inlined: arena.walkValues(node)
                 for (const value of new ValueWalker(arena, node)) {
-                    if (arena.dataTypes[value] === EnumToken.IdenTokenType ||
-                        funcLike.includes(arena.dataTypes[value])) {
-                        const match = arena.resolveString(arena.stringValue[value]).match(/^-([^-]+)-(.+)$/);
+                    const isFunction = funcLike.includes(arena.dataTypes[value]);
+                    if (isFunction || (keywords && arena.dataTypes[value] === EnumToken.IdenTokenType)) {
+                        const val = arena.resolveString(arena.stringValue[value]);
+                        const match = val.match(vendorPrefix);
                         if (match != null) {
-                            // inlined: arena.setStr(value, match[2])
-                            arena.stringValue[value] = arena.internString(match[2]);
+                            const name = pseudoAliasMap[val.toLowerCase() + (isFunction ? "()" : "")] ?? match[1];
+                            changes.push([value, arena.stringValue[value], arena.dataTypes[value]]);
+                            // `-webkit-calc()` is tokenized as an unknown function
+                            if (isFunction && equalsIgnoreCase(name, "calc")) {
+                                arena.dataTypes[value] = EnumToken.MathFunctionTokenType;
+                            }
+                            // inlined: arena.setStr(value, …)
+                            arena.stringValue[value] = arena.internString(name);
                         }
+                    }
+                }
+                // a value that has no standard equivalent keeps its prefix: `-webkit-baseline-middle`
+                const syntax = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, property);
+                if (syntax != null && !isValidDeclarationValue(arena, syntax, node, options)) {
+                    for (const [value, id, type] of changes) {
+                        arena.stringValue[value] = id;
+                        arena.dataTypes[value] = type;
                     }
                 }
             }
@@ -215,6 +318,70 @@ class ComputePrefixFeature {
             }
         }
         return node;
+    }
+    /**
+     * rename the properties of the 2009 flexbox syntax in a rule: `-webkit-box-pack: justify` is
+     * `justify-content: space-between`. a property is dropped when the rule contains the standard property.
+     * `-webkit-box-orient` and `-webkit-box-direction` are a single `flex-direction`
+     * @param arena
+     * @param rule
+     */
+    legacyFlexbox(arena, rule) {
+        const legacy = [];
+        const names = new Map();
+        for (let child = arena.firstChild[rule]; child !== 0; child = arena.nextSibling[child]) {
+            if (arena.dataTypes[child] !== EnumToken.DeclarationNodeType ||
+                arena.flags[child] &
+                    (EnumAstNodeStatus.Disallowed | EnumAstNodeStatus.Invalid | EnumAstNodeStatus.Malformed)) {
+                continue;
+            }
+            const name = arena.resolveString(arena.lowerStringId(arena.name[child]));
+            names.set(name, child);
+            if (/^-(?:webkit|moz)-box-/.test(name) && legacyFlexboxValues.has(name.replace(vendorPrefix, "$1"))) {
+                legacy.push(child);
+            }
+        }
+        for (const node of legacy) {
+            const name = arena.resolveString(arena.lowerStringId(arena.name[node]));
+            const property = name.replace(vendorPrefix, "$1");
+            const standard = pseudoAliasMap[name];
+            if (names.has(standard) || names.has(flexboxShorthands[standard])) {
+                arena.detach(node);
+                continue;
+            }
+            const token = arena.firstToken[node];
+            const keyword = singleKeyword(arena, node);
+            let value = keyword === null ? null : (legacyFlexboxValues.get(property).get(keyword) ?? null);
+            if (standard === "flex-direction") {
+                const prefix = name.slice(0, name.indexOf("box-"));
+                const orient = names.get(prefix + "box-orient");
+                const direction = names.get(prefix + "box-direction");
+                if (orient !== undefined) {
+                    value = legacyFlexboxValues.get("box-orient").get(singleKeyword(arena, orient) ?? "") ?? null;
+                    if (value !== null && direction !== undefined && singleKeyword(arena, direction) === "reverse") {
+                        value += "-reverse";
+                    }
+                }
+                // not a known keyword: `-webkit-box-orient: var(--a)` is not a flex-direction
+                if (value === null) {
+                    this.kept.add(node);
+                    continue;
+                }
+            }
+            if (value !== null) {
+                arena.stringValue[token] = arena.internString(value);
+            }
+            else if (property === "box-ordinal-group") {
+                // the first group is 1, the initial order is 0
+                if (arena.dataTypes[token] !== EnumToken.NumberTokenType) {
+                    this.kept.add(node);
+                    continue;
+                }
+                arena.numericValue[token]--;
+            }
+            arena.name[node] = arena.internString(standard);
+            names.set(standard, node);
+        }
     }
     /**
      * Convert -webkit-linear-gradient to linear-gradient syntax
@@ -362,6 +529,10 @@ class ComputePrefixFeature {
         }
         else if (key === "right bottom left top") {
             replacements.push(arena.createToken(EnumToken.IdenTokenType, "to"), arena.createToken(EnumToken.WhitespaceTokenType), arena.createToken(EnumToken.IdenTokenType, "top"), arena.createToken(EnumToken.WhitespaceTokenType), arena.createToken(EnumToken.IdenTokenType, "left"));
+        }
+        // the direction is not known, or the gradient is radial: the gradient is not converted
+        if (type === "" || replacements.length === 0) {
+            return;
         }
         tokens.splice(0, i, ...replacements);
         let checkStop = true;

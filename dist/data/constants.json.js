@@ -353,7 +353,22 @@ var pseudoAliases = {
 	":-moz-ui-valid": ":user-valid",
 	"::-moz-selection": "::selection",
 	"-webkit-grab": "grab",
-	"-moz-grab": "grab"
+	"-moz-grab": "grab",
+	"-webkit-box": "flex",
+	"-webkit-inline-box": "inline-flex",
+	"-moz-box": "flex",
+	"-moz-inline-box": "inline-flex",
+	"-ms-flexbox": "flex",
+	"-ms-inline-flexbox": "inline-flex",
+	"-moz-inline-stack": "inline-block",
+	"-webkit-fill-available": "stretch",
+	"-moz-box-align": "align-items",
+	"-moz-box-direction": "flex-direction",
+	"-moz-box-flex": "flex-grow",
+	"-moz-box-lines": "flex-flow",
+	"-moz-box-ordinal-group": "order",
+	"-moz-box-orient": "flex-direction",
+	"-moz-box-pack": "justify-content"
 };
 var vendorExtensions = {
 	webkit: [

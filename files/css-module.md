@@ -85,6 +85,22 @@ The ids, the element names and the other selectors are kept.
 }
 ```
 
+Without parentheses, `:global` applies to the rest of the selector, until `:local`. `:global { … }` applies to its rules:
+
+```css
+:global .a :local .b { color: red }
+:global { .c { color: navy } }
+```
+
+```css
+.a .b_qx1aq {
+ color: red
+}
+.c {
+ color: navy
+}
+```
+
 ## Composition
 
 `composes` adds the class names of other rules to the mapping of a class. The declaration is removed from the CSS:

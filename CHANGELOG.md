@@ -2,10 +2,13 @@
 
 # v2.6.0
 
+This release bundles multiple inputs, minifies the conditions of the at-rules, introduces 17 features and fixes 65 bugs.
+
 - **Feature flags**: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX` and `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases of `Features.EXPAND_IF_SYNTAX`, `Features.LOWER_HDR_COLORS` and `Features.REMOVE_EMPTY_RULES`.
 - **Multiple inputs and bundling**: `input` and `file` accept arrays, merged into one stylesheet. `bundle()` merges files with the imports resolved by default, and `arena.appendText()` / `arena.appendFile()` append css to a parsed stylesheet.
 - **Custom media queries**: the new flag `Features.INLINE_CUSTOM_MEDIA` replaces the `@custom-media` queries used by the `@media` rules with their definition.
 - **Smaller output in fast mode**: `fastMode` drops the duplicate declarations and renames the Internet Explorer 10 flexbox properties. bootstrap 4 is 4.1% smaller (160,131 bytes → 153,541 bytes).
+- **Shorter conditions**: the conditions of `@media`, `@container`, `@supports`, `@when`, `@else` and `@import` are minified, in fast mode too: `not (width <= 1024px)` is `(width>1024px)`.
 
 ## Feature
 - [x] inputs: `input` and `file` accept arrays, merged into one stylesheet: `transform({file: ['a.css', 'b.css']})`
@@ -28,12 +31,12 @@
   - the double negations, the redundant parentheses, the duplicate operands: `not (not (color))`, `((color))` and `(color) and (color)` are `(color)`
   - `all and (color)` is `(color)`, `not all, (color)` is `(color)`, `(min-color: 1)` is `(color)`
   - a lower bound and an upper bound are merged in every at-rule, in any order: `screen and (max-width: 700px) and (min-width: 400px)` is `screen and (400px<=width<=700px)`
+- [x] errors: the validation error names the token and the property: `unexpected token` is `unexpected token 'solid' in 'background'`
 
 ## Fix
 - [x] @container: two lower bounds, or two upper bounds were merged into an invalid range: `(width > 400px) and (width >= 700px)` was `(400px<width>=700px)`
 - [x] tokenizer: a name ends with `<`: the feature of `(width<700px)` was not parsed as an identifier
 - [x] selectors: an attribute value that is not an identifier was unquoted: `[tabindex="-1"]` was `[tabindex=-1]`, an invalid selector that browsers drop
-- [x] beautify: the whitespace after a function was dropped: `background: url(a.png) no-repeat` was `background: url(a.png)no-repeat`
 - [x] values: two tokens that are not separated by a whitespace were merged when a function was rendered as a name or a number, or when a comment was removed: `border: 1px rgb(255 0 0)solid` was `border:1px redsolid`, it is `border:1px red solid`. the arguments of the gradients and the values nested in `light-dark()`, `if()`, `style()` and `{}` are fixed too: `linear-gradient(rgb(255 0 0)10%, blue)` was `linear-gradient(red10%,blue)`
 - [x] numbers: a number followed by `[`, `]`, `<`, `>`, `=`, `:`, `|` or `~` without a whitespace was lost: `grid-template-columns: 100px[a]` was `grid-template-columns:[a]`, `@media (400px>width)` threw an error and `@media (400px<width)` was dropped
 - [x] conditions: the whitespace around `and` and `or` is written in `if()` and `@custom-media`: `@custom-media --m (color)and (hover)` is `@custom-media --m (color) and (hover)`
@@ -47,6 +50,7 @@
 - [x] selectors: `:nth-child(-2n+1)` was `:nth-child(odd)`. it is kept, it only matches the first child
 - [x] selectors: `:nth-child(-n)` and `:nth-child(-n+0)` were `:nth-child(n)`, `:nth-child(-2n+0)` was `:nth-child(2n)`. they are `:nth-child(-n)` and `:nth-child(-2n)`, they do not match any child
 - [x] selectors: the sign of an an+b expression was lost when the name of the pseudo class has uppercase letters: `:NTH-CHILD(n+3)` was `:NTH-CHILD(n 3)`
+- [x] prefixes: `-ms-grid-column-span` and `-ms-grid-row-span` are a number of tracks, they were converted to a line: `-ms-grid-column: 2; -ms-grid-column-span: 3` was `grid-column: 2/3`. it is `grid-column: 2/span 3`
 - [x] @import: an `@import` after a rule or nested in an at-rule was accepted. it is dropped with an error
 - [x] @import: a circular `@import` (`a.css` imports `b.css` that imports `a.css`) ran out of memory. the promise is rejected with a `CircularImportError`
 - [x] @import: the imports of an imported file were resolved against the wrong directory
@@ -61,6 +65,41 @@
 - [x] light-dark(): `background: light-dark(var(--a), var(--b)) none` dropped `none`
 - [x] grid: `grid-template` and its longhands were not merged into `grid`: `grid-template: auto 1fr / auto 1fr` with the initial implicit grid is `grid: auto 1fr / auto 1fr`
 - [x] shorthands: `grid: 1fr / 2fr; grid-auto-flow: row` kept the initial value of `grid-auto-flow`. it is `grid: 1fr / 2fr`
+- [x] nesting: a nested rule whose selector contains a name followed by `&` was dropped: `.a{b&{color:red}}`, `.a{.x&{color:red}}`
+- [x] nesting: a nested rule that uses `&` in the arguments of `:is()`, `:where()` or `:not()` was dropped: `.a{:not(&){color:red}}`
+- [x] nesting: the selectors of the same element were nested as descendants: `.btn.focus,.btn:focus{color:red}.btn{top:0}` was `.btn{top:0;.focus,&:focus{color:red}}`. it is `.btn{top:0;&.focus,&:focus{color:red}}`
+- [x] nesting: a part of the common prefix of the selectors was lost: `.x .a b,.x .a c{color:red}` was `.x{& b,& c{color:red}}`. it is `.x .a{& b,& c{color:red}}`
+- [x] nesting: the expanded selectors were wrong when the parent has several selectors, when `&` is not the first part of the selector, or when the selectors with and without `&` are mixed: `.y,.x{.z{color:red}}` was `.y,.x .z{color:red}`, it is `:is(.y,.x) .z{color:red}`. the selector of `.a{.dark &,.theme &{color:red}}` was lost, it is `.dark .a,.theme .a{color:red}`. `.a{.b,&.c{color:red}}` was `.a:is(.b,.c){color:red}`, it is `.a .b,.a.c{color:red}`
+- [x] selectors: `:is()` was removed when the selectors do not match the same elements: `.a :is(.b .c,.d)` was `.a{.b .c,.d{…}}`, `.a{&:is(.b,p){…}}` was `.a{&.b,&p{…}}`, an invalid selector
+- [x] selectors: a selector list that starts with a comma was accepted: `,a{color:red}`. it is invalid
+- [x] declarations: `!important` that contains whitespace was not recognized: `top: 0 ! important` is `top:0!important`
+- [x] declarations: a string that contains a newline was rendered without its quotes. the declaration is dropped
+- [x] url(): the escaped characters, the whitespace before the url and the newlines were not handled by the tokenizer: `url(a\)b.png)`
+- [x] colors: the hues lower than 0deg, or greater than 360deg were converted to black, or to another color: `hsl(-30 100% 50%)` was `#000`. it is `#ff0080`
+- [x] colors: the numbers of `hwb()` were multiplied by 100: `hwb(120 20 30)` was `#666`. it is `#33b333`
+- [x] color-mix(): the hue of a mix in hsl or hwb was wrong: `color-mix(in hsl, red, blue)` was `#00ff02`. it is `#f0f`
+- [x] color-mix(): `color-mix(in srgb)` threw `Cannot read properties of undefined (reading '3')`. it is kept
+- [x] relative colors: the numbers of the `hsl()` and `hwb()` channels were multiplied by 100, and the alpha of the origin color was lost: `hsl(from red h s 25)` was `#fff`, it is `maroon`. `rgb(from rgb(255 0 0/50%) r g b)` was `red`, it is `#ff000080`
+- [x] math: `abs()` lost the unit: `abs(-5px)` was `5`. it is `5px`
+- [x] math: `hypot()`, `mod()`, `rem()` and `atan2()` ignored the units of their arguments: `hypot(3px,4em)` was `5px`. it is kept
+- [x] math: `round()` rounded down by default, and rounded the negative numbers up with `down`: `round(11px,4px)` was `8px`, it is `12px`. `round(down,-11px,5px)` was `-10px`, it is `-15px`. `round(5.5)` was `calc(NaN)`, it is `6`
+- [x] math: the sign of `infinity` was wrong: `calc(1 - infinity)` was `calc(1/0)`. it is `calc(-1/0)`
+- [x] css variables: a variable that references a variable declared after it was not resolved: `:root{--a:var(--b);--b:red}.x{color:var(--a)}` was `.x{color:var(--b)}`. it is `.x{color:red}`
+- [x] css variables: `!important` of a variable was copied to the declarations that use it, and an important variable was overridden: `:root{--a:red!important}.x{color:var(--a)}` was `.x{color:red!important}`. it is `.x{color:red}`
+- [x] css modules: the names of the grid areas and of the grid lines were not scoped consistently: `grid-area: a` and the areas of `grid` were not scoped, `grid-column: main-start/main-end` lost the suffix `-end`
+- [x] css modules: `parseSync()` and `transformSync()` ignored `naming` and did not generate the short names of `ModuleScopeEnumOptions.Shortest`
+- [x] selectors: `:is()` was added or removed when its arguments do not have the same specificity: `.a{&:is(.b,#c){top:0}}` was `.a{&.b,&#c{top:0}}`. it is kept
+- [x] selectors: an escape sequence followed by a whitespace was not parsed, the rule was dropped: `.\31 0{top:0}`
+- [x] selectors: the rules that use a custom selector were dropped: `@custom-selector :--h h1,h2;:--h{top:0}`
+- [x] nesting: the rules that use `&` outside of a rule, or in `@scope` were dropped: `@scope (.a){& .b{top:0}}`
+- [x] errors: the rules dropped because of an invalid selector, a hash that is not an identifier or an invalid keyframe selector were not reported in `errors`: `a[{top:0}`
+- [x] @keyframes: the keyframes that use a timeline range were dropped: `@keyframes x{entry 0%{top:0}exit 100%{top:1px}}`
+- [x] declarations: `!important` that contains a comment was not recognized: `top:0!/**/important` was `top:0 important`, it is `top:0!important`
+- [x] prefixes: the 2009 flexbox properties and values were converted to names that do not exist: `display:-webkit-box;-webkit-box-pack:justify` was `display:box;box-pack:justify`. it is `display:flex;justify-content:space-between`.
+- [x] prefixes: `-ms-flexbox` was `flexbox` and `-webkit-fill-available` was `fill-available`. they are `flex` and `stretch`
+- [x] prefixes: the prefix of a value was removed when the result is not valid: `font-family:-apple-system` was `font-family:system`, `color:-webkit-foo` was `color:foo`. they are kept
+- [x] css modules: `:global` and `:local` without parentheses were ignored: `:global .a .b{top:0}` and `:global{.a{top:0}}` were scoped. they keep the names `a` and `b`
+
 
 # v2.5.0
 

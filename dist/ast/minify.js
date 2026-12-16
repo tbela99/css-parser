@@ -10,7 +10,7 @@ import { renderValue, NodeRenderer } from '../printer/render.js';
 import * as index from './features/index.js';
 import { Features, EnumToken, EnumAstNodeStatus, MergeRulesEnum } from './types.js';
 import { StringBuilder } from './strings.js';
-import { isWhiteSpace, isIdent, isFunction, isIdentStart } from '../syntax/syntax.js';
+import { isWhiteSpace, escapeEnd, isIdentCodepoint, isIdent, isFunction, isIdentStart } from '../syntax/syntax.js';
 import { FeatureWalkMode } from './features/type.js';
 import { resolveFeatures } from '../parser/feature-options.js';
 import { moveResult } from './mixins/utils.js';
@@ -221,6 +221,36 @@ function reduce(acc, curr) {
     return acc;
 }
 /**
+ * index of the parenthesis that closes the function of a selector part: `:not(.a)[b]`. -1 when it is not closed
+ * @param part
+ */
+function functionEnd(part) {
+    let depth = 0;
+    for (let i = part.indexOf("("); i !== -1 && i < part.length; i++) {
+        switch (part.charCodeAt(i)) {
+            case 0x5c:
+                i++;
+                break;
+            case 0x28:
+                depth++;
+                break;
+            case 0x29:
+                if (--depth === 0) {
+                    return i;
+                }
+                break;
+        }
+    }
+    return -1;
+}
+/**
+ * true if the selector part is `:is()`. the part may contain other selectors: `:is(.a,.b)[c]`
+ * @param part
+ */
+function isIsFunction(part) {
+    return part != null && part.startsWith(":is(") && functionEnd(part) === part.length - 1;
+}
+/**
  * true if the selector part is a simple selector that can be moved into `:is()`: it is not a combinator, a whitespace
  * (descendant combinator), the nesting selector or a pseudo-element (a pseudo-element is not allowed in `:is()`)
  * @param part
@@ -233,18 +263,134 @@ function isCompoundPart(part) {
         !/^:(before|after|first-line|first-letter)$/i.test(part));
 }
 /**
+ * the specificity of a complex selector, as a number: two selectors have the same specificity when the numbers are
+ * equal. `&` is counted apart, its specificity is the specificity of the parent rule
+ * @param selector
+ */
+function selectorSpecificity(selector) {
+    const codeAt = (index) => selector.charCodeAt(index);
+    const length = selector.length;
+    let result = 0;
+    let i = 0;
+    // the index that follows a name
+    const skipName = (position) => {
+        while (position < length && isIdentCodepoint(codeAt(position))) {
+            position = codeAt(position) === 0x5c ? escapeEnd(codeAt, position) + 1 : position + 1;
+        }
+        return position;
+    };
+    while (i < length) {
+        const code = codeAt(i);
+        // #
+        if (code === 0x23) {
+            result += SPECIFICITY_ID;
+            i = skipName(i + 1);
+        }
+        // .
+        else if (code === 0x2e) {
+            result += SPECIFICITY_CLASS;
+            i = skipName(i + 1);
+        }
+        // [
+        else if (code === 0x5b) {
+            let quote = 0;
+            result += SPECIFICITY_CLASS;
+            while (++i < length && (quote !== 0 || codeAt(i) !== 0x5d)) {
+                if (codeAt(i) === 0x5c) {
+                    i++;
+                }
+                else if (quote !== 0) {
+                    quote = codeAt(i) === quote ? 0 : quote;
+                }
+                else if (codeAt(i) === 0x22 || codeAt(i) === 0x27) {
+                    quote = codeAt(i);
+                }
+            }
+            i++;
+        }
+        // &
+        else if (code === 0x26) {
+            result += SPECIFICITY_NESTING;
+            i++;
+        }
+        // :
+        else if (code === 0x3a) {
+            const element = codeAt(i + 1) === 0x3a;
+            const start = element ? i + 2 : i + 1;
+            i = skipName(start);
+            const name = selector.slice(start, i).toLowerCase();
+            let args = "";
+            if (codeAt(i) === 0x28) {
+                const end = functionEnd(selector.slice(i));
+                args = end === -1 ? selector.slice(i + 1) : selector.slice(i + 1, i + end);
+                i = end === -1 ? length : i + end + 1;
+            }
+            if (name === "where") {
+                continue;
+            }
+            if (element || /^(before|after|first-line|first-letter)$/.test(name)) {
+                result += SPECIFICITY_TYPE;
+            }
+            else if (!/^(is|not|has|matches|-webkit-any|-moz-any)$/.test(name)) {
+                result += SPECIFICITY_CLASS;
+                if (/^nth-(last-)?child$/.test(name)) {
+                    // `:nth-child(2n of .a)`
+                    args = args.match(/\sof\s+(.*)$/is)?.[1] ?? "";
+                }
+                else if (!/^host(-context)?$/.test(name)) {
+                    args = "";
+                }
+            }
+            // the most specific argument
+            if (args !== "" && name !== "part") {
+                result += splitRule(args).reduce((acc, curr) => Math.max(acc, selectorSpecificity(curr.join(""))), 0);
+            }
+        }
+        // a type selector
+        else if (isIdentCodepoint(code)) {
+            i = skipName(i);
+            // `svg|a`: the namespace is not a type selector
+            if (codeAt(i) !== 0x7c || codeAt(i + 1) === 0x7c) {
+                result += SPECIFICITY_TYPE;
+            }
+        }
+        else {
+            i++;
+        }
+    }
+    return result;
+}
+const SPECIFICITY_TYPE = 1;
+const SPECIFICITY_CLASS = 0x400;
+const SPECIFICITY_ID = 0x100000;
+const SPECIFICITY_NESTING = 0x40000000;
+/**
+ * true if the selectors have the same specificity. the specificity of `:is()` is the specificity of its most specific
+ * argument: `.a:is(#b,.c)` is not `.a#b,.a.c`, the specificity of `.a.c` is lower
+ * @param selectors
+ */
+function hasSameSpecificity(selectors) {
+    if (selectors.length < 2) {
+        return true;
+    }
+    const specificity = selectorSpecificity(selectors[0]);
+    return selectors.every((selector, index) => index === 0 || selectorSpecificity(selector) === specificity);
+}
+/**
  * factor the common prefix of the selectors of a rule into `:is()`. the selectors are relative to the common prefix,
  * see {@link optimizeSelector}: `["&"]` is the prefix itself, `["&", ".a"]` is a compound selector (`.foo.a`),
  * `["&", " ", ".a"]` a descendant selector (`.foo .a`) and `[">", ".a"]` a child selector (`.foo>.a`).
  *
- * - `.foo.a,.foo.b` -> `.foo:is(.a,.b)`. `.foo,.foo.b` -> `.foo:is(*,.b)`
+ * - `.foo.a,.foo.b` -> `.foo:is(.a,.b)`
  * - `.foo .a,.foo .b` -> `.foo :is(.a,.b)`, `.foo>.a,.foo>.b` -> `.foo>:is(.a,.b)`
  *
  * the selectors are factored only when the suffixes are compound selectors joined to the prefix with the same
- * combinator: `.foo .a .b,.foo .c` is not `.foo :is(.a .b,.c)`. null when the selectors cannot be factored
+ * combinator: `.foo .a .b,.foo .c` is not `.foo :is(.a .b,.c)`, and have the same specificity. null when
+ * the selectors cannot be factored, or when the result is not shorter than the selector
  * @param optimized
+ * @param length the length of the selector
  */
-function factorSelector(optimized) {
+function factorSelector(optimized, length) {
     const prefix = optimized.optimized;
     if (prefix.length === 0 ||
         !prefix.every((part) => part === " " || isCompoundPart(part) || combinators.includes(part))) {
@@ -275,9 +421,11 @@ function factorSelector(optimized) {
             return null;
         }
         combinator = current;
-        members.push(compound.join(""));
+        // `.a.b,.a:is(c,d)` is `.a:is(.b,c,d)`
+        members.push(compound.length === 1 && isIsFunction(compound[0]) ? compound[0].slice(4, -1) : compound.join(""));
     }
-    return prefix.join("") + combinator + ":is(" + members.join(",") + ")";
+    const result = prefix.join("") + combinator + ":is(" + members.join(",") + ")";
+    return result.length < length && hasSameSpecificity(members) ? result : null;
 }
 /**
  * Apply minification rules to the ast tree
@@ -557,9 +705,9 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
                         const optimized = arena.optimized.get(node);
                         wrapper = arena.cloneNode(node);
                         arena.optimized.set(wrapper, arena.optimized.get(node));
-                        // inlined: arena.setSelector(wrapper, optimized.optimized[0])
-                        arena.name[wrapper] = arena.internString(optimized.optimized[0]);
-                        arena.raw.set(wrapper, [[optimized.optimized[0]]]);
+                        // inlined: arena.setSelector(wrapper, optimized.optimized.join(""))
+                        arena.name[wrapper] = arena.internString(optimized.optimized.join(""));
+                        arena.raw.set(wrapper, [optimized.optimized.slice()]);
                         // inlined: arena.setTokens(wrapper)
                         arena.setTokenList(wrapper, []);
                         // inlined: arena.setSelector(node, optimized.selector.reduce(reducer, []).join(","))
@@ -582,7 +730,9 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
                                 ")";
                             const sel2 = optimized.selector.reduce((acc, curr) => (acc.length > 0 ? acc + "," : "") + optimized.optimized[0] + curr.join(""), "");
                             // inlined: arena.setSelector(node, sel1.length < sel2.length ? sel1 : sel2)
-                            arena.name[node] = arena.internString(sel1.length < sel2.length ? sel1 : sel2);
+                            arena.name[node] = arena.internString(sel1.length < sel2.length && hasSameSpecificity(optimized.selector.map((parts) => parts.join("")))
+                                ? sel1
+                                : sel2);
                             // inlined: arena.setTokens(node)
                             arena.setTokenList(node, []);
                         }
@@ -598,8 +748,8 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
                     }
                 }
                 else if (arena.optimized.get(node)?.match) {
-                    const sel = factorSelector(arena.optimized.get(node));
-                    if (sel != null && sel.length < arena.resolveString(arena.name[node]).length) {
+                    const sel = factorSelector(arena.optimized.get(node), arena.stringLength(arena.name[node]));
+                    if (sel != null) {
                         // inlined: arena.setSelector(node, sel)
                         arena.name[node] = arena.internString(sel);
                         // inlined: arena.setTokens(node)
@@ -612,7 +762,9 @@ function doMinify(arena, ast, options = {}, recursive = false, errors, nestingCo
                         const sel1 = optimized.optimized[0] + ":is(" + optimized.selector.reduce(reducer, []).join(",") + ")";
                         const sel2 = optimized.selector.reduce((acc, curr) => (acc.length > 0 ? acc + "," : "") + optimized.optimized[0] + curr.join(""), "");
                         // inlined: arena.setSelector(node, sel1.length < sel2.length ? sel1 : sel2)
-                        arena.name[node] = arena.internString(sel1.length < sel2.length ? sel1 : sel2);
+                        arena.name[node] = arena.internString(sel1.length < sel2.length && hasSameSpecificity(optimized.selector.map((parts) => parts.join("")))
+                            ? sel1
+                            : sel2);
                         // inlined: arena.setTokens(node)
                         arena.setTokenList(node, []);
                     }
@@ -776,67 +928,149 @@ function hasDeclarationChild(arena, node) {
     return false;
 }
 /**
- * Optimize selector
+ * the selectors `:is()` is replaced by, when it is the last part of a selector: `a:is(.b,.c)` is `a.b,a.c`. null when
+ * they do not match the same elements:
+ *
+ * - a complex selector is not relative to the part that precedes `:is()`: `.a:is(.b .c)` is not `.a.b .c`
+ * - a type selector must be the first part of a compound selector: `.a:is(b)` is not `.ab`, `&b` is not valid
+ * - in a nested rule, `& ` is added before a selector that does not contain `&`: `:is(&.b,.c)` is not `&.b,.c`
+ * - the selectors have the same specificity, see {@link hasSameSpecificity}
+ * @param part the parts that precede `:is()`
+ * @param rules the selectors of `:is()`
+ * @param nested the selector is the selector of a nested rule
+ */
+function expandIs(part, rules, nested) {
+    const last = part.at(-1);
+    const isCompound = (rule) => rule.every((token) => token !== " " && !combinators.includes(token));
+    if (!hasSameSpecificity(rules.map((rule) => rule.join("")))) {
+        return null;
+    }
+    if (last === undefined) {
+        const count = nested ? rules.filter((rule) => rule.join("").includes("&")).length : 0;
+        return !nested || (count === 0 ? rules.every(isCompound) : count === rules.length) ? rules : null;
+    }
+    if (!rules.every(isCompound)) {
+        return null;
+    }
+    if (last === " " || combinators.includes(last)) {
+        return rules.map((rule) => part.concat(rule));
+    }
+    return rules.every((rule) => rule.length > 0 && ".#[:&".includes(rule[0].charAt(0)))
+        ? rules.map((rule) => part.concat(last === "&" && rule[0] === "&" ? rule.slice(1) : rule))
+        : null;
+}
+/**
+ * true if a part of the selector that is not the first part contains `&`: `.a &`, `&.a:not(&.b)`. `&` is the parent of
+ * the rule: the parts of the selector cannot be moved into the selector of another rule. `.a &,.a .b` is not
+ * `.a{&,.b}`
  * @param selector
+ * @param start index of the first part tested
+ */
+function hasNestingSelector(selector, start) {
+    for (let i = start; i < selector.length; i++) {
+        const code = selector[i].charCodeAt(0);
+        // `&` is a part, or it is in the arguments of a function: `:not(&)`
+        if ((code === 0x26 && i > 0) || (code === 0x3a && selector[i].includes("&"))) {
+            return true;
+        }
+    }
+    return false;
+}
+/**
+ * true if the rule is nested in a rule, directly or in an at-rule
+ * @param arena
+ * @param node
+ */
+function isNestedRule(arena, node) {
+    let parent = arena.parents[node];
+    while (arena.dataTypes[parent] === EnumToken.AtRuleNodeType) {
+        parent = arena.parents[parent];
+    }
+    return arena.dataTypes[parent] === EnumToken.RuleNodeType;
+}
+/**
+ * Optimize a single selector that does not end with `:is()`.
+ * do not inline it in {@link optimizeSelector}: V8 (node 26+) deoptimizes the function in a loop, which is slower
+ * @param current
  *
  * @private
  */
-function optimizeSelector(selector) {
+function optimizeSingleSelector(current) {
+    let end = current.length;
+    while (end > 0 && (current[end - 1] === " " || combinators.includes(current[end - 1]))) {
+        end--;
+    }
+    const optimized = [];
+    const remainder = [];
+    let i = end > 1 && current[0] === "&" && current[1] === " " ? 2 : 0;
+    for (; i < end; i++) {
+        optimized.push(current[i]);
+    }
+    for (i = current[end] === "&" && current[end + 1] === " " ? end + 2 : end; i < current.length; i++) {
+        remainder.push(current[i]);
+    }
+    return {
+        match: false,
+        optimized,
+        selector: [remainder],
+        reducible: false,
+    };
+}
+/**
+ * Optimize selector
+ * @param selector
+ * @param nested the selector is the selector of a nested rule
+ *
+ * @private
+ */
+function optimizeSelector(selector, nested = false) {
     if (selector.length === 0) {
         return null;
     }
-    if (selector.length === 1) {
-        const current = selector[0];
-        const last = current.at(-1);
-        if (last == null || !last.startsWith(":is(")) {
-            let end = current.length;
-            while (end > 0 && (current[end - 1] === " " || combinators.includes(current[end - 1]))) {
-                end--;
+    // outside of a nested rule, `&` is `:scope`: `& .b` is not `.b`
+    if (!nested) {
+        for (const parts of selector) {
+            if (parts[0] === "&") {
+                return null;
             }
-            const optimized = current.slice(0, end);
-            if (optimized[0] === "&" && optimized[1] === " ") {
-                optimized.splice(0, 2);
-            }
-            const remainder = current.slice(end);
-            return {
-                match: false,
-                optimized,
-                selector: [remainder[0] === "&" && remainder[1] === " " ? remainder.slice(2) : remainder],
-                reducible: false,
-            };
         }
     }
-    const map = new Set();
-    selector = selector
-        .reduce((acc, curr) => {
-        // @ts-ignore
-        if (curr.length > 0 && curr.at(-1).startsWith(":is(")) {
-            // @ts-ignore
-            const rules = splitRule(curr.at(-1).slice(4, -1)).map((x) => {
-                if (x[0] === "&" && x.length > 1) {
-                    return x.slice(x[1] === " " ? 2 : 1);
-                }
-                return x;
-            });
-            const part = curr.slice(0, -1);
-            for (const rule of rules) {
-                acc.push(part.concat(rule));
+    if (selector.length === 1) {
+        if (hasNestingSelector(selector[0], 0)) {
+            return null;
+        }
+        if (!isIsFunction(selector[0].at(-1))) {
+            return optimizeSingleSelector(selector[0]);
+        }
+    }
+    // plain loops: the array callbacks caused repeated deoptimizations
+    const seen = new Set();
+    const selectors = [];
+    let k = 0;
+    for (const current of selector) {
+        const rules = isIsFunction(current.at(-1))
+            ? expandIs(current.slice(0, -1), splitRule(current[current.length - 1].slice(4, -1)), nested)
+            : null;
+        const count = rules === null ? 1 : rules.length;
+        for (let n = 0; n < count; n++) {
+            const parts = rules === null ? current : rules[n];
+            const str = parts.join("");
+            if (seen.has(str)) {
+                continue;
             }
-            return acc;
+            if (hasNestingSelector(parts, 0)) {
+                return null;
+            }
+            seen.add(str);
+            selectors.push(parts);
+            // the length of the shortest selector
+            if (k === 0 || (parts.length !== 0 && parts.length < k)) {
+                k = parts.length;
+            }
         }
-        acc.push(curr);
-        return acc;
-    }, [])
-        .filter((x) => {
-        const str = x.join("");
-        if (map.has(str)) {
-            return false;
-        }
-        map.add(str);
-        return true;
-    });
+    }
+    selector = selectors;
     const optimized = [];
-    const k = selector.reduce((acc, curr) => acc === 0 ? curr.length : curr.length === 0 ? acc : Math.min(acc, curr.length), 0);
     let i = 0;
     let j;
     let match;
@@ -932,6 +1166,107 @@ function optimizeSelector(selector) {
     };
 }
 /**
+ * true if the selector part separates two compound selectors: a whitespace or a combinator. `|` is the namespace
+ * separator of a type selector
+ * @param part
+ */
+function isSelectorSeparator(part) {
+    return part === " " || (part !== undefined && part !== "|" && combinators.includes(part));
+}
+/**
+ * the selector that represents `&` in a compound selector: the selector of the parent rule, or `:is()` when the selector
+ * cannot be part of the compound selector
+ * @param parents the selectors of the parent rule
+ * @param start `&` is the first part of the selector
+ * @param first `&` is the first part of the compound selector
+ */
+function nestingSelector(parents, start, first) {
+    const selector = parents.map((parent) => parent.join("")).join(",");
+    if (parents.length === 1 &&
+        // `.a .b` is followed by the other parts: `.a .b:hover`. `.c .a .b` is not `.c :is(.a .b)`
+        (start || !parents[0].some(isSelectorSeparator)) &&
+        // a type selector is the first part of a compound selector: `.c:is(a)`
+        (first || ".#[:".includes(selector.charAt(0)))) {
+        return selector;
+    }
+    return ":is(" + selector + ")";
+}
+/**
+ * replace the nesting selectors `&` of the parts of a selector
+ * @param parents the selectors of the parent rule
+ * @param selector the parts of the selector
+ */
+function replaceNesting(parents, selector) {
+    // the type selector is the first part of the compound selector: `&b` is `b&`
+    if (selector.length > 1 && selector[0] === "&" && /^[^.#[:&*+>~| ]/.test(selector[1])) {
+        selector = [selector[1], "&", ...selector.slice(2)];
+    }
+    return selector
+        .map((part, index) => {
+        if (part === "&") {
+            return nestingSelector(parents, index === 0, index === 0 || isSelectorSeparator(selector[index - 1]));
+        }
+        // the arguments of a function: `:not(&)`, `:has(> &)`
+        if (part.charCodeAt(0) !== 0x3a || !part.includes("&")) {
+            return part;
+        }
+        const start = part.indexOf("(") + 1;
+        const end = functionEnd(part);
+        return (part.slice(0, start) +
+            splitRule(part.slice(start, end))
+                .map((argument) => argument.length === 1 && argument[0] === "&"
+                ? parents.map((parent) => parent.join("")).join(",")
+                : replaceNesting(parents, argument))
+                .join(",") +
+            part.slice(end));
+    })
+        .join("");
+}
+/**
+ * resolve the selectors of a nested rule against the selectors of the parent rule:
+ *
+ * - a selector that does not contain `&` is relative to the parent: `.a{.b{…}}` is `.a .b`, `.a{>.b{…}}` is `.a>.b`
+ * - `&` is replaced by the selector of the parent, or by `:is()` when the parent has several selectors or when its
+ *   selector cannot be part of the compound selector: `.a .b{.c &{…}}` is `.c :is(.a .b)`
+ * - the descendants of the parent that are compound selectors and have the same specificity are grouped:
+ *   `.a{.b,.c{…}}` is `.a :is(.b,.c)`
+ * @param parents the selectors of the parent rule
+ * @param selectors the selectors of the nested rule
+ * @internal
+ */
+function expandSelector(parents, selectors) {
+    const result = [];
+    // the descendants that have the same specificity, by specificity: they are grouped in `:is()`
+    const descendants = new Map();
+    for (const selector of selectors) {
+        let parts = selector;
+        if (parts[0] !== "&" && !hasNestingSelector(parts, 0)) {
+            parts = isSelectorSeparator(parts[0]) ? ["&", ...parts] : ["&", " ", ...parts];
+        }
+        if (parts[0] === "&" && parts[1] === " " && parts.length > 2 && parts.slice(2).every(isCompoundPart)) {
+            const descendant = parts.slice(2).join("");
+            const specificity = selectorSpecificity(descendant);
+            const group = descendants.get(specificity);
+            if (group === undefined) {
+                descendants.set(specificity, { index: result.length, selectors: [descendant] });
+                result.push("");
+            }
+            else {
+                group.selectors.push(descendant);
+            }
+            continue;
+        }
+        result.push(replaceNesting(parents, parts));
+    }
+    for (const { index, selectors } of descendants.values()) {
+        result[index] =
+            nestingSelector(parents, true, true) +
+                " " +
+                (selectors.length === 1 ? selectors[0] : ":is(" + selectors.join(",") + ")");
+    }
+    return result.join(",");
+}
+/**
  * Split selector string
  * @param buffer
  *
@@ -989,6 +1324,15 @@ function splitRule(buffer) {
             }
             continue;
         }
+        // &: a part
+        if (code === 0x26) {
+            if (start !== -1) {
+                group.push(buffer.slice(start, i));
+                start = -1;
+            }
+            group.push("&");
+            continue;
+        }
         // : ::
         if (code === 0x3a) {
             if (start !== -1) {
@@ -1005,7 +1349,7 @@ function splitRule(buffer) {
         }
         // \: the escaped character
         if (code === 0x5c) {
-            i++;
+            i = escapeEnd((index) => buffer.charCodeAt(index), i);
             continue;
         }
         // ( [: the part ends with the matching ) ]
@@ -1189,6 +1533,14 @@ function matchSelectors(selector1, selector2) {
     }
     if (eq([["&"]], match)) {
         return null;
+    }
+    // the selectors relative to the common prefix must not contain `&`
+    for (const selectors of [selector1, selector2]) {
+        for (const selector of selectors) {
+            if (hasNestingSelector(selector, match[0].length)) {
+                return null;
+            }
+        }
     }
     const reducer = reduceSelector.bind({ match });
     // @ts-ignore
@@ -1586,10 +1938,10 @@ function diff(arena, n1, n2, options, context) {
     }
     const optimized = ((options.features ?? Features.DEFAULT) & Features.OPTIMIZE_SELECTORS) === 0
         ? null
-        : optimizeSelector(splitRule(arena.resolveString(arena.name[result])));
+        : optimizeSelector(splitRule(arena.resolveString(arena.name[result])), isNestedRule(arena, node1));
     if (optimized?.match) {
-        const sel = factorSelector(optimized);
-        if (sel != null && sel.length < arena.resolveString(arena.name[result]).length) {
+        const sel = factorSelector(optimized, arena.stringLength(arena.name[result]));
+        if (sel != null) {
             // inlined: arena.setSelector(result, sel)
             arena.name[result] = arena.internString(sel);
             // inlined: arena.setTokens(result)
@@ -1692,7 +2044,7 @@ function selectorRanges(arena, id, count) {
             continue;
         }
         if (code === 0x5c) {
-            i++;
+            i = escapeEnd((index) => codes[index], i);
             continue;
         }
         // ( [: the part ends with the matching ) ]
@@ -1834,7 +2186,7 @@ function firstPartRange(arena, id, part) {
         }
         // \: the escaped character
         if (code === 0x5c) {
-            i++;
+            i = escapeEnd((index) => arena.stringCodeAt(id, index), i);
             continue;
         }
         // ( [: the part ends with the matching ) ]
@@ -1891,6 +2243,10 @@ function firstPart(arena, node, part) {
  * @param node2
  */
 function mayMatchSelectors(arena, node1, node2) {
+    // outside of a nested rule, `&` is `:scope`: the selectors are not relative to a parent rule
+    if (arena.stringCodeAt(arena.name[node1], 0) === 0x26 && !isNestedRule(arena, node2)) {
+        return false;
+    }
     if (!firstPart(arena, node1, firstPart1) || !firstPart(arena, node2, firstPart2)) {
         return false;
     }
@@ -2165,55 +2521,24 @@ function reduceRuleSelector(arena, node) {
         arena.raw.set(node, splitRule(arena.resolveString(arena.name[node])));
     }
     const raw = arena.raw.get(node);
-    const singleSelectorWithoutIs = raw.length === 1 && (raw[0].at(-1) == null || !raw[0].at(-1).startsWith(":is("));
+    const singleSelectorWithoutIs = raw.length === 1 && !isIsFunction(raw[0].at(-1));
     let optimized = optimizeSelector(singleSelectorWithoutIs
         ? raw
-        : raw.map((curr) => curr.slice()));
+        : raw.map((curr) => curr.slice()), isNestedRule(arena, node));
     if (optimized != null) {
         arena.optimized.set(node, optimized);
     }
     if (optimized != null && optimized.match && optimized.reducible && optimized.selector.length > 1) {
-        for (const selector of optimized.selector) {
-            if (selector.length > 1 &&
-                selector[0] === "&" &&
-                (combinators.includes(selector[1]) || !/^[a-zA-Z:]/.test(selector[1]))) {
-                const all = new Array(Math.max(selector.length - 1, 0));
-                let write = 0;
-                for (let read = 1; read < selector.length; read++) {
-                    all[write++] = selector[read];
-                }
-                selector.length = 0;
-                for (let index = 0; index < write; index++) {
-                    selector[index] = all[index];
-                }
-            }
-        }
-        const unique = new Set();
-        const reduced = optimized.selector.reduce((acc, curr) => {
-            const sig = curr.join("");
-            if (!unique.has(sig)) {
-                if (acc.length > 0) {
-                    acc.push(",");
-                }
-                unique.add(sig);
-                for (const c of curr) {
-                    acc.push(c);
-                }
-            }
-            return acc;
-        }, []);
-        const raw = [
-            [optimized.optimized[0], reduced.length === 1 ? reduced.join("") : ":is("].concat(reduced).concat(")"),
-        ];
-        const sel = raw[0].join("");
-        if (sel.length < arena.resolveString(arena.name[node]).length) {
+        // `a.b,a.c` -> `a:is(.b,.c)`
+        const sel = factorSelector(optimized, arena.stringLength(arena.name[node]));
+        if (sel != null) {
             // inlined: arena.setSelector(node, sel)
             arena.name[node] = arena.internString(sel);
-            arena.raw.set(node, raw);
+            arena.raw.set(node, splitRule(sel));
             // inlined: arena.setTokens(node)
             arena.setTokenList(node, []);
         }
     }
 }
 
-export { mergeRules, minify, optimizeSelector, splitRule };
+export { expandSelector, mergeRules, minify, optimizeSelector, splitRule };

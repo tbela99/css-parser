@@ -137,6 +137,41 @@ export const renamedPrefixedProperties: Map<string, [string, Map<string, string>
 ]);
 
 /**
+ * the keywords of the properties of the 2009 flexbox syntax that are renamed, without their vendor prefix:
+ * `-webkit-box-pack: justify` is `justify-content: space-between`. the standard properties are the aliases of
+ * {@link pseudoAliasMap}. the other keywords are the same
+ */
+export const legacyFlexboxValues: Map<string, Map<string, string>> = new Map([
+    ["box-align", flexAlignValues],
+    ["box-pack", flexPackValues],
+    [
+        "box-orient",
+        new Map([
+            ["horizontal", "row"],
+            ["inline-axis", "row"],
+            ["vertical", "column"],
+            ["block-axis", "column"],
+        ]),
+    ],
+    [
+        "box-direction",
+        new Map([
+            ["normal", "row"],
+            ["reverse", "row-reverse"],
+        ]),
+    ],
+    [
+        "box-lines",
+        new Map([
+            ["single", "nowrap"],
+            ["multiple", "wrap"],
+        ]),
+    ],
+    ["box-flex", new Map()],
+    ["box-ordinal-group", new Map()],
+]);
+
+/**
  * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
  */
 export const renamedStandardNames: Set<string> = new Set(
@@ -1374,6 +1409,41 @@ export function isIdentCodepoint(codepoint: number): boolean {
     return codepoint === 0x2d || isDigit(codepoint) || isIdentStart(codepoint);
 }
 
+/**
+ * the index of the last code unit of an escape: the character that follows the backslash, or one to six hexadecimal
+ * digits followed by an optional whitespace, `\\31 ` is `1`. the whitespace ends the escape, it is not a separator
+ * @param codeAt the code unit at an index, NaN or undefined after the end
+ * @param position the index of the backslash
+ */
+export function escapeEnd(codeAt: (index: number) => number, position: number): number {
+    let end: number = position + 1;
+
+    if (!isHexDigit(codeAt(end))) {
+        return end;
+    }
+
+    while (end - position < 6 && isHexDigit(codeAt(end + 1))) {
+        end++;
+    }
+
+    if (isWhiteSpace(codeAt(end + 1))) {
+        end++;
+
+        // \r\n is a single whitespace
+        if (codeAt(end) === 0xd && codeAt(end + 1) === 0xa) {
+            end++;
+        }
+    }
+
+    return end;
+}
+
+function isHexDigit(codepoint: number): boolean {
+    return (
+        isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66)
+    );
+}
+
 export const isIdent = memoize(function (name: string): boolean {
     const j: number = name.length - 1;
     let i: number = 0;
@@ -1408,12 +1478,7 @@ export const isIdent = memoize(function (name: string): boolean {
             return false;
         }
 
-        codepoint = name.charCodeAt(i + 1) as number;
-
-        // if (!isIdentCodepoint(codepoint)) {
-        //     return false;
-        // }
-        i += String.fromCodePoint(codepoint).length;
+        i = escapeEnd((index: number): number => name.charCodeAt(index), i);
 
         // if (i < j) {
         //     codepoint = name.charCodeAt(i) as number;
@@ -1429,11 +1494,12 @@ export const isIdent = memoize(function (name: string): boolean {
         codepoint = name.charCodeAt(i) as number;
 
         if (codepoint === REVERSE_SOLIDUS) {
-            i += codepoint < 0x80 ? 1 : String.fromCodePoint(codepoint).length;
-            codepoint = name.charCodeAt(i) as number;
+            if (i + 1 > j) {
+                return false;
+            }
 
-            i += codepoint < 0x80 ? 1 : String.fromCodePoint(codepoint).length;
-
+            i = escapeEnd((index: number): number => name.charCodeAt(index), i);
+            codepoint = 0;
             continue;
         }
 

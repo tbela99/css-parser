@@ -623,6 +623,18 @@ grid-template-areas:
 }`),
         );
     });
+    it("-ms-grid-row-span and -ms-grid-column-span are a number of tracks", async function () {
+        const features = Features.DEFAULT | Features.REMOVE_PREFIXES;
+
+        for (const [css, expected] of [
+            [".a{-ms-grid-column:2;-ms-grid-column-span:3}", ".a{grid-column:2/span 3}"],
+            [".a{-ms-grid-row:2;-ms-grid-row-span:2}", ".a{grid-row:2/span 2}"],
+            [".a{-ms-grid-column-span:var(--n)}", ".a{grid-column-end:span var(--n)}"],
+            [".a{-ms-grid-row-span:inherit}", ".a{grid-row-end:inherit}"],
+        ]) {
+            expect((await transform(css, { features })).code).equals(expected);
+        }
+    });
     it("grid-row/grid-column #35", function () {
         return transform(
             `
@@ -640,7 +652,7 @@ grid-template-areas:
             },
         ).then((result) =>
             expect(result.code).equals(`.footer {
- grid-area: 4/1/auto/2
+ grid-area: 4/1/auto/span 2
 }`),
         );
     });

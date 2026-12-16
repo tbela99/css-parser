@@ -7,7 +7,7 @@ category: Guides
 
 # Sourcemaps
 
-**CSS-Parser** supports generating sourcemaps. To enable it, you must pass `sourcemap: true` or `sourcemap: 'inline`.
+**CSS-Parser** supports generating sourcemaps. To enable it, you must pass `sourcemap: true` or `sourcemap: 'inline'`.
 When the `output` parameter is provided, sourcemap file paths are resolved relative to the specified output file.
 
 ```ts
@@ -29,7 +29,7 @@ const result = await transform(css, {
     beautify: true,
     sourcemap: true,
     resolveImport: true,
-    output: 'dist/doc.html'
+    output: 'dist/doc.css'
 });
 
 console.log(result.map.toJSON());
@@ -101,7 +101,7 @@ const result = await transform(css, {
 
     beautify: true,
     sourcemap: true,
-    output: 'dist/doc.html'
+    output: 'dist/doc.css'
 });
 
 console.log(result.map.toJSON());

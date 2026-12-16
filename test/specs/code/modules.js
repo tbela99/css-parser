@@ -809,7 +809,7 @@ a span {
  grid-template-columns: [line-name1-bd45b] 100px [line-name2-d3d89 line-name3-3258b]
 }
 .nav-7fb75 {
- grid-column: nav-7fb75/nav-7fb75
+ grid-column: nav-7fb75-start/nav-7fb75-end
 }`);
             });
         });
@@ -839,7 +839,7 @@ a span {
  grid-template-columns: [line-name1-bGluZ] 100px [line-name2-bGluZ line-name3-bGluZ]
 }
 .nav-bmF2O {
- grid-column: nav-bmF2O/nav-bmF2O
+ grid-column: nav-bmF2O-start/nav-bmF2O-end
 }`);
             });
         });
@@ -871,7 +871,7 @@ a span {
  grid-template-columns: [line-name1-6c696] 100px [line-name2-6c696 line-name3-6c696]
 }
 .nav-6e617 {
- grid-column: nav-6e617/nav-6e617
+ grid-column: nav-6e617-start/nav-6e617-end
 }`);
             });
         });
@@ -931,13 +931,15 @@ a span {
  line-name1: d;
  line-name2: e;
  line-name3: f;
+ nav-start: b-start;
+ nav-end: b-end;
 }
 .a {
  grid-template-areas: 'b c';
  grid-template-columns: [d] 100px [e f]
 }
 .b {
- grid-column: b/b
+ grid-column: b-start/b-end
 }`);
             });
         });

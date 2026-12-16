@@ -23,6 +23,7 @@ import {
     flexUnits,
     frequencyUnits,
     isDigit,
+    escapeEnd,
     isIdentCodepoint,
     isIdentStart,
     isLetter,
@@ -1411,6 +1412,14 @@ export class Tokenizer {
                     return 0;
                 }
 
+                // `\\31 0`: the whitespace that follows the hexadecimal digits is a part of the escape
+                if (isHexDigit(codepoint)) {
+                    position = escapeEnd((index: number): number => parseInfo.codes[index], position) + 1;
+                    // the whitespace may be a new line
+                    this.identNonAscii = true;
+                    continue;
+                }
+
                 position += 2;
                 continue;
             }
@@ -1445,6 +1454,8 @@ export class Tokenizer {
                     case TokenMap.GREATERTHAN:
                     case TokenMap.DOT:
                     case TokenMap.PLUS:
+                    // `b&`, `.b&`
+                    case TokenMap.AMPERSAND:
                         return position - offset;
                 }
 
@@ -1535,16 +1546,17 @@ export class Tokenizer {
             return this.consumeStringAsURLToken(parseInfo);
         }
 
-        do {
-            this.advanceCode(parseInfo);
-            // inlined: this.peekCharCode(parseInfo)
-            charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
-        } while (
+        while (
             // !(value === "/" && this.match(parseInfo, "/*") &&
             charCode !== TokenMap.RIGHT_PARENTHESIS &&
             !isWhiteSpace(charCode) &&
             parseInfo.currentPosition < endPosition
-        );
+        ) {
+            // an escaped character: `url(a\\)b.png)`
+            this.advance(parseInfo, charCode === TokenMap.REVERSE_SOLIDUS ? 2 : 1);
+            // inlined: this.peekCharCode(parseInfo)
+            charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
+        }
 
         if (charCode !== TokenMap.RIGHT_PARENTHESIS) {
             let k: number = 1;
@@ -2086,9 +2098,15 @@ export class Tokenizer {
      */
     isURLToken(parseInfo: ParseInfo): boolean {
         let i: number = parseInfo.position - parseInfo.offset;
+        const end: number = parseInfo.currentPosition - parseInfo.offset;
         let c: number;
 
-        while (++i < parseInfo.currentPosition) {
+        // the whitespace before the url
+        while (i < end && isWhiteSpace(parseInfo.codes[i])) {
+            i++;
+        }
+
+        for (; i < end; i++) {
             c = parseInfo.codes[i] as number;
 
             // single quote or double quote or start parenthesis or close parenthesis
@@ -2100,14 +2118,14 @@ export class Tokenizer {
             if (c === TokenMap.REVERSE_SOLIDUS) {
                 i++;
 
-                if (i >= parseInfo.currentPosition) {
+                if (i >= end) {
                     return false;
                 }
 
                 c = parseInfo.codes[i] as number;
 
                 // c is not '\n' or '\r' or '\f'
-                if (c === 0x6e || c === 0x72 || c === 0x66) {
+                if (c === 0x0a || c === 0x0d || c === 0x0c) {
                     return false;
                 }
 
@@ -2120,7 +2138,7 @@ export class Tokenizer {
             }
         }
 
-        return i === parseInfo.currentPosition;
+        return i === end;
     }
 
     done(): boolean {
@@ -2583,6 +2601,11 @@ export class Tokenizer {
                                 parseInfo.currentPosition - parseInfo.offset,
                             ),
                         );
+                    }
+
+                    // the characters that precede the comment are a token: `!/**/important`
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
                     }
 
                     this.skip(parseInfo, 2);

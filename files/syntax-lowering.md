@@ -38,8 +38,8 @@ await transform(css, {features: Features.DEFAULT | Features.EXPAND_NESTING_RULES
 await transform(css, {features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND});
 ```
 
-Every feature but the nested rules: the variables are inlined, the HDR colors are lowered, the output keeps the css
-nesting.
+Every feature and the HDR colors, but not the nested rules: the variables are inlined, the HDR colors are lowered, the
+output keeps the css nesting.
 
 ```ts
 import {transform, Features} from '@tbela99/css-parser';
@@ -55,7 +55,7 @@ const css = `
 
 const result = await transform(css, {
     beautify: true,
-    features: Features.ALL & ~Features.EXPAND_NESTING_RULES
+    features: (Features.ALL | Features.LOWER_HDR_COLORS) & ~Features.EXPAND_NESTING_RULES
 });
 
 console.debug(result.code);
@@ -235,15 +235,15 @@ result:
 ## CSS mixins (experimental)
 
 `Features.MIXINS` evaluates the [CSS mixins](https://drafts.csswg.org/css-mixins-1/#mixin-rule): the `@apply` rules
-are replaced by the body of the mixin they reference. See [Mixins](../documents/Guide.Mixins.html):
+are replaced by the body of the mixin they reference. See [Mixins](./mixins.md):
 
-- [Contents block](../documents/Guide.Mixins.html#contents-block)
-- [Typed arguments](../documents/Guide.Mixins.html#typed-arguments)
+- [Contents block](./mixins.md#contents-block)
+- [Typed arguments](./mixins.md#typed-arguments)
 
 ## CSS custom functions (experimental)
 
 `Features.MIXINS` evaluates the [CSS custom functions](https://drafts.csswg.org/css-mixins-1/#defining-custom-functions):
-a custom function call is replaced by the result of the function. See [Custom Functions](../documents/Guide.Custom_Functions.html).
+a custom function call is replaced by the result of the function. See [Custom Functions](./custom-functions.md).
 
 ------
-[← Plugins API](./plugins.md) | [Mixins →](../documents/Guide.Mixins.html)
+[← Plugins API](./plugins.md) | [Mixins →](./mixins.md)

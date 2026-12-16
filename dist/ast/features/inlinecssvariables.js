@@ -261,14 +261,60 @@ function hasReplaceableVariable(arena, node, variableScope) {
     return false;
 }
 /**
+ * replace the variables that are declared after the declaration of the variable that references them:
+ * `--a: var(--b); --b: red`. a circular reference is not replaced
+ * @param arena
+ * @param info
+ * @param variableScope
+ * @param stack the declarations of the variables that are being resolved
+ */
+function resolveVariable(arena, info, variableScope, stack) {
+    if (!stack.includes(info.node) && hasReplaceableVariable(arena, info.node, variableScope)) {
+        stack.push(info.node);
+        replace(arena, info.node, variableScope, null, stack);
+        stack.pop();
+    }
+}
+/**
+ * the declaration of a variable is important
+ * @param arena
+ * @param node
+ */
+function isImportant(arena, node) {
+    for (let token = arena.lastToken[node]; token !== 0; token = arena.previousSibling[token]) {
+        if (arena.dataTypes[token] === EnumToken.ImportantTokenType) {
+            return true;
+        }
+    }
+    return false;
+}
+/**
+ * a copy of the value of a variable. `!important` applies to the declaration of the variable, it is not a part of its
+ * value: `--a: red !important` is `red`
+ * @param arena
+ * @param node
+ */
+function cloneVariableValue(arena, node) {
+    const tokens = arena.tokens(node);
+    if (isImportant(arena, node)) {
+        while (tokens.length > 0 &&
+            (arena.dataTypes[tokens[tokens.length - 1]] === EnumToken.ImportantTokenType ||
+                arena.dataTypes[tokens[tokens.length - 1]] === EnumToken.WhitespaceTokenType)) {
+            tokens.pop();
+        }
+    }
+    return tokens.map((t) => arena.clone(t, true));
+}
+/**
  * replace the variables of a declaration with their values
  * @param arena
  * @param node
  * @param variableScope
  * @param replacedVariables records the variables that are replaced
+ * @param stack the declarations of the variables that are being resolved, see {@link resolveVariable}
  * @returns true if a variable is replaced
  */
-function replace(arena, node, variableScope, replacedVariables = null) {
+function replace(arena, node, variableScope, replacedVariables = null, stack = []) {
     let replaced = false;
     // inlined: arena.walkValues(node)
     for (const value of new ValueWalker(arena, node)) {
@@ -285,8 +331,9 @@ function replace(arena, node, variableScope, replacedVariables = null) {
     // inlined: arena.walkValues(node)
     for (const value of new ValueWalker(arena, node)) {
         const info = getReplaceableVariable(arena, value, variableScope);
-        if (info != null) {
-            arena.replaceToken(value, ...arena.tokens(info.node).map((t) => arena.clone(t, true)));
+        if (info != null && info.node !== node) {
+            resolveVariable(arena, info, variableScope, stack);
+            arena.replaceToken(value, ...cloneVariableValue(arena, info.node));
             // the value of the variable contains an hdr color: the declaration is lowered, see Features.LOWER_HDR_COLORS
             arena.flags[node] |= arena.flags[info.node] & EnumAstNodeStatus.HdrColor;
             replacedVariables?.add(info);
@@ -602,6 +649,15 @@ class InlineCssVariablesFeature {
             const name = arena.resolveString(arena.name[node]);
             // css variable
             if (name.startsWith("--")) {
+                const previous = variableScope.get(name);
+                // an important declaration is not overridden: `:root{--a:red!important}:root{--a:blue}`
+                if (isRoot &&
+                    previous?.globalScope &&
+                    arena.name[previous.node] !== 0 &&
+                    isImportant(arena, previous.node) &&
+                    !isImportant(arena, node)) {
+                    continue;
+                }
                 // the last declaration wins
                 const info = {
                     globalScope: isRoot,

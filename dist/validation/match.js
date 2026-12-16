@@ -9,7 +9,7 @@ import { TokenField } from '../ast/arena.js';
 import { matchesCalcType } from './calc-type.js';
 import { canonicalValue } from '../ast/math/expression.js';
 import { ArenaMemos } from '../ast/cache.js';
-import { getParsedSyntax, syntaxKey, hasSyntax, getSyntax, getSyntaxConfig } from './config.js';
+import { syntaxKey, getParsedSyntax, hasSyntax, getSyntax, getSyntaxConfig } from './config.js';
 import { EnumToken, ColorType } from '../ast/types.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum, MediaFeatureType } from './parser/typedef.js';
 import { isFunctionDefType, isFunctionType, funcLike, isImageConstant, tokensfuncDefMap, mFLT, mFGT, isWildCardType } from '../syntax/constants.js';
@@ -538,7 +538,9 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
             case EnumToken.ChildCombinatorTokenType:
             case EnumToken.NextSiblingCombinatorTokenType:
             case EnumToken.SubsequentSiblingCombinatorTokenType:
-                if (!nested) {
+            // a selector is missing before the comma: `,a`
+            case EnumToken.CommaTokenType:
+                if (!nested || arena.dataTypes[stream[i]] === EnumToken.CommaTokenType) {
                     return {
                         success: false,
                         errors: [
@@ -632,24 +634,8 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
             case EnumToken.CommentTokenType:
             case EnumToken.CDOCOMMTokenType:
                 break;
+            // `&` is allowed in every selector: outside of a nested rule, it is `:scope`
             case EnumToken.NestingSelectorTokenType:
-                if (!nested && !options.nestedRule) {
-                    return {
-                        success: false,
-                        errors: [
-                            {
-                                action: "drop",
-                                message: `Nesting selector is not allowed`,
-                                node: token,
-                                // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
-                                location: [
-                                    options.source.file,
-                                    ...options.source.lineStarts.getOffsets(arena.getSpanStart(token)),
-                                ],
-                            },
-                        ],
-                    };
-                }
                 break;
             case EnumToken.Plus:
                 arena.dataTypes[token] = EnumToken.NextSiblingCombinatorTokenType;

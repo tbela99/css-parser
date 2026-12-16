@@ -7,7 +7,14 @@ import chaiAsPromised from "chai-as-promised";
 use(chaiAsPromised);
 
 async function readFile(path) {
-    return fetch(path).then((response) => response.text());
+    const response = await fetch(path);
+
+    // a missing file fails the test instead of being parsed as css
+    if (!response.ok) {
+        throw new Error(`${response.status} ${response.statusText} ${path}`);
+    }
+
+    return response.text();
 }
 
 //

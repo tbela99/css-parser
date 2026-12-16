@@ -617,7 +617,7 @@ function bindParameters(arena, definition, args, caller, scope, options) {
     declarePrivates(arena, definition.node, scope);
     for (const parameter of definition.parameters) {
         const value = resolve(arena, application.args.get(parameter.name), false);
-        if (value === null || !matchesType(arena, parameter.syntax, value, options)) {
+        if (value === null || !matchesType(arena, parameter.syntax, value)) {
             return false;
         }
         // the value of a typed argument is computed on the element the mixin is applied to
@@ -715,7 +715,7 @@ function apply(arena, node, state) {
     // the arguments are evaluated in the context of the `@apply` rule
     const caller = new MixinScope([{ privates: new Map(), relation: SELF }], new MixinApplication(reference.name, properties, null, null), new Set());
     const scope = new MixinScope([{ privates: new Map(), relation: SELF }], application, collectMasked(arena, definition.node));
-    if (!bindParameters(arena, definition, reference.args, caller, scope, state.options)) {
+    if (!bindParameters(arena, definition, reference.args, caller, scope)) {
         state.pending.add(definition.node);
         return null;
     }

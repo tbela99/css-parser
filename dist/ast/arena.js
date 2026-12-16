@@ -8,8 +8,7 @@
 import { EnumToken, EnumAstNodeStatus, ColorType } from './types.js';
 import { NodeWalker, ValueWalker } from './walk.js';
 import { ARENA, isNodeObjectType, AstArenaNode, ARENAID } from './arena-node.js';
-import { splitRule } from './minify.js';
-import { combinators } from '../syntax/constants.js';
+import { splitRule, expandSelector } from './minify.js';
 import { parseString } from '../parser/parse.js';
 import { renderValue } from '../printer/render.js';
 import { SourceFile } from '../parser/source.js';
@@ -3584,120 +3583,18 @@ class AstArena extends Arena {
                 if (typ === EnumToken.RuleNodeType) {
                     const rule = child;
                     const ruleSel = this.resolveString(this.name[rule]);
-                    if (!ruleSel.includes("&")) {
-                        const selRule = splitRule(ruleSel);
-                        const arSelf = splitRule(sel)
-                            .filter((r) => r.every((t) => t !== ":before" && t !== ":after" && !t.startsWith("::")))
-                            .reduce((acc, curr) => acc.concat([curr.join("")]), [])
-                            .join(",");
-                        if (arSelf.length === 0) {
-                            this.detach(rule);
-                            child = next;
-                            continue;
-                        }
-                        for (let i1 = 0; i1 < selRule.length; i1++) {
-                            const arr = selRule[i1];
-                            combinators.includes(arr[0].charAt(0)) ? arr.unshift(arSelf) : arr.unshift(arSelf, " ");
-                        }
-                        // inlined: this.setSelector(rule, selRule .reduce((acc: string[], curr: string[]) => { acc.push(curr.join("")); return acc; }, <string[]>[]) .join(","))
-                        this.name[rule] = this.internString(selRule
-                            .reduce((acc, curr) => {
-                            acc.push(curr.join(""));
-                            return acc;
-                        }, [])
-                            .join(","));
+                    // pseudo elements cannot be used with '&'
+                    // https://www.w3.org/TR/css-nesting-1/#example-7145ff1e
+                    const rules = splitRule(sel).filter((r) => r.every((t) => t !== ":before" && t !== ":after" && !t.startsWith("::")));
+                    if (rules.length === 0) {
+                        this.detach(rule);
+                        child = next;
+                        continue;
                     }
-                    else {
-                        let childSelectorCompound = [];
-                        let withCompound = [];
-                        let withoutCompound = [];
-                        // pseudo elements cannot be used with '&'
-                        // https://www.w3.org/TR/css-nesting-1/#example-7145ff1e
-                        const rules = splitRule(sel).filter((r) => r.every((t) => t !== ":before" && t !== ":after" && !t.startsWith("::")));
-                        const parentSelector = !sel.includes("&");
-                        if (rules.length === 0) {
-                            this.detach(rule);
-                            child = next;
-                            continue;
-                        }
-                        for (const sel of this.raw.get(rule) ?? splitRule(ruleSel)) {
-                            const s = sel.join("");
-                            if (s.includes("&") || parentSelector) {
-                                if (s.indexOf("&", 1) === -1) {
-                                    if (s.at(0) === "&") {
-                                        if (s.at(1) === " ") {
-                                            childSelectorCompound.push(s.slice(2));
-                                        }
-                                        else {
-                                            if (s === "&" || parentSelector) {
-                                                withCompound.push(s);
-                                            }
-                                        }
-                                    }
-                                    else {
-                                        withoutCompound.push(s);
-                                    }
-                                }
-                                else {
-                                    withCompound.push(s);
-                                }
-                            }
-                        }
-                        const selectors = [];
-                        const selector = rules.length > 1
-                            ? ":is(" + rules.map((a) => a.join("")).join(",") + ")"
-                            : rules[0].join("");
-                        if (childSelectorCompound.length > 0) {
-                            if (childSelectorCompound.length === 1) {
-                                selectors.push(this.replaceCompound("& " + childSelectorCompound[0].trim(), selector));
-                            }
-                            else {
-                                selectors.push(this.replaceCompound("& :is(" +
-                                    childSelectorCompound.reduce((acc, curr) => acc + (acc.length > 0 ? "," : "") + curr.trim(), "") +
-                                    ")", selector));
-                            }
-                        }
-                        if (withCompound.length > 0) {
-                            if (withCompound.every((t) => t[0] === "&" && t.indexOf("&", 1) === -1)) {
-                                withoutCompound.push(...withCompound.map((t) => t.slice(1)));
-                                withCompound.length = 0;
-                            }
-                        }
-                        if (withoutCompound.length > 0) {
-                            if (withoutCompound.length === 1) {
-                                const useIs = rules.length === 1 &&
-                                    selector.match(/^[a-zA-Z.:]/) != null &&
-                                    selector.includes(" ") &&
-                                    withoutCompound.length === 1 &&
-                                    withoutCompound[0].match(/^[a-zA-Z]+$/) != null;
-                                const compound = useIs ? ":is(&)" : "&";
-                                selectors.push(this.replaceCompound(rules.length === 1
-                                    ? useIs
-                                        ? withoutCompound[0] + ":is(&)"
-                                        : selector.match(/^[.:]/) && withoutCompound[0].match(/^[a-zA-Z]+$/)
-                                            ? withoutCompound[0] + compound
-                                            : compound + withoutCompound[0]
-                                    : withoutCompound[0].match(/^[a-zA-Z:]+$/)
-                                        ? withoutCompound[0].trim() + compound
-                                        : "&" +
-                                            (withoutCompound[0].match(/^\S+$/)
-                                                ? withoutCompound[0].trim()
-                                                : ":is(" + withoutCompound[0].trim() + ")"), selector));
-                            }
-                            else {
-                                selectors.push(this.replaceCompound("&:is(" +
-                                    withoutCompound.reduce((acc, curr) => acc + (acc.length > 0 ? "," : "") + curr.trim(), "") +
-                                    ")", selector));
-                            }
-                        }
-                        if (withCompound.length > 0) {
-                            if (withCompound.length === 1) {
-                                selectors.push(this.replaceCompound(withCompound[0], selector));
-                            }
-                        }
-                        // inlined: this.setSelector(rule, selectors.reduce((acc, curr) => (curr.length == 0 ? acc : acc + (acc.length > 0 ? "," : "") + curr), ""))
-                        this.name[rule] = this.internString(selectors.reduce((acc, curr) => (curr.length === 0 ? acc : acc + (acc.length > 0 ? "," : "") + curr), ""));
-                    }
+                    this.name[rule] = this.internString(expandSelector(rules, splitRule(ruleSel)));
+                    // the selector was replaced
+                    this.raw.delete(rule);
+                    this.optimized.delete(rule);
                     place(rule);
                     this.expandRule(rule, parent, before);
                 }

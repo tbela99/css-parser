@@ -53,7 +53,7 @@ export function run(
                 { features: Features.DEFAULT | Features.REMOVE_PREFIXES | Features.EXPAND_NESTING_RULES },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@media screen {
- .foo:is(:autofill:not(:hover),a,b) {
+ .foo:autofill:not(:hover),.foo:is(a,b) {
   display: none
  }
 }`),
@@ -134,7 +134,7 @@ a:-webkit-any-link {
   --color: red
  }
  .foo {
-  &:any-link,&p,&span {
+  &:any-link,&:is(p,span) {
    height: calc(40px/3);
    appearance: none
   }
@@ -313,7 +313,7 @@ a {
 .mastheader {
  grid-row: 1;
  grid-column: 1;
- grid-column-end: 2;
+ grid-column-end: span 2;
  grid-area: header
 }
 .page-title {
@@ -328,14 +328,14 @@ a {
 }
 .sidebar {
  grid-row: 2;
- grid-row-end: 2;
+ grid-row-end: span 2;
  grid-column: 2;
  grid-area: sidebar
 }
 .footer {
  grid-row: 4;
  grid-column: 1;
- grid-column-end: 2;
+ grid-column-end: span 2;
  grid-area: footer
 }
 a {

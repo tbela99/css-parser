@@ -5798,7 +5798,7 @@ var types = {
 		syntax: "<keyframe-selector># { <declaration-list> }"
 	},
 	"keyframe-selector": {
-		syntax: "from | to | <percentage [0,100]>"
+		syntax: "from | to | <percentage [0,100]> | <timeline-range-name> <percentage>"
 	},
 	"keyframes-name": {
 		syntax: "<custom-ident> | <string>"

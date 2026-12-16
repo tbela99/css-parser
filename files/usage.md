@@ -189,7 +189,7 @@ urls are resolved from `cwd`.
 ```ts
 import {transform} from '@tbela99/css-parser';
 
-const {ast, code, map, errors, stats} = await transform(css, {minify: true, resolveImport: true, cwd: 'files/css'});
+const {ast, code, errors, stats} = await transform(css, {minify: true, resolveImport: true, cwd: 'files/css'});
 ```
 
 ### Parsing from a readable stream
@@ -398,14 +398,16 @@ const stream = createWriteStream('styles.min.css');
 stream.end(result.write);
 ```
 
-From Deno and Bun:
+From Deno:
 
 ```javascript
-// deno
 const result = transformSync(await Deno.readFile('styles.css'));
 await Deno.writeFile('styles.min.css', result.write);
+```
 
-// bun
+From Bun:
+
+```javascript
 const result = transformSync(await Bun.file('styles.css').bytes());
 await Bun.write('styles.min.css', result.write);
 ```
@@ -687,5 +689,5 @@ The measures of both settings, and a comparison with lightningcss and esbuild, a
 [Performance](./performance.md) page.
 
 ------
-[← Performance](./Guide.Performance.html) | [Architecture →](./Guide.Architecture.html) 
+[← Performance](./performance.md) | [Architecture →](./architecture.md) 
 

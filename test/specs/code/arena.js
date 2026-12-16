@@ -373,10 +373,24 @@ h1 { font-size: 2em }
 
         it("parseDeclarations() accepts the deprecated order: the declaration first #12b", async function () {
             const arena = (await parse(".a{color:red}", { minify: false })).arena;
-            const { arena: target, nodes } = parseDeclarations("height: 3px", arena);
+            const warn = console.warn;
+            const warnings = [];
+            let result;
 
-            expect(target).equals(arena);
-            expect(arena.getName(nodes[0])).equals("height");
+            console.warn = (message) => warnings.push(message);
+
+            try {
+                result = parseDeclarations("height: 3px", arena);
+                // the warning is logged once
+                parseDeclarations("height: 3px", arena);
+            } finally {
+                console.warn = warn;
+            }
+
+            expect(warnings.length).equals(1);
+            expect(warnings[0]).contains("parseDeclarations(declaration, arena) is deprecated");
+            expect(result.arena).equals(arena);
+            expect(arena.getName(result.nodes[0])).equals("height");
             expect(parseDeclarations("color: red").arena).not.equals(arena);
         });
 
