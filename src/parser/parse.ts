@@ -1,4 +1,4 @@
-import { findUnknownUnit, isIdentColor, isValidColor, parseColor, renamedPrefixedProperties } from "../syntax/syntax.ts";
+import { findUnknownUnit, isIdentColor, isValidColor, parseColor, renamedPrefixedProperties, renamedStandardNames } from "../syntax/syntax.ts";
 import { camelize, dasherize, equalsIgnoreCase, lowercase } from "./utils/text.ts";
 import { renderValue } from "../printer/render.ts";
 import {
@@ -4440,13 +4440,6 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
 
     fastDeclarations.set(key, declaration);
 }
-
-/**
- * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
- */
-const renamedStandardNames: Set<string> = new Set(
-    [...renamedPrefixedProperties.values()].map((value: [string, Map<string, string>]): string => value[0]),
-);
 
 /**
  * an at-rule whose prelude contains a dimension with an unknown unit (see {@link isKnownUnit}) is unknown, like a rule

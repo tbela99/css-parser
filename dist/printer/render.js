@@ -1481,7 +1481,7 @@ function renderDeclarationValue(arena, node, minifyValues, reducer, beautify = f
     let token = arena.firstToken[node];
     if (!minifyValues) {
         for (; token !== 0; token = arena.nextSibling[token]) {
-            rendered = reducer(rendered, token);
+            rendered = appendToken(arena, rendered, token, reducer);
         }
         return rendered;
     }
@@ -1529,7 +1529,7 @@ function renderDeclarationValue(arena, node, minifyValues, reducer, beautify = f
             afterFunction = false;
             // the function is rendered before the whitespace is dropped: a color function may be rendered as a name or
             // a hex color, a math function as a number
-            rendered = reducer(rendered, pending);
+            rendered = appendToken(arena, rendered, pending, reducer);
             pending = 0;
             if (rendered.endsWith(")")) {
                 continue;
@@ -1555,7 +1555,7 @@ function renderDeclarationValue(arena, node, minifyValues, reducer, beautify = f
                 }
             }
             if (pending !== 0) {
-                rendered = reducer(rendered, pending);
+                rendered = appendToken(arena, rendered, pending, reducer);
             }
             pending = token;
             dropWhitespace = true;
@@ -1582,11 +1582,11 @@ function renderDeclarationValue(arena, node, minifyValues, reducer, beautify = f
             afterFunction = true;
         }
         if (pending !== 0) {
-            rendered = reducer(rendered, pending);
+            rendered = appendToken(arena, rendered, pending, reducer);
         }
         pending = token;
     }
-    return pending === 0 ? rendered : reducer(rendered, pending);
+    return pending === 0 ? rendered : appendToken(arena, rendered, pending, reducer);
 }
 /**
  * shared default arguments of {@link renderValue}: no object is created per call. the cache is only written when
@@ -1614,6 +1614,63 @@ function createReducer(arena, options, cache, errors) {
     return reducer;
 }
 /**
+ * true if the characters around an offset belong to the same token when the css is parsed: two names (`red` and
+ * `solid`), a number and a name or a number (`2` and `auto`, `2` and `.5`)
+ * @param value
+ * @param offset
+ */
+function isFused(value, offset) {
+    const a = value.charCodeAt(offset - 1);
+    const b = value.charCodeAt(offset);
+    const digit = a >= 0x30 && a <= 0x39;
+    return (digit || isNameCode(a)) && (isNameCode(b) || b === 0x5c || (digit && b === 0x2e));
+}
+/**
+ * true if a character can be part of a name: a letter, a digit, `-`, `_` or a non ascii character
+ * @param code
+ */
+function isNameCode(code) {
+    return ((code >= 0x61 && code <= 0x7a) ||
+        (code >= 0x41 && code <= 0x5a) ||
+        (code >= 0x30 && code <= 0x39) ||
+        code === 0x2d ||
+        code === 0x5f ||
+        code >= 0x80);
+}
+/**
+ * append a rendered token to a value. a token that is not preceded by a whitespace may be merged with the token that
+ * precedes it, when a function is rendered as a name or a number, or when a comment is removed: they are separated by
+ * a whitespace. `rgb(255 0 0)solid` is `red solid`, `solid/**\/red` is `solid red`
+ * @param arena
+ * @param value
+ * @param token
+ * @param reducer
+ */
+function appendToken(arena, value, token, reducer) {
+    return separateToken(arena, value, reducer(value, token), token);
+}
+/**
+ * the value to which a token was appended, the token is separated from the value when they are merged, see
+ * {@link appendToken}
+ * @param arena
+ * @param value
+ * @param result value and the rendered token
+ * @param token
+ */
+function separateToken(arena, value, result, token) {
+    const previous = arena.previousSibling[token];
+    // most of the tokens are preceded by a whitespace or a comma: the characters are not read
+    if (previous === 0 ||
+        arena.dataTypes[previous] === EnumToken.WhitespaceTokenType ||
+        arena.dataTypes[previous] === EnumToken.CommaTokenType ||
+        value.length === 0 ||
+        result.length === value.length ||
+        !isFused(result, value.length)) {
+        return result;
+    }
+    return value + " " + result.slice(value.length);
+}
+/**
  * render the tokens of a linked token list, starting at the first token, with the reducer. without a reducer, the
  * comments are handled like {@link createReducer} does: no closure is created
  * @param arena
@@ -1627,7 +1684,7 @@ function renderReduced(arena, first, options, cache, reducer, errors) {
     let result = "";
     for (let token = first; token !== 0; token = arena.nextSibling[token]) {
         if (reducer != null) {
-            result = reducer(result, token);
+            result = appendToken(arena, result, token, reducer);
         }
         else if (arena.dataTypes[token] === EnumToken.CommentTokenType && options.removeComments) {
             if (options.preserveLicense && arena.resolveString(arena.stringValue[token]).startsWith("/*!")) {
@@ -1635,7 +1692,7 @@ function renderReduced(arena, first, options, cache, reducer, errors) {
             }
         }
         else {
-            result += renderValue(arena, token, options, cache, null);
+            result = separateToken(arena, result, result + renderValue(arena, token, options, cache, null), token);
         }
     }
     return result;
@@ -2974,4 +3031,4 @@ function filterValues(arena, values) {
     return values;
 }
 
-export { NodeRenderer, RenderMemo, doRender, filterValues, move, outputCapacity, renderMemo, renderValue };
+export { NodeRenderer, RenderMemo, doRender, filterValues, isFused, move, outputCapacity, renderMemo, renderValue };

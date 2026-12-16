@@ -137,6 +137,13 @@ export const renamedPrefixedProperties: Map<string, [string, Map<string, string>
 ]);
 
 /**
+ * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
+ */
+export const renamedStandardNames: Set<string> = new Set(
+    [...renamedPrefixedProperties.values()].map((value: [string, Map<string, string>]): string => value[0]),
+);
+
+/**
  * the known units, lower case: the units of the syntax definitions (`validationUnits`) and the units of the dimension
  * tokens (lengths, angles, times, frequencies, resolutions, flex). created when it is used: the lists are initialized
  */

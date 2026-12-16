@@ -5,7 +5,7 @@
 	Version: 2.6.0
 	License: MIT
  */
-import { isIdentColor, parseColor, isValidColor, findUnknownUnit, renamedPrefixedProperties } from '../syntax/syntax.js';
+import { isIdentColor, parseColor, isValidColor, findUnknownUnit, renamedPrefixedProperties, renamedStandardNames } from '../syntax/syntax.js';
 import { camelize, equalsIgnoreCase, dasherize, lowercase } from './utils/text.js';
 import { renderValue } from '../printer/render.js';
 import { EnumToken, Features, EnumAstNodeStatus, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, WalkerEvent } from '../ast/types.js';
@@ -3348,10 +3348,6 @@ function dropFastDuplicate(arena, rule, declaration, options) {
     }
     fastDeclarations.set(key, declaration);
 }
-/**
- * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
- */
-const renamedStandardNames = new Set([...renamedPrefixedProperties.values()].map((value) => value[0]));
 /**
  * an at-rule whose prelude contains a dimension with an unknown unit (see {@link isKnownUnit}) is unknown, like a rule
  * whose selector contains an unknown pseudo: `@media (min-width: 10foo)`. it is preserved in lenient mode, rejected

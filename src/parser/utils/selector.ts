@@ -32,6 +32,7 @@ import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "../../validation
 import type { ValidationPropertyToken } from "../../validation/parser/types.d.ts";
 import { splitTokenList } from "../../validation/utils/list.ts";
 import { trimWhiteSpace } from "../parse.ts";
+import { isNthFunction, type NthExpression, parseNth } from "./nth.ts";
 import { equalsIgnoreCase, lowercase } from "./text.ts";
 
 /**
@@ -40,164 +41,56 @@ import { equalsIgnoreCase, lowercase } from "./text.ts";
  * @param func
  */
 export function minifyNthExpression(arena: AstArena, func: Token): void {
-    const chi: Token[] = arena.tokens(func);
-    const list: Token[] = [];
-    let index: number;
+    const tokens: Token[] = arena.tokens(func);
+    const nth: NthExpression | null = parseNth(arena, tokens);
 
-    for (index = 0; index < chi.length; index++) {
-        if (
-            arena.dataTypes[chi[index]] === EnumToken.CommentTokenType ||
-            arena.dataTypes[chi[index]] === EnumToken.WhitespaceTokenType
-        ) {
-            continue;
-        }
-
-        if (
-            arena.dataTypes[chi[index]] === EnumToken.IdenTokenType &&
-            equalsIgnoreCase("of", arena.resolveString(arena.stringValue[chi[index]]))
-        ) {
-            index--;
-            break;
-        }
-
-        list.push(chi[index]);
+    // an integer is kept
+    if (nth === null || (nth.keyword === null && nth.a === null)) {
+        return;
     }
 
-    if (list.length === 2) {
-        if (arena.dataTypes[list[1]] === EnumToken.NumberTokenType) {
-            if (arena.numericValue[list[1]] === 0) {
-                list.length = 1;
+    let a: number = nth.a ?? 2;
+    let b: number = nth.b ?? 0;
 
-                if (arena.dataTypes[list[0]] === EnumToken.DimensionTokenType && arena.numericValue[list[0]] === -2) {
-                    arena.numericValue[list[0]] = 2;
-                }
-            } else {
-                const sign = Math.sign(arena.numericValue[list[1]]);
-
-                arena.numericValue[list[1]] *= sign;
-                list.splice(1, 0, arena.createToken(EnumToken.LiteralTokenType, sign > 0 ? "+" : "-"));
-            }
-        }
-
-        if (
-            list.length === 3 &&
-            arena.dataTypes[list[2]] === EnumToken.NumberTokenType &&
-            arena.dataTypes[list[0]] === EnumToken.DimensionTokenType &&
-            (arena.numericValue[list[0]] === 2 || arena.numericValue[list[0]] === -2)
-        ) {
-            if (1 === arena.numericValue[list[2]]) {
-                const ident: Token = arena.createToken(EnumToken.IdenTokenType, "odd");
-
-                arena.copyLocation(ident, list[0]);
-                list.splice(0, 3, ident);
-            } else if (0 === arena.numericValue[list[2]]) {
-                const ident: Token = arena.createToken(EnumToken.IdenTokenType, "even");
-
-                arena.copyLocation(ident, list[0]);
-                list.splice(0, 3, ident);
-            }
-        }
-
-        chi.splice(0, index, ...list);
+    if (b === 0 && (nth.b !== null || a === -1)) {
+        a = Math.abs(a);
     }
 
-    if (list.length === 1) {
-        if (
-            arena.dataTypes[list[0]] === EnumToken.IdenTokenType &&
-            equalsIgnoreCase("-n", arena.resolveString(arena.stringValue[list[0]]))
-        ) {
-            // inlined: arena.setStr(list[0], "n")
-            arena.stringValue[list[0]] = arena.internString("n");
+    const result: Token[] = [];
+
+    if (nth.keyword === "odd" || (a === 2 && Math.abs(b) === 1)) {
+        result.push(arena.createToken(EnumToken.IdenTokenType, "odd"));
+    } else if (b < 0) {
+        // a single token, like the token of `n-3` and `2n-3`
+        result.push(
+            Math.abs(a) === 1
+                ? arena.createToken(EnumToken.IdenTokenType, (a < 0 ? "-n" : "n") + b)
+                : arena.createToken(EnumToken.LiteralTokenType, a + "n" + b),
+        );
+    } else {
+        result.push(
+            Math.abs(a) === 1
+                ? arena.createToken(EnumToken.IdenTokenType, a < 0 ? "-n" : "n")
+                : arena.createToken(EnumToken.DimensionTokenType, a, "n"),
+        );
+
+        if (b > 0) {
+            result.push(
+                arena.createToken(EnumToken.LiteralTokenType, "+"),
+                arena.createToken(EnumToken.NumberTokenType, b),
+            );
         }
     }
 
-    if (list.length === 3) {
-        if (
-            arena.dataTypes[list[0]] === EnumToken.IdenTokenType &&
-            ("n" === arena.resolveString(arena.stringValue[list[0]]) ||
-                "-n" === arena.resolveString(arena.stringValue[list[0]]) ||
-                "+n" === arena.resolveString(arena.stringValue[list[0]]))
-        ) {
-            if (arena.dataTypes[list[1]] === EnumToken.NextSiblingCombinatorTokenType) {
-                if (arena.dataTypes[list[2]] === EnumToken.NumberTokenType && 0 === arena.numericValue[list[2]]) {
-                    // inlined: arena.setStr(list[0], "n")
-                    arena.stringValue[list[0]] = arena.internString("n");
-                    chi.splice(0, index, list[0]);
-                    arena.setTokenList(func, chi);
-                    return;
-                }
-            }
-        }
+    for (const token of result) {
+        arena.copyLocation(token, tokens[0]);
     }
 
-    const token: Token | undefined = chi.find(
-        (t: Token) =>
-            arena.dataTypes[t] !== EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== EnumToken.CommentTokenType,
-    );
-
-    if (token != null) {
-        if (
-            arena.dataTypes[token] === EnumToken.IdenTokenType ||
-            arena.dataTypes[token] === EnumToken.LiteralTokenType
-        ) {
-            const val: string = arena.resolveString(arena.stringValue[token]);
-
-            if (arena.dataTypes[token] === EnumToken.IdenTokenType && (val === "odd" || val === "even")) {
-                if (val === "even") {
-                    arena.resetToken(token, EnumToken.DimensionTokenType, 2, "n");
-                }
-            } else {
-                const matches = /^(([+-]?[0-9]*)?n)?([+-]?[0-9]+)?$/.exec(val);
-
-                if (matches != null) {
-                    const a1 = matches[2] === "" ? 1 : matches[2] === "-" ? -1 : +matches[2];
-                    const b1 = +matches[3];
-
-                    if (b1 === 0) {
-                        if (Math.abs(a1) === 1) {
-                            arena.resetToken(token, EnumToken.IdenTokenType, "n");
-                        } else {
-                            arena.resetToken(token, EnumToken.DimensionTokenType, a1 * Math.sign(a1), "n");
-                        }
-                    }
-                }
-            }
-        } else if (arena.dataTypes[token] === EnumToken.DimensionTokenType) {
-            const index: number = chi.indexOf(token);
-
-            let num: Token | null = null;
-            let i: number = index + 1;
-
-            for (; i < chi.length; i++) {
-                if (
-                    arena.dataTypes[chi[i]] === EnumToken.WhitespaceTokenType ||
-                    arena.dataTypes[chi[i]] === EnumToken.CommentTokenType
-                ) {
-                    continue;
-                }
-
-                if (arena.dataTypes[chi[i]] === EnumToken.NumberTokenType) {
-                    num = chi[i];
-                    break;
-                }
-            }
-
-            if (num != null) {
-                if (arena.numericValue[num] === 0) {
-                    chi.splice(index + 1, i - index);
-
-                    if (arena.numericValue[token] < 0) {
-                        arena.numericValue[token] *= -1;
-                    }
-                } else if (arena.numericValue[token] === 2 && Math.abs(arena.numericValue[num]) === 1) {
-                    arena.resetToken(token, EnumToken.IdenTokenType, "odd");
-                    chi.splice(index + 1, i - index);
-                }
-            }
-        }
+    for (let i = nth.length; i < tokens.length; i++) {
+        result.push(tokens[i]);
     }
 
-    arena.setTokenList(func, chi);
+    arena.setTokenList(func, result);
 }
 
 /**
@@ -679,17 +572,11 @@ export function parseSelector(
                             arena.setTokenList(func, trimArray(arena, tokens.splice(index + 1, i - index - 1)));
                         }
 
-                        if (result.success && options.minify) {
-                            // parse an+b
+                        if (result.success) {
+                            // parse an+b. the sign of the offset is not a token, `n+3` is `n` and `3`: the expression is
+                            // also needed when the ast is not minified
                             // an+b produces an ident such as 'n-0', a literal such as '+2n-0' or a list of tokens such as[2n\s?[+-]\s?3]
-                            const name: string = arena.resolveString(arena.stringValue[func]);
-
-                            if (
-                                name === ":nth-child" ||
-                                name === ":nth-last-child" ||
-                                name === ":nth-of-type" ||
-                                name === ":nth-last-of-type"
-                            ) {
+                            if (isNthFunction(arena.resolveString(arena.stringValue[func]))) {
                                 minifyNthExpression(arena, func);
                             }
                         }

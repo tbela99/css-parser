@@ -1,3 +1,6 @@
+import { Features } from "../../../dist/ast/types.js";
+
+
 export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync) {
     describe("media query modifiers", function () {
         it("not and only #1", function () {
@@ -66,6 +69,108 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
         it("frequency and resolution #3", function () {
             expect(transformSync(".a{voice-pitch:200Hz}").code).equals(".a{voice-pitch:200Hz}");
             expect(transformSync("@media (resolution: 96dpi){.a{color:red}}").code).equals("@media (resolution:1x){.a{color:red}}");
+        });
+
+        it("the tokens that are not separated by a whitespace are not merged", function () {
+            for (const [css, expected, fast = expected] of [
+                // a function rendered as a name or a hex color
+                [".a{border:1px rgb(255 0 0)solid}", ".a{border:1px red solid}"],
+                [".a{box-shadow:0 0 1px rgb(1 2 3)inset}", ".a{box-shadow:0 0 1px #010203 inset}"],
+                [".a{background:hsl(0 100% 50%)url(a.png)}", ".a{background:red url(a.png)}"],
+                // a function rendered as a number
+                [".a{flex:calc(1 + 1)calc(1 + 2)auto}", ".a{flex:2 3 auto}", ".a{flex:calc(1 + 1)calc(1 + 2)auto}"],
+                [
+                    ".a{grid-template-columns:calc(1px + 1px)auto}",
+                    ".a{grid-template-columns:2px auto}",
+                    ".a{grid-template-columns:calc(1px + 1px)auto}",
+                ],
+                [
+                    ".a{transition:cubic-bezier(.42,0,1,1)opacity 1s}",
+                    ".a{transition:ease-in opacity 1s}",
+                    ".a{transition:cubic-bezier(.42,0,1,1)opacity 1s}",
+                ],
+                // a comment that is removed
+                [".a{border:1px/**/solid/**/red}", ".a{border:1px solid red}"],
+                [".a{--x:a/**/b}", ".a{--x:a b}"],
+                // no whitespace is added to the functions that are kept
+                [".a{background:url(a.png)no-repeat}", ".a{background:url(a.png)no-repeat}"],
+            ]) {
+                expect(transformSync(css).code, css).equals(expected);
+                expect(transformSync(css, { fastMode: true }).code, css).equals(fast);
+            }
+        });
+
+        it("the sign of an an+b expression is kept when the ast is not minified", function () {
+            for (const [value, expected] of [
+                ["n+3", "n+3"],
+                ["n + 3", "n+3"],
+                ["-n+3", "-n+3"],
+                ["3n+2", "3n+2"],
+                ["3n-1", "3n-1"],
+                ["2n-1", "odd"],
+                ["2n+1", "odd"],
+            ]) {
+                for (const options of [{}, { fastMode: true }, { minify: false, beautify: false }]) {
+                    expect(transformSync(`.a:nth-child(${value}){color:red}`, options).code, value).equals(
+                        `.a:nth-child(${expected}){color:red}`,
+                    );
+                }
+            }
+        });
+
+        it("every form of an an+b expression is accepted", function () {
+            for (const [value, expected] of [
+                ["n - 3", "n-3"],
+                ["n- 3", "n-3"],
+                ["n -3", "n-3"],
+                ["-n - 3", "-n-3"],
+                ["+n+3", "n+3"],
+                ["+n - 3", "n-3"],
+                ["+3n-2", "3n-2"],
+                ["N+3", "n+3"],
+                ["-N- 3", "-n-3"],
+                ["2N", "2n"],
+                ["3N - 1", "3n-1"],
+                ["2n - 1", "odd"],
+                ["2n- 1", "odd"],
+                ["EVEN", "2n"],
+                ["Odd", "odd"],
+                ["n - 3 of .b", "n-3 of .b"],
+                // `-2n+1` is the first child, not the odd children
+                ["-2n+1", "-2n+1"],
+                ["-2n - 1", "-2n-1"],
+            ]) {
+                for (const options of [{}, { fastMode: true }, { minify: false, beautify: false }]) {
+                    expect(transformSync(`.a:nth-child(${value}){color:red}`, options).code, value).equals(
+                        `.a:nth-child(${expected}){color:red}`,
+                    );
+                }
+
+                expect(transformSync(`@supports selector(:nth-child(${value})){.a{color:red}}`).code, value).equals(
+                    `@supports selector(:nth-child(${expected})){.a{color:red}}`,
+                );
+            }
+
+            // the name of the function is case insensitive
+            expect(transformSync(".a:NTH-CHILD(n + 3){color:red}").code).equals(".a:NTH-CHILD(n+3){color:red}");
+            expect(transformSync("@supports selector(:NTH-CHILD(n + 3)){.a{color:red}}").code).equals(
+                "@supports selector(:NTH-CHILD(n+3)){.a{color:red}}",
+            );
+        });
+
+        it("an invalid an+b expression is dropped", function () {
+            for (const value of ["", "n+", "n -", "- n", "+ n", "+ 2n", "n + -3", "2n- -1", "2 n", "1.5n", "2n+1.5", "m+3", "n+3 4"]) {
+                expect(transformSync(`.a:nth-child(${value}){color:red}`).code, value).equals("");
+            }
+        });
+
+        it("the value that replaces a function is not merged with the tokens around it", function () {
+            const inline = { features: Features.ALL };
+
+            expect(transformSync(":root{--s:solid}.a{border:1px var(--s)red}", inline).code).equals(".a{border:1px solid red}");
+            expect(transformSync("@function --f(){result:solid}.a{border:1px --f()red}", inline).code).equals(
+                ".a{border:1px solid red}",
+            );
         });
 
         it("a resolution is rendered with its shortest unit", function () {

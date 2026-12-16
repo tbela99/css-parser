@@ -23310,6 +23310,92 @@
         };
     });
 
+    const nthPattern = /^(?:(even|odd)|([+-]?\d+)|([+-]?\d*)n(?:\s*([+-])\s*(\d+))?)$/i;
+    /**
+     * the pseudo classes whose argument is an an+b expression
+     */
+    const nthFunctions = new Set([":nth-child", ":nth-last-child", ":nth-of-type", ":nth-last-of-type"]);
+    /**
+     * true if the argument of a pseudo class function is an an+b expression
+     * @param name the name of the function: `:nth-child`
+     */
+    function isNthFunction(name) {
+        return nthFunctions.has(name.toLowerCase());
+    }
+    /**
+     * parse an an+b expression. the tokenizer splits the expression in many ways: `n-3` is an ident, `2n-3` a literal,
+     * `2n- 3` a dimension and a number, `+n+3` a combinator, an ident and a number. the expression is matched against its
+     * text
+     * @param arena
+     * @param tokens the expression ends at the last token or before the keyword `of`
+     * @param start the index of the first token
+     * @returns null when the tokens are not an an+b expression
+     */
+    function parseNth(arena, tokens, start = 0) {
+        let text = "";
+        let end = start;
+        for (let i = start; i < tokens.length; i++) {
+            const token = tokens[i];
+            const type = arena.dataTypes[token];
+            if (type === exports.EnumToken.CommentTokenType || type === exports.EnumToken.CDOCOMMTokenType) {
+                continue;
+            }
+            if (type === exports.EnumToken.WhitespaceTokenType) {
+                if (text !== "") {
+                    text += " ";
+                }
+                continue;
+            }
+            if (type === exports.EnumToken.NumberTokenType) {
+                const value = arena.numericValue[token];
+                // the sign of a positive number is not kept: `n+3` is the ident `n` followed by the number 3
+                text += (text === "" || value < 0 || /[+-]\s*$/.test(text) ? "" : "+") + value;
+            }
+            else if (type === exports.EnumToken.DimensionTokenType) {
+                text += arena.numericValue[token] + arena.resolveString(arena.unit[token]);
+            }
+            else if (type === exports.EnumToken.IdenTokenType || type === exports.EnumToken.LiteralTokenType) {
+                if (type === exports.EnumToken.IdenTokenType && arena.stringEqualsIgnoreCase(arena.stringValue[token], "of")) {
+                    break;
+                }
+                text += arena.resolveString(arena.stringValue[token]);
+            }
+            else if (type === exports.EnumToken.Add ||
+                type === exports.EnumToken.Plus ||
+                type === exports.EnumToken.NextSiblingCombinatorTokenType) {
+                // `+ n` is invalid: the whitespace that follows a combinator is already removed from the selectors
+                if (text === "" && i + 1 < tokens.length && arena.getSpanEnd(token) !== arena.getSpanStart(tokens[i + 1])) {
+                    return null;
+                }
+                text += "+";
+            }
+            else if (type === exports.EnumToken.Sub) {
+                text += "-";
+            }
+            else {
+                return null;
+            }
+            end = i + 1;
+        }
+        const match = nthPattern.exec(text.trim());
+        if (match === null) {
+            return null;
+        }
+        const length = end - start;
+        if (match[1] !== undefined) {
+            return { keyword: match[1].toLowerCase(), a: null, b: null, length };
+        }
+        if (match[2] !== undefined) {
+            return { keyword: null, a: null, b: +match[2], length };
+        }
+        return {
+            keyword: null,
+            a: match[3] === "" || match[3] === "+" ? 1 : match[3] === "-" ? -1 : +match[3],
+            b: match[5] === undefined ? null : +(match[4] + match[5]),
+            length,
+        };
+    }
+
     /**
      * the syntaxes that may match no token, see {@link isNullable}
      */
@@ -27072,6 +27158,8 @@
                 case exports.EnumToken.NumberTokenType:
                 case exports.EnumToken.LiteralTokenType:
                 case exports.EnumToken.DimensionTokenType:
+                // `:nth-child(2n - 1)`
+                case exports.EnumToken.Sub:
                     // inlined: arena.typeOf(stack.at(-1))
                     if (arena.dataTypes[stack.at(-1)] === exports.EnumToken.PseudoClassFunctionTokenDefType) {
                         break;
@@ -27888,7 +27976,7 @@
      * @param id
      */
     function computeSelectorFunctionSyntax(id) {
-        return getParsedSyntax(exports.ValidationSyntaxGroupEnum.Selectors, syntaxArena.resolveString(id) + "()");
+        return getParsedSyntax(exports.ValidationSyntaxGroupEnum.Selectors, lowercase(syntaxArena.resolveString(id)) + "()");
     }
     /**
      * the validation syntax of a selector function token (`:name()`): looked up once per function name
@@ -28863,106 +28951,20 @@
             }
             case "an+b":
                 {
-                    let token = context.peek();
-                    if (
-                    // inlined: arena.typeOf(token)
-                    arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                        ("even" === arena.resolveString(arena.stringValue[token]) ||
-                            "odd" === arena.resolveString(arena.stringValue[token]))) {
-                        success = true;
-                        break;
+                    const tokens = context.getRemainingTokens();
+                    const nth = parseNth(arena, tokens);
+                    if (nth !== null) {
+                        context.update(tokens[nth.length - 1]);
+                        return {
+                            success: true,
+                            valid: true,
+                            token: null,
+                            context,
+                            syntaxToken: property,
+                            errors: [],
+                        };
                     }
-                    if (
-                    // inlined: arena.typeOf(token)
-                    arena.dataTypes[token] === exports.EnumToken.NumberTokenType &&
-                        Number.isInteger(arena.numericValue[token])) {
-                        success = true;
-                        break;
-                    }
-                    // inlined: arena.typeOf(token)
-                    if (arena.dataTypes[token] === exports.EnumToken.LiteralTokenType ||
-                        arena.dataTypes[token] === exports.EnumToken.IdenTokenType) {
-                        let match = /^(([+-]?[0-9]*)?n)?([+-]?[0-9]+)?$/.exec(arena.resolveString(arena.stringValue[token]));
-                        success = match != null;
-                        // `n + 1`: the sign and the number follow the ident
-                        if (success && match?.[3] == null) {
-                            const sign = context.peek(1);
-                            // `n+1`: the sign is a part of the number
-                            if (arena.dataTypes[sign] === exports.EnumToken.NumberTokenType) {
-                                if (!Number.isInteger(arena.numericValue[sign])) {
-                                    success = false;
-                                    break;
-                                }
-                                context.update(sign);
-                                return {
-                                    success: true,
-                                    valid: true,
-                                    token: null,
-                                    context,
-                                    syntaxToken: property,
-                                    errors: [],
-                                };
-                            }
-                            if (
-                            // inlined: arena.typeOf(sign)
-                            arena.dataTypes[sign] === exports.EnumToken.Add ||
-                                // inlined: arena.typeOf(sign)
-                                arena.dataTypes[sign] === exports.EnumToken.NextSiblingCombinatorTokenType ||
-                                // inlined: arena.typeOf(sign)
-                                arena.dataTypes[sign] === exports.EnumToken.Sub) {
-                                token = context.peek(2);
-                                success =
-                                    // inlined: arena.typeOf(token)
-                                    arena.dataTypes[token] === exports.EnumToken.NumberTokenType &&
-                                        Number.isInteger(arena.numericValue[token]);
-                                if (success) {
-                                    context.update(token);
-                                    return {
-                                        success: true,
-                                        valid: true,
-                                        token: null,
-                                        context,
-                                        syntaxToken: property,
-                                        errors: [],
-                                    };
-                                }
-                            }
-                        }
-                        break;
-                    }
-                    if (
-                    // inlined: arena.typeOf(token)
-                    arena.dataTypes[token] === exports.EnumToken.DimensionTokenType &&
-                        arena.resolveString(arena.unit[token]) === "n") {
-                        success = Number.isInteger(arena.numericValue[token]);
-                        token = context.peek(1);
-                        if (token == null) {
-                            break;
-                        }
-                        if (arena.dataTypes[token] === exports.EnumToken.NumberTokenType) {
-                            // `2n+1`, `-2n -0`: the sign is a part of the number
-                            if (Number.isInteger(arena.numericValue[token])) {
-                                context.next();
-                            }
-                            else {
-                                success = false;
-                            }
-                            break;
-                        }
-                        if (arena.dataTypes[token] === exports.EnumToken.NextSiblingCombinatorTokenType) {
-                            arena.dataTypes[token] = exports.EnumToken.Add;
-                        }
-                        token = context.peek(2);
-                        if (
-                        // inlined: arena.typeOf(token)
-                        arena.dataTypes[token] === exports.EnumToken.NumberTokenType &&
-                            Number.isInteger(arena.numericValue[token])) {
-                            success = true;
-                            context.next();
-                            context.next();
-                        }
-                        break;
-                    }
+                    success = false;
                 }
                 break;
             case "quote":
@@ -33580,7 +33582,7 @@
         let token = arena.firstToken[node];
         if (!minifyValues) {
             for (; token !== 0; token = arena.nextSibling[token]) {
-                rendered = reducer(rendered, token);
+                rendered = appendToken(arena, rendered, token, reducer);
             }
             return rendered;
         }
@@ -33628,7 +33630,7 @@
                 afterFunction = false;
                 // the function is rendered before the whitespace is dropped: a color function may be rendered as a name or
                 // a hex color, a math function as a number
-                rendered = reducer(rendered, pending);
+                rendered = appendToken(arena, rendered, pending, reducer);
                 pending = 0;
                 if (rendered.endsWith(")")) {
                     continue;
@@ -33654,7 +33656,7 @@
                     }
                 }
                 if (pending !== 0) {
-                    rendered = reducer(rendered, pending);
+                    rendered = appendToken(arena, rendered, pending, reducer);
                 }
                 pending = token;
                 dropWhitespace = true;
@@ -33681,11 +33683,11 @@
                 afterFunction = true;
             }
             if (pending !== 0) {
-                rendered = reducer(rendered, pending);
+                rendered = appendToken(arena, rendered, pending, reducer);
             }
             pending = token;
         }
-        return pending === 0 ? rendered : reducer(rendered, pending);
+        return pending === 0 ? rendered : appendToken(arena, rendered, pending, reducer);
     }
     /**
      * shared default arguments of {@link renderValue}: no object is created per call. the cache is only written when
@@ -33713,6 +33715,63 @@
         return reducer;
     }
     /**
+     * true if the characters around an offset belong to the same token when the css is parsed: two names (`red` and
+     * `solid`), a number and a name or a number (`2` and `auto`, `2` and `.5`)
+     * @param value
+     * @param offset
+     */
+    function isFused(value, offset) {
+        const a = value.charCodeAt(offset - 1);
+        const b = value.charCodeAt(offset);
+        const digit = a >= 0x30 && a <= 0x39;
+        return (digit || isNameCode(a)) && (isNameCode(b) || b === 0x5c || (digit && b === 0x2e));
+    }
+    /**
+     * true if a character can be part of a name: a letter, a digit, `-`, `_` or a non ascii character
+     * @param code
+     */
+    function isNameCode(code) {
+        return ((code >= 0x61 && code <= 0x7a) ||
+            (code >= 0x41 && code <= 0x5a) ||
+            (code >= 0x30 && code <= 0x39) ||
+            code === 0x2d ||
+            code === 0x5f ||
+            code >= 0x80);
+    }
+    /**
+     * append a rendered token to a value. a token that is not preceded by a whitespace may be merged with the token that
+     * precedes it, when a function is rendered as a name or a number, or when a comment is removed: they are separated by
+     * a whitespace. `rgb(255 0 0)solid` is `red solid`, `solid/**\/red` is `solid red`
+     * @param arena
+     * @param value
+     * @param token
+     * @param reducer
+     */
+    function appendToken(arena, value, token, reducer) {
+        return separateToken(arena, value, reducer(value, token), token);
+    }
+    /**
+     * the value to which a token was appended, the token is separated from the value when they are merged, see
+     * {@link appendToken}
+     * @param arena
+     * @param value
+     * @param result value and the rendered token
+     * @param token
+     */
+    function separateToken(arena, value, result, token) {
+        const previous = arena.previousSibling[token];
+        // most of the tokens are preceded by a whitespace or a comma: the characters are not read
+        if (previous === 0 ||
+            arena.dataTypes[previous] === exports.EnumToken.WhitespaceTokenType ||
+            arena.dataTypes[previous] === exports.EnumToken.CommaTokenType ||
+            value.length === 0 ||
+            result.length === value.length ||
+            !isFused(result, value.length)) {
+            return result;
+        }
+        return value + " " + result.slice(value.length);
+    }
+    /**
      * render the tokens of a linked token list, starting at the first token, with the reducer. without a reducer, the
      * comments are handled like {@link createReducer} does: no closure is created
      * @param arena
@@ -33726,7 +33785,7 @@
         let result = "";
         for (let token = first; token !== 0; token = arena.nextSibling[token]) {
             if (reducer != null) {
-                result = reducer(result, token);
+                result = appendToken(arena, result, token, reducer);
             }
             else if (arena.dataTypes[token] === exports.EnumToken.CommentTokenType && options.removeComments) {
                 if (options.preserveLicense && arena.resolveString(arena.stringValue[token]).startsWith("/*!")) {
@@ -33734,7 +33793,7 @@
                 }
             }
             else {
-                result += renderValue(arena, token, options, cache, null);
+                result = separateToken(arena, result, result + renderValue(arena, token, options, cache, null), token);
             }
         }
         return result;
@@ -36533,14 +36592,16 @@
         return false;
     }
     /**
-     * render tokens
+     * render tokens. the value that replaces a function is not merged with the tokens around it: `--style()red` is
+     * `solid red`
      * @param arena
      * @param tokens
      */
     function render$1(arena, tokens) {
         let result = "";
         for (const token of tokens) {
-            result += renderValue(arena, token, renderOptions$2);
+            const value = renderValue(arena, token, renderOptions$2);
+            result += result !== "" && value !== "" && isFused(result.slice(-1) + value, 1) ? " " + value : value;
         }
         return result;
     }
@@ -51453,6 +51514,10 @@
         ["-ms-flex-pack", ["justify-content", flexPackValues]],
     ]);
     /**
+     * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
+     */
+    const renamedStandardNames = new Set([...renamedPrefixedProperties.values()].map((value) => value[0]));
+    /**
      * the known units, lower case: the units of the syntax definitions (`validationUnits`) and the units of the dimension
      * tokens (lengths, angles, times, frequencies, resolutions, flex). created when it is used: the lists are initialized
      */
@@ -55299,130 +55364,42 @@
      * @param func
      */
     function minifyNthExpression(arena, func) {
-        const chi = arena.tokens(func);
-        const list = [];
-        let index;
-        for (index = 0; index < chi.length; index++) {
-            if (arena.dataTypes[chi[index]] === exports.EnumToken.CommentTokenType ||
-                arena.dataTypes[chi[index]] === exports.EnumToken.WhitespaceTokenType) {
-                continue;
-            }
-            if (arena.dataTypes[chi[index]] === exports.EnumToken.IdenTokenType &&
-                equalsIgnoreCase("of", arena.resolveString(arena.stringValue[chi[index]]))) {
-                index--;
-                break;
-            }
-            list.push(chi[index]);
+        const tokens = arena.tokens(func);
+        const nth = parseNth(arena, tokens);
+        // an integer is kept
+        if (nth === null || (nth.keyword === null && nth.a === null)) {
+            return;
         }
-        if (list.length === 2) {
-            if (arena.dataTypes[list[1]] === exports.EnumToken.NumberTokenType) {
-                if (arena.numericValue[list[1]] === 0) {
-                    list.length = 1;
-                    if (arena.dataTypes[list[0]] === exports.EnumToken.DimensionTokenType && arena.numericValue[list[0]] === -2) {
-                        arena.numericValue[list[0]] = 2;
-                    }
-                }
-                else {
-                    const sign = Math.sign(arena.numericValue[list[1]]);
-                    arena.numericValue[list[1]] *= sign;
-                    list.splice(1, 0, arena.createToken(exports.EnumToken.LiteralTokenType, sign > 0 ? "+" : "-"));
-                }
-            }
-            if (list.length === 3 &&
-                arena.dataTypes[list[2]] === exports.EnumToken.NumberTokenType &&
-                arena.dataTypes[list[0]] === exports.EnumToken.DimensionTokenType &&
-                (arena.numericValue[list[0]] === 2 || arena.numericValue[list[0]] === -2)) {
-                if (1 === arena.numericValue[list[2]]) {
-                    const ident = arena.createToken(exports.EnumToken.IdenTokenType, "odd");
-                    arena.copyLocation(ident, list[0]);
-                    list.splice(0, 3, ident);
-                }
-                else if (0 === arena.numericValue[list[2]]) {
-                    const ident = arena.createToken(exports.EnumToken.IdenTokenType, "even");
-                    arena.copyLocation(ident, list[0]);
-                    list.splice(0, 3, ident);
-                }
-            }
-            chi.splice(0, index, ...list);
+        let a = nth.a ?? 2;
+        let b = nth.b ?? 0;
+        if (b === 0 && (nth.b !== null || a === -1)) {
+            a = Math.abs(a);
         }
-        if (list.length === 1) {
-            if (arena.dataTypes[list[0]] === exports.EnumToken.IdenTokenType &&
-                equalsIgnoreCase("-n", arena.resolveString(arena.stringValue[list[0]]))) {
-                // inlined: arena.setStr(list[0], "n")
-                arena.stringValue[list[0]] = arena.internString("n");
+        const result = [];
+        if (nth.keyword === "odd" || (a === 2 && Math.abs(b) === 1)) {
+            result.push(arena.createToken(exports.EnumToken.IdenTokenType, "odd"));
+        }
+        else if (b < 0) {
+            // a single token, like the token of `n-3` and `2n-3`
+            result.push(Math.abs(a) === 1
+                ? arena.createToken(exports.EnumToken.IdenTokenType, (a < 0 ? "-n" : "n") + b)
+                : arena.createToken(exports.EnumToken.LiteralTokenType, a + "n" + b));
+        }
+        else {
+            result.push(Math.abs(a) === 1
+                ? arena.createToken(exports.EnumToken.IdenTokenType, a < 0 ? "-n" : "n")
+                : arena.createToken(exports.EnumToken.DimensionTokenType, a, "n"));
+            if (b > 0) {
+                result.push(arena.createToken(exports.EnumToken.LiteralTokenType, "+"), arena.createToken(exports.EnumToken.NumberTokenType, b));
             }
         }
-        if (list.length === 3) {
-            if (arena.dataTypes[list[0]] === exports.EnumToken.IdenTokenType &&
-                ("n" === arena.resolveString(arena.stringValue[list[0]]) ||
-                    "-n" === arena.resolveString(arena.stringValue[list[0]]) ||
-                    "+n" === arena.resolveString(arena.stringValue[list[0]]))) {
-                if (arena.dataTypes[list[1]] === exports.EnumToken.NextSiblingCombinatorTokenType) {
-                    if (arena.dataTypes[list[2]] === exports.EnumToken.NumberTokenType && 0 === arena.numericValue[list[2]]) {
-                        // inlined: arena.setStr(list[0], "n")
-                        arena.stringValue[list[0]] = arena.internString("n");
-                        chi.splice(0, index, list[0]);
-                        arena.setTokenList(func, chi);
-                        return;
-                    }
-                }
-            }
+        for (const token of result) {
+            arena.copyLocation(token, tokens[0]);
         }
-        const token = chi.find((t) => arena.dataTypes[t] !== exports.EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== exports.EnumToken.CommentTokenType);
-        if (token != null) {
-            if (arena.dataTypes[token] === exports.EnumToken.IdenTokenType ||
-                arena.dataTypes[token] === exports.EnumToken.LiteralTokenType) {
-                const val = arena.resolveString(arena.stringValue[token]);
-                if (arena.dataTypes[token] === exports.EnumToken.IdenTokenType && (val === "odd" || val === "even")) {
-                    if (val === "even") {
-                        arena.resetToken(token, exports.EnumToken.DimensionTokenType, 2, "n");
-                    }
-                }
-                else {
-                    const matches = /^(([+-]?[0-9]*)?n)?([+-]?[0-9]+)?$/.exec(val);
-                    if (matches != null) {
-                        const a1 = matches[2] === "" ? 1 : matches[2] === "-" ? -1 : +matches[2];
-                        const b1 = +matches[3];
-                        if (b1 === 0) {
-                            if (Math.abs(a1) === 1) {
-                                arena.resetToken(token, exports.EnumToken.IdenTokenType, "n");
-                            }
-                            else {
-                                arena.resetToken(token, exports.EnumToken.DimensionTokenType, a1 * Math.sign(a1), "n");
-                            }
-                        }
-                    }
-                }
-            }
-            else if (arena.dataTypes[token] === exports.EnumToken.DimensionTokenType) {
-                const index = chi.indexOf(token);
-                let num = null;
-                let i = index + 1;
-                for (; i < chi.length; i++) {
-                    if (arena.dataTypes[chi[i]] === exports.EnumToken.WhitespaceTokenType ||
-                        arena.dataTypes[chi[i]] === exports.EnumToken.CommentTokenType) {
-                        continue;
-                    }
-                    if (arena.dataTypes[chi[i]] === exports.EnumToken.NumberTokenType) {
-                        num = chi[i];
-                        break;
-                    }
-                }
-                if (num != null) {
-                    if (arena.numericValue[num] === 0) {
-                        chi.splice(index + 1, i - index);
-                        if (arena.numericValue[token] < 0) {
-                            arena.numericValue[token] *= -1;
-                        }
-                    }
-                    else if (arena.numericValue[token] === 2 && Math.abs(arena.numericValue[num]) === 1) {
-                        arena.resetToken(token, exports.EnumToken.IdenTokenType, "odd");
-                        chi.splice(index + 1, i - index);
-                    }
-                }
-            }
+        for (let i = nth.length; i < tokens.length; i++) {
+            result.push(tokens[i]);
         }
-        arena.setTokenList(func, chi);
+        arena.setTokenList(func, result);
     }
     /**
      * split the unicode ranges of a selector: `u+a` is the element `u` followed by the element `a`, not a unicode range
@@ -55768,14 +55745,11 @@
                                 arena.dataTypes[func] = tokensfuncDefMap.get(arena.dataTypes[func]);
                                 arena.setTokenList(func, trimArray(arena, tokens.splice(index + 1, i - index - 1)));
                             }
-                            if (result.success && options.minify) {
-                                // parse an+b
+                            if (result.success) {
+                                // parse an+b. the sign of the offset is not a token, `n+3` is `n` and `3`: the expression is
+                                // also needed when the ast is not minified
                                 // an+b produces an ident such as 'n-0', a literal such as '+2n-0' or a list of tokens such as[2n\s?[+-]\s?3]
-                                const name = arena.resolveString(arena.stringValue[func]);
-                                if (name === ":nth-child" ||
-                                    name === ":nth-last-child" ||
-                                    name === ":nth-of-type" ||
-                                    name === ":nth-last-of-type") {
+                                if (isNthFunction(arena.resolveString(arena.stringValue[func]))) {
                                     minifyNthExpression(arena, func);
                                 }
                             }
@@ -58174,7 +58148,7 @@
                 if (arena.dataTypes[stream[i + 1]] === exports.EnumToken.FunctionTokenDefType) {
                     val = ":" + arena.resolveString(arena.stringValue[stream[i + 1]]);
                     arena.dataTypes[stream[i]] =
-                        val + "()" in getSyntaxConfig().selectors
+                        lowercase(val) + "()" in getSyntaxConfig().selectors
                             ? exports.EnumToken.PseudoClassFunctionTokenDefType
                             : arena.dataTypes[stream[i + 1]];
                     // inlined: arena.setStr(stream[i], val)
@@ -58249,7 +58223,7 @@
                             arena.spanLocation(func, func, stream[i]);
                             if (arena.dataTypes[tokens[index]] === exports.EnumToken.PseudoClassFuncTokenType) {
                                 // not a declaration
-                                const result = matchAllSyntaxes(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Selectors, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
+                                const result = matchAllSyntaxes(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Selectors, lowercase(arena.resolveString(arena.stringValue[tokens[index]])) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
                                 if (!result.success) {
                                     return {
                                         success: false,
@@ -58257,11 +58231,7 @@
                                     };
                                 }
                                 // the an+b expression: the sign of the offset is kept, `2n+1` was written `2n1`
-                                const name = arena.resolveString(arena.stringValue[tokens[index]]);
-                                if (name === ":nth-child" ||
-                                    name === ":nth-last-child" ||
-                                    name === ":nth-of-type" ||
-                                    name === ":nth-last-of-type") {
+                                if (isNthFunction(arena.resolveString(arena.stringValue[tokens[index]]))) {
                                     minifyNthExpression(arena, tokens[index]);
                                 }
                                 stack.pop();
@@ -62725,10 +62695,6 @@
         }
         fastDeclarations.set(key, declaration);
     }
-    /**
-     * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
-     */
-    const renamedStandardNames = new Set([...renamedPrefixedProperties.values()].map((value) => value[0]));
     /**
      * an at-rule whose prelude contains a dimension with an unknown unit (see {@link isKnownUnit}) is unknown, like a rule
      * whose selector contains an unknown pseudo: `@media (min-width: 10foo)`. it is preserved in lenient mode, rejected

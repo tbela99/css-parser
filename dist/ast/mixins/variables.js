@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from '../types.js';
-import { renderValue } from '../../printer/render.js';
+import { renderValue, isFused } from '../../printer/render.js';
 import { parseDeclarations } from '../../parser/parse.js';
 import { parseSyntax } from '../../validation/parser/parse.js';
 import { matchAllSyntaxes, createValidationContext } from '../../validation/match.js';
@@ -196,14 +196,16 @@ function hasReference(arena, token, functions = false) {
     return false;
 }
 /**
- * render tokens
+ * render tokens. the value that replaces a function is not merged with the tokens around it: `--style()red` is
+ * `solid red`
  * @param arena
  * @param tokens
  */
 function render(arena, tokens) {
     let result = "";
     for (const token of tokens) {
-        result += renderValue(arena, token, renderOptions);
+        const value = renderValue(arena, token, renderOptions);
+        result += result !== "" && value !== "" && isFused(result.slice(-1) + value, 1) ? " " + value : value;
     }
     return result;
 }

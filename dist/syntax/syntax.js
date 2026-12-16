@@ -114,6 +114,10 @@ const renamedPrefixedProperties = new Map([
     ["-ms-flex-pack", ["justify-content", flexPackValues]],
 ]);
 /**
+ * the standard properties of the `-ms-` aliases: `align-items`, `justify-content`...
+ */
+const renamedStandardNames = new Set([...renamedPrefixedProperties.values()].map((value) => value[0]));
+/**
  * the known units, lower case: the units of the syntax definitions (`validationUnits`) and the units of the dimension
  * tokens (lengths, angles, times, frequencies, resolutions, flex). created when it is used: the lists are initialized
  */
@@ -1518,4 +1522,4 @@ function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true
     return angle;
 }
 
-export { angleUnits, dimensionUnits, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };
+export { angleUnits, dimensionUnits, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardNames, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };

@@ -27,6 +27,11 @@
 ## Fix
 - [x] selectors: an attribute value that is not an identifier was unquoted: `[tabindex="-1"]` was `[tabindex=-1]`, an invalid selector that browsers drop
 - [x] beautify: the whitespace after a function was dropped: `background: url(a.png) no-repeat` was `background: url(a.png)no-repeat`
+- [x] values: two tokens that are not separated by a whitespace were merged when a function was rendered as a name or a number, or when a comment was removed: `border: 1px rgb(255 0 0)solid` was `border:1px redsolid`, it is `border:1px red solid`
+- [x] selectors: the sign of an an+b expression was lost with `fastMode` or `minify: false`: `:nth-child(n+3)` was `:nth-child(n3)`, an invalid selector that browsers drop
+- [x] selectors: the rules that use a valid an+b expression were dropped when it has a whitespace before the offset, a leading `+` or uppercase letters: `:nth-child(n - 3)`, `:nth-child(2n- 1)`, `:nth-child(+n+3)`, `:nth-child(2N+1)`, `:nth-child(EVEN)`
+- [x] selectors: `:nth-child(-2n+1)` was `:nth-child(odd)`. it is kept, it only matches the first child
+- [x] selectors: the sign of an an+b expression was lost when the name of the pseudo class has uppercase letters: `:NTH-CHILD(n+3)` was `:NTH-CHILD(n 3)`
 - [x] @import: an `@import` after a rule or nested in an at-rule was accepted. it is dropped with an error
 - [x] @import: a circular `@import` (`a.css` imports `b.css` that imports `a.css`) ran out of memory. the promise is rejected with a `CircularImportError`
 - [x] @import: the imports of an imported file were resolved against the wrong directory

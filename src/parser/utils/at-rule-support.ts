@@ -6,6 +6,8 @@ import { createValidationContext, matchAllSyntaxes, trimArray } from "../../vali
 import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationFunctionToken, ValidationToken } from "../../validation/parser/types.d.ts";
 import { parseDeclaration } from "./declaration.ts";
+import { isNthFunction } from "./nth.ts";
+import { lowercase } from "./text.ts";
 import { minifyNthExpression } from "./selector.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
 
@@ -61,7 +63,7 @@ export function parseAtRuleSupportSyntax(
                 val = ":" + arena.resolveString(arena.stringValue[stream[i + 1]]);
 
                 arena.dataTypes[stream[i]] =
-                    val + "()" in getSyntaxConfig().selectors
+                    lowercase(val) + "()" in getSyntaxConfig().selectors
                         ? EnumToken.PseudoClassFunctionTokenDefType
                         : arena.dataTypes[stream[i + 1]];
                 // inlined: arena.setStr(stream[i], val)
@@ -170,7 +172,7 @@ export function parseAtRuleSupportSyntax(
                                 (
                                     getParsedSyntax(
                                         ValidationSyntaxGroupEnum.Selectors,
-                                        arena.resolveString(arena.stringValue[tokens[index]]) + "()",
+                                        lowercase(arena.resolveString(arena.stringValue[tokens[index]])) + "()",
                                     ) as ValidationFunctionToken[]
                                 )?.[0]?.chi as ValidationToken[],
                                 createValidationContext(arena, arena.tokens(tokens[index])),
@@ -185,14 +187,7 @@ export function parseAtRuleSupportSyntax(
                             }
 
                             // the an+b expression: the sign of the offset is kept, `2n+1` was written `2n1`
-                            const name: string = arena.resolveString(arena.stringValue[tokens[index]]);
-
-                            if (
-                                name === ":nth-child" ||
-                                name === ":nth-last-child" ||
-                                name === ":nth-of-type" ||
-                                name === ":nth-last-of-type"
-                            ) {
+                            if (isNthFunction(arena.resolveString(arena.stringValue[tokens[index]]))) {
                                 minifyNthExpression(arena, tokens[index]);
                             }
 
