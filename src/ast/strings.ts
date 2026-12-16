@@ -66,6 +66,11 @@ export const enum StringFlag {
      * the string is a quoted font family name whose quotes can be removed: `"Segoe UI"` (see `unquotedFontFamilies()`)
      */
     UnquotedFontFamily = 4,
+    /**
+     * the string is the name of a declaration that is not a plain property for the duplicates of the fast mode: `all`,
+     * `composes`, `--foo`, `-ms-flex-pack`, `justify-content` (see `dropFastDuplicate()`)
+     */
+    SpecialDeclaration = 5,
 }
 
 /**

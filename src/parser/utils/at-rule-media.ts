@@ -17,6 +17,7 @@ import { MediaFeatureType, ValidationSyntaxGroupEnum } from "../../validation/pa
 import type { ValidationFunctionToken } from "../../validation/parser/types.d.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
 import { getParsedSyntax } from "../../validation/config.ts";
+import { matchOperatorFunction } from "./at-rule-generic.ts";
 import { equalsIgnoreCase } from "./text.ts";
 
 // https://drafts.csswg.org/mediaqueries/#media-descriptor-table:~:text=It%20is%20invalid%20to%20mix%20and%20and%20or%20and%20not%20at%20the%20same%20%E2%80%9Clevel%E2%80%9D%20of%20a%20media%20query%2E
@@ -66,6 +67,12 @@ export function parseMediaqueryList(
             let calcMalformed: boolean = false;
             const tokens: Token[] = [];
             let expectAndOrComma: boolean = false;
+            const operatorError: ErrorDescription | null = matchOperatorFunction(arena, stream, options);
+
+            if (operatorError != null) {
+                success = false;
+                errors.push(operatorError);
+            }
 
             i = 0;
 
@@ -385,14 +392,17 @@ export function parseMediaqueryList(
                                 }
                             }
 
+                            const syntax = (
+                                getParsedSyntax(
+                                    ValidationSyntaxGroupEnum.Syntaxes,
+                                    arena.resolveString(arena.stringValue[tokens[index]]) + "()",
+                                ) as ValidationFunctionToken[]
+                            )?.[0]?.chi as ValidationFunctionToken[];
                             const result: ValidationMatch = matchAllSyntaxes(
                                 arena,
-                                (
-                                    getParsedSyntax(
-                                        ValidationSyntaxGroupEnum.Syntaxes,
-                                        arena.resolveString(arena.stringValue[tokens[index]]) + "()",
-                                    ) as ValidationFunctionToken[]
-                                )?.[0]?.chi as ValidationFunctionToken[],
+                                // the functions with several syntaxes are the colors, they are not the value of a media
+                                // feature: `(min-width: rgb(255 0 0))` is invalid
+                                Array.isArray(syntax?.[0]) ? [] : syntax,
                                 createValidationContext(arena, arena.tokens(tokens[index])),
                                 options,
                             );

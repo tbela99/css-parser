@@ -27,10 +27,18 @@
 ## Fix
 - [x] selectors: an attribute value that is not an identifier was unquoted: `[tabindex="-1"]` was `[tabindex=-1]`, an invalid selector that browsers drop
 - [x] beautify: the whitespace after a function was dropped: `background: url(a.png) no-repeat` was `background: url(a.png)no-repeat`
-- [x] values: two tokens that are not separated by a whitespace were merged when a function was rendered as a name or a number, or when a comment was removed: `border: 1px rgb(255 0 0)solid` was `border:1px redsolid`, it is `border:1px red solid`
+- [x] values: two tokens that are not separated by a whitespace were merged when a function was rendered as a name or a number, or when a comment was removed: `border: 1px rgb(255 0 0)solid` was `border:1px redsolid`, it is `border:1px red solid`. the arguments of the gradients and the values nested in `light-dark()`, `if()`, `style()` and `{}` are fixed too: `linear-gradient(rgb(255 0 0)10%, blue)` was `linear-gradient(red10%,blue)`
+- [x] numbers: a number followed by `[`, `]`, `<`, `>`, `=`, `:`, `|` or `~` without a whitespace was lost: `grid-template-columns: 100px[a]` was `grid-template-columns:[a]`, `@media (400px>width)` threw an error and `@media (400px<width)` was dropped
+- [x] conditions: the whitespace around `and` and `or` is written in `if()` and `@custom-media`: `@custom-media --m (color)and (hover)` is `@custom-media --m (color) and (hover)`
+- [x] conditions: `and(` and `or(` are functions, not operators: `@media (color) and(hover)`, `@supports` and `@when` with such a condition were accepted, they are invalid
+- [x] @supports: the rules with several `or` were dropped: `@supports (a: b) or (c: d) or (e: f)`. the conditions that mix `and` and `or` at the same level are invalid
+- [x] @container: the rules that use `or`, or `not` after the name of the container were dropped: `@container (width > 1px) or (height > 1px)`, `@container foo not (width > 1px)`
+- [x] @container: `(not (width > 1px))` was rendered `(not( (width>1px))`, and the commas of a list of conditions were dropped
+- [x] @media: a color in a media feature threw `Unexpected syntax undefined`: `@media (min-width: rgb(255 0 0))`. the media query is invalid
 - [x] selectors: the sign of an an+b expression was lost with `fastMode` or `minify: false`: `:nth-child(n+3)` was `:nth-child(n3)`, an invalid selector that browsers drop
 - [x] selectors: the rules that use a valid an+b expression were dropped when it has a whitespace before the offset, a leading `+` or uppercase letters: `:nth-child(n - 3)`, `:nth-child(2n- 1)`, `:nth-child(+n+3)`, `:nth-child(2N+1)`, `:nth-child(EVEN)`
 - [x] selectors: `:nth-child(-2n+1)` was `:nth-child(odd)`. it is kept, it only matches the first child
+- [x] selectors: `:nth-child(-n)` and `:nth-child(-n+0)` were `:nth-child(n)`, `:nth-child(-2n+0)` was `:nth-child(2n)`. they are `:nth-child(-n)` and `:nth-child(-2n)`, they do not match any child
 - [x] selectors: the sign of an an+b expression was lost when the name of the pseudo class has uppercase letters: `:NTH-CHILD(n+3)` was `:NTH-CHILD(n 3)`
 - [x] @import: an `@import` after a rule or nested in an at-rule was accepted. it is dropped with an error
 - [x] @import: a circular `@import` (`a.css` imports `b.css` that imports `a.css`) ran out of memory. the promise is rejected with a `CircularImportError`

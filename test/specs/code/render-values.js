@@ -92,6 +92,22 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 // a comment that is removed
                 [".a{border:1px/**/solid/**/red}", ".a{border:1px solid red}"],
                 [".a{--x:a/**/b}", ".a{--x:a b}"],
+                // the arguments of a gradient, and the values that are nested in a function or a block
+                [".a{background:linear-gradient(rgb(255 0 0)10%,rgb(1 2 3)20px)}", ".a{background:linear-gradient(red 10%,#010203 20px)}"],
+                [
+                    ".a{background:conic-gradient(rgb(255 0 0)calc(10% + var(--a)),blue)}",
+                    ".a{background:conic-gradient(red calc(10% + var(--a)),blue)}",
+                ],
+                [".a{--x:light-dark(rgb(255 0 0)solid,blue)}", ".a{--x:light-dark(red solid,blue)}"],
+                [".a{--x:{rgb(255 0 0)solid}}", ".a{--x:{red solid}}"],
+                [
+                    ".a{border:if(style(--a:1):rgb(255 0 0)solid;else:rgb(1 2 3)solid)}",
+                    ".a{border:if(style(--a:1):red solid;else:#010203 solid)}",
+                ],
+                [
+                    "@container style(--a:calc(1px + 1px)solid){.a{color:red}}",
+                    "@container style(--a:2px solid){.a{color:red}}",
+                ],
                 // no whitespace is added to the functions that are kept
                 [".a{background:url(a.png)no-repeat}", ".a{background:url(a.png)no-repeat}"],
             ]) {
@@ -139,6 +155,11 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 // `-2n+1` is the first child, not the odd children
                 ["-2n+1", "-2n+1"],
                 ["-2n - 1", "-2n-1"],
+                // `-n` and `-2n` do not match any child, `n` matches every child
+                ["-n", "-n"],
+                ["-n+0", "-n"],
+                ["-2n", "-2n"],
+                ["-2n - 0", "-2n"],
             ]) {
                 for (const options of [{}, { fastMode: true }, { minify: false, beautify: false }]) {
                     expect(transformSync(`.a:nth-child(${value}){color:red}`, options).code, value).equals(

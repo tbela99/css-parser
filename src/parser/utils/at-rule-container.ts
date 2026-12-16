@@ -29,12 +29,14 @@ export function parseAtRuleContainerQueryList(
     );
     const syntax: ValidationToken[] = syntaxRules?.getPreludeRules()?.slice?.(1) as ValidationToken[];
     const parts: Token[][] = [[]];
+    const commas: Token[] = [];
 
     for (const token of stream) {
         const type: EnumToken = arena.dataTypes[token];
 
         if (type === EnumToken.CommaTokenType && matchCount === 0) {
             parts.push([]);
+            commas.push(token);
             continue;
         }
 
@@ -87,15 +89,20 @@ export function parseAtRuleContainerQueryList(
                 tokens.push(stream[i++]);
             }
 
-            if (arena.dataTypes[stream[i]] === EnumToken.IdenTokenType) {
-                tokens.push(stream[i++]);
-            }
+            // the name, or `not`. the name may be followed by `not`: `foo not (width > 400px)`
+            for (let count = 0; count < 2 && arena.dataTypes[stream[i]] === EnumToken.IdenTokenType; count++) {
+                if (count === 1 && !arena.stringEqualsIgnoreCase(arena.stringValue[stream[i]], "not")) {
+                    break;
+                }
 
-            while (
-                arena.dataTypes[stream[i]] === EnumToken.WhitespaceTokenType ||
-                arena.dataTypes[stream[i]] === EnumToken.CommentTokenType
-            ) {
                 tokens.push(stream[i++]);
+
+                while (
+                    arena.dataTypes[stream[i]] === EnumToken.WhitespaceTokenType ||
+                    arena.dataTypes[stream[i]] === EnumToken.CommentTokenType
+                ) {
+                    tokens.push(stream[i++]);
+                }
             }
 
             if (
@@ -268,7 +275,11 @@ export function parseAtRuleContainerQueryList(
                                 arena.dataTypes[stream[i]] =
                                     val === "and" ? EnumToken.AndTokenType : EnumToken.OrTokenType;
 
-                                if (val === "or" && scopes.length <= 1) {
+                                // `and` and `or` are not mixed
+                                if (
+                                    scopes.length === 1 &&
+                                    scopes[0].has(val === "or" ? EnumToken.AndTokenType : EnumToken.OrTokenType)
+                                ) {
                                     success = false;
                                     errors.push({
                                         action: "drop",
@@ -278,7 +289,7 @@ export function parseAtRuleContainerQueryList(
                                             options.source!.file,
                                             ...options.source!.lineStarts.getOffsets(arena.getSpanStart(stream[i])),
                                         ],
-                                        message: `<or> is not allowed outside of parentheses`,
+                                        message: `cannot mix <and> and <or> at the same level`,
                                     });
 
                                     break;
@@ -547,7 +558,11 @@ export function parseAtRuleContainerQueryList(
                             ) {}
 
                             if (j >= 0) {
-                                if (arena.dataTypes[tokens[j]] !== EnumToken.StartParensTokenType) {
+                                // `style(not (--a: 1))`
+                                if (
+                                    arena.dataTypes[tokens[j]] !== EnumToken.StartParensTokenType &&
+                                    !isFunctionDefType(arena.dataTypes[tokens[j]])
+                                ) {
                                     success = false;
                                     errors.push({
                                         action: "drop",
@@ -562,6 +577,9 @@ export function parseAtRuleContainerQueryList(
                                     break;
                                 }
                             }
+
+                            // the operand is read, the parentheses that contain `not` are closed next
+                            stack.pop();
                         }
 
                         if (
@@ -725,12 +743,12 @@ export function parseAtRuleContainerQueryList(
     }
 
     stream.length = 0;
-    for (const part of parts) {
-        if (part.length === 0) {
-            continue;
+    for (let i = 0; i < parts.length; i++) {
+        if (i > 0) {
+            stream.push(commas[i - 1]);
         }
 
-        for (const token of part) {
+        for (const token of parts[i]) {
             stream.push(token);
         }
     }

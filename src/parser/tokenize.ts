@@ -756,11 +756,11 @@ function isHexDigit(codepoint: number): boolean {
 
 /**
  * true if the character may follow a numeric token: the end of the stream, a whitespace, `)`, `;`, `!`
- * (`0!important`), `}`, `/`, `*`, `,`, and `+` after a dimension (`2n+1`)
+ * (`0!important`), `}`, `/`, `*`, `,`, `+` (`2n+1`), `[` and `]` (`100px[a]`), `<`, `>` and `=` (`400px>width`), and
+ * the other delimiters that follow a name
  * @param codepoint
- * @param isDimension
  */
-function isNumericTokenEnd(codepoint: number, isDimension: boolean): boolean {
+function isNumericTokenEnd(codepoint: number): boolean {
     return (
         // eof
         codepoint === undefined ||
@@ -773,7 +773,17 @@ function isNumericTokenEnd(codepoint: number, isDimension: boolean): boolean {
         codepoint === TokenMap.SLASH ||
         codepoint === TokenMap.STAR ||
         codepoint === TokenMap.COMMA ||
-        (isDimension && codepoint === TokenMap.PLUS)
+        codepoint === TokenMap.PLUS ||
+        codepoint === TokenMap.LEFT_BRACKETS ||
+        codepoint === TokenMap.RIGHT_BRACKETS ||
+        codepoint === TokenMap.LOWERTHAN ||
+        codepoint === TokenMap.GREATERTHAN ||
+        codepoint === TokenMap.EQUALS ||
+        codepoint === TokenMap.COLON ||
+        codepoint === TokenMap.PIPE ||
+        codepoint === TokenMap.TILDA ||
+        codepoint === TokenMap.CARET ||
+        codepoint === TokenMap.DOLLAR
     );
 }
 
@@ -1228,8 +1238,8 @@ export class Tokenizer {
     /**
      * consume number, dimension, or percentage. the number is `[+-]? digits? [. digits]? [(e|E) [+-]? digits]?`:
      * `1.5e2`, `1e-3`, `.5e1`. the exponent requires a digit: `2em` is the number `2` and the unit `em`.
-     * the token is followed by the end of the stream, a whitespace, `)`, `;`, `!`, `}`, `/`, `*`, `,` (and `+` after
-     * a dimension: `2n+1`): otherwise it is not a numeric token
+     * the token is followed by the end of the stream, a whitespace or a delimiter, see {@link isNumericTokenEnd}:
+     * otherwise it is not a numeric token
      * @param parseInfo
      * @returns the length of the token, 0 if it is not a numeric token
      */
@@ -1294,7 +1304,7 @@ export class Tokenizer {
         if (codepoint === TokenMap.PERCENTAGE) {
             const slice: number = position;
 
-            if (!isNumericTokenEnd(codes[++position], false)) {
+            if (!isNumericTokenEnd(codes[++position])) {
                 return 0;
             }
             this.slice = slice;
@@ -1314,7 +1324,7 @@ export class Tokenizer {
                 }
             }
 
-            if (!isNumericTokenEnd(codes[position], true)) {
+            if (!isNumericTokenEnd(codes[position])) {
                 return 0;
             }
 
@@ -1324,7 +1334,7 @@ export class Tokenizer {
         }
 
         // number
-        return isNumericTokenEnd(codepoint, false) ? position - offset : 0;
+        return isNumericTokenEnd(codepoint) ? position - offset : 0;
     }
 
     /**
@@ -2387,18 +2397,18 @@ export class Tokenizer {
 
                 // '['
                 case TokenMap.LEFT_BRACKETS:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
 
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.AttrStartTokenType);
 
                 // ']'
                 case TokenMap.RIGHT_BRACKETS:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
 
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.AttrEndTokenType);

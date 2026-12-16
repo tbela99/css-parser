@@ -49,13 +49,8 @@ export function minifyNthExpression(arena: AstArena, func: Token): void {
         return;
     }
 
-    let a: number = nth.a ?? 2;
-    let b: number = nth.b ?? 0;
-
-    if (b === 0 && (nth.b !== null || a === -1)) {
-        a = Math.abs(a);
-    }
-
+    const a: number = nth.a ?? 2;
+    const b: number = nth.b ?? 0;
     const result: Token[] = [];
 
     if (nth.keyword === "odd" || (a === 2 && Math.abs(b) === 1)) {

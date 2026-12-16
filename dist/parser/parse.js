@@ -31,7 +31,7 @@ import { parseAtRuleContainerQueryList } from './utils/at-rule-container.js';
 import { parseMediaqueryList } from './utils/at-rule-media.js';
 import { matchAtRuleSyntax } from './utils/at-rule.js';
 import { parseAtRuleFontFeatureValues } from './utils/at-rule-font-feature-values.js';
-import { matchGenericSyntax } from './utils/at-rule-generic.js';
+import { matchGenericSyntax, matchOperatorFunction, separateOperators } from './utils/at-rule-generic.js';
 import { memoize } from './utils/cache.js';
 import { SourceFile } from './source.js';
 import { dirname } from '../fs/resolve.js';
@@ -3242,6 +3242,16 @@ const msStandards = new Set();
 let fastDeclarationsArena = null;
 let fastDeclarationsRule = 0;
 /**
+ * true if a declaration is not a plain property for {@link dropFastDuplicate}, computed once per name
+ * @param name
+ */
+function isSpecialDeclaration(name) {
+    return (name.charCodeAt(0) === 0x2d ||
+        equalsIgnoreCase("all", name) ||
+        equalsIgnoreCase("composes", name) ||
+        renamedStandardNames.has(lowercase(name)));
+}
+/**
  * the declarations of a rule are tracked while it is parsed:
  *
  * the `-ms-` aliases of a standard property are dropped when the rule contains the standard property (see
@@ -3278,16 +3288,18 @@ function dropFastDuplicate(arena, rule, declaration, options) {
         fastDeclarationsArena = arena;
         fastDeclarationsRule = rule;
     }
-    const name = arena.resolveString(arena.name[declaration]);
     const key = arena.lowerStringId(arena.name[declaration]);
-    if (equalsIgnoreCase("all", name)) {
+    // the name of most of the declarations is not read
+    const special = arena.stringFlag(arena.name[declaration], 5 /* StringFlag.SpecialDeclaration */, isSpecialDeclaration);
+    const lower = special ? arena.resolveString(key) : "";
+    if (lower === "all") {
         fastDeclarations.clear();
         msAliases.clear();
         msStandards.clear();
         return;
     }
     // a `-ms-` alias that is not renamed
-    const alias = name.charCodeAt(0) === 0x2d ? renamedPrefixedProperties.get(arena.resolveString(key)) : undefined;
+    const alias = special ? renamedPrefixedProperties.get(lower) : undefined;
     if (alias !== undefined) {
         const standard = arena.internString(alias[0]);
         if (msStandards.has(standard)) {
@@ -3303,7 +3315,7 @@ function dropFastDuplicate(arena, rule, declaration, options) {
         }
         return;
     }
-    if (renamedStandardNames.has(arena.resolveString(key))) {
+    if (special && renamedStandardNames.has(lower)) {
         msStandards.add(key);
         const aliases = msAliases.get(key);
         if (aliases !== undefined) {
@@ -3324,15 +3336,21 @@ function dropFastDuplicate(arena, rule, declaration, options) {
         : !option) {
         return;
     }
-    const includes = (list) => typeof list === "string" ? list === name : Array.isArray(list) && list.includes(name);
+    const includes = (list) => {
+        if (list == null || list.length === 0) {
+            return false;
+        }
+        const name = arena.resolveString(arena.name[declaration]);
+        return typeof list === "string" ? list === name : list.includes(name);
+    };
     if (arena.flags[declaration] &
         (EnumAstNodeStatus.Invalid |
             EnumAstNodeStatus.Unknown |
             EnumAstNodeStatus.ValidationFailed |
             EnumAstNodeStatus.Preserve) ||
-        equalsIgnoreCase("composes", name) ||
+        lower === "composes" ||
         // the custom properties are kept, like the minified ast does
-        name.startsWith("--") ||
+        lower.startsWith("--") ||
         includes(options.preserveDeclarations) ||
         (typeof option !== "boolean" && includes(option))) {
         return;
@@ -3685,6 +3703,13 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
                     errors.push(error);
                 }
             }
+            const operatorError = matchOperatorFunction(arena, tokens, options);
+            if (operatorError != null) {
+                errors.push(operatorError);
+                result.success = false;
+                result.errors.push(operatorError);
+            }
+            separateOperators(arena, tokens);
             // @ts-expect-error
             options = { ...options, convertColor: false };
             atRuleEnd = tokens.at(-1) ?? atRule;

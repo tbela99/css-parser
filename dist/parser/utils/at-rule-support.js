@@ -11,12 +11,17 @@ import { getSyntaxConfig, getParsedSyntax } from '../../validation/config.js';
 import { trimArray, matchAllSyntaxes, createValidationContext } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
 import { parseDeclaration } from './declaration.js';
+import { matchOperatorFunction } from './at-rule-generic.js';
 import { isNthFunction } from './nth.js';
 import { lowercase } from './text.js';
 import { minifyNthExpression } from './selector.js';
 import { TokenField } from '../../ast/arena.js';
 
 function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
+    const operatorError = matchOperatorFunction(arena, stream, options);
+    if (operatorError != null) {
+        return { success: false, errors: [operatorError] };
+    }
     const tokens = [];
     const stack = [];
     let i = 0;
@@ -193,7 +198,9 @@ function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
                         break;
                     }
                     if ("and" === val || "or" === val) {
-                        if ("or" === val && scopes.length === 1 && scopes[0].size > 0) {
+                        // `and` and `or` are not mixed: `(a) or (b) or (c)` is valid
+                        if (scopes.length === 1 &&
+                            scopes[0].has("or" === val ? EnumToken.AndTokenType : EnumToken.OrTokenType)) {
                             // inlined: options.source!.getFileName()
                             const fileName = options.source.file ?? "";
                             // inlined: options.source!.getOffsets(arena.getSpanStart(stream[i]))
@@ -203,7 +210,7 @@ function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
                                 errors: [
                                     {
                                         action: "drop",
-                                        message: `<or> is not allowed outside of a parenthesis at ${fileName}:${line}:${column}`,
+                                        message: `cannot mix <and> and <or> at the same level at ${fileName}:${line}:${column}`,
                                         location: [fileName, line, column],
                                     },
                                 ],

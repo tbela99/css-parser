@@ -1322,11 +1322,18 @@ function endsWithSemicolon(arena: AstArena, node: AstNode, writer: Writer): bool
     }
 }
 
-function renderTokenList(tokens: Token[], reducer: (acc: string, curr: Token) => string): string {
+function renderTokenList(
+    arena: AstArena,
+    tokens: Token[],
+    reducer: (acc: string, curr: Token) => string,
+): string {
     let result: string = "";
+    // the tokens may not be siblings: the arguments of a gradient are moved when they are minified
+    let previous: Token = 0;
 
     for (const token of tokens) {
-        result = reducer(result, token);
+        result = separateToken(arena, result, reducer(result, token), previous);
+        previous = token;
     }
 
     return result;
@@ -2154,7 +2161,8 @@ export function isFused(value: string, offset: number): boolean {
     const b: number = value.charCodeAt(offset);
     const digit: boolean = a >= 0x30 && a <= 0x39;
 
-    return (digit || isNameCode(a)) && (isNameCode(b) || b === 0x5c || (digit && b === 0x2e));
+    // `a/**/(b)` is not the function `a(b)`
+    return (digit || isNameCode(a)) && (isNameCode(b) || b === 0x5c || b === 0x28 || (digit && b === 0x2e));
 }
 
 /**
@@ -2187,7 +2195,7 @@ function appendToken(
     token: Token,
     reducer: (acc: string, curr: Token) => string,
 ): string {
-    return separateToken(arena, value, reducer(value, token), token);
+    return separateToken(arena, value, reducer(value, token), arena.previousSibling[token]);
 }
 
 /**
@@ -2196,11 +2204,9 @@ function appendToken(
  * @param arena
  * @param value
  * @param result value and the rendered token
- * @param token
+ * @param previous the token that precedes the appended token, or 0
  */
-function separateToken(arena: AstArena, value: string, result: string, token: Token): string {
-    const previous: Token = arena.previousSibling[token];
-
+function separateToken(arena: AstArena, value: string, result: string, previous: Token): string {
     // most of the tokens are preceded by a whitespace or a comma: the characters are not read
     if (
         previous === 0 ||
@@ -2244,7 +2250,12 @@ function renderReduced(
                 result += arena.resolveString(arena.stringValue[token]);
             }
         } else {
-            result = separateToken(arena, result, result + renderValue(arena, token, options, cache, null, errors), token);
+            result = separateToken(
+                arena,
+                result,
+                result + renderValue(arena, token, options, cache, null, errors),
+                arena.previousSibling[token],
+            );
         }
     }
 
@@ -2271,7 +2282,12 @@ function renderList(
     let result: string = "";
 
     for (let token: Token = first; token !== 0; token = arena.nextSibling[token]) {
-        result += renderValue(arena, token, options, cache, reducer, errors);
+        result = separateToken(
+            arena,
+            result,
+            result + renderValue(arena, token, options, cache, reducer, errors),
+            arena.previousSibling[token],
+        );
     }
 
     return result;
@@ -2393,6 +2409,7 @@ function renderRatioField(
     errors?: ErrorDescription[],
 ): string {
     return renderTokenList(
+        arena,
         withoutUnitDenominator(arena, arena.fieldTokens(token, field)),
         reducer ?? createReducer(arena, options, cache, errors),
     );
@@ -2858,7 +2875,7 @@ function renderToken(
                         }
                     }
 
-                    result += value;
+                    result = separateToken(arena, result, result + value, arena.previousSibling[curr]);
                 }
 
                 // the arguments of light-dark() resolve to the same value: light-dark() is its first argument.
@@ -3575,7 +3592,7 @@ function renderToken(
                 return (
                     arena.resolveString(arena.stringValue[token]) +
                     "(" +
-                    renderTokenList(slice, reducer ?? createReducer(arena, options, cache, errors)) +
+                    renderTokenList(arena, slice, reducer ?? createReducer(arena, options, cache, errors)) +
                     ")"
                 );
             }
@@ -3627,6 +3644,7 @@ function renderToken(
                 return (
                     "(" +
                     renderTokenList(
+                        arena,
                         withoutUnitDenominator(arena, arena.tokens(token)),
                         reducer ?? createReducer(arena, options, cache, errors),
                     ) +

@@ -74,6 +74,11 @@ var StringFlag;
      * the string is a quoted font family name whose quotes can be removed: `"Segoe UI"` (see `unquotedFontFamilies()`)
      */
     StringFlag[StringFlag["UnquotedFontFamily"] = 4] = "UnquotedFontFamily";
+    /**
+     * the string is the name of a declaration that is not a plain property for the duplicates of the fast mode: `all`,
+     * `composes`, `--foo`, `-ms-flex-pack`, `justify-content` (see `dropFastDuplicate()`)
+     */
+    StringFlag[StringFlag["SpecialDeclaration"] = 5] = "SpecialDeclaration";
 })(StringFlag || (StringFlag = {}));
 /**
  * values derived from the strings computed once per string id, see {@link StringTable.derived}

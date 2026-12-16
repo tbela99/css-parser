@@ -6,9 +6,106 @@
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
-import { isFunctionDefType } from '../../syntax/constants.js';
+import { isFunctionDefType, isFunctionType } from '../../syntax/constants.js';
 import { equalsIgnoreCase } from './text.js';
 
+/**
+ * the whitespace that follows the `and` and `or` of a condition is mandatory: `(color) and(hover)` is a function that
+ * follows a condition, it is invalid. the values of the declarations and the arguments of the functions are not checked
+ * @param arena
+ * @param stream the tokens of the condition, the parentheses are not matched
+ * @param options
+ * @returns null when the condition does not contain such a function
+ */
+function matchOperatorFunction(arena, stream, options) {
+    // the open parentheses, true when their content is not a condition
+    const parens = [];
+    let previous = null;
+    for (const token of stream) {
+        const type = arena.dataTypes[token];
+        if (type === EnumToken.WhitespaceTokenType || type === EnumToken.CommentTokenType) {
+            continue;
+        }
+        if (type === EnumToken.StartParensTokenType) {
+            parens.push(false);
+        }
+        else if (isFunctionDefType(type)) {
+            if (
+            // a condition, or a media type: `screen and(color)`
+            (previous === EnumToken.EndParensTokenType ||
+                (previous === EnumToken.IdenTokenType && parens.length === 0)) &&
+                !parens.includes(true) &&
+                (arena.stringEqualsIgnoreCase(arena.stringValue[token], "and") ||
+                    arena.stringEqualsIgnoreCase(arena.stringValue[token], "or"))) {
+                return {
+                    action: "drop",
+                    message: `expecting a whitespace after '${arena.resolveString(arena.stringValue[token])}'`,
+                    node: token,
+                    location: [
+                        options.source.file,
+                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(token)),
+                    ],
+                };
+            }
+            parens.push(true);
+        }
+        else if (type === EnumToken.EndParensTokenType) {
+            parens.pop();
+        }
+        else if (type === EnumToken.ColonTokenType && parens.length > 0) {
+            parens[parens.length - 1] = true;
+        }
+        previous = type;
+    }
+    return null;
+}
+/**
+ * add the whitespace around the `and` and `or` of a condition that is kept as tokens, the condition of `if()` and the
+ * value of `@custom-media`: `(color)and (hover)` is `(color) and (hover)`. the array is updated in place
+ * @param arena
+ * @param tokens
+ */
+function separateOperators(arena, tokens) {
+    for (let i = 0; i < tokens.length; i++) {
+        const type = arena.dataTypes[tokens[i]];
+        if (type === EnumToken.ParensTokenType ||
+            (isFunctionType(type) &&
+                (arena.stringEqualsIgnoreCase(arena.stringValue[tokens[i]], "media") ||
+                    arena.stringEqualsIgnoreCase(arena.stringValue[tokens[i]], "supports")))) {
+            const children = arena.tokens(tokens[i]);
+            const count = children.length;
+            if (separateOperators(arena, children).length !== count) {
+                arena.setTokenList(tokens[i], children);
+            }
+            continue;
+        }
+        if (type !== EnumToken.IdenTokenType ||
+            !(arena.stringEqualsIgnoreCase(arena.stringValue[tokens[i]], "and") ||
+                arena.stringEqualsIgnoreCase(arena.stringValue[tokens[i]], "or"))) {
+            continue;
+        }
+        let j = i - 1;
+        while (j >= 0 && arena.dataTypes[tokens[j]] === EnumToken.CommentTokenType) {
+            j--;
+        }
+        // the operator follows a condition
+        if (j >= 0 &&
+            (arena.dataTypes[tokens[j]] === EnumToken.EndParensTokenType ||
+                arena.dataTypes[tokens[j]] === EnumToken.ParensTokenType ||
+                isFunctionType(arena.dataTypes[tokens[j]]))) {
+            tokens.splice(i++, 0, arena.createToken(EnumToken.WhitespaceTokenType));
+        }
+        j = i + 1;
+        while (j < tokens.length && arena.dataTypes[tokens[j]] === EnumToken.CommentTokenType) {
+            j++;
+        }
+        // a comment follows the operator: `and/**\/(hover)` is not a function when the comment is removed
+        if (j > i + 1 && j < tokens.length && arena.dataTypes[tokens[j]] !== EnumToken.WhitespaceTokenType) {
+            tokens.splice(i + 1, 0, arena.createToken(EnumToken.WhitespaceTokenType));
+        }
+    }
+    return tokens;
+}
 function matchGenericSyntax(arena, stream, options) {
     const stack = [];
     let i = 0;
@@ -134,4 +231,4 @@ function matchGenericSyntax(arena, stream, options) {
     return { success, errors };
 }
 
-export { matchGenericSyntax };
+export { matchGenericSyntax, matchOperatorFunction, separateOperators };

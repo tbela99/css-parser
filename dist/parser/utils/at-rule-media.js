@@ -13,6 +13,7 @@ import { isFunctionDefType, mediaTypes, tokensfuncDefMap, mFLT, mFGT } from '../
 import { withoutCommaWhitespace, trimArray, matchAllSyntaxes, createValidationContext, getMFInfo, isMFValue } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum, MediaFeatureType } from '../../validation/parser/typedef.js';
 import { getParsedSyntax } from '../../validation/config.js';
+import { matchOperatorFunction } from './at-rule-generic.js';
 import { equalsIgnoreCase } from './text.js';
 
 // https://drafts.csswg.org/mediaqueries/#media-descriptor-table:~:text=It%20is%20invalid%20to%20mix%20and%20and%20or%20and%20not%20at%20the%20same%20%E2%80%9Clevel%E2%80%9D%20of%20a%20media%20query%2E
@@ -49,6 +50,11 @@ function parseMediaqueryList(arena, stream, options) {
             // the calc() expression that is closed is malformed, see below
             let calcMalformed = false;
             const tokens = [];
+            const operatorError = matchOperatorFunction(arena, stream, options);
+            if (operatorError != null) {
+                success = false;
+                errors.push(operatorError);
+            }
             i = 0;
             while (i < stream.length &&
                 (arena.dataTypes[stream[i]] === EnumToken.WhitespaceTokenType ||
@@ -302,7 +308,11 @@ function parseMediaqueryList(arena, stream, options) {
                                     }
                                 }
                             }
-                            const result = matchAllSyntaxes(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
+                            const syntax = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi;
+                            const result = matchAllSyntaxes(arena, 
+                            // the functions with several syntaxes are the colors, they are not the value of a media
+                            // feature: `(min-width: rgb(255 0 0))` is invalid
+                            Array.isArray(syntax?.[0]) ? [] : syntax, createValidationContext(arena, arena.tokens(tokens[index])), options);
                             stack.pop();
                             scopes.pop();
                             currentScope = scopes.at(-1);

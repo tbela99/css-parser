@@ -189,7 +189,91 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
 
 `,
                 { beautify: true },
-            ).then((result) => expect(result.code).equals(``));
+            ).then((result) =>
+                expect(result.code).equals(`@container card scroll-state(stuck:top) and style(--themeBackground),not style(background-color:red),style(color:green) and style(background-color:transparent),style(--themeColor:blue) or style(--themeColor:purple) {
+ h2 {
+  font-size: 1.5em
+ }
+}`),
+            );
+        });
+
+        it("the whitespace around and, or #9.1", function () {
+            const rule = "{.a{color:red}}";
+
+            for (const [prelude, expected] of [
+                // the whitespace before the operator is optional, it is added
+                ["@media (color)and (hover)", "@media (color) and (hover)"],
+                ["@supports ((display:grid)and (color:red))or (top:0)", "@supports ((display:grid) and (color:red)) or (top:0)"],
+                ["@container (width>1px)and (height>1px)", "@container (width>1px) and (height>1px)"],
+                // the whitespace after the operator is mandatory: `and(` is a function
+                ["@media (color) and(hover)"],
+                ["@media (color)or(hover)"],
+                ["@media screen and(color)"],
+                ["@media print,(color) and(hover)", "@media print"],
+                ["@supports (display:grid) and(color:red)"],
+                ["@supports (display:grid) or(color:red)"],
+                ["@container (width>1px) and(height>1px)"],
+                ["@when media(color) and(supports(display:grid))"],
+                // a function in a value is not an operator
+                ["@supports (--a:(x) and(y))", "@supports (--a:(x) and(y))"],
+                // `or` is valid at the top level, `and` and `or` are not mixed
+                ["@supports (top:0) or (left:0) or (right:0)", "@supports (top:0) or (left:0) or (right:0)"],
+                ["@supports (top:0) or (left:0) and (right:0)"],
+                ["@supports (top:0) and (left:0) or (right:0)"],
+                ["@container (width>1px) or (height>1px) or (width>5px)", "@container (width>1px) or (height>1px) or (width>5px)"],
+                ["@container (width>1px) or (height>1px) and (width>5px)"],
+                // not
+                ["@container foo not (width>1px)", "@container foo not (width>1px)"],
+                ["@container (width>1px) and (not (height>1px))", "@container (width>1px) and (not (height>1px))"],
+                ["@container style(not (--a:1))", "@container style(not (--a:1))"],
+                ["@container (width>1px) and not (height>1px)"],
+                // the commas of a list
+                ["@container foo (width>1px), bar (height>1px)", "@container foo (width>1px),bar (height>1px)"],
+            ]) {
+                const result = expected == null ? "" : expected + rule;
+
+                expect(transformSync(prelude + rule).code, prelude).equals(result);
+                expect(transformSync(prelude + rule, { fastMode: true }).code, prelude).equals(result);
+            }
+
+            for (const [css, expected] of [
+                ["@custom-media --m (color)and (hover);", "@custom-media --m (color) and (hover);"],
+                ["@custom-media --m ((color)and (hover))or (color);", "@custom-media --m ((color) and (hover)) or (color);"],
+                [
+                    ".a{color:if((media(color)and supports(display:grid))or media(hover):red;else:blue)}",
+                    ".a{color:if((media(color) and supports(display:grid)) or media(hover):red;else:blue)}",
+                ],
+                [".a{color:if(media(color) and/**/(media(hover)):red;else:blue)}", ".a{color:if(media(color) and (media(hover)):red;else:blue)}"],
+            ]) {
+                expect(transformSync(css).code, css).equals(expected);
+            }
+        });
+
+        it("a number followed by a delimiter #9.2", function () {
+            for (const [css, expected = css] of [
+                ["@media (400px>width){.a{color:red}}", "@media (width<400px){.a{color:red}}"],
+                ["@media (400px<width){.a{color:red}}", "@media (width>400px){.a{color:red}}"],
+                ["@media (400px>=width){.a{color:red}}", "@media (width<=400px){.a{color:red}}"],
+                ["@container (400px>width){.a{color:red}}", "@container (width<400px){.a{color:red}}"],
+                [".a{grid-template-columns:[a]100px[b]1fr[c]}"],
+                [".a{--x:[red 5]}"],
+                [".a{--x:[[1,2],[3,4]]}"],
+                [".a{--x:5:6}"],
+                [".a{--x:5=6}"],
+                [".a{--x:5|6}"],
+                [".a{--x:5>6}"],
+                [".a{--x:5~6}"],
+            ]) {
+                expect(transformSync(css).code, css).equals(expected);
+                expect(transformSync(css, { fastMode: true }).code, css).equals(expected);
+            }
+        });
+
+        it("a color is not the value of a media feature #9.3", function () {
+            for (const color of ["rgb(255 0 0)", "rgba(0,0,0,1)", "hsl(1 2% 3%)", "oklch(1 2 3)"]) {
+                expect(transformSync(`@media (min-width:${color}){.a{color:red}}`).code, color).equals("");
+            }
         });
 
         it("container #10", function () {

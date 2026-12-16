@@ -30,11 +30,8 @@ function minifyNthExpression(arena, func) {
     if (nth === null || (nth.keyword === null && nth.a === null)) {
         return;
     }
-    let a = nth.a ?? 2;
-    let b = nth.b ?? 0;
-    if (b === 0 && (nth.b !== null || a === -1)) {
-        a = Math.abs(a);
-    }
+    const a = nth.a ?? 2;
+    const b = nth.b ?? 0;
     const result = [];
     if (nth.keyword === "odd" || (a === 2 && Math.abs(b) === 1)) {
         result.push(arena.createToken(EnumToken.IdenTokenType, "odd"));

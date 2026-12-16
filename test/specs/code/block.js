@@ -975,7 +975,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(2n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-2n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );
@@ -988,7 +988,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(2n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-2n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );
@@ -1001,7 +1001,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(2n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-2n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );
@@ -1014,7 +1014,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(2n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-2n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );
@@ -1027,7 +1027,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );

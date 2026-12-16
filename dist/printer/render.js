@@ -975,10 +975,13 @@ function endsWithSemicolon(arena, node, writer) {
             return writer.lastByte() === 0x3b;
     }
 }
-function renderTokenList(tokens, reducer) {
+function renderTokenList(arena, tokens, reducer) {
     let result = "";
+    // the tokens may not be siblings: the arguments of a gradient are moved when they are minified
+    let previous = 0;
     for (const token of tokens) {
-        result = reducer(result, token);
+        result = separateToken(arena, result, reducer(result, token), previous);
+        previous = token;
     }
     return result;
 }
@@ -1623,7 +1626,8 @@ function isFused(value, offset) {
     const a = value.charCodeAt(offset - 1);
     const b = value.charCodeAt(offset);
     const digit = a >= 0x30 && a <= 0x39;
-    return (digit || isNameCode(a)) && (isNameCode(b) || b === 0x5c || (digit && b === 0x2e));
+    // `a/**/(b)` is not the function `a(b)`
+    return (digit || isNameCode(a)) && (isNameCode(b) || b === 0x5c || b === 0x28 || (digit && b === 0x2e));
 }
 /**
  * true if a character can be part of a name: a letter, a digit, `-`, `_` or a non ascii character
@@ -1647,7 +1651,7 @@ function isNameCode(code) {
  * @param reducer
  */
 function appendToken(arena, value, token, reducer) {
-    return separateToken(arena, value, reducer(value, token), token);
+    return separateToken(arena, value, reducer(value, token), arena.previousSibling[token]);
 }
 /**
  * the value to which a token was appended, the token is separated from the value when they are merged, see
@@ -1655,10 +1659,9 @@ function appendToken(arena, value, token, reducer) {
  * @param arena
  * @param value
  * @param result value and the rendered token
- * @param token
+ * @param previous the token that precedes the appended token, or 0
  */
-function separateToken(arena, value, result, token) {
-    const previous = arena.previousSibling[token];
+function separateToken(arena, value, result, previous) {
     // most of the tokens are preceded by a whitespace or a comma: the characters are not read
     if (previous === 0 ||
         arena.dataTypes[previous] === EnumToken.WhitespaceTokenType ||
@@ -1692,7 +1695,7 @@ function renderReduced(arena, first, options, cache, reducer, errors) {
             }
         }
         else {
-            result = separateToken(arena, result, result + renderValue(arena, token, options, cache, null), token);
+            result = separateToken(arena, result, result + renderValue(arena, token, options, cache, null), arena.previousSibling[token]);
         }
     }
     return result;
@@ -1709,7 +1712,7 @@ function renderReduced(arena, first, options, cache, reducer, errors) {
 function renderList(arena, first, options, cache, reducer, errors) {
     let result = "";
     for (let token = first; token !== 0; token = arena.nextSibling[token]) {
-        result += renderValue(arena, token, options, cache, reducer);
+        result = separateToken(arena, result, result + renderValue(arena, token, options, cache, reducer), arena.previousSibling[token]);
     }
     return result;
 }
@@ -1794,7 +1797,7 @@ function withoutUnitDenominator(arena, tokens) {
  * @param errors
  */
 function renderRatioField(arena, token, field, options, cache, reducer, errors) {
-    return renderTokenList(withoutUnitDenominator(arena, arena.fieldTokens(token, field)), reducer ?? createReducer(arena, options, cache));
+    return renderTokenList(arena, withoutUnitDenominator(arena, arena.fieldTokens(token, field)), reducer ?? createReducer(arena, options, cache));
 }
 /**
  * true if the arguments of a color that contains a wildcard function are known: they are not comma separated, or each
@@ -2137,7 +2140,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                                 replaceable = false;
                         }
                     }
-                    result += value;
+                    result = separateToken(arena, result, result + value, arena.previousSibling[curr]);
                 }
                 // the arguments of light-dark() resolve to the same value: light-dark() is its first argument.
                 // `light-dark(red, #f00)` is `red`, `light-dark(url(a.png), url('a.png'))` is `url(a.png)`,
@@ -2616,7 +2619,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 }
                 return (arena.resolveString(arena.stringValue[token]) +
                     "(" +
-                    renderTokenList(slice, reducer ?? createReducer(arena, options, cache)) +
+                    renderTokenList(arena, slice, reducer ?? createReducer(arena, options, cache)) +
                     ")");
             }
         case EnumToken.TimingFunctionTokenType:
@@ -2651,7 +2654,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             if (arena.dataTypes[token] === EnumToken.ParensTokenType &&
                 arena.tokens(token).some((child) => isRatioFeature(arena, child))) {
                 return ("(" +
-                    renderTokenList(withoutUnitDenominator(arena, arena.tokens(token)), reducer ?? createReducer(arena, options, cache)) +
+                    renderTokenList(arena, withoutUnitDenominator(arena, arena.tokens(token)), reducer ?? createReducer(arena, options, cache)) +
                     ")");
             }
             return ((arena.resolveString(arena.stringValue[token]) ?? "") +

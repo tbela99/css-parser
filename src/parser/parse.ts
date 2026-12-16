@@ -1,6 +1,7 @@
 import { findUnknownUnit, isIdentColor, isValidColor, parseColor, renamedPrefixedProperties, renamedStandardNames } from "../syntax/syntax.ts";
 import { camelize, dasherize, equalsIgnoreCase, lowercase } from "./utils/text.ts";
 import { renderValue } from "../printer/render.ts";
+import { StringFlag } from "../ast/strings.ts";
 import {
     EnumAstNodeStatus,
     EnumToken,
@@ -64,7 +65,7 @@ import { parseAtRuleContainerQueryList } from "./utils/at-rule-container.ts";
 import { parseMediaqueryList } from "./utils/at-rule-media.ts";
 import { matchAtRuleSyntax } from "./utils/at-rule.ts";
 import { parseAtRuleFontFeatureValues } from "./utils/at-rule-font-feature-values.ts";
-import { matchGenericSyntax } from "./utils/at-rule-generic.ts";
+import { matchGenericSyntax, matchOperatorFunction, separateOperators } from "./utils/at-rule-generic.ts";
 import { memoize } from "./utils/cache.ts";
 import { SourceFile } from "./source.ts";
 import { dirname } from "../fs/resolve.ts";
@@ -4303,6 +4304,19 @@ let fastDeclarationsArena: AstArena | null = null;
 let fastDeclarationsRule: AstNode = 0;
 
 /**
+ * true if a declaration is not a plain property for {@link dropFastDuplicate}, computed once per name
+ * @param name
+ */
+function isSpecialDeclaration(name: string): boolean {
+    return (
+        name.charCodeAt(0) === 0x2d ||
+        equalsIgnoreCase("all", name) ||
+        equalsIgnoreCase("composes", name) ||
+        renamedStandardNames.has(lowercase(name))
+    );
+}
+
+/**
  * the declarations of a rule are tracked while it is parsed:
  *
  * the `-ms-` aliases of a standard property are dropped when the rule contains the standard property (see
@@ -4343,10 +4357,16 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
         fastDeclarationsRule = rule;
     }
 
-    const name: string = arena.resolveString(arena.name[declaration]);
     const key: number = arena.lowerStringId(arena.name[declaration]);
+    // the name of most of the declarations is not read
+    const special: boolean = arena.stringFlag(
+        arena.name[declaration],
+        StringFlag.SpecialDeclaration,
+        isSpecialDeclaration,
+    );
+    const lower: string = special ? arena.resolveString(key) : "";
 
-    if (equalsIgnoreCase("all", name)) {
+    if (lower === "all") {
         fastDeclarations.clear();
         msAliases.clear();
         msStandards.clear();
@@ -4354,8 +4374,7 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
     }
 
     // a `-ms-` alias that is not renamed
-    const alias: [string, Map<string, string>] | undefined =
-        name.charCodeAt(0) === 0x2d ? renamedPrefixedProperties.get(arena.resolveString(key)) : undefined;
+    const alias: [string, Map<string, string>] | undefined = special ? renamedPrefixedProperties.get(lower) : undefined;
 
     if (alias !== undefined) {
         const standard: number = arena.internString(alias[0]);
@@ -4376,7 +4395,7 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
         return;
     }
 
-    if (renamedStandardNames.has(arena.resolveString(key))) {
+    if (special && renamedStandardNames.has(lower)) {
         msStandards.add(key);
 
         const aliases: AstNode[] | undefined = msAliases.get(key);
@@ -4406,8 +4425,15 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
         return;
     }
 
-    const includes = (list: string | string[] | undefined): boolean =>
-        typeof list === "string" ? list === name : Array.isArray(list) && list.includes(name);
+    const includes = (list: string | string[] | undefined): boolean => {
+        if (list == null || list.length === 0) {
+            return false;
+        }
+
+        const name: string = arena.resolveString(arena.name[declaration]);
+
+        return typeof list === "string" ? list === name : list.includes(name);
+    };
 
     if (
         arena.flags[declaration] &
@@ -4415,9 +4441,9 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
                 EnumAstNodeStatus.Unknown |
                 EnumAstNodeStatus.ValidationFailed |
                 EnumAstNodeStatus.Preserve) ||
-        equalsIgnoreCase("composes", name) ||
+        lower === "composes" ||
         // the custom properties are kept, like the minified ast does
-        name.startsWith("--") ||
+        lower.startsWith("--") ||
         includes(options.preserveDeclarations) ||
         (typeof option !== "boolean" && includes(option))
     ) {
@@ -4954,6 +4980,16 @@ export function parseAtRule(
                     errors.push(error);
                 }
             }
+
+            const operatorError: ErrorDescription | null = matchOperatorFunction(arena, tokens, options);
+
+            if (operatorError != null) {
+                errors.push(operatorError);
+                result.success = false;
+                result.errors.push(operatorError);
+            }
+
+            separateOperators(arena, tokens);
 
             // @ts-expect-error
             options = { ...options, convertColor: false };

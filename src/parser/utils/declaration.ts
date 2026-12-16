@@ -35,6 +35,7 @@ import type { ValidationCache } from "../../validation/match.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationPropertyToken, ValidationToken } from "../../validation/parser/types.d.ts";
+import { separateOperators } from "./at-rule-generic.ts";
 import { equalsIgnoreCase, lowercase } from "./text.ts";
 import { buildExpression } from "../../ast/math/expression.ts";
 import { remapUnits, remapUnitsOf } from "../declaration/remap.ts";
@@ -843,7 +844,8 @@ export function parseDeclaration(
     // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
     // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
     // a duplicate. with the validation, the renamed value matches the syntax of the standard property
-    const prefixed: [string, Map<string, string>] | undefined = renamedPrefixedProperties.get(lowercase(nam));
+    const prefixed: [string, Map<string, string>] | undefined =
+        nam.charCodeAt(0) === 0x2d ? renamedPrefixedProperties.get(lowercase(nam)) : undefined;
 
     if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token: Token): boolean => isVendorPrefixed(arena, token))) {
         const first: Token = tokens[0];
@@ -1143,7 +1145,7 @@ export function parseDeclaration(
                                     // inlined: arena.setField(condition, TokenField.L, ...trimArray(arena, curr.slice(0, index)))
                                     arena.setTokenList(
                                         arena.fieldList(condition, TokenField.L),
-                                        trimArray(arena, curr.slice(0, index)),
+                                        separateOperators(arena, trimArray(arena, curr.slice(0, index))),
                                     );
                                     // inlined: arena.setField(condition, TokenField.R, ...trimArray(arena, arena.typeOf(curr.at(-1)) === EnumToken.SemiColonTokenType ? curr.slice(index + 1, -1) : curr.slice(index + 1)))
                                     arena.setTokenList(
@@ -1169,7 +1171,7 @@ export function parseDeclaration(
                                     // inlined: arena.setField(condition, TokenField.L, ...trimArray(arena, curr.slice(0, index)))
                                     arena.setTokenList(
                                         arena.fieldList(condition, TokenField.L),
-                                        trimArray(arena, curr.slice(0, index)),
+                                        separateOperators(arena, trimArray(arena, curr.slice(0, index))),
                                     );
                                     // inlined: arena.setField(condition, TokenField.R, ...trimArray(arena, curr.slice(index + 1)))
                                     arena.setTokenList(

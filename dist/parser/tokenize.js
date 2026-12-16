@@ -635,11 +635,11 @@ function isHexDigit(codepoint) {
 }
 /**
  * true if the character may follow a numeric token: the end of the stream, a whitespace, `)`, `;`, `!`
- * (`0!important`), `}`, `/`, `*`, `,`, and `+` after a dimension (`2n+1`)
+ * (`0!important`), `}`, `/`, `*`, `,`, `+` (`2n+1`), `[` and `]` (`100px[a]`), `<`, `>` and `=` (`400px>width`), and
+ * the other delimiters that follow a name
  * @param codepoint
- * @param isDimension
  */
-function isNumericTokenEnd(codepoint, isDimension) {
+function isNumericTokenEnd(codepoint) {
     return (
     // eof
     codepoint === undefined ||
@@ -652,7 +652,17 @@ function isNumericTokenEnd(codepoint, isDimension) {
         codepoint === 47 /* TokenMap.SLASH */ ||
         codepoint === 42 /* TokenMap.STAR */ ||
         codepoint === 44 /* TokenMap.COMMA */ ||
-        (isDimension && codepoint === 43 /* TokenMap.PLUS */));
+        codepoint === 43 /* TokenMap.PLUS */ ||
+        codepoint === 91 /* TokenMap.LEFT_BRACKETS */ ||
+        codepoint === 93 /* TokenMap.RIGHT_BRACKETS */ ||
+        codepoint === 60 /* TokenMap.LOWERTHAN */ ||
+        codepoint === 62 /* TokenMap.GREATERTHAN */ ||
+        codepoint === 61 /* TokenMap.EQUALS */ ||
+        codepoint === 58 /* TokenMap.COLON */ ||
+        codepoint === 124 /* TokenMap.PIPE */ ||
+        codepoint === 126 /* TokenMap.TILDA */ ||
+        codepoint === 94 /* TokenMap.CARET */ ||
+        codepoint === 36 /* TokenMap.DOLLAR */);
 }
 /**
  * the parse info of a css input: the input is converted to code units, see {@link Tokenizer.load}. a stream is read
@@ -1028,8 +1038,8 @@ class Tokenizer {
     /**
      * consume number, dimension, or percentage. the number is `[+-]? digits? [. digits]? [(e|E) [+-]? digits]?`:
      * `1.5e2`, `1e-3`, `.5e1`. the exponent requires a digit: `2em` is the number `2` and the unit `em`.
-     * the token is followed by the end of the stream, a whitespace, `)`, `;`, `!`, `}`, `/`, `*`, `,` (and `+` after
-     * a dimension: `2n+1`): otherwise it is not a numeric token
+     * the token is followed by the end of the stream, a whitespace or a delimiter, see {@link isNumericTokenEnd}:
+     * otherwise it is not a numeric token
      * @param parseInfo
      * @returns the length of the token, 0 if it is not a numeric token
      */
@@ -1079,7 +1089,7 @@ class Tokenizer {
         // percentage
         if (codepoint === 37 /* TokenMap.PERCENTAGE */) {
             const slice = position;
-            if (!isNumericTokenEnd(codes[++position], false)) {
+            if (!isNumericTokenEnd(codes[++position])) {
                 return 0;
             }
             this.slice = slice;
@@ -1095,7 +1105,7 @@ class Tokenizer {
                     break;
                 }
             }
-            if (!isNumericTokenEnd(codes[position], true)) {
+            if (!isNumericTokenEnd(codes[position])) {
                 return 0;
             }
             this.slice = slice;
@@ -1103,7 +1113,7 @@ class Tokenizer {
             return position - offset;
         }
         // number
-        return isNumericTokenEnd(codepoint, false) ? position - offset : 0;
+        return isNumericTokenEnd(codepoint) ? position - offset : 0;
     }
     /**
      *
@@ -1956,16 +1966,16 @@ class Tokenizer {
                     return this.makeToken(parseInfo, EnumToken.EndParensTokenType);
                 // '['
                 case 91 /* TokenMap.LEFT_BRACKETS */:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.AttrStartTokenType);
                 // ']'
                 case 93 /* TokenMap.RIGHT_BRACKETS */:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.AttrEndTokenType);
                 case 59 /* TokenMap.SEMICOLON */:
