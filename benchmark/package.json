@@ -13,9 +13,9 @@
   },
   "dependencies": {
     "@stacksjs/ts-css": "^0.3.31",
-    "@tbela99/css-parser": "github:tbela99/css-parser#0673c9b",
-    "@tbela99/rust-css-parser-napi": "../../rust-css-parser/extensions/css-parser-napi",
-    "@tbela99/rust-css-parser-wasm":"../../rust-css-parser/extensions/css-parser-wasm",
+    "@tbela99/css-parser": "github:tbela99/css-parser#86fa900",
+    "@tbela99/rust-css-parser-napi": "^2.6.0",
+    "@tbela99/rust-css-parser-wasm":"^2.6.0",
     "clean-css": "^5.3.3",
     "css-tree": "^3.2.1",
     "cssnano": "^10.1.1",

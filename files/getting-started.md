@@ -17,9 +17,9 @@ It follows [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/), validates 
 
 - **Smaller output**: on the 12 stylesheets of the
   [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), the output is 11.3% smaller than
-  lightningcss and 15.5% smaller than esbuild.
-- **As fast as lightningcss when speed matters**: in `fastMode`, the native build processes the benchmark in 55.8 ms,
-  lightningcss in 54.9 ms and esbuild in 106.2 ms. Its output is 4.2% smaller than lightningcss.
+  lightningcss and 15.4% smaller than esbuild.
+- **As fast as lightningcss when speed matters**: in `fastMode`, the native build processes the benchmark in 57.8 ms,
+  lightningcss in 57.9 ms and esbuild in 112.2 ms. Its output is 4.2% smaller than lightningcss.
 - **Complete color support**: CSS Color 4 and 5 (`oklch()`, `lab()`, `color()`, `color-mix()`, relative
   colors, `light-dark()`), and the HDR colors of CSS Color HDR 1, converted without loss and lowered with a
   fallback.
@@ -60,8 +60,8 @@ import:
 
 | Package | Runs in | Speed |
 |---------|---------|-------|
-| [`@tbela99/rust-css-parser-napi`](./native.md) | Node.js on macOS, Linux and Windows | up to 2.3x faster |
-| [`@tbela99/rust-css-parser-wasm`](./wasm.md) | Node.js and the browsers, 1 MB gzipped | up to 2x faster |
+| [`@tbela99/rust-css-parser-napi`](./native.md) | Node.js on macOS, Linux and Windows | up to 2.4x faster |
+| [`@tbela99/rust-css-parser-wasm`](./wasm.md) | Node.js and the browsers, 1 MB gzipped | up to 1.9x faster |
 | [`rust-css-parser`](./rust.md) | Rust (`cargo add rust-css-parser`) | |
 | [`tbela99/css`](https://github.com/tbela99/css) | PHP 8.1+, native extension (`pie install tbela99/css`), experimental | |
 
