@@ -23,7 +23,7 @@ import {
     flexUnits,
     frequencyUnits,
     isDigit,
-    escapeEnd,
+    escapeEndInCodes,
     isIdentCodepoint,
     isIdentStart,
     isLetter,
@@ -1414,7 +1414,7 @@ export class Tokenizer {
 
                 // `\\31 0`: the whitespace that follows the hexadecimal digits is a part of the escape
                 if (isHexDigit(codepoint)) {
-                    position = escapeEnd((index: number): number => parseInfo.codes[index], position) + 1;
+                    position = escapeEndInCodes(parseInfo.codes, position) + 1;
                     // the whitespace may be a new line
                     this.identNonAscii = true;
                     continue;

@@ -7,7 +7,7 @@
  */
 import { EnumToken, ColorType } from '../ast/types.js';
 import { validationUnits, pseudoElements, containerFunc, urlFunc, gridTemplateFunc, imageFunc, timelineFunc, supportFunc, timingFunc, colorsFunc, mathFuncs, transformFunctions, whenElseFunc, wildCardFuncs, attrFuncs } from '../syntax/constants.js';
-import { isNewLine, isWhiteSpace, isLetter, isIdentStart, isDigit, escapeEnd, isIdentCodepoint, isNonPrintable, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
+import { isNewLine, isWhiteSpace, isLetter, isIdentStart, isDigit, escapeEndInCodes, isIdentCodepoint, isNonPrintable, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
 import { SourceFile } from './source.js';
 import { getStreamSize, isCssInput, toCodeUnits } from './input.js';
 import { hashRangeLower, lowerAscii } from './utils/codes.js';
@@ -1176,7 +1176,7 @@ class Tokenizer {
                 }
                 // `\\31 0`: the whitespace that follows the hexadecimal digits is a part of the escape
                 if (isHexDigit(codepoint)) {
-                    position = escapeEnd((index) => parseInfo.codes[index], position) + 1;
+                    position = escapeEndInCodes(parseInfo.codes, position) + 1;
                     // the whitespace may be a new line
                     this.identNonAscii = true;
                     continue;

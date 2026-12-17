@@ -4,13 +4,39 @@
 
 This release bundles multiple inputs, minifies the conditions of the at-rules, introduces 17 features and fixes 87 bugs.
 
+- **Faster visitor and walker callbacks**: they run significantly faster in napi and wasm.
 - **Feature flags**: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX` and `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases of `Features.EXPAND_IF_SYNTAX`, `Features.LOWER_HDR_COLORS` and `Features.REMOVE_EMPTY_RULES`.
 - **Multiple inputs and bundling**: `input` and `file` accept arrays, merged into one stylesheet. `bundle()` merges files with the imports resolved by default, and `arena.appendText()` / `arena.appendFile()` append css to a parsed stylesheet.
 - **Custom media queries**: the new flag `Features.INLINE_CUSTOM_MEDIA` replaces the `@custom-media` queries used by the `@media` rules with their definition.
 - **Smaller output in fast mode**: `fastMode` drops the duplicate declarations and renames the Internet Explorer 10 flexbox properties. bootstrap 4 is 4.1% smaller (160,131 bytes → 153,541 bytes).
 - **Shorter conditions**: the conditions of `@media`, `@container`, `@supports`, `@when`, `@else` and `@import` are minified, in fast mode too: `not (width <= 1024px)` is `(width>1024px)`.
 
+## Performance
+
+Medians with tailwind 2.0.4 (3.6 MB) on an Apple M2, Node.js 27 (`npm run api` in `benchmark/`).
+
+- [x] arena: `arena.toPlainObject()` is faster: 37.2 ms instead of 45.7 ms, 6% less memory
+- [x] walkers (Rust port): `arena.walk()` and `arena.walkValues()` no longer call Rust for every node:
+
+| walker | TypeScript | N-API before | N-API after | WebAssembly before | WebAssembly after |
+| --- | --: | --: | --: | --: | --: |
+| `walk()` | 0.6 ms | 28 ms | 0.9 ms | 31.7 ms | 1 ms |
+| `walk()`, empty filter | 0.7 ms | 60.5 ms | 1.3 ms | 64 ms | 1.3 ms |
+| `walk({attributes: true})` | 3.5 ms | 109.5 ms | 6.1 ms | 142.4 ms | 6.6 ms |
+| `walkValues()` of every declaration | 5.5 ms | 102.3 ms | 6.3 ms | 117 ms | 6.7 ms |
+| `walkValues()` of every declaration, empty filter | 6.4 ms | 181.6 ms | 6.4 ms | 199 ms | 6.6 ms |
+
+- [x] visitors (Rust port): the arguments and results of the visitors are no longer encoded. time added to `parseSync()`:
+
+| visitor | TypeScript | N-API before | N-API after | WebAssembly before | WebAssembly after |
+| --- | --: | --: | --: | --: | --: |
+| `Declaration`, empty | 6 ms | 27 ms | 7 ms | 24 ms | 8 ms |
+| `Declaration`, reads the name | 5 ms | 52 ms | 13 ms | 50 ms | 9 ms |
+| `Rule`, reads the selector | 2 ms | 42 ms | 8 ms | 37 ms | 13 ms |
+| `All`, every node and token | 35 ms | 146 ms | 40 ms | 116 ms | 17 ms |
+
 ## Feature
+- [x] added visitors and walkers benchmark comparing ts, napi and wasm performance.
 - [x] inputs: `input` and `file` accept arrays, merged into one stylesheet: `transform({file: ['a.css', 'b.css']})`
 - [x] bundle: `bundle(input, options?)` is `transform()` with `resolveImport` on by default: `bundle(['a.css', 'b.css'])`
 - [x] arena: `arena.appendText(css)` and `arena.appendFile(file)` parse css with the options of the stylesheet and append it to the stylesheet

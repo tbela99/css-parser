@@ -4543,9 +4543,12 @@ function parseNode(
 }
 
 /**
- * the declarations of the rule being parsed, by lowercase name id: see {@link dropFastDuplicate}
+ * the declarations of the rule being parsed, by lowercase name id: see {@link dropFastDuplicate}. an entry is set when
+ * its generation is the current one: the declarations are forgotten without clearing the arrays
  */
-const fastDeclarations: Map<number, AstNode> = new Map();
+let fastDeclarationNodes: Int32Array = new Int32Array(1024);
+let fastDeclarationGenerations: Uint32Array = new Uint32Array(1024);
+let fastGeneration: number = 1;
 /**
  * the `-ms-` aliases of the rule being parsed that are not renamed, by lowercase id of the standard property
  */
@@ -4554,8 +4557,48 @@ const msAliases: Map<number, AstNode[]> = new Map();
  * the standard properties of the rule being parsed that have `-ms-` aliases, by lowercase id
  */
 const msStandards: Set<number> = new Set();
+/**
+ * the arena of the rule that has tracked declarations, null when no declaration is tracked
+ */
 let fastDeclarationsArena: AstArena | null = null;
 let fastDeclarationsRule: AstNode = 0;
+
+/**
+ * forget the tracked declarations
+ */
+function clearFastDeclarations(): void {
+    if (++fastGeneration === 0xffffffff) {
+        fastDeclarationGenerations.fill(0);
+        fastGeneration = 1;
+    }
+
+    // clearing a map that has entries allocates its table again
+    if (msAliases.size > 0) {
+        msAliases.clear();
+    }
+
+    if (msStandards.size > 0) {
+        msStandards.clear();
+    }
+
+    fastDeclarationsArena = null;
+}
+
+/**
+ * true if the name of a declaration is listed by `preserveDeclarations` or `removeDuplicateDeclarations`
+ * @param arena
+ * @param declaration
+ * @param list
+ */
+function listIncludesDeclaration(arena: AstArena, declaration: AstNode, list: string | string[] | undefined): boolean {
+    if (list == null || list.length === 0) {
+        return false;
+    }
+
+    const name: string = arena.resolveString(arena.name[declaration]);
+
+    return typeof list === "string" ? list === name : list.includes(name);
+}
 
 /**
  * true if a declaration is not a plain property for {@link dropFastDuplicate}, computed once per name
@@ -4598,34 +4641,43 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
 
     // the first child of the rule, or a nested rule precedes the declaration: the names are tracked again
     if (
-        fastDeclarationsArena !== arena ||
-        fastDeclarationsRule !== rule ||
-        arena.previousSibling[declaration] === 0 ||
-        (arena.dataTypes[arena.previousSibling[declaration]] !== EnumToken.DeclarationNodeType &&
-            arena.dataTypes[arena.previousSibling[declaration]] !== EnumToken.CommentNodeType)
+        fastDeclarationsArena !== null &&
+        (fastDeclarationsArena !== arena ||
+            fastDeclarationsRule !== rule ||
+            arena.previousSibling[declaration] === 0 ||
+            (arena.dataTypes[arena.previousSibling[declaration]] !== EnumToken.DeclarationNodeType &&
+                arena.dataTypes[arena.previousSibling[declaration]] !== EnumToken.CommentNodeType))
     ) {
-        fastDeclarations.clear();
-        msAliases.clear();
-        msStandards.clear();
-        fastDeclarationsArena = arena;
-        fastDeclarationsRule = rule;
+        clearFastDeclarations();
     }
 
-    const key: number = arena.lowerStringId(arena.name[declaration]);
     // the name of most of the declarations is not read
     const special: boolean = arena.stringFlag(
         arena.name[declaration],
         StringFlag.SpecialDeclaration,
         isSpecialDeclaration,
     );
-    const lower: string = special ? arena.resolveString(key) : "";
 
-    if (lower === "all") {
-        fastDeclarations.clear();
-        msAliases.clear();
-        msStandards.clear();
+    if (!special && !options.fastMode) {
         return;
     }
+
+    const key: number = arena.lowerStringId(arena.name[declaration]);
+    const lower: string = special ? arena.resolveString(key) : "";
+
+    // the custom properties are kept, like the minified ast does
+    if (lower.charCodeAt(0) === 0x2d && lower.charCodeAt(1) === 0x2d) {
+        return;
+    }
+
+    if (lower === "all") {
+        clearFastDeclarations();
+        return;
+    }
+
+    // a name is tracked below
+    fastDeclarationsArena = arena;
+    fastDeclarationsRule = rule;
 
     // a `-ms-` alias that is not renamed
     const alias: [string, Map<string, string>] | undefined = special ? renamedPrefixedProperties.get(lower) : undefined;
@@ -4679,16 +4731,6 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
         return;
     }
 
-    const includes = (list: string | string[] | undefined): boolean => {
-        if (list == null || list.length === 0) {
-            return false;
-        }
-
-        const name: string = arena.resolveString(arena.name[declaration]);
-
-        return typeof list === "string" ? list === name : list.includes(name);
-    };
-
     if (
         arena.flags[declaration] &
             (EnumAstNodeStatus.Invalid |
@@ -4696,17 +4738,18 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
                 EnumAstNodeStatus.ValidationFailed |
                 EnumAstNodeStatus.Preserve) ||
         lower === "composes" ||
-        // the custom properties are kept, like the minified ast does
-        lower.startsWith("--") ||
-        includes(options.preserveDeclarations) ||
-        (typeof option !== "boolean" && includes(option))
+        listIncludesDeclaration(arena, declaration, options.preserveDeclarations) ||
+        (typeof option !== "boolean" && listIncludesDeclaration(arena, declaration, option))
     ) {
         return;
     }
 
-    const previous: AstNode | undefined = fastDeclarations.get(key);
+    const previous: AstNode =
+        key < fastDeclarationGenerations.length && fastDeclarationGenerations[key] === fastGeneration
+            ? fastDeclarationNodes[key]
+            : 0;
 
-    if (previous !== undefined && arena.parents[previous] === rule) {
+    if (previous !== 0 && arena.parents[previous] === rule) {
         if (
             arena.flags[previous] & EnumAstNodeStatus.ImportantDeclaration &&
             !(arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration)
@@ -4718,7 +4761,19 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
         arena.detach(previous);
     }
 
-    fastDeclarations.set(key, declaration);
+    if (key >= fastDeclarationNodes.length) {
+        const length: number = Math.max(key + 1, fastDeclarationNodes.length * 2);
+        const nodes: Int32Array = new Int32Array(length);
+        const generations: Uint32Array = new Uint32Array(length);
+
+        nodes.set(fastDeclarationNodes);
+        generations.set(fastDeclarationGenerations);
+        fastDeclarationNodes = nodes;
+        fastDeclarationGenerations = generations;
+    }
+
+    fastDeclarationNodes[key] = declaration;
+    fastDeclarationGenerations[key] = fastGeneration;
 }
 
 /**

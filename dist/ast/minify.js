@@ -10,7 +10,7 @@ import { renderValue, NodeRenderer } from '../printer/render.js';
 import * as index from './features/index.js';
 import { Features, EnumToken, EnumAstNodeStatus, MergeRulesEnum } from './types.js';
 import { StringBuilder } from './strings.js';
-import { isWhiteSpace, escapeEnd, isIdentCodepoint, isIdent, isFunction, isIdentStart } from '../syntax/syntax.js';
+import { isWhiteSpace, escapeEndInString, isIdentCodepoint, isIdent, isFunction, escapeEnd, isIdentStart, escapeEndInCodes } from '../syntax/syntax.js';
 import { FeatureWalkMode } from './features/type.js';
 import { resolveFeatures } from '../parser/feature-options.js';
 import { moveResult } from './mixins/utils.js';
@@ -1349,7 +1349,7 @@ function splitRule(buffer) {
         }
         // \: the escaped character
         if (code === 0x5c) {
-            i = escapeEnd((index) => buffer.charCodeAt(index), i);
+            i = escapeEndInString(buffer, i);
             continue;
         }
         // ( [: the part ends with the matching ) ]
@@ -2044,7 +2044,7 @@ function selectorRanges(arena, id, count) {
             continue;
         }
         if (code === 0x5c) {
-            i = escapeEnd((index) => codes[index], i);
+            i = escapeEndInCodes(codes, i);
             continue;
         }
         // ( [: the part ends with the matching ) ]
@@ -2137,6 +2137,15 @@ function rawSelector(arena, node) {
     return raw;
 }
 /**
+ * the end of an escape in an interned string, see {@link escapeEndInCodes}
+ * @param arena
+ * @param id
+ * @param position the index of the backslash
+ */
+function escapeEndInInterned(arena, id, position) {
+    return escapeEnd((index) => arena.stringCodeAt(id, index), position);
+}
+/**
  * start and end of the first part of a selector (see splitRule()): the leading whitespace is
  * skipped. the end is -1 when the first selector is empty
  * @param arena
@@ -2186,7 +2195,7 @@ function firstPartRange(arena, id, part) {
         }
         // \: the escaped character
         if (code === 0x5c) {
-            i = escapeEnd((index) => arena.stringCodeAt(id, index), i);
+            i = escapeEndInInterned(arena, id, i);
             continue;
         }
         // ( [: the part ends with the matching ) ]
@@ -2243,10 +2252,6 @@ function firstPart(arena, node, part) {
  * @param node2
  */
 function mayMatchSelectors(arena, node1, node2) {
-    // outside of a nested rule, `&` is `:scope`: the selectors are not relative to a parent rule
-    if (arena.stringCodeAt(arena.name[node1], 0) === 0x26 && !isNestedRule(arena, node2)) {
-        return false;
-    }
     if (!firstPart(arena, node1, firstPart1) || !firstPart(arena, node2, firstPart2)) {
         return false;
     }
@@ -2266,7 +2271,8 @@ function mayMatchSelectors(arena, node1, node2) {
             return false;
         }
     }
-    return true;
+    // outside of a nested rule, `&` is `:scope`: the selectors are not relative to a parent rule
+    return arena.stringCodeAt(id1, 0) !== 0x26 || isNestedRule(arena, node2);
 }
 /**
  * code units of the selector read by {@link selectorPrefixes}

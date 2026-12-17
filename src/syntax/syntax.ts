@@ -1438,6 +1438,26 @@ export function escapeEnd(codeAt: (index: number) => number, position: number): 
     return end;
 }
 
+/**
+ * {@link escapeEnd} in a list of code units. the tokenizer and the selector scanners call it instead of creating the
+ * function: a function that contains a closure keeps its variables in a context, which is slower even when the closure is
+ * not created
+ * @param codes
+ * @param position the index of the backslash
+ */
+export function escapeEndInCodes(codes: ArrayLike<number>, position: number): number {
+    return escapeEnd((index: number): number => codes[index], position);
+}
+
+/**
+ * {@link escapeEnd} in a string, see {@link escapeEndInCodes}
+ * @param str
+ * @param position the index of the backslash
+ */
+export function escapeEndInString(str: string, position: number): number {
+    return escapeEnd((index: number): number => str.charCodeAt(index), position);
+}
+
 function isHexDigit(codepoint: number): boolean {
     return (
         isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66)
@@ -1478,7 +1498,7 @@ export const isIdent = memoize(function (name: string): boolean {
             return false;
         }
 
-        i = escapeEnd((index: number): number => name.charCodeAt(index), i);
+        i = escapeEndInString(name, i);
 
         // if (i < j) {
         //     codepoint = name.charCodeAt(i) as number;
@@ -1498,7 +1518,7 @@ export const isIdent = memoize(function (name: string): boolean {
                 return false;
             }
 
-            i = escapeEnd((index: number): number => name.charCodeAt(index), i);
+            i = escapeEndInString(name, i);
             codepoint = 0;
             continue;
         }

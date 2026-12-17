@@ -9365,10 +9365,13 @@
      * @param name the property name, lowercase
      */
     function remapUnitsOf(name) {
-        if (!cache$1.remapUnits.has(name)) {
-            cache$1.remapUnits.set(name, settingOf(name, "remapUnits"));
+        let units = cache$1.remapUnits.get(name);
+        // null: the property has no mapping
+        if (units === undefined) {
+            units = settingOf(name, "remapUnits") ?? null;
+            cache$1.remapUnits.set(name, units);
         }
-        return cache$1.remapUnits.get(name);
+        return units ?? undefined;
     }
     /**
      * true if a zero of a token type keeps its unit in the value of a property (see
@@ -47129,7 +47132,7 @@
             }
             // \: the escaped character
             if (code === 0x5c) {
-                i = escapeEnd((index) => buffer.charCodeAt(index), i);
+                i = escapeEndInString(buffer, i);
                 continue;
             }
             // ( [: the part ends with the matching ) ]
@@ -47824,7 +47827,7 @@
                 continue;
             }
             if (code === 0x5c) {
-                i = escapeEnd((index) => codes[index], i);
+                i = escapeEndInCodes(codes, i);
                 continue;
             }
             // ( [: the part ends with the matching ) ]
@@ -47917,6 +47920,15 @@
         return raw;
     }
     /**
+     * the end of an escape in an interned string, see {@link escapeEndInCodes}
+     * @param arena
+     * @param id
+     * @param position the index of the backslash
+     */
+    function escapeEndInInterned(arena, id, position) {
+        return escapeEnd((index) => arena.stringCodeAt(id, index), position);
+    }
+    /**
      * start and end of the first part of a selector (see splitRule()): the leading whitespace is
      * skipped. the end is -1 when the first selector is empty
      * @param arena
@@ -47966,7 +47978,7 @@
             }
             // \: the escaped character
             if (code === 0x5c) {
-                i = escapeEnd((index) => arena.stringCodeAt(id, index), i);
+                i = escapeEndInInterned(arena, id, i);
                 continue;
             }
             // ( [: the part ends with the matching ) ]
@@ -48023,10 +48035,6 @@
      * @param node2
      */
     function mayMatchSelectors(arena, node1, node2) {
-        // outside of a nested rule, `&` is `:scope`: the selectors are not relative to a parent rule
-        if (arena.stringCodeAt(arena.name[node1], 0) === 0x26 && !isNestedRule(arena, node2)) {
-            return false;
-        }
         if (!firstPart(arena, node1, firstPart1) || !firstPart(arena, node2, firstPart2)) {
             return false;
         }
@@ -48046,7 +48054,8 @@
                 return false;
             }
         }
-        return true;
+        // outside of a nested rule, `&` is `:scope`: the selectors are not relative to a parent rule
+        return arena.stringCodeAt(id1, 0) !== 0x26 || isNestedRule(arena, node2);
     }
     /**
      * code units of the selector read by {@link selectorPrefixes}
@@ -53179,6 +53188,24 @@
         }
         return end;
     }
+    /**
+     * {@link escapeEnd} in a list of code units. the tokenizer and the selector scanners call it instead of creating the
+     * function: a function that contains a closure keeps its variables in a context, which is slower even when the closure is
+     * not created
+     * @param codes
+     * @param position the index of the backslash
+     */
+    function escapeEndInCodes(codes, position) {
+        return escapeEnd((index) => codes[index], position);
+    }
+    /**
+     * {@link escapeEnd} in a string, see {@link escapeEndInCodes}
+     * @param str
+     * @param position the index of the backslash
+     */
+    function escapeEndInString(str, position) {
+        return escapeEnd((index) => str.charCodeAt(index), position);
+    }
     function isHexDigit$1(codepoint) {
         return (isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66));
     }
@@ -53208,7 +53235,7 @@
             if (i + 1 > j) {
                 return false;
             }
-            i = escapeEnd((index) => name.charCodeAt(index), i);
+            i = escapeEndInString(name, i);
             // if (i < j) {
             //     codepoint = name.charCodeAt(i) as number;
             //     if (!isIdentCodepoint(codepoint)) {
@@ -53223,7 +53250,7 @@
                 if (i + 1 > j) {
                     return false;
                 }
-                i = escapeEnd((index) => name.charCodeAt(index), i);
+                i = escapeEndInString(name, i);
                 codepoint = 0;
                 continue;
             }
@@ -54785,7 +54812,7 @@
                     }
                     // `\\31 0`: the whitespace that follows the hexadecimal digits is a part of the escape
                     if (isHexDigit(codepoint)) {
-                        position = escapeEnd((index) => parseInfo.codes[index], position) + 1;
+                        position = escapeEndInCodes(parseInfo.codes, position) + 1;
                         // the whitespace may be a new line
                         this.identNonAscii = true;
                         continue;
@@ -57951,7 +57978,11 @@
         // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
         // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
         // a duplicate. with the validation, the renamed value matches the syntax of the standard property
-        const prefixed = nam.charCodeAt(0) === 0x2d ? renamedPrefixedProperties.get(lowercase(nam)) : undefined;
+        const prefixed = 
+        // `-m`: the custom properties are not read
+        nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
+            ? renamedPrefixedProperties.get(lowercase(nam))
+            : undefined;
         if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token) => isVendorPrefixed(arena, token))) {
             const first = tokens[0];
             const value = arena.stringValue[first];
@@ -58571,7 +58602,9 @@
         // a value that is the equivalent value of another token type is replaced when it is not longer (`remapUnits`):
         // `opacity: 50%` is `opacity: .5`. the values that do not match the syntax are kept
         if (options.minify && (state === exports.EnumAstNodeStatus.Validated || state === exports.EnumAstNodeStatus.Unvalidated)) {
-            remapUnits(arena, tokens, remapUnitsOf(lowercase(nam)));
+            remapUnits(arena, tokens, 
+            // the lowercase name, computed once per name. the string of the token is the name
+            remapUnitsOf(arena.resolveString(arena.lowerStringId(arena.stringValue[name]))));
         }
         // the hdr colors of a valid declaration are lowered, see Features.LOWER_HDR_COLORS
         const lowersHdrColor = hdrColor && (state === exports.EnumAstNodeStatus.Validated || state === exports.EnumAstNodeStatus.Unvalidated);
@@ -64206,9 +64239,12 @@
         return null;
     }
     /**
-     * the declarations of the rule being parsed, by lowercase name id: see {@link dropFastDuplicate}
+     * the declarations of the rule being parsed, by lowercase name id: see {@link dropFastDuplicate}. an entry is set when
+     * its generation is the current one: the declarations are forgotten without clearing the arrays
      */
-    const fastDeclarations = new Map();
+    let fastDeclarationNodes = new Int32Array(1024);
+    let fastDeclarationGenerations = new Uint32Array(1024);
+    let fastGeneration = 1;
     /**
      * the `-ms-` aliases of the rule being parsed that are not renamed, by lowercase id of the standard property
      */
@@ -64217,8 +64253,41 @@
      * the standard properties of the rule being parsed that have `-ms-` aliases, by lowercase id
      */
     const msStandards = new Set();
+    /**
+     * the arena of the rule that has tracked declarations, null when no declaration is tracked
+     */
     let fastDeclarationsArena = null;
     let fastDeclarationsRule = 0;
+    /**
+     * forget the tracked declarations
+     */
+    function clearFastDeclarations() {
+        if (++fastGeneration === 0xffffffff) {
+            fastDeclarationGenerations.fill(0);
+            fastGeneration = 1;
+        }
+        // clearing a map that has entries allocates its table again
+        if (msAliases.size > 0) {
+            msAliases.clear();
+        }
+        if (msStandards.size > 0) {
+            msStandards.clear();
+        }
+        fastDeclarationsArena = null;
+    }
+    /**
+     * true if the name of a declaration is listed by `preserveDeclarations` or `removeDuplicateDeclarations`
+     * @param arena
+     * @param declaration
+     * @param list
+     */
+    function listIncludesDeclaration(arena, declaration, list) {
+        if (list == null || list.length === 0) {
+            return false;
+        }
+        const name = arena.resolveString(arena.name[declaration]);
+        return typeof list === "string" ? list === name : list.includes(name);
+    }
     /**
      * true if a declaration is not a plain property for {@link dropFastDuplicate}, computed once per name
      * @param name
@@ -64255,27 +64324,32 @@
             return;
         }
         // the first child of the rule, or a nested rule precedes the declaration: the names are tracked again
-        if (fastDeclarationsArena !== arena ||
-            fastDeclarationsRule !== rule ||
-            arena.previousSibling[declaration] === 0 ||
-            (arena.dataTypes[arena.previousSibling[declaration]] !== exports.EnumToken.DeclarationNodeType &&
-                arena.dataTypes[arena.previousSibling[declaration]] !== exports.EnumToken.CommentNodeType)) {
-            fastDeclarations.clear();
-            msAliases.clear();
-            msStandards.clear();
-            fastDeclarationsArena = arena;
-            fastDeclarationsRule = rule;
+        if (fastDeclarationsArena !== null &&
+            (fastDeclarationsArena !== arena ||
+                fastDeclarationsRule !== rule ||
+                arena.previousSibling[declaration] === 0 ||
+                (arena.dataTypes[arena.previousSibling[declaration]] !== exports.EnumToken.DeclarationNodeType &&
+                    arena.dataTypes[arena.previousSibling[declaration]] !== exports.EnumToken.CommentNodeType))) {
+            clearFastDeclarations();
         }
-        const key = arena.lowerStringId(arena.name[declaration]);
         // the name of most of the declarations is not read
         const special = arena.stringFlag(arena.name[declaration], 5 /* StringFlag.SpecialDeclaration */, isSpecialDeclaration);
-        const lower = special ? arena.resolveString(key) : "";
-        if (lower === "all") {
-            fastDeclarations.clear();
-            msAliases.clear();
-            msStandards.clear();
+        if (!special && !options.fastMode) {
             return;
         }
+        const key = arena.lowerStringId(arena.name[declaration]);
+        const lower = special ? arena.resolveString(key) : "";
+        // the custom properties are kept, like the minified ast does
+        if (lower.charCodeAt(0) === 0x2d && lower.charCodeAt(1) === 0x2d) {
+            return;
+        }
+        if (lower === "all") {
+            clearFastDeclarations();
+            return;
+        }
+        // a name is tracked below
+        fastDeclarationsArena = arena;
+        fastDeclarationsRule = rule;
         // a `-ms-` alias that is not renamed
         const alias = special ? renamedPrefixedProperties.get(lower) : undefined;
         if (alias !== undefined) {
@@ -64314,27 +64388,20 @@
             : !option) {
             return;
         }
-        const includes = (list) => {
-            if (list == null || list.length === 0) {
-                return false;
-            }
-            const name = arena.resolveString(arena.name[declaration]);
-            return typeof list === "string" ? list === name : list.includes(name);
-        };
         if (arena.flags[declaration] &
             (exports.EnumAstNodeStatus.Invalid |
                 exports.EnumAstNodeStatus.Unknown |
                 exports.EnumAstNodeStatus.ValidationFailed |
                 exports.EnumAstNodeStatus.Preserve) ||
             lower === "composes" ||
-            // the custom properties are kept, like the minified ast does
-            lower.startsWith("--") ||
-            includes(options.preserveDeclarations) ||
-            (typeof option !== "boolean" && includes(option))) {
+            listIncludesDeclaration(arena, declaration, options.preserveDeclarations) ||
+            (typeof option !== "boolean" && listIncludesDeclaration(arena, declaration, option))) {
             return;
         }
-        const previous = fastDeclarations.get(key);
-        if (previous !== undefined && arena.parents[previous] === rule) {
+        const previous = key < fastDeclarationGenerations.length && fastDeclarationGenerations[key] === fastGeneration
+            ? fastDeclarationNodes[key]
+            : 0;
+        if (previous !== 0 && arena.parents[previous] === rule) {
             if (arena.flags[previous] & exports.EnumAstNodeStatus.ImportantDeclaration &&
                 !(arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration)) {
                 arena.detach(declaration);
@@ -64342,7 +64409,17 @@
             }
             arena.detach(previous);
         }
-        fastDeclarations.set(key, declaration);
+        if (key >= fastDeclarationNodes.length) {
+            const length = Math.max(key + 1, fastDeclarationNodes.length * 2);
+            const nodes = new Int32Array(length);
+            const generations = new Uint32Array(length);
+            nodes.set(fastDeclarationNodes);
+            generations.set(fastDeclarationGenerations);
+            fastDeclarationNodes = nodes;
+            fastDeclarationGenerations = generations;
+        }
+        fastDeclarationNodes[key] = declaration;
+        fastDeclarationGenerations[key] = fastGeneration;
     }
     /**
      * an at-rule whose prelude contains a dimension with an unknown unit (see {@link isKnownUnit}) is unknown, like a rule

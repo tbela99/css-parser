@@ -896,7 +896,10 @@ export function parseDeclaration(
     // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
     // a duplicate. with the validation, the renamed value matches the syntax of the standard property
     const prefixed: [string, Map<string, string>] | undefined =
-        nam.charCodeAt(0) === 0x2d ? renamedPrefixedProperties.get(lowercase(nam)) : undefined;
+        // `-m`: the custom properties are not read
+        nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
+            ? renamedPrefixedProperties.get(lowercase(nam))
+            : undefined;
 
     if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token: Token): boolean => isVendorPrefixed(arena, token))) {
         const first: Token = tokens[0];
@@ -1729,7 +1732,12 @@ export function parseDeclaration(
     // a value that is the equivalent value of another token type is replaced when it is not longer (`remapUnits`):
     // `opacity: 50%` is `opacity: .5`. the values that do not match the syntax are kept
     if (options.minify && (state === EnumAstNodeStatus.Validated || state === EnumAstNodeStatus.Unvalidated)) {
-        remapUnits(arena, tokens, remapUnitsOf(lowercase(nam)));
+        remapUnits(
+            arena,
+            tokens,
+            // the lowercase name, computed once per name. the string of the token is the name
+            remapUnitsOf(arena.resolveString(arena.lowerStringId(arena.stringValue[name]))),
+        );
     }
 
     // the hdr colors of a valid declaration are lowered, see Features.LOWER_HDR_COLORS

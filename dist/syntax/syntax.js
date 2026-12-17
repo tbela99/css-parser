@@ -1137,6 +1137,24 @@ function escapeEnd(codeAt, position) {
     }
     return end;
 }
+/**
+ * {@link escapeEnd} in a list of code units. the tokenizer and the selector scanners call it instead of creating the
+ * function: a function that contains a closure keeps its variables in a context, which is slower even when the closure is
+ * not created
+ * @param codes
+ * @param position the index of the backslash
+ */
+function escapeEndInCodes(codes, position) {
+    return escapeEnd((index) => codes[index], position);
+}
+/**
+ * {@link escapeEnd} in a string, see {@link escapeEndInCodes}
+ * @param str
+ * @param position the index of the backslash
+ */
+function escapeEndInString(str, position) {
+    return escapeEnd((index) => str.charCodeAt(index), position);
+}
 function isHexDigit(codepoint) {
     return (isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66));
 }
@@ -1166,7 +1184,7 @@ const isIdent = memoize(function (name) {
         if (i + 1 > j) {
             return false;
         }
-        i = escapeEnd((index) => name.charCodeAt(index), i);
+        i = escapeEndInString(name, i);
         // if (i < j) {
         //     codepoint = name.charCodeAt(i) as number;
         //     if (!isIdentCodepoint(codepoint)) {
@@ -1181,7 +1199,7 @@ const isIdent = memoize(function (name) {
             if (i + 1 > j) {
                 return false;
             }
-            i = escapeEnd((index) => name.charCodeAt(index), i);
+            i = escapeEndInString(name, i);
             codepoint = 0;
             continue;
         }
@@ -1580,4 +1598,4 @@ function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true
     return angle;
 }
 
-export { angleUnits, dimensionUnits, escapeEnd, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, legacyFlexboxValues, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardNames, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };
+export { angleUnits, dimensionUnits, escapeEnd, escapeEndInCodes, escapeEndInString, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, legacyFlexboxValues, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardNames, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };
