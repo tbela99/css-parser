@@ -23,7 +23,7 @@ import { type CssInput, isCssInput, responseSize, setStreamSize } from "./parser
 import { dirname, matchUrl, resolve } from "./fs/resolve.ts";
 import { ResponseType } from "./types.ts";
 import { SourceFile } from "./parser/source.ts";
-import { parseResult, validateSyncArguments } from "./utils/sync.ts";
+import { loadInputSourceMap, parseResult, validateSyncArguments } from "./utils/sync.ts";
 import { renderFeatures, resolveFeatures } from "./parser/feature-options.ts";
 
 export type * from "./@types/index.d.ts";
@@ -184,9 +184,10 @@ export function render(
             resolve,
             dirname,
             cwd:
-                (options.cwd ?? self.location.pathname.endsWith("/"))
-                    ? self.location.pathname
-                    : dirname(self.location.pathname),
+                options.cwd ??
+                    (self.location.pathname.endsWith("/")
+                        ? self.location.pathname
+                        : dirname(self.location.pathname)),
         } as RenderOptions,
         mapping,
     );
@@ -283,6 +284,9 @@ export function parseSync(
         stream = args[0];
         options = args[1] as ParserSyncOptions;
     } else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
+
         const { input, ...opt } = args[0] as ParseInputOptions & ParserSyncOptions;
 
         options = opt;
@@ -404,9 +408,10 @@ function parseSyncStream(stream: CssInput, options: ParserSyncOptions): ParseRes
         resolve,
         dirname,
         cwd:
-            (options.cwd ?? self.location.pathname.endsWith("/"))
-                ? self.location.pathname
-                : dirname(self.location.pathname),
+            options.cwd ??
+                (self.location.pathname.endsWith("/")
+                    ? self.location.pathname
+                    : dirname(self.location.pathname)),
     });
 
     options.src = resolve(options.src!, options.cwd).relative;
@@ -495,6 +500,9 @@ export function transformSync(
         stream = args[0];
         options = args[1] as ParserSyncOptions;
     } else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
+
         const { input, ...opt } = args[0] as ParseInputOptions & TransformOptions;
 
         // @ts-ignore
@@ -731,9 +739,10 @@ async function parseStream(stream: CssInput | ReadableStream<Uint8Array>, option
         resolve,
         dirname,
         cwd:
-            (options.cwd ?? self.location.pathname.endsWith("/"))
-                ? self.location.pathname
-                : dirname(self.location.pathname),
+            options.cwd ??
+                (self.location.pathname.endsWith("/")
+                    ? self.location.pathname
+                    : dirname(self.location.pathname)),
     });
 
     options.src = resolve(options.src!, options.cwd).relative;
@@ -758,11 +767,14 @@ async function parseStream(stream: CssInput | ReadableStream<Uint8Array>, option
             ? new Tokenizer(options.parseInfo, stream).tokenizeStream()
             : new Tokenizer(options.parseInfo),
         options,
-    ).then((result) =>
-        options.module == null && options.inputSourceMap == null && !options.sourcemap
-            ? result
-            : parseResult(result, options),
-    );
+    ).then(async (result: ParseResult): Promise<ParseResult> => {
+        if (options.module == null && options.inputSourceMap == null && !options.sourcemap) {
+            return result;
+        }
+
+        await loadInputSourceMap(result, options);
+        return parseResult(result, options);
+    });
 }
 
 /**

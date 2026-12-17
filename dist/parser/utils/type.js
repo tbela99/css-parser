@@ -5,27 +5,26 @@
 	Version: 2.6.0
 	License: MIT
  */
-import { EnumToken, ColorType } from '../../ast/types.js';
-import { isFunctionType } from '../../syntax/constants.js';
-import { isValidColor, isColor } from '../../syntax/syntax.js';
+import { EnumToken } from '../../ast/types.js';
+import { isColor } from '../../syntax/syntax.js';
 
-const mathTokenTypes = [
-    EnumToken.Add,
-    EnumToken.Mul,
-    EnumToken.Div,
-    EnumToken.Sub,
-    EnumToken.LiteralTokenType,
-    EnumToken.CommaTokenType,
-    EnumToken.WhitespaceTokenType,
-    EnumToken.DimensionTokenType,
-    EnumToken.NumberTokenType,
-    EnumToken.LengthTokenType,
-    EnumToken.AngleTokenType,
-    EnumToken.PercentageTokenType,
-    EnumToken.ResolutionTokenType,
-    EnumToken.TimeTokenType,
-    EnumToken.BinaryExpressionTokenType,
-];
+// const mathTokenTypes: EnumToken[] = [
+//     EnumToken.Add,
+//     EnumToken.Mul,
+//     EnumToken.Div,
+//     EnumToken.Sub,
+//     EnumToken.LiteralTokenType,
+//     EnumToken.CommaTokenType,
+//     EnumToken.WhitespaceTokenType,
+//     EnumToken.DimensionTokenType,
+//     EnumToken.NumberTokenType,
+//     EnumToken.LengthTokenType,
+//     EnumToken.AngleTokenType,
+//     EnumToken.PercentageTokenType,
+//     EnumToken.ResolutionTokenType,
+//     EnumToken.TimeTokenType,
+//     EnumToken.BinaryExpressionTokenType,
+// ];
 /**
  * check if a token matches a shorthand property type
  * @param arena
@@ -33,13 +32,16 @@ const mathTokenTypes = [
  * @param properties
  */
 function matchType(arena, val, properties) {
-    let typ = arena.dataTypes[val];
-    // `light-dark()` whose arguments are not colors is an image: `light-dark(url(a.png), url(b.png))`
-    if (typ === EnumToken.ColorTokenType &&
-        arena.colorType[val] === ColorType.LIGHT_DARK &&
-        !isValidColor(arena, val)) {
-        typ = EnumToken.ImageFunctionTokenType;
-    }
+    const typ = arena.dataTypes[val];
+    // not reachable: the parser converts `light-dark()` of images to an image (EnumToken.ImageFunctionTokenType), see
+    // `isLightDarkImage()`
+    // if (
+    //     typ === EnumToken.ColorTokenType &&
+    //     arena.colorType[val] === ColorType.LIGHT_DARK &&
+    //     !isValidColor(arena, val)
+    // ) {
+    //     typ = EnumToken.ImageFunctionTokenType;
+    // }
     // `none`, a constant that matches `<image>`, is the keyword `none` of the property: `background-image: none`
     if (((typ === EnumToken.IdenTokenType || typ === EnumToken.ImageTokenType) &&
         // a property may have no keyword (`text-emphasis-color`)
@@ -61,14 +63,16 @@ function matchType(arena, val, properties) {
             return typ === EnumToken.LengthTokenType || typ === EnumToken.AngleTokenType;
         });
     }
-    if (isFunctionType(typ) && typ === EnumToken.MathFunctionTokenType) {
-        for (let t = arena.firstToken[val]; t !== 0; t = arena.nextSibling[t]) {
-            if (!mathTokenTypes.includes(arena.dataTypes[t]) && !matchType(arena, t, properties)) {
-                return false;
-            }
-        }
-        return true;
-    }
+    // not reachable: the type of a math function is checked by the caller, see `Grammar.type()`
+    // if (isFunctionType(typ) && typ === EnumToken.MathFunctionTokenType) {
+    //     for (let t = arena.firstToken[val]; t !== 0; t = arena.nextSibling[t]) {
+    //         if (!mathTokenTypes.includes(arena.dataTypes[t]) && !matchType(arena, t, properties)) {
+    //             return false;
+    //         }
+    //     }
+    //
+    //     return true;
+    // }
     return false;
 }
 

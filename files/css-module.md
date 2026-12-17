@@ -49,7 +49,7 @@ CSS modules turn on `Features.EXPAND_NESTING_RULES`: the nested rules are flatte
 
 ## What is scoped
 
-- the class names: `.card`
+- the class names: `.card`, also in the prelude of `@scope (.card)`
 - the custom properties: `--gap`, and the names of the `@property` rules
 - the animations: `@keyframes fade` and `animation: fade 1s`
 - the grid areas and lines: `grid-template-areas`, `grid-template-columns`, `grid-column-start`...

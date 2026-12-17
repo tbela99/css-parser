@@ -104,6 +104,18 @@ const tests = [
     ['.a{background:url("a)b")}', '.a{background:url("a)b")}'],
     ["@import url();", '@import "";'],
     ["a{,b{color:red}}", "", { errors: ["Unexpected token Comma"] }],
+    // light-dark() of images is an image of the shorthand
+    [".a{background-repeat:no-repeat;background-position:0 0;background-size:auto;background-origin:padding-box;background-clip:border-box;background-attachment:scroll;background-color:red;background-image:light-dark(url(a.png),url(b.png))}", ".a{background:light-dark(url(a.png),url(b.png))red no-repeat}"],
+    [".a{background-repeat:no-repeat;background-position:0 0;background-size:auto;background-origin:padding-box;background-clip:border-box;background-attachment:scroll;background-color:red;background-image:light-dark(none,url(b.png))}", ".a{background:light-dark(none,url(b.png))red no-repeat}"],
+    [".a{background-repeat:no-repeat;background-position:0 0;background-size:auto;background-origin:padding-box;background-clip:border-box;background-attachment:scroll;background-color:red;background-image:light-dark(var(--a),url(b.png))}", ".a{background:light-dark(var(--a),url(b.png))red no-repeat}"],
+    [".a{background-repeat:no-repeat;background-position:0 0;background-size:auto;background-origin:padding-box;background-clip:border-box;background-attachment:scroll;background-color:red;background-image:light-dark(linear-gradient(red,blue),none)}", ".a{background:light-dark(linear-gradient(red,blue),none)red no-repeat}"],
+    [".a{background:light-dark(url(a.png),url(b.png)) no-repeat red;background-repeat:repeat}", ".a{background:light-dark(url(a.png),url(b.png))red}"],
+    [".a{list-style-type:disc;list-style-position:inside;list-style-image:light-dark(url(a.png),url(b.png))}", ".a{list-style:inside light-dark(url(a.png),url(b.png))}"],
+    [".a{border-image:light-dark(url(a.png),url(b.png)) 30;border-image-width:2}", ".a{border-image:light-dark(url(a.png),url(b.png))30/2}"],
+    // light-dark() of colors is not
+    [".a{background-repeat:no-repeat;background-position:0 0;background-size:auto;background-origin:padding-box;background-clip:border-box;background-attachment:scroll;background-color:red;background-image:light-dark(red,blue)}", ".a{background-repeat:no-repeat;background-position:0 0;background-size:auto;background-origin:padding-box;background-clip:border-box;background-attachment:scroll;background-color:red;background-image:light-dark(red,blue)}"],
+    // a math function has the type of its result
+    [".a{background-repeat:no-repeat;background-position:calc(1px + 2%) 0;background-size:auto;background-origin:padding-box;background-clip:border-box;background-attachment:scroll;background-color:red;background-image:url(a.png)}", ".a{background:url(a.png)red no-repeat calc(1px + 2%)0}"],
 ];
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync) {

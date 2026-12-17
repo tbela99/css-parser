@@ -29,7 +29,7 @@ import { ResponseType } from "./types.ts";
 import { resolve as resolvePath } from "node:path";
 import { SourceFile } from "./parser/source.ts";
 import { cwd } from "node:process";
-import { parseResult, validateSyncArguments } from "./utils/sync.ts";
+import { loadInputSourceMap, parseResult, validateSyncArguments } from "./utils/sync.ts";
 import { renderFeatures, resolveFeatures } from "./parser/feature-options.ts";
 
 // the rendered css is encoded with the node.js Buffer: faster than TextEncoder.encodeInto()
@@ -291,6 +291,9 @@ export function parseSync(
         stream = args[0];
         options = args[1] as ParserSyncOptions;
     } else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
+
         const { input, ...opt } = args[0] as ParseInputOptions & ParserSyncOptions;
 
         options = opt;
@@ -498,6 +501,9 @@ export function transformSync(
         stream = args[0];
         options = args[1] as ParserSyncOptions;
     } else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
+
         const { input, ...opt } = args[0] as ParseInputOptions & TransformOptions;
 
         // @ts-ignore
@@ -806,11 +812,14 @@ async function parseStream(stream: CssInput | ReadableStream<Uint8Array>, option
             ? new Tokenizer(options.parseInfo, stream).tokenizeStream()
             : new Tokenizer(options.parseInfo),
         options,
-    ).then((result) =>
-        options.module == null && options.inputSourceMap == null && !options.sourcemap
-            ? result
-            : parseResult(result, options),
-    );
+    ).then(async (result: ParseResult): Promise<ParseResult> => {
+        if (options.module == null && options.inputSourceMap == null && !options.sourcemap) {
+            return result;
+        }
+
+        await loadInputSourceMap(result, options);
+        return parseResult(result, options);
+    });
 }
 
 /**

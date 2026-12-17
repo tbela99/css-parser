@@ -24,7 +24,7 @@ import { ResponseType } from './types.js';
 import { resolve as resolve$1 } from 'node:path';
 import { SourceFile } from './parser/source.js';
 import { cwd } from 'node:process';
-import { validateSyncArguments, parseResult } from './utils/sync.js';
+import { validateSyncArguments, loadInputSourceMap, parseResult } from './utils/sync.js';
 import { renderFeatures, resolveFeatures } from './parser/feature-options.js';
 export { minify } from './ast/minify.js';
 export { convertColor } from './syntax/color/color.js';
@@ -156,6 +156,8 @@ function parseSync(...args) {
         options = args[1];
     }
     else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
         const { input, ...opt } = args[0];
         options = opt;
         // the inputs of an array are merged into the stylesheet of the first input
@@ -286,6 +288,8 @@ function transformSync(...args) {
         options = args[1];
     }
     else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
         const { input, ...opt } = args[0];
         // @ts-ignore
         options = opt;
@@ -433,9 +437,13 @@ async function parseStream(stream, options) {
     options.parseInfo = createParseInfo(stream, options.source);
     return doParse(stream instanceof ReadableStream
         ? new Tokenizer(options.parseInfo, stream).tokenizeStream()
-        : new Tokenizer(options.parseInfo), options).then((result) => options.module == null && options.inputSourceMap == null && !options.sourcemap
-        ? result
-        : parseResult(result, options));
+        : new Tokenizer(options.parseInfo), options).then(async (result) => {
+        if (options.module == null && options.inputSourceMap == null && !options.sourcemap) {
+            return result;
+        }
+        await loadInputSourceMap(result, options);
+        return parseResult(result, options);
+    });
 }
 /**
  * Transform CSS

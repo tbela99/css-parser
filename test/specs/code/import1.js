@@ -39,5 +39,17 @@ abbr[title], abbr[data-original-title] {
                 expect(result.code).equals(`.virtual{color:blue}.a{color:red}`);
             });
         });
+
+        it("a file that is not loaded is an error, the import is kept", async function () {
+            const result = await transform('@import "nope.css";.a{color:red}', {
+                resolveImport: true,
+                load() {
+                    throw new Error("not found");
+                },
+            });
+
+            expect(result.code).equals('@import "nope.css";.a{color:red}');
+            expect(result.errors.map((error) => error.message)).deep.equals(["doParse: not found"]);
+        });
     });
 }

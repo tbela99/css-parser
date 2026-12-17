@@ -1,3 +1,5 @@
+import {dirname as cssDirname} from "../../../dist/fs/resolve.js";
+
 export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve) {
 
     describe('resolve a path against a url directory', function () {
@@ -64,6 +66,46 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
             expect(dirname('/')).equals('/');
             expect(dirname('/x/a.css')).equals('/x');
             expect(resolve('b.css', dirname('/a.css')).absolute).equals('/b.css');
+        });
+
+        it('windows paths: the drive letter is removed, the backslashes are slashes #11', function () {
+            expect(resolve('C:\\css\\a.css', '')).deep.equals({absolute: '/css/a.css', relative: '/css/a.css'});
+            expect(resolve('/C:/css/a.css', '').absolute).equals('/css/a.css');
+            expect(resolve('a.css', 'C:\\css')).deep.equals({absolute: '/css/a.css', relative: 'a.css'});
+            expect(resolve('img\\a.png', 'C:\\css')).deep.equals({absolute: '/css/img/a.png', relative: 'img/a.png'});
+            expect(resolve('..\\b.css', 'x', 'd:\\css\\sub').absolute).equals('/css/b.css');
+            expect(resolve('C:\\css\\a.css', 'C:\\css').relative).equals('a.css');
+        });
+
+        it('windows paths: the options cwd and src #12', async function () {
+            const result = await parse('.a{color:red}', {src: 'C:\\css\\a.css', cwd: 'C:\\css'});
+
+            expect(result.arena.toObject(result.ast, true).chi.length).equals(1);
+        });
+
+        it('windows paths: the file is not found #13', async function () {
+            for (const file of ['C:\\missing\\a.css', 'C:/missing/a.css']) {
+                const error = await parse({file}).then(() => null, (error) => error);
+
+                expect(error instanceof Error).equals(true);
+            }
+        });
+
+        it('the query and the fragment of a path are removed #14', function () {
+            expect(resolve('a.css?v=1', '/x').absolute).equals('/x/a.css');
+            expect(resolve('a.css#b', '/x').absolute).equals('/x/a.css');
+        });
+
+        it('the current directory #15', function () {
+            expect(resolve('.', '').absolute).equals('.');
+            expect(resolve('..', '/x').absolute).equals('/');
+            expect(resolve('/a.css', '/')).deep.equals({absolute: '/a.css', relative: 'a.css'});
+        });
+
+        it('the directory of a url #16', function () {
+            expect(cssDirname('https://cdn.example.com')).equals('https://cdn.example.com');
+            expect(cssDirname('https://cdn.example.com/css/a.css')).equals('https://cdn.example.com/css');
+            expect(cssDirname('')).equals('');
         });
     });
 }

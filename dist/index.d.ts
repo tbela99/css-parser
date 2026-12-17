@@ -1621,10 +1621,6 @@ declare class SourceMap {
      */
     private keys;
     /**
-     * Last location
-     */
-    private lastLocation;
-    /**
      * Version
      * @private
      */
@@ -1645,15 +1641,14 @@ declare class SourceMap {
      */
     private readonly sources;
     /**
-     * Map
+     * the segments of the generated lines: `[column]` or `[column, source, line, column]`. the positions are absolute and
+     * start at 0, they are encoded as deltas by {@link toJSON}
      * @private
-     *
      */
     private map;
     /**
-     * Map
+     * the segments sorted by generated column, see {@link computePositions}
      * @private
-     *
      */
     private reverseMap;
     /**
@@ -1837,7 +1832,11 @@ declare const enum StringFlag {
      * the string is the name of a declaration that is not a plain property for the duplicates of the fast mode: `all`,
      * `composes`, `--foo`, `-ms-flex-pack`, `justify-content` (see `dropFastDuplicate()`)
      */
-    SpecialDeclaration = 5
+    SpecialDeclaration = 5,
+    /**
+     * a selector or the prelude of an at-rule that may contain a comment (see `stripComments()`)
+     */
+    Comment = 6
 }
 /**
  * values derived from the strings computed once per string id, see {@link StringTable.derived}
@@ -9869,7 +9868,8 @@ export declare interface ParserSourceMapOptions {
      */
     sourcemap?: boolean | "inline";
     /**
-     * Input source map
+     * Input source map: an object, its JSON, a `data:` URL, or the path or the URL of a `.map` file. The path is relative
+     * to the working directory. The file is loaded by the async functions, it is ignored by the sync functions
      */
     inputSourceMap?: SourceMapObject | string;
 }

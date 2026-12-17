@@ -2,7 +2,7 @@ import { keepsZeroUnit } from "../parser/declaration/remap.ts";
 import { colorTypeOf, isHdrColor } from "../syntax/color/utils/color-type.ts";
 import { lowerColor } from "../parser/lowering.ts";
 import { hdrConversionColorType } from "../syntax/constants.ts";
-import type { AstNode, ErrorDescription, RenderOptions, SourceLocation, Token } from "../@types/index.d.ts";
+import type { AstNode, ErrorDescription, RenderOptions, Token } from "../@types/index.d.ts";
 import { convertColor, getAngle } from "../syntax/color/color.ts";
 import { reduceHexValue } from "../syntax/color/hex.ts";
 import { hasWildCard, isInvalidColor } from "../syntax/color/utils/validate.ts";
@@ -20,7 +20,6 @@ import {
 import {
     isColor,
     isIdent,
-    isWhiteSpace,
     minifyHdrNumber,
     minifyNumber,
     parseColor,
@@ -30,9 +29,8 @@ import {
     toPrecisionAngle,
     toPrecisionValue,
 } from "../syntax/syntax.ts";
-import { equalsIgnoreCase, lowercase } from "../parser/utils/text.ts";
+import { equalsIgnoreCase, lowercase, stripComments } from "../parser/utils/text.ts";
 import { toDegrees } from "../parser/utils/angle.ts";
-import { LineMap as LinesMap } from "../parser/linesmap.ts";
 import { dirname } from "../fs/resolve.ts";
 import { SourceFile } from "../parser/source.ts";
 import { AstArena, TokenField } from "../ast/arena.ts";
@@ -294,9 +292,9 @@ interface SourceMapRecords {
      */
     sourceIds: Set<number>;
     /**
-     * [generated line, generated column, source id, original line, original column]
+     * [position in the generated css, source id, original line, original column], see {@link generatedPositions}
      */
-    maps: Array<[number, number, number, number, number]>;
+    maps: Array<[number, number, number, number]>;
 }
 
 /**
@@ -422,10 +420,6 @@ export class NodeRenderer {
      */
     private readonly indents: string[] = [];
     /**
-     * output location, not used: there is no source map
-     */
-    private readonly location: SourceLocation = { srcId: 0, sta: 0, end: 0 } as SourceLocation;
-    /**
      * the nodes are rendered without doRender(): no nesting expansion, no parents, no source map
      */
     private readonly direct: boolean;
@@ -483,8 +477,6 @@ export class NodeRenderer {
                 arena,
                 node,
                 this.resolved,
-                null,
-                this.location,
                 null,
                 this.errors,
                 this.reducer!,
@@ -607,12 +599,6 @@ export function doRender(
     // shared by the parser, the minifier and the renderer (see ArenaMemos)
     const cache: RenderCache = new RenderCache(memo ?? renderMemo(arena, options), options);
 
-    const sourceLocation = {
-        srcId: 0,
-        sta: 0,
-        end: 0,
-    } as SourceLocation;
-    const linesMap: LinesMap | null = options.sourcemap ? new LinesMap() : null;
     // the generated css is written to the buffer. its size is estimated from the input: it should not grow
     const writer: Writer = new Writer(capacity);
 
@@ -647,10 +633,6 @@ export function doRender(
         )}${options.newLine}}${options.newLine}`;
 
         writer.write(code);
-
-        if (sourcemap != null) {
-            move(sourceLocation, linesMap!, code);
-        }
     }
 
     if (options.output != null) {
@@ -663,8 +645,6 @@ export function doRender(
         data,
         options,
         sourcemaps,
-        sourceLocation,
-        linesMap,
         errors,
         createReducer(arena, options, cache, errors),
         cache,
@@ -689,7 +669,7 @@ export function doRender(
             sourcemap.addSourceContent(source.id, source.file, source.content);
         }
 
-        sourcemap.add(sourcemaps!.maps!);
+        sourcemap.add(generatedPositions(writer, sourcemaps!.maps));
 
         if (options.sourcemap === "inline") {
             writer.write(`\n/*# sourceMappingURL=${sourcemap.toUrl()} */`);
@@ -706,9 +686,7 @@ export function doRender(
  * @param options
  * @param cache
  * @param sourcemaps
- * @param sourceLocation
- * @param linesMap
- * @param str
+ * @param offset position of the node in the generated css, in UTF-16 code units
  *
  * @internal
  */
@@ -718,21 +696,8 @@ function updateSourceMap(
     options: RenderOptions,
     cache: RenderCache,
     sourcemaps: SourceMapRecords,
-    sourceLocation: SourceLocation,
-    linesMap: LinesMap,
-    str: string,
+    offset: number,
 ) {
-    let offset: number = 0;
-
-    // eat leading whitespace
-    while (offset < str.length && isWhiteSpace(str.charCodeAt(offset))) {
-        offset++;
-    }
-
-    if (offset > 0) {
-        move(sourceLocation, linesMap, str, 0, offset + 1);
-    }
-
     if (arena.flags[node] & EnumAstNodeStatus.HasLocation) {
         // inlined: arena.getSource(node)
         let srcId: number = arena.sources[arena.getSourceId(node)] ?? 0;
@@ -740,12 +705,21 @@ function updateSourceMap(
         const sourcesMap: Map<number, SourceFile> = options.sourcesMap ?? arena.sourceFiles;
         const source = sourcesMap.get(srcId) as SourceFile;
         const inputSourceMap = source.getInputSourceMap();
-        // inlined: source.getOffsets(arena.getSpanStart(node))
-        const offsets: [number, number] = source.lineStarts.getOffsets(arena.getSpanStart(node)) as [number, number];
-        // generated position, see LineMap.getOffsets()
-        const line: number = linesMap.search(sourceLocation.end);
-        const newLine: number = line + 1;
-        const newColumn: number = sourceLocation.end - linesMap.lineStarts[line] + (line === 0 ? 1 : 0);
+        let start: number = arena.getSpanStart(node);
+
+        // the location of an at-rule follows `@`
+        if (
+            start > 0 &&
+            source.text != null &&
+            (arena.dataTypes[node] === EnumToken.AtRuleNodeType ||
+                arena.dataTypes[node] === EnumToken.KeyframesAtRuleNodeType) &&
+            (typeof source.text === "string" ? source.text.charCodeAt(start - 1) : source.text.bytes[start - 1]) === 0x40
+        ) {
+            start--;
+        }
+
+        // inlined: source.getOffsets(start)
+        const offsets: [number, number] = source.lineStarts.getOffsets(start) as [number, number];
         let records: Array<[string | null, number, number, string | null]> | null = null;
         // inlined: source.getFileName()
         let sourceFileName: string | null = (source.file as string) || null;
@@ -810,7 +784,7 @@ function updateSourceMap(
 
                 addSource(sourcemaps, srcId);
 
-                sourcemaps.maps.push([newLine, newColumn, srcId, offsets[0], offsets[1]]);
+                sourcemaps.maps.push([offset, srcId, offsets[0], offsets[1]]);
             }
         } else {
             // if (sourceFileName != null && options.output != null && !sourceFileName.startsWith("data:")) {
@@ -828,48 +802,53 @@ function updateSourceMap(
 
             addSource(sourcemaps, srcId);
 
-            sourcemaps.maps.push([newLine, newColumn, srcId, offsets[0], offsets[1]]);
+            sourcemaps.maps.push([offset, srcId, offsets[0], offsets[1]]);
         }
     }
-
-    move(sourceLocation, linesMap, str, offset);
 }
 
 /**
- * Update position
- * @param sourceLocation
- * @param linesMap
- * @param str
- * @param start
- * @param end
+ * the line and the column of the generated positions: `[line, column, source, original line, original column]`
+ * @param writer the generated css
+ * @param maps the positions in the generated css, in ascending order
  */
-export function move(sourceLocation: SourceLocation, linesMap: LinesMap, str: string, start?: number, end?: number) {
-    const j: number = end ?? str.length;
-    let i: number = start ?? 0;
-    let codepoint: number;
+function generatedPositions(
+    writer: Writer,
+    maps: Array<[number, number, number, number]>,
+): Array<[number, number, number, number, number]> {
+    const result: Array<[number, number, number, number, number]> = [];
+    const buffer: Uint8Array = writer.buffer;
+    let line: number = 1;
+    // the position of the byte, and the start of the line, in UTF-16 code units
+    let position: number = 0;
+    let lineStart: number = 0;
+    let index: number = 0;
 
-    for (; i < j; i++) {
-        codepoint = str.charCodeAt(i);
-        sourceLocation.end++;
+    for (let i: number = 0; i < writer.length && index < maps.length; i++) {
+        const byte: number = buffer[i];
 
-        if (
-            codepoint === 0xa || // \n
-            codepoint === 0xb || // \v
-            codepoint === 0xc || // \f
-            codepoint === 0xd || // \r
-            codepoint === 0x2028 || // \u2028
-            codepoint === 0x2029 // \u2029
-        ) {
-            if (codepoint === 0xd && i + 1 < str.length && str.charCodeAt(i + 1) === 0xa) {
-                // defer CRLF to the LF step so the next line starts after both characters
-            } else if (codepoint === 0xa && i > 0 && str.charCodeAt(i - 1) === 0xd) {
-                // nope
-            } else {
-                // inlined: linesMap.addLineStart(sourceLocation.end)
-                linesMap.lineStarts.push(sourceLocation.end);
-            }
+        // continuation byte
+        if ((byte & 0xc0) === 0x80) {
+            continue;
+        }
+
+        while (index < maps.length && maps[index][0] <= position) {
+            const [, srcId, ln, col] = maps[index++];
+
+            result.push([line, position - lineStart + 1, srcId, ln, col]);
+        }
+
+        // a character encoded with 4 bytes is a surrogate pair
+        position += byte >= 0xf0 ? 2 : 1;
+
+        // \n \r \r\n
+        if (byte === 0xa || (byte === 0xd && buffer[i + 1] !== 0xa)) {
+            line++;
+            lineStart = position;
         }
     }
+
+    return result;
 }
 
 /**
@@ -897,14 +876,105 @@ function writeString(arena: AstArena, id: number, writer: Writer): void {
 }
 
 /**
+ * true if an interned string contains the start of a comment. the string is not created
+ * @param arena
+ * @param id
+ */
+function hasComment(arena: AstArena, id: number): boolean {
+    let index: number = arena.stringIndexOf(id, 0x2f);
+
+    if (index === -1) {
+        return false;
+    }
+
+    for (const length: number = arena.stringLength(id) - 1; index < length; index++) {
+        if (arena.stringCodeAt(id, index) === 0x2f && arena.stringCodeAt(id, index + 1) === 0x2a) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * a selector or the prelude of an at-rule without the comments that are removed, see {@link stripComments}
+ * @param arena
+ * @param id string id
+ * @param options
+ * @param selector
+ * @returns null when there is nothing to remove: the string is not created
+ */
+function withoutComments(arena: AstArena, id: number, options: RenderOptions, selector: boolean): string | null {
+    // computed once per string
+    return options.removeComments &&
+        arena.stringFlagId(id, StringFlag.Comment, (id: number): boolean => hasComment(arena, id))
+        ? stripComments(arena.resolveString(id), !!options.preserveLicense, selector)
+        : null;
+}
+
+/**
+ * write a selector or the prelude of an at-rule
+ * @param arena
+ * @param id string id
+ * @param options
+ * @param selector
+ * @param writer
+ */
+function writePrelude(arena: AstArena, id: number, options: RenderOptions, selector: boolean, writer: Writer): void {
+    const length: number = writer.length;
+    const extra: number = writer.extra;
+
+    if (!selector && arena.stringLength(id) > 0) {
+        writer.write(options.indent || " ");
+    }
+
+    const start: number = writer.length;
+
+    writeString(arena, id, writer);
+
+    if (!options.removeComments) {
+        return;
+    }
+
+    // the comments are looked up in the bytes that are written: the string is not created
+    const buffer: Uint8Array = writer.buffer;
+
+    for (let i: number = start, end: number = writer.length - 1; i < end; i++) {
+        if (buffer[i] === 0x2f && buffer[i + 1] === 0x2a) {
+            const value: string = stripComments(arena.resolveString(id), !!options.preserveLicense, selector);
+
+            writer.truncate(length, extra);
+
+            // the prelude of an at-rule is separated from its name, unless it only contained comments
+            if (value !== "") {
+                writer.write(selector ? value : (options.indent || " ") + value);
+            }
+
+            return;
+        }
+    }
+}
+
+/**
+ * the length of a selector or of the prelude of an at-rule with its separator, see {@link writePrelude}
+ * @param arena
+ * @param id string id
+ * @param options
+ * @param selector
+ */
+function preludeLength(arena: AstArena, id: number, options: RenderOptions, selector: boolean): number {
+    const length: number = withoutComments(arena, id, options, selector)?.length ?? arena.stringLength(id);
+
+    return selector || length === 0 ? length : length + (options.indent || " ").length;
+}
+
+/**
  * render ast node: the rendered css is written to the writer. nothing is written when the node is rendered as an empty
  * string (removed comments, empty rules, ...)
  * @param arena
  * @param data node id
  * @param options
  * @param sourcemaps
- * @param sourceLocation
- * @param linesMap
  * @param errors
  * @param reducer
  * @param cache
@@ -919,8 +989,6 @@ function renderAstNode(
     data: AstNode,
     options: RenderOptions,
     sourcemaps: SourceMapRecords | null,
-    sourceLocation: SourceLocation,
-    linesMap: LinesMap | null,
     errors: ErrorDescription[],
     reducer: (acc: string, curr: Token) => string,
     cache: RenderCache,
@@ -996,8 +1064,6 @@ function renderAstNode(
                     node,
                     options,
                     sourcemaps,
-                    sourceLocation,
-                    linesMap,
                     errors,
                     reducer,
                     cache,
@@ -1012,10 +1078,6 @@ function renderAstNode(
                 }
 
                 empty = false;
-
-                if (sourcemaps != null && newLine) {
-                    move(sourceLocation, linesMap!, newLine);
-                }
             }
 
             return;
@@ -1033,6 +1095,7 @@ function renderAstNode(
             // start of the node: the node is removed when it has no children
             const start: number = writer.length;
             const startExtra: number = writer.extra;
+            const mappings: number = sourcemaps === null ? 0 : sourcemaps.maps.length;
 
             if (indent.length > 0 && newLine !== "") {
                 writer.write(newLine);
@@ -1042,14 +1105,15 @@ function renderAstNode(
                 writer.write(indent);
             }
 
+            if (sourcemaps !== null) {
+                updateSourceMap(arena, data, options, cache, sourcemaps, writer.codeLength);
+            }
+
             if (isAtRule) {
                 writer.writeByte(0x40);
                 writeString(arena, nameId, writer);
 
-                if (arena.stringLength(valueId) > 0) {
-                    writer.write(options.indent || " ");
-                    writeString(arena, valueId, writer);
-                }
+                writePrelude(arena, valueId, options, false, writer);
 
                 if (!(arena.flags[data] & EnumAstNodeStatus.HasChildren)) {
                     // @rule prelude;
@@ -1057,7 +1121,7 @@ function renderAstNode(
                     return;
                 }
             } else {
-                writeString(arena, nameId, writer);
+                writePrelude(arena, nameId, options, true, writer);
             }
 
             if (options.indent !== "") {
@@ -1065,25 +1129,6 @@ function renderAstNode(
             }
 
             writer.writeByte(0x7b);
-
-            // inlined: linesMap.getLineStarts()
-            const lineMapLength: number = linesMap ? linesMap.lineStarts.length : 0;
-            // the prelude is only needed by the source map
-            let prelude: string = "";
-
-            if (sourcemaps != null) {
-                const nam: string = arena.resolveString(nameId);
-                const val: string = arena.resolveString(valueId);
-
-                prelude =
-                    (indent.length > 0 ? newLine : "") +
-                    indent +
-                    (isAtRule
-                        ? `@${nam}${val === "" ? "" : options.indent || " "}${val}${options.indent}{`
-                        : nam + `${options.indent}{`);
-
-                updateSourceMap(arena, data, options, cache, sourcemaps, sourceLocation, linesMap!, prelude);
-            }
 
             const indentSub: string = indents[level + 1];
             // the children are written after the prelude
@@ -1168,8 +1213,6 @@ function renderAstNode(
                         node,
                         options,
                         sourcemaps,
-                        sourceLocation,
-                        linesMap,
                         errors,
                         reducer,
                         cache,
@@ -1202,21 +1245,29 @@ function renderAstNode(
                     writer.writeByte(0x3b);
                 }
 
-                if (sourcemaps == null) {
-                    // comments
-                    if (newLine !== "") {
-                        writer.write(newLine);
-                    }
-
-                    if (indentSub !== "") {
-                        writer.write(indentSub);
-                    }
-
-                    writer.write(str);
-                } else {
-                    str = newLine + indentSub + str;
-                    writer.write(str);
+                if (newLine !== "") {
+                    writer.write(newLine);
                 }
+
+                if (indentSub !== "") {
+                    writer.write(indentSub);
+                }
+
+                // if declaration is child of at-rule, then record it
+                // .rule {
+                //     @media screen {
+                //         color: red;
+                //     }
+                // }
+                if (
+                    sourcemaps !== null &&
+                    nodeType === EnumToken.DeclarationNodeType &&
+                    recordDeclarationSourceMap
+                ) {
+                    updateSourceMap(arena, node, options, cache, sourcemaps, writer.codeLength);
+                }
+
+                writer.write(str);
 
                 if (nodeType === EnumToken.DeclarationNodeType) {
                     semicolon = true;
@@ -1228,30 +1279,6 @@ function renderAstNode(
                         writer.length--;
                     }
                 }
-
-                if (sourcemaps != null) {
-                    if (nodeType === EnumToken.DeclarationNodeType && recordDeclarationSourceMap) {
-                        // if declaration is child of at-rule, then record it
-                        // .rule {
-                        //     @media screen {
-                        //         color: red;
-                        //     }
-                        // }
-                        updateSourceMap(arena, node, options, cache, sourcemaps, sourceLocation, linesMap!, str);
-                    } else {
-                        move(sourceLocation, linesMap!, str);
-                    }
-
-                    if (nodeType === EnumToken.DeclarationNodeType) {
-                        // the semicolon
-                        sourceLocation.end++;
-                    }
-                }
-            }
-
-            // the semicolon that ends the last child is removed
-            if (semicolon) {
-                sourceLocation.end--;
             }
 
             // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -1266,10 +1293,8 @@ function renderAstNode(
                         arena.stringEquals(nameId, "function"))
                 )
             ) {
-                if (sourcemaps != null) {
-                    sourceLocation.end -= prelude.length;
-                    // inlined: linesMap!.getLineStarts()
-                    linesMap!.lineStarts.length = lineMapLength;
+                if (sourcemaps !== null) {
+                    sourcemaps.maps.length = mappings;
                 }
 
                 writer.truncate(start, startExtra);
@@ -1285,10 +1310,6 @@ function renderAstNode(
             }
 
             writer.writeByte(0x7d);
-
-            if (sourcemaps != null) {
-                move(sourceLocation, linesMap!, newLine + indent + "}");
-            }
 
             return;
         }
@@ -1861,17 +1882,13 @@ function nodeSize(
             size += indentLength;
 
             if (isAtRule) {
-                size += 1 + arena.stringLength(nameId);
-
-                if (arena.stringLength(valueId) > 0) {
-                    size += (optIndent || " ").length + arena.stringLength(valueId);
-                }
+                size += 1 + arena.stringLength(nameId) + preludeLength(arena, valueId, options, false);
 
                 if (!(arena.flags[data] & EnumAstNodeStatus.HasChildren)) {
                     return (size + 1) * 2 + 1;
                 }
             } else {
-                size += arena.stringLength(nameId);
+                size += preludeLength(arena, nameId, options, true);
             }
 
             size += optIndent.length + 1;

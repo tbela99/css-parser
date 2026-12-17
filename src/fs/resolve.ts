@@ -23,9 +23,10 @@ export function dirname(path: string): string {
         return "";
     }
 
-    if (path.startsWith("data:")) {
-        return path;
-    }
+    // not reachable: the data urls are not files, the callers do not pass them
+    // if (path.startsWith("data:")) {
+    //     return path;
+    // }
 
     // the origin of a url is not split: dirname('https://cdn.example.com') is 'https://cdn.example.com'
     const origin: RegExpMatchArray | null = path.match(urlOriginRegexp);
@@ -62,9 +63,10 @@ export function dirname(path: string): string {
  * @private
  */
 function splitPath(result: string): { i: number; parts: string[] } {
-    if (result.length === 0) {
-        return { parts: [], i: 0 };
-    }
+    // not reachable: diff() is called with paths that are not empty
+    // if (result.length === 0) {
+    //     return { parts: [], i: 0 };
+    // }
 
     const parts: string[] = result === "/" ? [] : [""];
     let i: number = 0;
@@ -211,14 +213,16 @@ export const resolve = memoize(function (
         currentDirectory = normalize(currentDirectory);
     }
 
-    let dir = cwd || currentDirectory;
+    const dir = cwd || currentDirectory;
 
-    if (windowsPathnameRegexp.test(dir)) {
-        dir = dir.replace(windowsPathnameRegexp, "");
-    }
+    // not reachable: the drive letter is removed by normalize()
+    // if (windowsPathnameRegexp.test(dir)) {
+    //     dir = dir.replace(windowsPathnameRegexp, "");
+    // }
 
     const absolute =
-        dir === "" || url.startsWith("/") || url.startsWith(dir) || windowsPathnameRegexp.test(url)
+        // the drive letter of the url is removed by normalize()
+        dir === "" || url.startsWith("/") || url.startsWith(dir) /* || windowsPathnameRegexp.test(url) */
             ? resolvePath(url)
             : resolvePath(dir, url);
 

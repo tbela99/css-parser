@@ -59,5 +59,137 @@ function equalsIgnoreCase(a, b) {
     }
     return true;
 }
+/**
+ * true if the code unit is part of a name: a letter, a digit, `-`, `_`, a non ascii character
+ * @param code
+ */
+function isNameCode(code) {
+    return ((code >= 0x30 && code <= 0x39) ||
+        (code >= 0x41 && code <= 0x5a) ||
+        (code >= 0x61 && code <= 0x7a) ||
+        code === 0x2d ||
+        code === 0x5f ||
+        code >= 0x80);
+}
+/**
+ * @param code
+ */
+function isHexCode(code) {
+    return (code >= 0x30 && code <= 0x39) || ((code | 0x20) >= 0x61 && (code | 0x20) <= 0x66);
+}
+/**
+ * @param code
+ */
+function isSpaceCode(code) {
+    return code === 0x20 || (code >= 0x9 && code <= 0xd);
+}
+/**
+ * index of the end of a string or of an url that is not quoted
+ * @param value
+ * @param index
+ * @param close the closing quote or parenthesis
+ */
+function skipTo(value, index, close) {
+    while (index < value.length && value.charCodeAt(index) !== close) {
+        index += value.charCodeAt(index) === 0x5c ? 2 : 1;
+    }
+    return Math.min(index + 1, value.length);
+}
+/**
+ * remove the comments of a selector or of the prelude of an at-rule, and the whitespace that is redundant without them.
+ * the strings, the urls and the escape sequences are not changed
+ * @param value
+ * @param preserveLicense keep the comments that start with `/*!`
+ * @param selector two names that are only separated by a comment are still separated by an empty comment in a selector,
+ * whitespace would be a combinator. they are separated by whitespace in the prelude of an at-rule
+ */
+function stripComments(value, preserveLicense, selector) {
+    const length = value.length;
+    let result = "";
+    // a comment was removed since the last character that is not whitespace
+    let removed = false;
+    // whitespace is redundant: at the start, after whitespace, a comma or an opening parenthesis
+    let space = true;
+    // the length of the result without the trailing whitespace, when `space` is true
+    let mark = 0;
+    // the last character is part of a name, is a closing parenthesis
+    let name = false;
+    let close = false;
+    for (let i = 0, end; i < length; i = end) {
+        const code = value.charCodeAt(i);
+        end = i + 1;
+        if (isSpaceCode(code)) {
+            if (!removed || !space) {
+                if (!space) {
+                    mark = result.length;
+                    space = true;
+                }
+                result += value.charAt(i);
+            }
+            continue;
+        }
+        const comment = code === 0x2f && value.charCodeAt(end) === 0x2a;
+        let isName = isNameCode(code);
+        if (comment) {
+            end = value.indexOf("*/", i + 2);
+            end = end === -1 ? length : end + 2;
+            if (!preserveLicense || value.charCodeAt(i + 2) !== 0x21) {
+                removed = true;
+                // one whitespace is kept before the comment
+                if (space) {
+                    result = result.slice(0, mark + 1);
+                }
+                continue;
+            }
+        }
+        else if (code === 0x5c) {
+            // an escape sequence, the whitespace that ends it is not a separator: `\31 a`
+            isName = true;
+            while (end < length && end < i + 7 && isHexCode(value.charCodeAt(end))) {
+                end++;
+            }
+            if (end === i + 1) {
+                end = Math.min(i + 2, length);
+            }
+            else if (end < length && isSpaceCode(value.charCodeAt(end))) {
+                end++;
+            }
+        }
+        else if (code === 0x22 || code === 0x27) {
+            end = skipTo(value, end, code);
+        }
+        else if (code === 0x28 && equalsIgnoreCase(result.slice(-3), "url")) {
+            let next = end;
+            while (isSpaceCode(value.charCodeAt(next))) {
+                next++;
+            }
+            if (value.charCodeAt(next) !== 0x22 && value.charCodeAt(next) !== 0x27) {
+                end = skipTo(value, next, 0x29);
+            }
+        }
+        if (removed) {
+            if (code === 0x2c || code === 0x29) {
+                if (space) {
+                    result = result.slice(0, mark);
+                }
+            }
+            else if (!space) {
+                if (name && isName) {
+                    result += selector ? "/**/" : " ";
+                }
+                else if (!selector && ((close && isName) || (name && code === 0x28))) {
+                    result += " ";
+                }
+            }
+        }
+        result += value.slice(i, end);
+        removed = false;
+        space = code === 0x2c || (code === 0x28 && end === i + 1);
+        mark = result.length;
+        name = isName;
+        close = code === 0x29;
+    }
+    return removed && space ? result.slice(0, mark) : result;
+}
 
-export { camelize, dasherize, equalsIgnoreCase, lowercase };
+export { camelize, dasherize, equalsIgnoreCase, lowercase, stripComments };

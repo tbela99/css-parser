@@ -222,7 +222,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 ["@media not ((color) or (hover))", "@media not ((color) or (hover))"],
                 ["@media not all and (color)", "@media not all and (color)"],
                 ["@media not screen and (width<=1024px)", "@media not screen and (width<=1024px)"],
-                ["@media (not/**/(width<5px))", "@media (not/**/(width<5px))"],
+                ["@media (not/**/(width<5px))", "@media (not (width<5px))"],
                 // the negation of a keyword
                 ["@media not (orientation:portrait)", "@media (orientation:landscape)"],
                 ["@container not (orientation:landscape)", "@container (orientation:portrait)"],

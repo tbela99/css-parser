@@ -92,6 +92,59 @@ const mixins = [
     ["@function --f(--x){result:2px}.a{width:calc(--f(1) + 3px)}", ".a{width:5px}"],
 ];
 
+// [css, expected]: the whitespace next to a comment is a descendant combinator
+const comments = [
+    [".a /*x*/ .b{color:red}", ".a /*x*/.b{color:red}"],
+    [".a/*x*/ .b{color:red}", ".a/*x*/ .b{color:red}"],
+    [".a /*x*/.b{color:red}", ".a /*x*/.b{color:red}"],
+    [".a/*x*/.b{color:red}", ".a/*x*/.b{color:red}"],
+    [".a /*x*/ /*y*/ .b{color:red}", ".a /*x*//*y*/.b{color:red}"],
+    [".a /*x*/ > /*y*/ .b{color:red}", ".a/*x*/>/*y*/.b{color:red}"],
+    [".a /*x*/ , /*y*/ .b /*z*/{color:red}", ".a/*x*/,/*y*/.b/*z*/{color:red}"],
+    [".a /*x*/ *{color:red}", ".a /*x*/*{color:red}"],
+    [".p{& /*x*/ .b{color:red}}", ".p{& /*x*/.b{color:red}}"],
+];
+
+const expandedComments = [
+    [".p{& /*x*/ .b{color:red}}", ".p /*x*/.b{color:red}"],
+    [".p/*x*/ .q{.b/*y*/ &{color:red}}", ".b/*y*/ :is(.p/*x*/ .q){color:red}"],
+];
+
+// [css, expected]: the comments of the selectors and of the preludes are removed with their redundant whitespace
+const removedComments = [
+    [".a /*x*/ .b{color:red}", ".a .b{color:red}"],
+    [".a/*x*/ .b{color:red}", ".a .b{color:red}"],
+    ["@unknown a   /*x*/   b;", "@unknown a b;", ["unknown at-rule"]],
+    [".a/*x*/.b{color:red}", ".a.b{color:red}"],
+    [".a /*x*/ /*!y*/ .b{color:red}", ".a .b{color:red}"],
+    [".a /*x*/ > /*y*/ .b{color:red}", ".a>.b{color:red}"],
+    [".a /*x*/ , /*y*/ .b /*z*/{color:red}", ".a,.b{color:red}"],
+    [":not(/*a*/ .a /*b*/ , /*c*/ .b /*d*/) c{color:red}", ":not(.a,.b) c{color:red}"],
+    [".p{& /*x*/ .b{color:red}}", ".p{& .b{color:red}}"],
+    [".é/*é*/ .b{color:red}", ".é .b{color:red}"],
+    // the strings and the escape sequences are kept
+    ['[a="/*x*/"] /*y*/ .b{color:red}', '[a="/*x*/"] .b{color:red}'],
+    [".a\\/\\*b /*y*/ .b{color:red}", ".a\\/\\*b .b{color:red}"],
+    [".a\\ /*x*/{color:red}", ".a\\ {color:red}"],
+    [".a\\31 /*x*/ .b{color:red}", ".a\\31  .b{color:red}"],
+    // two names are not merged
+    ["a/*x*/b{color:red}", "a/**/b{color:red}"],
+    ["@media screen/*x*/and (width>1px){a{color:red}}", "@media screen and (width>1px){a{color:red}}"],
+    ["@media not/*x*/(width>1px){a{color:red}}", "@media not (width>1px){a{color:red}}"],
+    ["@media /*x*/print/*y*/ , /*z*/screen{a{color:red}}", "@media print,screen{a{color:red}}"],
+    ["@supports (display:grid) /*x*/ and (color:red){a{color:red}}", "@supports (display:grid) and (color:red){a{color:red}}"],
+    ["@container /*a*/ x/*b*/(width>1px){a{color:red}}", "@container x (width>1px){a{color:red}}"],
+    ["@scope (/*a*/ .a/*b*/ .b) /*c*/to/*d*/(.c){a{color:red}}", "@scope (.a .b) to (.c){a{color:red}}"],
+    ["@layer /*x*/ a /*y*/ , b;", "@layer a,b;"],
+    ["@keyframes /*x*/ a /*y*/{to{top:0}}", "@keyframes a{to{top:0}}"],
+    ["@unknown a/*x*/b \"/*y*/\" url(/*z*/) /*w*/{a{color:red}}", "@unknown a b \"/*y*/\" url(/*z*/){a{color:red}}", ["unknown at-rule"]],
+];
+
+const licenses = [
+    [".a/*x*/ /*!y*/.b{color:red}", ".a /*!y*/.b{color:red}"],
+    ["@media /*!x*/print/*y*/{a{color:red}}", "@media /*!x*/print{a{color:red}}"],
+];
+
 const values = [
     [".a{top:0 ! important;top:1px}", ".a{top:0!important}"],
     [".a{color:red !  IMPORTANT}", ".a{color:red!important}"],
@@ -155,6 +208,14 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
     check("mixins and custom functions", mixins, { features: Features.DEFAULT | Features.MIXINS });
     check("nesting selector outside of a rule, escapes and errors", scopes);
     check("specificity of :is()", specificity, {
+        features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
+    });
+    check("comments in a selector", comments, { removeComments: false });
+    check("comments in a selector: removed when the output is minified", removedComments);
+    check("comments in a selector: removed", removedComments, { minify: false, beautify: false, removeComments: true });
+    check("comments in a selector: preserveLicense", licenses, { preserveLicense: true });
+    check("comments in a nested selector", expandedComments, {
+        removeComments: false,
         features: Features.DEFAULT | Features.EXPAND_NESTING_RULES,
     });
     check("important flag and malformed strings", values);

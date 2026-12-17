@@ -2,7 +2,7 @@
 
 # v2.6.0
 
-This release bundles multiple inputs, minifies the conditions of the at-rules, introduces 17 features and fixes 65 bugs.
+This release bundles multiple inputs, minifies the conditions of the at-rules, introduces 17 features and fixes 87 bugs.
 
 - **Feature flags**: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX` and `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases of `Features.EXPAND_IF_SYNTAX`, `Features.LOWER_HDR_COLORS` and `Features.REMOVE_EMPTY_RULES`.
 - **Multiple inputs and bundling**: `input` and `file` accept arrays, merged into one stylesheet. `bundle()` merges files with the imports resolved by default, and `arena.appendText()` / `arena.appendFile()` append css to a parsed stylesheet.
@@ -99,6 +99,28 @@ This release bundles multiple inputs, minifies the conditions of the at-rules, i
 - [x] prefixes: `-ms-flexbox` was `flexbox` and `-webkit-fill-available` was `fill-available`. they are `flex` and `stretch`
 - [x] prefixes: the prefix of a value was removed when the result is not valid: `font-family:-apple-system` was `font-family:system`, `color:-webkit-foo` was `color:foo`. they are kept
 - [x] css modules: `:global` and `:local` without parentheses were ignored: `:global .a .b{top:0}` and `:global{.a{top:0}}` were scoped. they keep the names `a` and `b`
+- [x] source maps: the mappings were wrong from the third mapping of a line for the browsers and the other tools: all the rules of a minified css. `SourceMap` also read the source maps of the other tools incorrectly
+- [x] source maps: the generated positions were wrong after a comment or an at-rule without a block (`@layer a;`), and the original position of an at-rule was the character that follows `@`
+- [x] source maps: the file of an input source map (`/*# sourceMappingURL=style.css.map */`) was loaded after the css was rendered: it was ignored. the async functions wait for the file
+- [x] source maps: `inputSourceMap: 'style.css.map'` threw a JSON error. the path or the url of a `.map` file is loaded by the async functions, it is ignored by the sync functions
+- [x] source maps: the non-ASCII characters of a base64 input source map were not decoded: `é.css` was `Ã©.css`
+- [x] web: the option `cwd` was ignored in the browsers: the directory of the page was used
+- [x] `parseSync()` and `transformSync()` returned an empty stylesheet when the input is a promise: `transformSync(readFile('a.css'))`. they throw an error, like for the async callbacks
+- [x] `@scope`: a prelude that contains a pseudo class, a pseudo element, a comment or an id such as `#abc` was dropped without an error: `@scope (.a:not(.b)) to (:scope > .c)`. the errors of an invalid prelude are reported
+- [x] `@scope`: the whitespace that follows a function in the prelude was removed, the selector matched other elements: `@scope (:not(.a) .b)` became `@scope (:not(.a).b)`
+- [x] css modules: the class names in the prelude of `@scope` were not renamed: `@scope (.card) to (.content)`
+- [x] css modules: an id that looks like a color was minified as a color: `#ff0000{}` became `red{}`. such an id is accepted by the pure mode
+- [x] selectors: the whitespace next to a comment was removed, the selector matched other elements: `.a /*x*/ .b` became `.a/*x*/.b`
+- [x] `removeComments`: the comments of the selectors and of the preludes of the at-rules were kept in the minified output: `.a /*x*/ .b` is `.a .b`, `@media screen/*x*/ and (width>1px)` is `@media screen and (width>1px)`. `preserveLicense` keeps the comments that start with `/*!`
+- [x] `@page`: a margin box with a comment in its prelude was dropped: `@page {@top-left /* comment */ {}}`
+- [x] css modules: the values of `composes` that are not class names were added to the mapping: `composes: 3`, `composes: a, b`, `composes: a !important`. a declaration without a class name is an error
+- [x] css modules: a class named like a color was ignored by `composes: red from global` and `composes: red from "file.css"`, and a dashed name by `from global`
+- [x] css modules: `composes: a from "file.css"` and `@value a from "file.css"` threw a `TypeError` when the file does not contain a class or a value
+- [x] css modules: `importMapping` contained the names of the last rule only when several rules compose classes from the same file
+- [x] `parseString()`: the names of `a b from c` were reversed, the token that follows was removed and `parseString('a from b')` was empty
+- [x] `parseString()`: the error of an unbalanced `)` or `]` did not contain the token
+- [x] visitors: a `null` visitor threw a `TypeError`. an invalid visitor is reported as an error, `All` included
+- [x] parser: the message of the error of a misplaced `<!--` contained an internal id
 
 
 # v2.5.0

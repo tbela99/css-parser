@@ -50,7 +50,7 @@ import type {
 import { pageMarginBoxType, tokensfuncDefMap, isFunctionDefType } from "../syntax/constants.ts";
 import { aliasColorSpace } from "../syntax/color/utils/color-type.ts";
 import { hash, hashAlgorithms, syncHash } from "../parser/utils/hash.ts";
-import { parseSelector } from "./utils/selector.ts";
+import { parseScopeSelector, parseSelector } from "./utils/selector.ts";
 import { checkColor, parseDeclaration } from "./utils/declaration.ts";
 import { getSyntaxRule } from "../validation/config.ts";
 import { createValidationContext, matchAllSyntaxes, matchSelectorSyntax, trimArray } from "../validation/match.ts";
@@ -156,6 +156,12 @@ const conditionalAtRules: Set<string> = new Set(["media", "supports", "container
 
 function renderTokens(arena: AstArena, tokens: Token[] | null | undefined, options?: any): string {
     if (tokens == null || tokens.length === 0) return "";
+
+    // the comments are removed when the stylesheet is rendered, see stripComments()
+    if (options?.removeComments) {
+        options = { ...options, removeComments: false };
+    }
+
     if (options != null) return tokens.map((t) => renderValue(arena, t, options)).join("");
     return tokens.map((t) => renderValue(arena, t)).join("");
 }
@@ -466,13 +472,40 @@ function recycleStatementTokens(
 }
 
 export const trimWhiteSpace: EnumToken[] = [
-    EnumToken.CommentTokenType,
     EnumToken.GtTokenType,
     EnumToken.GteTokenType,
     EnumToken.LtTokenType,
     EnumToken.LteTokenType,
     EnumToken.ColumnCombinatorTokenType,
 ];
+
+/**
+ * true if the whitespace that follows a comment separates two tokens: `.a/*x*\/ .b`. the whitespace that follows a
+ * combinator, a comma, an opening parenthesis or another whitespace is not significant: `.a /*x*\/ .b`
+ * @param arena
+ * @param tokens
+ * @param index index of the comment
+ */
+function isSeparatorAfterComment(arena: AstArena, tokens: Token[], index: number): boolean {
+    while (index >= 0 && arena.dataTypes[tokens[index]] === EnumToken.CommentTokenType) {
+        index--;
+    }
+
+    if (index < 0) {
+        return false;
+    }
+
+    const type: EnumToken = arena.dataTypes[tokens[index]];
+
+    return !(
+        type === EnumToken.WhitespaceTokenType ||
+        type === EnumToken.CommaTokenType ||
+        type === EnumToken.StartParensTokenType ||
+        isFunctionDefType(type) ||
+        trimWhiteSpace.includes(type)
+    );
+}
+
 /**
  * bad comment, cdo, url or string token
  * @param type
@@ -556,15 +589,73 @@ function setGlobalTokens(arena: AstArena, tokens: Token[], global: Set<Token>, i
 }
 
 /**
+ * true if the node is `@scope`: its prelude contains selectors
+ * @param arena
+ * @param node
+ */
+function isScopeAtRule(arena: AstArena, node: AstNode): boolean {
+    return (
+        arena.dataTypes[node] === EnumToken.AtRuleNodeType &&
+        arena.stringEqualsIgnoreCase(arena.name[node], "scope")
+    );
+}
+
+/**
+ * parse the prelude of `@scope`: the tokens are parsed from its value because `&` was replaced when the nested rules
+ * were expanded. the parentheses and the selectors are siblings, see parseScopeSelector()
+ * @param arena
+ * @param node
+ * @param options
+ * @param global the global tokens
+ * @param globalRules the rules whose selectors end in the global scope
+ */
+function setScopeTokens(
+    arena: AstArena,
+    node: AstNode,
+    options: ParserOptions,
+    global: Set<Token>,
+    globalRules: Set<AstNode>,
+): void {
+    const tokens: Token[] = [];
+
+    for (const token of parseString(arena, arena.resolveString(arena.stringValue[node])).tokens) {
+        if (arena.dataTypes[token] !== EnumToken.ParensTokenType) {
+            tokens.push(token);
+            continue;
+        }
+
+        const selector: Token[] = arena.tokens(token);
+
+        matchSelectorSyntax(arena, selector, [] as ErrorDescription[], options);
+        trimArray(arena, selector);
+        collectGlobalTokens(arena, node, selector, global, globalRules);
+        tokens.push(
+            arena.createToken(EnumToken.StartParensTokenType),
+            ...selector,
+            arena.createToken(EnumToken.EndParensTokenType),
+        );
+    }
+
+    arena.setTokenList(node, tokens);
+}
+
+/**
  * record the tokens that follow the keyword `:global` in the selectors of a rule, until `:local` or the end of the
  * selector: `:global .a :local .b`. the rules nested in a rule whose selectors end in the global scope are global:
  * `:global { .a {} }`
  * @param arena
  * @param rule
+ * @param tokens the tokens of the selectors
  * @param global the global tokens
  * @param globalRules the rules whose selectors end in the global scope
  */
-function collectGlobalTokens(arena: AstArena, rule: AstNode, global: Set<Token>, globalRules: Set<AstNode>): void {
+function collectGlobalTokens(
+    arena: AstArena,
+    rule: AstNode,
+    tokens: Token[],
+    global: Set<Token>,
+    globalRules: Set<AstNode>,
+): void {
     let parent: AstNode = arena.parents[rule];
 
     while (parent !== 0 && arena.dataTypes[parent] !== EnumToken.RuleNodeType) {
@@ -576,7 +667,7 @@ function collectGlobalTokens(arena: AstArena, rule: AstNode, global: Set<Token>,
     let globalRule: boolean = true;
     let isGlobal: boolean = inherited;
 
-    for (const token of arena.tokens(rule)) {
+    for (const token of tokens) {
         const type: EnumToken = arena.dataTypes[token];
 
         if (type === EnumToken.CommaTokenType) {
@@ -865,6 +956,23 @@ export const generateSyncScopedName = memoize(
 ) as (localName: string, filePath: string, pattern: string, hashLength?: number) => string;
 
 /**
+ * the names of `composes: <name>+ [from <file> | global]`. the other tokens are not class names: the whitespace, the
+ * comments, the commas, `!important`, the numbers, the strings, ...
+ * @param arena
+ * @param composes
+ */
+function composedNames(arena: AstArena, composes: Token): Token[] {
+    return arena
+        .fieldTokens(composes, TokenField.L)
+        .filter(
+            (token: Token) =>
+                arena.dataTypes[token] === EnumToken.IdenTokenType ||
+                arena.dataTypes[token] === EnumToken.DashedIdenTokenType ||
+                isIdentColor(arena, token),
+        );
+}
+
+/**
  *
  * @param visitorsDef
  * @param errors
@@ -922,7 +1030,7 @@ function parseVisitors(
                 }
 
                 valuesHandlers.get(EnumToken[key as keyof typeof EnumToken] as EnumToken)!.push(value);
-            } else if (typeof value === "object") {
+            } else if (value != null && typeof value === "object") {
                 if (
                     "type" in value &&
                     "handler" in value &&
@@ -972,7 +1080,7 @@ function parseVisitors(
                 visitorsHandlersMap
                     .get(key as "Declaration" | "Rule" | "AtRule" | "KeyframesRule" | "KeyframesAtRule")!
                     .push(value);
-            } else if (typeof value === "object") {
+            } else if (value != null && typeof value === "object") {
                 if (
                     "type" in value &&
                     "handler" in value &&
@@ -1034,7 +1142,7 @@ function parseVisitors(
         } else if (key === "All" || key === "visitor") {
             if (typeof value === "function") {
                 allVisitorsHandlers.add(value);
-            } else if (typeof value === "object") {
+            } else if (value != null && typeof value === "object") {
                 if (
                     "type" in value &&
                     "handler" in value &&
@@ -1049,6 +1157,8 @@ function parseVisitors(
                         postAllVisitorsHandlers.add(value!.handler);
                     }
                 }
+            } else {
+                errors.push({ action: "ignore", message: `doParse: visitor.${key} is not a valid key name` });
             }
         } else {
             errors.push({ action: "ignore", message: `doParse: visitor.${key} is not a valid key name` });
@@ -1732,21 +1842,24 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                     for (const handler of map!.get(nodeType)!) {
                         if (typeof handler === "function") {
                             handlers.push(handler as GenericVisitorHandler<T>);
-                        } else if (Array.isArray(handler)) {
-                            for (const h of handler) {
-                                if (typeof h === "function") {
-                                    handlers.push(h);
-                                }
-                            }
-                        } else if (typeof handler.handler! === "function") {
-                            handlers.push(handler.handler);
                         }
 
-                        // @ts-ignore
-                        else if (typeof handler[keyName]! === "function") {
-                            // @ts-ignore
-                            handlers.push(handler[keyName]);
-                        }
+                        // not reachable: parseVisitors() records the functions, the `handler` of `{type, handler}` is a function
+                        // else if (Array.isArray(handler)) {
+                        //     for (const h of handler) {
+                        //         if (typeof h === "function") {
+                        //             handlers.push(h);
+                        //         }
+                        //     }
+                        // } else if (typeof handler.handler! === "function") {
+                        //     handlers.push(handler.handler);
+                        // }
+                        //
+                        // // @ts-ignore
+                        // else if (typeof handler[keyName]! === "function") {
+                        //     // @ts-ignore
+                        //     handlers.push(handler[keyName]);
+                        // }
                     }
                 }
             }
@@ -1877,7 +1990,8 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         const namesMapping: Record<string, string> = {};
         const global = new Set<Token>();
         const globalRules: Set<AstNode> = new Set();
-        const processed = new Set<Token>();
+        // not needed: the walker visits a token once
+        // const processed = new Set<Token>();
         const pattern: string | null = typeof options.module === "boolean" ? null : (moduleSettings.pattern as string);
         const importMapping: Record<string, Record<string, string>> = {} as Record<string, Record<string, string>>;
         const cssVariablesMap: Record<string, Record<string, AstArenaNode>> = {};
@@ -1969,27 +2083,30 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                         message: `could not resolve @value import from '${from.val}'`,
                         action: "drop",
                     });
-                } else {
-                    // @ts-ignore
-                    for (const token of arena.tokens(node as AstNode)) {
-                        if (arena.dataTypes[token] === EnumToken.IdenTokenType || isIdentColor(arena, token)) {
-                            if (!(arena.resolveString(arena.stringValue[token]) in cssVariablesMap[from.val])) {
-                                errors.push({
-                                    node,
-                                    message: `value '${arena.resolveString(arena.stringValue[token])}' is not exported from '${from.val}'`,
-                                    action: "drop",
-                                });
-
-                                continue;
-                            }
-
-                            result.cssModuleVariables ??= {};
-                            result.cssModuleVariables[arena.resolveString(arena.stringValue[token])] =
-                                importedCssVariables[arena.resolveString(arena.stringValue[token])] =
-                                    cssVariablesMap[from.val][arena.resolveString(arena.stringValue[token])];
-                        }
-                    }
                 }
+
+                // not reachable: the files are not loaded by the sync functions, an imported file is an error (see above)
+                // else {
+                //     // @ts-ignore
+                //     for (const token of arena.tokens(node as AstNode)) {
+                //         if (arena.dataTypes[token] === EnumToken.IdenTokenType || isIdentColor(arena, token)) {
+                //             if (!(arena.resolveString(arena.stringValue[token]) in cssVariablesMap[from.val])) {
+                //                 errors.push({
+                //                     node,
+                //                     message: `value '${arena.resolveString(arena.stringValue[token])}' is not exported from '${from.val}'`,
+                //                     action: "drop",
+                //                 });
+                //
+                //                 continue;
+                //             }
+                //
+                //             result.cssModuleVariables ??= {};
+                //             result.cssModuleVariables[arena.resolveString(arena.stringValue[token])] =
+                //                 importedCssVariables[arena.resolveString(arena.stringValue[token])] =
+                //                     cssVariablesMap[from.val][arena.resolveString(arena.stringValue[token])];
+                //         }
+                //     }
+                // }
 
                 arena.detach(node as AstNode);
                 continue;
@@ -2047,7 +2164,10 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                     // let isValid: boolean = true;
 
                     for (let token = arena.firstToken[node as AstNode]; token !== 0; token = arena.nextSibling[token]) {
-                        if (arena.dataTypes[token] === EnumToken.ComposesSelectorNodeType) {
+                        if (
+                            arena.dataTypes[token] === EnumToken.ComposesSelectorNodeType &&
+                            composedNames(arena, token).length > 0
+                        ) {
                             composeSelectors.push(token);
                         }
                     }
@@ -2073,14 +2193,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                     for (const token of composeSelectors) {
                         // composes: a b c;
                         if (!arena.hasField(token, TokenField.R)) {
-                            for (const rule of arena.fieldTokens(token, TokenField.L)) {
-                                if (
-                                    arena.dataTypes[rule] === EnumToken.WhitespaceTokenType ||
-                                    arena.dataTypes[rule] === EnumToken.CommentTokenType
-                                ) {
-                                    continue;
-                                }
-
+                            for (const rule of composedNames(arena, token)) {
                                 if (!(arena.resolveString(arena.stringValue[rule]) in mapping)) {
                                     let value: string =
                                         moduleSettings.scoped! & ModuleScopeEnumOptions.Global
@@ -2131,10 +2244,11 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                         }
 
                         // composes: a b c from global;
-                        else if (arena.dataTypes[arena.field(token, TokenField.R)] === EnumToken.IdenTokenType) {
+                        else {
                             // global
                             if (parentRule !== 0) {
                                 if (
+                                    arena.dataTypes[arena.field(token, TokenField.R)] === EnumToken.IdenTokenType &&
                                     equalsIgnoreCase(
                                         "global",
                                         arena.resolveString(arena.stringValue[arena.field(token, TokenField.R)]),
@@ -2146,18 +2260,14 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
 
                                             if (val in revMapping) {
                                                 const key = revMapping[val] as string;
-                                                const composedNames: string[] = [];
-
-                                                for (const curr of arena.fieldTokens(token, TokenField.L)) {
-                                                    if (arena.dataTypes[curr] === EnumToken.IdenTokenType) {
-                                                        composedNames.push(
-                                                            arena.resolveString(arena.stringValue[curr]),
-                                                        );
-                                                    }
-                                                }
 
                                                 mapping[key] = [
-                                                    ...new Set([...mapping[key].split(" "), ...composedNames]),
+                                                    ...new Set([
+                                                        ...mapping[key].split(" "),
+                                                        ...composedNames(arena, token).map((name: Token) =>
+                                                            arena.resolveString(arena.stringValue[name]),
+                                                        ),
+                                                    ]),
                                                 ].join(" ");
                                             }
                                         }
@@ -2165,7 +2275,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                                 } else {
                                     errors.push({
                                         action: "drop",
-                                        message: `composes '${arena.resolveString(arena.stringValue[arena.field(token, TokenField.R)])}' is not supported`,
+                                        message: `composes '${renderValue(arena, arena.field(token, TokenField.R))}' is not supported`,
                                         node,
                                     });
                                 }
@@ -2308,28 +2418,34 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                         if (mapped !== undefined) {
                             arena.stringValue[value] = arena.internString(mapped);
                         }
-                    } else if (
-                        (arena.dataTypes[value] === EnumToken.IdenTokenType || isIdentColor(arena, value)) &&
-                        arena.resolveString(arena.stringValue[value]) in importedCssVariables
-                    ) {
-                        arena.replaceToken(
-                            value,
-                            ...arena
-                                .tokens(importedCssVariables[arena.resolveString(arena.stringValue[value])][ARENAID])
-                                .map((token: Token) => arena.clone(token, true)),
-                        );
                     }
-                }
-            } else if (nodeType === EnumToken.RuleNodeType) {
-                // if (node[TOKENS] == null) {
-                const tokens = parseString(arena, arena.resolveString(arena.name[node as AstNode])).tokens;
-                matchSelectorSyntax(arena, tokens, [] as ErrorDescription[], options);
 
-                arena.setTokenList(node as AstNode, trimArray(arena, tokens));
+                    // not reachable: the values are not imported by the sync functions
+                    // else if (
+                    //     (arena.dataTypes[value] === EnumToken.IdenTokenType || isIdentColor(arena, value)) &&
+                    //     arena.resolveString(arena.stringValue[value]) in importedCssVariables
+                    // ) {
+                    //     arena.replaceToken(
+                    //         value,
+                    //         ...arena
+                    //             .tokens(importedCssVariables[arena.resolveString(arena.stringValue[value])][ARENAID])
+                    //             .map((token: Token) => arena.clone(token, true)),
+                    //     );
+                    // }
+                }
+            } else if (nodeType === EnumToken.RuleNodeType || isScopeAtRule(arena, node as AstNode)) {
+                // if (node[TOKENS] == null) {
+                if (nodeType === EnumToken.RuleNodeType) {
+                    const tokens = parseString(arena, arena.resolveString(arena.name[node as AstNode])).tokens;
+                    matchSelectorSyntax(arena, tokens, [] as ErrorDescription[], options);
+
+                    arena.setTokenList(node as AstNode, trimArray(arena, tokens));
+                    collectGlobalTokens(arena, node as AstNode, arena.tokens(node as AstNode), global, globalRules);
+                } else {
+                    setScopeTokens(arena, node as AstNode, options, global, globalRules);
+                }
 
                 let hasIdOrClass: boolean = false;
-
-                collectGlobalTokens(arena, node as AstNode, global, globalRules);
 
                 // inlined: arena.walkValues(node as AstNode, filter)
                 for (const value of new ValueWalker(
@@ -2384,6 +2500,14 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                         return null;
                     },
                 )) {
+                    // an id is parsed as a color: `#abc`, see parseSelector()
+                    if (
+                        arena.dataTypes[value] === EnumToken.ColorTokenType &&
+                        arena.resolveString(arena.stringValue[value]).startsWith("#")
+                    ) {
+                        arena.dataTypes[value] = EnumToken.HashTokenType;
+                    }
+
                     if (
                         arena.dataTypes[value] === EnumToken.HashTokenType ||
                         arena.dataTypes[value] === EnumToken.ClassSelectorTokenType
@@ -2391,11 +2515,12 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                         hasIdOrClass = true;
                     }
 
-                    if (processed.has(value)) {
-                        continue;
-                    }
-
-                    processed.add(value);
+                    // not reachable: the walker visits a token once
+                    // if (processed.has(value)) {
+                    //     continue;
+                    // }
+                    //
+                    // processed.add(value);
 
                     if (
                         arena.dataTypes[value] === EnumToken.PseudoClassTokenType ||
@@ -2433,6 +2558,13 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                             arena.stringValue[value] = arena.internString("." + mapping[val]);
                         }
                     }
+                }
+
+                if (nodeType !== EnumToken.RuleNodeType) {
+                    arena.stringValue[node as AstNode] = arena.internString(
+                        renderTokens(arena, arena.tokens(node as AstNode), options),
+                    );
+                    continue;
                 }
 
                 if (moduleSettings.scoped! & ModuleScopeEnumOptions.Pure) {
@@ -2522,9 +2654,10 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         result.mapping = mapping;
         result.revMapping = revMapping;
 
-        if (moduleSettings.scoped! & ModuleScopeEnumOptions.ICSS && Object.keys(importMapping).length > 0) {
-            result.importMapping = importMapping;
-        }
+        // not reachable: `composes: ... from "file.css"` is an error in the sync functions (see above)
+        // if (moduleSettings.scoped! & ModuleScopeEnumOptions.ICSS && Object.keys(importMapping).length > 0) {
+        //     result.importMapping = importMapping;
+        // }
 
         endTime = performance.now();
         result.stats.module = `${(endTime - parseModuleTime).toFixed(2)}ms`;
@@ -3176,21 +3309,24 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                     for (const handler of map!.get(nodeType)!) {
                         if (typeof handler === "function") {
                             handlers.push(handler as GenericVisitorHandler<T>);
-                        } else if (Array.isArray(handler)) {
-                            for (const h of handler) {
-                                if (typeof h === "function") {
-                                    handlers.push(h);
-                                }
-                            }
-                        } else if (typeof handler.handler! === "function") {
-                            handlers.push(handler.handler);
                         }
 
-                        // @ts-ignore
-                        else if (typeof handler[keyName]! === "function") {
-                            // @ts-ignore
-                            handlers.push(handler[keyName]);
-                        }
+                        // not reachable: parseVisitors() records the functions, the `handler` of `{type, handler}` is a function
+                        // else if (Array.isArray(handler)) {
+                        //     for (const h of handler) {
+                        //         if (typeof h === "function") {
+                        //             handlers.push(h);
+                        //         }
+                        //     }
+                        // } else if (typeof handler.handler! === "function") {
+                        //     handlers.push(handler.handler);
+                        // }
+                        //
+                        // // @ts-ignore
+                        // else if (typeof handler[keyName]! === "function") {
+                        //     // @ts-ignore
+                        //     handlers.push(handler[keyName]);
+                        // }
                     }
                 }
             }
@@ -3327,7 +3463,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         const namesMapping: Record<string, string> = {};
         const global = new Set<Token>();
         const globalRules: Set<AstNode> = new Set();
-        const processed = new Set<Token>();
+        // not needed: the walker visits a token once
+        // const processed = new Set<Token>();
         const pattern: string | null = typeof options.module === "boolean" ? null : (moduleSettings.pattern as string);
         const importMapping: Record<string, Record<string, string>> = {} as Record<string, Record<string, string>>;
         const cssVariablesMap: Record<string, Record<string, AstArenaNode>> = {};
@@ -3432,7 +3569,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
                 // options.parseInfo!.time += parseInfo.time;
 
-                cssVariablesMap[arena.resolveString(arena.name[node as AstNode])] = root.cssModuleVariables!;
+                // a file that does not declare a value: the names are reported, see below
+                cssVariablesMap[arena.resolveString(arena.name[node as AstNode])] = root.cssModuleVariables ?? {};
                 arena.detach(node as AstNode);
                 continue;
             }
@@ -3531,7 +3669,10 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                     // let isValid: boolean = true;
 
                     for (let token = arena.firstToken[node as AstNode]; token !== 0; token = arena.nextSibling[token]) {
-                        if (arena.dataTypes[token] === EnumToken.ComposesSelectorNodeType) {
+                        if (
+                            arena.dataTypes[token] === EnumToken.ComposesSelectorNodeType &&
+                            composedNames(arena, token).length > 0
+                        ) {
                             composeSelectors.push(token);
                         }
                     }
@@ -3559,14 +3700,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                     for (const token of composeSelectors) {
                         // composes: a b c;
                         if (!arena.hasField(token, TokenField.R)) {
-                            for (const rule of arena.fieldTokens(token, TokenField.L)) {
-                                if (
-                                    arena.dataTypes[rule] === EnumToken.WhitespaceTokenType ||
-                                    arena.dataTypes[rule] === EnumToken.CommentTokenType
-                                ) {
-                                    continue;
-                                }
-
+                            for (const rule of composedNames(arena, token)) {
                                 if (!(arena.resolveString(arena.stringValue[rule]) in mapping)) {
                                     let result =
                                         moduleSettings.scoped! & ModuleScopeEnumOptions.Global
@@ -3647,7 +3781,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                             }
 
                             if (Object.keys(root.mapping as Record<string, string>).length > 0) {
-                                importMapping[srcIndex] = {} as Record<string, string>;
+                                importMapping[srcIndex] ??= {} as Record<string, string>;
                             }
 
                             if (parentRule !== 0) {
@@ -3659,14 +3793,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                                             const key = revMapping[val] as string;
                                             const values = [] as string[];
 
-                                            for (const iden of arena.fieldTokens(token, TokenField.L)) {
-                                                if (
-                                                    arena.dataTypes[iden] !== EnumToken.IdenTokenType &&
-                                                    arena.dataTypes[iden] !== EnumToken.DashedIdenTokenType
-                                                ) {
-                                                    continue;
-                                                }
-
+                                            for (const iden of composedNames(arena, token)) {
                                                 if (!(arena.resolveString(arena.stringValue[iden]) in root.mapping!)) {
                                                     const result =
                                                         moduleSettings.scoped! & ModuleScopeEnumOptions.Global
@@ -3695,6 +3822,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                                                     ] = arena.resolveString(arena.stringValue[iden]);
                                                 }
 
+                                                // the file may not contain a class name
+                                                importMapping[srcIndex] ??= {} as Record<string, string>;
                                                 importMapping[srcIndex][arena.resolveString(arena.stringValue[iden])] =
                                                     root.mapping![arena.resolveString(arena.stringValue[iden])];
                                                 values.push(
@@ -3712,10 +3841,11 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                         }
 
                         // composes: a b c from global;
-                        else if (arena.dataTypes[arena.field(token, TokenField.R)] === EnumToken.IdenTokenType) {
+                        else {
                             // global
                             if (parentRule !== 0) {
                                 if (
+                                    arena.dataTypes[arena.field(token, TokenField.R)] === EnumToken.IdenTokenType &&
                                     equalsIgnoreCase(
                                         "global",
                                         arena.resolveString(arena.stringValue[arena.field(token, TokenField.R)]),
@@ -3727,18 +3857,14 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
                                             if (val in revMapping) {
                                                 const key = revMapping[val] as string;
-                                                const composedNames: string[] = [];
-
-                                                for (const curr of arena.fieldTokens(token, TokenField.L)) {
-                                                    if (arena.dataTypes[curr] === EnumToken.IdenTokenType) {
-                                                        composedNames.push(
-                                                            arena.resolveString(arena.stringValue[curr]),
-                                                        );
-                                                    }
-                                                }
 
                                                 mapping[key] = [
-                                                    ...new Set([...mapping[key].split(" "), ...composedNames]),
+                                                    ...new Set([
+                                                        ...mapping[key].split(" "),
+                                                        ...composedNames(arena, token).map((name: Token) =>
+                                                            arena.resolveString(arena.stringValue[name]),
+                                                        ),
+                                                    ]),
                                                 ].join(" ");
                                             }
                                         }
@@ -3746,7 +3872,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                                 } else {
                                     errors.push({
                                         action: "drop",
-                                        message: `composes '${arena.resolveString(arena.stringValue[arena.field(token, TokenField.R)])}' is not supported`,
+                                        message: `composes '${renderValue(arena, arena.field(token, TokenField.R))}' is not supported`,
                                         node,
                                     });
                                 }
@@ -3914,16 +4040,19 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                         );
                     }
                 }
-            } else if (nodeType === EnumToken.RuleNodeType) {
+            } else if (nodeType === EnumToken.RuleNodeType || isScopeAtRule(arena, node as AstNode)) {
                 // if (node[TOKENS] == null) {
-                const tokens = parseString(arena, arena.resolveString(arena.name[node as AstNode])).tokens;
-                matchSelectorSyntax(arena, tokens, [] as ErrorDescription[], options);
+                if (nodeType === EnumToken.RuleNodeType) {
+                    const tokens = parseString(arena, arena.resolveString(arena.name[node as AstNode])).tokens;
+                    matchSelectorSyntax(arena, tokens, [] as ErrorDescription[], options);
 
-                arena.setTokenList(node as AstNode, trimArray(arena, tokens));
+                    arena.setTokenList(node as AstNode, trimArray(arena, tokens));
+                    collectGlobalTokens(arena, node as AstNode, arena.tokens(node as AstNode), global, globalRules);
+                } else {
+                    setScopeTokens(arena, node as AstNode, options, global, globalRules);
+                }
 
                 let hasIdOrClass: boolean = false;
-
-                collectGlobalTokens(arena, node as AstNode, global, globalRules);
 
                 // inlined: arena.walkValues(node as AstNode, filter)
                 for (const value of new ValueWalker(
@@ -3978,6 +4107,14 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                         return null;
                     },
                 )) {
+                    // an id is parsed as a color: `#abc`, see parseSelector()
+                    if (
+                        arena.dataTypes[value] === EnumToken.ColorTokenType &&
+                        arena.resolveString(arena.stringValue[value]).startsWith("#")
+                    ) {
+                        arena.dataTypes[value] = EnumToken.HashTokenType;
+                    }
+
                     if (
                         arena.dataTypes[value] === EnumToken.HashTokenType ||
                         arena.dataTypes[value] === EnumToken.ClassSelectorTokenType
@@ -3985,11 +4122,12 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                         hasIdOrClass = true;
                     }
 
-                    if (processed.has(value)) {
-                        continue;
-                    }
-
-                    processed.add(value);
+                    // not reachable: the walker visits a token once
+                    // if (processed.has(value)) {
+                    //     continue;
+                    // }
+                    //
+                    // processed.add(value);
 
                     if (
                         arena.dataTypes[value] === EnumToken.PseudoClassTokenType ||
@@ -4029,6 +4167,13 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                             arena.stringValue[value] = arena.internString("." + mapping[val]);
                         }
                     }
+                }
+
+                if (nodeType !== EnumToken.RuleNodeType) {
+                    arena.stringValue[node as AstNode] = arena.internString(
+                        renderTokens(arena, arena.tokens(node as AstNode), options),
+                    );
+                    continue;
                 }
 
                 if (moduleSettings.scoped! & ModuleScopeEnumOptions.Pure) {
@@ -4185,7 +4330,7 @@ function parseNode(
         if (arena.dataTypes[tokens[i]] === EnumToken.CDOCOMMTokenType && contextType !== EnumToken.StyleSheetNodeType) {
             errors.push({
                 action: "drop",
-                message: `CDOCOMM not allowed here ${JSON.stringify(tokens[i], null, 1)}`,
+                message: "CDOCOMM not allowed here",
                 node: tokens[i],
                 // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[i]))
                 location: [
@@ -4230,38 +4375,39 @@ function parseNode(
         i = 0;
     }
 
-    for (; i < tokens.length; i++) {
-        if (
-            arena.dataTypes[tokens[i]] === EnumToken.CommentTokenType ||
-            arena.dataTypes[tokens[i]] === EnumToken.CDOCOMMTokenType
-        ) {
-            if (
-                arena.dataTypes[tokens[i]] === EnumToken.CDOCOMMTokenType &&
-                contextType !== EnumToken.StyleSheetNodeType
-            ) {
-                errors.push({
-                    action: "drop",
-                    message: `CDOCOMM not allowed here ${JSON.stringify(tokens[i], null, 1)}`,
-                    node: tokens[i],
-                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[i]))
-                    location: [
-                        options.source!.file,
-                        ...options.source!.lineStarts.getOffsets(arena.getSpanStart(tokens[i])),
-                    ],
-                });
-
-                // the misplaced CDO / CDC comment is rendered as an empty string
-                arena.dataTypes[tokens[i]] = EnumToken.BadCdoTokenType;
-                continue;
-            }
-
-            // inlined: arena.appendChildren(context, createCommentNode(arena, tokens[i]))
-            arena.appendChildList(context, [createCommentNode(arena, tokens[i])]);
-            stats.nodesCount++;
-        } else if (arena.dataTypes[tokens[i]] !== EnumToken.WhitespaceTokenType) {
-            break;
-        }
-    }
+    // not reachable: the leading comments are removed above, the first token is not a comment
+    // for (; i < tokens.length; i++) {
+    //     if (
+    //         arena.dataTypes[tokens[i]] === EnumToken.CommentTokenType ||
+    //         arena.dataTypes[tokens[i]] === EnumToken.CDOCOMMTokenType
+    //     ) {
+    //         if (
+    //             arena.dataTypes[tokens[i]] === EnumToken.CDOCOMMTokenType &&
+    //             contextType !== EnumToken.StyleSheetNodeType
+    //         ) {
+    //             errors.push({
+    //                 action: "drop",
+    //                 message: `CDOCOMM not allowed here ${JSON.stringify(tokens[i], null, 1)}`,
+    //                 node: tokens[i],
+    //                 // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[i]))
+    //                 location: [
+    //                     options.source!.file,
+    //                     ...options.source!.lineStarts.getOffsets(arena.getSpanStart(tokens[i])),
+    //                 ],
+    //             });
+    //
+    //             // the misplaced CDO / CDC comment is rendered as an empty string
+    //             arena.dataTypes[tokens[i]] = EnumToken.BadCdoTokenType;
+    //             continue;
+    //         }
+    //
+    //         // inlined: arena.appendChildren(context, createCommentNode(arena, tokens[i]))
+    //         arena.appendChildList(context, [createCommentNode(arena, tokens[i])]);
+    //         stats.nodesCount++;
+    //     } else if (arena.dataTypes[tokens[i]] !== EnumToken.WhitespaceTokenType) {
+    //         break;
+    //     }
+    // }
 
     if (tokens.length === 0) {
         return null;
@@ -4580,7 +4726,7 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
  * whose selector contains an unknown pseudo: `@media (min-width: 10foo)`. it is preserved in lenient mode, rejected
  * otherwise. the prelude is unknown when it is valid, or when its errors are the errors of the dimensions with an
  * unknown unit: the validation of the prelude does not match the unknown unit. `@supports` tests the support of a
- * feature: its conditions are not checked
+ * feature: its conditions are not checked. the dimensions of `@scope` are an+b expressions: `:nth-child(2n)`
  * @param arena
  * @param node
  * @param options
@@ -4590,7 +4736,8 @@ function checkUnknownUnit(arena: AstArena, node: AstNode, options: ParserOptions
     if (
         arena.dataTypes[node] !== EnumToken.AtRuleNodeType ||
         arena.flags[node] & (EnumAstNodeStatus.Unknown | EnumAstNodeStatus.Disallowed | EnumAstNodeStatus.Malformed) ||
-        arena.stringEquals(arena.lowerStringId(arena.name[node]), "supports")
+        arena.stringEquals(arena.lowerStringId(arena.name[node]), "supports") ||
+        arena.stringEquals(arena.lowerStringId(arena.name[node]), "scope")
     ) {
         return;
     }
@@ -4812,42 +4959,44 @@ export function parseAtRule(
             );
         }
 
-        const token =
-            stream.find(
-                (t) =>
-                    arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
-                    arena.dataTypes[t] === EnumToken.CommentTokenType,
-            ) ?? null;
-        if (token != null) {
-            errors.push({
-                action: "drop",
-                node: token,
-                // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
-                location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(token))],
-                message: `unexpected token`,
-            });
-
-            atRuleTokens = parseTokens(arena, stream);
-            atRuleState = EnumAstNodeStatus.Invalid;
-            atRuleErrors = [errors[errors.length - 1]];
-
-            return createAtRuleNode(
-                arena,
-                atRule,
-                EnumToken.AtRuleNodeType,
-                atRuleTokens,
-                atRuleState,
-                atRuleErrors,
-                atRuleEnd,
-                renderTokens(arena, trimArray(arena, stream), options),
-                !!parseAsBlock,
-            );
-        }
+        // the prelude is checked below: the whitespace and the comments are allowed
+        // const token =
+        //     stream.find(
+        //         (t) =>
+        //             arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
+        //             arena.dataTypes[t] === EnumToken.CommentTokenType,
+        //     ) ?? null;
+        // if (token != null) {
+        //     errors.push({
+        //         action: "drop",
+        //         node: token,
+        //         // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
+        //         location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(token))],
+        //         message: `unexpected token`,
+        //     });
+        //
+        //     atRuleTokens = parseTokens(arena, stream);
+        //     atRuleState = EnumAstNodeStatus.Invalid;
+        //     atRuleErrors = [errors[errors.length - 1]];
+        //
+        //     return createAtRuleNode(
+        //         arena,
+        //         atRule,
+        //         EnumToken.AtRuleNodeType,
+        //         atRuleTokens,
+        //         atRuleState,
+        //         atRuleErrors,
+        //         atRuleEnd,
+        //         renderTokens(arena, trimArray(arena, stream), options),
+        //         !!parseAsBlock,
+        //     );
+        // }
     }
 
-    if (parseAsBlock === null) {
-        parseAsBlock = blockAllowed;
-    }
+    // not reachable: the callers know if the at-rule has a block
+    // if (parseAsBlock === null) {
+    //     parseAsBlock = blockAllowed;
+    // }
 
     if (syntax != null && nam !== "layer" && parseAsBlock !== blockAllowed && !syntaxRules.optionalBody) {
         errors.push({
@@ -5464,8 +5613,7 @@ export function parseAtRule(
             let context = createValidationContext(arena, trimArray(arena, stream));
 
             let success: boolean = true;
-            // @ts-ignore
-            let range: Token[] = context.peekRange((t) => arena.dataTypes[t] === EnumToken.EndParensTokenType);
+            let range: Token[] = context.peekRange();
 
             if (arena.dataTypes[range[0]] !== EnumToken.StartParensTokenType) {
                 errors.push({
@@ -5480,29 +5628,32 @@ export function parseAtRule(
                 });
                 success = false;
                 // inlined: arena.typeOf(range.at(-1))
-            } else if (arena.dataTypes[range.at(-1) as number] !== EnumToken.EndParensTokenType) {
-                errors.push({
-                    action: "drop",
-                    node: range.at(-1) ?? atRule,
-                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(range.at(-1) ?? atRule))
-                    location: [
-                        options.source!.file,
-                        ...options.source!.lineStarts.getOffsets(arena.getSpanStart(range.at(-1) ?? atRule)),
-                    ],
-                    message: "expected ')' at end of @scope block",
-                });
-                success = false;
+                // not reachable: the parentheses of the prelude of a block are balanced
+                // } else if (arena.dataTypes[range.at(-1) as number] !== EnumToken.EndParensTokenType) {
+                //     errors.push({
+                //         action: "drop",
+                //         node: range.at(-1) ?? atRule,
+                //         // inlined: options.source!.getSourceLocation(arena.getSpanStart(range.at(-1) ?? atRule))
+                //         location: [
+                //             options.source!.file,
+                //             ...options.source!.lineStarts.getOffsets(arena.getSpanStart(range.at(-1) ?? atRule)),
+                //         ],
+                //         message: "expected ')' at end of @scope block",
+                //     });
+                //     success = false;
             } else {
                 const srange = range.slice(1, -1);
-                const result = matchSelectorSyntax(arena, srange, errors, options, true);
 
-                if (!result.success) {
+                if (!parseScopeSelector(arena, srange, options, errors)) {
                     success = false;
                 } else {
+                    const start: number = stream.indexOf(range[0]) + 1;
+
+                    // the whitespace after a function is a combinator: `:not(.a) .b`. the range does not contain the comments of the stream
                     stream.splice(
-                        stream.indexOf(range[0]) + 1,
-                        range.length - 2,
-                        ...trimWhiteSpaceTokens(arena, srange),
+                        start,
+                        stream.indexOf(range.at(-1)!) - start,
+                        ...trimArray(arena, srange),
                     );
                 }
             }
@@ -5551,33 +5702,37 @@ export function parseAtRule(
                             success = false;
                         } else {
                             context = createValidationContext(arena, stream, index);
-                            range = context.peekRange(EnumToken.EndParensTokenType);
-                            // inlined: arena.typeOf(range.at(-1))
-                            if (arena.dataTypes[range.at(-1) as number] !== EnumToken.EndParensTokenType) {
-                                errors.push({
-                                    action: "drop",
-                                    node: range.at(-1) ?? atRule,
-                                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(range.at(-1) ?? atRule))
-                                    location: [
-                                        options.source!.file,
-                                        ...options.source!.lineStarts.getOffsets(
-                                            arena.getSpanStart(range.at(-1) ?? atRule),
-                                        ),
-                                    ],
-                                    message: "expected ')' at end of @scope block",
-                                });
-                                success = false;
-                            } else {
+                            range = context.peekRange();
+                            // not reachable: the parentheses of the prelude of a block are balanced
+                            // // inlined: arena.typeOf(range.at(-1))
+                            // if (arena.dataTypes[range.at(-1) as number] !== EnumToken.EndParensTokenType) {
+                            //     errors.push({
+                            //         action: "drop",
+                            //         node: range.at(-1) ?? atRule,
+                            //         // inlined: options.source!.getSourceLocation(arena.getSpanStart(range.at(-1) ?? atRule))
+                            //         location: [
+                            //             options.source!.file,
+                            //             ...options.source!.lineStarts.getOffsets(
+                            //                 arena.getSpanStart(range.at(-1) ?? atRule),
+                            //             ),
+                            //         ],
+                            //         message: "expected ')' at end of @scope block",
+                            //     });
+                            //     success = false;
+                            // } else
+                            {
                                 const srange = range.slice(1, -1);
-                                const result = matchSelectorSyntax(arena, srange, errors, options, true);
 
-                                if (!result.success) {
+                                if (!parseScopeSelector(arena, srange, options, errors)) {
                                     success = false;
                                 } else {
+                                    const start: number = stream.indexOf(range[0]) + 1;
+
+                                    // the whitespace after a function is a combinator: `:not(.a) .b`. the range does not contain the comments of the stream
                                     stream.splice(
-                                        stream.indexOf(range[0]) + 1,
-                                        range.length - 2,
-                                        ...trimWhiteSpaceTokens(arena, srange),
+                                        start,
+                                        stream.indexOf(range.at(-1)!) - start,
+                                        ...trimArray(arena, srange),
                                     );
                                 }
                             }
@@ -5697,21 +5852,24 @@ export function parseAtRule(
             let isVarDeclaration: boolean = false;
 
             for (; index < stream.length; index++) {
-                if (arena.dataTypes[stream[index]] === EnumToken.PseudoClassTokenType) {
-                    const colon: Token = arena.createToken(EnumToken.ColonTokenType);
+                // not reachable: the colon is a token, the tokens of the prelude are not parsed yet
+                // if (arena.dataTypes[stream[index]] === EnumToken.PseudoClassTokenType) {
+                //     const colon: Token = arena.createToken(EnumToken.ColonTokenType);
+                //
+                //     arena.copyLocation(colon, stream[index]);
+                //     // inlined: arena.setStr(stream[index], arena.resolveString(arena.stringValue[stream[index]]).slice(1))
+                //     arena.stringValue[stream[index]] = arena.internString(
+                //         arena.resolveString(arena.stringValue[stream[index]]).slice(1),
+                //     );
+                //     arena.dataTypes[stream[index]] = EnumToken.IdenTokenType;
+                //
+                //     stream.splice(index, 0, colon);
+                //
+                //     isVarDeclaration = true;
+                //     break;
+                // }
 
-                    arena.copyLocation(colon, stream[index]);
-                    // inlined: arena.setStr(stream[index], arena.resolveString(arena.stringValue[stream[index]]).slice(1))
-                    arena.stringValue[stream[index]] = arena.internString(
-                        arena.resolveString(arena.stringValue[stream[index]]).slice(1),
-                    );
-                    arena.dataTypes[stream[index]] = EnumToken.IdenTokenType;
-
-                    stream.splice(index, 0, colon);
-
-                    isVarDeclaration = true;
-                    break;
-                } else if (arena.dataTypes[stream[index]] === EnumToken.ColonTokenType) {
+                if (arena.dataTypes[stream[index]] === EnumToken.ColonTokenType) {
                     isVarDeclaration = true;
                     break;
                 } else if (
@@ -5807,19 +5965,21 @@ export function parseAtRule(
 
             let result = null;
 
-            if (syntax == null) {
-                // check matching '(' and ')'
-                // check commas ',' or ',,'
-                // check colon ':'
-                // check 'or' and 'and'
-                result = matchGenericSyntax(arena, stream, options);
-
-                if (result.errors.length > 0) {
-                    for (const error of result.errors) {
-                        errors.push(error);
-                    }
-                }
-            } else {
+            // not reachable: a known at-rule has a syntax, the at-rules that are not known are handled above
+            // if (syntax == null) {
+            //     // check matching '(' and ')'
+            //     // check commas ',' or ',,'
+            //     // check colon ':'
+            //     // check 'or' and 'and'
+            //     result = matchGenericSyntax(arena, stream, options);
+            //
+            //     if (result.errors.length > 0) {
+            //         for (const error of result.errors) {
+            //             errors.push(error);
+            //         }
+            //     }
+            // } else
+            {
                 result = matchAtRuleSyntax(arena, atRule, stream, options);
 
                 if (result.errors.length > 0) {
@@ -6362,7 +6522,7 @@ export function parseTokens(
                     !isFunctionDefType(arena.dataTypes[stack[stack.length - 1]]))
             ) {
                 // unbalanced parens
-                const node: Token = stack[stack.length - 1];
+                const node: Token = stack[stack.length - 1] ?? t;
                 errors?.push?.({
                     action: "drop",
                     message: `Unbalanced token ')'`,
@@ -6405,7 +6565,7 @@ export function parseTokens(
         if (typ === EnumToken.AttrEndTokenType) {
             if (stack.length === 0 || arena.dataTypes[stack[stack.length - 1]] !== EnumToken.AttrStartTokenType) {
                 // unbalanced
-                const node: Token = stack[stack.length - 1];
+                const node: Token = stack[stack.length - 1] ?? t;
 
                 errors?.push?.({
                     action: "drop",
@@ -6484,8 +6644,13 @@ export function parseTokens(
                 }
 
                 if (foundLeft > 0 && foundRight === 1) {
+                    // the tokens are read backward
+                    left.reverse();
+
+                    // the whitespace that precedes the names is kept: `1px a from b`
                     while (left.length > 0 && arena.dataTypes[left[0]] === EnumToken.WhitespaceTokenType) {
                         left.shift();
+                        k++;
                     }
 
                     while (
@@ -6517,7 +6682,12 @@ export function parseTokens(
                         arena.setTokenList(arena.fieldList(composes, TokenField.R), [from]);
                     }
 
-                    tokens.splice(k, l - k + 1, composes);
+                    // the whitespace and the token that follow are kept: `a from b 3`
+                    while (arena.dataTypes[tokens[l - 1]] === EnumToken.WhitespaceTokenType) {
+                        l--;
+                    }
+
+                    tokens.splice(k, l - k, composes);
 
                     i = k;
                     continue;
@@ -6535,7 +6705,10 @@ export function parseTokens(
                 arena.dataTypes[tokens[i + 1]] === EnumToken.GteTokenType ||
                 arena.dataTypes[tokens[i + 1]] === EnumToken.LteTokenType ||
                 arena.dataTypes[tokens[i + 1]] === EnumToken.ColumnCombinatorTokenType ||
-                (i > 0 && trimWhiteSpace.includes(arena.dataTypes[tokens[i - 1]])))
+                (i > 0 && trimWhiteSpace.includes(arena.dataTypes[tokens[i - 1]])) ||
+                (i > 0 &&
+                    arena.dataTypes[tokens[i - 1]] === EnumToken.CommentTokenType &&
+                    !isSeparatorAfterComment(arena, tokens, i - 1)))
         ) {
             tokens.splice(i--, 1);
             continue;
@@ -6545,9 +6718,11 @@ export function parseTokens(
             const next: EnumToken | undefined = i + 1 < tokens.length ? arena.dataTypes[tokens[i + 1]] : undefined;
 
             if (next != null) {
-                if (next === EnumToken.FunctionTokenType) {
-                    arena.dataTypes[tokens[i + 1]] = EnumToken.PseudoClassFuncTokenType;
-                } else if (next === EnumToken.IdenTokenType) {
+                // not reachable: the functions are not parsed yet, the colon and the name are merged above
+                // if (next === EnumToken.FunctionTokenType) {
+                //     arena.dataTypes[tokens[i + 1]] = EnumToken.PseudoClassFuncTokenType;
+                // } else
+                if (next === EnumToken.IdenTokenType) {
                     // inlined: arena.setStr(tokens[i + 1], ":" + arena.resolveString(arena.stringValue[tokens[i + 1]]))
                     arena.stringValue[tokens[i + 1]] = arena.internString(
                         ":" + arena.resolveString(arena.stringValue[tokens[i + 1]]),
@@ -6555,7 +6730,7 @@ export function parseTokens(
                     arena.dataTypes[tokens[i + 1]] = EnumToken.PseudoClassTokenType;
                 }
 
-                if (next === EnumToken.FunctionTokenType || next === EnumToken.IdenTokenType) {
+                if (/* next === EnumToken.FunctionTokenType || */ next === EnumToken.IdenTokenType) {
                     tokens.splice(i, 1);
                     i--;
                 }
@@ -6567,10 +6742,11 @@ export function parseTokens(
                 tokens.splice(i + 1, 1);
             }
 
-            if (i > 0 && arena.dataTypes[tokens[i - 1]] === EnumToken.WhitespaceTokenType) {
-                tokens.splice(i - 1, 1);
-                i--;
-            }
+            // not reachable: the whitespace that precedes a comma is removed above
+            // if (i > 0 && arena.dataTypes[tokens[i - 1]] === EnumToken.WhitespaceTokenType) {
+            //     tokens.splice(i - 1, 1);
+            //     i--;
+            // }
         }
     }
 

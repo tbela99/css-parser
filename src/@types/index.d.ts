@@ -676,7 +676,8 @@ export declare interface ParserSourceMapOptions {
      */
     sourcemap?: boolean | "inline";
     /**
-     * Input source map
+     * Input source map: an object, its JSON, a `data:` URL, or the path or the URL of a `.map` file. The path is relative
+     * to the working directory. The file is loaded by the async functions, it is ignored by the sync functions
      */
     inputSourceMap?: SourceMapObject | string;
 }

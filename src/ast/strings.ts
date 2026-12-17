@@ -71,6 +71,10 @@ export const enum StringFlag {
      * `composes`, `--foo`, `-ms-flex-pack`, `justify-content` (see `dropFastDuplicate()`)
      */
     SpecialDeclaration = 5,
+    /**
+     * a selector or the prelude of an at-rule that may contain a comment (see `stripComments()`)
+     */
+    Comment = 6,
 }
 
 /**

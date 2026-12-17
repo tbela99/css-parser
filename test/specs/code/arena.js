@@ -449,6 +449,32 @@ h1 { font-size: 2em }
             }
         });
 
+        it("parseString() reports the closing tokens that are not balanced", function () {
+            for (const [css, message] of [["a)", "Unbalanced token ')'"], ["a]", "Unbalanced token ']'"]]) {
+                const errors = [];
+                const { tokens } = parseString(css, null, errors);
+
+                expect(errors.map((error) => error.message)).deep.equals([message]);
+                // the error is the closing token
+                expect(errors[0].node).equals(tokens[1]);
+            }
+        });
+
+        it("parseString() parses the value of composes", function () {
+            for (const [css, types, expected = css] of [
+                ["b from global", ["ComposesSelectorNodeType"]],
+                ['a --b from "x.css"', ["ComposesSelectorNodeType"]],
+                ["1px a b from c, d", ["LengthTokenType", "WhitespaceTokenType", "ComposesSelectorNodeType", "CommaTokenType", "IdenTokenType"], "1px a b from c,d"],
+                ["a from b 3", ["ComposesSelectorNodeType", "WhitespaceTokenType", "NumberTokenType"]],
+                ["a from 3", ["IdenTokenType", "WhitespaceTokenType", "IdenTokenType", "WhitespaceTokenType", "NumberTokenType"]],
+            ]) {
+                const { arena, tokens } = parseString(css);
+
+                expect(tokens.map((token) => arena.dataTypes[token])).deep.equals(types.map((type) => EnumToken[type]));
+                expect(tokens.map((token) => renderToken(arena, token)).join("")).equals(expected);
+            }
+        });
+
         it("parseString() adds the parse errors to the errors argument", function () {
             const errors = [];
             const arena = new AstArena();
@@ -679,6 +705,19 @@ h1 { font-size: 2em }
             expect(mapping[second]).equals(0);
             expect(other.arena.current).to.be.below(before);
             expect(render(other.arena, other.ast).code).equals(".a{color:red}.c{color:green}");
+        });
+
+        it("the arena of a non ascii utf-8 css is transferable #19", async function () {
+            const source = `.a{content:"é 😀";color:red}.b{width:1px}${" ".repeat(100)}`;
+            const result = await parse(new TextEncoder().encode(source), { minify: false });
+            const expected = render(result.arena, result.ast).code;
+            const location = result.arena.getLocation(result.arena.getChildAt(result.ast, 1));
+            const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
+            const message = structuredClone({ ast: result.ast, properties, transferables }, { transfer: transferables });
+            const copy = AstArena.fromTransferableArenaObjects(message.properties, message.transferables);
+
+            expect(render(copy, message.ast).code).equals(expected);
+            expect(copy.getLocation(copy.getChildAt(message.ast, 1))).deep.equals(location);
         });
 
         it("the arena is transferable #19", async function () {

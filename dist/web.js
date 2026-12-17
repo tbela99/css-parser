@@ -17,7 +17,7 @@ import { setStreamSize, responseSize, isCssInput } from './parser/input.js';
 import { matchUrl, resolve, dirname } from './fs/resolve.js';
 import { ResponseType } from './types.js';
 import { SourceFile } from './parser/source.js';
-import { validateSyncArguments, parseResult } from './utils/sync.js';
+import { validateSyncArguments, loadInputSourceMap, parseResult } from './utils/sync.js';
 import { renderFeatures, resolveFeatures } from './parser/feature-options.js';
 export { minify } from './ast/minify.js';
 export { convertColor } from './syntax/color/color.js';
@@ -114,9 +114,10 @@ function render(arena, data, options = {}, mapping) {
         ...options,
         resolve,
         dirname,
-        cwd: (options.cwd ?? self.location.pathname.endsWith("/"))
-            ? self.location.pathname
-            : dirname(self.location.pathname),
+        cwd: options.cwd ??
+            (self.location.pathname.endsWith("/")
+                ? self.location.pathname
+                : dirname(self.location.pathname)),
     }, mapping);
 }
 /**
@@ -144,6 +145,8 @@ function parseSync(...args) {
         options = args[1];
     }
     else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
         const { input, ...opt } = args[0];
         options = opt;
         // the inputs of an array are merged into the stylesheet of the first input
@@ -232,9 +235,10 @@ function parseSyncStream(stream, options) {
     Object.assign(options, {
         resolve,
         dirname,
-        cwd: (options.cwd ?? self.location.pathname.endsWith("/"))
-            ? self.location.pathname
-            : dirname(self.location.pathname),
+        cwd: options.cwd ??
+            (self.location.pathname.endsWith("/")
+                ? self.location.pathname
+                : dirname(self.location.pathname)),
     });
     options.src = resolve(options.src, options.cwd).relative;
     // the inputs merged into the stylesheet
@@ -276,6 +280,8 @@ function transformSync(...args) {
         options = args[1];
     }
     else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
         const { input, ...opt } = args[0];
         // @ts-ignore
         options = opt;
@@ -388,9 +394,10 @@ async function parseStream(stream, options) {
         load: options.load ?? load,
         resolve,
         dirname,
-        cwd: (options.cwd ?? self.location.pathname.endsWith("/"))
-            ? self.location.pathname
-            : dirname(self.location.pathname),
+        cwd: options.cwd ??
+            (self.location.pathname.endsWith("/")
+                ? self.location.pathname
+                : dirname(self.location.pathname)),
     });
     options.src = resolve(options.src, options.cwd).relative;
     // the inputs merged into the stylesheet
@@ -406,9 +413,13 @@ async function parseStream(stream, options) {
     options.parseInfo = createParseInfo(stream, options.source);
     return doParse(stream instanceof ReadableStream
         ? new Tokenizer(options.parseInfo, stream).tokenizeStream()
-        : new Tokenizer(options.parseInfo), options).then((result) => options.module == null && options.inputSourceMap == null && !options.sourcemap
-        ? result
-        : parseResult(result, options));
+        : new Tokenizer(options.parseInfo), options).then(async (result) => {
+        if (options.module == null && options.inputSourceMap == null && !options.sourcemap) {
+            return result;
+        }
+        await loadInputSourceMap(result, options);
+        return parseResult(result, options);
+    });
 }
 /**
  * Transform CSS

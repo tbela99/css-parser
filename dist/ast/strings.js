@@ -79,6 +79,10 @@ var StringFlag;
      * `composes`, `--foo`, `-ms-flex-pack`, `justify-content` (see `dropFastDuplicate()`)
      */
     StringFlag[StringFlag["SpecialDeclaration"] = 5] = "SpecialDeclaration";
+    /**
+     * a selector or the prelude of an at-rule that may contain a comment (see `stripComments()`)
+     */
+    StringFlag[StringFlag["Comment"] = 6] = "Comment";
 })(StringFlag || (StringFlag = {}));
 /**
  * values derived from the strings computed once per string id, see {@link StringTable.derived}

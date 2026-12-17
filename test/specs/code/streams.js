@@ -78,5 +78,91 @@ export function run(describe, expect, it, transform, parse) {
 
             expect(error?.message).equals("stopped");
         });
+
+        // a stream is read by blocks of 64 KB
+        const filler = `/*${" ".repeat(70000)}*/`;
+
+        function chunks(list, onRead = () => {}) {
+            let index = 0;
+
+            return new ReadableStream(
+                {
+                    pull(controller) {
+                        onRead(index);
+
+                        if (index === list.length) {
+                            controller.close();
+                            return;
+                        }
+
+                        controller.enqueue(new TextEncoder().encode(list[index++]));
+                    },
+                },
+                { highWaterMark: 0 },
+            );
+        }
+
+        const blocks = [`.a{color:red}}{x{${filler}`, `y:1}${filler}`, `}.b{color:${filler}`, "blue}"];
+
+        it("an invalid block is read from several chunks", async function () {
+            const result = await transform(chunks(blocks));
+
+            expect(result.code).equals(".a{color:red}.b{color:blue}");
+            expect(result.errors.map((error) => error.message)).deep.equals(["invalid block"]);
+        });
+
+        it("aborted while parsing the chunks", async function () {
+            for (let abortAt = 1; abortAt < blocks.length; abortAt++) {
+                const controller = new AbortController();
+                let error = null;
+
+                try {
+                    await transform(
+                        chunks(blocks, (index) => {
+                            if (index === abortAt) {
+                                controller.abort(new Error("stopped"));
+                            }
+                        }),
+                        { signal: controller.signal },
+                    );
+                } catch (e) {
+                    error = e;
+                }
+
+                expect(error?.message).equals("stopped");
+            }
+        });
+
+        it("aborted while reading the second input", async function () {
+            const controller = new AbortController();
+            let error = null;
+
+            try {
+                await transform({
+                    input: [".a{color:red}", chunks([".b{color:blue}"], () => controller.abort(new Error("stopped")))],
+                    signal: controller.signal,
+                });
+            } catch (e) {
+                error = e;
+            }
+
+            expect(error?.message).equals("stopped");
+        });
+
+        it("the size of a response is its content length", async function () {
+            const { fetch } = globalThis;
+
+            for (const headers of [{}, { "content-length": "13" }, { "content-length": "foo" }, { "content-length": "5", "content-encoding": "gzip" }]) {
+                globalThis.fetch = async () => new Response(".a{color:red}", { headers });
+
+                try {
+                    const result = await transform({ file: "https://example.com/a.css", asStream: true });
+
+                    expect(result.code).equals(".a{color:red}");
+                } finally {
+                    globalThis.fetch = fetch;
+                }
+            }
+        });
     });
 }

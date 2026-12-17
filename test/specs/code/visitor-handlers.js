@@ -90,5 +90,21 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 ".z{color:red;width:1px}@media print{.z{color:blue}}",
             );
         });
+
+        it("null and invalid handlers #9", async function () {
+            for (const key of ["Declaration", "IdenTokenType", "All"]) {
+                for (const value of [null, "foo"]) {
+                    await check(() => ({ [key]: value }), css, [`doParse: visitor.${key} is not a valid key name`]);
+                }
+            }
+        });
+
+        it("the handlers of a node type are visitors #10", function () {
+            return check(() => ({ StyleSheetNodeType: { Declaration: { color: rename("fill") } } }), ".a{fill:red;width:1px}@media print{.b{fill:blue}}");
+        });
+
+        it("invalid list of results #11", function () {
+            return check(() => ({ Declaration: () => ["foo"] }), css, [invalidResult, invalidResult, invalidResult]);
+        });
     });
 }

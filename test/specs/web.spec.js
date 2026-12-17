@@ -20,10 +20,6 @@ async function readFile(path) {
 //
 // run(describe, expect, transform, parse, render);
 for (const [name, test] of Object.entries(tests)) {
-    if (name === "sourceMap") {
-        continue;
-    }
-
     test.run(
         describe,
         expect,

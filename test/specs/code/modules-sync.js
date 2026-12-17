@@ -2,6 +2,22 @@ import { ModuleScopeEnumOptions, ModuleCaseTransformEnum } from '../../../dist/a
 
 // [css, expected output, { options, errors, mapping, throws }]: the errors are empty unless they are specified
 const tests = [
+    // @scope
+    ['@scope (.a){.a{color:red}}', '@scope (.a_r8cl1){.a_r8cl1{color:red}}', { options: { module: true }, mapping: {"a": "a_r8cl1"} }],
+    ['@scope (.a .b) to (:scope > .c){.b{color:red}}', '@scope (.a_r8cl1 .b_qx1aq) to (:scope>.c_pmqzf){.b_qx1aq{color:red}}', { options: { module: true }, mapping: {"a": "a_r8cl1", "b": "b_qx1aq", "c": "c_pmqzf"} }],
+    ['@scope (:is(.a, .b):not(.c:hover)) to (#x, div){.a{color:red}}', '@scope (:is(.a_r8cl1,.b_qx1aq):not(.c_pmqzf:hover)) to (#x,div){.a_r8cl1{color:red}}', { options: { module: true }, mapping: {"a": "a_r8cl1", "b": "b_qx1aq", "c": "c_pmqzf"} }],
+    ['@scope (:global .a .b) to (.c){.a{color:red}}', '@scope (.a .b) to (.c_pmqzf){.a_r8cl1{color:red}}', { options: { module: true }, mapping: {"a": "a_r8cl1", "c": "c_pmqzf"} }],
+    ['@scope (:global(.a) .b) to (:local(.d)){.a{color:red}}', '@scope (.a .b_qx1aq) to (.d_obfo4){.a_r8cl1{color:red}}', { options: { module: true }, mapping: {"a": "a_r8cl1", "b": "b_qx1aq", "d": "d_obfo4"} }],
+    ['@scope (.a.b) to (#aabbcc .c){.a{color:red}}', '@scope (.a_r8cl1.b_qx1aq) to (#aabbcc .c_pmqzf){.a_r8cl1{color:red}}', { options: { module: true }, mapping: {"a": "a_r8cl1", "b": "b_qx1aq", "c": "c_pmqzf"} }],
+    ['.p{@scope (& > .x) to (& .y){.z{color:red}}}', '@scope (.p_cnr0g>.x_u7bk0) to (.p_cnr0g .y_tw09p){.z_slpye{color:red}}', { options: { module: true }, mapping: {"p": "p_cnr0g", "x": "x_u7bk0", "y": "y_tw09p", "z": "z_slpye"} }],
+    [':global .p{@scope (& > .x) to (.y){& .z{color:red}}}', '@scope (.p>.x) to (.y_tw09p){.p .z{color:red}}', { options: { module: true }, mapping: {"y": "y_tw09p"} }],
+    // the whitespace next to a comment
+    [':not(.a/*x*/ .b) .c{color:red}', ':not(.a_r8cl1/*x*/ .b_qx1aq) .c_pmqzf{color:red}', { options: { module: true, removeComments: false }, mapping: {"a": "a_r8cl1", "b": "b_qx1aq", "c": "c_pmqzf"} }],
+    // an id that looks like a color
+    ['#ff0000{color:red}:not(#aabbcc) .a{color:blue}', '#ff0000{color:red}:not(#aabbcc) .a_r8cl1{color:blue}', { options: { module: true }, mapping: {"a": "a_r8cl1"} }],
+    ['#abc{color:red}', '#abc{color:red}', { options: { module: ModuleScopeEnumOptions.Pure } }],
+    ['@scope (.a){.b{color:red}}', '@scope (.a){.b{color:red}}', { options: { module: ModuleScopeEnumOptions.Global }, mapping: {"a": "a", "b": "b"} }],
+    ['@scope (div){.b{color:red}}', '@scope (div){.b_qx1aq{color:red}}', { options: { module: ModuleScopeEnumOptions.Pure }, mapping: {"b": "b_qx1aq"} }],
     [".button-a{color:red}.fooBar{color:blue}", ".button-a_o15eu{color:red}.fooBar_ncgp5{color:blue}", { options: { module: ModuleCaseTransformEnum.CamelCase }, mapping: {"buttonA": "button-a_o15eu", "fooBar": "fooBar_ncgp5"} }],
     [".button-a{color:red}.fooBar{color:blue}", ".button-a_o15eu{color:red}.fooBar_ncgp5{color:blue}", { options: { module: { naming: ModuleCaseTransformEnum.CamelCase } }, mapping: {"buttonA": "button-a_o15eu", "fooBar": "fooBar_ncgp5"} }],
     [".button-a{color:red}.fooBar{color:blue}", ".buttonA_o15eu{color:red}.fooBar_ncgp5{color:blue}", { options: { module: ModuleCaseTransformEnum.CamelCaseOnly }, mapping: {"buttonA": "buttonA_o15eu", "fooBar": "fooBar_ncgp5"} }],
@@ -33,6 +49,14 @@ const tests = [
     [".a{composes:btn big from global;color:blue}", ".a_r8cl1{color:blue}", { options: { module: true }, mapping: {"a": "a_r8cl1 btn big"} }],
     [".a{composes:btn from foo;color:blue}", ".a_r8cl1{color:blue}", { options: { module: true }, errors: ["composes 'foo' is not supported"], mapping: {"a": "a_r8cl1"} }],
     [".a{composes:;color:blue}", ".a_r8cl1{color:blue}", { options: { module: true }, errors: ["declaration value missing"], mapping: {"a": "a_r8cl1"} }],
+    [".a{composes:3;color:blue}", ".a_r8cl1{color:blue}", { options: { module: true }, errors: ["composes is empty"], mapping: {"a": "a_r8cl1"} }],
+    [".a{composes:/* */;color:blue}", ".a_r8cl1{color:blue}", { options: { module: true }, errors: ["composes is empty"], mapping: {"a": "a_r8cl1"} }],
+    [".a{composes:from foo;color:blue}", ".a_r8cl1{color:blue}", { options: { module: true }, errors: ["composes is empty"], mapping: {"a": "a_r8cl1"} }],
+    [".a{composes:b from 3;color:blue}", ".a_r8cl1{color:blue}", { options: { module: true }, errors: ["composes '3' is not supported"], mapping: {"a": "a_r8cl1"} }],
+    [".a{composes:b, red!important;color:blue}", ".a_r8cl1{color:blue}", { options: { module: true }, mapping: {"a": "a_r8cl1 b_qx1aq red_nsw5l", "b": "b_qx1aq", "red": "red_nsw5l"} }],
+    [".a{composes:red --b from global;color:blue}", ".a_r8cl1{color:blue}", { options: { module: true }, mapping: {"a": "a_r8cl1 red --b"} }],
+    ["@font-face{composes:b;font-family:x}", "@font-face{font-family:x}", { options: { module: true }, mapping: {"b": "b_qx1aq"} }],
+    [".a-b{color:red}", ".a-b_spt2i{color:red}", { options: { module: { naming: 0 } }, mapping: {"a-b": "a-b_spt2i"} }],
     [".t{width:1px}.a{@media print{composes:t;color:blue}}", ".t_yfjs8{width:1px}@media print{.a_r8cl1{color:blue}}", { options: { module: true }, mapping: {"t": "t_yfjs8", "a": "a_r8cl1 t_yfjs8"} }],
     ["@value c: red;.a{color:red}", ".a_r8cl1{color:red}", { options: { module: true }, mapping: {"a": "a_r8cl1"} }],
     ["@value blue from nothing;.a{color:red}", ".a_r8cl1{color:red}", { options: { module: true }, errors: ["could not resolve @value import from 'nothing'"], mapping: {"a": "a_r8cl1"} }],
