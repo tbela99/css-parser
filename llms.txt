@@ -32,11 +32,14 @@
 - render(arena, ast, options): renders an arena-backed AST and returns a result containing code.
 - transform(css, options): async API that parses and renders; returns code with the parse result.
 - transformSync(css, options): synchronous equivalent of transform().
+- bundle(input, options): async API that merges css files into one stylesheet, in order, and resolves their `@import` at-rules. It is transform() with `resolveImport` on by default (`options.resolveImport ?? true`) and returns the same result. input is a file path or url, an array of files, or the options of transform(): `bundle(['reset.css', 'app.css'], {beautify: true})`. A string or an array is a list of files, never css: css text is passed with `{input}` (`bundle({input: [css1, css2]})`). There is no synchronous version.
 - arena.walk(ast, filter): traverses node IDs; filters receive (arena, id).
 - parseString(arena, css) or parseString(css): parses value tokens into the supplied arena or a new one; returns {arena, tokens} (it returned the tokens before 2.5.0).
 - parseDeclarations(arena, css) or parseDeclarations(css): parses declarations into the supplied arena or a new one; returns {arena, nodes}. The detached nodes are added to a rule with arena.appendChildren(rule, ...nodes). The old order parseDeclarations(css, arena) is deprecated and logs a warning.
 - Color distance: isOkLabClose(arena, a, b) (alpha included, CSS Color 4 comparison), hdr1ColorDistance(arena, a, b) (deltaE ITP of CSS Color HDR 1) and isHDR1ColorClose(arena, a, b, threshold = 1).
 - parse() and transform() also accept input objects for files and readable streams.
+- `input` and `file` accept arrays: the inputs are parsed in order and merged into one stylesheet (`transform({file: ['a.css', 'b.css']})`, `transformSync({input: [css1, css2]})`). Each input keeps its own source; `stats.inputs` holds the stats of the inputs after the first. An `@import` is only valid in the first input unless `resolveImport` is set.
+- `arena.appendText(css)` / `arena.appendFile(file)`: parses css with the options of the arena's stylesheet (the arena keeps a copy of the options of the last parse/transform call) and appends its nodes to the stylesheet. The css is processed on its own, like a separate `parse()` call. Both return a promise of a `ParseResult` whose `ast` is the stylesheet.
 - The package is ES module only. Entry points are @tbela99/css-parser, @tbela99/css-parser/node, and @tbela99/css-parser/web.
 
 ## Arena-based AST
@@ -76,9 +79,6 @@ worker.onmessage = ({data}) => {
 - Generate source maps and handle advanced color functions and conversions, including the HDR colors of CSS Color HDR 1 (ictcp(), jzazbz(), jzczhz(), the rec2100-pq, rec2100-hlg and rec2100-linear color spaces), converted without loss through xyz-d65.
 
 ## Feature flags
-- `input` and `file` accept arrays: the inputs are parsed in order and merged into one stylesheet (`transform({file: ['a.css', 'b.css']})`, `transformSync({input: [css1, css2]})`). each input keeps its own source; `stats.inputs` holds the stats of the inputs after the first. an `@import` is only valid in the first input unless `resolveImport` is set.
-- `bundle(input, options?)`: `transform()` with `resolveImport` on by default (`options.resolveImport ?? true`); `input` is a file, an array of files or the options of `transform()`. a string or an array is a list of files, never css: css text is passed with `{input}` (`bundle({input: [css1, css2]})`).
-- `arena.appendText(css)` / `arena.appendFile(file)`: parse css with the options of the arena's stylesheet (the arena keeps a copy of the options of the last parse/transform call) and append its nodes to the stylesheet. the css is processed on its own, like a separate `parse()` call. both return a promise of a `ParseResult` whose `ast` is the stylesheet.
 - The features are the flags of the `features` option (the `Features` enum), combined with `|` and removed with `& ~`: `features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES`, `features: Features.ALL & ~Features.EXPAND_NESTING_RULES`.
 - `Features.DEFAULT`: COMPUTE_CALC_EXPRESSION, COMPUTE_SHORTHAND, COMPUTE_TRANSFORM, OPTIMIZE_SELECTORS, MINIFY_AST, REMOVE_EMPTY_RULES (deprecated alias REMOVE_EMPTY), REMOVE_CHARSET, REMOVE_DUPLICATE_DECLARATIONS. `Features.ALL` sets every flag except LOWER_HDR_COLORS and KEEP_MIXINS, `Features.NONE` none.
 - Other flags: EXPAND_NESTING_RULES, EXPAND_IF_SYNTAX (deprecated alias IF_SYNTAX), MIXINS, REMOVE_PREFIXES, LOWER_HDR_COLORS (opt-in, not part of DEFAULT nor ALL: renders a fallback declaration converted to `hdrColorType` before each declaration that contains an HDR color), INLINE_CSS_VARIABLES, INLINE_CUSTOM_MEDIA (replaces the `@custom-media` queries used by `@media` with their definition: `@custom-media --modern (color), (hover); @media (--modern) and (width > 1024px)` is `@media ((color) or (hover)) and (width>1024px)`; the definitions in scope are the ones before the rule in its first ancestor at-rule or the stylesheet; circular references are invalid; the inlined definitions are replaced with a comment), KEEP_MIXINS.
@@ -103,7 +103,7 @@ console.log(render(arena, ast).code);
 console.log(errors, stats);
 ```
 
-For one-step parsing and output generation, use `transform()` or `transformSync()` and read `result.code`.
+For one-step parsing and output generation, use `transform()` or `transformSync()` and read `result.code`. To merge files and their imports, use `await bundle([...files])`.
 
 ## Important behavior notes
 - parse(), parseSync(), transform() and transformSync() are lenient by default and preserve unknown constructs unless configured otherwise (see "Validation and lenient options").

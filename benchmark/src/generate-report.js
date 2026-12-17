@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { minifiers } from "./minifiers.js";
 import { fixtures } from "./fixtures.js";
+import { apiSection, apiStyle } from "../api/report.js";
 
 const resultsDir = fileURLToPath(new URL("../results/", import.meta.url));
 
@@ -109,6 +110,9 @@ for (const m of ranked) {
     bodyRows += `</tr>\n`;
 }
 
+// the comparison of the builds (npm run api): the tabs are written when it ran
+const api = apiSection();
+
 const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -202,10 +206,36 @@ const html = `<!DOCTYPE html>
   .sort button.active { background: #1f3a5f; color: #c9d1d9; border-color: #388bfd; }
   .sort button.active.asc::after { content: " \\25B2"; }
   .sort button.active.desc::after { content: " \\25BC"; }
-</style>
+
+  /* the tabs: one panel is visible */
+  .tabs { display: flex; gap: 0.3rem; margin: 1rem 0; border-bottom: 1px solid #30363d; }
+  .tabs button {
+    background: none;
+    color: #8b949e;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    padding: 0.5rem 0.9rem;
+    font: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .tabs button:hover { color: #c9d1d9; }
+  .tabs button:focus-visible { outline: 2px solid #388bfd; outline-offset: -2px; }
+  .tabs button[aria-selected="true"] { color: #c9d1d9; border-bottom-color: #388bfd; font-weight: 600; }
+  [role="tabpanel"][hidden] { display: none; }
+${apiStyle}</style>
 </head>
 <body>
-<h1>CSS Minification Benchmark</h1>
+<h1>CSS Benchmark</h1>
+${
+    api == null
+        ? ""
+        : `<div class="tabs" role="tablist" aria-label="Benchmarks">
+  <button type="button" role="tab" id="tab-parsers" aria-controls="parsers" aria-selected="true">Parsers</button>
+  <button type="button" role="tab" id="tab-visitors" aria-controls="visitors" aria-selected="false" tabindex="-1">Visitors</button>
+</div>`
+}
+<div id="parsers"${api == null ? "" : ' role="tabpanel" aria-labelledby="tab-parsers"'}>
 <div class="table-wrapper">
 <table>
   <thead>
@@ -216,9 +246,16 @@ const html = `<!DOCTYPE html>
   </tbody>
 </table>
 </div>
+<div class="meta">Generated: ${new Date().toUTCString()}
+Node: ${process.version}
+Platform: ${process.platform} ${process.arch}
+Bench engine: Vitest bench (tinybench) -- time-boxed to 300ms per (file x library) with a 5-iteration floor
+</div>
+</div>
+${api == null ? "" : `<div id="visitors" role="tabpanel" aria-labelledby="tab-visitors" hidden>\n${api}\n</div>`}
 <script>
   // a click highlights the row (a second click removes the highlight). the links keep their behavior
-  document.querySelector("tbody").addEventListener("click", (event) => {
+  document.querySelector("#parsers tbody").addEventListener("click", (event) => {
     if (event.target.closest("a") == null) {
       event.target.closest("tr")?.classList.toggle("selected");
     }
@@ -226,7 +263,7 @@ const html = `<!DOCTYPE html>
 
   // a click on a sort button sorts the rows by the time or the size of its column, from the smallest. a second click
   // reverses the order. the rows without a value stay last
-  document.querySelector("thead").addEventListener("click", (event) => {
+  document.querySelector("#parsers thead").addEventListener("click", (event) => {
     const button = event.target.closest(".sort button");
 
     if (button == null) {
@@ -236,7 +273,7 @@ const html = `<!DOCTYPE html>
     const ascending = !(button.classList.contains("active") && button.classList.contains("asc"));
     const column = Number(button.dataset.column);
     const key = button.dataset.key;
-    const tbody = document.querySelector("tbody");
+    const tbody = document.querySelector("#parsers tbody");
     // equal values are sorted by the other metric of the column: the size in the same order, the time from the
     // fastest whatever the order of the sizes (the fastest comes first when the sizes are equal)
     const other = key === "time" ? "size" : "time";
@@ -270,12 +307,49 @@ const html = `<!DOCTYPE html>
 
     button.classList.add("active", ascending ? "asc" : "desc");
   });
+
+  // the tabs: the url fragment (#visitors) selects a tab, the arrow keys move between the tabs
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const select = (id) => {
+    for (const tab of tabs) {
+      const selected = tab.getAttribute("aria-controls") === id;
+
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+    }
+  };
+  const selectFragment = () => {
+    const id = location.hash.slice(1);
+
+    select(tabs.some((tab) => tab.getAttribute("aria-controls") === id) ? id : "parsers");
+  };
+
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => {
+      const id = tab.getAttribute("aria-controls");
+
+      select(id);
+      // replaced: the page does not scroll to the panel
+      history.replaceState(null, "", "#" + id);
+    });
+    tab.addEventListener("keydown", (event) => {
+      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+
+      if (step !== 0) {
+        const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
+
+        next.focus();
+        next.click();
+      }
+    });
+  }
+
+  if (tabs.length > 0) {
+    addEventListener("hashchange", selectFragment);
+    selectFragment();
+  }
 </script>
-<div class="meta">Generated: ${new Date().toUTCString()}
-Node: ${process.version}
-Platform: ${process.platform} ${process.arch}
-Bench engine: Vitest bench (tinybench) -- time-boxed to 300ms per (file x library) with a 5-iteration floor
-</div>
 </body>
 </html>
 `;

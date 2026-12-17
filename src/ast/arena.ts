@@ -2773,6 +2773,16 @@ export class Arena {
 }
 
 /**
+ * constructor of the plain nodes: the engine reserves the space of the properties added later in the objects created by
+ * a constructor, not in the object literals. the prototype is `Object.prototype`: they are plain objects
+ */
+const PlainNode = function (this: { typ: EnumToken }, typ: EnumToken): void {
+    this.typ = typ;
+} as unknown as new (typ: EnumToken) => { typ: EnumToken };
+
+PlainNode.prototype = Object.prototype;
+
+/**
  * Css ast arena: ast nodes and value tokens.
  *
  * The node data is read and written with the methods of the arena ({@link getType}, {@link getName},
@@ -3547,7 +3557,7 @@ export class AstArena extends Arena {
             return this.tokenToObject(id);
         }
 
-        const node: PlainAstNode = { typ };
+        const node: PlainAstNode = new PlainNode(typ);
 
         switch (typ) {
             case EnumToken.StyleSheetNodeType:
@@ -3573,7 +3583,7 @@ export class AstArena extends Arena {
                 node.nam = this.resolveString(this.name[id]);
                 node.val = [];
 
-                for (const token of this.tokens(id)) {
+                for (let token = this.firstToken[id]; token !== 0; token = this.nextSibling[token]) {
                     node.val.push(this.tokenToObject(token));
                 }
                 break;
@@ -3582,7 +3592,7 @@ export class AstArena extends Arena {
         if (flags & EnumAstNodeStatus.HasChildren) {
             node.chi = [];
 
-            for (const child of this.children(id)) {
+            for (let child = this.firstChild[id]; child !== 0; child = this.nextSibling[child]) {
                 node.chi.push(this.toPlainObject(child) as PlainAstNode);
             }
         }
@@ -3598,7 +3608,7 @@ export class AstArena extends Arena {
         if ((flags & EnumAstNodeStatus.HasValues) === 0 && this.firstToken[id] !== 0) {
             node.tokens = [];
 
-            for (const token of this.tokens(id)) {
+            for (let token = this.firstToken[id]; token !== 0; token = this.nextSibling[token]) {
                 node.tokens.push(this.tokenToObject(token));
             }
         }
@@ -3624,7 +3634,7 @@ export class AstArena extends Arena {
      */
     tokenToObject(id: number): PlainToken {
         const typ: EnumToken = this.dataTypes[id];
-        const token: Record<string, any> = { typ };
+        const token: Record<string, any> = new PlainNode(typ);
 
         if (this.name[id] !== 0) {
             token.nam = this.resolveString(this.name[id]);
@@ -3663,7 +3673,7 @@ export class AstArena extends Arena {
         if (this.firstToken[id] !== 0) {
             const tokens: PlainToken[] = [];
 
-            for (const child of this.tokens(id)) {
+            for (let child = this.firstToken[id]; child !== 0; child = this.nextSibling[child]) {
                 tokens.push(this.tokenToObject(child));
             }
 
@@ -3688,7 +3698,7 @@ export class AstArena extends Arena {
 
                 const values: PlainToken[] = [];
 
-                for (const child of this.tokens(list)) {
+                for (let child = this.firstToken[list]; child !== 0; child = this.nextSibling[child]) {
                     values.push(this.tokenToObject(child));
                 }
 

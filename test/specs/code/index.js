@@ -75,3 +75,4 @@ export * as arenaTree from './arena-tree.js';
 export * as visitorHandlers from './visitor-handlers.js';
 export * as streams from './streams.js';
 export * as nestingSelectors from './nesting-selectors.js';
+export * as callbacks from './callbacks.js';

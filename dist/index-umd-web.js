@@ -50590,6 +50590,14 @@
         }
     }
     /**
+     * constructor of the plain nodes: the engine reserves the space of the properties added later in the objects created by
+     * a constructor, not in the object literals. the prototype is `Object.prototype`: they are plain objects
+     */
+    const PlainNode = function (typ) {
+        this.typ = typ;
+    };
+    PlainNode.prototype = Object.prototype;
+    /**
      * Css ast arena: ast nodes and value tokens.
      *
      * The node data is read and written with the methods of the arena ({@link getType}, {@link getName},
@@ -51225,7 +51233,7 @@
             if (!isNodeObjectType(typ)) {
                 return this.tokenToObject(id);
             }
-            const node = { typ };
+            const node = new PlainNode(typ);
             switch (typ) {
                 case exports.EnumToken.StyleSheetNodeType:
                     break;
@@ -51245,14 +51253,14 @@
                 default:
                     node.nam = this.resolveString(this.name[id]);
                     node.val = [];
-                    for (const token of this.tokens(id)) {
+                    for (let token = this.firstToken[id]; token !== 0; token = this.nextSibling[token]) {
                         node.val.push(this.tokenToObject(token));
                     }
                     break;
             }
             if (flags & exports.EnumAstNodeStatus.HasChildren) {
                 node.chi = [];
-                for (const child of this.children(id)) {
+                for (let child = this.firstChild[id]; child !== 0; child = this.nextSibling[child]) {
                     node.chi.push(this.toPlainObject(child));
                 }
             }
@@ -51264,7 +51272,7 @@
             }
             if ((flags & exports.EnumAstNodeStatus.HasValues) === 0 && this.firstToken[id] !== 0) {
                 node.tokens = [];
-                for (const token of this.tokens(id)) {
+                for (let token = this.firstToken[id]; token !== 0; token = this.nextSibling[token]) {
                     node.tokens.push(this.tokenToObject(token));
                 }
             }
@@ -51285,7 +51293,7 @@
          */
         tokenToObject(id) {
             const typ = this.dataTypes[id];
-            const token = { typ };
+            const token = new PlainNode(typ);
             if (this.name[id] !== 0) {
                 token.nam = this.resolveString(this.name[id]);
             }
@@ -51323,7 +51331,7 @@
             }
             if (this.firstToken[id] !== 0) {
                 const tokens = [];
-                for (const child of this.tokens(id)) {
+                for (let child = this.firstToken[id]; child !== 0; child = this.nextSibling[child]) {
                     tokens.push(this.tokenToObject(child));
                 }
                 if (typ === exports.EnumToken.DeclarationNodeType ||
@@ -51342,7 +51350,7 @@
                         continue;
                     }
                     const values = [];
-                    for (const child of this.tokens(list)) {
+                    for (let child = this.firstToken[list]; child !== 0; child = this.nextSibling[child]) {
                         values.push(this.tokenToObject(child));
                     }
                     token[key] = isSingle ? (values[0] ?? null) : values;
