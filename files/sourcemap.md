@@ -35,6 +35,29 @@ const result = await transform(css, {
 console.log(result.map.toJSON());
 ```
 
+### Parsing and rendering
+
+The `sourcemap` and `inputSourceMap` options are read by `render()`, `transform()` and `transformSync()`. `parse()` and
+`parseSync()` ignore them: they always keep the location of the nodes, the source map is generated when the ast is
+rendered.
+
+```ts
+
+import {parseSync, render} from '@tbela99/css-parser';
+
+const {arena, ast} = parseSync('a{color:red}\nb{color:blue}', {src: 'style.css'});
+let result = render(arena, ast, {sourcemap: true});
+
+console.log(result.map.toJSON().sources);
+// [ 'style.css' ]
+
+// the input source map is passed to render()
+result = render(arena, ast, {sourcemap: true, inputSourceMap: {version: 3, sources: ['style.scss'], names: [], mappings: 'AAAA;AACA'}});
+
+console.log(result.map.toJSON().sources);
+// [ 'style.scss' ]
+```
+
 ### Input sourcemap
 
 When the input CSS comes from another tool, pass its source map with the `inputSourceMap` option: the generated positions
@@ -70,9 +93,9 @@ console.log(result.map.find(1, 19)[0].slice(0, 3));
 // [ 'button.scss', 6, 3 ]
 ```
 
-The source map can also be a file: a path or a URL that ends with `.map`. Loading a file is asynchronous: the async
-functions load it, the sync functions ignore it. A source map object, its JSON and a `data:` URL do not need to be loaded:
-the sync functions use them too. If the file cannot be loaded, the error is logged and the CSS is rendered without it.
+The source map can also be a file: a path or a URL that ends with `.map`. Loading a file is asynchronous: `transform()`
+loads it, `render()` and `transformSync()` ignore it. A source map object, its JSON and a `data:` URL do not need to be
+loaded: `render()` and `transformSync()` use them too. If the file cannot be loaded, the error is logged and the CSS is rendered without it.
 
 With the `inputSourceMap` option, the path is relative to the working directory (the `cwd` option):
 

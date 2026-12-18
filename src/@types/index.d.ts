@@ -672,12 +672,15 @@ export declare interface MergedInput {
  */
 export declare interface ParserSourceMapOptions {
     /**
-     * Include sourcemap in the ast. Sourcemap info is always generated
+     * Generate a source map, `"inline"` appends it to the css as a `sourceMappingURL` comment. used by `render()`,
+     * `transform()` and `transformSync()`: `parse()` and `parseSync()` ignore it, they always keep the location of the
+     * nodes
      */
     sourcemap?: boolean | "inline";
     /**
      * Input source map: an object, its JSON, a `data:` URL, or the path or the URL of a `.map` file. The path is relative
-     * to the working directory. The file is loaded by the async functions, it is ignored by the sync functions
+     * to the working directory. Read with {@link sourcemap} by `render()`, `transform()` and `transformSync()`: `parse()`
+     * and `parseSync()` ignore it. The file is loaded by `transform()`, it is ignored by `render()` and `transformSync()`
      */
     inputSourceMap?: SourceMapObject | string;
 }
@@ -1030,6 +1033,12 @@ export declare interface RenderOptions {
      * Generate sourcemap object. 'inline' will embed it in the css
      */
     sourcemap?: boolean | "inline";
+    /**
+     * Input source map of the stylesheet, read with {@link sourcemap}: an object, its JSON or a `data:` URL. The source
+     * map of a `sourceMappingURL` comment that ends the stylesheet is read when it is a `data:` URL. A `.map` file is
+     * not loaded: `transform()` loads it
+     */
+    inputSourceMap?: SourceMapObject | string;
     /**
      * Indention string
      */

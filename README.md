@@ -15,8 +15,8 @@ dependencies. Every stylesheet is parsed into a typed AST, a reliable base for t
 - **Smaller output**: on the 12 stylesheets of the
   [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), the output is 11.3% smaller than
   lightningcss and 15.4% smaller than esbuild.
-- **As fast as lightningcss when speed matters**: in `fastMode`, the native build processes the benchmark in 57.8 ms,
-  lightningcss in 57.9 ms and esbuild in 112.2 ms. Its output is 4.2% smaller than lightningcss.
+- **As fast as lightningcss when speed matters**: in `fastMode`, the native build processes the benchmark in 58.6 ms,
+  lightningcss in 57.0 ms and esbuild in 113.8 ms. Its output is 4.2% smaller than lightningcss.
 - **Complete color support**: CSS Color 4 and 5 (`oklch()`, `lab()`, `color()`, `color-mix()`, relative
   colors, `light-dark()`), and the HDR colors of CSS Color HDR 1, converted without loss and lowered with a
   fallback.
@@ -99,14 +99,14 @@ the benchmark (3.0 MB), total of the median times (Apple M2, Node.js 27):
 
 | Library | Time | Output vs lightningcss |
 |---------|-----:|-----------------------:|
-| lightningcss | 57.9 ms |  |
-| N-API, fastMode | 57.8 ms | -4.2% |
-| WebAssembly, fastMode | 75.1 ms | -4.2% |
-| esbuild | 112.2 ms | +4.9% |
-| N-API | 129.9 ms | **-11.3%** |
-| TypeScript, fastMode | 141.3 ms | -4.2% |
-| WebAssembly | 158.2 ms | **-11.3%** |
-| TypeScript | 278.5 ms | **-11.3%** |
+| lightningcss | 57.0 ms |  |
+| N-API, fastMode | 58.6 ms | -4.2% |
+| WebAssembly, fastMode | 75.9 ms | -4.2% |
+| esbuild | 113.8 ms | +4.9% |
+| N-API | 130.0 ms | **-11.3%** |
+| TypeScript, fastMode | 144.0 ms | -4.2% |
+| WebAssembly | 162.6 ms | **-11.3%** |
+| TypeScript | 286.6 ms | **-11.3%** |
 
 See [Performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) and the
 [full benchmark](https://tbela99.github.io/css-parser/benchmark/index.html).

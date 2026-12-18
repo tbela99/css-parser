@@ -2,13 +2,14 @@ import { keepsZeroUnit } from "../parser/declaration/remap.ts";
 import { colorTypeOf, isHdrColor } from "../syntax/color/utils/color-type.ts";
 import { lowerColor } from "../parser/lowering.ts";
 import { hdrConversionColorType } from "../syntax/constants.ts";
-import type { AstNode, ErrorDescription, RenderOptions, Token } from "../@types/index.d.ts";
+import type { AstNode, ErrorDescription, RenderOptions, SourceMapObject, Token } from "../@types/index.d.ts";
 import { convertColor, getAngle } from "../syntax/color/color.ts";
 import { reduceHexValue } from "../syntax/color/hex.ts";
 import { hasWildCard, isInvalidColor } from "../syntax/color/utils/validate.ts";
 import { ColorType, EnumAstNodeStatus, EnumToken, Features } from "../ast/types.ts";
 import { resolveFeatures } from "../parser/feature-options.ts";
 import { SourceMap } from "./sourcemap.ts";
+import { isSourceMapFile, sourceMappingUrl } from "../utils/sync.ts";
 import {
     anglePrecision,
     pseudoElements,
@@ -135,6 +136,13 @@ class RenderCache {
      * resolved source file names (source maps)
      */
     readonly paths: Record<string, string> = Object.create(null);
+
+    /**
+     * the source of the stylesheet, and its input source map read by {@link rootInputSourceMap}: it is used instead of
+     * the input source map of the source file
+     */
+    inputSourceId: number = -1;
+    inputSourceMap: SourceMap | null = null;
 
     /**
      * @param memo rendered values
@@ -551,6 +559,12 @@ export function doRender(
 
     // estimated from the node to render: the nodes rendered below may be copies
     const capacity: number = outputCapacity(arena, data);
+    // the stylesheet of the node: its last comment may be the url of the input source map
+    let root: AstNode = data;
+
+    while (arena.parents[root] !== 0) {
+        root = arena.parents[root];
+    }
 
     const expandNesting: boolean =
         (options.features! & Features.EXPAND_NESTING_RULES) !== 0 &&
@@ -601,6 +615,10 @@ export function doRender(
 
     // the generated css is written to the buffer. its size is estimated from the input: it should not grow
     const writer: Writer = new Writer(capacity);
+
+    if (sourcemaps != null) {
+        rootInputSourceMap(arena, root, options, cache);
+    }
 
     if (mapping != null) {
         let code: string = "";
@@ -680,6 +698,48 @@ export function doRender(
 }
 
 /**
+ * read the input source map of the stylesheet (the first source of the arena): the option `inputSourceMap` (an object,
+ * its JSON or a `data:` URL), or the `data:` URL of the `sourceMappingURL` comment that ends the stylesheet. a `.map`
+ * file is not loaded: `transform()` loads it and passes its content as the option. without them, the input source map of
+ * the source file is used (an arena imported with its source maps)
+ * @param arena
+ * @param root the stylesheet of the rendered node
+ * @param options
+ * @param cache
+ *
+ * @internal
+ */
+function rootInputSourceMap(arena: AstArena, root: AstNode, options: RenderOptions, cache: RenderCache): void {
+    const source: SourceFile | undefined =
+        arena.sources.length > 0 ? (options.sourcesMap ?? arena.sourceFiles).get(arena.sources[0]) : undefined;
+
+    if (source == null) {
+        return;
+    }
+
+    let map: SourceMapObject | string | null | undefined = options.inputSourceMap;
+
+    // the file of the option is not loaded: the comment is read instead
+    if (map == null || isSourceMapFile(map)) {
+        map = arena.dataTypes[root] === EnumToken.StyleSheetNodeType ? sourceMappingUrl(arena, root) : null;
+
+        // the url of a file is loaded by transform()
+        if (!map?.startsWith("data:")) {
+            map = null;
+        }
+    }
+
+    if (map != null) {
+        try {
+            cache.inputSourceMap = new SourceMap(map);
+            cache.inputSourceId = source.id;
+        } catch (error) {
+            console.error({ error });
+        }
+    }
+}
+
+/**
  * Update source map
  * @param arena
  * @param node
@@ -704,7 +764,8 @@ function updateSourceMap(
         // the sources of the parse, or the source files of the arena
         const sourcesMap: Map<number, SourceFile> = options.sourcesMap ?? arena.sourceFiles;
         const source = sourcesMap.get(srcId) as SourceFile;
-        const inputSourceMap = source.getInputSourceMap();
+        const inputSourceMap: SourceMap | null =
+            srcId === cache.inputSourceId ? cache.inputSourceMap : source.getInputSourceMap();
         let start: number = arena.getSpanStart(node);
 
         // the location of an at-rule follows `@`

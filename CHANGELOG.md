@@ -2,41 +2,28 @@
 
 # v2.6.0
 
-This release bundles multiple inputs, minifies the conditions of the at-rules, introduces 17 features and fixes 87 bugs.
+This release bundles multiple inputs, minifies the conditions of the at-rules, introduces 21 features, 1 performance improvement and fixes 87 bugs.
 
-- **Faster visitor and walker callbacks**: they run significantly faster in napi and wasm.
 - **Feature flags**: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX` and `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases of `Features.EXPAND_IF_SYNTAX`, `Features.LOWER_HDR_COLORS` and `Features.REMOVE_EMPTY_RULES`.
 - **Multiple inputs and bundling**: `input` and `file` accept arrays, merged into one stylesheet. `bundle()` merges files with the imports resolved by default, and `arena.appendText()` / `arena.appendFile()` append css to a parsed stylesheet.
 - **Custom media queries**: the new flag `Features.INLINE_CUSTOM_MEDIA` replaces the `@custom-media` queries used by the `@media` rules with their definition.
 - **Smaller output in fast mode**: `fastMode` drops the duplicate declarations and renames the Internet Explorer 10 flexbox properties. bootstrap 4 is 4.1% smaller (160,131 bytes → 153,541 bytes).
+- **Faster plain objects**: `arena.toPlainObject()` of tailwind 2.0.4 takes 33.6 ms instead of 45.7 ms and uses 6% less memory.
+- **Visitors**: the `Value` visitor visits the tokens of the values, and the value of a visitor key can be an array of handlers.
 - **Shorter conditions**: the conditions of `@media`, `@container`, `@supports`, `@when`, `@else` and `@import` are minified, in fast mode too: `not (width <= 1024px)` is `(width>1024px)`.
 
 ## Performance
 
-Medians with tailwind 2.0.4 (3.6 MB) on an Apple M2, Node.js 27 (`npm run api` in `benchmark/`).
+Medians with tailwind 2.0.4 (3.6 MB) on an Apple M2, Node.js 27 (`npm run api` in `benchmark/`). The performance of
+the Rust port is on the [performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) page.
 
-- [x] arena: `arena.toPlainObject()` is faster: 32.8 ms instead of 45.7 ms, 6% less memory
-- [x] walkers (Rust port): `arena.walk()` and `arena.walkValues()` no longer call Rust for every node:
-
-| walker | TypeScript | N-API before | N-API after | WebAssembly before | WebAssembly after |
-| --- | --: | --: | --: | --: | --: |
-| `walk()` | 0.6 ms | 28 ms | 0.9 ms | 31.7 ms | 0.9 ms |
-| `walk()`, empty filter | 0.7 ms | 60.5 ms | 0.9 ms | 64 ms | 1.3 ms |
-| `walk({attributes: true})` | 3.5 ms | 109.5 ms | 6.9 ms | 142.4 ms | 6.6 ms |
-| `walkValues()` of every declaration | 5.4 ms | 102.3 ms | 6.2 ms | 117 ms | 6.6 ms |
-| `walkValues()` of every declaration, empty filter | 6.4 ms | 181.6 ms | 6.2 ms | 199 ms | 6.6 ms |
-
-- [x] visitors (Rust port): the arguments and results of the visitors are no longer encoded. time added to `parseSync()`:
-
-| visitor | TypeScript | N-API before | N-API after | WebAssembly before | WebAssembly after |
-| --- | --: | --: | --: | --: | --: |
-| `Declaration`, empty | 14 ms | 27 ms | 6 ms | 24 ms | 3 ms |
-| `Declaration`, reads the name | 15 ms | 52 ms | 11 ms | 50 ms | 11 ms |
-| `Rule`, reads the selector | 15 ms | 42 ms | 7 ms | 37 ms | 13 ms |
-| `All`, every node and token | 47 ms | 146 ms | 38 ms | 116 ms | 19 ms |
+- [x] arena: `arena.toPlainObject()` is faster: 33.6 ms instead of 45.7 ms, 6% less memory
 
 ## Feature
 - [x] added visitors and walkers benchmark comparing ts, napi and wasm performance.
+- [x] visitors: `Value` visits the tokens of the values (declaration values, at-rule preludes and their tokens), not the nodes. `All` and a function named `visitor` visit every node and token. `Value` takes the same forms as `All`: a function, a named function, an array, `{type: WalkerEvent.Enter, handler}`
+- [x] visitors: the value of a key can be an array of handlers: `{Declaration: [handler, {color: handler}, {type: WalkerEvent.Leave, handler}]}`
+- [x] source maps: `render()` reads the input source map: the `inputSourceMap` option or the `data:` url of the `sourceMappingURL` comment that ends the stylesheet. `parse()` and `parseSync()` ignore `sourcemap` and `inputSourceMap`
 - [x] inputs: `input` and `file` accept arrays, merged into one stylesheet: `transform({file: ['a.css', 'b.css']})`
 - [x] bundle: `bundle(input, options?)` is `transform()` with `resolveImport` on by default: `bundle(['a.css', 'b.css'])`
 - [x] arena: `arena.appendText(css)` and `arena.appendFile(file)` parse css with the options of the stylesheet and append it to the stylesheet
@@ -128,7 +115,7 @@ Medians with tailwind 2.0.4 (3.6 MB) on an Apple M2, Node.js 27 (`npm run api` i
 - [x] source maps: the mappings were wrong from the third mapping of a line for the browsers and the other tools: all the rules of a minified css. `SourceMap` also read the source maps of the other tools incorrectly
 - [x] source maps: the generated positions were wrong after a comment or an at-rule without a block (`@layer a;`), and the original position of an at-rule was the character that follows `@`
 - [x] source maps: the file of an input source map (`/*# sourceMappingURL=style.css.map */`) was loaded after the css was rendered: it was ignored. the async functions wait for the file
-- [x] source maps: `inputSourceMap: 'style.css.map'` threw a JSON error. the path or the url of a `.map` file is loaded by the async functions, it is ignored by the sync functions
+- [x] source maps: `inputSourceMap: 'style.css.map'` threw a JSON error. the path or the url of a `.map` file is loaded by `transform()`, it is ignored by `render()` and `transformSync()`
 - [x] source maps: the non-ASCII characters of a base64 input source map were not decoded: `é.css` was `Ã©.css`
 - [x] web: the option `cwd` was ignored in the browsers: the directory of the page was used
 - [x] `parseSync()` and `transformSync()` returned an empty stylesheet when the input is a promise: `transformSync(readFile('a.css'))`. they throw an error, like for the async callbacks

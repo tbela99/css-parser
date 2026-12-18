@@ -31490,32 +31490,6 @@
     }
 
     /**
-     * convert angle to degrees (in place)
-     * @param arena
-     * @param angle
-     * @returns
-     */
-    function toDegrees(arena, angle) {
-        switch (arena.resolveString(arena.unit[angle])) {
-            // case "deg":
-            //     return angle;
-            case "rad":
-                arena.numericValue[angle] *= 180 / Math.PI;
-                arena.unit[angle] = arena.internString("deg");
-                return angle;
-            case "grad":
-                arena.numericValue[angle] *= 0.9;
-                arena.unit[angle] = arena.internString("deg");
-                return angle;
-            case "turn":
-                arena.numericValue[angle] *= 360;
-                arena.unit[angle] = arena.internString("deg");
-                return angle;
-        }
-        return angle;
-    }
-
-    /**
      * match url
      */
     const matchUrl = /^(https?:)?\/\//;
@@ -31755,6 +31729,157 @@
             result = "/" + result;
         }
         return result || (isAbsolute ? "/" : ".");
+    }
+
+    /**
+     * response type
+     */
+    exports.ResponseType = void 0;
+    (function (ResponseType) {
+        /**
+         * return text
+         */
+        ResponseType[ResponseType["Text"] = 0] = "Text";
+        /**
+         * return a readable stream
+         */
+        ResponseType[ResponseType["ReadableStream"] = 1] = "ReadableStream";
+        /**
+         * return an arraybuffer
+         */
+        ResponseType[ResponseType["ArrayBuffer"] = 2] = "ArrayBuffer";
+        /**
+         * return a json object
+         */
+        ResponseType[ResponseType["JSON"] = 3] = "JSON";
+    })(exports.ResponseType || (exports.ResponseType = {}));
+
+    /**
+     * true if an input source map is the path or the url of a `.map` file
+     * @param map
+     * @private
+     */
+    function isSourceMapFile(map) {
+        return typeof map === "string" && map.endsWith(".map") && !map.startsWith("data:");
+    }
+    /**
+     * the url of the source map of the css: the comment that ends the stylesheet. null when there is none
+     * @param arena
+     * @param ast the stylesheet
+     * @private
+     */
+    function sourceMappingUrl(arena, ast) {
+        const token = arena.lastChild[ast];
+        return token !== 0 &&
+            arena.dataTypes[token] === exports.EnumToken.CommentTokenType &&
+            arena.startsWith(token, "val", "/*# sourceMappingURL=")
+            ? arena.resolveString(arena.stringValue[token]).slice(21, -2).trim()
+            : null;
+    }
+    /**
+     * load the file of the input source map of {@link transform}, the other source maps are read by `render()`:
+     *
+     * - `inputSourceMap: "style.css.map"`: the path is relative to the working directory
+     * - the comment that ends the css, `sourceMappingURL=style.css.map`: the url is relative to the css
+     *
+     * an error is logged, the css is rendered without the file
+     * @param result
+     * @param options
+     * @returns the source map, null when there is no file to load
+     * @private
+     */
+    async function loadInputSourceMap(result, options) {
+        let url;
+        let directory = options.cwd;
+        if (!options.sourcemap) {
+            return null;
+        }
+        if (isSourceMapFile(options.inputSourceMap)) {
+            url = options.inputSourceMap;
+        }
+        else {
+            url = options.inputSourceMap == null ? sourceMappingUrl(result.arena, result.ast) : null;
+            if (!isSourceMapFile(url)) {
+                return null;
+            }
+            if (options.src) {
+                directory = dirname(options.src);
+            }
+        }
+        try {
+            // a custom loader may return the text of the file
+            return (await options.load(options.resolve(url, directory).absolute, ".", exports.ResponseType.JSON));
+        }
+        catch (error) {
+            console.error({ error });
+            return null;
+        }
+    }
+    /**
+     * parse result
+     * @param result
+     * @param options
+     * @returns
+     * @private
+     */
+    function parseResult(result, options) {
+        if (options.module) {
+            const { revMapping, ...res } = result;
+            return res;
+        }
+        return result;
+    }
+    /**
+     *
+     * @param options
+     * @param prefix
+     * @private
+     */
+    function validateSyncArguments(options, prefix = "options.") {
+        const args = Object.entries(options);
+        let i;
+        for (i = 0; i < args.length; i++) {
+            const [key, value] = args[i];
+            if (value instanceof Promise ||
+                (typeof value === "function" && Object.getPrototypeOf(value).constructor.name === "AsyncFunction")) {
+                throw new Error(`[${prefix + key}]: Async functions are not supported in sync mode. Use parse() or transform() instead.`);
+            }
+            if (value != null &&
+                typeof value === "object" &&
+                // the plain objects (visitors, ...) and the arrays: the class instances (arenas, source files, maps, typed
+                // arrays, ...) are not traversed
+                (Array.isArray(value) ||
+                    Object.getPrototypeOf(value) === Object.prototype ||
+                    Object.getPrototypeOf(value) === null)) {
+                validateSyncArguments(value, prefix + key + ".");
+            }
+        }
+    }
+
+    /**
+     * convert angle to degrees (in place)
+     * @param arena
+     * @param angle
+     * @returns
+     */
+    function toDegrees(arena, angle) {
+        switch (arena.resolveString(arena.unit[angle])) {
+            // case "deg":
+            //     return angle;
+            case "rad":
+                arena.numericValue[angle] *= 180 / Math.PI;
+                arena.unit[angle] = arena.internString("deg");
+                return angle;
+            case "grad":
+                arena.numericValue[angle] *= 0.9;
+                arena.unit[angle] = arena.internString("deg");
+                return angle;
+            case "turn":
+                arena.numericValue[angle] *= 360;
+                arena.unit[angle] = arena.internString("deg");
+                return angle;
+        }
+        return angle;
     }
 
     /**
@@ -32370,6 +32495,12 @@
          */
         paths = Object.create(null);
         /**
+         * the source of the stylesheet, and its input source map read by {@link rootInputSourceMap}: it is used instead of
+         * the input source map of the source file
+         */
+        inputSourceId = -1;
+        inputSourceMap = null;
+        /**
          * @param memo rendered values
          * @param options options the memo is valid for
          */
@@ -32675,6 +32806,11 @@
         options = resolveRenderOptions(options, deprecations);
         // estimated from the node to render: the nodes rendered below may be copies
         const capacity = outputCapacity(arena, data);
+        // the stylesheet of the node: its last comment may be the url of the input source map
+        let root = data;
+        while (arena.parents[root] !== 0) {
+            root = arena.parents[root];
+        }
         const expandNesting = (options.features & exports.Features.EXPAND_NESTING_RULES) !== 0 &&
             (arena.dataTypes[data] === exports.EnumToken.StyleSheetNodeType ||
                 arena.dataTypes[data] === exports.EnumToken.AtRuleNodeType ||
@@ -32713,6 +32849,9 @@
         const cache = new RenderCache(memo ?? renderMemo(arena, options), options);
         // the generated css is written to the buffer. its size is estimated from the input: it should not grow
         const writer = new Writer(capacity);
+        if (sourcemaps != null) {
+            rootInputSourceMap(arena, root, options, cache);
+        }
         if (mapping != null) {
             let code = "";
             if (mapping.importMapping != null) {
@@ -32756,6 +32895,42 @@
         return new RenderResult(writer.bytes(), errors, stats, sourcemap ?? undefined, writer.codeLength);
     }
     /**
+     * read the input source map of the stylesheet (the first source of the arena): the option `inputSourceMap` (an object,
+     * its JSON or a `data:` URL), or the `data:` URL of the `sourceMappingURL` comment that ends the stylesheet. a `.map`
+     * file is not loaded: `transform()` loads it and passes its content as the option. without them, the input source map of
+     * the source file is used (an arena imported with its source maps)
+     * @param arena
+     * @param root the stylesheet of the rendered node
+     * @param options
+     * @param cache
+     *
+     * @internal
+     */
+    function rootInputSourceMap(arena, root, options, cache) {
+        const source = arena.sources.length > 0 ? (options.sourcesMap ?? arena.sourceFiles).get(arena.sources[0]) : undefined;
+        if (source == null) {
+            return;
+        }
+        let map = options.inputSourceMap;
+        // the file of the option is not loaded: the comment is read instead
+        if (map == null || isSourceMapFile(map)) {
+            map = arena.dataTypes[root] === exports.EnumToken.StyleSheetNodeType ? sourceMappingUrl(arena, root) : null;
+            // the url of a file is loaded by transform()
+            if (!map?.startsWith("data:")) {
+                map = null;
+            }
+        }
+        if (map != null) {
+            try {
+                cache.inputSourceMap = new SourceMap(map);
+                cache.inputSourceId = source.id;
+            }
+            catch (error) {
+                console.error({ error });
+            }
+        }
+    }
+    /**
      * Update source map
      * @param arena
      * @param node
@@ -32773,7 +32948,7 @@
             // the sources of the parse, or the source files of the arena
             const sourcesMap = options.sourcesMap ?? arena.sourceFiles;
             const source = sourcesMap.get(srcId);
-            const inputSourceMap = source.getInputSourceMap();
+            const inputSourceMap = srcId === cache.inputSourceId ? cache.inputSourceMap : source.getInputSourceMap();
             let start = arena.getSpanStart(node);
             // the location of an at-rule follows `@`
             if (start > 0 &&
@@ -55981,29 +56156,6 @@
      */
     const streamEncoder = new TextEncoder();
 
-    /**
-     * response type
-     */
-    exports.ResponseType = void 0;
-    (function (ResponseType) {
-        /**
-         * return text
-         */
-        ResponseType[ResponseType["Text"] = 0] = "Text";
-        /**
-         * return a readable stream
-         */
-        ResponseType[ResponseType["ReadableStream"] = 1] = "ReadableStream";
-        /**
-         * return an arraybuffer
-         */
-        ResponseType[ResponseType["ArrayBuffer"] = 2] = "ArrayBuffer";
-        /**
-         * return a json object
-         */
-        ResponseType[ResponseType["JSON"] = 3] = "JSON";
-    })(exports.ResponseType || (exports.ResponseType = {}));
-
     // Alphabet: a-z, A-Z, 0-9, _, -
     const LOWER = "abcdefghijklmnopqrstuvwxyz";
     const DIGITS = "0123456789";
@@ -61574,6 +61726,10 @@
         const allVisitorsHandlers = new Set();
         const preAllVisitorsHandlers = new Set();
         const postAllVisitorsHandlers = new Set();
+        // `Value`: the tokens of the values, not the nodes
+        const valueVisitorsHandlers = new Set();
+        const preValueVisitorsHandlers = new Set();
+        const postValueVisitorsHandlers = new Set();
         const valuesHandlers = new Map();
         const preValuesHandlers = new Map();
         const postValuesHandlers = new Map();
@@ -61594,6 +61750,13 @@
                     }
                     continue;
                 }
+            }
+            // several handlers for a key: `{ Declaration: [handler, { type: WalkerEvent.Enter, handler }] }`
+            if (Array.isArray(value)) {
+                for (const val of value) {
+                    visitors.push([key, val]);
+                }
+                continue;
             }
             if (key in exports.EnumToken) {
                 if (typeof value === "function") {
@@ -61678,9 +61841,13 @@
                     errors.push({ action: "ignore", message: `doParse: visitor.${key} is not a valid key name` });
                 }
             }
-            else if (key === "All" || key === "visitor") {
+            else if (key === "All" || key === "visitor" || key === "Value") {
+                // `Value` visits the tokens of the values, `All` and `visitor` every node and token
+                const [handlers, preHandlers, postHandlers] = key === "Value"
+                    ? [valueVisitorsHandlers, preValueVisitorsHandlers, postValueVisitorsHandlers]
+                    : [allVisitorsHandlers, preAllVisitorsHandlers, postAllVisitorsHandlers];
                 if (typeof value === "function") {
-                    allVisitorsHandlers.add(value);
+                    handlers.add(value);
                 }
                 else if (value != null && typeof value === "object") {
                     if ("type" in value &&
@@ -61688,10 +61855,10 @@
                         typeof value.type == "number" &&
                         (value.type & (exports.WalkerEvent.Enter | exports.WalkerEvent.Leave)) != 0) {
                         if (value.type & exports.WalkerEvent.Enter) {
-                            preAllVisitorsHandlers.add(value.handler);
+                            preHandlers.add(value.handler);
                         }
                         if (value.type & exports.WalkerEvent.Leave) {
-                            postAllVisitorsHandlers.add(value.handler);
+                            postHandlers.add(value.handler);
                         }
                     }
                 }
@@ -61729,8 +61896,20 @@
                 postValuesHandlers.size > 0 ||
                 allVisitorsHandlers.size > 0 ||
                 preAllVisitorsHandlers.size > 0 ||
-                postAllVisitorsHandlers.size > 0,
+                postAllVisitorsHandlers.size > 0 ||
+                valueVisitorsHandlers.size > 0 ||
+                preValueVisitorsHandlers.size > 0 ||
+                postValueVisitorsHandlers.size > 0,
         };
+        if (valueVisitorsHandlers.size > 0) {
+            result.valueVisitorsHandlers = valueVisitorsHandlers;
+        }
+        if (preValueVisitorsHandlers.size > 0) {
+            result.preValueVisitorsHandlers = preValueVisitorsHandlers;
+        }
+        if (postValueVisitorsHandlers.size > 0) {
+            result.postValueVisitorsHandlers = postValueVisitorsHandlers;
+        }
         if (allVisitorsHandlers.size > 0) {
             result.allVisitorsHandlers = allVisitorsHandlers;
         }
@@ -62152,7 +62331,10 @@
             let nodes = [ast];
             let node;
             let nodeType;
-            // push the children of a node or the sub tokens of a value token onto the stack
+            // the node is a token of a value: the tokens are pushed as negative ids
+            let isValue;
+            // push the children of a node or the sub tokens of a value token onto the stack. the tokens are pushed as negative
+            // ids: a comment token and a comment node have the same type
             const enqueue = (node) => {
                 if (arena.flags[node] & exports.EnumAstNodeStatus.HasChildren) {
                     for (let child = arena.lastChild[node]; child !== 0; child = arena.previousSibling[child]) {
@@ -62165,17 +62347,24 @@
                     // at-rule prelude, declaration values or token children. selector tokens are not visited
                     const values = arena.subTokens(node);
                     for (let i = values.length - 1; i >= 0; i--) {
-                        nodes.push(values[i]);
+                        nodes.push(-values[i]);
                     }
                 }
             };
             while (nodes.length > 0) {
                 node = nodes.pop();
+                isValue = node < 0;
+                if (isValue) {
+                    node = -node;
+                }
                 nodeType = arena.dataTypes[node];
                 replacement = null;
                 handlers.length = 0;
                 if (visitors.preAllVisitorsHandlers?.size > 0) {
                     handlers.push(...visitors.preAllVisitorsHandlers);
+                }
+                if (isValue && visitors.preValueVisitorsHandlers != null) {
+                    handlers.push(...visitors.preValueVisitorsHandlers);
                 }
                 genericKey =
                     nodeType === exports.EnumToken.DeclarationNodeType
@@ -62196,6 +62385,9 @@
                         : null;
                 if (visitors.allVisitorsHandlers?.size > 0) {
                     handlers.push(...visitors.allVisitorsHandlers);
+                }
+                if (isValue && visitors.valueVisitorsHandlers != null) {
+                    handlers.push(...visitors.valueVisitorsHandlers);
                 }
                 for (const map of visitors.allHandlers) {
                     // @ts-ignore
@@ -62236,6 +62428,9 @@
                             // }
                         }
                     }
+                }
+                if (isValue && visitors.postValueVisitorsHandlers != null) {
+                    handlers.push(...visitors.postValueVisitorsHandlers);
                 }
                 if (visitors.postAllVisitorsHandlers?.size > 0) {
                     handlers.push(...visitors.postAllVisitorsHandlers);
@@ -63272,7 +63467,10 @@
             let nodes = [ast];
             let node;
             let nodeType;
-            // push the children of a node or the sub tokens of a value token onto the stack
+            // the node is a token of a value: the tokens are pushed as negative ids
+            let isValue;
+            // push the children of a node or the sub tokens of a value token onto the stack. the tokens are pushed as negative
+            // ids: a comment token and a comment node have the same type
             const enqueue = (node) => {
                 if (arena.flags[node] & exports.EnumAstNodeStatus.HasChildren) {
                     for (let child = arena.lastChild[node]; child !== 0; child = arena.previousSibling[child]) {
@@ -63285,17 +63483,24 @@
                     // at-rule prelude, declaration values or token children. selector tokens are not visited
                     const values = arena.subTokens(node);
                     for (let i = values.length - 1; i >= 0; i--) {
-                        nodes.push(values[i]);
+                        nodes.push(-values[i]);
                     }
                 }
             };
             while (nodes.length > 0) {
                 node = nodes.pop();
+                isValue = node < 0;
+                if (isValue) {
+                    node = -node;
+                }
                 nodeType = arena.dataTypes[node];
                 replacement = null;
                 handlers.length = 0;
                 if (visitors.preAllVisitorsHandlers?.size > 0) {
                     handlers.push(...visitors.preAllVisitorsHandlers);
+                }
+                if (isValue && visitors.preValueVisitorsHandlers != null) {
+                    handlers.push(...visitors.preValueVisitorsHandlers);
                 }
                 genericKey =
                     nodeType === exports.EnumToken.DeclarationNodeType
@@ -63316,6 +63521,9 @@
                         : null;
                 if (visitors.allVisitorsHandlers?.size > 0) {
                     handlers.push(...visitors.allVisitorsHandlers);
+                }
+                if (isValue && visitors.valueVisitorsHandlers != null) {
+                    handlers.push(...visitors.valueVisitorsHandlers);
                 }
                 for (const map of visitors.allHandlers) {
                     // @ts-ignore
@@ -63356,6 +63564,9 @@
                             // }
                         }
                     }
+                }
+                if (isValue && visitors.postValueVisitorsHandlers != null) {
+                    handlers.push(...visitors.postValueVisitorsHandlers);
                 }
                 if (visitors.postAllVisitorsHandlers?.size > 0) {
                     handlers.push(...visitors.postAllVisitorsHandlers);
@@ -65756,122 +65967,6 @@
     }
 
     /**
-     * true if an input source map is the path or the url of a `.map` file
-     * @param map
-     * @private
-     */
-    function isSourceMapFile(map) {
-        return typeof map === "string" && map.endsWith(".map") && !map.startsWith("data:");
-    }
-    /**
-     * the url of the source map of the css: the comment that ends it. null when there is none, or when the source map is set
-     * @param result
-     * @param options
-     * @private
-     */
-    function sourceMappingUrl(result, options) {
-        if (!options.sourcemap ||
-            (options.inputSourceMap != null && !isSourceMapFile(options.inputSourceMap)) ||
-            options.source.getInputSourceMap() != null) {
-            return null;
-        }
-        const arena = result.arena;
-        const token = arena.lastChild[result.ast];
-        return token !== 0 &&
-            arena.dataTypes[token] === exports.EnumToken.CommentTokenType &&
-            arena.startsWith(token, "val", "/*# sourceMappingURL=")
-            ? arena.resolveString(arena.stringValue[token]).slice(21, -2).trim()
-            : null;
-    }
-    /**
-     * load the file of the input source map:
-     *
-     * - `inputSourceMap: "style.css.map"`: the path is relative to the working directory
-     * - the comment that ends the css, `sourceMappingURL=style.css.map`: the url is relative to the css
-     *
-     * an error is logged, the css is rendered without the file
-     * @param result
-     * @param options
-     * @private
-     */
-    async function loadInputSourceMap(result, options) {
-        let url;
-        let directory = options.cwd;
-        if (options.sourcemap && isSourceMapFile(options.inputSourceMap)) {
-            url = options.inputSourceMap;
-        }
-        else {
-            url = sourceMappingUrl(result, options);
-            if (!isSourceMapFile(url)) {
-                return;
-            }
-            if (options.src) {
-                directory = dirname(options.src);
-            }
-        }
-        try {
-            const map = await options.load(options.resolve(url, directory).absolute, ".", exports.ResponseType.JSON);
-            // a custom loader may return the text of the file
-            options.source.setInputSourceMap(map);
-        }
-        catch (error) {
-            console.error({ error });
-        }
-    }
-    /**
-     * parse result. process input sourcemap
-     * @param result
-     * @param options
-     * @returns
-     * @private
-     */
-    function parseResult(result, options) {
-        // the path of a file is ignored by the synchronous functions, see loadInputSourceMap()
-        if (options.sourcemap &&
-            options.inputSourceMap != null &&
-            !isSourceMapFile(options.inputSourceMap) &&
-            options.source.getInputSourceMap() == null) {
-            options.source.setInputSourceMap(options.inputSourceMap);
-        }
-        const url = sourceMappingUrl(result, options);
-        // a source map file is loaded by the asynchronous functions, see loadInputSourceMap()
-        if (url?.startsWith("data:")) {
-            options.source.setInputSourceMap(url);
-        }
-        if (options.module) {
-            const { revMapping, ...res } = result;
-            return res;
-        }
-        return result;
-    }
-    /**
-     *
-     * @param options
-     * @param prefix
-     * @private
-     */
-    function validateSyncArguments(options, prefix = "options.") {
-        const args = Object.entries(options);
-        let i;
-        for (i = 0; i < args.length; i++) {
-            const [key, value] = args[i];
-            if (value instanceof Promise ||
-                (typeof value === "function" && Object.getPrototypeOf(value).constructor.name === "AsyncFunction")) {
-                throw new Error(`[${prefix + key}]: Async functions are not supported in sync mode. Use parse() or transform() instead.`);
-            }
-            if (value != null &&
-                typeof value === "object" &&
-                // the plain objects (visitors, ...) and the arrays: the class instances (arenas, source files, maps, typed
-                // arrays, ...) are not traversed
-                (Array.isArray(value) ||
-                    Object.getPrototypeOf(value) === Object.prototype ||
-                    Object.getPrototypeOf(value) === null)) {
-                validateSyncArguments(value, prefix + key + ".");
-            }
-        }
-    }
-
-    /**
      * Version number
      */
     const version = "2.6.0";
@@ -66098,9 +66193,7 @@
         }
         options.parseInfo = createParseInfo(stream, options.source);
         const result = doParseSync(new Tokenizer(options.parseInfo), options);
-        return options.module == null && options.inputSourceMap == null && !options.sourcemap
-            ? result
-            : parseResult(result, options);
+        return options.module == null ? result : parseResult(result, options);
     }
     /**
      * Transform CSS
@@ -66258,13 +66351,7 @@
         options.parseInfo = createParseInfo(stream, options.source);
         return doParse(stream instanceof ReadableStream
             ? new Tokenizer(options.parseInfo, stream).tokenizeStream()
-            : new Tokenizer(options.parseInfo), options).then(async (result) => {
-            if (options.module == null && options.inputSourceMap == null && !options.sourcemap) {
-                return result;
-            }
-            await loadInputSourceMap(result, options);
-            return parseResult(result, options);
-        });
+            : new Tokenizer(options.parseInfo), options).then((result) => (options.module == null ? result : parseResult(result, options)));
     }
     /**
      * Transform CSS
@@ -66316,7 +66403,9 @@
         // the fast mode sets the default value of minify (see fastModeOptions)
         options = { ...(options?.fastMode ? null : { minify: true }), ...options };
         const startTime = performance.now();
-        return parseInput(stream, options).then((parseResult) => {
+        return parseInput(stream, options).then(async (parseResult) => {
+            // the file of the input source map is loaded here, the other input source maps are read by render()
+            const inputSourceMap = await loadInputSourceMap(parseResult, options);
             let mapping = null;
             let importMapping = null;
             if ((typeof options.module === "number" && options.module & exports.ModuleScopeEnumOptions.ICSS) ||
@@ -66327,7 +66416,7 @@
                 importMapping = parseResult.importMapping;
             }
             // ast already expanded by parse
-            const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(options), mapping != null ? { mapping, importMapping } : null);
+            const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(inputSourceMap != null ? { ...options, inputSourceMap } : options), mapping != null ? { mapping, importMapping } : null);
             return new TransformResult(parseResult, rendered, {
                 bytesOut: RenderResult.codeLength(rendered),
                 ...parseResult.stats,

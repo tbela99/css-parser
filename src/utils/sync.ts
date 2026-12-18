@@ -1,8 +1,4 @@
-import type {
-    ParseResult,
-    ParserOptions,
-    SourceMapObject
-} from "../@types/index.d.ts";
+import type { AstNode, ParseResult, ParserOptions, SourceMapObject } from "../@types/index.d.ts";
 import { EnumToken } from "../ast/types.ts";
 import { AstArena } from "../ast/arena.ts";
 import { dirname } from "../fs/resolve.ts";
@@ -13,27 +9,18 @@ import { ResponseType } from "../types.ts";
  * @param map
  * @private
  */
-function isSourceMapFile(map: SourceMapObject | string | null | undefined): map is string {
+export function isSourceMapFile(map: SourceMapObject | string | null | undefined): map is string {
     return typeof map === "string" && map.endsWith(".map") && !map.startsWith("data:");
 }
 
 /**
- * the url of the source map of the css: the comment that ends it. null when there is none, or when the source map is set
- * @param result
- * @param options
+ * the url of the source map of the css: the comment that ends the stylesheet. null when there is none
+ * @param arena
+ * @param ast the stylesheet
  * @private
  */
-function sourceMappingUrl(result: ParseResult, options: ParserOptions): string | null {
-    if (
-        !options.sourcemap ||
-        (options.inputSourceMap != null && !isSourceMapFile(options.inputSourceMap)) ||
-        options.source!.getInputSourceMap() != null
-    ) {
-        return null;
-    }
-
-    const arena: AstArena = result.arena;
-    const token: number = arena.lastChild[result.ast];
+export function sourceMappingUrl(arena: AstArena, ast: AstNode): string | null {
+    const token: number = arena.lastChild[ast];
 
     return token !== 0 &&
         arena.dataTypes[token] === EnumToken.CommentTokenType &&
@@ -43,7 +30,7 @@ function sourceMappingUrl(result: ParseResult, options: ParserOptions): string |
 }
 
 /**
- * load the file of the input source map:
+ * load the file of the input source map of {@link transform}, the other source maps are read by `render()`:
  *
  * - `inputSourceMap: "style.css.map"`: the path is relative to the working directory
  * - the comment that ends the css, `sourceMappingURL=style.css.map`: the url is relative to the css
@@ -51,19 +38,27 @@ function sourceMappingUrl(result: ParseResult, options: ParserOptions): string |
  * an error is logged, the css is rendered without the file
  * @param result
  * @param options
+ * @returns the source map, null when there is no file to load
  * @private
  */
-export async function loadInputSourceMap(result: ParseResult, options: ParserOptions): Promise<void> {
+export async function loadInputSourceMap(
+    result: ParseResult,
+    options: ParserOptions,
+): Promise<SourceMapObject | string | null> {
     let url: string | null;
     let directory: string = options.cwd as string;
 
-    if (options.sourcemap && isSourceMapFile(options.inputSourceMap)) {
+    if (!options.sourcemap) {
+        return null;
+    }
+
+    if (isSourceMapFile(options.inputSourceMap)) {
         url = options.inputSourceMap;
     } else {
-        url = sourceMappingUrl(result, options);
+        url = options.inputSourceMap == null ? sourceMappingUrl(result.arena, result.ast) : null;
 
         if (!isSourceMapFile(url)) {
-            return;
+            return null;
         }
 
         if (options.src) {
@@ -72,40 +67,24 @@ export async function loadInputSourceMap(result: ParseResult, options: ParserOpt
     }
 
     try {
-        const map = await options.load!(options.resolve!(url, directory).absolute, ".", ResponseType.JSON);
-
         // a custom loader may return the text of the file
-        options.source!.setInputSourceMap(map as unknown as SourceMapObject | string);
+        return (await options.load!(options.resolve!(url, directory).absolute, ".", ResponseType.JSON)) as unknown as
+            | SourceMapObject
+            | string;
     } catch (error) {
         console.error({ error });
+        return null;
     }
 }
 
 /**
- * parse result. process input sourcemap
+ * parse result
  * @param result
  * @param options
  * @returns
  * @private
  */
 export function parseResult(result: ParseResult, options: ParserOptions): ParseResult {
-    // the path of a file is ignored by the synchronous functions, see loadInputSourceMap()
-    if (
-        options.sourcemap &&
-        options.inputSourceMap != null &&
-        !isSourceMapFile(options.inputSourceMap) &&
-        options.source!.getInputSourceMap() == null
-    ) {
-        options.source!.setInputSourceMap(options.inputSourceMap);
-    }
-
-    const url: string | null = sourceMappingUrl(result, options);
-
-    // a source map file is loaded by the asynchronous functions, see loadInputSourceMap()
-    if (url?.startsWith("data:")) {
-        options.source!.setInputSourceMap(url);
-    }
-
     if (options.module) {
         const { revMapping, ...res } = result;
         return res as ParseResult;

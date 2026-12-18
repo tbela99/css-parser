@@ -990,6 +990,10 @@ function parseVisitors(
     const allVisitorsHandlers: Set<GenericVisitorHandler<Token>> = new Set();
     const preAllVisitorsHandlers: Set<GenericVisitorHandler<Token>> = new Set();
     const postAllVisitorsHandlers: Set<GenericVisitorHandler<Token>> = new Set();
+    // `Value`: the tokens of the values, not the nodes
+    const valueVisitorsHandlers: Set<GenericVisitorHandler<Token>> = new Set();
+    const preValueVisitorsHandlers: Set<GenericVisitorHandler<Token>> = new Set();
+    const postValueVisitorsHandlers: Set<GenericVisitorHandler<Token>> = new Set();
     const valuesHandlers: Map<EnumToken, Array<GenericVisitorHandler<Token>>> = new Map();
     const preValuesHandlers: Map<EnumToken, Array<GenericVisitorHandler<Token>>> = new Map();
     const postValuesHandlers: Map<EnumToken, Array<GenericVisitorHandler<Token>>> = new Map();
@@ -1021,6 +1025,15 @@ function parseVisitors(
 
                 continue;
             }
+        }
+
+        // several handlers for a key: `{ Declaration: [handler, { type: WalkerEvent.Enter, handler }] }`
+        if (Array.isArray(value)) {
+            for (const val of value) {
+                visitors.push([key, val]);
+            }
+
+            continue;
         }
 
         if (key in EnumToken) {
@@ -1139,9 +1152,15 @@ function parseVisitors(
             } else {
                 errors.push({ action: "ignore", message: `doParse: visitor.${key} is not a valid key name` });
             }
-        } else if (key === "All" || key === "visitor") {
+        } else if (key === "All" || key === "visitor" || key === "Value") {
+            // `Value` visits the tokens of the values, `All` and `visitor` every node and token
+            const [handlers, preHandlers, postHandlers] =
+                key === "Value"
+                    ? [valueVisitorsHandlers, preValueVisitorsHandlers, postValueVisitorsHandlers]
+                    : [allVisitorsHandlers, preAllVisitorsHandlers, postAllVisitorsHandlers];
+
             if (typeof value === "function") {
-                allVisitorsHandlers.add(value);
+                handlers.add(value);
             } else if (value != null && typeof value === "object") {
                 if (
                     "type" in value &&
@@ -1150,11 +1169,11 @@ function parseVisitors(
                     (value!.type & (WalkerEvent.Enter | WalkerEvent.Leave)) != 0
                 ) {
                     if (value!.type & WalkerEvent.Enter) {
-                        preAllVisitorsHandlers.add(value!.handler);
+                        preHandlers.add(value!.handler);
                     }
 
                     if (value!.type & WalkerEvent.Leave) {
-                        postAllVisitorsHandlers.add(value!.handler);
+                        postHandlers.add(value!.handler);
                     }
                 }
             } else {
@@ -1213,8 +1232,23 @@ function parseVisitors(
             postValuesHandlers!.size > 0 ||
             allVisitorsHandlers.size > 0 ||
             preAllVisitorsHandlers.size > 0 ||
-            postAllVisitorsHandlers.size > 0,
+            postAllVisitorsHandlers.size > 0 ||
+            valueVisitorsHandlers.size > 0 ||
+            preValueVisitorsHandlers.size > 0 ||
+            postValueVisitorsHandlers.size > 0,
     } as ParsedVisitorHandlers;
+
+    if (valueVisitorsHandlers.size > 0) {
+        result.valueVisitorsHandlers = valueVisitorsHandlers;
+    }
+
+    if (preValueVisitorsHandlers.size > 0) {
+        result.preValueVisitorsHandlers = preValueVisitorsHandlers;
+    }
+
+    if (postValueVisitorsHandlers.size > 0) {
+        result.postValueVisitorsHandlers = postValueVisitorsHandlers;
+    }
 
     if (allVisitorsHandlers.size > 0) {
         result.allVisitorsHandlers = allVisitorsHandlers;
@@ -1764,8 +1798,11 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         let nodes: AstNode[] | null = [ast];
         let node: AstNode;
         let nodeType: EnumToken;
+        // the node is a token of a value: the tokens are pushed as negative ids
+        let isValue: boolean;
 
-        // push the children of a node or the sub tokens of a value token onto the stack
+        // push the children of a node or the sub tokens of a value token onto the stack. the tokens are pushed as negative
+        // ids: a comment token and a comment node have the same type
         const enqueue = (node: AstNode): void => {
             if (arena.flags[node] & EnumAstNodeStatus.HasChildren) {
                 for (let child = arena.lastChild[node]; child !== 0; child = arena.previousSibling[child]) {
@@ -1782,19 +1819,29 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                 const values: Token[] = arena.subTokens(node);
 
                 for (let i = values.length - 1; i >= 0; i--) {
-                    nodes!.push(values[i]);
+                    nodes!.push(-values[i]);
                 }
             }
         };
 
         while (nodes.length > 0) {
             node = nodes.pop() as AstNode;
+            isValue = node < 0;
+
+            if (isValue) {
+                node = -node;
+            }
+
             nodeType = arena.dataTypes[node];
             replacement = null;
             handlers.length = 0;
 
             if (visitors.preAllVisitorsHandlers?.size! > 0) {
                 handlers.push(...(visitors.preAllVisitorsHandlers! as Set<GenericVisitorHandler<T>>));
+            }
+
+            if (isValue && visitors.preValueVisitorsHandlers != null) {
+                handlers.push(...(visitors.preValueVisitorsHandlers as Set<GenericVisitorHandler<T>>));
             }
 
             genericKey =
@@ -1818,6 +1865,10 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
 
             if (visitors.allVisitorsHandlers?.size! > 0) {
                 handlers.push(...(visitors.allVisitorsHandlers! as Set<GenericVisitorHandler<T>>));
+            }
+
+            if (isValue && visitors.valueVisitorsHandlers != null) {
+                handlers.push(...(visitors.valueVisitorsHandlers as Set<GenericVisitorHandler<T>>));
             }
 
             for (const map of visitors.allHandlers) {
@@ -1862,6 +1913,10 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                         // }
                     }
                 }
+            }
+
+            if (isValue && visitors.postValueVisitorsHandlers != null) {
+                handlers.push(...(visitors.postValueVisitorsHandlers as Set<GenericVisitorHandler<T>>));
             }
 
             if (visitors.postAllVisitorsHandlers?.size! > 0) {
@@ -3231,8 +3286,11 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         let nodes: AstNode[] | null = [ast];
         let node: AstNode;
         let nodeType: EnumToken;
+        // the node is a token of a value: the tokens are pushed as negative ids
+        let isValue: boolean;
 
-        // push the children of a node or the sub tokens of a value token onto the stack
+        // push the children of a node or the sub tokens of a value token onto the stack. the tokens are pushed as negative
+        // ids: a comment token and a comment node have the same type
         const enqueue = (node: AstNode): void => {
             if (arena.flags[node] & EnumAstNodeStatus.HasChildren) {
                 for (let child = arena.lastChild[node]; child !== 0; child = arena.previousSibling[child]) {
@@ -3249,19 +3307,29 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                 const values: Token[] = arena.subTokens(node);
 
                 for (let i = values.length - 1; i >= 0; i--) {
-                    nodes!.push(values[i]);
+                    nodes!.push(-values[i]);
                 }
             }
         };
 
         while (nodes.length > 0) {
             node = nodes.pop() as AstNode;
+            isValue = node < 0;
+
+            if (isValue) {
+                node = -node;
+            }
+
             nodeType = arena.dataTypes[node];
             replacement = null;
             handlers.length = 0;
 
             if (visitors.preAllVisitorsHandlers?.size! > 0) {
                 handlers.push(...(visitors.preAllVisitorsHandlers! as Set<GenericVisitorHandler<T>>));
+            }
+
+            if (isValue && visitors.preValueVisitorsHandlers != null) {
+                handlers.push(...(visitors.preValueVisitorsHandlers as Set<GenericVisitorHandler<T>>));
             }
 
             genericKey =
@@ -3285,6 +3353,10 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
             if (visitors.allVisitorsHandlers?.size! > 0) {
                 handlers.push(...(visitors.allVisitorsHandlers! as Set<GenericVisitorHandler<T>>));
+            }
+
+            if (isValue && visitors.valueVisitorsHandlers != null) {
+                handlers.push(...(visitors.valueVisitorsHandlers as Set<GenericVisitorHandler<T>>));
             }
 
             for (const map of visitors.allHandlers) {
@@ -3329,6 +3401,10 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                         // }
                     }
                 }
+            }
+
+            if (isValue && visitors.postValueVisitorsHandlers != null) {
+                handlers.push(...(visitors.postValueVisitorsHandlers as Set<GenericVisitorHandler<T>>));
             }
 
             if (visitors.postAllVisitorsHandlers?.size! > 0) {

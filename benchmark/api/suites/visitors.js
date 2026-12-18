@@ -38,6 +38,11 @@ export function cases({ parseSync, EnumToken }, css) {
         }),
         "ColorTokenType, empty handler": run({ ColorTokenType: () => void calls++ }),
         "All, every node and token": run({ All: () => void calls++ }),
+        // a function named visitor: the same handlers as All
+        "function visitor(), every node and token": run(function visitor() {
+            calls++;
+        }),
+        "Value, every token of the values": run({ Value: () => void calls++ }),
         "AtRule, replace a node": run({
             AtRule: (arena, id) => {
                 calls++;

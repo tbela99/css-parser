@@ -253,9 +253,7 @@ function parseSyncStream(stream, options) {
     }
     options.parseInfo = createParseInfo(stream, options.source);
     const result = doParseSync(new Tokenizer(options.parseInfo), options);
-    return options.module == null && options.inputSourceMap == null && !options.sourcemap
-        ? result
-        : parseResult(result, options);
+    return options.module == null ? result : parseResult(result, options);
 }
 /**
  * Transform CSS
@@ -413,13 +411,7 @@ async function parseStream(stream, options) {
     options.parseInfo = createParseInfo(stream, options.source);
     return doParse(stream instanceof ReadableStream
         ? new Tokenizer(options.parseInfo, stream).tokenizeStream()
-        : new Tokenizer(options.parseInfo), options).then(async (result) => {
-        if (options.module == null && options.inputSourceMap == null && !options.sourcemap) {
-            return result;
-        }
-        await loadInputSourceMap(result, options);
-        return parseResult(result, options);
-    });
+        : new Tokenizer(options.parseInfo), options).then((result) => (options.module == null ? result : parseResult(result, options)));
 }
 /**
  * Transform CSS
@@ -471,7 +463,9 @@ async function transform(...args) {
     // the fast mode sets the default value of minify (see fastModeOptions)
     options = { ...(options?.fastMode ? null : { minify: true }), ...options };
     const startTime = performance.now();
-    return parseInput(stream, options).then((parseResult) => {
+    return parseInput(stream, options).then(async (parseResult) => {
+        // the file of the input source map is loaded here, the other input source maps are read by render()
+        const inputSourceMap = await loadInputSourceMap(parseResult, options);
         let mapping = null;
         let importMapping = null;
         if ((typeof options.module === "number" && options.module & ModuleScopeEnumOptions.ICSS) ||
@@ -482,7 +476,7 @@ async function transform(...args) {
             importMapping = parseResult.importMapping;
         }
         // ast already expanded by parse
-        const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(options), mapping != null ? { mapping, importMapping } : null);
+        const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(inputSourceMap != null ? { ...options, inputSourceMap } : options), mapping != null ? { mapping, importMapping } : null);
         return new TransformResult(parseResult, rendered, {
             bytesOut: RenderResult.codeLength(rendered),
             ...parseResult.stats,

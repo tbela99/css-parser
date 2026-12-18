@@ -1,5 +1,6 @@
 import type {
     AstNode,
+    SourceMapObject,
     LoadResult,
     MergedInput,
     ParseInputFileOptions,
@@ -432,9 +433,7 @@ function parseSyncStream(stream: CssInput, options: ParserSyncOptions): ParseRes
     options.parseInfo = createParseInfo(stream, options.source);
 
     const result = doParseSync(new Tokenizer(options.parseInfo), options);
-    return options.module == null && options.inputSourceMap == null && !options.sourcemap
-        ? result
-        : parseResult(result, options);
+    return options.module == null ? result : parseResult(result, options);
 }
 
 /**
@@ -767,14 +766,7 @@ async function parseStream(stream: CssInput | ReadableStream<Uint8Array>, option
             ? new Tokenizer(options.parseInfo, stream).tokenizeStream()
             : new Tokenizer(options.parseInfo),
         options,
-    ).then(async (result: ParseResult): Promise<ParseResult> => {
-        if (options.module == null && options.inputSourceMap == null && !options.sourcemap) {
-            return result;
-        }
-
-        await loadInputSourceMap(result, options);
-        return parseResult(result, options);
-    });
+    ).then((result: ParseResult): ParseResult => (options.module == null ? result : parseResult(result, options)));
 }
 
 /**
@@ -915,7 +907,9 @@ export async function transform(
     options = { ...(options?.fastMode ? null : { minify: true }), ...options };
     const startTime: number = performance.now();
 
-    return parseInput(stream, options).then((parseResult: ParseResult) => {
+    return parseInput(stream, options).then(async (parseResult: ParseResult) => {
+        // the file of the input source map is loaded here, the other input source maps are read by render()
+        const inputSourceMap: SourceMapObject | string | null = await loadInputSourceMap(parseResult, options);
         let mapping: Record<string, string> | null = null;
         let importMapping: Record<string, Record<string, string>> | null = null;
 
@@ -933,7 +927,7 @@ export async function transform(
         const rendered: RenderResult = render(
             parseResult.arena,
             parseResult.ast,
-            renderFeatures(options),
+            renderFeatures(inputSourceMap != null ? { ...options, inputSourceMap } : options),
             mapping != null ? { mapping, importMapping } : null,
         );
 

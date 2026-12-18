@@ -18,19 +18,13 @@ function isSourceMapFile(map) {
     return typeof map === "string" && map.endsWith(".map") && !map.startsWith("data:");
 }
 /**
- * the url of the source map of the css: the comment that ends it. null when there is none, or when the source map is set
- * @param result
- * @param options
+ * the url of the source map of the css: the comment that ends the stylesheet. null when there is none
+ * @param arena
+ * @param ast the stylesheet
  * @private
  */
-function sourceMappingUrl(result, options) {
-    if (!options.sourcemap ||
-        (options.inputSourceMap != null && !isSourceMapFile(options.inputSourceMap)) ||
-        options.source.getInputSourceMap() != null) {
-        return null;
-    }
-    const arena = result.arena;
-    const token = arena.lastChild[result.ast];
+function sourceMappingUrl(arena, ast) {
+    const token = arena.lastChild[ast];
     return token !== 0 &&
         arena.dataTypes[token] === EnumToken.CommentTokenType &&
         arena.startsWith(token, "val", "/*# sourceMappingURL=")
@@ -38,7 +32,7 @@ function sourceMappingUrl(result, options) {
         : null;
 }
 /**
- * load the file of the input source map:
+ * load the file of the input source map of {@link transform}, the other source maps are read by `render()`:
  *
  * - `inputSourceMap: "style.css.map"`: the path is relative to the working directory
  * - the comment that ends the css, `sourceMappingURL=style.css.map`: the url is relative to the css
@@ -46,52 +40,44 @@ function sourceMappingUrl(result, options) {
  * an error is logged, the css is rendered without the file
  * @param result
  * @param options
+ * @returns the source map, null when there is no file to load
  * @private
  */
 async function loadInputSourceMap(result, options) {
     let url;
     let directory = options.cwd;
-    if (options.sourcemap && isSourceMapFile(options.inputSourceMap)) {
+    if (!options.sourcemap) {
+        return null;
+    }
+    if (isSourceMapFile(options.inputSourceMap)) {
         url = options.inputSourceMap;
     }
     else {
-        url = sourceMappingUrl(result, options);
+        url = options.inputSourceMap == null ? sourceMappingUrl(result.arena, result.ast) : null;
         if (!isSourceMapFile(url)) {
-            return;
+            return null;
         }
         if (options.src) {
             directory = dirname(options.src);
         }
     }
     try {
-        const map = await options.load(options.resolve(url, directory).absolute, ".", ResponseType.JSON);
         // a custom loader may return the text of the file
-        options.source.setInputSourceMap(map);
+        return (await options.load(options.resolve(url, directory).absolute, ".", ResponseType.JSON));
     }
     catch (error) {
         console.error({ error });
+        return null;
     }
 }
 /**
- * parse result. process input sourcemap
+ * parse result
  * @param result
  * @param options
  * @returns
  * @private
  */
 function parseResult(result, options) {
-    // the path of a file is ignored by the synchronous functions, see loadInputSourceMap()
-    if (options.sourcemap &&
-        options.inputSourceMap != null &&
-        !isSourceMapFile(options.inputSourceMap) &&
-        options.source.getInputSourceMap() == null) {
-        options.source.setInputSourceMap(options.inputSourceMap);
-    }
-    const url = sourceMappingUrl(result, options);
-    // a source map file is loaded by the asynchronous functions, see loadInputSourceMap()
-    if (url?.startsWith("data:")) {
-        options.source.setInputSourceMap(url);
-    }
     if (options.module) {
         const { revMapping, ...res } = result;
         return res;
@@ -125,4 +111,4 @@ function validateSyncArguments(options, prefix = "options.") {
     }
 }
 
-export { loadInputSourceMap, parseResult, validateSyncArguments };
+export { isSourceMapFile, loadInputSourceMap, parseResult, sourceMappingUrl, validateSyncArguments };

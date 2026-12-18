@@ -406,6 +406,54 @@ width: 10px;
             check(await transform(`${css}\n/*# sourceMappingURL=a.css.map */`, { ...options, load, inputSourceMap: map }));
             expect(count).equals(0);
         });
+
+        it("parse() ignores the input source map, render() reads it #9", async function () {
+            const css = "a{color:red}\nb{color:blue}";
+            const map = { version: 3, sources: ["orig.scss"], names: [], mappings: "AAAA;AACA" };
+            const url = `data:application/json;base64,${base64(JSON.stringify(map))}`;
+            const sources = (result, options) =>
+                render(result.arena, result.ast, { sourcemap: true, ...options }).map.toJSON().sources;
+
+            for (const result of [
+                parseSync(css, { src: "style.css" }),
+                await parse(css, { src: "style.css" }),
+                // the options of the source map are ignored by the parser
+                parseSync(css, { src: "style.css", sourcemap: true, inputSourceMap: map }),
+                await parse(css, { src: "style.css", sourcemap: true, inputSourceMap: map }),
+            ]) {
+                // the locations are kept
+                expect(render(result.arena, result.ast, { sourcemap: true }).map.toJSON().mappings).equals("AAAA,YACA");
+                expect(sources(result)).deep.equals(["style.css"]);
+                // an object, its json, a data url
+                expect(sources(result, { inputSourceMap: map })).deep.equals(["orig.scss"]);
+                expect(sources(result, { inputSourceMap: JSON.stringify(map) })).deep.equals(["orig.scss"]);
+                expect(sources(result, { inputSourceMap: url })).deep.equals(["orig.scss"]);
+                // a file is not loaded
+                expect(sources(result, { inputSourceMap: "a.css.map" })).deep.equals(["style.css"]);
+            }
+
+            // the comment that ends the css
+            for (const result of [
+                parseSync(`${css}\n/*# sourceMappingURL=${url} */`, { src: "style.css" }),
+                await parse(`${css}\n/*# sourceMappingURL=${url} */`, { src: "style.css" }),
+            ]) {
+                expect(sources(result)).deep.equals(["orig.scss"]);
+                // the option is used instead
+                expect(sources(result, { inputSourceMap: { ...map, sources: ["other.scss"] } })).deep.equals(["other.scss"]);
+            }
+
+            // the file of the comment is not loaded by parse()
+            let count = 0;
+            await parse(`${css}\n/*# sourceMappingURL=a.css.map */`, {
+                src: "style.css",
+                sourcemap: true,
+                load: async () => {
+                    count++;
+                    return map;
+                },
+            });
+            expect(count).equals(0);
+        });
     });
 
     describe("async arguments of the sync functions", function () {
