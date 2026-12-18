@@ -11,12 +11,12 @@ The library has two APIs, asynchronous and synchronous, to parse and transform C
 
 | Function          | API   | Parses CSS | CSS output | Input                                                       |
 |-------------------|-------|------------|------------|-------------------------------------------------------------|
-| `parse()`         | async | ✅          | ❌          | string, UTF-8 bytes, file url or path, readable stream      |
-| `transform()`     | async | ✅          | ✅          | string, UTF-8 bytes, file url or path, readable stream      |
-| `bundle()`        | async | ✅          | ✅          | file url or path, array of files, options of `transform()` |
+| `parse()`         | async | ✅          | ❌          | string, UTF-8 bytes, file url or path, <br>readable stream      |
+| `transform()`     | async | ✅          | ✅          | string, UTF-8 bytes, file url or path, <br>readable stream      |
+| `bundle()`        | async | ✅          | ✅          | file url or path, array of files, <br>options of `transform()` |
 | `parseSync()`     | sync  | ✅          | ❌          | string, UTF-8 bytes                                         |
 | `transformSync()` | sync  | ✅          | ✅          | string, UTF-8 bytes                                         |
-| `render()`        | sync  | ❌          | ✅          | an ast returned by any of the functions above               |
+| `render()`        | sync  | ❌          | ✅          | an ast returned by any of <br>the functions above               |
 
 - `parse()` and `parseSync()` return the AST, without CSS output: render it with [`render()`](#rendering-an-ast).
 - `transform()` and `transformSync()` parse the CSS **and** return the generated CSS.

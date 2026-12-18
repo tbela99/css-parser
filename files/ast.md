@@ -190,6 +190,7 @@ import {AstArena, parse} from '@tbela99/css-parser';
 
 self.onmessage = async (event) => {
 
+    // the UTF-8 bytes of the css are tokenized without copy or decoding
     const result = await parse(event.data);
     const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
 
@@ -221,7 +222,10 @@ worker.onmessage = (event) => {
     console.debug(render(arena, ast).code); // .foo:hover{color:red}
 };
 
-worker.postMessage('.foo { color: red }');
+// the UTF-8 bytes of the css: their buffer is transferred to the worker
+const css = new TextEncoder().encode('.foo { color: red }');
+
+worker.postMessage(css, [css.buffer]);
 ```
 
 The columns (`arenaColumns`) are typed array views of one buffer: `transferables` holds that buffer (62 bytes per node).
