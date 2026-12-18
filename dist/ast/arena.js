@@ -7,7 +7,7 @@
  */
 import { EnumToken, EnumAstNodeStatus, ColorType } from './types.js';
 import { NodeWalker, ValueWalker } from './walk.js';
-import { ARENA, isNodeObjectType, AstArenaNode, ARENAID } from './arena-node.js';
+import { ARENAID, ARENA, isNodeObjectType, AstArenaNode } from './arena-node.js';
 import { splitRule, expandSelector } from './minify.js';
 import { parseString } from '../parser/parse.js';
 import { renderValue } from '../printer/render.js';

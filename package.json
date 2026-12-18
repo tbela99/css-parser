@@ -101,5 +101,10 @@
     "typedoc-plugin-redirect": "^1.3.0",
     "typedoc-unhoax-theme": "^0.5.3"
   },
-  "sideEffects": false
+  "sideEffects": false,
+  "overrides": {
+    "rollup-plugin-dts": {
+      "rollup": "$rollup"
+    }
+  }
 }

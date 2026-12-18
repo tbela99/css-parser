@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { Features, EnumAstNodeStatus, EnumToken } from '../types.js';
-import { pseudoAliasMap, regMatchLinearGradient, regMatchRadialGradient, funcLike } from '../../syntax/constants.js';
+import { pseudoAliasMap, funcLike, regMatchLinearGradient, regMatchRadialGradient } from '../../syntax/constants.js';
 import { legacyFlexboxValues } from '../../syntax/syntax.js';
 import { splitRule } from '../minify.js';
 import { renderValue } from '../../printer/render.js';
