@@ -373,10 +373,24 @@ h1 { font-size: 2em }
 
         it("parseDeclarations() accepts the deprecated order: the declaration first #12b", async function () {
             const arena = (await parse(".a{color:red}", { minify: false })).arena;
-            const { arena: target, nodes } = parseDeclarations("height: 3px", arena);
+            const warn = console.warn;
+            const warnings = [];
+            let result;
 
-            expect(target).equals(arena);
-            expect(arena.getName(nodes[0])).equals("height");
+            console.warn = (message) => warnings.push(message);
+
+            try {
+                result = parseDeclarations("height: 3px", arena);
+                // the warning is logged once
+                parseDeclarations("height: 3px", arena);
+            } finally {
+                console.warn = warn;
+            }
+
+            expect(warnings.length).equals(1);
+            expect(warnings[0]).contains("parseDeclarations(declaration, arena) is deprecated");
+            expect(result.arena).equals(arena);
+            expect(arena.getName(result.nodes[0])).equals("height");
             expect(parseDeclarations("color: red").arena).not.equals(arena);
         });
 
@@ -432,6 +446,32 @@ h1 { font-size: 2em }
 
             for (const result of [parseString("red", { parseColor: false }), parseString(new AstArena(), "red", { parseColor: false })]) {
                 expect(result.arena.dataTypes[result.tokens[0]]).equals(EnumToken.IdenTokenType);
+            }
+        });
+
+        it("parseString() reports the closing tokens that are not balanced", function () {
+            for (const [css, message] of [["a)", "Unbalanced token ')'"], ["a]", "Unbalanced token ']'"]]) {
+                const errors = [];
+                const { tokens } = parseString(css, null, errors);
+
+                expect(errors.map((error) => error.message)).deep.equals([message]);
+                // the error is the closing token
+                expect(errors[0].node).equals(tokens[1]);
+            }
+        });
+
+        it("parseString() parses the value of composes", function () {
+            for (const [css, types, expected = css] of [
+                ["b from global", ["ComposesSelectorNodeType"]],
+                ['a --b from "x.css"', ["ComposesSelectorNodeType"]],
+                ["1px a b from c, d", ["LengthTokenType", "WhitespaceTokenType", "ComposesSelectorNodeType", "CommaTokenType", "IdenTokenType"], "1px a b from c,d"],
+                ["a from b 3", ["ComposesSelectorNodeType", "WhitespaceTokenType", "NumberTokenType"]],
+                ["a from 3", ["IdenTokenType", "WhitespaceTokenType", "IdenTokenType", "WhitespaceTokenType", "NumberTokenType"]],
+            ]) {
+                const { arena, tokens } = parseString(css);
+
+                expect(tokens.map((token) => arena.dataTypes[token])).deep.equals(types.map((type) => EnumToken[type]));
+                expect(tokens.map((token) => renderToken(arena, token)).join("")).equals(expected);
             }
         });
 
@@ -667,6 +707,19 @@ h1 { font-size: 2em }
             expect(render(other.arena, other.ast).code).equals(".a{color:red}.c{color:green}");
         });
 
+        it("the arena of a non ascii utf-8 css is transferable #19", async function () {
+            const source = `.a{content:"é 😀";color:red}.b{width:1px}${" ".repeat(100)}`;
+            const result = await parse(new TextEncoder().encode(source), { minify: false });
+            const expected = render(result.arena, result.ast).code;
+            const location = result.arena.getLocation(result.arena.getChildAt(result.ast, 1));
+            const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
+            const message = structuredClone({ ast: result.ast, properties, transferables }, { transfer: transferables });
+            const copy = AstArena.fromTransferableArenaObjects(message.properties, message.transferables);
+
+            expect(render(copy, message.ast).code).equals(expected);
+            expect(copy.getLocation(copy.getChildAt(message.ast, 1))).deep.equals(location);
+        });
+
         it("the arena is transferable #19", async function () {
             const result = await parse(css, { minify: false });
             const arena = result.arena;
@@ -740,6 +793,32 @@ h1 { font-size: 2em }
             expect(baseCopy).not.to.be.instanceOf(AstArena);
             expect(baseCopy.dataTypes[2]).equals(EnumToken.CommentTokenType);
             expect(baseCopy.current).equals(2);
+        });
+
+        it("the source files are transferred with the arena: the source map is rendered #25", async function () {
+            const input = ".a {\n color: red\n}\n.b {\n width: 10px\n}";
+            const result = await parse(input, { src: "in.css" });
+            const options = { sourcemap: true, beautify: true };
+            const expected = render(result.arena, result.ast, options).map.toJSON();
+            const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
+
+            // a file name, line starts and an input source map: plain data
+            expect(properties.sourceFiles.map(({ file }) => file)).deep.equals(["in.css"]);
+            expect(properties.sourceFiles[0].lines.every((line) => Number.isInteger(line))).equals(true);
+            expect(properties.sourceFiles[0].map).equals(null);
+
+            const message = structuredClone({ ast: result.ast, properties, transferables }, { transfer: transferables });
+            const copy = AstArena.fromTransferableArenaObjects(message.properties, message.transferables);
+            const rendered = render(copy, message.ast, options).map.toJSON();
+
+            // the source content is the text of the source
+            expect(rendered).deep.equals(expected);
+            expect(rendered.sourcesContent).deep.equals([input]);
+
+            // transferred back: the same source map
+            const [back, backTransferables] = AstArena.toTransferableArenaObject(copy);
+
+            expect(render(AstArena.fromTransferableArenaObjects(back, backTransferables), message.ast, options).map.toJSON()).deep.equals(expected);
         });
 
         it("an arena is imported from one buffer per column #24", async function () {

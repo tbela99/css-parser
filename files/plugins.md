@@ -17,11 +17,11 @@ A plugin implemented as visitor function that inlines all images under a specifi
 import {
     EnumToken,
     load,
-    Token,
     transform,
     ResponseType,
     AstArena,
 } from "@tbela99/css-parser";
+import type { Token } from "@tbela99/css-parser";
 
 function toBase64(arraybuffer: Uint8Array) {
     // @ts-ignore
@@ -101,10 +101,10 @@ import {
     EnumToken,
     load,
     ResponseType,
-    Token,
     transform,
     WalkerEvent,
 } from "@tbela99/css-parser";
+import type { Token } from "@tbela99/css-parser";
 
 function toBase64(arraybuffer: Uint8Array) {
     // @ts-ignore

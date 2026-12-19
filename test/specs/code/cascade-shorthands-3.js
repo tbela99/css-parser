@@ -5,6 +5,12 @@
  */
 export function run(describe, expect, it, transform) {
     const FONT = ["font-style", "font-weight", "font-size", "line-height", "font-family"];
+    // the quotes of a family name made of identifiers are removed by the minification: `"Segoe UI"` is `Segoe UI`
+    const family = (value) =>
+        value
+            .split(/\s*,\s*/)
+            .map((name) => name.replace(/^(["'])(.*)\1$/, "$2"))
+            .join(", ");
     const VARIANT = [
         "font-variant-ligatures",
         "font-variant-caps",
@@ -167,7 +173,7 @@ export function run(describe, expect, it, transform) {
             index += 2;
         }
 
-        result["font-family"] = tokens.slice(index).join(" ").replace(/\s*,\s*/g, ", ");
+        result["font-family"] = family(tokens.slice(index).join(" "));
         return result;
     }
 
@@ -270,7 +276,7 @@ export function run(describe, expect, it, transform) {
             case "offset-distance":
                 return number(value);
             case "font-family":
-                return value.replace(/\s*,\s*/g, ", ");
+                return family(value);
             case "offset-position":
             case "offset-anchor":
                 return split(value).map(number).join(" ");

@@ -22,7 +22,7 @@ The source code is in the [rust-css-parser](https://github.com/tbela99/rust-css-
 
 ## Performance
 
-The WebAssembly build is up to 1.9 times faster than the TypeScript library, with the same output. See
+The WebAssembly build is up to 2 times faster than the TypeScript library, with the same output. See
 [Performance](./performance.md) for the measures and a comparison with lightningcss and esbuild.
 
 ## Installation
@@ -47,7 +47,7 @@ another host, by default.
 From Deno, the WebAssembly module is fetched from jsr.io when the package is imported: allow it with
 `deno run --allow-net=jsr.io`.
 
-No toolchain is needed: the package contains the compiled WebAssembly module (`dist/css_parser.wasm`, 2 MB).
+No toolchain is needed: the package contains the compiled WebAssembly module (`dist/css_parser.wasm`, 2.9 MB).
 
 ## Usage
 
@@ -88,11 +88,7 @@ WebAssembly module is fetched when the import is evaluated, then `transformSync(
 <pre id="output"></pre>
 
 <script type="module">
-<<<<<<< HEAD
-    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/rust-css-parser-wasm@2.3.2/dist/web.js';
-=======
-    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/rust-css-parser-wasm@2.3.3/dist/web.js';
->>>>>>> 131f3f039a42467cc8bbb3c85d404e1fdf7281a7
+    import {transformSync, ColorType} from 'https://unpkg.com/@tbela99/rust-css-parser-wasm@2.6.0/dist/web.js';
 
     const input = document.getElementById('input');
     const output = document.getElementById('output');
@@ -125,11 +121,7 @@ name of the package to its url: the modules import `@tbela99/rust-css-parser-was
 <script type="importmap">
     {
         "imports": {
-<<<<<<< HEAD
-            "@tbela99/rust-css-parser-wasm": "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.3.2/dist/web.js"
-=======
-            "@tbela99/rust-css-parser-wasm": "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.3.3/dist/web.js"
->>>>>>> 131f3f039a42467cc8bbb3c85d404e1fdf7281a7
+            "@tbela99/rust-css-parser-wasm": "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.6.0/dist/web.js"
         }
     }
 </script>
@@ -163,8 +155,8 @@ The WebAssembly module is loaded when the package is imported (top-level `await`
 - In a web worker, set the message handler before the package is loaded: the WebAssembly module is downloaded with a
   top-level `await`, and a message received during the download is lost otherwise. `result.write` can be transferred
   back to the page without a copy, see [Zero copy between threads](./usage.md#zero-copy-between-threads).
-- The download is larger: 2 MB for the WebAssembly module (775 KB for the whole npm package, compressed). The
-  TypeScript library is 51.5 KB minified and gzipped.
+- The download is larger: 2.9 MB for the WebAssembly module, 1 MB gzipped. The TypeScript library is 240 KB
+  minified and gzipped.
 - The AST lives in the WebAssembly memory: the nodes are views of the arena columns, read when their properties are
   accessed (see [Arena Memory](./arena.md)).
 - The memory of an arena is released when the arena is garbage collected, or at once by `arena.dispose()`. The arenas

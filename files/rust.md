@@ -30,7 +30,7 @@ or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-rust-css-parser = "2.3"
+rust-css-parser = "2.6"
 ```
 
 The crate is imported as `rust_css_parser`. It has no native dependency: the syntax data are embedded.

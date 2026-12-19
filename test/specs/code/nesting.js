@@ -553,7 +553,7 @@ table.colortable {
 `;
             return parse(file, {
                 minify: true, validation: true
-            }).then(result => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo-bar b,.foo-bar:is(>a,+a,~a b) {
+            }).then(result => expect(render(result.arena, result.ast, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES, minify: false }).code).equals(`.foo-bar>a,.foo-bar+a,.foo-bar~a b,.foo-bar b {
  color: #fff
 }`));
         });

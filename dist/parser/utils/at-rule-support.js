@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
@@ -11,10 +11,17 @@ import { getSyntaxConfig, getParsedSyntax } from '../../validation/config.js';
 import { trimArray, matchAllSyntaxes, createValidationContext } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
 import { parseDeclaration } from './declaration.js';
+import { matchOperatorFunction } from './at-rule-generic.js';
+import { isNthFunction } from './nth.js';
+import { lowercase } from './text.js';
 import { minifyNthExpression } from './selector.js';
 import { TokenField } from '../../ast/arena.js';
 
 function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
+    const operatorError = matchOperatorFunction(arena, stream, options);
+    if (operatorError != null) {
+        return { success: false, errors: [operatorError] };
+    }
     const tokens = [];
     const stack = [];
     let i = 0;
@@ -50,7 +57,7 @@ function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
             if (arena.dataTypes[stream[i + 1]] === EnumToken.FunctionTokenDefType) {
                 val = ":" + arena.resolveString(arena.stringValue[stream[i + 1]]);
                 arena.dataTypes[stream[i]] =
-                    val + "()" in getSyntaxConfig().selectors
+                    lowercase(val) + "()" in getSyntaxConfig().selectors
                         ? EnumToken.PseudoClassFunctionTokenDefType
                         : arena.dataTypes[stream[i + 1]];
                 // inlined: arena.setStr(stream[i], val)
@@ -125,7 +132,7 @@ function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
                         arena.spanLocation(func, func, stream[i]);
                         if (arena.dataTypes[tokens[index]] === EnumToken.PseudoClassFuncTokenType) {
                             // not a declaration
-                            const result = matchAllSyntaxes(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Selectors, arena.resolveString(arena.stringValue[tokens[index]]) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
+                            const result = matchAllSyntaxes(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Selectors, lowercase(arena.resolveString(arena.stringValue[tokens[index]])) + "()")?.[0]?.chi, createValidationContext(arena, arena.tokens(tokens[index])), options);
                             if (!result.success) {
                                 return {
                                     success: false,
@@ -133,11 +140,7 @@ function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
                                 };
                             }
                             // the an+b expression: the sign of the offset is kept, `2n+1` was written `2n1`
-                            const name = arena.resolveString(arena.stringValue[tokens[index]]);
-                            if (name === ":nth-child" ||
-                                name === ":nth-last-child" ||
-                                name === ":nth-of-type" ||
-                                name === ":nth-last-of-type") {
+                            if (isNthFunction(arena.resolveString(arena.stringValue[tokens[index]]))) {
                                 minifyNthExpression(arena, tokens[index]);
                             }
                             stack.pop();
@@ -195,7 +198,9 @@ function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
                         break;
                     }
                     if ("and" === val || "or" === val) {
-                        if ("or" === val && scopes.length === 1 && scopes[0].size > 0) {
+                        // `and` and `or` are not mixed: `(a) or (b) or (c)` is valid
+                        if (scopes.length === 1 &&
+                            scopes[0].has("or" === val ? EnumToken.AndTokenType : EnumToken.OrTokenType)) {
                             // inlined: options.source!.getFileName()
                             const fileName = options.source.file ?? "";
                             // inlined: options.source!.getOffsets(arena.getSpanStart(stream[i]))
@@ -205,7 +210,7 @@ function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
                                 errors: [
                                     {
                                         action: "drop",
-                                        message: `<or> is not allowed outside of a parenthesis at ${fileName}:${line}:${column}`,
+                                        message: `cannot mix <and> and <or> at the same level at ${fileName}:${line}:${column}`,
                                         location: [fileName, line, column],
                                     },
                                 ],

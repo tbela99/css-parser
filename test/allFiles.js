@@ -12,7 +12,14 @@ function toFileSize(value) {
     return (Number.isInteger(result) ? result : result.toFixed(2)) + units[e];
 }
 
-for (const file of await readdir(baseDir)) {
+for (const entry of await readdir(baseDir, {withFileTypes: true})) {
+
+    // inputs/ contains the files of the multiple inputs tests
+    if (!entry.isFile()) {
+        continue;
+    }
+
+    const file = entry.name;
 
     let message = `>>>>>>>>>>>> ${file} >>>>>>>>>>>>\n [file]: ${file}:\n `;
     console.debug(message);

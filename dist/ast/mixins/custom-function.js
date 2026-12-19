@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from '../types.js';
@@ -249,7 +249,7 @@ class FunctionRegistry {
         try {
             for (const parameter of definition.parameters) {
                 const value = resolve(arena, values.get(parameter.name), descendant);
-                if (value === null || !matchesType(arena, parameter.syntax, value, this.options)) {
+                if (value === null || !matchesType(arena, parameter.syntax, value)) {
                     return undefined;
                 }
             }
@@ -259,7 +259,7 @@ class FunctionRegistry {
             }
             const result = substitute(arena, definition.result, scope, descendant);
             // an invalid result or a result that does not match the return type: the call is left as is
-            if (result === null || !matchesType(arena, definition.returns, result, this.options)) {
+            if (result === null || !matchesType(arena, definition.returns, result)) {
                 return undefined;
             }
             return result;

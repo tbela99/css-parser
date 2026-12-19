@@ -1,5 +1,141 @@
 # Changelog
 
+# v2.6.0
+
+This release bundles multiple inputs, minifies the conditions of the at-rules, introduces 21 features, 1 performance improvement and fixes 87 bugs.
+
+- **Feature flags**: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX` and `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases of `Features.EXPAND_IF_SYNTAX`, `Features.LOWER_HDR_COLORS` and `Features.REMOVE_EMPTY_RULES`.
+- **Multiple inputs and bundling**: `input` and `file` accept arrays, merged into one stylesheet. `bundle()` merges files with the imports resolved by default, and `arena.appendText()` / `arena.appendFile()` append css to a parsed stylesheet.
+- **Custom media queries**: the new flag `Features.INLINE_CUSTOM_MEDIA` replaces the `@custom-media` queries used by the `@media` rules with their definition.
+- **Smaller output in fast mode**: `fastMode` drops the duplicate declarations and renames the Internet Explorer 10 flexbox properties. bootstrap 4 is 4.1% smaller (160,131 bytes → 153,541 bytes).
+- **Faster plain objects**: `arena.toPlainObject()` of tailwind 2.0.4 takes 33.6 ms instead of 45.7 ms and uses 6% less memory.
+- **Visitors**: the `Value` visitor visits the tokens of the values, and the value of a visitor key can be an array of handlers.
+- **Shorter conditions**: the conditions of `@media`, `@container`, `@supports`, `@when`, `@else` and `@import` are minified, in fast mode too: `not (width <= 1024px)` is `(width>1024px)`.
+
+## Performance
+
+Medians with tailwind 2.0.4 (3.6 MB) on an Apple M2, Node.js 27 (`npm run api` in `benchmark/`). The performance of
+the Rust port is on the [performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) page.
+
+- [x] arena: `arena.toPlainObject()` is faster: 33.6 ms instead of 45.7 ms, 6% less memory
+
+## Feature
+- [x] added visitors and walkers benchmark comparing ts, napi and wasm performance.
+- [x] visitors: `Value` visits the tokens of the values (declaration values, at-rule preludes and their tokens), not the nodes. `All` and a function named `visitor` visit every node and token. `Value` takes the same forms as `All`: a function, a named function, an array, `{type: WalkerEvent.Enter, handler}`
+- [x] visitors: the value of a key can be an array of handlers: `{Declaration: [handler, {color: handler}, {type: WalkerEvent.Leave, handler}]}`
+- [x] source maps: `render()` reads the input source map: the `inputSourceMap` option or the `data:` url of the `sourceMappingURL` comment that ends the stylesheet. `parse()` and `parseSync()` ignore `sourcemap` and `inputSourceMap`
+- [x] inputs: `input` and `file` accept arrays, merged into one stylesheet: `transform({file: ['a.css', 'b.css']})`
+- [x] bundle: `bundle(input, options?)` is `transform()` with `resolveImport` on by default: `bundle(['a.css', 'b.css'])`
+- [x] arena: `arena.appendText(css)` and `arena.appendFile(file)` parse css with the options of the stylesheet and append it to the stylesheet
+- [x] custom media: `Features.INLINE_CUSTOM_MEDIA` inlines `@custom-media` in `@media` rules: `@custom-media --modern (color), (hover); @media (--modern)` is `@media (color),(hover)`
+- [x] features: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX`, `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases
+- [x] @import: `CircularImportError` is exported (`error.code` is `ERR_CIRCULAR_IMPORT`, `error.files` is the chain of imports)
+- [x] light-dark(): `light-dark()` of images is an image, not a color: `light-dark(url(a.png), none)`
+- [x] none: `none` matches `<image>` (`EnumToken.ImageTokenType`): `background-image: none`
+- [x] hdr colors: `Features.ALL` does not include `Features.LOWER_HDR_COLORS`: the hdr colors are not supported by the browsers yet, their fallbacks are opt-in (`Features.ALL | Features.LOWER_HDR_COLORS`)
+- [x] hdr colors: with `Features.LOWER_HDR_COLORS`, the converted copy of a declaration is rendered, not inserted in the ast: the stylesheet is not walked by the parser. `SyntaxLoweredEnum.HdrColorLowered` is deprecated
+- [x] fast mode: the duplicate declarations of a rule are dropped: `.a{color:red;color:blue}` is `.a{color:blue}`. the rules are not merged (`mergeRules: MergeRulesEnum.None`)
+- [x] flexbox: the Internet Explorer 10 properties are renamed: `-ms-flex-pack: justify` is `justify-content: space-between`, `-ms-flex-align: start` is `align-items: flex-start`. a value that contains a vendor prefixed value is not renamed. with `validation`, the renamed value must match the syntax of the standard property
+- [x] flexbox: the `-ms-` property is dropped when the rule contains the standard property: `-ms-flex-pack: -ms-foo; justify-content: center` is `justify-content:center`
+- [x] font-family: the quotes of the family names made of identifiers are removed: `font-family: "Segoe UI", serif` is `font-family:Segoe UI,serif`
+- [x] resolution: a resolution is rendered with its shortest unit, the result of a calculation included: `@media (min-resolution: 192dpi)` is `@media (resolution>=2x)`, `image-set(url(a.png) 96dpi)` is `image-set(url(a.png) 1x)`
+- [x] conditions: the conditions of `@media`, `@container`, `@supports`, `@when`, `@else` and `@import` are minified, in fast mode too:
+  - the negation of a comparison, or of a keyword: `not (width <= 1024px)` is `(width>1024px)`, `not all and (max-width: 1024px)` is `(width>1024px)`, `not (orientation: portrait)` is `(orientation:landscape)`, `not (hover: none)` is `(hover)`
+  - the double negations, the redundant parentheses, the duplicate operands: `not (not (color))`, `((color))` and `(color) and (color)` are `(color)`
+  - `all and (color)` is `(color)`, `not all, (color)` is `(color)`, `(min-color: 1)` is `(color)`
+  - a lower bound and an upper bound are merged in every at-rule, in any order: `screen and (max-width: 700px) and (min-width: 400px)` is `screen and (400px<=width<=700px)`
+- [x] errors: the validation error names the token and the property: `unexpected token` is `unexpected token 'solid' in 'background'`
+
+## Fix
+- [x] @container: two lower bounds, or two upper bounds were merged into an invalid range: `(width > 400px) and (width >= 700px)` was `(400px<width>=700px)`
+- [x] tokenizer: a name ends with `<`: the feature of `(width<700px)` was not parsed as an identifier
+- [x] selectors: an attribute value that is not an identifier was unquoted: `[tabindex="-1"]` was `[tabindex=-1]`, an invalid selector that browsers drop
+- [x] values: two tokens that are not separated by a whitespace were merged when a function was rendered as a name or a number, or when a comment was removed: `border: 1px rgb(255 0 0)solid` was `border:1px redsolid`, it is `border:1px red solid`. the arguments of the gradients and the values nested in `light-dark()`, `if()`, `style()` and `{}` are fixed too: `linear-gradient(rgb(255 0 0)10%, blue)` was `linear-gradient(red10%,blue)`
+- [x] numbers: a number followed by `[`, `]`, `<`, `>`, `=`, `:`, `|` or `~` without a whitespace was lost: `grid-template-columns: 100px[a]` was `grid-template-columns:[a]`, `@media (400px>width)` threw an error and `@media (400px<width)` was dropped
+- [x] conditions: the whitespace around `and` and `or` is written in `if()` and `@custom-media`: `@custom-media --m (color)and (hover)` is `@custom-media --m (color) and (hover)`
+- [x] conditions: `and(` and `or(` are functions, not operators: `@media (color) and(hover)`, `@supports` and `@when` with such a condition were accepted, they are invalid
+- [x] @supports: the rules with several `or` were dropped: `@supports (a: b) or (c: d) or (e: f)`. the conditions that mix `and` and `or` at the same level are invalid
+- [x] @container: the rules that use `or`, or `not` after the name of the container were dropped: `@container (width > 1px) or (height > 1px)`, `@container foo not (width > 1px)`
+- [x] @container: `(not (width > 1px))` was rendered `(not( (width>1px))`, and the commas of a list of conditions were dropped
+- [x] @media: a color in a media feature threw `Unexpected syntax undefined`: `@media (min-width: rgb(255 0 0))`. the media query is invalid
+- [x] selectors: the sign of an an+b expression was lost with `fastMode` or `minify: false`: `:nth-child(n+3)` was `:nth-child(n3)`, an invalid selector that browsers drop
+- [x] selectors: the rules that use a valid an+b expression were dropped when it has a whitespace before the offset, a leading `+` or uppercase letters: `:nth-child(n - 3)`, `:nth-child(2n- 1)`, `:nth-child(+n+3)`, `:nth-child(2N+1)`, `:nth-child(EVEN)`
+- [x] selectors: `:nth-child(-2n+1)` was `:nth-child(odd)`. it is kept, it only matches the first child
+- [x] selectors: `:nth-child(-n)` and `:nth-child(-n+0)` were `:nth-child(n)`, `:nth-child(-2n+0)` was `:nth-child(2n)`. they are `:nth-child(-n)` and `:nth-child(-2n)`, they do not match any child
+- [x] selectors: the sign of an an+b expression was lost when the name of the pseudo class has uppercase letters: `:NTH-CHILD(n+3)` was `:NTH-CHILD(n 3)`
+- [x] prefixes: `-ms-grid-column-span` and `-ms-grid-row-span` are a number of tracks, they were converted to a line: `-ms-grid-column: 2; -ms-grid-column-span: 3` was `grid-column: 2/3`. it is `grid-column: 2/span 3`
+- [x] @import: an `@import` after a rule or nested in an at-rule was accepted. it is dropped with an error
+- [x] @import: a circular `@import` (`a.css` imports `b.css` that imports `a.css`) ran out of memory. the promise is rejected with a `CircularImportError`
+- [x] @import: the imports of an imported file were resolved against the wrong directory
+- [x] dirname: `dirname('/a.css')` was an empty string instead of `/`
+- [x] source maps: `render(arena, ast, {sourcemap: true})` after `parse()` threw `Cannot read properties of undefined (reading 'get')`
+- [x] source maps: an arena transferred to or from a worker (`toTransferableArenaObject()`) lost its source files: its source map had no mappings
+- [x] dirname: `dirname('https://cdn.example.com')` was `https:/`
+- [x] resolve: `resolve('../../q.css', 'a/b/c')` was `a/b/c/q.css` instead of `a/q.css`
+- [x] resolve: `resolve('fonts/a.woff2', 'https://cdn.example.com/css/')` was `https:/cdn.example.com/css/fonts/a.woff2`
+- [x] css variables: `:root{--c:red}.a{color:var(--c, blue)}` removed `--c` but kept `var(--c, blue)`. it is `.a{color:red}`
+- [x] custom media: an invalid `@custom-media` rule was flagged valid
+- [x] light-dark(): `background: light-dark(var(--a), var(--b)) none` dropped `none`
+- [x] grid: `grid-template` and its longhands were not merged into `grid`: `grid-template: auto 1fr / auto 1fr` with the initial implicit grid is `grid: auto 1fr / auto 1fr`
+- [x] shorthands: `grid: 1fr / 2fr; grid-auto-flow: row` kept the initial value of `grid-auto-flow`. it is `grid: 1fr / 2fr`
+- [x] nesting: a nested rule whose selector contains a name followed by `&` was dropped: `.a{b&{color:red}}`, `.a{.x&{color:red}}`
+- [x] nesting: a nested rule that uses `&` in the arguments of `:is()`, `:where()` or `:not()` was dropped: `.a{:not(&){color:red}}`
+- [x] nesting: the selectors of the same element were nested as descendants: `.btn.focus,.btn:focus{color:red}.btn{top:0}` was `.btn{top:0;.focus,&:focus{color:red}}`. it is `.btn{top:0;&.focus,&:focus{color:red}}`
+- [x] nesting: a part of the common prefix of the selectors was lost: `.x .a b,.x .a c{color:red}` was `.x{& b,& c{color:red}}`. it is `.x .a{& b,& c{color:red}}`
+- [x] nesting: the expanded selectors were wrong when the parent has several selectors, when `&` is not the first part of the selector, or when the selectors with and without `&` are mixed: `.y,.x{.z{color:red}}` was `.y,.x .z{color:red}`, it is `:is(.y,.x) .z{color:red}`. the selector of `.a{.dark &,.theme &{color:red}}` was lost, it is `.dark .a,.theme .a{color:red}`. `.a{.b,&.c{color:red}}` was `.a:is(.b,.c){color:red}`, it is `.a .b,.a.c{color:red}`
+- [x] selectors: `:is()` was removed when the selectors do not match the same elements: `.a :is(.b .c,.d)` was `.a{.b .c,.d{…}}`, `.a{&:is(.b,p){…}}` was `.a{&.b,&p{…}}`, an invalid selector
+- [x] selectors: a selector list that starts with a comma was accepted: `,a{color:red}`. it is invalid
+- [x] declarations: `!important` that contains whitespace was not recognized: `top: 0 ! important` is `top:0!important`
+- [x] declarations: a string that contains a newline was rendered without its quotes. the declaration is dropped
+- [x] url(): the escaped characters, the whitespace before the url and the newlines were not handled by the tokenizer: `url(a\)b.png)`
+- [x] colors: the hues lower than 0deg, or greater than 360deg were converted to black, or to another color: `hsl(-30 100% 50%)` was `#000`. it is `#ff0080`
+- [x] colors: the numbers of `hwb()` were multiplied by 100: `hwb(120 20 30)` was `#666`. it is `#33b333`
+- [x] color-mix(): the hue of a mix in hsl or hwb was wrong: `color-mix(in hsl, red, blue)` was `#00ff02`. it is `#f0f`
+- [x] color-mix(): `color-mix(in srgb)` threw `Cannot read properties of undefined (reading '3')`. it is kept
+- [x] relative colors: the numbers of the `hsl()` and `hwb()` channels were multiplied by 100, and the alpha of the origin color was lost: `hsl(from red h s 25)` was `#fff`, it is `maroon`. `rgb(from rgb(255 0 0/50%) r g b)` was `red`, it is `#ff000080`
+- [x] math: `abs()` lost the unit: `abs(-5px)` was `5`. it is `5px`
+- [x] math: `hypot()`, `mod()`, `rem()` and `atan2()` ignored the units of their arguments: `hypot(3px,4em)` was `5px`. it is kept
+- [x] math: `round()` rounded down by default, and rounded the negative numbers up with `down`: `round(11px,4px)` was `8px`, it is `12px`. `round(down,-11px,5px)` was `-10px`, it is `-15px`. `round(5.5)` was `calc(NaN)`, it is `6`
+- [x] math: the sign of `infinity` was wrong: `calc(1 - infinity)` was `calc(1/0)`. it is `calc(-1/0)`
+- [x] css variables: a variable that references a variable declared after it was not resolved: `:root{--a:var(--b);--b:red}.x{color:var(--a)}` was `.x{color:var(--b)}`. it is `.x{color:red}`
+- [x] css variables: `!important` of a variable was copied to the declarations that use it, and an important variable was overridden: `:root{--a:red!important}.x{color:var(--a)}` was `.x{color:red!important}`. it is `.x{color:red}`
+- [x] css modules: the names of the grid areas and of the grid lines were not scoped consistently: `grid-area: a` and the areas of `grid` were not scoped, `grid-column: main-start/main-end` lost the suffix `-end`
+- [x] css modules: `parseSync()` and `transformSync()` ignored `naming` and did not generate the short names of `ModuleScopeEnumOptions.Shortest`
+- [x] selectors: `:is()` was added or removed when its arguments do not have the same specificity: `.a{&:is(.b,#c){top:0}}` was `.a{&.b,&#c{top:0}}`. it is kept
+- [x] selectors: an escape sequence followed by a whitespace was not parsed, the rule was dropped: `.\31 0{top:0}`
+- [x] selectors: the rules that use a custom selector were dropped: `@custom-selector :--h h1,h2;:--h{top:0}`
+- [x] nesting: the rules that use `&` outside of a rule, or in `@scope` were dropped: `@scope (.a){& .b{top:0}}`
+- [x] errors: the rules dropped because of an invalid selector, a hash that is not an identifier or an invalid keyframe selector were not reported in `errors`: `a[{top:0}`
+- [x] @keyframes: the keyframes that use a timeline range were dropped: `@keyframes x{entry 0%{top:0}exit 100%{top:1px}}`
+- [x] declarations: `!important` that contains a comment was not recognized: `top:0!/**/important` was `top:0 important`, it is `top:0!important`
+- [x] prefixes: the 2009 flexbox properties and values were converted to names that do not exist: `display:-webkit-box;-webkit-box-pack:justify` was `display:box;box-pack:justify`. it is `display:flex;justify-content:space-between`.
+- [x] prefixes: `-ms-flexbox` was `flexbox` and `-webkit-fill-available` was `fill-available`. they are `flex` and `stretch`
+- [x] prefixes: the prefix of a value was removed when the result is not valid: `font-family:-apple-system` was `font-family:system`, `color:-webkit-foo` was `color:foo`. they are kept
+- [x] css modules: `:global` and `:local` without parentheses were ignored: `:global .a .b{top:0}` and `:global{.a{top:0}}` were scoped. they keep the names `a` and `b`
+- [x] source maps: the mappings were wrong from the third mapping of a line for the browsers and the other tools: all the rules of a minified css. `SourceMap` also read the source maps of the other tools incorrectly
+- [x] source maps: the generated positions were wrong after a comment or an at-rule without a block (`@layer a;`), and the original position of an at-rule was the character that follows `@`
+- [x] source maps: the file of an input source map (`/*# sourceMappingURL=style.css.map */`) was loaded after the css was rendered: it was ignored. the async functions wait for the file
+- [x] source maps: `inputSourceMap: 'style.css.map'` threw a JSON error. the path or the url of a `.map` file is loaded by `transform()`, it is ignored by `render()` and `transformSync()`
+- [x] source maps: the non-ASCII characters of a base64 input source map were not decoded: `é.css` was `Ã©.css`
+- [x] web: the option `cwd` was ignored in the browsers: the directory of the page was used
+- [x] `parseSync()` and `transformSync()` returned an empty stylesheet when the input is a promise: `transformSync(readFile('a.css'))`. they throw an error, like for the async callbacks
+- [x] `@scope`: a prelude that contains a pseudo class, a pseudo element, a comment or an id such as `#abc` was dropped without an error: `@scope (.a:not(.b)) to (:scope > .c)`. the errors of an invalid prelude are reported
+- [x] `@scope`: the whitespace that follows a function in the prelude was removed, the selector matched other elements: `@scope (:not(.a) .b)` became `@scope (:not(.a).b)`
+- [x] css modules: the class names in the prelude of `@scope` were not renamed: `@scope (.card) to (.content)`
+- [x] css modules: an id that looks like a color was minified as a color: `#ff0000{}` became `red{}`. such an id is accepted by the pure mode
+- [x] selectors: the whitespace next to a comment was removed, the selector matched other elements: `.a /*x*/ .b` became `.a/*x*/.b`
+- [x] `removeComments`: the comments of the selectors and of the preludes of the at-rules were kept in the minified output: `.a /*x*/ .b` is `.a .b`, `@media screen/*x*/ and (width>1px)` is `@media screen and (width>1px)`. `preserveLicense` keeps the comments that start with `/*!`
+- [x] `@page`: a margin box with a comment in its prelude was dropped: `@page {@top-left /* comment */ {}}`
+- [x] css modules: the values of `composes` that are not class names were added to the mapping: `composes: 3`, `composes: a, b`, `composes: a !important`. a declaration without a class name is an error
+- [x] css modules: a class named like a color was ignored by `composes: red from global` and `composes: red from "file.css"`, and a dashed name by `from global`
+- [x] css modules: `composes: a from "file.css"` and `@value a from "file.css"` threw a `TypeError` when the file does not contain a class or a value
+- [x] css modules: `importMapping` contained the names of the last rule only when several rules compose classes from the same file
+- [x] `parseString()`: the names of `a b from c` were reversed, the token that follows was removed and `parseString('a from b')` was empty
+- [x] `parseString()`: the error of an unbalanced `)` or `]` did not contain the token
+- [x] visitors: a `null` visitor threw a `TypeError`. an invalid visitor is reported as an error, `All` included
+- [x] parser: the message of the error of a misplaced `<!--` contained an internal id
+
+
 # v2.5.0
 
 This release improves parser accuracy, introduces 38 features and fixes 62 bugs.

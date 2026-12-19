@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
@@ -20,10 +20,12 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
     const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
     const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
     const parts = [[]];
+    const commas = [];
     for (const token of stream) {
         const type = arena.dataTypes[token];
         if (type === EnumToken.CommaTokenType && matchCount === 0) {
             parts.push([]);
+            commas.push(token);
             continue;
         }
         parts[parts.length - 1].push(token);
@@ -61,12 +63,16 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
                     arena.dataTypes[stream[i]] === EnumToken.CommentTokenType)) {
                 tokens.push(stream[i++]);
             }
-            if (arena.dataTypes[stream[i]] === EnumToken.IdenTokenType) {
+            // the name, or `not`. the name may be followed by `not`: `foo not (width > 400px)`
+            for (let count = 0; count < 2 && arena.dataTypes[stream[i]] === EnumToken.IdenTokenType; count++) {
+                if (count === 1 && !arena.stringEqualsIgnoreCase(arena.stringValue[stream[i]], "not")) {
+                    break;
+                }
                 tokens.push(stream[i++]);
-            }
-            while (arena.dataTypes[stream[i]] === EnumToken.WhitespaceTokenType ||
-                arena.dataTypes[stream[i]] === EnumToken.CommentTokenType) {
-                tokens.push(stream[i++]);
+                while (arena.dataTypes[stream[i]] === EnumToken.WhitespaceTokenType ||
+                    arena.dataTypes[stream[i]] === EnumToken.CommentTokenType) {
+                    tokens.push(stream[i++]);
+                }
             }
             if (i < stream.length &&
                 arena.dataTypes[stream[i]] !== EnumToken.StartParensTokenType &&
@@ -208,7 +214,9 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
                             else if (val === "and" || val === "or") {
                                 arena.dataTypes[stream[i]] =
                                     val === "and" ? EnumToken.AndTokenType : EnumToken.OrTokenType;
-                                if (val === "or" && scopes.length <= 1) {
+                                // `and` and `or` are not mixed
+                                if (scopes.length === 1 &&
+                                    scopes[0].has(val === "or" ? EnumToken.AndTokenType : EnumToken.OrTokenType)) {
                                     success = false;
                                     errors.push({
                                         action: "drop",
@@ -218,7 +226,7 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
                                             options.source.file,
                                             ...options.source.lineStarts.getOffsets(arena.getSpanStart(stream[i])),
                                         ],
-                                        message: `<or> is not allowed outside of parentheses`,
+                                        message: `cannot mix <and> and <or> at the same level`,
                                     });
                                     break;
                                 }
@@ -422,7 +430,9 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
                                 (arena.dataTypes[tokens[j]] === EnumToken.WhitespaceTokenType ||
                                     arena.dataTypes[tokens[j]] === EnumToken.CommentTokenType)) { }
                             if (j >= 0) {
-                                if (arena.dataTypes[tokens[j]] !== EnumToken.StartParensTokenType) {
+                                // `style(not (--a: 1))`
+                                if (arena.dataTypes[tokens[j]] !== EnumToken.StartParensTokenType &&
+                                    !isFunctionDefType(arena.dataTypes[tokens[j]])) {
                                     success = false;
                                     errors.push({
                                         action: "drop",
@@ -437,6 +447,8 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
                                     break;
                                 }
                             }
+                            // the operand is read, the parentheses that contain `not` are closed next
+                            stack.pop();
                         }
                         if (
                         // inlined: arena.typeOf(stack.at(-1))
@@ -466,74 +478,6 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
                             tokens[l] = condition;
                             tokens.length = l + 1;
                             expectAndOr = true;
-                            if (arena.dataTypes[op] === EnumToken.AndTokenType) {
-                                const notNameOrSpace = (t) => arena.dataTypes[t] !== EnumToken.WhitespaceTokenType &&
-                                    arena.dataTypes[t] !== EnumToken.IdenTokenType;
-                                let leftCondition = left.find(notNameOrSpace);
-                                let rightCondition = right.find(notNameOrSpace);
-                                if (leftCondition != null &&
-                                    rightCondition != null &&
-                                    arena.dataTypes[leftCondition] === EnumToken.ParensTokenType &&
-                                    arena.dataTypes[rightCondition] === EnumToken.ParensTokenType) {
-                                    leftCondition = arena.tokens(leftCondition).find(notNameOrSpace);
-                                    rightCondition = arena.tokens(rightCondition).find(notNameOrSpace);
-                                    if (leftCondition != null &&
-                                        rightCondition != null &&
-                                        arena.dataTypes[leftCondition] === EnumToken.MediaQueryConditionTokenType &&
-                                        arena.dataTypes[rightCondition] === EnumToken.MediaQueryConditionTokenType) {
-                                        const leftOp = arena.field(leftCondition, TokenField.Op);
-                                        const rightOp = arena.field(rightCondition, TokenField.Op);
-                                        if ((mFLT.has(arena.dataTypes[leftOp]) || mFGT.has(arena.dataTypes[leftOp])) &&
-                                            (mFLT.has(arena.dataTypes[rightOp]) || mFGT.has(arena.dataTypes[rightOp]))) {
-                                            const name = arena
-                                                .fieldTokens(leftCondition, TokenField.L)
-                                                .find((t) => arena.dataTypes[t] === EnumToken.IdenTokenType);
-                                            const name2 = arena
-                                                .fieldTokens(rightCondition, TokenField.L)
-                                                .find((t) => arena.dataTypes[t] === EnumToken.IdenTokenType);
-                                            if (name != null &&
-                                                name2 != null &&
-                                                equalsIgnoreCase(arena.resolveString(arena.stringValue[name]), arena.resolveString(arena.stringValue[name2]))) {
-                                                switch (arena.dataTypes[leftOp]) {
-                                                    case EnumToken.LtTokenType:
-                                                        arena.dataTypes[leftOp] = EnumToken.GtTokenType;
-                                                        break;
-                                                    case EnumToken.LteTokenType:
-                                                        arena.dataTypes[leftOp] = EnumToken.GteTokenType;
-                                                        break;
-                                                    case EnumToken.GtTokenType:
-                                                        arena.dataTypes[leftOp] = EnumToken.LtTokenType;
-                                                        break;
-                                                    case EnumToken.GteTokenType:
-                                                        arena.dataTypes[leftOp] = EnumToken.LteTokenType;
-                                                        break;
-                                                }
-                                                const rangeQuery = arena.createToken(EnumToken.MediaRangeQueryTokenType);
-                                                // inlined: arena.setField(rangeQuery, TokenField.L, ...arena.fieldTokens(leftCondition, TokenField.R))
-                                                arena.setTokenList(arena.fieldList(rangeQuery, TokenField.L), arena.fieldTokens(leftCondition, TokenField.R));
-                                                // inlined: arena.setField(rangeQuery, TokenField.Val, name)
-                                                arena.setTokenList(arena.fieldList(rangeQuery, TokenField.Val), [name]);
-                                                // inlined: arena.setField(rangeQuery, TokenField.Op, leftOp)
-                                                arena.setTokenList(arena.fieldList(rangeQuery, TokenField.Op), [
-                                                    leftOp,
-                                                ]);
-                                                // inlined: arena.setField(rangeQuery, TokenField.Op2, rightOp)
-                                                arena.setTokenList(arena.fieldList(rangeQuery, TokenField.Op2), [
-                                                    rightOp,
-                                                ]);
-                                                // inlined: arena.setField(rangeQuery, TokenField.R, ...arena.fieldTokens(rightCondition, TokenField.R))
-                                                arena.setTokenList(arena.fieldList(rangeQuery, TokenField.R), arena.fieldTokens(rightCondition, TokenField.R));
-                                                arena.spanLocation(rangeQuery, leftCondition, rightCondition);
-                                                const parens = arena.createToken(EnumToken.ParensTokenType);
-                                                // inlined: arena.setTokens(parens, rangeQuery)
-                                                arena.setTokenList(parens, [rangeQuery]);
-                                                arena.copyLocation(parens, rangeQuery);
-                                                tokens[l] = parens;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                         }
                         break;
                 }
@@ -554,11 +498,11 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
         }
     }
     stream.length = 0;
-    for (const part of parts) {
-        if (part.length === 0) {
-            continue;
+    for (let i = 0; i < parts.length; i++) {
+        if (i > 0) {
+            stream.push(commas[i - 1]);
         }
-        for (const token of part) {
+        for (const token of parts[i]) {
             stream.push(token);
         }
     }

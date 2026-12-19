@@ -205,8 +205,8 @@ export interface MinifyOptions {
      */
     mergeRules?: boolean | MergeRulesEnum;
     /**
-     * Fast mode: the ast is not minified and the rules are not merged, the values are minified when they are
-     * rendered. The output is larger and the minification is faster. It sets the default value of these options, an option given
+     * Fast mode: the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the
+     * rules are not merged and the values are minified when they are rendered. The output is larger and the minification is faster. It sets the default value of these options, an option given
      * explicitly takes precedence:
      *
      * ```ts
@@ -583,9 +583,9 @@ export declare interface ModuleAsyncOptions extends Omit<ModuleSyncOptions, "gen
  */
 export declare interface ParseInputFileOptions {
     /**
-     * File path or url
+     * File path or url. the files of an array are parsed in order and merged into one stylesheet
      */
-    file: string;
+    file: string | string[];
     /**
      * Load file as stream
      */
@@ -598,18 +598,20 @@ export declare interface ParseInputFileOptions {
  */
 export declare interface ParseInputOptions {
     /**
-     * Input css: an ArrayBuffer or a view of an ArrayBuffer (utf-8, the preferred input), or a string
+     * Input css: an ArrayBuffer or a view of an ArrayBuffer (utf-8, the preferred input), or a string. the inputs of an
+     * array are parsed in order and merged into one stylesheet
      */
-    input: CssInput;
+    input: CssInput | CssInput[];
 }
 /**
  * Input options for string or stream
  */
 export declare interface ParseInputStreamOptions {
     /**
-     * Input css: an ArrayBuffer or a view of an ArrayBuffer (utf-8, the preferred input), a string or a stream
+     * Input css: an ArrayBuffer or a view of an ArrayBuffer (utf-8, the preferred input), a string or a stream. the
+     * inputs of an array are parsed in order and merged into one stylesheet
      */
-    input: CssInput | ReadableStream<Uint8Array>;
+    input: CssInput | ReadableStream<Uint8Array> | Array<CssInput | ReadableStream<Uint8Array>>;
 }
 
 /**
@@ -632,6 +634,37 @@ export declare interface ParseSourceOptions {
      * Nested parses (`@import`) allocate their nodes in the parent arena.
      */
     arena?: AstArena;
+    /**
+     * the inputs that follow the first input: they are parsed in order and merged into the stylesheet
+     * @internal
+     */
+    inputs?: MergedInput[];
+    /**
+     * the files being imported, from the stylesheet to the file being parsed: they detect the circular imports
+     * @internal
+     */
+    importChain?: string[];
+    /**
+     * the last node of the stylesheet before the input being parsed: the inputs of an array are parsed into the same
+     * stylesheet, an `@import` is checked against the beginning of its input
+     * @internal
+     */
+    inputStart?: number;
+}
+
+/**
+ * an input merged into the stylesheet, see {@link ParseInputOptions.input} and {@link ParseInputFileOptions.file}
+ * @internal
+ */
+export declare interface MergedInput {
+    /**
+     * the css
+     */
+    stream: CssInput | ReadableStream<Uint8Array>;
+    /**
+     * the file of the css, resolved against the current directory
+     */
+    src: string;
 }
 
 /**
@@ -639,11 +672,15 @@ export declare interface ParseSourceOptions {
  */
 export declare interface ParserSourceMapOptions {
     /**
-     * Include sourcemap in the ast. Sourcemap info is always generated
+     * Generate a source map, `"inline"` appends it to the css as a `sourceMappingURL` comment. used by `render()`,
+     * `transform()` and `transformSync()`: `parse()` and `parseSync()` ignore it, they always keep the location of the
+     * nodes
      */
     sourcemap?: boolean | "inline";
     /**
-     * Input source map
+     * Input source map: an object, its JSON, a `data:` URL, or the path or the URL of a `.map` file. The path is relative
+     * to the working directory. Read with {@link sourcemap} by `render()`, `transform()` and `transformSync()`: `parse()`
+     * and `parseSync()` ignore it. The file is loaded by `transform()`, it is ignored by `render()` and `transformSync()`
      */
     inputSourceMap?: SourceMapObject | string;
 }
@@ -685,7 +722,7 @@ export declare interface ParserSyncOptions
     /**
      * Experimental, convert css if() function into legacy syntax.
      *
-     * @deprecated use {@link features} with {@link Features.IF_SYNTAX}
+     * @deprecated use {@link features} with {@link Features.EXPAND_IF_SYNTAX}
      */
     expandIfSyntax?: boolean;
 
@@ -701,11 +738,11 @@ export declare interface ParserSyncOptions
      * `inlineCssVariables`, `optimizeSelectors`, `minifyAST`, `removeEmpty`, `removeCharset`, `keepMixins` and the
      * boolean values of `removeDuplicateDeclarations` set or clear their flag.
      *
-     * {@link Features.HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
+     * {@link Features.LOWER_HDR_COLORS} converts the hdr colors (`jzazbz()`, `jzczhz()`, `ictcp()`,
      * `color(rec2100-pq …)`, `color(rec2100-hlg …)`, `color(rec2100-linear …)`): a copy of each declaration that contains
-     * an hdr color is inserted before it, its hdr colors converted to {@link hdrColorType}. the browsers that do not
-     * support the hdr colors use the copy. the copy is not removed as a duplicate declaration and its colors are not
-     * converted by {@link RenderOptions.convertColor}. a `color-mix()` that mixes hdr colors is converted when it is
+     * an hdr color is rendered before it, its hdr colors converted to {@link hdrColorType}. the browsers that do not
+     * support the hdr colors use the copy. the copy is not inserted in the ast and its colors are not converted by
+     * {@link RenderOptions.convertColor}. a `color-mix()` that mixes hdr colors is converted when it is
      * interpolated in an xyz color space: `color-mix(in xyz-d65, jzazbz(.2 .01 -.02), red)`
      *
      * ```ts
@@ -729,7 +766,7 @@ export declare interface ParserSyncOptions
     features?: Features;
 
     /**
-     * The color space of the hdr colors converted by {@link Features.HDR_COLORS}. the default is `xyz-d65`
+     * The color space of the hdr colors converted by {@link Features.LOWER_HDR_COLORS}. the default is `xyz-d65`
      * ({@link hdrConversionColorType}): the values are not clamped, the colors brighter than the hdr reference white and
      * out of the srgb gamut are kept. the colors converted to srgb (hex, `rgb()`, `hsl()`, `hwb()`) are clamped
      */
@@ -973,9 +1010,21 @@ export declare interface RenderOptions {
      * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
      * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY_RULES}. the other
      * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY_RULES}
-     * when the output is not minified (`minify: false`)
+     * when the output is not minified (`minify: false`). with {@link Features.LOWER_HDR_COLORS}, a converted copy of each
+     * declaration that contains an hdr color is rendered before it
      */
     features?: Features;
+    /**
+     * The color space of the hdr colors converted by {@link Features.LOWER_HDR_COLORS}. the default is `xyz-d65`
+     * ({@link hdrConversionColorType})
+     */
+    hdrColorType?: ColorType;
+    /**
+     * the color space the hdr colors are converted to: the converted copy of a declaration is being rendered, see
+     * {@link Features.LOWER_HDR_COLORS}
+     * @internal
+     */
+    hdrFallback?: ColorType;
     /**
      * Preserve license comments. License comments are comments that start with '/*!'
      */
@@ -984,6 +1033,12 @@ export declare interface RenderOptions {
      * Generate sourcemap object. 'inline' will embed it in the css
      */
     sourcemap?: boolean | "inline";
+    /**
+     * Input source map of the stylesheet, read with {@link sourcemap}: an object, its JSON or a `data:` URL. The source
+     * map of a `sourceMappingURL` comment that ends the stylesheet is read when it is a `data:` URL. A `.map` file is
+     * not loaded: `transform()` loads it
+     */
+    inputSourceMap?: SourceMapObject | string;
     /**
      * Indention string
      */
@@ -1081,6 +1136,11 @@ export declare interface ParseResultStats {
      * Imported files stats
      */
     imports: ParseResultStats[];
+    /**
+     * the stats of the inputs that follow the first input, when the input is an array. {@link bytesIn} counts every
+     * input
+     */
+    inputs?: ParseResultStats[];
 
     /**
      * Nodes count

@@ -3,6 +3,7 @@ import { type AstArena, TokenField } from "../../ast/arena.ts";
 import { EnumToken } from "../../ast/types.ts";
 import { trimArray } from "../../validation/match.ts";
 import { tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
+import { matchOperatorFunction } from "./at-rule-generic.ts";
 import { parseMediaqueryList } from "./at-rule-media.ts";
 import { parseAtRuleSupportSyntax } from "./at-rule-support.ts";
 
@@ -12,6 +13,12 @@ export function matchAtRuleWhenElseSyntax(
     context: Token,
     options: ParserOptions = {},
 ): { success: boolean; errors: ErrorDescription[] } {
+    const operatorError: ErrorDescription | null = matchOperatorFunction(arena, stream, options);
+
+    if (operatorError != null) {
+        return { success: false, errors: [operatorError] };
+    }
+
     const tokens: Token[] = [];
     const stack: Token[] = [];
 

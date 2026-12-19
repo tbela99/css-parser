@@ -1,4 +1,4 @@
-import { isWildCardType } from "../../syntax/constants.ts";
+import { isGenericLightDark, isImageConstant, isWildCardType } from "../../syntax/constants.ts";
 import type {
     AstDeclaration,
     PropertyMapType,
@@ -186,11 +186,14 @@ export class ModelContext {
     }
 
     /**
-     * the keyword of an identifier, lowercase. null if the token is not an identifier
+     * the keyword of an identifier or of a constant that matches `<image>` (`none`), lowercase. null if the token is
+     * not an identifier
      * @param token
      */
     keyword(token: Token | undefined): string | null {
-        return token !== undefined && this.arena.dataTypes[token] === EnumToken.IdenTokenType
+        // `none` is a constant that matches `<image>`: `background: none`
+        return token !== undefined &&
+            (this.arena.dataTypes[token] === EnumToken.IdenTokenType || isImageConstant(this.arena, token))
             ? this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]))
             : null;
     }
@@ -297,7 +300,8 @@ export class ModelContext {
 }
 
 /**
- * true if a declaration contains var(), env(), if() or attr(): its value is computed when it is used
+ * true if a declaration contains var(), env(), if() or attr(), or `light-dark()` of generic arguments (see
+ * {@link isGenericLightDark}): its value is computed when it is used
  * @param arena
  * @param declaration
  */
@@ -305,7 +309,7 @@ function isComputedLater(arena: AstArena, declaration: AstDeclaration): boolean 
     for (const token of arena.tokens(declaration)) {
         const type: EnumToken = arena.dataTypes[token];
 
-        if (isWildCardType(type) || type === EnumToken.ImportantTokenType) {
+        if (isWildCardType(type) || type === EnumToken.ImportantTokenType || isGenericLightDark(arena, token)) {
             return true;
         }
     }
@@ -1770,18 +1774,26 @@ class Grammar {
             const value: Token[] = this.minify(context, name, item.get(name)!);
 
             // a value of the longhand that is not a value of the shorthand: `font-width: 80%`, several values of a
-            // longhand of a single value (`border-width: 1px 2px`)
+            // longhand of a single value (`border-width: 1px 2px`). the initial value of a longhand is omitted, it is
+            // not matched: `grid-auto-rows: auto` in `grid: 1fr / 2fr` (`auto` is a track size of the template)
             if (
-                (value.length > 1 &&
+                !(
+                    !property.required &&
+                    !property.keepDefault &&
+                    item.has(name) &&
+                    this.isDefault(context, name, item.get(name)!) &&
+                    this.isOmitted(context, name, value, item)
+                ) &&
+                ((value.length > 1 &&
                     !property.multiple &&
                     property.separator == null &&
                     property.modifiers == null &&
                     (property.box == null || property.box === false)) ||
-                !value.every(
-                    (token: Token): boolean =>
-                        this.accepts(context, name, token) ||
-                        (context.arena.dataTypes[token] === EnumToken.CommaTokenType && property.separator != null),
-                )
+                    !value.every(
+                        (token: Token): boolean =>
+                            this.accepts(context, name, token) ||
+                            (context.arena.dataTypes[token] === EnumToken.CommaTokenType && property.separator != null),
+                    ))
             ) {
                 return null;
             }

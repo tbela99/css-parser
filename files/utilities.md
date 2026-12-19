@@ -103,18 +103,18 @@ console.debug(arena.toObject(values[0])); // image function
 console.debug(arena.toObject(values[2])); // color function
 
 // {
-//   typ: 19,
+//   typ: 20,
 //   val: "linear-gradient",
 //   chi: [
 //     {
-//       typ: 7,
+//       typ: 8,
 //       val: "to",
 //     },
 //     {
-//       typ: 36,
+//       typ: 37,
 //     },
 //     {
-//       typ: 7,
+//       typ: 8,
 //       val: "bottom",
 //     },
 // ...

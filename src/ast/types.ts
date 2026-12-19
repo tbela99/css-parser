@@ -92,21 +92,19 @@ export enum EnumAstNodeStatus {
     HdrPrecision = 1 << 23,
 
     /**
-     * a declaration whose value contains an hdr color, see {@link hdrColorTypes}: a converted copy is inserted before
-     * it when the hdr colors are converted (`Features.HDR_COLORS`)
+     * a declaration whose value contains an hdr color, see {@link hdrColorTypes}: a converted copy is rendered before
+     * it when the hdr colors are converted (`Features.LOWER_HDR_COLORS`)
      */
     HdrColor = 1 << 24,
 
     /**
-     * a color converted by the syntax lowering (`Features.HDR_COLORS`): it is not converted again when it is
+     * a color converted by the syntax lowering (`Features.LOWER_HDR_COLORS`): it is not converted again when it is
      * rendered (`convertColor`)
      */
     ColorFallback = 1 << 25,
 
     /**
-     * a declaration that is preserved: it is not removed as a duplicate or an overridden declaration. the declarations
-     * inserted by the syntax lowering are preserved (the converted copy of a declaration that contains an hdr color,
-     * `Features.HDR_COLORS`)
+     * a declaration that is preserved: it is not removed as a duplicate or an overridden declaration
      */
     Preserve = 1 << 26,
 
@@ -746,6 +744,13 @@ export enum EnumToken {
      * the brackets are not tokens of the list: they are added when the token is rendered
      */
     LineNamesTokenType,
+
+    /**
+     * image token type: a constant that matches `<image>`. `none`, the alternative of `<image>` (`<image> | none`):
+     * `background-image: none`, `light-dark(none, url(a.png))`. it is not a function, like a named color is a color. the
+     * images are the tokens of type {@link ImageTokenType} and {@link ImageFunctionTokenType}
+     */
+    ImageTokenType,
     /* aliases */
 
     /**
@@ -844,6 +849,10 @@ export enum EnumToken {
      * alias for image function token type
      */
     ImageFunc = ImageFunctionTokenType,
+    /**
+     * alias for image token type
+     */
+    Image = ImageTokenType,
     /**
      * alias for comment node type
      */
@@ -1166,7 +1175,7 @@ export enum MergeRulesEnum {
  * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
  *
  * // the default features and the hdr colors
- * await transform(css, {features: Features.DEFAULT | Features.HDR_COLORS});
+ * await transform(css, {features: Features.DEFAULT | Features.LOWER_HDR_COLORS});
  * // every feature but the nested rules, they are kept
  * await transform(css, {features: Features.ALL & ~Features.EXPAND_NESTING_RULES});
  * ```
@@ -1182,9 +1191,16 @@ export enum Features {
      */
     EXPAND_NESTING_RULES = 1 << 0,
     /**
-     * convert the `if()` function into legacy syntax. replaces the deprecated option `expandIfSyntax`
+     * alias of {@link EXPAND_IF_SYNTAX}
+     *
+     * @deprecated use {@link EXPAND_IF_SYNTAX}
      */
     IF_SYNTAX = 1 << 1,
+    // declared after its alias: the name of the value (`Features[2]`) is `EXPAND_IF_SYNTAX`
+    /**
+     * convert the `if()` function into legacy syntax. replaces the deprecated option `expandIfSyntax`
+     */
+    EXPAND_IF_SYNTAX = 1 << 1,
     /**
      * evaluate the mixins and the custom functions. replaces the deprecated option `evaluateMixins`
      */
@@ -1194,10 +1210,18 @@ export enum Features {
      */
     REMOVE_PREFIXES = 1 << 3,
     /**
-     * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
-     * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
+     * alias of {@link LOWER_HDR_COLORS}
+     *
+     * @deprecated use {@link LOWER_HDR_COLORS}
      */
     HDR_COLORS = 1 << 4,
+    // declared after its alias: the name of the value (`Features[16]`) is `LOWER_HDR_COLORS`
+    /**
+     * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
+     * declaration that contains an hdr color is rendered before it, for the browsers that do not support the hdr colors.
+     * the copy is not inserted in the ast. opt-in: not part of {@link DEFAULT} nor of {@link ALL}
+     */
+    LOWER_HDR_COLORS = 1 << 4,
     /**
      * compute the math functions (`calc()`, `min()`, `clamp()`, ...). set by default. replaces the deprecated option
      * `computeCalcExpression`
@@ -1229,6 +1253,13 @@ export enum Features {
      */
     MINIFY_AST = 1 << 10,
     /**
+     * alias of {@link REMOVE_EMPTY_RULES}
+     *
+     * @deprecated use {@link REMOVE_EMPTY_RULES}
+     */
+    REMOVE_EMPTY = 1 << 11,
+    // declared after its alias: the name of the value (`Features[2048]`) is `REMOVE_EMPTY_RULES`
+    /**
      * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
      * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
      */
@@ -1251,6 +1282,12 @@ export enum Features {
      */
     KEEP_MIXINS = 1 << 14,
     /**
+     * replace the custom media queries (`@custom-media`) with their value: `@custom-media --modern (color), (hover);
+     * @media (--modern) and (width > 1024px)` is `@media ((color) or (hover)) and (width > 1024px)`. the custom media
+     * queries that are replaced are replaced with a comment, the invalid custom media queries are not replaced
+     */
+    INLINE_CUSTOM_MEDIA = 1 << 15,
+    /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
      * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
      * {@link REMOVE_DUPLICATE_DECLARATIONS}
@@ -1264,17 +1301,18 @@ export enum Features {
         REMOVE_CHARSET |
         REMOVE_DUPLICATE_DECLARATIONS,
     /**
-     * every feature but {@link KEEP_MIXINS}: the evaluated mixins are dropped
+     * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
+     * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`
      */
     ALL = EXPAND_NESTING_RULES |
-        IF_SYNTAX |
+        EXPAND_IF_SYNTAX |
         MIXINS |
         REMOVE_PREFIXES |
-        HDR_COLORS |
         COMPUTE_CALC_EXPRESSION |
         COMPUTE_SHORTHAND |
         COMPUTE_TRANSFORM |
         INLINE_CSS_VARIABLES |
+        INLINE_CUSTOM_MEDIA |
         OPTIMIZE_SELECTORS |
         MINIFY_AST |
         REMOVE_EMPTY_RULES |
@@ -1300,9 +1338,9 @@ export enum SyntaxLoweredEnum {
      */
     ExpandNestingRulesLowered = Features.EXPAND_NESTING_RULES << SYNTAX_LOWERED_SHIFT,
     /**
-     * the `if()` functions of the node are converted, see {@link Features.IF_SYNTAX}
+     * the `if()` functions of the node are converted, see {@link Features.EXPAND_IF_SYNTAX}
      */
-    IfSyntaxLowered = Features.IF_SYNTAX << SYNTAX_LOWERED_SHIFT,
+    IfSyntaxLowered = Features.EXPAND_IF_SYNTAX << SYNTAX_LOWERED_SHIFT,
     /**
      * the mixins of the node are evaluated, see {@link Features.MIXINS}
      */
@@ -1312,7 +1350,9 @@ export enum SyntaxLoweredEnum {
      */
     PrefixesLowered = Features.REMOVE_PREFIXES << SYNTAX_LOWERED_SHIFT,
     /**
-     * the converted copy of the declaration is inserted before it, see {@link Features.HDR_COLORS}
+     * the converted copy of the declaration is inserted before it, see {@link Features.LOWER_HDR_COLORS}
+     *
+     * @deprecated the converted copy is rendered, it is not inserted in the ast: the flag is not set
      */
-    HdrColorLowered = Features.HDR_COLORS << SYNTAX_LOWERED_SHIFT,
+    HdrColorLowered = Features.LOWER_HDR_COLORS << SYNTAX_LOWERED_SHIFT,
 }

@@ -70,6 +70,18 @@ function isAchromatic(color: number[], white: number): boolean {
 }
 
 /**
+ * the hue of an hsl or hwb color that is gray, black or white is powerless: it is a missing component
+ * @param colorSpace
+ * @param color
+ */
+function isPowerlessHue(colorSpace: string, color: number[]): boolean {
+    return (
+        (colorSpace === "hsl" && (color[1] <= 0.001 || color[2] <= 0.001 || color[2] >= 99.999)) ||
+        (colorSpace === "hwb" && color[1] + color[2] >= 99.999)
+    );
+}
+
+/**
  * Compute color mix
  * @param arena
  * @param args
@@ -209,6 +221,11 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
         }
     }
 
+    // no color: `color-mix(in srgb)`
+    if (colors.length === 0) {
+        return null;
+    }
+
     // normalize percentages
     if (missingPercentageCount > 0) {
         let normalizedTotalPercentages = totalPercentage > 1 ? 0 : 1 - totalPercentage;
@@ -286,7 +303,8 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
             (stack[stack.length - 1].color[0] === 0 &&
                 arena.dataTypes[colorComponents[0][offset1]] === EnumToken.IdenTokenType &&
                 arena.resolveString(arena.stringValue[colorComponents[0][offset1]]) === "none") ||
-            arena.flags[colorComponents[0][0]] & EnumAstNodeStatus.PowerlessColorComponent
+            arena.flags[colorComponents[0][0]] & EnumAstNodeStatus.PowerlessColorComponent ||
+            isPowerlessHue(colorSpace, stack[stack.length - 1].color)
         ) {
             stack[stack.length - 1].color[0] = stack[stack.length - 2].color[0]!;
         }
@@ -338,7 +356,8 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
             (r2.color[0] === 0 &&
                 arena.dataTypes[colorComponents[currentIndex][offset1]] === EnumToken.IdenTokenType &&
                 arena.resolveString(arena.stringValue[colorComponents[currentIndex][offset1]]) === "none") ||
-            arena.flags[colorComponents[currentIndex][offset1]] & EnumAstNodeStatus.PowerlessColorComponent
+            arena.flags[colorComponents[currentIndex][offset1]] & EnumAstNodeStatus.PowerlessColorComponent ||
+            isPowerlessHue(colorSpace, r2.color)
         ) {
             r2.color[0] = r1.color[0];
         }
@@ -365,22 +384,12 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
         }
 
         if (hueInterpolationMethod != null) {
-            let hueIndex: number = 2;
-            let multiplier: number = 1;
+            // the hue is in degrees
+            const hueIndex: number = colorSpace === "hwb" || colorSpace === "hsl" ? 0 : 2;
+            const [h1, h2] = interpolateHue(hueInterpolationMethod, r1.color[hueIndex], r2.color[hueIndex]);
 
-            if (colorSpace === "hwb" || colorSpace === "hsl") {
-                hueIndex = 0;
-                multiplier = 360;
-            }
-
-            const [h1, h2] = interpolateHue(
-                hueInterpolationMethod,
-                r1.color[hueIndex] * multiplier,
-                r2.color[hueIndex] * multiplier,
-            );
-
-            r1.color[hueIndex] = h1 / multiplier;
-            r2.color[hueIndex] = h2 / multiplier;
+            r1.color[hueIndex] = h1;
+            r2.color[hueIndex] = h2;
         }
 
         combinedPercentage = r1.alpha + r2.alpha;
@@ -464,11 +473,7 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
         case "oklab":
         case "oklch":
             if (colorSpace === "hsl" || colorSpace === "hwb") {
-                // @ts-ignore
-                if (values[2] < 0) {
-                    // @ts-ignore
-                    values[2] += 360;
-                }
+                values[0] = ((values[0] % 360) + 360) % 360;
             } else if (colorSpace === "lch" || colorSpace === "oklch") {
                 // @ts-ignore
                 if (values[2] < 0) {

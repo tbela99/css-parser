@@ -1,4 +1,4 @@
-import { isWildCardType } from "../../syntax/constants.ts";
+import { isGenericLightDark, isWildCardType } from "../../syntax/constants.ts";
 import { numericTokenTypes } from "../../ast/arena.ts";
 import type { AstDeclaration, ShorthandPropertyType, Token } from "../../@types/index.d.ts";
 import { eqToken } from "../utils/eq.ts";
@@ -153,6 +153,8 @@ function isComputedLater(arena: AstArena, tokens: Token[]): boolean {
     for (const token of tokens) {
         if (
             isWildCardType(arena.dataTypes[token]) ||
+            // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b))`
+            isGenericLightDark(arena, token) ||
             (arena.firstToken[token] !== 0 && isComputedLater(arena, arena.tokens(token)))
         ) {
             return true;

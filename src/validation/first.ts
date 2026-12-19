@@ -579,7 +579,12 @@ function accepts(set: FirstSet, typ: EnumToken, name: string | null): boolean {
         return false;
     }
 
-    return typ === EnumToken.IdenTokenType ? set.keywords.has(name) : set.functions.has(name);
+    if (typ === EnumToken.IdenTokenType) {
+        return set.keywords.has(name);
+    }
+
+    // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
+    return typ === EnumToken.ImageTokenType ? set.keywords.has(name) : set.functions.has(name);
 }
 
 /**
@@ -589,7 +594,7 @@ function accepts(set: FirstSet, typ: EnumToken, name: string | null): boolean {
  * @param typ
  */
 function tokenName(arena: AstArena, token: Token, typ: EnumToken): string | null {
-    return typ === EnumToken.IdenTokenType || functionTokenTypes.has(typ)
+    return typ === EnumToken.IdenTokenType || typ === EnumToken.ImageTokenType || functionTokenTypes.has(typ)
         ? arena.resolveString(arena.lowerStringId(arena.stringValue[token]))
         : null;
 }

@@ -48,11 +48,15 @@ function settingOf<K extends Setting>(name: string, setting: K): SinglePropertyT
  * @param name the property name, lowercase
  */
 export function remapUnitsOf(name: string): RemapUnits | undefined {
-    if (!cache.remapUnits.has(name)) {
-        cache.remapUnits.set(name, settingOf(name, "remapUnits"));
+    let units: RemapUnits | null | undefined = cache.remapUnits.get(name) as RemapUnits | null | undefined;
+
+    // null: the property has no mapping
+    if (units === undefined) {
+        units = (settingOf(name, "remapUnits") as RemapUnits | undefined) ?? null;
+        cache.remapUnits.set(name, units);
     }
 
-    return cache.remapUnits.get(name) as RemapUnits | undefined;
+    return units ?? undefined;
 }
 
 /**

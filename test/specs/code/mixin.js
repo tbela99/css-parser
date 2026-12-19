@@ -1151,7 +1151,7 @@ section {
                 expect(result.code).equals(`/* @function --negative(--value) */
 .x {
  padding: calc(-1*var(--gap));
- margin: 1px calc(-1*2px)3px
+ margin: 1px calc(-1*2px) 3px
 }`),
             );
         });
@@ -1722,13 +1722,13 @@ p {
             // the call may be substituted by any value: it is not reported, a value that is not valid still is
             const parsed = transformSync(css, { validation: true });
 
-            expect(parsed.errors.map((error) => error.message)).deep.equals(["unexpected token"]);
+            expect(parsed.errors.map((error) => error.message)).deep.equals(["unexpected token 'red' in 'width'"]);
 
             const evaluated = transformSync(css, { validation: true, lenient: false, features: Features.DEFAULT | Features.MIXINS });
 
             // the declaration that is not valid is dropped (lenient: false): its call is not evaluated
             expect(evaluated.code).equals("div{width:10px;margin:3px}");
-            expect(evaluated.errors.map((error) => error.message)).deep.equals(["unexpected token"]);
+            expect(evaluated.errors.map((error) => error.message)).deep.equals(["unexpected token 'red' in 'width'"]);
         });
     });
 

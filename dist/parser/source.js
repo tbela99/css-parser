@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { SourceMap } from '../printer/sourcemap.js';
@@ -39,9 +39,18 @@ class SourceFile {
      * @param content
      * @param lines
      * @param file
+     * @param id the id of a source file of another thread (an arena transferred to a worker): the next ids follow it
      */
-    constructor(content, lines, file = null) {
-        this.id = sourceId++;
+    constructor(content, lines, file = null, id) {
+        if (id == null) {
+            this.id = sourceId++;
+        }
+        else {
+            this.id = id;
+            if (id >= sourceId) {
+                sourceId = id + 1;
+            }
+        }
         this.text = content;
         this.file = file;
         this.lineStarts = new LineMap(lines);

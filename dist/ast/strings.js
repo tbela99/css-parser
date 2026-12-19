@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { hashString, fromCodes, hashRange } from '../parser/utils/codes.js';
@@ -50,7 +50,7 @@ var StringSource;
     StringSource[StringSource["Value"] = -3] = "Value";
 })(StringSource || (StringSource = {}));
 /**
- * boolean properties of the strings computed once per string id, see {@link StringTable.flag}. 4 flags at most
+ * boolean properties of the strings computed once per string id, see {@link StringTable.flag}. 8 flags at most
  */
 var StringFlag;
 (function (StringFlag) {
@@ -70,6 +70,19 @@ var StringFlag;
      * the string is a CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`, `revert-layer`), ignoring the case
      */
     StringFlag[StringFlag["CssWideKeyword"] = 3] = "CssWideKeyword";
+    /**
+     * the string is a quoted font family name whose quotes can be removed: `"Segoe UI"` (see `unquotedFontFamilies()`)
+     */
+    StringFlag[StringFlag["UnquotedFontFamily"] = 4] = "UnquotedFontFamily";
+    /**
+     * the string is the name of a declaration that is not a plain property for the duplicates of the fast mode: `all`,
+     * `composes`, `--foo`, `-ms-flex-pack`, `justify-content` (see `dropFastDuplicate()`)
+     */
+    StringFlag[StringFlag["SpecialDeclaration"] = 5] = "SpecialDeclaration";
+    /**
+     * a selector or the prelude of an at-rule that may contain a comment (see `stripComments()`)
+     */
+    StringFlag[StringFlag["Comment"] = 6] = "Comment";
 })(StringFlag || (StringFlag = {}));
 /**
  * values derived from the strings computed once per string id, see {@link StringTable.derived}
@@ -246,7 +259,7 @@ class StringTable {
     /**
      * properties of the strings, by id (see {@link flag})
      */
-    flags = new Uint8Array(0);
+    flags = new Uint16Array(0);
     /**
      * id of the lowercase string + 1, by id. 0 when it is not computed (see {@link lower})
      */
@@ -284,7 +297,14 @@ class StringTable {
         this.codes[source] = codes ?? undefined;
     }
     /**
-     * the utf-16 offset of an offset of a source: the offsets of utf-8 sources are byte offsets
+     * the text of a source, see {@link setText}
+     * @param source source index
+     */
+    sourceText(source) {
+        return this.utf8Texts[source] ?? this.texts[source] ?? "";
+    }
+    /**
+     * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
      * @param source source index
      * @param offset
      */
@@ -483,7 +503,7 @@ class StringTable {
      */
     flag(id, flag, compute) {
         if (id >= this.flags.length) {
-            const flags = new Uint8Array(Math.max(this.count, id + 1) * 2);
+            const flags = new Uint16Array(Math.max(this.count, id + 1) * 2);
             flags.set(this.flags);
             this.flags = flags;
         }
@@ -505,7 +525,7 @@ class StringTable {
      */
     flagId(id, flag, compute) {
         if (id >= this.flags.length) {
-            const flags = new Uint8Array(Math.max(this.count, id + 1) * 2);
+            const flags = new Uint16Array(Math.max(this.count, id + 1) * 2);
             flags.set(this.flags);
             this.flags = flags;
         }
@@ -945,7 +965,7 @@ class StringTable {
         this.cache = [];
         this.epoch = {};
         this.lowers = new Int32Array(0);
-        this.flags = new Uint8Array(0);
+        this.flags = new Uint16Array(0);
         this.derivedValues = [];
         this.hashes = new Int32Array(size);
         this.sources = new Int32Array(size);

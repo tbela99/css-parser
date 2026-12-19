@@ -2,10 +2,10 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
-import { isWildCardType } from '../../syntax/constants.js';
+import { isWildCardType, isGenericLightDark } from '../../syntax/constants.js';
 import { numericTokenTypes } from '../../ast/arena.js';
 import { eqToken } from '../utils/eq.js';
 import { EnumToken, EnumAstNodeStatus, ColorType } from '../../ast/types.js';
@@ -134,6 +134,8 @@ function dedupComponents(arena, values) {
 function isComputedLater(arena, tokens) {
     for (const token of tokens) {
         if (isWildCardType(arena.dataTypes[token]) ||
+            // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b))`
+            isGenericLightDark(arena, token) ||
             (arena.firstToken[token] !== 0 && isComputedLater(arena, arena.tokens(token)))) {
             return true;
         }

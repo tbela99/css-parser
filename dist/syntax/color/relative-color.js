@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { convertColor, getNumber, getAngle } from './color.js';
@@ -138,8 +138,10 @@ function parseRelativeColorComponents(arena, relativeKeys, original, rExp, gExp,
         [names[1]]: getValue(arena, gExp, converted, names[1]),
         [names[2]]: getValue(arena, bExp, converted, names[2]),
         // @ts-ignore
-        alpha: getValue(arena, aExp == null
-            ? numberToken(arena, 1, bExp)
+        alpha: getValue(arena, 
+        // the alpha of the origin color when it is omitted
+        aExp == null
+            ? arena.clone(values.alpha, true)
             : arena.dataTypes[aExp] === EnumToken.IdenTokenType &&
                 arena.resolveString(arena.stringValue[aExp]) === "none"
                 ? numberToken(arena, 0, aExp)
@@ -182,6 +184,11 @@ function getValue(arena, t, converted, component) {
             if (colorSpace in colorRange) {
                 // @ts-ignore
                 value *= colorRange[colorSpace][component].at(-1);
+            }
+            else if (arena.colorType[converted] === ColorType.HSL ||
+                arena.colorType[converted] === ColorType.HWB) {
+                // the channel keywords `s`, `l`, `w` and `b` are numbers between 0 and 100: 50% is 50
+                value *= 100;
             }
         }
         return numberToken(arena, value, t);
@@ -251,13 +258,16 @@ function numberToken(arena, val, location) {
     return token;
 }
 /**
- * convert a number token to a percentage (in place)
+ * convert a number between 0 and 100 to a percentage (in place)
  * @param arena
  * @param token
  */
 function toPercentage(arena, token) {
-    arena.numericValue[token] = getNumber(arena, token) * 100;
-    arena.dataTypes[token] = EnumToken.PercentageTokenType;
+    if (arena.dataTypes[token] === EnumToken.NumberTokenType) {
+        arena.numericValue[token] = getNumber(arena, token);
+        arena.setFraction(token, null);
+        arena.dataTypes[token] = EnumToken.PercentageTokenType;
+    }
 }
 
 export { parseRelativeColorComponents };

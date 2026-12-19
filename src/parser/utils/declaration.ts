@@ -10,6 +10,7 @@ import {
     tokensMap,
     trimTokenSpace,
     isFunctionDefType,
+    isFunctionType,
     isSubstitutionType,
 } from "../../syntax/constants.ts";
 import {
@@ -20,6 +21,7 @@ import {
     isValidColor,
     isWhiteSpace,
     parseColor,
+    renamedPrefixedProperties,
     renamedStandardProperties,
 } from "../../syntax/syntax.ts";
 import { ColorStatus, leafOperand, MathType, mathType } from "../../syntax/color/utils/validate.ts";
@@ -33,9 +35,11 @@ import type { ValidationCache } from "../../validation/match.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationPropertyToken, ValidationToken } from "../../validation/parser/types.d.ts";
+import { separateOperators } from "./at-rule-generic.ts";
 import { equalsIgnoreCase, lowercase } from "./text.ts";
 import { buildExpression } from "../../ast/math/expression.ts";
 import { remapUnits, remapUnitsOf } from "../declaration/remap.ts";
+import { renderValue } from "../../printer/render.ts";
 import { splitTokenList } from "../../validation/utils/list.ts";
 
 /**
@@ -315,6 +319,298 @@ export function checkColor(arena: AstArena, token: Token): ColorCheck {
  * @param arena
  * @param value
  */
+/**
+ * the kind of the arguments of `light-dark()`, see {@link lightDarkKind}
+ */
+const enum LightDarkKind {
+    /**
+     * an argument is not an image: `light-dark(red, url(a.png))`
+     */
+    NotImage,
+    /**
+     * the arguments are generic values (`var()`, `env()`, `attr()`, `--fn()`): the context tells whether it is a color
+     * or an image: `light-dark(var(--a), var(--b))`
+     */
+    Generic,
+    /**
+     * the arguments are images (`<light-dark-image>`): `url()`, an image function, `none`, `light-dark()` of images, or
+     * a generic value: `light-dark(var(--a), url(a.png))`
+     */
+    Image,
+}
+
+/**
+ * the kind of the arguments of `light-dark()`
+ * @param arena
+ * @param token the `light-dark()` token
+ *
+ * @private
+ */
+function lightDarkKind(arena: AstArena, token: Token): LightDarkKind {
+    let count: number = 0;
+    let image: boolean = false;
+
+    for (let curr: Token = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
+        switch (arena.dataTypes[curr]) {
+            case EnumToken.CommaTokenType:
+            case EnumToken.WhitespaceTokenType:
+            case EnumToken.CommentTokenType:
+                continue;
+
+            case EnumToken.UrlFunctionTokenType:
+            case EnumToken.ImageFunctionTokenType:
+            case EnumToken.ImageTokenType:
+                image = true;
+                break;
+
+            case EnumToken.IdenTokenType:
+                if (!equalsIgnoreCase(arena.resolveString(arena.stringValue[curr]), "none")) {
+                    return LightDarkKind.NotImage;
+                }
+
+                image = true;
+                break;
+
+            case EnumToken.ColorTokenType: {
+                // `light-dark()` of images: `light-dark(light-dark(url(a.png), none), url(b.png))`
+                const kind: LightDarkKind =
+                    arena.colorType[curr] === ColorType.LIGHT_DARK ? lightDarkKind(arena, curr) : LightDarkKind.NotImage;
+
+                if (kind === LightDarkKind.NotImage) {
+                    return kind;
+                }
+
+                image ||= kind === LightDarkKind.Image;
+                break;
+            }
+
+            case EnumToken.WildCardFunctionTokenType:
+            case EnumToken.AttrFunctionTokenType:
+            case EnumToken.CustomFunctionTokenType:
+                break;
+
+            default:
+                return LightDarkKind.NotImage;
+        }
+
+        count++;
+    }
+
+    return count !== 2 ? LightDarkKind.NotImage : image ? LightDarkKind.Image : LightDarkKind.Generic;
+}
+
+/**
+ * `light-dark()` is an image: its arguments are images, or generic values where the declaration accepts an image and
+ * not a color, see {@link isImageContext}
+ * @param arena
+ * @param token the `light-dark()` token
+ * @param nam the name of the declaration
+ * @param isAtRule the declaration is in the block of an at-rule
+ * @param parentNam the name of the at-rule
+ *
+ * @private
+ */
+function isLightDarkImage(
+    arena: AstArena,
+    token: Token,
+    nam: string,
+    isAtRule: boolean,
+    parentNam: string | null,
+): boolean {
+    const kind: LightDarkKind = lightDarkKind(arena, token);
+
+    if (kind !== LightDarkKind.Generic) {
+        return kind === LightDarkKind.Image;
+    }
+
+    const syntax: ValidationToken[] | null = nam.startsWith("--") ? null : getDeclarationSyntax(nam, isAtRule, parentNam);
+
+    return syntax != null && isImageContext(syntax);
+}
+
+/**
+ * `none` is the alternative of `<image>` in the syntax of a declaration, by syntax, see {@link isNoneImageContext}
+ */
+const noneImageContexts: WeakMap<ValidationToken[], boolean> = new WeakMap();
+
+/**
+ * true if `none` is the alternative of `<image>` in the syntax of a declaration (`<bg-image> = <image> | none`), and
+ * nowhere else: `background-image`, `mask-image`, `list-style-image`, `border-image-source`, `background`. `none` is a
+ * constant that matches `<image>` there. `list-style: none` may be `list-style-type: none`, `content: none` is a keyword
+ * @param syntax the syntax of the declaration
+ *
+ * @private
+ */
+function isNoneImageContext(syntax: ValidationToken[]): boolean {
+    let result: boolean | undefined = noneImageContexts.get(syntax);
+
+    if (result === undefined) {
+        // `<image> | none` is found
+        let found: boolean = false;
+        // `none` is found elsewhere
+        let other: boolean = false;
+        // the types and the properties that are visited
+        const visited: Set<string> = new Set();
+        const visit = (value: unknown): void => {
+            if (Array.isArray(value)) {
+                for (const item of value) {
+                    visit(item);
+                }
+
+                return;
+            }
+
+            if (value == null || typeof value !== "object") {
+                return;
+            }
+
+            const token = value as ValidationToken & { val?: unknown; chi?: unknown };
+
+            if (token.typ === ValidationTokenEnum.PipeToken && Array.isArray(token.chi)) {
+                // the alternatives that are a single token
+                const single: Array<ValidationToken & { val?: unknown }> = (token.chi as unknown[])
+                    .filter((alternative: unknown) => Array.isArray(alternative) && alternative.length === 1)
+                    .map((alternative: unknown) => (alternative as Array<ValidationToken & { val?: unknown }>)[0]);
+
+                if (
+                    single.some((t) => t.typ === ValidationTokenEnum.PropertyType && t.val === "image") &&
+                    single.some((t) => t.typ === ValidationTokenEnum.Keyword && t.val === "none")
+                ) {
+                    found = true;
+
+                    // the other alternatives
+                    for (const alternative of token.chi as unknown[]) {
+                        if (
+                            !(
+                                Array.isArray(alternative) &&
+                                alternative.length === 1 &&
+                                alternative[0].typ === ValidationTokenEnum.Keyword
+                            )
+                        ) {
+                            visit(alternative);
+                        }
+                    }
+
+                    return;
+                }
+            }
+
+            if (token.typ === ValidationTokenEnum.Keyword && token.val === "none") {
+                other = true;
+                return;
+            }
+
+            if (
+                (token.typ === ValidationTokenEnum.PropertyType || token.typ === ValidationTokenEnum.DeclarationType) &&
+                typeof token.val === "string" &&
+                token.val !== "image"
+            ) {
+                const key: string = token.typ + ":" + token.val;
+
+                if (!visited.has(key)) {
+                    visited.add(key);
+                    visit(
+                        getParsedSyntax(
+                            token.typ === ValidationTokenEnum.PropertyType
+                                ? ValidationSyntaxGroupEnum.Syntaxes
+                                : ValidationSyntaxGroupEnum.Declarations,
+                            token.val,
+                        ),
+                    );
+                }
+            }
+
+            for (const key in token) {
+                if (key !== "typ" && key !== "val" && typeof (token as unknown as Record<string, unknown>)[key] === "object") {
+                    visit((token as unknown as Record<string, unknown>)[key]);
+                }
+            }
+        };
+
+        visit(syntax);
+        result = found && !other;
+        noneImageContexts.set(syntax, result);
+    }
+
+    return result;
+}
+
+/**
+ * the syntax of a declaration accepts `<image>` and does not accept `<color>`, by syntax, see {@link isImageContext}
+ */
+const imageContexts: WeakMap<ValidationToken[], boolean> = new WeakMap();
+
+/**
+ * true if the syntax of a declaration accepts `<image>` and does not accept `<color>`: `background-image`,
+ * `mask-image`, `list-style-image`. `light-dark(var(--a), var(--b))` is an image there. `background` accepts both: it
+ * is a color
+ * @param syntax the syntax of the declaration
+ *
+ * @private
+ */
+function isImageContext(syntax: ValidationToken[]): boolean {
+    let result: boolean | undefined = imageContexts.get(syntax);
+
+    if (result === undefined) {
+        let image: boolean = false;
+        let color: boolean = false;
+        // the types and the properties that are visited
+        const visited: Set<string> = new Set();
+        const visit = (value: unknown): void => {
+            if (Array.isArray(value)) {
+                for (const item of value) {
+                    visit(item);
+                }
+
+                return;
+            }
+
+            if (value == null || typeof value !== "object") {
+                return;
+            }
+
+            const token = value as ValidationToken & { val?: unknown };
+
+            if (
+                (token.typ === ValidationTokenEnum.PropertyType || token.typ === ValidationTokenEnum.DeclarationType) &&
+                typeof token.val === "string"
+            ) {
+                if (token.typ === ValidationTokenEnum.PropertyType && token.val === "image") {
+                    image = true;
+                } else if (token.typ === ValidationTokenEnum.PropertyType && token.val === "color") {
+                    color = true;
+                } else {
+                    const key: string = token.typ + ":" + token.val;
+
+                    if (!visited.has(key)) {
+                        visited.add(key);
+                        visit(
+                            getParsedSyntax(
+                                token.typ === ValidationTokenEnum.PropertyType
+                                    ? ValidationSyntaxGroupEnum.Syntaxes
+                                    : ValidationSyntaxGroupEnum.Declarations,
+                                token.val,
+                            ),
+                        );
+                    }
+                }
+            }
+
+            for (const key in token) {
+                if (key !== "typ" && key !== "val" && typeof (token as unknown as Record<string, unknown>)[key] === "object") {
+                    visit((token as unknown as Record<string, unknown>)[key]);
+                }
+            }
+        };
+
+        visit(syntax);
+        result = image && !color;
+        imageContexts.set(syntax, result);
+    }
+
+    return result;
+}
+
 function parseColorToken(arena: AstArena, value: Token): void {
     if (arena.dataTypes[value] === EnumToken.IdenTokenType && isColor(arena, value)) {
         parseColor(arena, value);
@@ -450,6 +746,72 @@ function getDeclarationSyntax(nam: string, isAtRule: boolean, parentNam: string 
  * @param errors
  */
 
+/**
+ * the text of a token in an error message: `solid`, `5px`, `rgb()`
+ * @param arena
+ * @param token
+ */
+function unexpectedTokenText(arena: AstArena, token: Token): string {
+    return renderValue(arena, token) + (isFunctionDefType(arena.dataTypes[token]) ? ")" : "");
+}
+
+/**
+ * `!important` may contain whitespace and comments: `top: 0 ! important`. the tokens are replaced by a single token
+ * @param arena
+ * @param tokens
+ */
+function joinImportant(arena: AstArena, tokens: Token[]): void {
+    const last: Token = tokens[tokens.length - 1];
+
+    if (
+        tokens.length < 2 ||
+        arena.dataTypes[last] !== EnumToken.IdenTokenType ||
+        !arena.stringEqualsIgnoreCase(arena.stringValue[last], "important")
+    ) {
+        return;
+    }
+
+    let i: number = tokens.length - 2;
+
+    while (
+        i > 0 &&
+        (arena.dataTypes[tokens[i]] === EnumToken.WhitespaceTokenType ||
+            arena.dataTypes[tokens[i]] === EnumToken.CommentTokenType)
+    ) {
+        i--;
+    }
+
+    if (
+        arena.dataTypes[tokens[i]] !== EnumToken.LiteralTokenType ||
+        !arena.stringEquals(arena.stringValue[tokens[i]], "!")
+    ) {
+        return;
+    }
+
+    arena.dataTypes[tokens[i]] = EnumToken.ImportantTokenType;
+    arena.stringValue[tokens[i]] = arena.internString("!important");
+    arena.spanLocation(tokens[i], tokens[i], last);
+    tokens.length = i + 1;
+}
+
+/**
+ * true if a value token is vendor prefixed: an identifier or a function whose name starts with a vendor prefix,
+ * `-webkit-box`, `-moz-calc()`
+ * @param arena
+ * @param token
+ */
+function isVendorPrefixed(arena: AstArena, token: Token): boolean {
+    const type: EnumToken = arena.dataTypes[token];
+
+    if (type !== EnumToken.IdenTokenType && !isFunctionType(type) && !isFunctionDefType(type)) {
+        return false;
+    }
+
+    const value: string = arena.resolveString(arena.stringValue[token]);
+
+    return value.charCodeAt(0) === 0x2d && value.charCodeAt(1) !== 0x2d && value.indexOf("-", 2) > 1;
+}
+
 export function parseDeclaration(
     arena: AstArena,
     tokens: Token[],
@@ -528,6 +890,40 @@ export function parseDeclaration(
 
     tokens = tokens.slice(start, end);
 
+    joinImportant(arena, tokens);
+
+    // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
+    // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
+    // a duplicate. with the validation, the renamed value matches the syntax of the standard property
+    const prefixed: [string, Map<string, string>] | undefined =
+        // `-m`: the custom properties are not read
+        nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
+            ? renamedPrefixedProperties.get(lowercase(nam))
+            : undefined;
+
+    if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token: Token): boolean => isVendorPrefixed(arena, token))) {
+        const first: Token = tokens[0];
+        const value: number = arena.stringValue[first];
+        const renamed: string | undefined =
+            arena.dataTypes[first] === EnumToken.IdenTokenType
+                ? prefixed[1].get(lowercase(arena.resolveString(value)))
+                : undefined;
+
+        if (renamed !== undefined) {
+            arena.stringValue[first] = arena.internString(renamed);
+        }
+
+        const rules: ValidationToken[] | null = validate ? getDeclarationSyntax(prefixed[0], isAtRule, parentNam) : null;
+
+        if (!validate || (rules !== null && matchDeclarationSyntax(arena, rules, tokens, options).success)) {
+            nam = prefixed[0];
+            // inlined: arena.setStr(name, nam)
+            arena.stringValue[name] = arena.internString(nam);
+        } else {
+            arena.stringValue[first] = value;
+        }
+    }
+
     // a dimension whose unit is not known: the declaration is unknown, like a rule that contains an unknown pseudo
     // (`width: 10foo`). it is preserved in lenient mode, rejected otherwise, whatever the value of `validation`: its
     // syntax is not matched. the value of a custom property is any value
@@ -589,6 +985,16 @@ export function parseDeclaration(
             }
 
             if (!doNotValidate && !result?.success && result!.errors!.length > 0) {
+                // the errors are shared by the properties that have the same syntax: the property is added here
+                result!.errors = result!.errors!.map((error: ErrorDescription) =>
+                    error.message === "unexpected token" && error.node != null
+                        ? {
+                              ...error,
+                              message: `unexpected token '${unexpectedTokenText(arena, error.node as Token)}' in '${nam}'`,
+                          }
+                        : error,
+                );
+
                 for (index = 0; index < result!.errors!.length; index++) {
                     errors.push(result!.errors![index]);
                 }
@@ -803,7 +1209,7 @@ export function parseDeclaration(
                                     // inlined: arena.setField(condition, TokenField.L, ...trimArray(arena, curr.slice(0, index)))
                                     arena.setTokenList(
                                         arena.fieldList(condition, TokenField.L),
-                                        trimArray(arena, curr.slice(0, index)),
+                                        separateOperators(arena, trimArray(arena, curr.slice(0, index))),
                                     );
                                     // inlined: arena.setField(condition, TokenField.R, ...trimArray(arena, arena.typeOf(curr.at(-1)) === EnumToken.SemiColonTokenType ? curr.slice(index + 1, -1) : curr.slice(index + 1)))
                                     arena.setTokenList(
@@ -829,7 +1235,7 @@ export function parseDeclaration(
                                     // inlined: arena.setField(condition, TokenField.L, ...trimArray(arena, curr.slice(0, index)))
                                     arena.setTokenList(
                                         arena.fieldList(condition, TokenField.L),
-                                        trimArray(arena, curr.slice(0, index)),
+                                        separateOperators(arena, trimArray(arena, curr.slice(0, index))),
                                     );
                                     // inlined: arena.setField(condition, TokenField.R, ...trimArray(arena, curr.slice(index + 1)))
                                     arena.setTokenList(
@@ -938,6 +1344,34 @@ export function parseDeclaration(
                                 });
                             }
                         }
+                        // `light-dark()` whose arguments are images is an image: `light-dark(url(a.png), none)`.
+                        // a query of the images retrieves it, a query of the colors does not.
+                        // the arguments are generic values: the syntax of the declaration tells whether it is a color or
+                        // an image. `background-image: light-dark(var(--a), var(--b))` is an image
+                        else if (
+                            arena.colorType[tokens[index]] === ColorType.LIGHT_DARK &&
+                            isLightDarkImage(arena, tokens[index], nam, isAtRule, parentNam)
+                        ) {
+                            arena.colorType[tokens[index]] = ColorType.NONE;
+                            arena.unit[tokens[index]] = unit;
+                            arena.dataTypes[tokens[index]] = EnumToken.ImageFunctionTokenType;
+
+                            // `none` is a constant that matches `<image>` (`image(transparent)`), it is not a function, like
+                            // a named color is a color: `light-dark(none, url(a.png))`
+                            for (
+                                let curr: Token = arena.firstToken[tokens[index]];
+                                curr !== 0;
+                                curr = arena.nextSibling[curr]
+                            ) {
+                                if (
+                                    arena.dataTypes[curr] === EnumToken.IdenTokenType &&
+                                    equalsIgnoreCase(arena.resolveString(arena.stringValue[curr]), "none")
+                                ) {
+                                    arena.stringValue[curr] = arena.lowerStringId(arena.stringValue[curr]);
+                                    arena.dataTypes[curr] = EnumToken.ImageTokenType;
+                                }
+                            }
+                        }
                         // `light-dark()` is a color or an image, it is validated with its definition
                         // (`light-dark() = <light-dark-color> | <light-dark-image>`):
                         // `light-dark(url(a.png), var(--a))`
@@ -1013,6 +1447,16 @@ export function parseDeclaration(
 
             case EnumToken.ImportantTokenType:
                 hasImportantFlag = true;
+                break;
+
+            // a string that contains a newline: `content: "a`. the error is reported by the parser. an invalid url is
+            // rendered as `url()`
+            case EnumToken.BadStringTokenType:
+                if (!malformedValue && validationEnd > validationStart) {
+                    errors.splice(validationStart, validationEnd - validationStart);
+                }
+
+                malformedValue = true;
                 break;
         }
 
@@ -1107,6 +1551,29 @@ export function parseDeclaration(
     hasHdrColor = false;
     arena.visitValues(tokens, parseColorIdent);
     hdrColor = hasHdrColor;
+
+    // `none` is the alternative of `<image>` (`<image> | none`): it is a constant that matches `<image>`, like in
+    // `light-dark(none, url(a.png))`. `background-image: none`, `mask-image: none`. `content: none` and
+    // `list-style: none` (`list-style-type: none`) are keywords
+    if (arena.dataTypes[name] === EnumToken.IdenTokenType) {
+        let syntax: ValidationToken[] | null | undefined;
+
+        for (const token of tokens) {
+            if (
+                arena.dataTypes[token] === EnumToken.IdenTokenType &&
+                equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "none")
+            ) {
+                syntax ??= getDeclarationSyntax(nam, isAtRule, parentNam);
+
+                if (syntax == null || !isNoneImageContext(syntax)) {
+                    break;
+                }
+
+                arena.stringValue[token] = arena.lowerStringId(arena.stringValue[token]);
+                arena.dataTypes[token] = EnumToken.ImageTokenType;
+            }
+        }
+    }
 
     if (
         nam === "grid" ||
@@ -1265,10 +1732,15 @@ export function parseDeclaration(
     // a value that is the equivalent value of another token type is replaced when it is not longer (`remapUnits`):
     // `opacity: 50%` is `opacity: .5`. the values that do not match the syntax are kept
     if (options.minify && (state === EnumAstNodeStatus.Validated || state === EnumAstNodeStatus.Unvalidated)) {
-        remapUnits(arena, tokens, remapUnitsOf(lowercase(nam)));
+        remapUnits(
+            arena,
+            tokens,
+            // the lowercase name, computed once per name. the string of the token is the name
+            remapUnitsOf(arena.resolveString(arena.lowerStringId(arena.stringValue[name]))),
+        );
     }
 
-    // the hdr colors of a valid declaration are lowered, see Features.HDR_COLORS
+    // the hdr colors of a valid declaration are lowered, see Features.LOWER_HDR_COLORS
     const lowersHdrColor: boolean =
         hdrColor && (state === EnumAstNodeStatus.Validated || state === EnumAstNodeStatus.Unvalidated);
 

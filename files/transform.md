@@ -51,7 +51,7 @@ The `visitor` option is a function, an object, or an array of functions and obje
 
 ### Function
 
-A function visits every node and token. Write it as a method of the options, or name it `visitor`:
+A function visits every node and token, like the key `All`. Write it as a method of the options, or name it `visitor`:
 
 ```ts
 import { transform, EnumToken } from "@tbela99/css-parser";
@@ -105,7 +105,8 @@ An object maps the node types to their handlers:
 | `Rule`                                  | every rule                                |                                      |
 | `KeyframesRule`                         | every rule of a `@keyframes`: `from`, `50%`... |                                 |
 | a name of [EnumToken](../docs/enums/node.EnumToken.html) | every node or token of that type: `UrlFunctionTokenType`, `ColorTokenType`, `StyleSheetNodeType`... | |
-| `All`                                   | every node and token                      |                                      |
+| `All`                                   | every node and token, like a function named `visitor` |                          |
+| `Value`                                 | every token of the values: the values of the declarations, the preludes of the at-rules and their tokens | |
 
 ```ts
 await transform(`.a { color: red; width: 1px } @media print { .b { width: 2px } } @font-face { font-family: Inter }`, {
@@ -128,6 +129,31 @@ await transform(`.a { color: red; width: 1px } @media print { .b { width: 2px } 
 // @media
 // declaration width
 // declaration font-family
+```
+
+`All`, `visitor` and `Value` take the same forms as the other keys: a function, a function with their name, an
+[array](#array) of visitors or of handlers, and the events of [Enter, visit, leave](#enter-visit-leave)
+(`{ Value: { type: WalkerEvent.Enter, handler } }`). They differ by the nodes they visit:
+
+```ts
+import { parseSync, EnumToken } from "@tbela99/css-parser";
+
+const css = `@media print { .a { color: red } }`;
+const types = (visitor) => {
+    const types = [];
+
+    parseSync(css, { visitor: visitor((arena, id) => void types.push(EnumToken[arena.getType(id)])) });
+    return types.join(" ");
+};
+
+// every node and token
+console.log(types((handler) => ({ All: handler })));
+console.log(types((handler) => function visitor(arena, id) { handler(arena, id); }));
+// StyleSheetNodeType AtRuleNodeType Iden RuleNodeType DeclarationNodeType Color
+
+// the tokens of the values
+console.log(types((handler) => ({ Value: handler })));
+// Iden Color
 ```
 
 A key that is not in the table is ignored and reported in `errors`.
@@ -205,6 +231,29 @@ await transform(`.a { color: red; width: 1px }`, {
 ```
 
 A function in an array must have a name: the name of an `EnumToken`, or `visitor` for every node.
+
+The value of a key can also be an array: each item takes one of the forms of the key, a function, a mapped object or
+an [event](#enter-visit-leave):
+
+```ts
+import { transform, WalkerEvent } from "@tbela99/css-parser";
+
+await transform(`.a { color: red; width: 1px }`, {
+    visitor: {
+        Declaration: [
+            (arena, id) => console.log("declaration", arena.getName(id)),
+            { color: (arena, id) => console.log("color only") },
+            { type: WalkerEvent.Leave, handler: (arena, id) => console.log("leave", arena.getName(id)) },
+        ],
+    },
+});
+
+// declaration color
+// color only
+// leave color
+// declaration width
+// leave width
+```
 
 ## Enter, visit, leave
 

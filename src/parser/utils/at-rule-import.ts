@@ -6,6 +6,7 @@ import { trimArray } from "../../validation/match.ts";
 import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationToken } from "../../validation/parser/types.d.ts";
 import { tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
+import { minifyConditionFunction, minifyConditionList } from "./at-rule-condition.ts";
 import { parseMediaqueryList } from "./at-rule-media.ts";
 import { parseAtRuleSupportSyntax } from "./at-rule-support.ts";
 
@@ -226,11 +227,19 @@ export function matchAtRuleImportSyntax(
                     errors,
                 };
             }
+
+            if (options.minify || options.fastMode) {
+                minifyConditionFunction(arena, supports);
+            }
         }
     }
 
     const splice = stream.splice(index, stream.length - index);
     const sliced = parseMediaqueryList(arena, splice, options);
+
+    if (sliced.success) {
+        minifyConditionList(arena, "media", splice, options);
+    }
 
     for (const sp of splice) {
         tokens.push(sp);

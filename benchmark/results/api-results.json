@@ -1,0 +1,271 @@
+{
+  "date": "2026-12-19T00:46:39.569Z",
+  "file": "tailwind-2.0.4.css",
+  "size": 3563544,
+  "node": "v27.0.0-alpha.0.1.0",
+  "platform": "darwin arm64",
+  "duration": 1000,
+  "builds": [
+    "ts",
+    "napi",
+    "wasm"
+  ],
+  "suites": [
+    {
+      "name": "transform",
+      "title": "Parse, transform and render",
+      "cases": [
+        {
+          "label": "parseSync()",
+          "times": {
+            "ts": 255.1249170000001,
+            "napi": 115.34112499999992,
+            "wasm": 141.912333
+          }
+        },
+        {
+          "label": "transformSync()",
+          "times": {
+            "ts": 267.42837499999996,
+            "napi": 121.59679200000028,
+            "wasm": 150.05554200000006
+          }
+        },
+        {
+          "label": "transformSync(), fast mode",
+          "times": {
+            "ts": 139.72933300000022,
+            "napi": 58.07279100000005,
+            "wasm": 69.32012499999973
+          }
+        },
+        {
+          "label": "render()",
+          "times": {
+            "ts": 11.298250000000735,
+            "napi": 5.052999999999884,
+            "wasm": 6.443833000000268
+          }
+        }
+      ]
+    },
+    {
+      "name": "walkers",
+      "title": "Walkers",
+      "cases": [
+        {
+          "label": "walk()",
+          "times": {
+            "ts": 0.5899170000002414,
+            "napi": 0.8256670000000668,
+            "wasm": 0.9073330000001079
+          }
+        },
+        {
+          "label": "walk(), read the type of the nodes",
+          "times": {
+            "ts": 0.6282919999994192,
+            "napi": 1.4662090000001626,
+            "wasm": 1.6700000000000728
+          }
+        },
+        {
+          "label": "walk({attributes: true})",
+          "times": {
+            "ts": 3.4382910000003903,
+            "napi": 5.875415999999859,
+            "wasm": 6.388791999999739
+          }
+        },
+        {
+          "label": "walk(), empty filter",
+          "times": {
+            "ts": 0.6879170000011072,
+            "napi": 1.180916000000252,
+            "wasm": 1.2147079999995185
+          }
+        },
+        {
+          "label": "walk(), filter that ignores the declarations",
+          "times": {
+            "ts": 0.9984580000000278,
+            "napi": 1.48004199999923,
+            "wasm": 1.5831669999988662
+          }
+        },
+        {
+          "label": "walkValues() of every declaration",
+          "times": {
+            "ts": 5.293582999998762,
+            "napi": 6.055041999999958,
+            "wasm": 6.465458000000581
+          }
+        },
+        {
+          "label": "walkValues() of every declaration, empty filter",
+          "times": {
+            "ts": 6.245167000000947,
+            "napi": 6.111042000000452,
+            "wasm": 6.413416999999754
+          }
+        },
+        {
+          "label": "walkValues() of every declaration, type filter",
+          "times": {
+            "ts": 5.397417000000132,
+            "napi": 7.137458000001061,
+            "wasm": 7.629499999999098
+          }
+        }
+      ]
+    },
+    {
+      "name": "visitors",
+      "title": "Visitors (parseSync)",
+      "cases": [
+        {
+          "label": "no visitor",
+          "times": {
+            "ts": 248.74366700000246,
+            "napi": 116.91949999999997,
+            "wasm": 140.64837500000067
+          }
+        },
+        {
+          "label": "Declaration, empty handler",
+          "times": {
+            "ts": 262.932041,
+            "napi": 123.6127919999999,
+            "wasm": 143.75437500000044
+          }
+        },
+        {
+          "label": "Declaration, handler of one property",
+          "times": {
+            "ts": 264.3131250000006,
+            "napi": 118.94570799999929,
+            "wasm": 143.29033399999935
+          }
+        },
+        {
+          "label": "Declaration, read the name",
+          "times": {
+            "ts": 263.91020800000115,
+            "napi": 127.66125000000102,
+            "wasm": 151.1929999999993
+          }
+        },
+        {
+          "label": "Declaration, update the flags",
+          "times": {
+            "ts": 264.82220900000175,
+            "napi": 123.34112500000265,
+            "wasm": 144.2013330000009
+          }
+        },
+        {
+          "label": "Declaration, return the node",
+          "times": {
+            "ts": 261.21849999999904,
+            "napi": 123.95908300000156,
+            "wasm": 143.67545800000153
+          }
+        },
+        {
+          "label": "Rule, read the selector",
+          "times": {
+            "ts": 258.78904200000034,
+            "napi": 124.1674579999999,
+            "wasm": 152.7614169999979
+          }
+        },
+        {
+          "label": "ColorTokenType, empty handler",
+          "times": {
+            "ts": 271.6183340000025,
+            "napi": 122.16799999999785,
+            "wasm": 145.5246249999982
+          }
+        },
+        {
+          "label": "All, every node and token",
+          "times": {
+            "ts": 292.60845900000277,
+            "napi": 153.15295799999876,
+            "wasm": 159.11524999999892
+          }
+        },
+        {
+          "label": "function visitor(), every node and token",
+          "times": {
+            "ts": 296.70524999999907,
+            "napi": 152.93016700000226,
+            "wasm": 159.43233300000065
+          }
+        },
+        {
+          "label": "Value, every token of the values",
+          "times": {
+            "ts": 285.0359580000004,
+            "napi": 142.46958300000188,
+            "wasm": 154.81370900000184
+          }
+        },
+        {
+          "label": "AtRule, replace a node",
+          "times": {
+            "ts": 262.4049159999995,
+            "napi": 115.79708400000163,
+            "wasm": 141.14004099999875
+          }
+        }
+      ]
+    },
+    {
+      "name": "objects",
+      "title": "Object views and plain objects",
+      "cases": [
+        {
+          "label": "toObject(), read the name of every declaration",
+          "times": {
+            "ts": 1.476249999999709,
+            "napi": 5.4724999999998545,
+            "wasm": 8.002916000001278
+          }
+        },
+        {
+          "label": "toObject(), read the selector of every rule",
+          "times": {
+            "ts": 0.46958400000585243,
+            "napi": 3.395250000001397,
+            "wasm": 9.79399999999805
+          }
+        },
+        {
+          "label": "toPlainObject() of every declaration",
+          "times": {
+            "ts": 11.498749999998836,
+            "napi": 27.21495800000048,
+            "wasm": 28.089790999998513
+          }
+        },
+        {
+          "label": "toPlainObject() of every rule",
+          "times": {
+            "ts": 17.637625000003027,
+            "napi": 53.2622080000001,
+            "wasm": 55.95512500000041
+          }
+        },
+        {
+          "label": "toPlainObject() of the stylesheet",
+          "times": {
+            "ts": 31.49866699999984,
+            "napi": 61.19525000000067,
+            "wasm": 65.08487500000047
+          }
+        }
+      ]
+    }
+  ]
+}

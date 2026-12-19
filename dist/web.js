@@ -2,11 +2,11 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
-import { doParse, doParseSync } from './parser/parse.js';
-export { parseDeclarations, parseString } from './parser/parse.js';
+import { doParse, doParseSync, dropMergedImports } from './parser/parse.js';
+export { CircularImportError, parseDeclarations, parseString } from './parser/parse.js';
 import { doRender } from './printer/render.js';
 export { renderValue } from './printer/render.js';
 import { TransformResult, RenderResult } from './printer/result.js';
@@ -17,8 +17,8 @@ import { setStreamSize, responseSize, isCssInput } from './parser/input.js';
 import { matchUrl, resolve, dirname } from './fs/resolve.js';
 import { ResponseType } from './types.js';
 import { SourceFile } from './parser/source.js';
-import { validateSyncArguments, parseResult } from './utils/sync.js';
-import { renderFeatures } from './parser/feature-options.js';
+import { validateSyncArguments, loadInputSourceMap, parseResult } from './utils/sync.js';
+import { renderFeatures, resolveFeatures } from './parser/feature-options.js';
 export { minify } from './ast/minify.js';
 export { convertColor } from './syntax/color/color.js';
 export { hdr1ColorDistance, isHDR1ColorClose, isOkLabClose, okLabDistance } from './syntax/color/utils/distance.js';
@@ -114,9 +114,10 @@ function render(arena, data, options = {}, mapping) {
         ...options,
         resolve,
         dirname,
-        cwd: (options.cwd ?? self.location.pathname.endsWith("/"))
-            ? self.location.pathname
-            : dirname(self.location.pathname),
+        cwd: options.cwd ??
+            (self.location.pathname.endsWith("/")
+                ? self.location.pathname
+                : dirname(self.location.pathname)),
     }, mapping);
 }
 /**
@@ -144,9 +145,12 @@ function parseSync(...args) {
         options = args[1];
     }
     else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
         const { input, ...opt } = args[0];
         options = opt;
-        stream = input;
+        // the inputs of an array are merged into the stylesheet of the first input
+        [stream, options.inputs] = splitInputs(input, opt.src);
     }
     if (options != null) {
         validateSyncArguments(options);
@@ -155,21 +159,93 @@ function parseSync(...args) {
     return parseSyncInput(stream, { ...options });
 }
 /**
+ * the first input of an array, and the inputs merged into its stylesheet
+ * @param input
+ * @param src the file of the inputs
+ */
+function splitInputs(input, src) {
+    if (!Array.isArray(input)) {
+        return [input, undefined];
+    }
+    return [input[0] ?? "", input.slice(1).map((stream) => ({ stream, src: src ?? "" }))];
+}
+/**
+ * load a file with the loader of the options
+ * @param file
+ * @param options
+ */
+function loadFile(file, options) {
+    return Promise.resolve(options.load != null
+        ? options.load(file, "", options.asStream ?? false)
+        : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
+            load(file, "", options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer));
+}
+/**
+ * register the parser of {@link AstArena.appendText} and {@link AstArena.appendFile}: the css is parsed with the
+ * options of the stylesheet, and its nodes are appended to the stylesheet
+ * @param result the stylesheet
+ * @param options the options of the stylesheet
+ */
+function registerAppender(result, options) {
+    // the arena keeps a copy of the options. the source of the stylesheet is not kept: each css has its own source
+    const stored = {
+        ...options,
+        source: null,
+        parseInfo: undefined,
+        inputs: undefined,
+    };
+    // the deprecated options are resolved once: their warnings are not reported again
+    resolveFeatures(stored);
+    const append = (stream, src) => {
+        const appendOptions = { ...stored, src: src ?? stored.src, arena: result.arena };
+        return parseStream(stream, appendOptions).then((appended) => {
+            const arena = result.arena;
+            // the css follows the rules of the stylesheet: its imports that are not resolved are dropped
+            dropMergedImports(arena, appended.ast, appendOptions.source, appended.errors);
+            // the parsed nodes are appended to the stylesheet
+            arena.moveChildren(appended.ast, result.ast);
+            arena.release(appended.ast);
+            return Object.assign(appended, { ast: result.ast });
+        });
+    };
+    result.arena.appender = {
+        text: (input) => append(input, undefined),
+        file: (file) => loadFile(file, stored).then((stream) => append(stream, file)),
+    };
+}
+/**
  * parse a css input. the options belong to the call: they are modified (source, parse info, ...)
  * @param stream
  * @param options
  */
 function parseSyncInput(stream, options) {
+    const result = parseSyncStream(stream, options);
+    // arena.appendText() and arena.appendFile() parse with the same options
+    registerAppender(result, options);
+    return result;
+}
+/**
+ * parse a css input, see {@link parseSyncInput}
+ * @param stream
+ * @param options
+ */
+function parseSyncStream(stream, options) {
     options.src ??= "";
     options.sourcesMap ??= new Map();
     Object.assign(options, {
         resolve,
         dirname,
-        cwd: (options.cwd ?? self.location.pathname.endsWith("/"))
-            ? self.location.pathname
-            : dirname(self.location.pathname),
+        cwd: options.cwd ??
+            (self.location.pathname.endsWith("/")
+                ? self.location.pathname
+                : dirname(self.location.pathname)),
     });
     options.src = resolve(options.src, options.cwd).relative;
+    // the inputs merged into the stylesheet
+    options.inputs = options.inputs?.map((input) => ({
+        stream: input.stream,
+        src: resolve(input.src, options.cwd).relative,
+    }));
     if (options.source == null) {
         const source = new SourceFile(typeof stream === "string" ? stream : "", [], options.src);
         options.sourcesMap.set(source.id, source);
@@ -177,9 +253,7 @@ function parseSyncInput(stream, options) {
     }
     options.parseInfo = createParseInfo(stream, options.source);
     const result = doParseSync(new Tokenizer(options.parseInfo), options);
-    return options.module == null && options.inputSourceMap == null && !options.sourcemap
-        ? result
-        : parseResult(result, options);
+    return options.module == null ? result : parseResult(result, options);
 }
 /**
  * Transform CSS
@@ -204,10 +278,13 @@ function transformSync(...args) {
         options = args[1];
     }
     else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
         const { input, ...opt } = args[0];
         // @ts-ignore
         options = opt;
-        stream = input;
+        // the inputs of an array are merged into the stylesheet of the first input
+        [stream, options.inputs] = splitInputs(input, opt.src);
     }
     if (options != null) {
         validateSyncArguments(options);
@@ -274,15 +351,17 @@ async function parse(...args) {
         const { file, input, ...opt } = args[0];
         options = opt;
         if (file != null) {
-            return Promise.resolve(options.load != null
-                ? options.load(file, "", options.asStream ?? false)
-                : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-                    load(file, "", options.asStream
-                        ? ResponseType.ReadableStream
-                        : ResponseType.ArrayBuffer)).then((stream) => parse(stream, { src: file, ...options }));
+            const files = Array.isArray(file) ? file : [file];
+            // the files of an array are loaded concurrently, they are merged into the stylesheet of the first file
+            return Promise.all(files.map((file) => loadFile(file, options))).then((streams) => parse(streams[0] ?? "", {
+                src: files[0],
+                ...options,
+                inputs: streams.slice(1).map((stream, index) => ({ stream, src: files[index + 1] })),
+            }));
         }
         else {
-            stream = input;
+            // the inputs of an array are merged into the stylesheet of the first input
+            [stream, options.inputs] = splitInputs(input, options.src);
         }
     }
     // the options of the caller are not modified: they may be reused
@@ -294,6 +373,18 @@ async function parse(...args) {
  * @param options
  */
 async function parseInput(stream, options) {
+    return parseStream(stream, options).then((result) => {
+        // arena.appendText() and arena.appendFile() parse with the same options
+        registerAppender(result, options);
+        return result;
+    });
+}
+/**
+ * parse a css input, see {@link parseInput}
+ * @param stream
+ * @param options
+ */
+async function parseStream(stream, options) {
     options.src ??= "";
     options.sourcesMap ??= new Map();
     Object.assign(options, {
@@ -301,11 +392,17 @@ async function parseInput(stream, options) {
         load: options.load ?? load,
         resolve,
         dirname,
-        cwd: (options.cwd ?? self.location.pathname.endsWith("/"))
-            ? self.location.pathname
-            : dirname(self.location.pathname),
+        cwd: options.cwd ??
+            (self.location.pathname.endsWith("/")
+                ? self.location.pathname
+                : dirname(self.location.pathname)),
     });
     options.src = resolve(options.src, options.cwd).relative;
+    // the inputs merged into the stylesheet
+    options.inputs = options.inputs?.map((input) => ({
+        stream: input.stream,
+        src: resolve(input.src, options.cwd).relative,
+    }));
     if (options.source == null) {
         const source = new SourceFile(typeof stream === "string" ? stream : "", [], options.src);
         options.sourcesMap.set(source.id, source);
@@ -314,9 +411,7 @@ async function parseInput(stream, options) {
     options.parseInfo = createParseInfo(stream, options.source);
     return doParse(stream instanceof ReadableStream
         ? new Tokenizer(options.parseInfo, stream).tokenizeStream()
-        : new Tokenizer(options.parseInfo), options).then((result) => options.module == null && options.inputSourceMap == null && !options.sourcemap
-        ? result
-        : parseResult(result, options));
+        : new Tokenizer(options.parseInfo), options).then((result) => (options.module == null ? result : parseResult(result, options)));
 }
 /**
  * Transform CSS
@@ -352,21 +447,25 @@ async function transform(...args) {
         const { file, input, ...opt } = args[0];
         options = opt;
         if (file != null) {
-            return Promise.resolve(options.load != null
-                ? options.load(file, "", options.asStream ?? false)
-                : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-                    load(file, "", options.asStream
-                        ? ResponseType.ReadableStream
-                        : ResponseType.ArrayBuffer)).then((stream) => transform(stream, { src: file, ...options }));
+            const files = Array.isArray(file) ? file : [file];
+            // the files of an array are loaded concurrently, they are merged into the stylesheet of the first file
+            return Promise.all(files.map((file) => loadFile(file, options))).then((streams) => transform(streams[0] ?? "", {
+                src: files[0],
+                ...options,
+                inputs: streams.slice(1).map((stream, index) => ({ stream, src: files[index + 1] })),
+            }));
         }
         else {
-            stream = input;
+            // the inputs of an array are merged into the stylesheet of the first input
+            [stream, options.inputs] = splitInputs(input, options.src);
         }
     }
     // the fast mode sets the default value of minify (see fastModeOptions)
     options = { ...(options?.fastMode ? null : { minify: true }), ...options };
     const startTime = performance.now();
-    return parseInput(stream, options).then((parseResult) => {
+    return parseInput(stream, options).then(async (parseResult) => {
+        // the file of the input source map is loaded here, the other input source maps are read by render()
+        const inputSourceMap = await loadInputSourceMap(parseResult, options);
         let mapping = null;
         let importMapping = null;
         if ((typeof options.module === "number" && options.module & ModuleScopeEnumOptions.ICSS) ||
@@ -377,7 +476,7 @@ async function transform(...args) {
             importMapping = parseResult.importMapping;
         }
         // ast already expanded by parse
-        const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(options), mapping != null ? { mapping, importMapping } : null);
+        const rendered = render(parseResult.arena, parseResult.ast, renderFeatures(inputSourceMap != null ? { ...options, inputSourceMap } : options), mapping != null ? { mapping, importMapping } : null);
         return new TransformResult(parseResult, rendered, {
             bytesOut: RenderResult.codeLength(rendered),
             ...parseResult.stats,
@@ -386,5 +485,32 @@ async function transform(...args) {
         });
     });
 }
+/**
+ * Bundle css files: the files are merged into one stylesheet, in order, and the imports are resolved
+ * (`options.resolveImport ?? true`). it is {@link transform} with `resolveImport` enabled by default
+ * @param input a file, an array of files, or the options of {@link transform} (`{file}` or `{input}`). a string or an
+ * array is a list of files, never css: css text is passed with `{input}`
+ * @param options the options of {@link transform}
+ *
+ * ```ts
+ * import {bundle} from '@tbela99/css-parser/web';
+ *
+ * // files
+ * const result = await bundle(['reset.css', 'theme.css', 'app.css'], {beautify: true});
+ * console.log(result.code);
+ *
+ * // css text
+ * const fromCss = await bundle({input: ['@import "reset.css";', '.app { color: red }']});
+ * console.log(fromCss.code);
+ * ```
+ */
+async function bundle(input, options = {}) {
+    const args = (typeof input === "string" || Array.isArray(input) ? { file: input, ...options } : { ...input, ...options });
+    const resolveImport = args.resolveImport ?? true;
+    // the overload of the files or the overload of the inputs
+    return "file" in args && args.file != null
+        ? transform({ ...args, resolveImport })
+        : transform({ ...args, resolveImport });
+}
 
-export { ModuleScopeEnumOptions, RenderResult, ResponseType, TransformResult, dirname, load, parse, parseSync, render, resolve, transform, transformSync };
+export { ModuleScopeEnumOptions, RenderResult, ResponseType, TransformResult, bundle, dirname, load, parse, parseSync, render, resolve, transform, transformSync };

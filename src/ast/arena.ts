@@ -35,6 +35,7 @@ import type {
     AstValueMatcher,
     ErrorDescription,
     OptimizedSelector,
+    ParseResult,
     PlainAstNode,
     PlainToken,
     RawSelectorTokens,
@@ -48,12 +49,15 @@ import type {
 import { ColorType, EnumAstNodeStatus, EnumToken } from "./types.ts";
 import { NodeWalker, ValueWalker } from "./walk.ts";
 import { ARENA, ARENAID, AstArenaNode, isNodeObjectType } from "./arena-node.ts";
-import { splitRule } from "./minify.ts";
+import { expandSelector, splitRule } from "./minify.ts";
 import { combinators } from "../syntax/constants.ts";
 import { parseString } from "../parser/parse.ts";
 import { renderValue } from "../printer/render.ts";
 import type { CodeUnits } from "../parser/utils/codes.ts";
 import type { SourceText } from "../parser/input.ts";
+import { SourceFile } from "../parser/source.ts";
+import type { SourceMapObject } from "../@types/index.d.ts";
+import type { CssInput } from "../parser/input.ts";
 import { StringBuilder, type StringDerived, type StringFlag, StringTable, type StringTableData } from "./strings.ts";
 
 /**
@@ -203,6 +207,11 @@ export interface ArenaProperties {
      */
     sources?: number[];
     /**
+     * the source files of the nodes ({@link AstArena}): their id, file name, line starts and input source map. their
+     * text is the text of the source in {@link strings}
+     */
+    sourceFiles?: Array<{ id: number; file: string | null; lines: number[]; map: SourceMapObject | null }>;
+    /**
      * raw selectors cache ({@link AstArena})
      */
     raw?: Array<[number, RawSelectorTokens | null | undefined]>;
@@ -350,6 +359,21 @@ const skipStates: number =
 // written by index and the array never shrinks
 const visitStack: number[] = [];
 let visitTop: number = 0;
+
+/**
+ * the parser of {@link AstArena.appendText} and {@link AstArena.appendFile}
+ * @internal
+ */
+export interface CssAppender {
+    /**
+     * parse css and append its nodes to the stylesheet
+     */
+    text(input: CssInput | ReadableStream<Uint8Array>): Promise<ParseResult>;
+    /**
+     * load and parse a file and append its nodes to the stylesheet
+     */
+    file(file: string): Promise<ParseResult>;
+}
 
 /**
  * Arena memory manager.
@@ -2749,6 +2773,16 @@ export class Arena {
 }
 
 /**
+ * constructor of the plain nodes: the engine reserves the space of the properties added later in the objects created by
+ * a constructor, not in the object literals. the prototype is `Object.prototype`: they are plain objects
+ */
+const PlainNode = function (this: { typ: EnumToken }, typ: EnumToken): void {
+    this.typ = typ;
+} as unknown as new (typ: EnumToken) => { typ: EnumToken };
+
+PlainNode.prototype = Object.prototype;
+
+/**
  * Css ast arena: ast nodes and value tokens.
  *
  * The node data is read and written with the methods of the arena ({@link getType}, {@link getName},
@@ -2768,10 +2802,21 @@ export class AstArena extends Arena {
      */
     public sources: number[] = [];
     /**
+     * the source files of the nodes, by source id: the source maps are rendered from them when the render options do
+     * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
+     */
+    public sourceFiles: Map<number, SourceFile> = new Map();
+    /**
      * length of the css parsed into a stylesheet, imported files included. sparse: only the stylesheets created by
      * the parser have an entry. the render buffer is allocated from this length
      */
     public inputLengths: Array<number | undefined> = [];
+    /**
+     * the parser of {@link appendText} and {@link appendFile}: registered by `parse()`, `parseSync()`,
+     * `transform()` and `transformSync()` with the options of the stylesheet
+     * @internal
+     */
+    public appender: CssAppender | null = null;
 
     /**
      * create an arena that holds an empty stylesheet
@@ -2784,6 +2829,54 @@ export class AstArena extends Arena {
         this.internString("");
 
         this.flags[this.root] = EnumAstNodeStatus.HasChildren;
+    }
+
+    /**
+     * parse css with the options of the stylesheet of the arena, and append its nodes to the stylesheet: it acts as
+     * calling `parse()` with the css. the options cannot be changed. the stylesheet is the stylesheet of the last
+     * `parse()`, `parseSync()`, `transform()` or `transformSync()` call that created or used the arena
+     *
+     * ```ts
+     * import {parse, render} from '@tbela99/css-parser';
+     *
+     * const result = await parse('.a { color: red }', {beautify: true});
+     *
+     * await result.arena.appendText('.b { color: blue }');
+     * console.debug(render(result.arena, result.ast).code);
+     * ```
+     *
+     * @param input the css: a string, an ArrayBuffer or a view of an ArrayBuffer (utf-8), or a stream
+     * @returns the stylesheet (`ast`) with the errors and the stats of the css
+     * @throws Error the arena was not created by the parser: the promise is rejected
+     */
+    appendText(input: CssInput | ReadableStream<Uint8Array>): Promise<ParseResult> {
+        return this.appender == null
+            ? Promise.reject(new Error("appendText(): the arena was not created by the parser"))
+            : this.appender.text(input);
+    }
+
+    /**
+     * load a file with the loader of the stylesheet, parse it with the options of the stylesheet and append its nodes
+     * to the stylesheet: it acts as calling `parse()` with the file. the urls and the imports of the file are resolved
+     * against the file
+     *
+     * ```ts
+     * import {parse, render} from '@tbela99/css-parser';
+     *
+     * const result = await parse({file: 'a.css'});
+     *
+     * await result.arena.appendFile('b.css');
+     * console.debug(render(result.arena, result.ast).code);
+     * ```
+     *
+     * @param file the path or the url of the file
+     * @returns the stylesheet (`ast`) with the errors and the stats of the file
+     * @throws Error the arena was not created by the parser: the promise is rejected
+     */
+    appendFile(file: string): Promise<ParseResult> {
+        return this.appender == null
+            ? Promise.reject(new Error("appendFile(): the arena was not created by the parser"))
+            : this.appender.file(file);
     }
 
     /**
@@ -3464,7 +3557,7 @@ export class AstArena extends Arena {
             return this.tokenToObject(id);
         }
 
-        const node: PlainAstNode = { typ };
+        const node: PlainAstNode = new PlainNode(typ);
 
         switch (typ) {
             case EnumToken.StyleSheetNodeType:
@@ -3490,7 +3583,7 @@ export class AstArena extends Arena {
                 node.nam = this.resolveString(this.name[id]);
                 node.val = [];
 
-                for (const token of this.tokens(id)) {
+                for (let token = this.firstToken[id]; token !== 0; token = this.nextSibling[token]) {
                     node.val.push(this.tokenToObject(token));
                 }
                 break;
@@ -3499,7 +3592,7 @@ export class AstArena extends Arena {
         if (flags & EnumAstNodeStatus.HasChildren) {
             node.chi = [];
 
-            for (const child of this.children(id)) {
+            for (let child = this.firstChild[id]; child !== 0; child = this.nextSibling[child]) {
                 node.chi.push(this.toPlainObject(child) as PlainAstNode);
             }
         }
@@ -3515,7 +3608,7 @@ export class AstArena extends Arena {
         if ((flags & EnumAstNodeStatus.HasValues) === 0 && this.firstToken[id] !== 0) {
             node.tokens = [];
 
-            for (const token of this.tokens(id)) {
+            for (let token = this.firstToken[id]; token !== 0; token = this.nextSibling[token]) {
                 node.tokens.push(this.tokenToObject(token));
             }
         }
@@ -3541,7 +3634,7 @@ export class AstArena extends Arena {
      */
     tokenToObject(id: number): PlainToken {
         const typ: EnumToken = this.dataTypes[id];
-        const token: Record<string, any> = { typ };
+        const token: Record<string, any> = new PlainNode(typ);
 
         if (this.name[id] !== 0) {
             token.nam = this.resolveString(this.name[id]);
@@ -3580,7 +3673,7 @@ export class AstArena extends Arena {
         if (this.firstToken[id] !== 0) {
             const tokens: PlainToken[] = [];
 
-            for (const child of this.tokens(id)) {
+            for (let child = this.firstToken[id]; child !== 0; child = this.nextSibling[child]) {
                 tokens.push(this.tokenToObject(child));
             }
 
@@ -3605,7 +3698,7 @@ export class AstArena extends Arena {
 
                 const values: PlainToken[] = [];
 
-                for (const child of this.tokens(list)) {
+                for (let child = this.firstToken[list]; child !== 0; child = this.nextSibling[child]) {
                     values.push(this.tokenToObject(child));
                 }
 
@@ -3994,6 +4087,14 @@ export class AstArena extends Arena {
             ...super.exportProperties(),
             kind: "AstArena",
             sources: this.sources,
+            sourceFiles: [...this.sourceFiles.values()]
+                .filter((source: SourceFile): boolean => this.sources.includes(source.id))
+                .map((source: SourceFile) => ({
+                    id: source.id,
+                    file: source.file,
+                    lines: source.lineStarts.lineStarts,
+                    map: source.getInputSourceMap()?.toJSON() ?? null,
+                })),
             raw: [...this.raw],
             optimized: [...this.optimized],
             inputLengths: this.inputLengths,
@@ -4010,6 +4111,27 @@ export class AstArena extends Arena {
         super.importProperties(properties, transferables);
 
         this.sources = properties.sources?.slice() ?? [];
+        this.sourceFiles = new Map();
+
+        // the source files keep their id: the ids allocated by this thread follow them
+        for (const exported of properties.sourceFiles ?? []) {
+            const index: number = this.sources.indexOf(exported.id);
+
+            if (index === -1) {
+                continue;
+            }
+
+            const source: SourceFile = new SourceFile("", exported.lines.slice(), exported.file, exported.id);
+
+            source.setText(this.stringTable.sourceText(index));
+
+            if (exported.map != null) {
+                source.setInputSourceMap(exported.map);
+            }
+
+            this.sourceFiles.set(source.id, source);
+        }
+
         this.raw = new Map(properties.raw ?? []);
         this.optimized = new Map(properties.optimized ?? []);
         this.inputLengths = properties.inputLengths?.slice() ?? [];
@@ -4248,172 +4370,22 @@ export class AstArena extends Arena {
                     const rule: AstRule = child;
                     const ruleSel: string = this.resolveString(this.name[rule]);
 
-                    if (!ruleSel.includes("&")) {
-                        const selRule: string[][] = splitRule(ruleSel);
+                    // pseudo elements cannot be used with '&'
+                    // https://www.w3.org/TR/css-nesting-1/#example-7145ff1e
+                    const rules: string[][] = splitRule(sel).filter((r: string[]): boolean =>
+                        r.every((t: string): boolean => t !== ":before" && t !== ":after" && !t.startsWith("::")),
+                    );
 
-                        const arSelf: string = splitRule(sel)
-                            .filter((r: string[]): boolean =>
-                                r.every(
-                                    (t: string): boolean => t !== ":before" && t !== ":after" && !t.startsWith("::"),
-                                ),
-                            )
-                            .reduce(
-                                (acc: string[], curr: string[]): string[] => acc.concat([curr.join("")]),
-                                <string[]>[],
-                            )
-                            .join(",");
-
-                        if (arSelf.length === 0) {
-                            this.detach(rule);
-                            child = next;
-                            continue;
-                        }
-
-                        for (let i1 = 0; i1 < selRule.length; i1++) {
-                            const arr = selRule[i1];
-                            combinators.includes(arr[0].charAt(0)) ? arr.unshift(arSelf) : arr.unshift(arSelf, " ");
-                        }
-
-                        // inlined: this.setSelector(rule, selRule .reduce((acc: string[], curr: string[]) => { acc.push(curr.join("")); return acc; }, <string[]>[]) .join(","))
-                        this.name[rule] = this.internString(
-                            selRule
-                                .reduce(
-                                    (acc: string[], curr: string[]) => {
-                                        acc.push(curr.join(""));
-
-                                        return acc;
-                                    },
-                                    <string[]>[],
-                                )
-                                .join(","),
-                        );
-                    } else {
-                        let childSelectorCompound: string[] = [];
-                        let withCompound: string[] = [];
-                        let withoutCompound: string[] = [];
-
-                        // pseudo elements cannot be used with '&'
-                        // https://www.w3.org/TR/css-nesting-1/#example-7145ff1e
-                        const rules: string[][] = splitRule(sel).filter((r: string[]): boolean =>
-                            r.every((t: string): boolean => t !== ":before" && t !== ":after" && !t.startsWith("::")),
-                        );
-                        const parentSelector: boolean = !sel.includes("&");
-
-                        if (rules.length === 0) {
-                            this.detach(rule);
-                            child = next;
-                            continue;
-                        }
-
-                        for (const sel of this.raw.get(rule) ?? splitRule(ruleSel)) {
-                            const s: string = sel.join("");
-
-                            if (s.includes("&") || parentSelector) {
-                                if (s.indexOf("&", 1) === -1) {
-                                    if (s.at(0) === "&") {
-                                        if (s.at(1) === " ") {
-                                            childSelectorCompound.push(s.slice(2));
-                                        } else {
-                                            if (s === "&" || parentSelector) {
-                                                withCompound.push(s);
-                                            }
-                                        }
-                                    } else {
-                                        withoutCompound.push(s);
-                                    }
-                                } else {
-                                    withCompound.push(s);
-                                }
-                            }
-                        }
-
-                        const selectors: string[] = [];
-                        const selector: string =
-                            rules.length > 1
-                                ? ":is(" + rules.map((a) => a.join("")).join(",") + ")"
-                                : rules[0].join("");
-
-                        if (childSelectorCompound.length > 0) {
-                            if (childSelectorCompound.length === 1) {
-                                selectors.push(this.replaceCompound("& " + childSelectorCompound[0].trim(), selector));
-                            } else {
-                                selectors.push(
-                                    this.replaceCompound(
-                                        "& :is(" +
-                                            childSelectorCompound.reduce(
-                                                (acc, curr) => acc + (acc.length > 0 ? "," : "") + curr.trim(),
-                                                "",
-                                            ) +
-                                            ")",
-                                        selector,
-                                    ),
-                                );
-                            }
-                        }
-
-                        if (withCompound.length > 0) {
-                            if (withCompound.every((t) => t[0] === "&" && t.indexOf("&", 1) === -1)) {
-                                withoutCompound.push(...withCompound.map((t) => t.slice(1)));
-                                withCompound.length = 0;
-                            }
-                        }
-
-                        if (withoutCompound.length > 0) {
-                            if (withoutCompound.length === 1) {
-                                const useIs: boolean =
-                                    rules.length === 1 &&
-                                    selector.match(/^[a-zA-Z.:]/) != null &&
-                                    selector.includes(" ") &&
-                                    withoutCompound.length === 1 &&
-                                    withoutCompound[0].match(/^[a-zA-Z]+$/) != null;
-                                const compound = useIs ? ":is(&)" : "&";
-
-                                selectors.push(
-                                    this.replaceCompound(
-                                        rules.length === 1
-                                            ? useIs
-                                                ? withoutCompound[0] + ":is(&)"
-                                                : selector.match(/^[.:]/) && withoutCompound[0].match(/^[a-zA-Z]+$/)
-                                                  ? withoutCompound[0] + compound
-                                                  : compound + withoutCompound[0]
-                                            : withoutCompound[0].match(/^[a-zA-Z:]+$/)
-                                              ? withoutCompound[0].trim() + compound
-                                              : "&" +
-                                                (withoutCompound[0].match(/^\S+$/)
-                                                    ? withoutCompound[0].trim()
-                                                    : ":is(" + withoutCompound[0].trim() + ")"),
-                                        selector,
-                                    ),
-                                );
-                            } else {
-                                selectors.push(
-                                    this.replaceCompound(
-                                        "&:is(" +
-                                            withoutCompound.reduce(
-                                                (acc, curr) => acc + (acc.length > 0 ? "," : "") + curr.trim(),
-                                                "",
-                                            ) +
-                                            ")",
-                                        selector,
-                                    ),
-                                );
-                            }
-                        }
-
-                        if (withCompound.length > 0) {
-                            if (withCompound.length === 1) {
-                                selectors.push(this.replaceCompound(withCompound[0], selector));
-                            }
-                        }
-
-                        // inlined: this.setSelector(rule, selectors.reduce((acc, curr) => (curr.length == 0 ? acc : acc + (acc.length > 0 ? "," : "") + curr), ""))
-                        this.name[rule] = this.internString(
-                            selectors.reduce(
-                                (acc, curr) => (curr.length === 0 ? acc : acc + (acc.length > 0 ? "," : "") + curr),
-                                "",
-                            ),
-                        );
+                    if (rules.length === 0) {
+                        this.detach(rule);
+                        child = next;
+                        continue;
                     }
+
+                    this.name[rule] = this.internString(expandSelector(rules, splitRule(ruleSel)));
+                    // the selector was replaced
+                    this.raw.delete(rule);
+                    this.optimized.delete(rule);
 
                     place(rule);
                     this.expandRule(rule, parent, before);

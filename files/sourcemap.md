@@ -7,7 +7,7 @@ category: Guides
 
 # Sourcemaps
 
-**CSS-Parser** supports generating sourcemaps. To enable it, you must pass `sourcemap: true` or `sourcemap: 'inline`.
+**CSS-Parser** supports generating sourcemaps. To enable it, you must pass `sourcemap: true` or `sourcemap: 'inline'`.
 When the `output` parameter is provided, sourcemap file paths are resolved relative to the specified output file.
 
 ```ts
@@ -29,107 +29,88 @@ const result = await transform(css, {
     beautify: true,
     sourcemap: true,
     resolveImport: true,
-    output: 'dist/doc.html'
+    output: 'dist/doc.css'
 });
 
 console.log(result.map.toJSON());
 ```
 
+### Parsing and rendering
+
+The `sourcemap` and `inputSourceMap` options are read by `render()`, `transform()` and `transformSync()`. `parse()` and
+`parseSync()` ignore them: they always keep the location of the nodes, the source map is generated when the ast is
+rendered.
+
+```ts
+
+import {parseSync, render} from '@tbela99/css-parser';
+
+const {arena, ast} = parseSync('a{color:red}\nb{color:blue}', {src: 'style.css'});
+let result = render(arena, ast, {sourcemap: true});
+
+console.log(result.map.toJSON().sources);
+// [ 'style.css' ]
+
+// the input source map is passed to render()
+result = render(arena, ast, {sourcemap: true, inputSourceMap: {version: 3, sources: ['style.scss'], names: [], mappings: 'AAAA;AACA'}});
+
+console.log(result.map.toJSON().sources);
+// [ 'style.scss' ]
+```
+
 ### Input sourcemap
 
-When the input CSS comes from another tool, you can pass the sourcemap content to link the generated CSS positions to the original files. Additionally, if an inline sourcemap is provided with the CSS input, it will be automatically used as the input sourcemap.
+When the input CSS comes from another tool, pass its source map with the `inputSourceMap` option: the generated positions
+are linked to the original files. The option accepts a source map object, its JSON, a `data:` URL, or the path or the URL of a `.map` file.
 
+If the input CSS ends with an inline source map, it is used without any option:
 
 ```ts
 
 import {transform} from '@tbela99/css-parser';
 
+// compiled from button.scss
 const css = `
-table.colortable {
- width: 100%;
- text-shadow: none;
- border-collapse: collapse;
- & td {
-  text-align: center;
-  &.c {
-   text-transform: uppercase;
-   background: color(display-p3-linear 1 1 .08948)
-  }
- }
- & th {
-  text-align: center;
-  color: color(display-p3-linear .038323 .208695 .015628);
-  font-weight: 400;
-  padding: 2px 3px
- }
- & td,& th {
-  border: 1px solid color(display-p3-linear .695155 .700862 .720967);
-  padding: 5px
- }
+.button {
+  color: #ff0000;
 }
-.foo {
- color: color(display-p3-linear 0 0 .91052);
- & {
-  padding: 2ch;
-  color: color(display-p3-linear 0 0 .91052);
-  && {
-   padding: 2ch
-  }
- }
+.button:hover {
+  color: rgb(0 0 255);
 }
-h1 {
- text-transform: uppercase
-}
-button {
- background: linear-gradient(color(display-p3-linear 1 1 1),color(display-p3-linear .603827 .603827 .603827));
- @media (min-width:768px) {
-  background: linear-gradient(90deg,color(display-p3-linear 1 1 1),color(display-p3-linear .603827 .603827 .603827));
-  @container style(--dark-mode) {
-   background: linear-gradient(90deg,color(display-p3-linear .033105 .033105 .033105),color(display-p3-linear .603827 .603827 .603827));
-   background: linear-gradient(90deg,color(display-p3-linear .033105 .033105 .033105),color(display-p3-linear 0 0 0))
-  }
- }
- @container style(--dark-mode) {
-  background: linear-gradient(color(display-p3-linear .033105 .033105 .033105),color(display-p3-linear .603827 .603827 .603827));
-  background: linear-gradient(color(display-p3-linear .033105 .033105 .033105),color(display-p3-linear 0 0 0))
- }
-}
-/*# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbIm5lc3RlZC5jc3MiLG51bGxdLCJzb3VyY2VzQ29udGVudCI6W251bGwsIlxuQGltcG9ydCAnLi90ZXN0L25lc3RlZC5jc3MnO1xuaDEge1xuICB0ZXh0LXRyYW5zZm9ybTogdXBwZXJjYXNlO1xufVxuYnV0dG9uIHtcblx0YmFja2dyb3VuZDogbGluZWFyLWdyYWRpZW50KFxuXHRcdGlmKG1lZGlhKG1pbi13aWR0aDogNzY4cHgpOiB0byByaWdodDsgZWxzZTogdG8gYm90dG9tKSxcblx0XHRpZihzdHlsZSgtLWRhcmstbW9kZSk6ICMzMzM7IGVsc2U6ICNmZmYpLFxuXHRcdGlmKHN0eWxlKC0tZGFyay1tb2RlKTogIzAwMDsgZWxzZTogI2NjYylcblx0KTtcbn1cbiAgICAiXSwibWFwcGluZ3MiOiJBQUFBOzs7MEJBSUk7b0JBRUk7Ozs7Ozs7O0NBS0o7Ozs7O0NBTUE7Ozs7Ozs7O0FBTUo7MkNBRUk7OzRDQUdJOzs7Ozs7Ozs7Ozs7OztBQzFCUjs7QUNHQTs2R0NDQztvSENBQTs7Ozs7Ozs7Q0NBQSJ9 */
-`;
+/*# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbImJ1dHRvbi5zY3NzIl0sInNvdXJjZXNDb250ZW50IjpbIiRjb2xvcjogI2ZmMDAwMDtcblxuLmJ1dHRvbiB7XG4gIGNvbG9yOiAkY29sb3I7XG5cbiAgJjpob3ZlciB7XG4gICAgY29sb3I6IHJnYigwIDAgMjU1KTtcbiAgfVxufVxuIl0sIm1hcHBpbmdzIjoiQUFFQTtFQUNFOztBQUVBO0VBQ0UifQ== */
+`.trim();
 
-const result = await transform(css, {
+const result = await transform(css, {sourcemap: true});
 
-    beautify: true,
-    sourcemap: true,
-    output: 'dist/doc.html'
-});
+console.log(result.code);
+// .button{color:red;&:hover{color:blue}}
 
-console.log(result.map.toJSON());
+console.log(result.map.toJSON().sources);
+// [ 'button.scss' ]
+
+// the original position of '&:hover': [file, line, column, content]
+console.log(result.map.find(1, 19)[0].slice(0, 3));
+// [ 'button.scss', 6, 3 ]
 ```
 
-Parsing reference to the input sourcemap file is only supported when using the async api.
+The source map can also be a file: a path or a URL that ends with `.map`. Loading a file is asynchronous: `transform()`
+loads it, `render()` and `transformSync()` ignore it. A source map object, its JSON and a `data:` URL do not need to be
+loaded: `render()` and `transformSync()` use them too. If the file cannot be loaded, the error is logged and the CSS is rendered without it.
+
+With the `inputSourceMap` option, the path is relative to the working directory (the `cwd` option):
+
+```ts
+const result = await transform({file: 'dist/button.css', inputSourceMap: 'dist/button.css.map', sourcemap: true});
+```
+
+With a comment in the CSS, the path is relative to the CSS file (the `src` option):
 
 ```css
-table.colortable {
- width: 100%;
- text-shadow: none;
- border-collapse: collapse
-}
-table.colortable td {
- text-align: center
-}
-table.colortable td.c {
- text-transform: uppercase;
- background: #ff0
-}
-table.colortable th {
- text-align: center;
- color: green;
- font-weight: 400;
- padding: 2px 3px
+.button {
+  color: red
 }
 
-/*# sourceMappingURL=sourcemap.css.map */
+/*# sourceMappingURL=button.css.map */
 ```
 
 ------

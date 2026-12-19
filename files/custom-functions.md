@@ -108,7 +108,7 @@ const result = await transform(css, {
 });
 
 console.debug(result.code);
-````
+```
 
 result:
 
@@ -120,4 +120,4 @@ result:
 ```
 
 ------
-[← Mixins](../documents/Guide.Mixins.html) | [Prefix Removal →](../documents/Guide.Prefix_Removal.html)
+[← Mixins](./mixins.md) | [Prefix Removal →](./prefix-removal.md)

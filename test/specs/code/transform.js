@@ -352,7 +352,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
             return transform(nesting1, {
                 features: Features.DEFAULT,
                 beautify: true,}).then((result) => expect(result.code).equals(`.now {
- transform: translate(100px,100px)rotate(1215deg)skew(10deg)
+ transform: translate(100px,100px) rotate(1215deg) skew(10deg)
 }`));
         });
 
@@ -787,7 +787,7 @@ transform: translateY(20px) translateZ(20px, 50px) translateX(0);
             return transform(nesting1, {
                 features: Features.DEFAULT,
                 beautify: true,}).then((result) => expect(result.code).equals(`.foo-bar {
- transform: translateY(20px)translateZ(20px,50px)translateX(0)
+ transform: translateY(20px) translateZ(20px,50px) translateX(0)
 }`));
         });
     });

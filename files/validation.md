@@ -9,10 +9,17 @@ category: Guides
 
 Validation is powered by the CSS definitions of the W3C specifications ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)) and can be enabled using the [`validation`](../docs/interfaces/node.ParserOptions.html#validation) parser option.
 
-The `validation` option controls the handling of the declarations that fail the syntax validation. The declarations used to compute a shorthand are always validated, the other declarations are validated when `validation` is `true`:
+The `validation` option controls which declarations are validated and reported. The [`lenient`](#lenient-validation) option controls whether a declaration that fails the validation is kept. The declarations used to compute a shorthand or to remove a duplicate are always validated, the other declarations are validated when `validation` is `true`:
 
-- `true` — Validates all CSS declaration nodes. A declaration that fails the validation is marked `EnumAstNodeStatus.Invalid` and dropped, an error is reported.
-- `false` (default) — Validates declaration nodes only when they are used to compute a shorthand. A declaration that fails the validation is marked `EnumAstNodeStatus.ValidationFailed` and preserved.
+- `true` — Validates all CSS declaration nodes. A declaration that fails the validation is reported (action `drop`). It is preserved and marked `EnumAstNodeStatus.ValidationFailed` with `lenient: true` (the default), dropped and marked `EnumAstNodeStatus.Invalid` with `lenient: false`.
+- `false` (default) — Validates declaration nodes only when they are used to compute a shorthand or to remove a duplicate. A declaration that fails the validation is marked `EnumAstNodeStatus.ValidationFailed` and preserved, it is not reported.
+
+A declaration that fails the validation never replaces a valid declaration: it is kept after it, like a fallback.
+
+| | `lenient: true` (default) | `lenient: false` |
+|---|---|---|
+| `validation: false` (default) | preserved, not reported | preserved, not reported |
+| `validation: true` | preserved (`ValidationFailed`), reported | dropped (`Invalid`), reported |
 
 CSS rules and at-rules are always validated, regardless of the `validation` setting.
 
@@ -21,8 +28,11 @@ import {transform} from "@tbela99/css-parser";
 
 const css = `.a{margin: 1px; margin: foo(1); margin-top: 2px}`;
 
-console.debug((await transform(css, {validation: true})).code);
+console.debug((await transform(css, {validation: true, lenient: false})).code);
 // .a{margin:2px 1px 1px}
+
+console.debug((await transform(css, {validation: true})).code);
+// .a{margin:1px;margin:foo(1);margin-top:2px}, margin: foo(1) is reported
 
 console.debug((await transform(css)).code);
 // .a{margin:1px;margin:foo(1);margin-top:2px}
@@ -31,11 +41,13 @@ console.debug((await transform(css)).code);
 ```ts
 
 
-import {transform, TransformOptions} from "@tbela99/css-parser";
+import {transform} from "@tbela99/css-parser";
+import type {TransformOptions} from "@tbela99/css-parser";
 
 const options: TransformOptions = {
 
     validation: true,
+    lenient: false,
     beautify: true,
     preserveDeclarations: 'height'
 };
@@ -56,7 +68,12 @@ const css = `
 const result = await transform(css, options);
 console.debug(result.code);
 
-// <empty>
+// @supports (height:30pti) {
+//  .foo {
+//   height: calc(40px/3);
+//   height: auto
+//  }
+// }
 ```
 
 ## Lenient validation
@@ -82,13 +99,31 @@ console.debug((await transform(css, {lenient: false})).code);
 
 ## Validation errors
 
-Validation errors are returned with [parse result](../docs/interfaces/node.ParseResult.html) or [transform result](../docs/interfaces/node.TransformResult.html).
+Validation errors are returned with [parse result](../docs/interfaces/node.ParseResult.html) or [transform result](../docs/classes/node.TransformResult.html).
 Check the [typescript definition](../docs/interfaces/node.ErrorDescription.html) of ErrorDescription for more details.
 
+The `node` of an error is the token that is not valid, not the declaration, and its `location` (`[source, line, column]`) is the location of that token, so a linter can point to it:
+
+- `color: hsl(from red h s l / max(alpha, 50%))`: `50%` (the channel keyword `alpha` is a number)
+- `width: calc(1px + 2deg)`: `2deg`
+- `color: rgb(1 2 3 / 4 5)`: `5`
+- `color: lab(1, 2, 3)`: the first `,`
+- `transition: 1s foo bar`: `bar`
+- `@keyframes a b {}`: `b`
+- a missing argument points to the color: `color: rgb(1 2)`
 
 ```ts
+import {transform} from "@tbela99/css-parser";
 
-console.debug(result.errors);
+const result = await transform(`.a{color:hsl(from red h s l / max(alpha, 50%))}`, {validation: true});
+
+for (const error of result.errors) {
+
+    console.debug(error.message, result.arena.toPlainObject(error.node), error.location);
+}
+
+// could not match syntax { typ: 15, val: 50, loc: {...} } [ '', 1, 42 ]
+// incompatible types in math function in hsl() { typ: 15, val: 50, loc: {...} } [ '', 1, 42 ]
 ```
 
 ## Ast nodes validation state
@@ -100,7 +135,7 @@ The following example prints the validation state of each node, along with any v
 ```ts
 
 import {EnumToken, EnumAstNodeStatus, transformSync} from "@tbela99/css-parser";
-import type {AstArena, TransformSyncOptions, VisitorNodeMap, AstAtRule, AstRule, AstDeclaration} from "@tbela99/css-parser";
+import type {AstArena, TransformSyncOptions, VisitorSyncNodeMap, AstAtRule, AstRule, AstDeclaration} from "@tbela99/css-parser";
 
 const options: TransformSyncOptions = {
 
@@ -122,7 +157,7 @@ const options: TransformSyncOptions = {
             const node = arena.toObject(id);
             console.debug('>>> ' + node.nam, '\n state: ' + EnumAstNodeStatus[node.state], '\n errors:', node.errors)
         }
-    } as VisitorNodeMap
+    } as VisitorSyncNodeMap
 };
 
 const css = `
@@ -149,44 +184,37 @@ const result = transformSync(css, options);
 
 // > >>> .xl\:stats-horizontal:where([dir=rtl],[dir=rtl] *),.prose :where(tbody tr,thead):not(:where([class~=not-prose] *)),.prose :where(code):not(:where([class~=not-prose] *,pre *)) 
 // >  state: Validated 
-// >  errors: []
+// >  errors: null
 // > >>> noise 
 // >  state: Unknown 
-// >  errors: []
+// >  errors: null
 // > >>> supports 
 // >  state: Validated 
-// >  errors: []
+// >  errors: null
 // > >>> noise 
 // >  state: Unknown 
-// >  errors: []
+// >  errors: null
 // > >>> .table-bordered>:not(caption)>* 
 // >  state: Validated 
-// >  errors: []
+// >  errors: null
 // > >>> border-width 
 // >  state: Validated 
-// >  errors: []
+// >  errors: null
 // > >>> .table-bordered>:not(caption)>*>* 
 // >  state: Validated 
-// >  errors: []
+// >  errors: null
 // > >>> border-width 
 // >  state: Validated 
-// >  errors: []
+// >  errors: null
 // > >>> line-height 
 // >  state: ValidationFailed 
 // >  errors: [
 // >   {
-// >     action: "drop",
-// >     message: "could not match syntax",
-// >     node: { typ: 7, val: "auto" },
-// >     location: {
-// >       src: "",
-// >       sta: { ind: 444, lin: 17, col: 18 },
-// >       end: { ind: 449, lin: 17, col: 23 }
-// >     },
-// >     syntax: {
-// >       typ: 28,
-// >       chi: [ [ [Object] ], [ [Object] ], [ [Object] ], [ [Object] ] ]
-// >     }
+// >     action: 'drop',
+// >     message: 'could not match syntax',
+// >     node: 88, // the token auto: arena.toPlainObject(88) is { typ: 8, val: 'auto', ... }
+// >     syntax: { typ: 28, chi: [Array] },
+// >     location: [ '', 17, 18 ]
 // >   }
 // > ]
 
@@ -204,14 +232,14 @@ By default, nodes with any of the following states are discarded unless their st
 - `EnumAstNodeStatus.Unparsed`
 - `EnumAstNodeStatus.Malformed`
 
-A declaration that does not match the syntax of its property is `EnumAstNodeStatus.Invalid` when `validation` is `true`, `EnumAstNodeStatus.ValidationFailed` otherwise.
+A declaration that does not match the syntax of its property is `EnumAstNodeStatus.Invalid` when `validation` is `true` and `lenient` is `false`, `EnumAstNodeStatus.ValidationFailed` otherwise.
 
 In the example below, the node's validation state is changed from `EnumAstNodeStatus.Invalid` to `EnumAstNodeStatus.ValidationFailed`, causing the node to be preserved in the output instead of being discarded.
 
 ```ts
 
 import {EnumAstNodeStatus, transformSync} from "@tbela99/css-parser";
-import type {AstArena, AstAtRule, TransformSyncOptions, VisitorNodeMap} from "@tbela99/css-parser";
+import type {AstArena, AstAtRule, TransformSyncOptions, VisitorSyncNodeMap} from "@tbela99/css-parser";
 
 
 const options: TransformSyncOptions = {
@@ -229,7 +257,7 @@ const options: TransformSyncOptions = {
                 node.state = EnumAstNodeStatus.ValidationFailed;
             }
         },
-    } as VisitorNodeMap
+    } as VisitorSyncNodeMap
 };
 
 const css = `

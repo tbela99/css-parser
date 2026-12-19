@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>Performance - @tbela99/css-parser</title><meta name="description" content="CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, and benchmarks against lightningcss and esbuild."/><meta property="og:type" content="article"/><meta property="og:site_name" content="@tbela99/css-parser"/><meta property="og:title" content="Performance"/><meta property="og:description" content="CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, and benchmarks against lightningcss and esbuild."/><meta name="twitter:card" content="summary"/><meta name="twitter:title" content="Performance"/><meta name="twitter:description" content="CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, and benchmarks against lightningcss and esbuild."/><link rel="canonical" href="https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html"/><meta property="og:url" content="https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html"/><link rel="stylesheet" href="../assets/highlight.css"/><link rel="stylesheet" href="../assets/custom.css"/><script defer src="../assets/custom.js"></script><link rel="stylesheet" href="../assets/styles.css"/></head><body><dialog id="search-dialog" popover><button type="button" class="close-button" popovertarget="search-dialog"><svg width="1em" height="1em" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor"><path d="M6.75827 17.2426L12.0009 12M17.2435 6.75736L12.0009 12M12.0009 12L6.75827 6.75736M12.0009 12L17.2435 17.2426" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>Performance - @tbela99/css-parser</title><meta name="description" content="CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, walkers and visitors, and benchmarks against lightningcss and…"/><meta property="og:type" content="article"/><meta property="og:site_name" content="@tbela99/css-parser"/><meta property="og:title" content="Performance"/><meta property="og:description" content="CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, walkers and visitors, and benchmarks against lightningcss and…"/><meta name="twitter:card" content="summary"/><meta name="twitter:title" content="Performance"/><meta name="twitter:description" content="CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, walkers and visitors, and benchmarks against lightningcss and…"/><link rel="canonical" href="https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html"/><meta property="og:url" content="https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html"/><link rel="stylesheet" href="../assets/highlight.css"/><link rel="stylesheet" href="../assets/custom.css"/><script defer src="../assets/custom.js"></script><link rel="stylesheet" href="../assets/styles.css"/></head><body><dialog id="search-dialog" popover><button type="button" class="close-button" popovertarget="search-dialog"><svg width="1em" height="1em" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor"><path d="M6.75827 17.2426L12.0009 12M17.2435 6.75736L12.0009 12M12.0009 12L6.75827 6.75736M12.0009 12L17.2435 17.2426" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
 <h3>Search</h3><input type="search" id="search-input" placeholder="Search…"/><hr/>
 <div id="search-results" data-state="idle">Search something to see results</div></dialog><header class="page-header">
 <h3 class="site-title"><a href="../" class="header-logo">@tbela99/css-parser</a></h3>
@@ -36,6 +36,7 @@
 <li>
 <details class="nav-accordion"><summary><span>node</span><svg class="icon-chevron-down" width="1em" height="1em" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary>
 <ul class="nav-tree">
+<li><a class="nav-leaf" href="../functions/node.bundle.html"><span>bundle</span><small><abbr title="Function" class="kind-icon">(F)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../functions/node.convertColor.html"><span>convertColor</span><small><abbr title="Function" class="kind-icon">(F)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../functions/node.hdr1ColorDistance.html"><span>hdr1ColorDistance</span><small><abbr title="Function" class="kind-icon">(F)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../functions/node.isHDR1ColorClose.html"><span>isHDR1ColorClose</span><small><abbr title="Function" class="kind-icon">(F)</abbr></small></a></li>
@@ -53,6 +54,7 @@
 <li><a class="nav-leaf" href="../classes/node.Arena.html"><span>Arena</span><small><abbr title="Class" class="kind-icon">(C)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../classes/node.AstArena.html"><span>AstArena</span><small><abbr title="Class" class="kind-icon">(C)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../classes/node.AstArenaNode.html"><span>AstArenaNode</span><small><abbr title="Class" class="kind-icon">(C)</abbr></small></a></li>
+<li><a class="nav-leaf" href="../classes/node.CircularImportError.html"><span>CircularImportError</span><small><abbr title="Class" class="kind-icon">(C)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../classes/node.RenderResult.html"><span>RenderResult</span><small><abbr title="Class" class="kind-icon">(C)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../classes/node.SourceMap.html"><span>SourceMap</span><small><abbr title="Class" class="kind-icon">(C)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../classes/node.TransformResult.html"><span>TransformResult</span><small><abbr title="Class" class="kind-icon">(C)</abbr></small></a></li>
@@ -178,6 +180,7 @@
 <li><a class="nav-leaf" href="../interfaces/node.IdentToken.html"><span>IdentToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.IfConditionToken.html"><span>IfConditionToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.IfElseConditionToken.html"><span>IfElseConditionToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
+<li><a class="nav-leaf" href="../interfaces/node.ImageToken.html"><span>ImageToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.ImportantToken.html"><span>ImportantToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.IncludeMatchToken.html"><span>IncludeMatchToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.InfinityToken.html"><span>InfinityToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
@@ -195,6 +198,7 @@
 <li><a class="nav-leaf" href="../interfaces/node.MediaQueryConditionToken.html"><span>MediaQueryConditionToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.MediaQueryUnaryFeatureToken.html"><span>MediaQueryUnaryFeatureToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.MediaRangeQueryToken.html"><span>MediaRangeQueryToken</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
+<li><a class="nav-leaf" href="../interfaces/node.MergedInput.html"><span>MergedInput</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.MinifyFeature.html"><span>MinifyFeature</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.MinifyFeatureOptions.html"><span>MinifyFeatureOptions</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../interfaces/node.MinifyOptions.html"><span>MinifyOptions</span><small><abbr title="Interface" class="kind-icon">(I)</abbr></small></a></li>
@@ -295,6 +299,7 @@
 <li>
 <details class="nav-accordion"><summary><span>web</span><svg class="icon-chevron-down" width="1em" height="1em" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor"><path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary>
 <ul class="nav-tree">
+<li><a class="nav-leaf" href="../functions/web.bundle.html"><span>bundle</span><small><abbr title="Function" class="kind-icon">(F)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../functions/web.load.html"><span>load</span><small><abbr title="Function" class="kind-icon">(F)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../functions/web.parse.html"><span>parse</span><small><abbr title="Function" class="kind-icon">(F)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../functions/web.parseSync.html"><span>parseSync</span><small><abbr title="Function" class="kind-icon">(F)</abbr></small></a></li>
@@ -341,6 +346,7 @@
 <li><a class="nav-leaf" href="../modules/web.html#blockstarttoken"><span>BlockStartToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#cdocommenttoken"><span>CDOCommentToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#childcombinatortoken"><span>ChildCombinatorToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
+<li><a class="nav-leaf" href="../modules/web.html#circularimporterror"><span>CircularImportError</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#classselectortoken"><span>ClassSelectorToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#codeunits"><span>CodeUnits</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#colontoken"><span>ColonToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
@@ -400,6 +406,7 @@
 <li><a class="nav-leaf" href="../modules/web.html#identtoken"><span>IdentToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#ifconditiontoken"><span>IfConditionToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#ifelseconditiontoken"><span>IfElseConditionToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
+<li><a class="nav-leaf" href="../modules/web.html#imagetoken"><span>ImageToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#importanttoken"><span>ImportantToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#includematchtoken"><span>IncludeMatchToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#infinitytoken"><span>InfinityToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
@@ -422,6 +429,7 @@
 <li><a class="nav-leaf" href="../modules/web.html#mediaqueryconditiontoken"><span>MediaQueryConditionToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#mediaqueryunaryfeaturetoken"><span>MediaQueryUnaryFeatureToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#mediarangequerytoken"><span>MediaRangeQueryToken</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
+<li><a class="nav-leaf" href="../modules/web.html#mergedinput"><span>MergedInput</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#mergerulesenum"><span>MergeRulesEnum</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#minifyfeature"><span>MinifyFeature</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
 <li><a class="nav-leaf" href="../modules/web.html#minifyfeatureoptions"><span>MinifyFeatureOptions</span><small><abbr title="Reference" class="kind-icon">(R)</abbr></small></a></li>
@@ -585,53 +593,62 @@ depend on the machine.</p>
 <tr>
 <td>tailwind.css</td>
 <td style="text-align:right">2.3 MB</td>
-<td style="text-align:right">76.3 ms (2.3x)</td>
-<td style="text-align:right">95.5 ms (1.8x)</td>
-<td style="text-align:right">175.3 ms</td>
+<td style="text-align:right">81.8 ms (2.2x)</td>
+<td style="text-align:right">105.5 ms (1.7x)</td>
+<td style="text-align:right">181.2 ms</td>
+</tr>
+<tr>
+<td>tailwind.css, <code>fastMode</code></td>
+<td style="text-align:right">2.3 MB</td>
+<td style="text-align:right">40.1 ms (2.4x)</td>
+<td style="text-align:right">50.5 ms (1.9x)</td>
+<td style="text-align:right">95.9 ms</td>
 </tr>
 <tr>
 <td>bootstrap-5.css</td>
 <td style="text-align:right">201 KB</td>
-<td style="text-align:right">11.8 ms (1.9x)</td>
-<td style="text-align:right">14.7 ms (1.5x)</td>
-<td style="text-align:right">22.1 ms</td>
+<td style="text-align:right">13.1 ms (2.1x)</td>
+<td style="text-align:right">19.2 ms (1.4x)</td>
+<td style="text-align:right">27.4 ms</td>
 </tr>
 <tr>
 <td>bootstrap-4.css</td>
 <td style="text-align:right">195 KB</td>
-<td style="text-align:right">11.9 ms (1.9x)</td>
-<td style="text-align:right">15.0 ms (1.5x)</td>
-<td style="text-align:right">22.8 ms</td>
+<td style="text-align:right">13.3 ms (2.0x)</td>
+<td style="text-align:right">20.4 ms (1.3x)</td>
+<td style="text-align:right">26.3 ms</td>
 </tr>
 <tr>
 <td>animate.css</td>
 <td style="text-align:right">93 KB</td>
-<td style="text-align:right">5.1 ms (1.6x)</td>
-<td style="text-align:right">6.2 ms (1.3x)</td>
-<td style="text-align:right">8.3 ms</td>
+<td style="text-align:right">5.3 ms (1.7x)</td>
+<td style="text-align:right">7.9 ms (1.1x)</td>
+<td style="text-align:right">9.0 ms</td>
 </tr>
 <tr>
 <td>font-awesome-all.css</td>
 <td style="text-align:right">71 KB</td>
-<td style="text-align:right">2.5 ms (2.2x)</td>
-<td style="text-align:right">3.0 ms (1.9x)</td>
-<td style="text-align:right">5.7 ms</td>
+<td style="text-align:right">2.7 ms (2.3x)</td>
+<td style="text-align:right">4.9 ms (1.3x)</td>
+<td style="text-align:right">6.3 ms</td>
 </tr>
 <tr>
 <td>normalize.css</td>
 <td style="text-align:right">6 KB</td>
-<td style="text-align:right">0.2 ms (1.6x)</td>
-<td style="text-align:right">0.3 ms (1.4x)</td>
+<td style="text-align:right">0.3 ms (1.6x)</td>
+<td style="text-align:right">0.6 ms (0.7x)</td>
 <td style="text-align:right">0.4 ms</td>
 </tr>
 </tbody>
 </table>
-<p>The N-API build is the fastest on every file, up to 2.3 times faster than the TypeScript library. The WebAssembly build
-is up to 1.9 times faster than the TypeScript library.</p>
+<p>The N-API build is the fastest on every file, up to 2.4 times faster than the TypeScript library. The WebAssembly build
+is up to 1.9 times faster than the TypeScript library on large files. On small files, the cost of a call to WebAssembly
+is larger than the time saved.</p>
 <h2 id="minification-vs-execution-speed" class="tsd-anchor-link">Minification vs execution speed<a href="#minification-vs-execution-speed" aria-label="Permalink" class="tsd-anchor-icon"><svg class="icon-anchor" width="1em" height="1em" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor"><path d="M14 11.9976C14 9.5059 11.683 7 8.85714 7C8.52241 7 7.41904 7.00001 7.14286 7.00001C4.30254 7.00001 2 9.23752 2 11.9976C2 14.376 3.70973 16.3664 6 16.8714C6.36756 16.9525 6.75006 16.9952 7.14286 16.9952" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 11.9976C10 14.4893 12.317 16.9952 15.1429 16.9952C15.4776 16.9952 16.581 16.9952 16.8571 16.9952C19.6975 16.9952 22 14.7577 22 11.9976C22 9.6192 20.2903 7.62884 18 7.12383C17.6324 7.04278 17.2499 6.99999 16.8571 6.99999" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></a></h2>
 <p>The default settings apply the safe <a href="Guide.Minification.html">minifications</a>; the others are opt-in
-(<code>Features.INLINE_CSS_VARIABLES</code>, <code>Features.REMOVE_PREFIXES</code>, <code>Features.MIXINS</code>, ..., see <a href="Guide.Syntax_Lowering.html">Features</a>). The fast mode does not minify the ast and does not merge
-the rules: the values are minified when they are rendered. The output is larger, the
+(<code>Features.INLINE_CSS_VARIABLES</code>, <code>Features.REMOVE_PREFIXES</code>, <code>Features.MIXINS</code>, ..., see <a href="Guide.Syntax_Lowering.html">Features</a>). The fast mode does not minify the ast: the duplicate
+declarations of a rule are dropped while it is parsed, the rules are not merged and
+the values are minified when they are rendered. The output is larger, the
 minification is faster. See
 <a href="Guide.Usage.html#minification-performance-vs-execution-speed">Minification performance vs execution speed</a>.</p>
 <pre><code class="javascript"><span class="hl-7">const</span><span class="hl-1"> </span><span class="hl-5">result</span><span class="hl-1"> </span><span class="hl-4">=</span><span class="hl-1"> </span><span class="hl-0">transformSync</span><span class="hl-4">(</span><span class="hl-5">css</span><span class="hl-4">,</span><span class="hl-1"> </span><span class="hl-4">{</span><span class="hl-8">fastMode</span><span class="hl-4">:</span><span class="hl-1"> </span><span class="hl-3">true</span><span class="hl-4">});</span>
@@ -654,17 +671,17 @@ minifies the ast):</p>
 <tbody>
 <tr>
 <td>Size: 2,380,419 bytes</td>
-<td>1,888,365 bytes</td>
-<td>1,624,003 bytes</td>
+<td>1,750,957 bytes</td>
+<td>1,623,885 bytes</td>
 </tr>
 <tr>
 <td>Time</td>
-<td>96.11 ms</td>
-<td>175.27 ms</td>
+<td>95.85 ms</td>
+<td>181.22 ms</td>
 </tr>
 <tr>
 <td>Size reduction</td>
-<td>-20.7%</td>
+<td>-26.4%</td>
 <td>-31.8%</td>
 </tr>
 </tbody>
@@ -683,61 +700,261 @@ median times and of the output sizes:</p>
 </thead>
 <tbody>
 <tr>
-<td>N-API, fastMode</td>
-<td style="text-align:right">54.1 ms</td>
-<td style="text-align:right">2413 KB</td>
-<td style="text-align:right">+1.8%</td>
-</tr>
-<tr>
 <td>lightningcss</td>
-<td style="text-align:right">55.0 ms</td>
+<td style="text-align:right">57.0 ms</td>
 <td style="text-align:right">2370 KB</td>
 <td style="text-align:right"></td>
 </tr>
 <tr>
+<td>N-API, fastMode</td>
+<td style="text-align:right">58.6 ms</td>
+<td style="text-align:right">2270 KB</td>
+<td style="text-align:right">-4.2%</td>
+</tr>
+<tr>
 <td>WebAssembly, fastMode</td>
-<td style="text-align:right">67.5 ms</td>
-<td style="text-align:right">2413 KB</td>
-<td style="text-align:right">+1.8%</td>
+<td style="text-align:right">75.9 ms</td>
+<td style="text-align:right">2270 KB</td>
+<td style="text-align:right">-4.2%</td>
 </tr>
 <tr>
 <td>esbuild</td>
-<td style="text-align:right">106.1 ms</td>
+<td style="text-align:right">113.8 ms</td>
 <td style="text-align:right">2487 KB</td>
 <td style="text-align:right">+4.9%</td>
 </tr>
 <tr>
 <td>N-API, default settings</td>
-<td style="text-align:right">118.3 ms</td>
-<td style="text-align:right">2107 KB</td>
-<td style="text-align:right"><strong>-11.1%</strong></td>
+<td style="text-align:right">130.0 ms</td>
+<td style="text-align:right">2103 KB</td>
+<td style="text-align:right"><strong>-11.3%</strong></td>
 </tr>
 <tr>
 <td>TypeScript, fastMode</td>
-<td style="text-align:right">132.1 ms</td>
-<td style="text-align:right">2413 KB</td>
-<td style="text-align:right">+1.8%</td>
+<td style="text-align:right">144.0 ms</td>
+<td style="text-align:right">2270 KB</td>
+<td style="text-align:right">-4.2%</td>
 </tr>
 <tr>
 <td>WebAssembly, default settings</td>
-<td style="text-align:right">147.2 ms</td>
-<td style="text-align:right">2107 KB</td>
-<td style="text-align:right"><strong>-11.1%</strong></td>
+<td style="text-align:right">162.6 ms</td>
+<td style="text-align:right">2103 KB</td>
+<td style="text-align:right"><strong>-11.3%</strong></td>
 </tr>
 <tr>
 <td>TypeScript, default settings</td>
-<td style="text-align:right">253.8 ms</td>
-<td style="text-align:right">2107 KB</td>
-<td style="text-align:right"><strong>-11.1%</strong></td>
+<td style="text-align:right">286.6 ms</td>
+<td style="text-align:right">2103 KB</td>
+<td style="text-align:right"><strong>-11.3%</strong></td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li>With the default settings, the output is 11.1% smaller than lightningcss. Lightningcss is about 2.2 times faster
+<li>With the default settings, the output is 11.3% smaller than lightningcss. Lightningcss is about 2.2 times faster
 than the N-API build.</li>
-<li>With <code>fastMode</code>, the N-API build is faster than lightningcss (2% faster), and its output is 1.8% larger. It is
-smaller than the output of esbuild.</li>
+<li>With <code>fastMode</code>, the N-API build is about as fast as lightningcss (within 3%), and its output is 4.2% smaller. It is
+8.7% smaller than the output of esbuild.</li>
 </ul>
+<h2 id="walkers-visitors-and-object-views" class="tsd-anchor-link">Walkers, visitors and object views<a href="#walkers-visitors-and-object-views" aria-label="Permalink" class="tsd-anchor-icon"><svg class="icon-anchor" width="1em" height="1em" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor"><path d="M14 11.9976C14 9.5059 11.683 7 8.85714 7C8.52241 7 7.41904 7.00001 7.14286 7.00001C4.30254 7.00001 2 9.23752 2 11.9976C2 14.376 3.70973 16.3664 6 16.8714C6.36756 16.9525 6.75006 16.9952 7.14286 16.9952" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 11.9976C10 14.4893 12.317 16.9952 15.1429 16.9952C15.4776 16.9952 16.581 16.9952 16.8571 16.9952C19.6975 16.9952 22 14.7577 22 11.9976C22 9.6192 20.2903 7.62884 18 7.12383C17.6324 7.04278 17.2499 6.99999 16.8571 6.99999" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></a></h2>
+<p><code>npm run api</code> in the <a href="https://github.com/tbela99/css-parser/tree/v2.6.0/benchmark" target="_blank" class="external">benchmark</a> folder measures the
+callbacks of the three builds with tailwind 2.0.4 (3.6 MB, 94,000 nodes). The times are medians.</p>
+<p>The walkers of the Rust builds read the columns of the arena in JavaScript: Rust is not called for every node. The
+visitors receive the node ids as numbers: their arguments and their results are not encoded.</p>
+<h3 id="walkers" class="tsd-anchor-link">Walkers<a href="#walkers" aria-label="Permalink" class="tsd-anchor-icon"><svg class="icon-anchor" width="1em" height="1em" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor"><path d="M14 11.9976C14 9.5059 11.683 7 8.85714 7C8.52241 7 7.41904 7.00001 7.14286 7.00001C4.30254 7.00001 2 9.23752 2 11.9976C2 14.376 3.70973 16.3664 6 16.8714C6.36756 16.9525 6.75006 16.9952 7.14286 16.9952" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 11.9976C10 14.4893 12.317 16.9952 15.1429 16.9952C15.4776 16.9952 16.581 16.9952 16.8571 16.9952C19.6975 16.9952 22 14.7577 22 11.9976C22 9.6192 20.2903 7.62884 18 7.12383C17.6324 7.04278 17.2499 6.99999 16.8571 6.99999" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></a></h3>
+<p>The ast of <code>parseSync()</code> is walked:</p>
+<table>
+<thead>
+<tr>
+<th>Walker</th>
+<th style="text-align:right">TypeScript</th>
+<th style="text-align:right">N-API</th>
+<th style="text-align:right">WebAssembly</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>walk()</code></td>
+<td style="text-align:right">0.6 ms</td>
+<td style="text-align:right">0.8 ms</td>
+<td style="text-align:right">0.9 ms</td>
+</tr>
+<tr>
+<td><code>walk()</code>, read the type of the nodes</td>
+<td style="text-align:right">0.6 ms</td>
+<td style="text-align:right">1.5 ms</td>
+<td style="text-align:right">1.7 ms</td>
+</tr>
+<tr>
+<td><code>walk({attributes: true})</code></td>
+<td style="text-align:right">3.5 ms</td>
+<td style="text-align:right">6.0 ms</td>
+<td style="text-align:right">6.6 ms</td>
+</tr>
+<tr>
+<td><code>walk()</code>, empty filter</td>
+<td style="text-align:right">0.7 ms</td>
+<td style="text-align:right">1.2 ms</td>
+<td style="text-align:right">1.2 ms</td>
+</tr>
+<tr>
+<td><code>walk()</code>, filter that ignores the declarations</td>
+<td style="text-align:right">1.0 ms</td>
+<td style="text-align:right">1.5 ms</td>
+<td style="text-align:right">1.6 ms</td>
+</tr>
+<tr>
+<td><code>walkValues()</code> of every declaration</td>
+<td style="text-align:right">5.4 ms</td>
+<td style="text-align:right">6.2 ms</td>
+<td style="text-align:right">6.6 ms</td>
+</tr>
+<tr>
+<td><code>walkValues()</code> of every declaration, empty filter</td>
+<td style="text-align:right">6.4 ms</td>
+<td style="text-align:right">6.3 ms</td>
+<td style="text-align:right">6.6 ms</td>
+</tr>
+<tr>
+<td><code>walkValues()</code> of every declaration, type filter</td>
+<td style="text-align:right">5.5 ms</td>
+<td style="text-align:right">7.3 ms</td>
+<td style="text-align:right">7.9 ms</td>
+</tr>
+</tbody>
+</table>
+<h3 id="visitors" class="tsd-anchor-link">Visitors<a href="#visitors" aria-label="Permalink" class="tsd-anchor-icon"><svg class="icon-anchor" width="1em" height="1em" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor"><path d="M14 11.9976C14 9.5059 11.683 7 8.85714 7C8.52241 7 7.41904 7.00001 7.14286 7.00001C4.30254 7.00001 2 9.23752 2 11.9976C2 14.376 3.70973 16.3664 6 16.8714C6.36756 16.9525 6.75006 16.9952 7.14286 16.9952" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 11.9976C10 14.4893 12.317 16.9952 15.1429 16.9952C15.4776 16.9952 16.581 16.9952 16.8571 16.9952C19.6975 16.9952 22 14.7577 22 11.9976C22 9.6192 20.2903 7.62884 18 7.12383C17.6324 7.04278 17.2499 6.99999 16.8571 6.99999" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></a></h3>
+<p>Time of <code>parseSync()</code> with a visitor, and the time added by the visitor:</p>
+<table>
+<thead>
+<tr>
+<th>Visitor</th>
+<th style="text-align:right">TypeScript</th>
+<th style="text-align:right">N-API</th>
+<th style="text-align:right">WebAssembly</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>no visitor</td>
+<td style="text-align:right">259.7 ms</td>
+<td style="text-align:right">122.5 ms</td>
+<td style="text-align:right">147.9 ms</td>
+</tr>
+<tr>
+<td><code>Declaration</code>, empty handler</td>
+<td style="text-align:right">275.0 ms (+15.3)</td>
+<td style="text-align:right">130.2 ms (+7.7)</td>
+<td style="text-align:right">150.3 ms (+2.5)</td>
+</tr>
+<tr>
+<td><code>Declaration</code>, handler of one property: <code>{Declaration: {color() {}}}</code></td>
+<td style="text-align:right">276.4 ms (+16.7)</td>
+<td style="text-align:right">124.6 ms (+2.1)</td>
+<td style="text-align:right">149.7 ms (+1.8)</td>
+</tr>
+<tr>
+<td><code>Declaration</code>, read the name</td>
+<td style="text-align:right">275.7 ms (+16.0)</td>
+<td style="text-align:right">134.1 ms (+11.6)</td>
+<td style="text-align:right">158.2 ms (+10.3)</td>
+</tr>
+<tr>
+<td><code>Declaration</code>, update the flags</td>
+<td style="text-align:right">275.6 ms (+16.0)</td>
+<td style="text-align:right">129.8 ms (+7.4)</td>
+<td style="text-align:right">151.6 ms (+3.7)</td>
+</tr>
+<tr>
+<td><code>Declaration</code>, return the node</td>
+<td style="text-align:right">275.9 ms (+16.2)</td>
+<td style="text-align:right">129.6 ms (+7.1)</td>
+<td style="text-align:right">150.9 ms (+3.0)</td>
+</tr>
+<tr>
+<td><code>Rule</code>, read the selector</td>
+<td style="text-align:right">274.7 ms (+15.0)</td>
+<td style="text-align:right">130.4 ms (+7.9)</td>
+<td style="text-align:right">159.8 ms (+12.0)</td>
+</tr>
+<tr>
+<td><code>ColorTokenType</code>, empty handler</td>
+<td style="text-align:right">288.2 ms (+28.5)</td>
+<td style="text-align:right">127.5 ms (+5.0)</td>
+<td style="text-align:right">152.5 ms (+4.6)</td>
+</tr>
+<tr>
+<td><code>All</code>, every node and token</td>
+<td style="text-align:right">308.3 ms (+48.6)</td>
+<td style="text-align:right">160.7 ms (+38.2)</td>
+<td style="text-align:right">166.8 ms (+18.9)</td>
+</tr>
+<tr>
+<td><code>function visitor() {}</code>, every node and token</td>
+<td style="text-align:right">310.5 ms (+50.8)</td>
+<td style="text-align:right">160.5 ms (+38.0)</td>
+<td style="text-align:right">166.3 ms (+18.4)</td>
+</tr>
+<tr>
+<td><code>Value</code>, every token of the values</td>
+<td style="text-align:right">300.7 ms (+41.0)</td>
+<td style="text-align:right">150.3 ms (+27.8)</td>
+<td style="text-align:right">162.5 ms (+14.6)</td>
+</tr>
+<tr>
+<td><code>AtRule</code>, replace a node</td>
+<td style="text-align:right">274.3 ms (+14.6)</td>
+<td style="text-align:right">121.5 ms (-1.0)</td>
+<td style="text-align:right">148.5 ms (+0.7)</td>
+</tr>
+</tbody>
+</table>
+<p>With the Rust builds, a handler that reads only numbers (ids, flags) costs less than a handler that reads strings
+(<code>getName()</code>, <code>getSelector()</code>): the strings are copied from Rust to JavaScript.</p>
+<h3 id="object-views-and-plain-objects" class="tsd-anchor-link">Object views and plain objects<a href="#object-views-and-plain-objects" aria-label="Permalink" class="tsd-anchor-icon"><svg class="icon-anchor" width="1em" height="1em" stroke-width="1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" color="currentColor"><path d="M14 11.9976C14 9.5059 11.683 7 8.85714 7C8.52241 7 7.41904 7.00001 7.14286 7.00001C4.30254 7.00001 2 9.23752 2 11.9976C2 14.376 3.70973 16.3664 6 16.8714C6.36756 16.9525 6.75006 16.9952 7.14286 16.9952" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M10 11.9976C10 14.4893 12.317 16.9952 15.1429 16.9952C15.4776 16.9952 16.581 16.9952 16.8571 16.9952C19.6975 16.9952 22 14.7577 22 11.9976C22 9.6192 20.2903 7.62884 18 7.12383C17.6324 7.04278 17.2499 6.99999 16.8571 6.99999" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg></a></h3>
+<table>
+<thead>
+<tr>
+<th>Object</th>
+<th style="text-align:right">TypeScript</th>
+<th style="text-align:right">N-API</th>
+<th style="text-align:right">WebAssembly</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>toObject()</code>, read the name of every declaration</td>
+<td style="text-align:right">1.5 ms</td>
+<td style="text-align:right">5.5 ms</td>
+<td style="text-align:right">8.2 ms</td>
+</tr>
+<tr>
+<td><code>toObject()</code>, read the selector of every rule</td>
+<td style="text-align:right">0.5 ms</td>
+<td style="text-align:right">3.4 ms</td>
+<td style="text-align:right">10.2 ms</td>
+</tr>
+<tr>
+<td><code>toPlainObject()</code> of every declaration</td>
+<td style="text-align:right">11.9 ms</td>
+<td style="text-align:right">27.9 ms</td>
+<td style="text-align:right">29.1 ms</td>
+</tr>
+<tr>
+<td><code>toPlainObject()</code> of every rule</td>
+<td style="text-align:right">18.2 ms</td>
+<td style="text-align:right">55.1 ms</td>
+<td style="text-align:right">57.6 ms</td>
+</tr>
+<tr>
+<td><code>toPlainObject()</code> of the stylesheet</td>
+<td style="text-align:right">33.6 ms</td>
+<td style="text-align:right">64.6 ms</td>
+<td style="text-align:right">68.6 ms</td>
+</tr>
+</tbody>
+</table>
+<p>The TypeScript library is faster here: its objects read the arena directly, the objects of the Rust builds read their
+strings from Rust.</p>
 <hr>
 <p><a href="Guide.Rust_crate.html">← Rust crate</a> | <a href="Guide.Usage.html">Usage →</a></p>
 </div></main></div><footer class="page-footer">

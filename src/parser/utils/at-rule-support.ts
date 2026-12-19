@@ -6,6 +6,9 @@ import { createValidationContext, matchAllSyntaxes, trimArray } from "../../vali
 import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationFunctionToken, ValidationToken } from "../../validation/parser/types.d.ts";
 import { parseDeclaration } from "./declaration.ts";
+import { matchOperatorFunction } from "./at-rule-generic.ts";
+import { isNthFunction } from "./nth.ts";
+import { lowercase } from "./text.ts";
 import { minifyNthExpression } from "./selector.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
 
@@ -15,6 +18,12 @@ export function parseAtRuleSupportSyntax(
     context: Token,
     options: ParserOptions = {},
 ): { success: boolean; errors: ErrorDescription[] } {
+    const operatorError: ErrorDescription | null = matchOperatorFunction(arena, stream, options);
+
+    if (operatorError != null) {
+        return { success: false, errors: [operatorError] };
+    }
+
     const tokens: Token[] = [];
     const stack: Token[] = [];
 
@@ -61,7 +70,7 @@ export function parseAtRuleSupportSyntax(
                 val = ":" + arena.resolveString(arena.stringValue[stream[i + 1]]);
 
                 arena.dataTypes[stream[i]] =
-                    val + "()" in getSyntaxConfig().selectors
+                    lowercase(val) + "()" in getSyntaxConfig().selectors
                         ? EnumToken.PseudoClassFunctionTokenDefType
                         : arena.dataTypes[stream[i + 1]];
                 // inlined: arena.setStr(stream[i], val)
@@ -170,7 +179,7 @@ export function parseAtRuleSupportSyntax(
                                 (
                                     getParsedSyntax(
                                         ValidationSyntaxGroupEnum.Selectors,
-                                        arena.resolveString(arena.stringValue[tokens[index]]) + "()",
+                                        lowercase(arena.resolveString(arena.stringValue[tokens[index]])) + "()",
                                     ) as ValidationFunctionToken[]
                                 )?.[0]?.chi as ValidationToken[],
                                 createValidationContext(arena, arena.tokens(tokens[index])),
@@ -185,14 +194,7 @@ export function parseAtRuleSupportSyntax(
                             }
 
                             // the an+b expression: the sign of the offset is kept, `2n+1` was written `2n1`
-                            const name: string = arena.resolveString(arena.stringValue[tokens[index]]);
-
-                            if (
-                                name === ":nth-child" ||
-                                name === ":nth-last-child" ||
-                                name === ":nth-of-type" ||
-                                name === ":nth-last-of-type"
-                            ) {
+                            if (isNthFunction(arena.resolveString(arena.stringValue[tokens[index]]))) {
                                 minifyNthExpression(arena, tokens[index]);
                             }
 
@@ -278,7 +280,11 @@ export function parseAtRuleSupportSyntax(
                     }
 
                     if ("and" === val || "or" === val) {
-                        if ("or" === val && scopes.length === 1 && scopes[0].size > 0) {
+                        // `and` and `or` are not mixed: `(a) or (b) or (c)` is valid
+                        if (
+                            scopes.length === 1 &&
+                            scopes[0].has("or" === val ? EnumToken.AndTokenType : EnumToken.OrTokenType)
+                        ) {
                             // inlined: options.source!.getFileName()
                             const fileName = options.source!.file ?? "";
                             // inlined: options.source!.getOffsets(arena.getSpanStart(stream[i]))
@@ -288,7 +294,7 @@ export function parseAtRuleSupportSyntax(
                                 errors: [
                                     {
                                         action: "drop",
-                                        message: `<or> is not allowed outside of a parenthesis at ${fileName}:${line}:${column}`,
+                                        message: `cannot mix <and> and <or> at the same level at ${fileName}:${line}:${column}`,
                                         location: [fileName, line, column],
                                     },
                                 ],

@@ -2,10 +2,10 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
-import { isWildCardType } from '../../syntax/constants.js';
+import { isImageConstant, isWildCardType, isGenericLightDark } from '../../syntax/constants.js';
 import { PropertySet } from './set.js';
 import { getConfig } from '../utils/config.js';
 import { PropertyMap } from './map.js';
@@ -218,7 +218,8 @@ class DeclarationMemo {
  */
 function hasWildCardFunction(arena, declaration) {
     for (const token of arena.tokens(declaration)) {
-        if (isWildCardType(arena.dataTypes[token])) {
+        // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b))`
+        if (isWildCardType(arena.dataTypes[token]) || isGenericLightDark(arena, token)) {
             return true;
         }
     }
@@ -729,8 +730,9 @@ class PropertyList {
                 if (type === EnumToken.WhitespaceTokenType || type === EnumToken.ImportantTokenType) {
                     continue;
                 }
+                // `none` is an identifier, or a constant that matches `<image>`: `background: none`
                 if (none !== 0 ||
-                    type !== EnumToken.IdenTokenType ||
+                    (type !== EnumToken.IdenTokenType && !isImageConstant(arena, token)) ||
                     !equalsIgnoreCase("none", arena.resolveString(arena.stringValue[token]))) {
                     none = 0;
                     break;
@@ -878,7 +880,7 @@ class PropertyList {
         for (let i = nodes.length - 1; i >= 0; i--) {
             const node = nodes[i];
             // the converted copy of a declaration that contains an hdr color is not removed, it does not override the
-            // declarations that precede it, see Features.HDR_COLORS
+            // declarations that precede it, see Features.LOWER_HDR_COLORS
             if (arena.dataTypes[node] !== EnumToken.DeclarationNodeType ||
                 arena.flags[node] & (EnumAstNodeStatus.Invalid | EnumAstNodeStatus.Preserve)) {
                 continue;

@@ -1,6 +1,8 @@
 import type {
     AstNode,
+    SourceMapObject,
     LoadResult,
+    MergedInput,
     ParseInputFileOptions,
     ParseInputOptions,
     ParseInputStreamOptions,
@@ -12,7 +14,7 @@ import type {
     TransformSyncOptions,
 } from "./@types/index.d.ts";
 
-import { doParse, doParseSync } from "./parser/parse.ts";
+import { doParse, doParseSync, dropMergedImports } from "./parser/parse.ts";
 import { doRender } from "./printer/render.ts";
 import { RenderResult, TransformResult } from "./printer/result.ts";
 import type { AstArena } from "./ast/arena.ts";
@@ -22,8 +24,8 @@ import { type CssInput, isCssInput, responseSize, setStreamSize } from "./parser
 import { dirname, matchUrl, resolve } from "./fs/resolve.ts";
 import { ResponseType } from "./types.ts";
 import { SourceFile } from "./parser/source.ts";
-import { parseResult, validateSyncArguments } from "./utils/sync.ts";
-import { renderFeatures } from "./parser/feature-options.ts";
+import { loadInputSourceMap, parseResult, validateSyncArguments } from "./utils/sync.ts";
+import { renderFeatures, resolveFeatures } from "./parser/feature-options.ts";
 
 export type * from "./@types/index.d.ts";
 export type * from "./@types/ast.d.ts";
@@ -39,7 +41,7 @@ export { parseString } from "./parser/parse.ts";
 export { renderValue } from "./printer/render.ts";
 export { convertColor } from "./syntax/color/color.ts";
 export { hdr1ColorDistance, isHDR1ColorClose, isOkLabClose, okLabDistance } from "./syntax/color/utils/distance.ts";
-export { parseDeclarations } from "./parser/parse.ts";
+export { parseDeclarations, CircularImportError } from "./parser/parse.ts";
 export type { ParsedDeclarations, ParsedString, ParseStringOptions } from "./parser/parse.ts";
 export { Arena, AstArena, TokenField, arenaColumns } from "./ast/arena.ts";
 export type { ArenaProperties, ArenaTransferables } from "./ast/arena.ts";
@@ -183,9 +185,10 @@ export function render(
             resolve,
             dirname,
             cwd:
-                (options.cwd ?? self.location.pathname.endsWith("/"))
-                    ? self.location.pathname
-                    : dirname(self.location.pathname),
+                options.cwd ??
+                    (self.location.pathname.endsWith("/")
+                        ? self.location.pathname
+                        : dirname(self.location.pathname)),
         } as RenderOptions,
         mapping,
     );
@@ -282,10 +285,14 @@ export function parseSync(
         stream = args[0];
         options = args[1] as ParserSyncOptions;
     } else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
+
         const { input, ...opt } = args[0] as ParseInputOptions & ParserSyncOptions;
 
         options = opt;
-        stream = input;
+        // the inputs of an array are merged into the stylesheet of the first input
+        [stream, options.inputs] = splitInputs(input, opt.src);
     }
 
     if (options != null) {
@@ -297,11 +304,104 @@ export function parseSync(
 }
 
 /**
+ * the first input of an array, and the inputs merged into its stylesheet
+ * @param input
+ * @param src the file of the inputs
+ */
+function splitInputs<T extends CssInput | ReadableStream<Uint8Array>>(
+    input: T | T[],
+    src: string | undefined,
+): [T | string, MergedInput[] | undefined] {
+    if (!Array.isArray(input)) {
+        return [input, undefined];
+    }
+
+    return [input[0] ?? "", input.slice(1).map((stream: T): MergedInput => ({ stream, src: src ?? "" }))];
+}
+
+/**
+ * load a file with the loader of the options
+ * @param file
+ * @param options
+ */
+function loadFile(
+    file: string,
+    options: ParserOptions & { asStream?: boolean },
+): Promise<CssInput | ReadableStream<Uint8Array>> {
+    return Promise.resolve(
+        options.load != null
+            ? (options.load as (file: string, currentFile: string, asStream: boolean) => LoadResult)(
+                  file,
+                  "",
+                  options.asStream ?? false,
+              )
+            : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
+              load(file, "", options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer),
+    ) as Promise<CssInput | ReadableStream<Uint8Array>>;
+}
+
+/**
+ * register the parser of {@link AstArena.appendText} and {@link AstArena.appendFile}: the css is parsed with the
+ * options of the stylesheet, and its nodes are appended to the stylesheet
+ * @param result the stylesheet
+ * @param options the options of the stylesheet
+ */
+function registerAppender(result: ParseResult, options: ParserOptions): void {
+    // the arena keeps a copy of the options. the source of the stylesheet is not kept: each css has its own source
+    const stored: ParserOptions & { asStream?: boolean } = {
+        ...options,
+        source: null,
+        parseInfo: undefined,
+        inputs: undefined,
+    };
+    // the deprecated options are resolved once: their warnings are not reported again
+    resolveFeatures(stored);
+
+    const append = (
+        stream: CssInput | ReadableStream<Uint8Array>,
+        src: string | undefined,
+    ): Promise<ParseResult> => {
+        const appendOptions: ParserOptions = { ...stored, src: src ?? stored.src, arena: result.arena };
+
+        return parseStream(stream, appendOptions).then((appended: ParseResult): ParseResult => {
+            const arena: AstArena = result.arena;
+
+            // the css follows the rules of the stylesheet: its imports that are not resolved are dropped
+            dropMergedImports(arena, appended.ast, appendOptions.source, appended.errors);
+            // the parsed nodes are appended to the stylesheet
+            arena.moveChildren(appended.ast, result.ast);
+            arena.release(appended.ast);
+
+            return Object.assign(appended, { ast: result.ast });
+        });
+    };
+
+    result.arena.appender = {
+        text: (input: CssInput | ReadableStream<Uint8Array>): Promise<ParseResult> => append(input, undefined),
+        file: (file: string): Promise<ParseResult> =>
+            loadFile(file, stored).then((stream: CssInput | ReadableStream<Uint8Array>) => append(stream, file)),
+    };
+}
+
+/**
  * parse a css input. the options belong to the call: they are modified (source, parse info, ...)
  * @param stream
  * @param options
  */
 function parseSyncInput(stream: CssInput, options: ParserSyncOptions): ParseResult {
+    const result: ParseResult = parseSyncStream(stream, options);
+
+    // arena.appendText() and arena.appendFile() parse with the same options
+    registerAppender(result, options as ParserOptions);
+    return result;
+}
+
+/**
+ * parse a css input, see {@link parseSyncInput}
+ * @param stream
+ * @param options
+ */
+function parseSyncStream(stream: CssInput, options: ParserSyncOptions): ParseResult {
     options.src ??= "";
     options.sourcesMap ??= new Map();
 
@@ -309,12 +409,20 @@ function parseSyncInput(stream: CssInput, options: ParserSyncOptions): ParseResu
         resolve,
         dirname,
         cwd:
-            (options.cwd ?? self.location.pathname.endsWith("/"))
-                ? self.location.pathname
-                : dirname(self.location.pathname),
+            options.cwd ??
+                (self.location.pathname.endsWith("/")
+                    ? self.location.pathname
+                    : dirname(self.location.pathname)),
     });
 
     options.src = resolve(options.src!, options.cwd).relative;
+    // the inputs merged into the stylesheet
+    options.inputs = options.inputs?.map(
+        (input: MergedInput): MergedInput => ({
+            stream: input.stream,
+            src: resolve(input.src, options.cwd as string).relative,
+        }),
+    );
 
     if (options.source == null) {
         const source = new SourceFile(typeof stream === "string" ? stream : "", [], options.src);
@@ -325,9 +433,7 @@ function parseSyncInput(stream: CssInput, options: ParserSyncOptions): ParseResu
     options.parseInfo = createParseInfo(stream, options.source);
 
     const result = doParseSync(new Tokenizer(options.parseInfo), options);
-    return options.module == null && options.inputSourceMap == null && !options.sourcemap
-        ? result
-        : parseResult(result, options);
+    return options.module == null ? result : parseResult(result, options);
 }
 
 /**
@@ -393,11 +499,15 @@ export function transformSync(
         stream = args[0];
         options = args[1] as ParserSyncOptions;
     } else {
+        // a promise is not a css input
+        validateSyncArguments(args[0] instanceof Promise ? { input: args[0] } : args[0]);
+
         const { input, ...opt } = args[0] as ParseInputOptions & TransformOptions;
 
         // @ts-ignore
         options = opt;
-        stream = input;
+        // the inputs of an array are merged into the stylesheet of the first input
+        [stream, options.inputs] = splitInputs(input, opt.src);
     }
 
     if (options != null) {
@@ -579,25 +689,20 @@ export async function parse(
 
         options = opt;
         if (file != null) {
-            return Promise.resolve(
-                options.load != null
-                    ? (options.load as (file: string, currentFile: string, asStream: boolean) => LoadResult)(
-                          file,
-                          "",
-                          (options as ParseInputFileOptions).asStream ?? false,
-                      )
-                    : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-                      load(
-                          file,
-                          "",
-                          (options as ParseInputFileOptions).asStream
-                              ? ResponseType.ReadableStream
-                              : ResponseType.ArrayBuffer,
-                      ),
-                // @ts-expect-error
-            ).then((stream: CssInput | ReadableStream<Uint8Array>) => parse(stream, { src: file, ...options }));
+            const files: string[] = Array.isArray(file) ? file : [file];
+
+            // the files of an array are loaded concurrently, they are merged into the stylesheet of the first file
+            return Promise.all(files.map((file: string) => loadFile(file, options as ParseInputFileOptions & ParserOptions))).then(
+                (streams: Array<CssInput | ReadableStream<Uint8Array>>) =>
+                    parse(streams[0] ?? "", {
+                        src: files[0],
+                        ...options,
+                        inputs: streams.slice(1).map((stream, index: number): MergedInput => ({ stream, src: files[index + 1] })),
+                    }),
+            );
         } else {
-            stream = input;
+            // the inputs of an array are merged into the stylesheet of the first input
+            [stream, options.inputs] = splitInputs(input, options.src);
         }
     }
 
@@ -611,6 +716,19 @@ export async function parse(
  * @param options
  */
 async function parseInput(stream: CssInput | ReadableStream<Uint8Array>, options: ParserOptions): Promise<ParseResult> {
+    return parseStream(stream, options).then((result: ParseResult): ParseResult => {
+        // arena.appendText() and arena.appendFile() parse with the same options
+        registerAppender(result, options);
+        return result;
+    });
+}
+
+/**
+ * parse a css input, see {@link parseInput}
+ * @param stream
+ * @param options
+ */
+async function parseStream(stream: CssInput | ReadableStream<Uint8Array>, options: ParserOptions): Promise<ParseResult> {
     options.src ??= "";
     options.sourcesMap ??= new Map();
 
@@ -620,12 +738,20 @@ async function parseInput(stream: CssInput | ReadableStream<Uint8Array>, options
         resolve,
         dirname,
         cwd:
-            (options.cwd ?? self.location.pathname.endsWith("/"))
-                ? self.location.pathname
-                : dirname(self.location.pathname),
+            options.cwd ??
+                (self.location.pathname.endsWith("/")
+                    ? self.location.pathname
+                    : dirname(self.location.pathname)),
     });
 
     options.src = resolve(options.src!, options.cwd).relative;
+    // the inputs merged into the stylesheet
+    options.inputs = options.inputs?.map(
+        (input: MergedInput): MergedInput => ({
+            stream: input.stream,
+            src: resolve(input.src, options.cwd as string).relative,
+        }),
+    );
 
     if (options.source == null) {
         const source = new SourceFile(typeof stream === "string" ? stream : "", [], options.src);
@@ -640,11 +766,7 @@ async function parseInput(stream: CssInput | ReadableStream<Uint8Array>, options
             ? new Tokenizer(options.parseInfo, stream).tokenizeStream()
             : new Tokenizer(options.parseInfo),
         options,
-    ).then((result) =>
-        options.module == null && options.inputSourceMap == null && !options.sourcemap
-            ? result
-            : parseResult(result, options),
-    );
+    ).then((result: ParseResult): ParseResult => (options.module == null ? result : parseResult(result, options)));
 }
 
 /**
@@ -764,25 +886,20 @@ export async function transform(
 
         options = opt;
         if (file != null) {
-            return Promise.resolve(
-                options.load != null
-                    ? (options.load as (file: string, currentFile: string, asStream: boolean) => LoadResult)(
-                          file,
-                          "",
-                          (options as ParseInputFileOptions).asStream ?? false,
-                      )
-                    : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-                      load(
-                          file,
-                          "",
-                          (options as ParseInputFileOptions).asStream
-                              ? ResponseType.ReadableStream
-                              : ResponseType.ArrayBuffer,
-                      ),
-                // @ts-expect-error
-            ).then((stream: CssInput | ReadableStream<Uint8Array>) => transform(stream, { src: file, ...options }));
+            const files: string[] = Array.isArray(file) ? file : [file];
+
+            // the files of an array are loaded concurrently, they are merged into the stylesheet of the first file
+            return Promise.all(files.map((file: string) => loadFile(file, options as ParseInputFileOptions & ParserOptions))).then(
+                (streams: Array<CssInput | ReadableStream<Uint8Array>>) =>
+                    transform(streams[0] ?? "", {
+                        src: files[0],
+                        ...options,
+                        inputs: streams.slice(1).map((stream, index: number): MergedInput => ({ stream, src: files[index + 1] })),
+                    }),
+            );
         } else {
-            stream = input;
+            // the inputs of an array are merged into the stylesheet of the first input
+            [stream, options.inputs] = splitInputs(input, options.src);
         }
     }
 
@@ -790,7 +907,9 @@ export async function transform(
     options = { ...(options?.fastMode ? null : { minify: true }), ...options };
     const startTime: number = performance.now();
 
-    return parseInput(stream, options).then((parseResult: ParseResult) => {
+    return parseInput(stream, options).then(async (parseResult: ParseResult) => {
+        // the file of the input source map is loaded here, the other input source maps are read by render()
+        const inputSourceMap: SourceMapObject | string | null = await loadInputSourceMap(parseResult, options);
         let mapping: Record<string, string> | null = null;
         let importMapping: Record<string, Record<string, string>> | null = null;
 
@@ -808,7 +927,7 @@ export async function transform(
         const rendered: RenderResult = render(
             parseResult.arena,
             parseResult.ast,
-            renderFeatures(options),
+            renderFeatures(inputSourceMap != null ? { ...options, inputSourceMap } : options),
             mapping != null ? { mapping, importMapping } : null,
         );
 
@@ -819,4 +938,38 @@ export async function transform(
             total: `${(performance.now() - startTime).toFixed(2)}ms`,
         });
     });
+}
+
+/**
+ * Bundle css files: the files are merged into one stylesheet, in order, and the imports are resolved
+ * (`options.resolveImport ?? true`). it is {@link transform} with `resolveImport` enabled by default
+ * @param input a file, an array of files, or the options of {@link transform} (`{file}` or `{input}`). a string or an
+ * array is a list of files, never css: css text is passed with `{input}`
+ * @param options the options of {@link transform}
+ *
+ * ```ts
+ * import {bundle} from '@tbela99/css-parser/web';
+ *
+ * // files
+ * const result = await bundle(['reset.css', 'theme.css', 'app.css'], {beautify: true});
+ * console.log(result.code);
+ *
+ * // css text
+ * const fromCss = await bundle({input: ['@import "reset.css";', '.app { color: red }']});
+ * console.log(fromCss.code);
+ * ```
+ */
+export async function bundle(
+    input: string | string[] | ((ParseInputFileOptions | ParseInputStreamOptions) & TransformOptions),
+    options: TransformOptions = {},
+): Promise<TransformResult> {
+    const args = (
+        typeof input === "string" || Array.isArray(input) ? { file: input, ...options } : { ...input, ...options }
+    ) as (ParseInputFileOptions | ParseInputStreamOptions) & TransformOptions;
+    const resolveImport: boolean = args.resolveImport ?? true;
+
+    // the overload of the files or the overload of the inputs
+    return "file" in args && args.file != null
+        ? transform({ ...args, resolveImport })
+        : transform({ ...(args as ParseInputStreamOptions & TransformOptions), resolveImport });
 }

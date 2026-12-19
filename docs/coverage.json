@@ -1,1 +1,1 @@
-{"percent":100,"expected":2698,"actual":2698,"notDocumented":[]}
+{"percent":99,"expected":2769,"actual":2759,"notDocumented":["node.VisitorSyncNodeMap.Value.__type.handler","node.VisitorSyncNodeMap.Value.__type.type","node.VisitorSyncNodeMap.Value.__type.handler","node.VisitorNodeMap.Value.__type.handler","node.VisitorNodeMap.Value.__type.type","node.VisitorNodeMap.Value.__type.handler","node.ArenaProperties.sourceFiles.__type.id","node.ArenaProperties.sourceFiles.__type.file","node.ArenaProperties.sourceFiles.__type.lines","node.ArenaProperties.sourceFiles.__type.map"]}

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
@@ -40,10 +40,13 @@ function settingOf(name, setting) {
  * @param name the property name, lowercase
  */
 function remapUnitsOf(name) {
-    if (!cache.remapUnits.has(name)) {
-        cache.remapUnits.set(name, settingOf(name, "remapUnits"));
+    let units = cache.remapUnits.get(name);
+    // null: the property has no mapping
+    if (units === undefined) {
+        units = settingOf(name, "remapUnits") ?? null;
+        cache.remapUnits.set(name, units);
     }
-    return cache.remapUnits.get(name);
+    return units ?? undefined;
 }
 /**
  * true if a zero of a token type keeps its unit in the value of a property (see

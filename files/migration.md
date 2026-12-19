@@ -249,7 +249,7 @@ result.
 | deprecated option             | flag                               |
 |-------------------------------|------------------------------------|
 | `expandNestingRules: true`    | `Features.DEFAULT \| Features.EXPAND_NESTING_RULES`             |
-| `expandIfSyntax: true`        | `Features.DEFAULT \| Features.IF_SYNTAX`                 |
+| `expandIfSyntax: true`        | `Features.DEFAULT \| Features.EXPAND_IF_SYNTAX`                 |
 | `evaluateMixins: true`        | `Features.DEFAULT \| Features.MIXINS`                    |
 | `removePrefix: true`          | `Features.DEFAULT \| Features.REMOVE_PREFIXES`                  |
 | `inlineCssVariables: true`    | `Features.DEFAULT \| Features.INLINE_CSS_VARIABLES`      |
