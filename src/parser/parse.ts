@@ -328,7 +328,8 @@ function allocateToken(arena: AstArena, tokenizer: Tokenizer, sourceIndex: numbe
             break;
 
         case TokenValueField.Name:
-            arena.name[item] = tokenizer.internValue(arena, sourceIndex);
+            // the name of an at-rule: `@\\69mport` is `@import`
+            arena.name[item] = arena.normalizeNameId(tokenizer.internValue(arena, sourceIndex));
             break;
 
         case TokenValueField.Number:
@@ -339,6 +340,11 @@ function allocateToken(arena: AstArena, tokenizer: Tokenizer, sourceIndex: numbe
             // whitespace is always rendered as a single space: the text is not kept
             if (tokenizer.typ !== EnumToken.WhitespaceTokenType) {
                 arena.stringValue[item] = tokenizer.internValue(arena, sourceIndex);
+
+                // the references of a custom property have the spelling of its declaration: `var(--f\\6fo)` is `var(--foo)`
+                if (tokenizer.typ === EnumToken.DashedIdenTokenType) {
+                    arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                }
             }
 
             if (tokenizer.kin != null) {

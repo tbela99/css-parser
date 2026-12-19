@@ -246,4 +246,4 @@ are replaced by the body of the mixin they reference. See [Mixins](./mixins.md):
 a custom function call is replaced by the result of the function. See [Custom Functions](./custom-functions.md).
 
 ------
-[← Plugins API](./plugins.md) | [Mixins →](./mixins.md)
+[← Sourcemap](./sourcemap.md)  | [Mixins →](./mixins.md)

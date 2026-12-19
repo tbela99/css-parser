@@ -585,6 +585,14 @@ class Arena {
         return this.stringTable.lower(id);
     }
     /**
+     * Id of a property or at-rule name whose escape sequences are decoded: `c\\6flor` is `color`. The case is kept. The
+     * id itself when the name has no escape sequence
+     * @param id string id
+     */
+    normalizeNameId(id) {
+        return this.stringTable.normalizeName(id);
+    }
+    /**
      * copy an interned string to a byte buffer when it is ascii (UTF-8 encoding). the string is not created
      * @param id
      * @param target
@@ -2588,7 +2596,7 @@ class AstArena extends Arena {
         const id = this.allocate();
         this.dataTypes[id] = typ;
         // strings or interned string ids
-        this.name[id] = typeof nam === "number" ? nam : this.internString(nam);
+        this.name[id] = typeof nam === "number" ? nam : this.normalizeNameId(this.internString(nam));
         this.stringValue[id] = typeof val === "number" ? val : this.internString(val);
         this.flags[id] = (block ? EnumAstNodeStatus.HasChildren : 0) | ((state ?? 0) & EnumAstNodeStatus.StateMask);
         if (tokens != null) {
@@ -2611,7 +2619,7 @@ class AstArena extends Arena {
         const id = this.allocate();
         this.dataTypes[id] = typ;
         // a string or an interned string id
-        this.name[id] = typeof nam === "number" ? nam : this.internString(nam);
+        this.name[id] = typeof nam === "number" ? nam : this.normalizeNameId(this.internString(nam));
         this.flags[id] = EnumAstNodeStatus.HasValues | ((state ?? 0) & EnumAstNodeStatus.StateMask);
         if (val != null) {
             this.appendTokenList(id, val);

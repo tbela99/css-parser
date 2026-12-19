@@ -114,4 +114,4 @@ With a comment in the CSS, the path is relative to the CSS file (the `src` optio
 ```
 
 ------
-[← Custom Transform](./transform.md) | [Plugins API →](./plugins.md) 
+[← Custom Transform](./transform.md) | [Syntax Lowering](./syntax-lowering.md)

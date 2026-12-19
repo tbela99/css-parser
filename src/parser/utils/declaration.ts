@@ -821,6 +821,17 @@ export function parseDeclaration(
 ): AstDeclaration {
     const name: Token = tokens.shift() as Token;
     let i: number;
+
+    // the name of the property: `c\\6flor` is `color`
+    if (arena.dataTypes[name] === EnumToken.IdenTokenType) {
+        arena.stringValue[name] = arena.normalizeNameId(arena.stringValue[name]);
+
+        // the hyphens are escaped: `\\--foo` is `--foo`
+        if (arena.stringStartsWith(arena.stringValue[name], "--")) {
+            arena.dataTypes[name] = EnumToken.DashedIdenTokenType;
+        }
+    }
+
     let nam: string = arena.resolveString(arena.stringValue[name]);
 
     // parent at-rule name

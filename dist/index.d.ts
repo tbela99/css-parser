@@ -2026,6 +2026,10 @@ declare class StringTable {
      */
     private lowers;
     /**
+     * id + 1 of the normalized name of each string, 0 when it is not computed, see {@link normalizeName}
+     */
+    private names;
+    /**
      * builder of the lowercase strings
      */
     private readonly builder;
@@ -2162,6 +2166,12 @@ declare class StringTable {
      * @param id
      */
     lower(id: number): number;
+    /**
+     * id of a property or at-rule name whose escapes are decoded: the id itself when the name has no escape. it is
+     * computed once per name, see `normalizeName()` in `syntax.ts`
+     * @param id
+     */
+    normalizeName(id: number): number;
     /**
      * true if the string of an id starts with a string. the string is not created
      * @param id
@@ -2618,6 +2628,12 @@ declare class Arena {
      * @param id
      */
     lowerStringId(id: number): number;
+    /**
+     * Id of a property or at-rule name whose escape sequences are decoded: `c\\6flor` is `color`. The case is kept. The
+     * id itself when the name has no escape sequence
+     * @param id string id
+     */
+    normalizeNameId(id: number): number;
     /**
      * copy an interned string to a byte buffer when it is ascii (UTF-8 encoding). the string is not created
      * @param id

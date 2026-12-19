@@ -76,7 +76,8 @@ not necessarily a string object: the string table stores where its code units ar
   `arena.equalsIgnoreCase(node, key, str)` and `arena.startsWith(node, key, str)` compare the code units too
 - new strings are built from interned strings without creating strings: `arena.appendString(builder, id)` appends
   the code units of an interned string to a `StringBuilder`, `arena.internBuilder(builder)` interns the result.
-  `arena.lowerStringId(id)` is the id of the lowercase string
+  `arena.lowerStringId(id)` is the id of the lowercase string, `arena.normalizeNameId(id)` the id of a name whose
+  escape sequences are decoded
 - a property of a string is computed once per id: `arena.stringFlag(id, flag, compute)` (the string is read once),
   `arena.stringFlagId(id, flag, compute)` (the property is computed from the code units)
 - the arena references the content of the sources (`arena.setSourceText(index, text)`), the canonical text is shared

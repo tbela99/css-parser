@@ -1458,6 +1458,62 @@ export function escapeEndInString(str: string, position: number): number {
     return escapeEnd((index: number): number => str.charCodeAt(index), position);
 }
 
+/**
+ * decode the escapes of a property or at-rule name: `\\63olor` is `color`. the case is kept. a character that is not
+ * allowed in an identifier stays escaped: the name is valid css, `--a\\3a b` is `--a\\:b`
+ * @param name a name that contains a backslash
+ */
+export function normalizeName(name: string): string {
+    let result: string = "";
+
+    for (let i: number = 0; i < name.length; i++) {
+        if (name.charCodeAt(i) !== REVERSE_SOLIDUS || i + 1 === name.length) {
+            // `\\-1` is not the number `-1`
+            result += result === "-" && isDigit(name.charCodeAt(i)) ? `\\3${name.charAt(i)} ` : name.charAt(i);
+            continue;
+        }
+
+        const end: number = escapeEndInString(name, i);
+        let codepoint: number = name.codePointAt(i + 1) as number;
+
+        if (isHexDigit(codepoint)) {
+            codepoint = parseInt(name.slice(i + 1, end + 1), 16);
+
+            // null, the surrogates and the values out of range
+            if (codepoint === 0 || (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff) {
+                codepoint = 0xfffd;
+            }
+
+            i = end;
+        } else {
+            i += codepoint > 0xffff ? 2 : 1;
+        }
+
+        if (
+            codepoint < 0x20 ||
+            codepoint === 0x7f ||
+            // the new lines of the tokenizer
+            codepoint === 0x2028 ||
+            codepoint === 0x2029 ||
+            // an identifier does not start with a digit, or with a hyphen and a digit
+            (isDigit(codepoint) && (result === "" || result === "-"))
+        ) {
+            result += "\\" + codepoint.toString(16) + " ";
+        } else if (
+            codepoint === REVERSE_SOLIDUS ||
+            !isIdentCodepoint(codepoint) ||
+            // a hyphen is not an identifier
+            (codepoint === 0x2d && result === "" && i === name.length - 1)
+        ) {
+            result += "\\" + String.fromCodePoint(codepoint);
+        } else {
+            result += String.fromCodePoint(codepoint);
+        }
+    }
+
+    return result;
+}
+
 function isHexDigit(codepoint: number): boolean {
     return (
         isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66)

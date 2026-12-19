@@ -253,7 +253,8 @@ function allocateToken(arena, tokenizer, sourceIndex) {
             arena.unit[item] = tokenizer.internValue(arena, sourceIndex);
             break;
         case 2 /* TokenValueField.Name */:
-            arena.name[item] = tokenizer.internValue(arena, sourceIndex);
+            // the name of an at-rule: `@\\69mport` is `@import`
+            arena.name[item] = arena.normalizeNameId(tokenizer.internValue(arena, sourceIndex));
             break;
         case 1 /* TokenValueField.Number */:
             arena.numericValue[item] = tokenizer.num;
@@ -262,6 +263,10 @@ function allocateToken(arena, tokenizer, sourceIndex) {
             // whitespace is always rendered as a single space: the text is not kept
             if (tokenizer.typ !== EnumToken.WhitespaceTokenType) {
                 arena.stringValue[item] = tokenizer.internValue(arena, sourceIndex);
+                // the references of a custom property have the spelling of its declaration: `var(--f\\6fo)` is `var(--foo)`
+                if (tokenizer.typ === EnumToken.DashedIdenTokenType) {
+                    arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                }
             }
             if (tokenizer.kin != null) {
                 // inlined: arena.setColorType(item, tokenizer.kin)

@@ -614,6 +614,14 @@ function isVendorPrefixed(arena, token) {
 function parseDeclaration(arena, tokens, parent, options, errors) {
     const name = tokens.shift();
     let i;
+    // the name of the property: `c\\6flor` is `color`
+    if (arena.dataTypes[name] === EnumToken.IdenTokenType) {
+        arena.stringValue[name] = arena.normalizeNameId(arena.stringValue[name]);
+        // the hyphens are escaped: `\\--foo` is `--foo`
+        if (arena.stringStartsWith(arena.stringValue[name], "--")) {
+            arena.dataTypes[name] = EnumToken.DashedIdenTokenType;
+        }
+    }
     let nam = arena.resolveString(arena.stringValue[name]);
     // parent at-rule name
     const isAtRule = parent != null && typeof parent === "number" && arena.dataTypes[parent] === EnumToken.AtRuleNodeType;

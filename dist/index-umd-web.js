@@ -45232,6 +45232,10 @@
          */
         lowers = new Int32Array(0);
         /**
+         * id + 1 of the normalized name of each string, 0 when it is not computed, see {@link normalizeName}
+         */
+        names = new Int32Array(0);
+        /**
          * builder of the lowercase strings
          */
         builder = new StringBuilder();
@@ -45664,6 +45668,32 @@
             return result;
         }
         /**
+         * id of a property or at-rule name whose escapes are decoded: the id itself when the name has no escape. it is
+         * computed once per name, see `normalizeName()` in `syntax.ts`
+         * @param id
+         */
+        normalizeName(id) {
+            if (id < this.names.length && this.names[id] !== 0) {
+                return this.names[id] - 1;
+            }
+            const length = this.length(id);
+            let result = id;
+            for (let i = 0; i < length; i++) {
+                // a backslash
+                if (this.codeAt(id, i) === 0x5c) {
+                    result = this.intern(normalizeName(this.get(id)));
+                    break;
+                }
+            }
+            if (id >= this.names.length) {
+                const names = new Int32Array(Math.max(this.count, id + 1) * 2);
+                names.set(this.names);
+                this.names = names;
+            }
+            this.names[id] = result + 1;
+            return result;
+        }
+        /**
          * true if the string of an id starts with a string. the string is not created
          * @param id
          * @param str
@@ -45932,6 +45962,7 @@
             this.cache = [];
             this.epoch = {};
             this.lowers = new Int32Array(0);
+            this.names = new Int32Array(0);
             this.flags = new Uint16Array(0);
             this.derivedValues = [];
             this.hashes = new Int32Array(size);
@@ -49076,6 +49107,14 @@
             return this.stringTable.lower(id);
         }
         /**
+         * Id of a property or at-rule name whose escape sequences are decoded: `c\\6flor` is `color`. The case is kept. The
+         * id itself when the name has no escape sequence
+         * @param id string id
+         */
+        normalizeNameId(id) {
+            return this.stringTable.normalizeName(id);
+        }
+        /**
          * copy an interned string to a byte buffer when it is ascii (UTF-8 encoding). the string is not created
          * @param id
          * @param target
@@ -51079,7 +51118,7 @@
             const id = this.allocate();
             this.dataTypes[id] = typ;
             // strings or interned string ids
-            this.name[id] = typeof nam === "number" ? nam : this.internString(nam);
+            this.name[id] = typeof nam === "number" ? nam : this.normalizeNameId(this.internString(nam));
             this.stringValue[id] = typeof val === "number" ? val : this.internString(val);
             this.flags[id] = (block ? exports.EnumAstNodeStatus.HasChildren : 0) | ((state ?? 0) & exports.EnumAstNodeStatus.StateMask);
             if (tokens != null) {
@@ -51102,7 +51141,7 @@
             const id = this.allocate();
             this.dataTypes[id] = typ;
             // a string or an interned string id
-            this.name[id] = typeof nam === "number" ? nam : this.internString(nam);
+            this.name[id] = typeof nam === "number" ? nam : this.normalizeNameId(this.internString(nam));
             this.flags[id] = exports.EnumAstNodeStatus.HasValues | ((state ?? 0) & exports.EnumAstNodeStatus.StateMask);
             if (val != null) {
                 this.appendTokenList(id, val);
@@ -53380,6 +53419,53 @@
      */
     function escapeEndInString(str, position) {
         return escapeEnd((index) => str.charCodeAt(index), position);
+    }
+    /**
+     * decode the escapes of a property or at-rule name: `\\63olor` is `color`. the case is kept. a character that is not
+     * allowed in an identifier stays escaped: the name is valid css, `--a\\3a b` is `--a\\:b`
+     * @param name a name that contains a backslash
+     */
+    function normalizeName(name) {
+        let result = "";
+        for (let i = 0; i < name.length; i++) {
+            if (name.charCodeAt(i) !== REVERSE_SOLIDUS || i + 1 === name.length) {
+                // `\\-1` is not the number `-1`
+                result += result === "-" && isDigit(name.charCodeAt(i)) ? `\\3${name.charAt(i)} ` : name.charAt(i);
+                continue;
+            }
+            const end = escapeEndInString(name, i);
+            let codepoint = name.codePointAt(i + 1);
+            if (isHexDigit$1(codepoint)) {
+                codepoint = parseInt(name.slice(i + 1, end + 1), 16);
+                // null, the surrogates and the values out of range
+                if (codepoint === 0 || (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff) {
+                    codepoint = 0xfffd;
+                }
+                i = end;
+            }
+            else {
+                i += codepoint > 0xffff ? 2 : 1;
+            }
+            if (codepoint < 0x20 ||
+                codepoint === 0x7f ||
+                // the new lines of the tokenizer
+                codepoint === 0x2028 ||
+                codepoint === 0x2029 ||
+                // an identifier does not start with a digit, or with a hyphen and a digit
+                (isDigit(codepoint) && (result === "" || result === "-"))) {
+                result += "\\" + codepoint.toString(16) + " ";
+            }
+            else if (codepoint === REVERSE_SOLIDUS ||
+                !isIdentCodepoint(codepoint) ||
+                // a hyphen is not an identifier
+                (codepoint === 0x2d && result === "" && i === name.length - 1)) {
+                result += "\\" + String.fromCodePoint(codepoint);
+            }
+            else {
+                result += String.fromCodePoint(codepoint);
+            }
+        }
+        return result;
     }
     function isHexDigit$1(codepoint) {
         return (isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66));
@@ -58075,6 +58161,14 @@
     function parseDeclaration(arena, tokens, parent, options, errors) {
         const name = tokens.shift();
         let i;
+        // the name of the property: `c\\6flor` is `color`
+        if (arena.dataTypes[name] === exports.EnumToken.IdenTokenType) {
+            arena.stringValue[name] = arena.normalizeNameId(arena.stringValue[name]);
+            // the hyphens are escaped: `\\--foo` is `--foo`
+            if (arena.stringStartsWith(arena.stringValue[name], "--")) {
+                arena.dataTypes[name] = exports.EnumToken.DashedIdenTokenType;
+            }
+        }
         let nam = arena.resolveString(arena.stringValue[name]);
         // parent at-rule name
         const isAtRule = parent != null && typeof parent === "number" && arena.dataTypes[parent] === exports.EnumToken.AtRuleNodeType;
@@ -61218,7 +61312,8 @@
                 arena.unit[item] = tokenizer.internValue(arena, sourceIndex);
                 break;
             case 2 /* TokenValueField.Name */:
-                arena.name[item] = tokenizer.internValue(arena, sourceIndex);
+                // the name of an at-rule: `@\\69mport` is `@import`
+                arena.name[item] = arena.normalizeNameId(tokenizer.internValue(arena, sourceIndex));
                 break;
             case 1 /* TokenValueField.Number */:
                 arena.numericValue[item] = tokenizer.num;
@@ -61227,6 +61322,10 @@
                 // whitespace is always rendered as a single space: the text is not kept
                 if (tokenizer.typ !== exports.EnumToken.WhitespaceTokenType) {
                     arena.stringValue[item] = tokenizer.internValue(arena, sourceIndex);
+                    // the references of a custom property have the spelling of its declaration: `var(--f\\6fo)` is `var(--foo)`
+                    if (tokenizer.typ === exports.EnumToken.DashedIdenTokenType) {
+                        arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                    }
                 }
                 if (tokenizer.kin != null) {
                     // inlined: arena.setColorType(item, tokenizer.kin)

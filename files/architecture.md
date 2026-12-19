@@ -19,12 +19,11 @@ flowchart TB
         Mixins["Mixins"] --> Nesting["Nesting"]
         Nesting --> Visitors["Plugins"]
         Visitors --> Minify["Minify"]
-        Minify --> Hdr["HDR colors"]
-        Hdr --> Modules["CSS modules"]
+        Minify --> Modules["CSS modules"]
     end
 
     Parse --> Transform
-    Transform --> Render["Render"]
+    Transform --> Render["Render<br/>HDR color fallbacks"]
     Render --> Output(["CSS"])
     Render --> SourceMap(["Source map"])
 ```
@@ -65,15 +64,16 @@ REMOVE_CHARSET | REMOVE_DUPLICATE_DECLARATIONS`.
     - **Prefix removal** (`Features.REMOVE_PREFIXES`): the vendor prefixes are removed (see
       [Prefix Removal](./prefix-removal.md))
     - **`if()`** (`Features.EXPAND_IF_SYNTAX`): the `if()` functions are replaced by the value they select
-    - **CSS variables** (`Features.INLINE_CSS_VARIABLES`): the variables are replaced by their value
+    - **CSS variables** (`Features.INLINE_CSS_VARIABLES`): the variables are replaced by their value. The custom media
+      queries (`Features.INLINE_CUSTOM_MEDIA`) are replaced in the same step
     - **`calc()`** (`Features.COMPUTE_CALC_EXPRESSION`, on by default): the math functions are computed
     - **Transforms** (`Features.COMPUTE_TRANSFORM`, on by default): the transform functions are made shorter
     - **Shorthands** (`Features.COMPUTE_SHORTHAND`, on by default): the longhand properties are merged into
       shorthands
 5. **CSS modules** (`module`): the class names are made unique (see [CSS Modules](./css-module.md))
 
-`minify: true` (the default) runs the four default flags. With `minify: false`, the features that run inside the
-minifier are skipped, even when their flag is set. Mixins, nesting and HDR colors run either way. When you call
+With `minify: false`, the features that run inside the minifier are skipped, even when their flag is set. Mixins and
+nesting run either way, and so do the HDR color fallbacks, which are written by the [renderer](#render). When you call
 the minifier on a tree yourself, it runs each of the seven features whose flag is set, mixins included.
 
 To add a flag to the defaults, use `features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES`. To remove one, use
@@ -84,7 +84,8 @@ To add a flag to the defaults, use `features: Features.DEFAULT | Features.INLINE
 
 The renderer turns the tree back into CSS, minified or readable (`beautify`), with a
 [source map](./sourcemap.md) if you ask for one. With `Features.LOWER_HDR_COLORS`, a converted copy is written before each
-declaration that uses HDR colors (see [Colors](./colors.md)).
+declaration that uses HDR colors (see [Colors](./colors.md)). The copy only exists in the output: it is not added to the
+tree.
 
 ## The tree
 

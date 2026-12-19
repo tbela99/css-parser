@@ -8,6 +8,7 @@
 import { hashString, fromCodes, hashRange } from '../parser/utils/codes.js';
 import { canonicalText, canonicalCodes } from '../parser/utils/canonical.js';
 import { Utf8Text } from '../parser/input.js';
+import { normalizeName } from '../syntax/syntax.js';
 
 /**
  * String table of an arena.
@@ -264,6 +265,10 @@ class StringTable {
      * id of the lowercase string + 1, by id. 0 when it is not computed (see {@link lower})
      */
     lowers = new Int32Array(0);
+    /**
+     * id + 1 of the normalized name of each string, 0 when it is not computed, see {@link normalizeName}
+     */
+    names = new Int32Array(0);
     /**
      * builder of the lowercase strings
      */
@@ -697,6 +702,32 @@ class StringTable {
         return result;
     }
     /**
+     * id of a property or at-rule name whose escapes are decoded: the id itself when the name has no escape. it is
+     * computed once per name, see `normalizeName()` in `syntax.ts`
+     * @param id
+     */
+    normalizeName(id) {
+        if (id < this.names.length && this.names[id] !== 0) {
+            return this.names[id] - 1;
+        }
+        const length = this.length(id);
+        let result = id;
+        for (let i = 0; i < length; i++) {
+            // a backslash
+            if (this.codeAt(id, i) === 0x5c) {
+                result = this.intern(normalizeName(this.get(id)));
+                break;
+            }
+        }
+        if (id >= this.names.length) {
+            const names = new Int32Array(Math.max(this.count, id + 1) * 2);
+            names.set(this.names);
+            this.names = names;
+        }
+        this.names[id] = result + 1;
+        return result;
+    }
+    /**
      * true if the string of an id starts with a string. the string is not created
      * @param id
      * @param str
@@ -965,6 +996,7 @@ class StringTable {
         this.cache = [];
         this.epoch = {};
         this.lowers = new Int32Array(0);
+        this.names = new Int32Array(0);
         this.flags = new Uint16Array(0);
         this.derivedValues = [];
         this.hashes = new Int32Array(size);

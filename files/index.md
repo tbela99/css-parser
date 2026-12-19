@@ -16,8 +16,8 @@ children:
     - ./minification.md
     - ./colors.md
     - ./transform.md
-    - ./sourcemap.md
     - ./plugins.md
+    - ./sourcemap.md
     - ./syntax-lowering.md
     - ./mixins.md
     - ./custom-functions.md
@@ -42,8 +42,8 @@ children:
 - [Minification](./minification.md)
 - [Colors](./colors.md)
 - [Custom Transform](./transform.md)
-- [Sourcemap](./sourcemap.md)
 - [Plugins API](./plugins.md)
+- [Sourcemap](./sourcemap.md)
 - [Syntax Lowering](./syntax-lowering.md)
 - [Mixins](./mixins.md)
 - [Custom Functions](./custom-functions.md)

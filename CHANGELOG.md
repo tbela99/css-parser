@@ -2,7 +2,7 @@
 
 # v2.6.0
 
-This release bundles multiple inputs, minifies the conditions of the at-rules, introduces 21 features, 1 performance improvement and fixes 87 bugs.
+This release bundles multiple inputs, minifies the conditions of the at-rules, introduces 21 features, 1 performance improvement and fixes 88 bugs.
 
 - **Feature flags**: `Features.IF_SYNTAX` is renamed `Features.EXPAND_IF_SYNTAX` and `Features.HDR_COLORS` is renamed `Features.LOWER_HDR_COLORS`. `Features.IF_SYNTAX`, `Features.HDR_COLORS` and `Features.REMOVE_EMPTY` are deprecated aliases of `Features.EXPAND_IF_SYNTAX`, `Features.LOWER_HDR_COLORS` and `Features.REMOVE_EMPTY_RULES`.
 - **Multiple inputs and bundling**: `input` and `file` accept arrays, merged into one stylesheet. `bundle()` merges files with the imports resolved by default, and `arena.appendText()` / `arena.appendFile()` append css to a parsed stylesheet.
@@ -48,6 +48,7 @@ the Rust port is on the [performance](https://tbela99.github.io/css-parser/docs/
 
 ## Fix
 - [x] @container: two lower bounds, or two upper bounds were merged into an invalid range: `(width > 400px) and (width >= 700px)` was `(400px<width>=700px)`
+- [x] names: the escape sequences in the names of the at-rules, of the declarations and of the custom properties were not decoded: `@\69mport` was an unknown at-rule and `c\6flor` was not `color`. the visitors and `arena.getName()` read the decoded names
 - [x] tokenizer: a name ends with `<`: the feature of `(width<700px)` was not parsed as an identifier
 - [x] selectors: an attribute value that is not an identifier was unquoted: `[tabindex="-1"]` was `[tabindex=-1]`, an invalid selector that browsers drop
 - [x] values: two tokens that are not separated by a whitespace were merged when a function was rendered as a name or a number, or when a comment was removed: `border: 1px rgb(255 0 0)solid` was `border:1px redsolid`, it is `border:1px red solid`. the arguments of the gradients and the values nested in `light-dark()`, `if()`, `style()` and `{}` are fixed too: `linear-gradient(rgb(255 0 0)10%, blue)` was `linear-gradient(red10%,blue)`

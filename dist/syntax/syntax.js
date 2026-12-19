@@ -1155,6 +1155,53 @@ function escapeEndInCodes(codes, position) {
 function escapeEndInString(str, position) {
     return escapeEnd((index) => str.charCodeAt(index), position);
 }
+/**
+ * decode the escapes of a property or at-rule name: `\\63olor` is `color`. the case is kept. a character that is not
+ * allowed in an identifier stays escaped: the name is valid css, `--a\\3a b` is `--a\\:b`
+ * @param name a name that contains a backslash
+ */
+function normalizeName(name) {
+    let result = "";
+    for (let i = 0; i < name.length; i++) {
+        if (name.charCodeAt(i) !== REVERSE_SOLIDUS || i + 1 === name.length) {
+            // `\\-1` is not the number `-1`
+            result += result === "-" && isDigit(name.charCodeAt(i)) ? `\\3${name.charAt(i)} ` : name.charAt(i);
+            continue;
+        }
+        const end = escapeEndInString(name, i);
+        let codepoint = name.codePointAt(i + 1);
+        if (isHexDigit(codepoint)) {
+            codepoint = parseInt(name.slice(i + 1, end + 1), 16);
+            // null, the surrogates and the values out of range
+            if (codepoint === 0 || (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff) {
+                codepoint = 0xfffd;
+            }
+            i = end;
+        }
+        else {
+            i += codepoint > 0xffff ? 2 : 1;
+        }
+        if (codepoint < 0x20 ||
+            codepoint === 0x7f ||
+            // the new lines of the tokenizer
+            codepoint === 0x2028 ||
+            codepoint === 0x2029 ||
+            // an identifier does not start with a digit, or with a hyphen and a digit
+            (isDigit(codepoint) && (result === "" || result === "-"))) {
+            result += "\\" + codepoint.toString(16) + " ";
+        }
+        else if (codepoint === REVERSE_SOLIDUS ||
+            !isIdentCodepoint(codepoint) ||
+            // a hyphen is not an identifier
+            (codepoint === 0x2d && result === "" && i === name.length - 1)) {
+            result += "\\" + String.fromCodePoint(codepoint);
+        }
+        else {
+            result += String.fromCodePoint(codepoint);
+        }
+    }
+    return result;
+}
 function isHexDigit(codepoint) {
     return (isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66));
 }
@@ -1598,4 +1645,4 @@ function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true
     return angle;
 }
 
-export { angleUnits, dimensionUnits, escapeEnd, escapeEndInCodes, escapeEndInString, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, legacyFlexboxValues, length2Px, minifyHdrNumber, minifyNumber, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardNames, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };
+export { angleUnits, dimensionUnits, escapeEnd, escapeEndInCodes, escapeEndInString, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, legacyFlexboxValues, length2Px, minifyHdrNumber, minifyNumber, normalizeName, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardNames, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };

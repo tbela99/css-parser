@@ -382,4 +382,4 @@ await transform(`body { color: var(--base) }`, {
 ```
 
 ------
-[← Colors](./colors.md) | [Sourcemap →](./sourcemap.md)
+[← Colors](./colors.md) | [Plugins →](./plugins.md)
