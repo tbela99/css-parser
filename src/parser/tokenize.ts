@@ -23,6 +23,7 @@ import {
     flexUnits,
     frequencyUnits,
     isDigit,
+    escapeEndInCodes,
     isIdentCodepoint,
     isIdentStart,
     isLetter,
@@ -756,11 +757,11 @@ function isHexDigit(codepoint: number): boolean {
 
 /**
  * true if the character may follow a numeric token: the end of the stream, a whitespace, `)`, `;`, `!`
- * (`0!important`), `}`, `/`, `*`, `,`, and `+` after a dimension (`2n+1`)
+ * (`0!important`), `}`, `/`, `*`, `,`, `+` (`2n+1`), `[` and `]` (`100px[a]`), `<`, `>` and `=` (`400px>width`), and
+ * the other delimiters that follow a name
  * @param codepoint
- * @param isDimension
  */
-function isNumericTokenEnd(codepoint: number, isDimension: boolean): boolean {
+function isNumericTokenEnd(codepoint: number): boolean {
     return (
         // eof
         codepoint === undefined ||
@@ -773,7 +774,17 @@ function isNumericTokenEnd(codepoint: number, isDimension: boolean): boolean {
         codepoint === TokenMap.SLASH ||
         codepoint === TokenMap.STAR ||
         codepoint === TokenMap.COMMA ||
-        (isDimension && codepoint === TokenMap.PLUS)
+        codepoint === TokenMap.PLUS ||
+        codepoint === TokenMap.LEFT_BRACKETS ||
+        codepoint === TokenMap.RIGHT_BRACKETS ||
+        codepoint === TokenMap.LOWERTHAN ||
+        codepoint === TokenMap.GREATERTHAN ||
+        codepoint === TokenMap.EQUALS ||
+        codepoint === TokenMap.COLON ||
+        codepoint === TokenMap.PIPE ||
+        codepoint === TokenMap.TILDA ||
+        codepoint === TokenMap.CARET ||
+        codepoint === TokenMap.DOLLAR
     );
 }
 
@@ -961,6 +972,13 @@ export class Tokenizer {
      */
     get sourceId(): number {
         return (this.parseInfo as ParseInfo).source.id;
+    }
+
+    /**
+     * the source file being tokenized
+     */
+    get sourceFile(): SourceFile {
+        return (this.parseInfo as ParseInfo).source;
     }
 
     /**
@@ -1221,8 +1239,8 @@ export class Tokenizer {
     /**
      * consume number, dimension, or percentage. the number is `[+-]? digits? [. digits]? [(e|E) [+-]? digits]?`:
      * `1.5e2`, `1e-3`, `.5e1`. the exponent requires a digit: `2em` is the number `2` and the unit `em`.
-     * the token is followed by the end of the stream, a whitespace, `)`, `;`, `!`, `}`, `/`, `*`, `,` (and `+` after
-     * a dimension: `2n+1`): otherwise it is not a numeric token
+     * the token is followed by the end of the stream, a whitespace or a delimiter, see {@link isNumericTokenEnd}:
+     * otherwise it is not a numeric token
      * @param parseInfo
      * @returns the length of the token, 0 if it is not a numeric token
      */
@@ -1287,7 +1305,7 @@ export class Tokenizer {
         if (codepoint === TokenMap.PERCENTAGE) {
             const slice: number = position;
 
-            if (!isNumericTokenEnd(codes[++position], false)) {
+            if (!isNumericTokenEnd(codes[++position])) {
                 return 0;
             }
             this.slice = slice;
@@ -1307,7 +1325,7 @@ export class Tokenizer {
                 }
             }
 
-            if (!isNumericTokenEnd(codes[position], true)) {
+            if (!isNumericTokenEnd(codes[position])) {
                 return 0;
             }
 
@@ -1317,7 +1335,7 @@ export class Tokenizer {
         }
 
         // number
-        return isNumericTokenEnd(codepoint, false) ? position - offset : 0;
+        return isNumericTokenEnd(codepoint) ? position - offset : 0;
     }
 
     /**
@@ -1366,7 +1384,7 @@ export class Tokenizer {
     /**
      * consume the code points of a name: the ident code points and the escapes. the name ends with the end of the
      * stream, a whitespace, or a delimiter (`:`, `{`, `}`, `(`, `)`, `[`, `]`, `;`, `!`, `/`, `#`, `*`, `=`, `~`,
-     * `|`, `^`, `$`, `,`, `>`, `.`, `+`)
+     * `|`, `^`, `$`, `,`, `<`, `>`, `.`, `+`)
      * @param parseInfo
      * @param position the position of the first code point to consume
      * @param offset the position of the start of the token
@@ -1392,6 +1410,14 @@ export class Tokenizer {
                     codepoint === 0x2029
                 ) {
                     return 0;
+                }
+
+                // `\\31 0`: the whitespace that follows the hexadecimal digits is a part of the escape
+                if (isHexDigit(codepoint)) {
+                    position = escapeEndInCodes(parseInfo.codes, position) + 1;
+                    // the whitespace may be a new line
+                    this.identNonAscii = true;
+                    continue;
                 }
 
                 position += 2;
@@ -1424,9 +1450,12 @@ export class Tokenizer {
                     case TokenMap.CARET:
                     case TokenMap.DOLLAR:
                     case TokenMap.COMMA:
+                    case TokenMap.LOWERTHAN:
                     case TokenMap.GREATERTHAN:
                     case TokenMap.DOT:
                     case TokenMap.PLUS:
+                    // `b&`, `.b&`
+                    case TokenMap.AMPERSAND:
                         return position - offset;
                 }
 
@@ -1517,16 +1546,17 @@ export class Tokenizer {
             return this.consumeStringAsURLToken(parseInfo);
         }
 
-        do {
-            this.advanceCode(parseInfo);
-            // inlined: this.peekCharCode(parseInfo)
-            charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
-        } while (
+        while (
             // !(value === "/" && this.match(parseInfo, "/*") &&
             charCode !== TokenMap.RIGHT_PARENTHESIS &&
             !isWhiteSpace(charCode) &&
             parseInfo.currentPosition < endPosition
-        );
+        ) {
+            // an escaped character: `url(a\\)b.png)`
+            this.advance(parseInfo, charCode === TokenMap.REVERSE_SOLIDUS ? 2 : 1);
+            // inlined: this.peekCharCode(parseInfo)
+            charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
+        }
 
         if (charCode !== TokenMap.RIGHT_PARENTHESIS) {
             let k: number = 1;
@@ -2068,9 +2098,15 @@ export class Tokenizer {
      */
     isURLToken(parseInfo: ParseInfo): boolean {
         let i: number = parseInfo.position - parseInfo.offset;
+        const end: number = parseInfo.currentPosition - parseInfo.offset;
         let c: number;
 
-        while (++i < parseInfo.currentPosition) {
+        // the whitespace before the url
+        while (i < end && isWhiteSpace(parseInfo.codes[i])) {
+            i++;
+        }
+
+        for (; i < end; i++) {
             c = parseInfo.codes[i] as number;
 
             // single quote or double quote or start parenthesis or close parenthesis
@@ -2082,14 +2118,14 @@ export class Tokenizer {
             if (c === TokenMap.REVERSE_SOLIDUS) {
                 i++;
 
-                if (i >= parseInfo.currentPosition) {
+                if (i >= end) {
                     return false;
                 }
 
                 c = parseInfo.codes[i] as number;
 
                 // c is not '\n' or '\r' or '\f'
-                if (c === 0x6e || c === 0x72 || c === 0x66) {
+                if (c === 0x0a || c === 0x0d || c === 0x0c) {
                     return false;
                 }
 
@@ -2102,7 +2138,7 @@ export class Tokenizer {
             }
         }
 
-        return i === parseInfo.currentPosition;
+        return i === end;
     }
 
     done(): boolean {
@@ -2380,18 +2416,18 @@ export class Tokenizer {
 
                 // '['
                 case TokenMap.LEFT_BRACKETS:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
 
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.AttrStartTokenType);
 
                 // ']'
                 case TokenMap.RIGHT_BRACKETS:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
 
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.AttrEndTokenType);
@@ -2565,6 +2601,11 @@ export class Tokenizer {
                                 parseInfo.currentPosition - parseInfo.offset,
                             ),
                         );
+                    }
+
+                    // the characters that precede the comment are a token: `!/**/important`
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
                     }
 
                     this.skip(parseInfo, 2);

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken } from '../ast/types.js';
@@ -440,7 +440,11 @@ function accepts(set, typ, name) {
     if (name === null) {
         return false;
     }
-    return typ === EnumToken.IdenTokenType ? set.keywords.has(name) : set.functions.has(name);
+    if (typ === EnumToken.IdenTokenType) {
+        return set.keywords.has(name);
+    }
+    // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
+    return typ === EnumToken.ImageTokenType ? set.keywords.has(name) : set.functions.has(name);
 }
 /**
  * lowercase name of an identifier or of a function token, null for the other tokens
@@ -449,7 +453,7 @@ function accepts(set, typ, name) {
  * @param typ
  */
 function tokenName(arena, token, typ) {
-    return typ === EnumToken.IdenTokenType || functionTokenTypes.has(typ)
+    return typ === EnumToken.IdenTokenType || typ === EnumToken.ImageTokenType || functionTokenTypes.has(typ)
         ? arena.resolveString(arena.lowerStringId(arena.stringValue[token]))
         : null;
 }

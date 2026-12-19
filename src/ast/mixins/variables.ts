@@ -10,7 +10,7 @@
 import type { AstNode, ParserOptions, Token } from "../../@types/index.d.ts";
 import { EnumAstNodeStatus, EnumToken } from "../types.ts";
 import type { AstArena } from "../arena.ts";
-import { renderValue } from "../../printer/render.ts";
+import { isFused, renderValue } from "../../printer/render.ts";
 import { parseDeclarations } from "../../parser/parse.ts";
 import { parseSyntax } from "../../validation/parser/parse.ts";
 import { createValidationContext, matchAllSyntaxes } from "../../validation/match.ts";
@@ -341,7 +341,8 @@ export function hasReference(arena: AstArena, token: Token, functions: boolean =
 
 
 /**
- * render tokens
+ * render tokens. the value that replaces a function is not merged with the tokens around it: `--style()red` is
+ * `solid red`
  * @param arena
  * @param tokens
  */
@@ -349,7 +350,9 @@ export function render(arena: AstArena, tokens: Token[]): string {
     let result: string = "";
 
     for (const token of tokens) {
-        result += renderValue(arena, token, renderOptions);
+        const value: string = renderValue(arena, token, renderOptions);
+
+        result += result !== "" && value !== "" && isFused(result.slice(-1) + value, 1) ? " " + value : value;
     }
 
     return result;

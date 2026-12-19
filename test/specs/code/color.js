@@ -2258,6 +2258,206 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
         }
     });
 
+    it("light-dark() of images is an image #150", function () {
+        // the type of the first light-dark() of the value
+        const typeOf = (css, options = {}) => {
+            const result = parseSync(css, { ...options, minify: false });
+            const arena = result.arena;
+
+            for (const token of arena.walkValues(arena.firstChild[arena.firstChild[result.ast]])) {
+                if (arena.resolveString(arena.stringValue[token]) === "light-dark") {
+                    return [arena.dataTypes[token], arena.colorType[token]];
+                }
+            }
+
+            return null;
+        };
+
+        // the arguments are images, `none`, or a generic value and an image
+        for (const css of [
+            ".a{background-image:light-dark(url(a.png),linear-gradient(red,blue))}",
+            ".a{background-image:light-dark(none,image-set('a.png' 1x))}",
+            ".a{background-image:light-dark(var(--a),url(a.png))}",
+            ".a{background-image:light-dark(light-dark(url(a.png),none),url(b.png))}",
+            ".a{background:light-dark(url(a.png),none) no-repeat}",
+            ".a{--a:light-dark(url(a.png),none)}",
+            // the arguments are generic values: the type is the type of the context. the declaration accepts an image,
+            // it does not accept a color
+            ".a{background-image:light-dark(var(--a),var(--b))}",
+            ".a{mask-image:light-dark(var(--a),env(--b))}",
+            ".a{list-style-image:light-dark(var(--a),var(--b))}",
+            ".a{border-image-source:light-dark(var(--a),var(--b))}",
+            ".a{background-image:light-dark(light-dark(var(--a),var(--b)),url(a.png))}",
+        ]) {
+            for (const options of [{}, { validation: true }]) {
+                expect(typeOf(css, options), css).deep.equals([EnumToken.ImageFunctionTokenType, ColorType.NONE]);
+            }
+        }
+
+        // the arguments are colors, or not images. the arguments are generic values and the context is a color, both
+        // a color and an image (`background`), or any value (a custom property)
+        for (const css of [
+            ".a{color:light-dark(red,blue)}",
+            ".a{color:light-dark(red,var(--a))}",
+            ".a{color:light-dark(var(--a),var(--b))}",
+            ".a{background:light-dark(var(--a),var(--b))}",
+            ".a{--a:light-dark(var(--a),var(--b))}",
+            ".a{background-image:light-dark(red,url(a.png))}",
+        ]) {
+            expect(typeOf(css), css).deep.equals([EnumToken.ColorTokenType, ColorType.LIGHT_DARK]);
+        }
+    });
+
+    it("none is a constant that matches <image> #151", function () {
+        // the types of the arguments of the first light-dark() of the value
+        const argumentTypes = (css) => {
+            const result = parseSync(css, { minify: false });
+            const arena = result.arena;
+
+            for (const token of arena.walkValues(arena.firstChild[arena.firstChild[result.ast]])) {
+                if (arena.resolveString(arena.stringValue[token]) === "light-dark") {
+                    return arena
+                        .tokens(token)
+                        .filter((t) => arena.dataTypes[t] !== EnumToken.CommaTokenType)
+                        .map((t) => [arena.dataTypes[t], arena.resolveString(arena.stringValue[t])]);
+                }
+            }
+
+            return null;
+        };
+
+        // light-dark() of images: none is an image, it is not a function
+        for (const [css, expected] of [
+            [".a{background-image:light-dark(none,url(a.png))}", [[EnumToken.ImageTokenType, "none"], [EnumToken.UrlFunctionTokenType, "url"]]],
+            [".a{background-image:light-dark(NONE,none)}", [[EnumToken.ImageTokenType, "none"], [EnumToken.ImageTokenType, "none"]]],
+            [".a{color:light-dark(none,var(--a))}", [[EnumToken.ImageTokenType, "none"], [EnumToken.WildCardFunctionTokenType, "var"]]],
+        ]) {
+            expect(argumentTypes(css), css).deep.equals(expected);
+        }
+
+        // light-dark() is not an image: none is a keyword
+        expect(argumentTypes(".a{color:light-dark(red,none)}"), "light-dark(red,none)").deep.equals([
+            [EnumToken.ColorTokenType, "red"],
+            [EnumToken.IdenTokenType, "none"],
+        ]);
+
+        // none is rendered as written, lowercase. light-dark(none, none) is image(transparent)
+        for (const [input, output, options] of [
+            [".a{background-image:light-dark(NONE,url(a.png))}", ".a{background-image:light-dark(none,url(a.png))}", {}],
+            [".a{background-image:light-dark(none,none)}", ".a{background-image:image(#0000)}", {}],
+            [".a{background-image:light-dark(none,none)}", ".a{background-image:light-dark(none,none)}", { minifyValues: false }],
+            [".a{background-image:light-dark(none,url(a.png))}", ".a{background-image:light-dark(none,url(a.png))}", { validation: true, lenient: false }],
+        ]) {
+            const result = transformSync(input, options);
+
+            expect(result.code, input).equals(output);
+            expect(result.errors.length, input).equals(0);
+        }
+    });
+
+    it("none, the alternative of <image>, is a constant that matches <image> #152", function () {
+        // the types of the tokens `none` of the value
+        const noneTypes = (css, options = {}) => {
+            const result = parseSync(css, { ...options, minify: false });
+            const arena = result.arena;
+            const types = [];
+
+            for (const token of arena.walkValues(arena.firstChild[arena.firstChild[result.ast]])) {
+                if (/^none$/i.test(arena.resolveString(arena.stringValue[token]) ?? "")) {
+                    types.push(arena.dataTypes[token]);
+                }
+            }
+
+            return types;
+        };
+
+        // `<image> | none`
+        for (const css of [
+            ".a{background-image:none}",
+            ".a{background-image:url(a.png),NONE}",
+            ".a{mask-image:none}",
+            ".a{list-style-image:none}",
+            ".a{border-image-source:none}",
+            ".a{background:none}",
+            ".a{mask:none}",
+        ]) {
+            for (const options of [{}, { validation: true }]) {
+                expect(noneTypes(css, options), css).deep.equals([EnumToken.ImageTokenType]);
+            }
+        }
+
+        // a keyword: `none` is not the alternative of `<image>`, or it is the value of another longhand
+        // (`list-style-type: none`)
+        for (const css of [".a{display:none}", ".a{content:none}", ".a{list-style:none}", ".a{--a:none}", ".a{color:light-dark(none,red)}"]) {
+            expect(noneTypes(css), css).deep.equals([EnumToken.IdenTokenType]);
+        }
+
+        // the values are validated, minified, and merged as before
+        for (const [input, output, options] of [
+            [".a{background-image:NONE}", ".a{background-image:none}", {}],
+            [".a{background:none}", ".a{background:0 0}", {}],
+            [".a{background:none red}", ".a{background:red}", {}],
+            [".a{mask:none}", ".a{mask:0 0}", {}],
+            [".a{background:none}", ".a{background:0 0}", { validation: true, lenient: false }],
+            [".a{list-style-image:none}", ".a{list-style-image:none}", { validation: true, lenient: false }],
+        ]) {
+            const result = transformSync(input, options);
+
+            expect(result.code, input).equals(output);
+            expect(result.errors.length, input).equals(0);
+        }
+
+        // light-dark() of images: `none` and `none`, or `none` and an image. `light-dark(none, red)` is invalid
+        expect(transformSync(".a{background-image:light-dark(none,none)}").code).equals(".a{background-image:image(#0000)}");
+        expect(transformSync(".a{background-image:light-dark(none,url(a.png))}").code).equals(
+            ".a{background-image:light-dark(none,url(a.png))}",
+        );
+
+        for (const css of [".a{background-image:light-dark(none,red)}", ".a{color:light-dark(none,red)}"]) {
+            const result = transformSync(css, { validation: true, lenient: false });
+
+            expect(result.code, css).equals("");
+            expect(result.errors.map((error) => error.message), css).deep.equals(["could not match syntax"]);
+        }
+    });
+
+    it("light-dark() of generic arguments is matched like var() #153", function () {
+        // its type is known when the arguments are substituted, a color or an image: the declaration is kept as it is
+        // written, like var()
+        for (const [input, output] of [
+            [".a{background:light-dark(var(--a),var(--b)) none}", ".a{background:light-dark(var(--a),var(--b)) none}"],
+            [".a{background:light-dark(var(--a),var(--b)) red}", ".a{background:light-dark(var(--a),var(--b)) red}"],
+            [".a{background:light-dark(var(--a),env(--b)) url(a.png)}", ".a{background:light-dark(var(--a),env(--b)) url(a.png)}"],
+            [".a{background:light-dark(light-dark(var(--a),var(--b)),var(--c)) none}", ".a{background:light-dark(light-dark(var(--a),var(--b)),var(--c)) none}"],
+            // the arguments are the same: light-dark() is its first argument
+            [".a{background:light-dark(var(--a),var(--a)) none}", ".a{background:var(--a) none}"],
+            // the longhands are not merged
+            [
+                ".a{background:url(x.png);background-color:light-dark(var(--a),var(--b))}",
+                ".a{background:url(x.png);background-color:light-dark(var(--a),var(--b))}",
+            ],
+            [
+                ".a{background:url(x.png);background-image:light-dark(var(--a),var(--b))}",
+                ".a{background:url(x.png);background-image:light-dark(var(--a),var(--b))}",
+            ],
+        ]) {
+            for (const options of [{}, { validation: true, lenient: false }]) {
+                const result = transformSync(input, options);
+
+                expect(result.code, input).equals(output);
+                expect(result.errors.length, input).equals(0);
+            }
+        }
+
+        // like var()
+        for (const css of [".a{background:var(--a) none}", ".a{background:var(--a) red}"]) {
+            expect(transformSync(css).code, css).equals(css);
+        }
+
+        // an argument is a color or an image: the type is known, the declaration is minified
+        expect(transformSync(".a{background:light-dark(var(--a),red) none}").code).equals(".a{background:light-dark(var(--a),red)}");
+    });
+
     describe("invalid color functions", function () {
         it("an invalid color makes its declaration invalid #1", function () {
             for (const [color, message] of [

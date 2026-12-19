@@ -2,7 +2,7 @@ import type { ParserOptions, Token } from "../../@types/index.d.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import { EnumToken } from "../../ast/types.ts";
 import { lowercase } from "../../parser/utils/text.ts";
-import { funcLike, isFunctionDefType, isFunctionType } from "../../syntax/constants.ts";
+import { funcLike, isFunctionDefType, isFunctionType, isImageConstant } from "../../syntax/constants.ts";
 import { ValidationTokenEnum } from "../parser/typedef.ts";
 import type { ValidationPropertyToken } from "../parser/types.d.ts";
 import { funcTypes, isCssWideKeyword, matchProperty, ValidationTokenContext } from "../match.ts";
@@ -165,7 +165,8 @@ export function alt(alternatives: Matcher[]): Matcher {
  * @param token
  */
 function identValue(c: MatchContext, token: Token): string | null {
-    return c.arena.dataTypes[token] === EnumToken.IdenTokenType
+    // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
+    return c.arena.dataTypes[token] === EnumToken.IdenTokenType || isImageConstant(c.arena, token)
         ? lowercase(c.arena.resolveString(c.arena.stringValue[token]))
         : null;
 }

@@ -194,8 +194,9 @@ export function parseRelativeColorComponents(
         // @ts-ignore
         alpha: getValue(
             arena,
+            // the alpha of the origin color when it is omitted
             aExp == null
-                ? numberToken(arena, 1, bExp)
+                ? arena.clone(values.alpha as Token, true)
                 : arena.dataTypes[aExp] === EnumToken.IdenTokenType &&
                     arena.resolveString(arena.stringValue[aExp]) === "none"
                   ? numberToken(arena, 0, aExp)
@@ -247,6 +248,12 @@ function getValue(arena: AstArena, t: Token, converted?: Token, component?: stri
             if (colorSpace in colorRange) {
                 // @ts-ignore
                 value *= colorRange[colorSpace as keyof typeof colorRange][component].at(-1);
+            } else if (
+                arena.colorType[converted] === ColorType.HSL ||
+                arena.colorType[converted] === ColorType.HWB
+            ) {
+                // the channel keywords `s`, `l`, `w` and `b` are numbers between 0 and 100: 50% is 50
+                value *= 100;
             }
         }
 
@@ -337,11 +344,14 @@ function numberToken(arena: AstArena, val: number, location: Token | null | unde
 }
 
 /**
- * convert a number token to a percentage (in place)
+ * convert a number between 0 and 100 to a percentage (in place)
  * @param arena
  * @param token
  */
 function toPercentage(arena: AstArena, token: Token): void {
-    arena.numericValue[token] = getNumber(arena, token) * 100;
-    arena.dataTypes[token] = EnumToken.PercentageTokenType;
+    if (arena.dataTypes[token] === EnumToken.NumberTokenType) {
+        arena.numericValue[token] = getNumber(arena, token);
+        arena.setFraction(token, null);
+        arena.dataTypes[token] = EnumToken.PercentageTokenType;
+    }
 }

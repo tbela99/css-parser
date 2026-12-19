@@ -1,6 +1,6 @@
 ---
 title: Performance
-description: "CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, and benchmarks against lightningcss and esbuild."
+description: "CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, walkers and visitors, and benchmarks against lightningcss and esbuild."
 group: Documents
 category: Guides
 ---
@@ -26,21 +26,24 @@ Time to minify with the default settings. The output of the three builds is iden
 
 | File | Size | N-API | WebAssembly | TypeScript |
 |------|-----:|------:|------------:|-----------:|
-| tailwind.css | 2.3 MB | 76.3 ms (2.3x) | 95.5 ms (1.8x) | 175.3 ms |
-| bootstrap-5.css | 201 KB | 11.8 ms (1.9x) | 14.7 ms (1.5x) | 22.1 ms |
-| bootstrap-4.css | 195 KB | 11.9 ms (1.9x) | 15.0 ms (1.5x) | 22.8 ms |
-| animate.css | 93 KB | 5.1 ms (1.6x) | 6.2 ms (1.3x) | 8.3 ms |
-| font-awesome-all.css | 71 KB | 2.5 ms (2.2x) | 3.0 ms (1.9x) | 5.7 ms |
-| normalize.css | 6 KB | 0.2 ms (1.6x) | 0.3 ms (1.4x) | 0.4 ms |
+| tailwind.css | 2.3 MB | 81.8 ms (2.2x) | 105.5 ms (1.7x) | 181.2 ms |
+| tailwind.css, `fastMode` | 2.3 MB | 40.1 ms (2.4x) | 50.5 ms (1.9x) | 95.9 ms |
+| bootstrap-5.css | 201 KB | 13.1 ms (2.1x) | 19.2 ms (1.4x) | 27.4 ms |
+| bootstrap-4.css | 195 KB | 13.3 ms (2.0x) | 20.4 ms (1.3x) | 26.3 ms |
+| animate.css | 93 KB | 5.3 ms (1.7x) | 7.9 ms (1.1x) | 9.0 ms |
+| font-awesome-all.css | 71 KB | 2.7 ms (2.3x) | 4.9 ms (1.3x) | 6.3 ms |
+| normalize.css | 6 KB | 0.3 ms (1.6x) | 0.6 ms (0.7x) | 0.4 ms |
 
-The N-API build is the fastest on every file, up to 2.3 times faster than the TypeScript library. The WebAssembly build
-is up to 1.9 times faster than the TypeScript library.
+The N-API build is the fastest on every file, up to 2.4 times faster than the TypeScript library. The WebAssembly build
+is up to 1.9 times faster than the TypeScript library on large files. On small files, the cost of a call to WebAssembly
+is larger than the time saved.
 
 ## Minification vs execution speed
 
 The default settings apply the safe [minifications](./minification.md); the others are opt-in
-(`Features.INLINE_CSS_VARIABLES`, `Features.REMOVE_PREFIXES`, `Features.MIXINS`, ..., see [Features](./syntax-lowering.md)). The fast mode does not minify the ast and does not merge
-the rules: the values are minified when they are rendered. The output is larger, the
+(`Features.INLINE_CSS_VARIABLES`, `Features.REMOVE_PREFIXES`, `Features.MIXINS`, ..., see [Features](./syntax-lowering.md)). The fast mode does not minify the ast: the duplicate
+declarations of a rule are dropped while it is parsed, the rules are not merged and
+the values are minified when they are rendered. The output is larger, the
 minification is faster. See
 [Minification performance vs execution speed](./usage.md#minification-performance-vs-execution-speed).
 
@@ -64,9 +67,9 @@ tailwind.css, TypeScript library:
 
 | File:  tailwind.css   | fastMode           | Default settings          |
 | --------------------- | ------------------ | ------------------------- |
-| Size: 2,380,419 bytes | 1,888,365 bytes    | 1,624,003 bytes           |
-| Time                  | 96.11 ms           | 175.27 ms                 |
-| Size reduction        | -20.7%             | -31.8%                    |
+| Size: 2,380,419 bytes | 1,750,957 bytes    | 1,623,885 bytes           |
+| Time                  | 95.85 ms           | 181.22 ms                 |
+| Size reduction        | -26.4%             | -31.8%                    |
 
 ## Compared with lightningcss and esbuild
 
@@ -75,19 +78,77 @@ median times and of the output sizes:
 
 | Library | Time | Output | Output vs lightningcss |
 |---------|-----:|-------:|-----------------------:|
-| N-API, fastMode | 54.1 ms | 2413 KB | +1.8% |
-| lightningcss | 55.0 ms | 2370 KB |  |
-| WebAssembly, fastMode | 67.5 ms | 2413 KB | +1.8% |
-| esbuild | 106.1 ms | 2487 KB | +4.9% |
-| N-API, default settings | 118.3 ms | 2107 KB | **-11.1%** |
-| TypeScript, fastMode | 132.1 ms | 2413 KB | +1.8% |
-| WebAssembly, default settings | 147.2 ms | 2107 KB | **-11.1%** |
-| TypeScript, default settings | 253.8 ms | 2107 KB | **-11.1%** |
+| lightningcss | 57.0 ms | 2370 KB |  |
+| N-API, fastMode | 58.6 ms | 2270 KB | -4.2% |
+| WebAssembly, fastMode | 75.9 ms | 2270 KB | -4.2% |
+| esbuild | 113.8 ms | 2487 KB | +4.9% |
+| N-API, default settings | 130.0 ms | 2103 KB | **-11.3%** |
+| TypeScript, fastMode | 144.0 ms | 2270 KB | -4.2% |
+| WebAssembly, default settings | 162.6 ms | 2103 KB | **-11.3%** |
+| TypeScript, default settings | 286.6 ms | 2103 KB | **-11.3%** |
 
-- With the default settings, the output is 11.1% smaller than lightningcss. Lightningcss is about 2.2 times faster
+- With the default settings, the output is 11.3% smaller than lightningcss. Lightningcss is about 2.2 times faster
   than the N-API build.
-- With `fastMode`, the N-API build is faster than lightningcss (2% faster), and its output is 1.8% larger. It is
-  smaller than the output of esbuild.
+- With `fastMode`, the N-API build is about as fast as lightningcss (within 3%), and its output is 4.2% smaller. It is
+  8.7% smaller than the output of esbuild.
+
+## Walkers, visitors and object views
+
+`npm run api` in the [benchmark](https://github.com/tbela99/css-parser/tree/v2.6.0/benchmark) folder measures the
+callbacks of the three builds with tailwind 2.0.4 (3.6 MB, 94,000 nodes). The times are medians.
+
+The walkers of the Rust builds read the columns of the arena in JavaScript: Rust is not called for every node. The
+visitors receive the node ids as numbers: their arguments and their results are not encoded.
+
+### Walkers
+
+The ast of `parseSync()` is walked:
+
+| Walker | TypeScript | N-API | WebAssembly |
+|--------|-----------:|------:|------------:|
+| `walk()` | 0.6 ms | 0.8 ms | 0.9 ms |
+| `walk()`, read the type of the nodes | 0.6 ms | 1.5 ms | 1.7 ms |
+| `walk({attributes: true})` | 3.5 ms | 6.0 ms | 6.6 ms |
+| `walk()`, empty filter | 0.7 ms | 1.2 ms | 1.2 ms |
+| `walk()`, filter that ignores the declarations | 1.0 ms | 1.5 ms | 1.6 ms |
+| `walkValues()` of every declaration | 5.4 ms | 6.2 ms | 6.6 ms |
+| `walkValues()` of every declaration, empty filter | 6.4 ms | 6.3 ms | 6.6 ms |
+| `walkValues()` of every declaration, type filter | 5.5 ms | 7.3 ms | 7.9 ms |
+
+### Visitors
+
+Time of `parseSync()` with a visitor, and the time added by the visitor:
+
+| Visitor | TypeScript | N-API | WebAssembly |
+|---------|-----------:|------:|------------:|
+| no visitor | 259.7 ms | 122.5 ms | 147.9 ms |
+| `Declaration`, empty handler | 275.0 ms (+15.3) | 130.2 ms (+7.7) | 150.3 ms (+2.5) |
+| `Declaration`, handler of one property: `{Declaration: {color() {}}}` | 276.4 ms (+16.7) | 124.6 ms (+2.1) | 149.7 ms (+1.8) |
+| `Declaration`, read the name | 275.7 ms (+16.0) | 134.1 ms (+11.6) | 158.2 ms (+10.3) |
+| `Declaration`, update the flags | 275.6 ms (+16.0) | 129.8 ms (+7.4) | 151.6 ms (+3.7) |
+| `Declaration`, return the node | 275.9 ms (+16.2) | 129.6 ms (+7.1) | 150.9 ms (+3.0) |
+| `Rule`, read the selector | 274.7 ms (+15.0) | 130.4 ms (+7.9) | 159.8 ms (+12.0) |
+| `ColorTokenType`, empty handler | 288.2 ms (+28.5) | 127.5 ms (+5.0) | 152.5 ms (+4.6) |
+| `All`, every node and token | 308.3 ms (+48.6) | 160.7 ms (+38.2) | 166.8 ms (+18.9) |
+| `function visitor() {}`, every node and token | 310.5 ms (+50.8) | 160.5 ms (+38.0) | 166.3 ms (+18.4) |
+| `Value`, every token of the values | 300.7 ms (+41.0) | 150.3 ms (+27.8) | 162.5 ms (+14.6) |
+| `AtRule`, replace a node | 274.3 ms (+14.6) | 121.5 ms (-1.0) | 148.5 ms (+0.7) |
+
+With the Rust builds, a handler that reads only numbers (ids, flags) costs less than a handler that reads strings
+(`getName()`, `getSelector()`): the strings are copied from Rust to JavaScript.
+
+### Object views and plain objects
+
+| Object | TypeScript | N-API | WebAssembly |
+|--------|-----------:|------:|------------:|
+| `toObject()`, read the name of every declaration | 1.5 ms | 5.5 ms | 8.2 ms |
+| `toObject()`, read the selector of every rule | 0.5 ms | 3.4 ms | 10.2 ms |
+| `toPlainObject()` of every declaration | 11.9 ms | 27.9 ms | 29.1 ms |
+| `toPlainObject()` of every rule | 18.2 ms | 55.1 ms | 57.6 ms |
+| `toPlainObject()` of the stylesheet | 33.6 ms | 64.6 ms | 68.6 ms |
+
+The TypeScript library is faster here: its objects read the arena directly, the objects of the Rust builds read their
+strings from Rust.
 
 ------
 [← Rust crate](./rust.md) | [Usage →](./usage.md)

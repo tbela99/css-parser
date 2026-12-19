@@ -97,6 +97,20 @@ export declare interface IdentListToken extends BaseToken {
 }
 
 /**
+ * Image token: a constant that matches `<image>`, `none` (`<image> | none`). it is not a function
+ */
+export declare interface ImageToken extends BaseToken {
+    /**
+     * token type: {@link EnumToken.ImageTokenType}
+     */
+    typ: EnumToken.ImageTokenType;
+    /**
+     * the constant: `none`
+     */
+    val: "none";
+}
+
+/**
  * Line names token: the identifiers of `[a b]` in the value of a grid property. the brackets are added when the token
  * is rendered
  */
@@ -1657,6 +1671,7 @@ export declare type PlainToken =
     | IdentToken
     | IdentListToken
     | LineNamesToken
+    | ImageToken
     | DashedIdentToken
     | WrappedValuesToken
     | CommaToken

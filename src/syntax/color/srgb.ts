@@ -71,7 +71,8 @@ export function hwb2srgb(
         return [Math.round(gray * 10000) / 10000, Math.round(gray * 10000) / 10000, Math.round(gray * 10000) / 10000];
     }
 
-    const hPrime = (h % 360) / 60;
+    // the hue is an angle: -120deg and 600deg are 240deg
+    const hPrime = (((h % 360) + 360) % 360) / 60;
     const x = 1 - Math.abs((hPrime % 2) - 1);
 
     let rChroma = 0;
@@ -150,7 +151,8 @@ export function hslvalues2srgbvalues(h: number, s: number, l: number, a: number 
     const lNorm = l / 100;
 
     const chroma = (1 - Math.abs(2 * lNorm - 1)) * sNorm;
-    const hPrime = h / 60;
+    // the hue is an angle: -120deg and 600deg are 240deg
+    const hPrime = (((h % 360) + 360) % 360) / 60;
     const x = chroma * (1 - Math.abs((hPrime % 2) - 1));
 
     let rTmp = 0;

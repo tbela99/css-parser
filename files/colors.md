@@ -48,7 +48,8 @@ console.debug(ColorType[arena.getColorType(color)]);
 // OKLCH
 ```
 
-A color that is not valid is reported in the errors of the result, and the declaration that contains it is dropped.
+A color that is not valid is reported in the errors of the result. The declaration that contains it is kept as it is
+written by default, and dropped with `lenient: false`.
 
 ```ts
 import {parseSync} from '@tbela99/css-parser';
@@ -92,7 +93,7 @@ a named color, a hexadecimal color, or the original color when it cannot be conv
 
 The HDR colors, and the `color-mix()` that mixes them in an xyz color space, are converted to `ColorType.XYZ_D65` and to
 the HDR color spaces only: the other color spaces would clamp the values, the HDR colors are kept as they are. See
-[HDR colors](#hdr-colors) to insert a converted copy instead.
+[HDR colors](#hdr-colors) to render a converted copy instead.
 
 ```ts
 import {transform, ColorType} from '@tbela99/css-parser';
@@ -219,21 +220,64 @@ result:
 }
 ```
 
+The channel keywords of a relative color (`r`, `g`, `b`, `h`, `s`, `l`, `c`, `x`, `alpha`, ...) are numbers: `h` is the
+hue of the origin color in degrees, without its unit, whatever the unit of the origin. A math function that mixes a
+channel keyword with an angle or a percentage is not valid: the color is an invalid color, kept as it is written, and
+the error (`incompatible types in math function`) points to the token that is not valid. The colors it contains are not
+converted.
+
+```ts
+import {transform, Features} from '@tbela99/css-parser';
+
+const css = `
+html { --base: oklch(52.6% .115 44.6deg); }
+.a { color: oklch(from var(--base) l c calc(h + 90)); }
+.b { color: lch(from red l c min(h, 10deg)); }
+`;
+
+const result = await transform(css, {
+    beautify: true,
+    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES
+});
+
+console.debug(result.code);
+console.debug(result.errors.map(error => error.message));
+```
+
+result:
+
+```css
+.a {
+ color: #4d792f
+}
+.b {
+ color: lch(from red l c min(h,10deg))
+}
+```
+
+```ts
+[ 'incompatible types in math function in lch()' ]
+```
+
+`lch(from red l c min(h, 10))` is valid.
+
 ## Syntax lowering
 
 ### HDR colors
 
 The HDR colors (`jzazbz()`, `jzczhz()`, `ictcp()`, `color(rec2100-pq …)`, `color(rec2100-hlg …)`,
-`color(rec2100-linear …)`) are not supported by the browsers yet. With `Features.HDR_COLORS`, a copy of each
-declaration that contains an HDR color is inserted before it, with the HDR colors converted to `xyz-d65`: the browsers
-that do not support the HDR colors use the copy, the others use the HDR color.
+`color(rec2100-linear …)`) are not supported by the browsers yet: their conversion is opt-in, it is not part of
+`Features.DEFAULT` nor of `Features.ALL`. With `Features.LOWER_HDR_COLORS`, a copy of each
+declaration that contains an HDR color is rendered before it, with the HDR colors converted to `xyz-d65`: the browsers
+that do not support the HDR colors use the copy, the others use the HDR color. The copy is not inserted in the AST:
+each render writes it once, and `render()` writes it when its `features` include `Features.LOWER_HDR_COLORS`.
 
 `xyz-d65` does not lose information: the values are not clamped, the colors brighter than the HDR reference white
 (203 cd/m²) and out of the sRGB gamut are kept. The converted colors are rendered with 8 decimals, the precision
 required by CSS Color HDR 1. The option `hdrColorType` converts them to another color space: the colors converted to
 sRGB (hex, `rgb()`, `hsl()`, `hwb()`) are clamped.
 
-The copy is not removed as a duplicate declaration, and its colors are not converted by the option `convertColor`.
+The colors of the copy are not converted by the option `convertColor`.
 A declaration whose HDR colors cannot be converted is not copied.
 
 ```ts
@@ -248,7 +292,7 @@ a {
 
 const result = await transform(css, {
     beautify: true,
-    features: Features.DEFAULT | Features.HDR_COLORS
+    features: Features.DEFAULT | Features.LOWER_HDR_COLORS
 });
 
 console.debug(result.code);
@@ -284,7 +328,7 @@ a {
 
 const result = await transform(css, {
     beautify: true,
-    features: Features.DEFAULT | Features.HDR_COLORS
+    features: Features.DEFAULT | Features.LOWER_HDR_COLORS
 });
 
 console.debug(result.code);
@@ -302,7 +346,7 @@ a {
 
 #### HDR colors and convertColor
 
-Without `Features.HDR_COLORS`, the HDR colors are converted by the option `convertColor` when it is
+Without `Features.LOWER_HDR_COLORS`, the HDR colors are converted by the option `convertColor` when it is
 `ColorType.XYZ_D65` or an HDR color space only, they are replaced instead of copied. The other color spaces would clamp
 the values: the HDR colors are kept as they are.
 

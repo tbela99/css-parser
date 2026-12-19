@@ -174,7 +174,7 @@ console.debug(render(arena, result.ast).code);
 
 ### Transferring an arena from a worker
 
-The node data lives in typed arrays, so an arena can be moved to a worker (and back) without copying the nodes.
+The node data lives in typed arrays, so an arena can be moved from a worker to the main thread (and back) without copying the nodes.
 [`AstArena.toTransferableArenaObject(arena)`](../docs/classes/node.AstArena.html#totransferablearenaobject) returns the
 structured-cloneable properties of the arena (interned strings, validation errors, sources, ...) and the list of its
 column buffers ([ArenaProperties](../docs/interfaces/node.ArenaProperties.html) and [ArenaTransferables](../docs/types/node.ArenaTransferables.html)).
@@ -185,29 +185,27 @@ be used afterwards (`arena.transferred` is `true`). The buffers are copied when 
 creates an arena whose columns are views on the received buffers. Node ids are unchanged: the `ast` id can be sent along.
 
 ```ts
-// worker
-import {AstArena, parse, render} from '@tbela99/css-parser';
+// worker.js: parses the css and sends the arena to the main thread
+import {AstArena, parse} from '@tbela99/css-parser';
 
-const result = await parse(css);
-const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
+self.onmessage = async (event) => {
 
-// the buffers are moved to the worker, the properties are cloned
-worker.postMessage({ast: result.ast, properties, transferables}, transferables);
+    // the UTF-8 bytes of the css are tokenized without copy or decoding
+    const result = await parse(event.data);
+    const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
 
-worker.onmessage = (event) => {
-
-    // the arena comes back
-    const arena = AstArena.fromTransferableArenaObjects(event.data.properties, event.data.transferables);
-
-    console.debug(render(arena, event.data.ast).code);
+    // the buffers are moved to the main thread, the properties are cloned
+    self.postMessage({ast: result.ast, properties, transferables}, transferables);
 };
 ```
 
 ```ts
-// main thread
-import {AstArena, EnumToken} from '@tbela99/css-parser';
+// main thread: receives the arena
+import {AstArena, EnumToken, render} from '@tbela99/css-parser';
 
-self.onmessage = (event) => {
+const worker = new Worker(new URL('./worker.js', import.meta.url), {type: 'module'});
+
+worker.onmessage = (event) => {
 
     const {ast, properties, transferables} = event.data;
     const arena = AstArena.fromTransferableArenaObjects(properties, transferables);
@@ -221,11 +219,13 @@ self.onmessage = (event) => {
         }
     }
 
-    // send the arena back
-    const [outProperties, outTransferables] = AstArena.toTransferableArenaObject(arena);
-
-    self.postMessage({ast, properties: outProperties, transferables: outTransferables}, outTransferables);
+    console.debug(render(arena, ast).code); // .foo:hover{color:red}
 };
+
+// the UTF-8 bytes of the css: their buffer is transferred to the worker
+const css = new TextEncoder().encode('.foo { color: red }');
+
+worker.postMessage(css, [css.buffer]);
 ```
 
 The columns (`arenaColumns`) are typed array views of one buffer: `transferables` holds that buffer (62 bytes per node).
@@ -303,7 +303,7 @@ console.debug(arena.getUnit(arena.field(expression, TokenField.R))); // 'px'
 
 console.debug(renderValue(arena, calc)); // calc(1px + 2px)
 console.debug(arena.toPlainObject(calc)); // {typ: EnumToken.MathFunctionTokenType, val: 'calc', chi: [{typ: EnumToken.BinaryExpressionTokenType, op: EnumToken.Add, l: {...}, r: {...}}]}
-console.debug(arena.toObject(expression).l.val); // 1
+console.debug(arena.toObject(arena.field(expression, TokenField.L)).val); // 1
 ```
 
 [parseString()](../docs/functions/node.parseString.html) parses a css value into tokens allocated in the given arena,
@@ -348,7 +348,8 @@ update the selector.
 
 ```ts
 
-import {AstArena, AstRule, parseDeclarations, ParserOptions, transform} from '@tbela99/css-parser';
+import {AstArena, parseDeclarations, transform} from '@tbela99/css-parser';
+import type {AstRule, ParserOptions} from '@tbela99/css-parser';
 
 const options: ParserOptions = {
 
@@ -388,7 +389,8 @@ Modifying the prelude string does not affect the prelude tokens, and similarly, 
 update the prelude string.
 
 ```ts
-import {AstArena, AstAtRule, ParserOptions, transform} from '@tbela99/css-parser';
+import {AstArena, transform} from '@tbela99/css-parser';
+import type {AstAtRule, ParserOptions} from '@tbela99/css-parser';
 
 const options: ParserOptions = {
 
@@ -429,7 +431,8 @@ representing the declaration's value.
 
 ```ts
 
-import {AstArena, AstDeclaration, EnumToken, ParserOptions, transform} from '@tbela99/css-parser';
+import {AstArena, EnumToken, transform} from '@tbela99/css-parser';
+import type {AstDeclaration, ParserOptions} from '@tbela99/css-parser';
 
 const options: ParserOptions = {
 
@@ -511,7 +514,8 @@ next node is requested: the current node can be modified or detached.
 
 ```ts
 
-import {AstArena, AstNode, EnumToken, transform, WalkerOptionEnum} from '@tbela99/css-parser';
+import {AstArena, EnumToken, transform, WalkerOptionEnum} from '@tbela99/css-parser';
+import type {AstNode} from '@tbela99/css-parser';
 
 const css = `
 body { color:    color(from var(--base-color) display-p3 r calc(g + 0.24) calc(b + 0.15)); }

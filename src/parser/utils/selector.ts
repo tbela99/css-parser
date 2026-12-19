@@ -32,6 +32,7 @@ import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "../../validation
 import type { ValidationPropertyToken } from "../../validation/parser/types.d.ts";
 import { splitTokenList } from "../../validation/utils/list.ts";
 import { trimWhiteSpace } from "../parse.ts";
+import { isNthFunction, type NthExpression, parseNth } from "./nth.ts";
 import { equalsIgnoreCase, lowercase } from "./text.ts";
 
 /**
@@ -40,164 +41,51 @@ import { equalsIgnoreCase, lowercase } from "./text.ts";
  * @param func
  */
 export function minifyNthExpression(arena: AstArena, func: Token): void {
-    const chi: Token[] = arena.tokens(func);
-    const list: Token[] = [];
-    let index: number;
+    const tokens: Token[] = arena.tokens(func);
+    const nth: NthExpression | null = parseNth(arena, tokens);
 
-    for (index = 0; index < chi.length; index++) {
-        if (
-            arena.dataTypes[chi[index]] === EnumToken.CommentTokenType ||
-            arena.dataTypes[chi[index]] === EnumToken.WhitespaceTokenType
-        ) {
-            continue;
-        }
-
-        if (
-            arena.dataTypes[chi[index]] === EnumToken.IdenTokenType &&
-            equalsIgnoreCase("of", arena.resolveString(arena.stringValue[chi[index]]))
-        ) {
-            index--;
-            break;
-        }
-
-        list.push(chi[index]);
+    // an integer is kept
+    if (nth === null || (nth.keyword === null && nth.a === null)) {
+        return;
     }
 
-    if (list.length === 2) {
-        if (arena.dataTypes[list[1]] === EnumToken.NumberTokenType) {
-            if (arena.numericValue[list[1]] === 0) {
-                list.length = 1;
+    const a: number = nth.a ?? 2;
+    const b: number = nth.b ?? 0;
+    const result: Token[] = [];
 
-                if (arena.dataTypes[list[0]] === EnumToken.DimensionTokenType && arena.numericValue[list[0]] === -2) {
-                    arena.numericValue[list[0]] = 2;
-                }
-            } else {
-                const sign = Math.sign(arena.numericValue[list[1]]);
+    if (nth.keyword === "odd" || (a === 2 && Math.abs(b) === 1)) {
+        result.push(arena.createToken(EnumToken.IdenTokenType, "odd"));
+    } else if (b < 0) {
+        // a single token, like the token of `n-3` and `2n-3`
+        result.push(
+            Math.abs(a) === 1
+                ? arena.createToken(EnumToken.IdenTokenType, (a < 0 ? "-n" : "n") + b)
+                : arena.createToken(EnumToken.LiteralTokenType, a + "n" + b),
+        );
+    } else {
+        result.push(
+            Math.abs(a) === 1
+                ? arena.createToken(EnumToken.IdenTokenType, a < 0 ? "-n" : "n")
+                : arena.createToken(EnumToken.DimensionTokenType, a, "n"),
+        );
 
-                arena.numericValue[list[1]] *= sign;
-                list.splice(1, 0, arena.createToken(EnumToken.LiteralTokenType, sign > 0 ? "+" : "-"));
-            }
-        }
-
-        if (
-            list.length === 3 &&
-            arena.dataTypes[list[2]] === EnumToken.NumberTokenType &&
-            arena.dataTypes[list[0]] === EnumToken.DimensionTokenType &&
-            (arena.numericValue[list[0]] === 2 || arena.numericValue[list[0]] === -2)
-        ) {
-            if (1 === arena.numericValue[list[2]]) {
-                const ident: Token = arena.createToken(EnumToken.IdenTokenType, "odd");
-
-                arena.copyLocation(ident, list[0]);
-                list.splice(0, 3, ident);
-            } else if (0 === arena.numericValue[list[2]]) {
-                const ident: Token = arena.createToken(EnumToken.IdenTokenType, "even");
-
-                arena.copyLocation(ident, list[0]);
-                list.splice(0, 3, ident);
-            }
-        }
-
-        chi.splice(0, index, ...list);
-    }
-
-    if (list.length === 1) {
-        if (
-            arena.dataTypes[list[0]] === EnumToken.IdenTokenType &&
-            equalsIgnoreCase("-n", arena.resolveString(arena.stringValue[list[0]]))
-        ) {
-            // inlined: arena.setStr(list[0], "n")
-            arena.stringValue[list[0]] = arena.internString("n");
+        if (b > 0) {
+            result.push(
+                arena.createToken(EnumToken.LiteralTokenType, "+"),
+                arena.createToken(EnumToken.NumberTokenType, b),
+            );
         }
     }
 
-    if (list.length === 3) {
-        if (
-            arena.dataTypes[list[0]] === EnumToken.IdenTokenType &&
-            ("n" === arena.resolveString(arena.stringValue[list[0]]) ||
-                "-n" === arena.resolveString(arena.stringValue[list[0]]) ||
-                "+n" === arena.resolveString(arena.stringValue[list[0]]))
-        ) {
-            if (arena.dataTypes[list[1]] === EnumToken.NextSiblingCombinatorTokenType) {
-                if (arena.dataTypes[list[2]] === EnumToken.NumberTokenType && 0 === arena.numericValue[list[2]]) {
-                    // inlined: arena.setStr(list[0], "n")
-                    arena.stringValue[list[0]] = arena.internString("n");
-                    chi.splice(0, index, list[0]);
-                    arena.setTokenList(func, chi);
-                    return;
-                }
-            }
-        }
+    for (const token of result) {
+        arena.copyLocation(token, tokens[0]);
     }
 
-    const token: Token | undefined = chi.find(
-        (t: Token) =>
-            arena.dataTypes[t] !== EnumToken.WhitespaceTokenType && arena.dataTypes[t] !== EnumToken.CommentTokenType,
-    );
-
-    if (token != null) {
-        if (
-            arena.dataTypes[token] === EnumToken.IdenTokenType ||
-            arena.dataTypes[token] === EnumToken.LiteralTokenType
-        ) {
-            const val: string = arena.resolveString(arena.stringValue[token]);
-
-            if (arena.dataTypes[token] === EnumToken.IdenTokenType && (val === "odd" || val === "even")) {
-                if (val === "even") {
-                    arena.resetToken(token, EnumToken.DimensionTokenType, 2, "n");
-                }
-            } else {
-                const matches = /^(([+-]?[0-9]*)?n)?([+-]?[0-9]+)?$/.exec(val);
-
-                if (matches != null) {
-                    const a1 = matches[2] === "" ? 1 : matches[2] === "-" ? -1 : +matches[2];
-                    const b1 = +matches[3];
-
-                    if (b1 === 0) {
-                        if (Math.abs(a1) === 1) {
-                            arena.resetToken(token, EnumToken.IdenTokenType, "n");
-                        } else {
-                            arena.resetToken(token, EnumToken.DimensionTokenType, a1 * Math.sign(a1), "n");
-                        }
-                    }
-                }
-            }
-        } else if (arena.dataTypes[token] === EnumToken.DimensionTokenType) {
-            const index: number = chi.indexOf(token);
-
-            let num: Token | null = null;
-            let i: number = index + 1;
-
-            for (; i < chi.length; i++) {
-                if (
-                    arena.dataTypes[chi[i]] === EnumToken.WhitespaceTokenType ||
-                    arena.dataTypes[chi[i]] === EnumToken.CommentTokenType
-                ) {
-                    continue;
-                }
-
-                if (arena.dataTypes[chi[i]] === EnumToken.NumberTokenType) {
-                    num = chi[i];
-                    break;
-                }
-            }
-
-            if (num != null) {
-                if (arena.numericValue[num] === 0) {
-                    chi.splice(index + 1, i - index);
-
-                    if (arena.numericValue[token] < 0) {
-                        arena.numericValue[token] *= -1;
-                    }
-                } else if (arena.numericValue[token] === 2 && Math.abs(arena.numericValue[num]) === 1) {
-                    arena.resetToken(token, EnumToken.IdenTokenType, "odd");
-                    chi.splice(index + 1, i - index);
-                }
-            }
-        }
+    for (let i = nth.length; i < tokens.length; i++) {
+        result.push(tokens[i]);
     }
 
-    arena.setTokenList(func, chi);
+    arena.setTokenList(func, result);
 }
 
 /**
@@ -339,6 +227,13 @@ export function parseSelector(
                   options,
               );
 
+        // the rule is dropped: the errors are reported
+        if (!result.success) {
+            for (const error of result.errors) {
+                errors.push(error);
+            }
+        }
+
         const parts: Token[][] = splitTokenList(arena, tokens);
 
         for (const part of parts) {
@@ -408,10 +303,7 @@ export function parseSelector(
         return node;
     }
 
-    const stack: Token[] = [];
-
     let allowed: boolean = true;
-    let index: number;
     let parent: AstNode | null = context;
     let nested: boolean = false;
 
@@ -445,7 +337,9 @@ export function parseSelector(
         nested =
             arena.dataTypes[parent] === EnumToken.RuleNodeType ||
             (arena.dataTypes[parent] === EnumToken.AtRuleNodeType &&
-                "mixin" === arena.resolveString(arena.name[parent]));
+                ("mixin" === arena.resolveString(arena.name[parent]) ||
+                    // `@scope (.a) { > .b {} }`: the selectors are relative to the scope
+                    "scope" === arena.resolveString(arena.name[parent])));
 
         if (nested) {
             break;
@@ -486,7 +380,11 @@ export function parseSelector(
         if (arena.dataTypes[token] === EnumToken.ColonTokenType) {
             const next = tokens[read + 1];
 
-            if (arena.dataTypes[next] === EnumToken.IdenTokenType) {
+            // `:--name`: a custom selector, see `@custom-selector`
+            if (
+                arena.dataTypes[next] === EnumToken.IdenTokenType ||
+                arena.dataTypes[next] === EnumToken.DashedIdenTokenType
+            ) {
                 arena.dataTypes[token] = EnumToken.PseudoElementTokenType;
                 // ":" + name, no string is created
                 arena.stringValue[token] = arena.internBuilder(
@@ -566,18 +464,25 @@ export function parseSelector(
                 continue;
             }
 
+            const error: ErrorDescription = {
+                action: "drop",
+                message: "invalid hash id",
+                node: token,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
+                location: [
+                    options.source!.file,
+                    ...options.source!.lineStarts.getOffsets(arena.getSpanStart(token)),
+                ],
+            };
+
+            errors.push(error);
+
             const node: AstRule = arena.createRule(
                 EnumToken.RuleNodeType,
                 renderSelector(arena, tokens),
                 tokens,
                 EnumAstNodeStatus.Invalid,
-                [
-                    {
-                        action: "drop",
-                        node: token,
-                        message: "invalid hash id",
-                    },
-                ],
+                [error],
             );
 
             // inlined: arena.getSource(tokens[0])
@@ -603,104 +508,20 @@ export function parseSelector(
 
     // a selector made of simple selectors is valid, it has no attribute selector and no function
     const simple: boolean = matchSimpleSelector(arena, tokens);
-    const result = simple ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, errors, options, nested);
+    const selectorErrors: ErrorDescription[] = [];
+    const result = simple ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, selectorErrors, options, nested);
+
+    // the rule is dropped: the errors are reported
+    if (!result.success) {
+        for (const error of result.errors) {
+            errors.push(error);
+        }
+    }
 
     trimArray(arena, tokens);
 
     if (result.success && !simple) {
-        for (let i = 0; i < tokens.length; i++) {
-            const token = tokens[i];
-
-            switch (arena.dataTypes[token]) {
-                case EnumToken.AttrStartTokenType:
-                    stack.push(token);
-                    break;
-                case EnumToken.AttrEndTokenType:
-                    // inlined: arena.typeOf(stack.at(-1))
-                    if (arena.dataTypes[stack.at(-1) as number] === EnumToken.AttrStartTokenType) {
-                        const attr: Token = stack[stack.length - 1];
-
-                        index = tokens.indexOf(attr);
-                        arena.spanLocation(attr, attr, token);
-                        tokens.splice(i, 1);
-                        arena.dataTypes[attr] = EnumToken.AttrTokenType;
-                        arena.stringValue[attr] = 0;
-                        arena.setTokenList(attr, tokens.splice(index + 1, i - index - 1));
-
-                        i = index;
-                        stack.pop();
-                    }
-
-                    break;
-
-                case EnumToken.PseudoClassFunctionTokenDefType:
-                    // the arguments of a pseudo function that has no syntax are not validated, they are kept as they
-                    // are: `:foo(a(b) c)`
-                    if (selectorFunctionSyntax(arena, token) == null) {
-                        let depth: number = 1;
-                        let end: number = i;
-
-                        while (depth > 0 && ++end < tokens.length) {
-                            if (
-                                isFunctionDefType(arena.dataTypes[tokens[end]]) ||
-                                arena.dataTypes[tokens[end]] === EnumToken.StartParensTokenType
-                            ) {
-                                depth++;
-                            } else if (arena.dataTypes[tokens[end]] === EnumToken.EndParensTokenType) {
-                                depth--;
-                            }
-                        }
-
-                        // the parentheses are balanced, see matchSelectorSyntax()
-                        if (depth === 0) {
-                            arena.spanLocation(token, token, tokens[end]);
-                            tokens.splice(end, 1);
-                            arena.dataTypes[token] = tokensfuncDefMap.get(arena.dataTypes[token]) as EnumToken;
-                            arena.setTokenList(token, trimArray(arena, tokens.splice(i + 1, end - i - 1)));
-                        }
-
-                        break;
-                    }
-
-                    stack.push(token);
-
-                    break;
-
-                case EnumToken.EndParensTokenType:
-                    // inlined: arena.typeOf(stack.at(-1))
-                    if (arena.dataTypes[stack.at(-1) as number] === EnumToken.PseudoClassFunctionTokenDefType) {
-                        const func: Token = stack[stack.length - 1];
-                        index = tokens.indexOf(func);
-                        arena.spanLocation(func, func, token);
-                        tokens.splice(i, 1);
-
-                        if (isFunctionDefType(arena.dataTypes[func])) {
-                            arena.dataTypes[func] = tokensfuncDefMap.get(arena.dataTypes[func]) as EnumToken;
-                            arena.setTokenList(func, trimArray(arena, tokens.splice(index + 1, i - index - 1)));
-                        }
-
-                        if (result.success && options.minify) {
-                            // parse an+b
-                            // an+b produces an ident such as 'n-0', a literal such as '+2n-0' or a list of tokens such as[2n\s?[+-]\s?3]
-                            const name: string = arena.resolveString(arena.stringValue[func]);
-
-                            if (
-                                name === ":nth-child" ||
-                                name === ":nth-last-child" ||
-                                name === ":nth-of-type" ||
-                                name === ":nth-last-of-type"
-                            ) {
-                                minifyNthExpression(arena, func);
-                            }
-                        }
-
-                        i = index;
-                        stack.pop();
-                    }
-
-                    break;
-            }
-        }
+        nestSelectorTokens(arena, tokens);
     }
 
     let state: EnumAstNodeStatus = !allowed
@@ -774,6 +595,213 @@ export function parseSelector(
         arena.getSpanEnd(tokens[tokens.length - 1]),
     );
     return node;
+}
+
+/**
+ * the functions and the attributes of a valid selector contain their tokens
+ * @param arena
+ * @param tokens
+ */
+function nestSelectorTokens(arena: AstArena, tokens: Token[]): void {
+    const stack: Token[] = [];
+    let index: number;
+
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
+
+        switch (arena.dataTypes[token]) {
+            case EnumToken.AttrStartTokenType:
+                stack.push(token);
+                break;
+            case EnumToken.AttrEndTokenType:
+                // inlined: arena.typeOf(stack.at(-1))
+                if (arena.dataTypes[stack.at(-1) as number] === EnumToken.AttrStartTokenType) {
+                    const attr: Token = stack[stack.length - 1];
+
+                    index = tokens.indexOf(attr);
+                    arena.spanLocation(attr, attr, token);
+                    tokens.splice(i, 1);
+                    arena.dataTypes[attr] = EnumToken.AttrTokenType;
+                    arena.stringValue[attr] = 0;
+                    arena.setTokenList(attr, tokens.splice(index + 1, i - index - 1));
+
+                    i = index;
+                    stack.pop();
+                }
+
+                break;
+
+            case EnumToken.PseudoClassFunctionTokenDefType:
+                // the arguments of a pseudo function that has no syntax are not validated, they are kept as they
+                // are: `:foo(a(b) c)`
+                if (selectorFunctionSyntax(arena, token) == null) {
+                    let depth: number = 1;
+                    let end: number = i;
+
+                    while (depth > 0 && ++end < tokens.length) {
+                        if (
+                            isFunctionDefType(arena.dataTypes[tokens[end]]) ||
+                            arena.dataTypes[tokens[end]] === EnumToken.StartParensTokenType
+                        ) {
+                            depth++;
+                        } else if (arena.dataTypes[tokens[end]] === EnumToken.EndParensTokenType) {
+                            depth--;
+                        }
+                    }
+
+                    // the parentheses are balanced, see matchSelectorSyntax()
+                    if (depth === 0) {
+                        arena.spanLocation(token, token, tokens[end]);
+                        tokens.splice(end, 1);
+                        arena.dataTypes[token] = tokensfuncDefMap.get(arena.dataTypes[token]) as EnumToken;
+                        arena.setTokenList(token, trimArray(arena, tokens.splice(i + 1, end - i - 1)));
+                    }
+
+                    break;
+                }
+
+                stack.push(token);
+
+                break;
+
+            case EnumToken.EndParensTokenType:
+                // inlined: arena.typeOf(stack.at(-1))
+                if (arena.dataTypes[stack.at(-1) as number] === EnumToken.PseudoClassFunctionTokenDefType) {
+                    const func: Token = stack[stack.length - 1];
+                    index = tokens.indexOf(func);
+                    arena.spanLocation(func, func, token);
+                    tokens.splice(i, 1);
+
+                    if (isFunctionDefType(arena.dataTypes[func])) {
+                        arena.dataTypes[func] = tokensfuncDefMap.get(arena.dataTypes[func]) as EnumToken;
+                        arena.setTokenList(func, trimArray(arena, tokens.splice(index + 1, i - index - 1)));
+                    }
+
+                    // parse an+b. the sign of the offset is not a token, `n+3` is `n` and `3`: the expression is
+                    // also needed when the ast is not minified
+                    // an+b produces an ident such as 'n-0', a literal such as '+2n-0' or a list of tokens such as[2n\s?[+-]\s?3]
+                    if (isNthFunction(arena.resolveString(arena.stringValue[func]))) {
+                        minifyNthExpression(arena, func);
+                    }
+
+                    i = index;
+                    stack.pop();
+                }
+
+                break;
+        }
+    }
+}
+
+/**
+ * validate a selector of the prelude of `@scope`: `@scope (.a:not(.b)) to (:scope > .c)`. the tokens are replaced by
+ * the tokens of the selector
+ * @param arena
+ * @param tokens the tokens between the parentheses
+ * @param options
+ * @param errors
+ */
+export function parseScopeSelector(
+    arena: AstArena,
+    tokens: Token[],
+    options: ParserOptions,
+    errors: ErrorDescription[],
+): boolean {
+    let write: number = 0;
+    let success: boolean = true;
+
+    const error = (action: ErrorDescription["action"], message: string, node: Token): void => {
+        errors.push({
+            action,
+            message,
+            node,
+            // inlined: options.source!.getSourceLocation(arena.getSpanStart(node))
+            location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(node))],
+        });
+    };
+
+    for (let read = 0; read < tokens.length; read++) {
+        const token: Token = tokens[read];
+        const type: EnumToken = arena.dataTypes[token];
+
+        tokens[write++] = token;
+
+        if (type === EnumToken.ColorTokenType || type === EnumToken.HashTokenType) {
+            // an id selector is a hash that is an identifier, see parseSelector()
+            if (!isHash(arena.resolveString(arena.stringValue[token]))) {
+                error("drop", "invalid hash id", token);
+                return false;
+            }
+
+            arena.dataTypes[token] = EnumToken.HashTokenType;
+            continue;
+        }
+
+        if (type !== EnumToken.ColonTokenType && type !== EnumToken.DoubleColonTokenType) {
+            continue;
+        }
+
+        const next: Token | undefined = tokens[read + 1];
+        const nextType: EnumToken | undefined = next === undefined ? undefined : arena.dataTypes[next];
+        const isFunction: boolean = nextType === EnumToken.FunctionTokenDefType;
+
+        // the name of the pseudo class is missing: the selector does not match, see below
+        if (!isFunction && nextType !== EnumToken.IdenTokenType && nextType !== EnumToken.DashedIdenTokenType) {
+            continue;
+        }
+
+        const single: boolean =
+            type === EnumToken.ColonTokenType ||
+            (!isFunction && isSingleColonPseudoElement(arena, arena.stringValue[next!]));
+
+        arena.stringValue[token] = arena.internString(
+            (single ? ":" : "::") + arena.resolveString(arena.stringValue[next!]),
+        );
+        arena.dataTypes[token] = isFunction
+            ? EnumToken.PseudoClassFunctionTokenDefType
+            : type === EnumToken.ColonTokenType
+              ? EnumToken.PseudoElementTokenType
+              : EnumToken.PseudoClassTokenType;
+        arena.spanLocation(token, token, next!);
+        read++;
+
+        const status: EnumAstNodeStatus = pseudoStatus(arena, token, isFunction);
+        const name: string = arena.resolveString(arena.stringValue[token]);
+
+        if (status === EnumAstNodeStatus.Invalid) {
+            success = false;
+            error(
+                "drop",
+                isFunction
+                    ? `unexpected arguments: ${name} is not a pseudo function`
+                    : `missing arguments: ${name}() is a pseudo function`,
+                token,
+            );
+        } else if (status === EnumAstNodeStatus.Unknown && options.lenient === false) {
+            success = false;
+            error("drop", name.startsWith("::") ? "unknown pseudo-element" : "unknown pseudo-class", token);
+        }
+    }
+
+    tokens.length = write;
+
+    if (!success) {
+        return false;
+    }
+
+    const result = matchSelectorSyntax(arena, tokens, errors, options, true);
+
+    if (!result.success) {
+        for (const error of result.errors) {
+            errors.push(error);
+        }
+
+        return false;
+    }
+
+    trimArray(arena, tokens);
+    nestSelectorTokens(arena, tokens);
+    return true;
 }
 
 /**
@@ -1217,6 +1245,21 @@ function renderSimpleSelector(arena: AstArena, tokens: Token[]): number {
 }
 
 /**
+ * true if the whitespace next to the token is not a descendant combinator: the token is a combinator, a comma, or
+ * undefined, the start or the end of the selector
+ * @param arena
+ * @param token
+ */
+function isSelectorBoundary(arena: AstArena, token: Token | undefined): boolean {
+    return (
+        token === undefined ||
+        arena.dataTypes[token] === EnumToken.CommaTokenType ||
+        trimWhiteSpace.includes(arena.dataTypes[token]) ||
+        isCombinatorString(arena, token)
+    );
+}
+
+/**
  * selector of a rule: the distinct comma separated selectors, the whitespace around the combinators is removed.
  * a universal selector is removed before a compound selector. the selector is built from the code units of the
  * tokens and interned: no string is created
@@ -1237,11 +1280,26 @@ function renderSelector(arena: AstArena, tokens: Token[]): number {
         const type: EnumToken = arena.dataTypes[curr];
 
         if (type === EnumToken.WhitespaceTokenType) {
+            // the comments are not significant: `.a /*x*/ .b` is `.a .b`, `.a /*x*/ > .b` is `.a>.b`
+            let previous: number = index - 1;
+            let next: number = index + 1;
+
+            while (arena.dataTypes[tokens[previous]] === EnumToken.CommentTokenType) {
+                previous--;
+            }
+
+            while (
+                arena.dataTypes[tokens[next]] === EnumToken.CommentTokenType ||
+                arena.dataTypes[tokens[next]] === EnumToken.WhitespaceTokenType
+            ) {
+                next++;
+            }
+
             if (
-                trimWhiteSpace.includes(arena.dataTypes[tokens[index - 1]]) ||
-                trimWhiteSpace.includes(arena.dataTypes[tokens[index + 1]]) ||
-                isCombinatorString(arena, tokens[index - 1]) ||
-                isCombinatorString(arena, tokens[index + 1])
+                isSelectorBoundary(arena, tokens[previous]) ||
+                isSelectorBoundary(arena, tokens[next]) ||
+                // the whitespace that precedes the comment is the combinator
+                arena.dataTypes[tokens[previous]] === EnumToken.WhitespaceTokenType
             ) {
                 continue;
             }

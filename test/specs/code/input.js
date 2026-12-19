@@ -237,5 +237,18 @@ export function run(
                 expect(summary(transformSync(bytes, { minify: false, sourcemap: true }))).deep.equals(summary(expected));
             }
         });
+
+        it("invalid utf-8 sequences are replaced #6", function () {
+            for (const sequence of [[0xc3], [0xe2, 0x82], [0xf0, 0x9f], [0xff]]) {
+                const bytes = new Uint8Array([
+                    ...encoder.encode('.a{content:"'),
+                    ...sequence,
+                    ...encoder.encode(`"}.b{color:red}${" ".repeat(100)}`),
+                ]);
+
+                expect(transformSync(bytes).code).equals(transformSync(new TextDecoder().decode(bytes)).code);
+                expect(transformSync(bytes).code).to.include("\ufffd");
+            }
+        });
     });
 }

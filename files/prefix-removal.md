@@ -11,7 +11,7 @@ Vendor prefixes are removed with the `Features.REMOVE_PREFIXES` flag: `{features
 
 ```ts   
 
-import {transformSync} from '@tbela99/css-parser';
+import {transformSync, Features} from '@tbela99/css-parser';
 
 const css = `
 ::-webkit-input-placeholder {
@@ -118,12 +118,10 @@ const css = `
   }
 
 `;
-const result = await transformSync(css, {
-            features: Features.DEFAULT | Features.REMOVE_PREFIXES,
-
-            beautify: true
-        }
-);
+const result = transformSync(css, {
+    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
+    beautify: true
+});
 
 console.log(result.code);
 ```
@@ -168,7 +166,7 @@ Output:
  font-size: 20px
 }
 .mastheader {
- grid-area: 1/1/auto/2
+ grid-area: 1/1/auto/span 2
 }
 .page-title {
  grid-area: 2/1
@@ -177,12 +175,30 @@ Output:
  grid-area: 3/1
 }
 .sidebar {
- grid-area: 2/2/2
+ grid-area: 2/2/span 2
 }
 .footer {
- grid-area: 4/1/auto/2
+ grid-area: 4/1/auto/span 2
 }
 ```
+
+### Flexbox
+
+The properties and the values of the 2009 and of the Internet Explorer 10 flexbox are replaced with the standard ones:
+
+```css
+.a { display: -webkit-box; -webkit-box-pack: justify; -webkit-box-orient: vertical }
+```
+
+```css
+.a {
+ display: flex;
+ justify-content: space-between;
+ flex-direction: column
+}
+```
+
+A prefix is kept when the declaration is not valid without it: `font-family: -apple-system`.
 
 ------
 [← Custom Functions](./custom-functions.md) | [Ast Manipulation →](./ast.md) 

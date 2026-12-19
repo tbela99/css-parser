@@ -2,19 +2,20 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { TokenField } from '../ast/arena.js';
 import { matchesCalcType } from './calc-type.js';
 import { canonicalValue } from '../ast/math/expression.js';
 import { ArenaMemos } from '../ast/cache.js';
-import { getParsedSyntax, syntaxKey, hasSyntax, getSyntax, getSyntaxConfig } from './config.js';
+import { syntaxKey, getParsedSyntax, hasSyntax, getSyntax, getSyntaxConfig } from './config.js';
 import { EnumToken, ColorType } from '../ast/types.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum, MediaFeatureType } from './parser/typedef.js';
-import { isFunctionDefType, isFunctionType, funcLike, tokensfuncDefMap, mFLT, mFGT, isWildCardType } from '../syntax/constants.js';
-import { findUnknownUnit, isValidColor } from '../syntax/syntax.js';
-import { equalsIgnoreCase, lowercase } from '../parser/utils/text.js';
+import { isFunctionDefType, isFunctionType, funcLike, isImageConstant, tokensfuncDefMap, mFLT, mFGT, isWildCardType } from '../syntax/constants.js';
+import { isIdent, findUnknownUnit, isValidColor } from '../syntax/syntax.js';
+import { parseNth } from '../parser/utils/nth.js';
+import { lowercase, equalsIgnoreCase } from '../parser/utils/text.js';
 import { parseTokens } from '../parser/parse.js';
 import { matchingAlternatives, isNullable, mayStartWith } from './first.js';
 import { compiledMatcher, matchCompiled } from './compiled/runtime.js';
@@ -537,7 +538,9 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
             case EnumToken.ChildCombinatorTokenType:
             case EnumToken.NextSiblingCombinatorTokenType:
             case EnumToken.SubsequentSiblingCombinatorTokenType:
-                if (!nested) {
+            // a selector is missing before the comma: `,a`
+            case EnumToken.CommaTokenType:
+                if (!nested || arena.dataTypes[stream[i]] === EnumToken.CommaTokenType) {
                     return {
                         success: false,
                         errors: [
@@ -631,24 +634,8 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
             case EnumToken.CommentTokenType:
             case EnumToken.CDOCOMMTokenType:
                 break;
+            // `&` is allowed in every selector: outside of a nested rule, it is `:scope`
             case EnumToken.NestingSelectorTokenType:
-                if (!nested && !options.nestedRule) {
-                    return {
-                        success: false,
-                        errors: [
-                            {
-                                action: "drop",
-                                message: `Nesting selector is not allowed`,
-                                node: token,
-                                // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
-                                location: [
-                                    options.source.file,
-                                    ...options.source.lineStarts.getOffsets(arena.getSpanStart(token)),
-                                ],
-                            },
-                        ],
-                    };
-                }
                 break;
             case EnumToken.Plus:
                 arena.dataTypes[token] = EnumToken.NextSiblingCombinatorTokenType;
@@ -767,8 +754,11 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
                     }
                     slice.shift();
                     slice.shift();
+                    // the value is unquoted when it is an identifier: `[a="b"]` -> `[a=b]`, `[a="-1"]` is kept, `-1` is
+                    // not an identifier
                     if (arena.dataTypes[slice[0]] === EnumToken.StringTokenType &&
-                        /^[a-zA-Z0-9_-]+$/.test(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))) {
+                        /^[a-zA-Z0-9_-]+$/.test(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1)) &&
+                        isIdent(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))) {
                         // inlined: arena.setStr(slice[0], arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1))
                         arena.stringValue[slice[0]] = arena.internString(arena.resolveString(arena.stringValue[slice[0]]).slice(1, -1));
                         arena.dataTypes[slice[0]] = EnumToken.IdenTokenType;
@@ -862,6 +852,8 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
             case EnumToken.NumberTokenType:
             case EnumToken.LiteralTokenType:
             case EnumToken.DimensionTokenType:
+            // `:nth-child(2n - 1)`
+            case EnumToken.Sub:
                 // inlined: arena.typeOf(stack.at(-1))
                 if (arena.dataTypes[stack.at(-1)] === EnumToken.PseudoClassFunctionTokenDefType) {
                     break;
@@ -1678,7 +1670,7 @@ function computeFunctionSyntax(id) {
  * @param id
  */
 function computeSelectorFunctionSyntax(id) {
-    return getParsedSyntax(ValidationSyntaxGroupEnum.Selectors, syntaxArena.resolveString(id) + "()");
+    return getParsedSyntax(ValidationSyntaxGroupEnum.Selectors, lowercase(syntaxArena.resolveString(id)) + "()");
 }
 /**
  * the validation syntax of a selector function token (`:name()`): looked up once per function name
@@ -1962,7 +1954,8 @@ function matchSyntax(arena, syntaxes, context, options, out = createMatch()) {
                     }
                     return setMatch(out, false, true, token, context, syntaxes[i], noErrors);
                 case ValidationTokenEnum.Keyword:
-                    if (arena.dataTypes[token] === EnumToken.IdenTokenType &&
+                    // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
+                    if ((arena.dataTypes[token] === EnumToken.IdenTokenType || isImageConstant(arena, token)) &&
                         arena.resolveString(arena.lowerStringId(arena.stringValue[token])) ===
                             lowercase(syntaxes[i].val)) {
                         success = true;
@@ -2652,106 +2645,20 @@ function matchProperty(arena, property, context, options) {
         }
         case "an+b":
             {
-                let token = context.peek();
-                if (
-                // inlined: arena.typeOf(token)
-                arena.dataTypes[token] === EnumToken.IdenTokenType &&
-                    ("even" === arena.resolveString(arena.stringValue[token]) ||
-                        "odd" === arena.resolveString(arena.stringValue[token]))) {
-                    success = true;
-                    break;
+                const tokens = context.getRemainingTokens();
+                const nth = parseNth(arena, tokens);
+                if (nth !== null) {
+                    context.update(tokens[nth.length - 1]);
+                    return {
+                        success: true,
+                        valid: true,
+                        token: null,
+                        context,
+                        syntaxToken: property,
+                        errors: [],
+                    };
                 }
-                if (
-                // inlined: arena.typeOf(token)
-                arena.dataTypes[token] === EnumToken.NumberTokenType &&
-                    Number.isInteger(arena.numericValue[token])) {
-                    success = true;
-                    break;
-                }
-                // inlined: arena.typeOf(token)
-                if (arena.dataTypes[token] === EnumToken.LiteralTokenType ||
-                    arena.dataTypes[token] === EnumToken.IdenTokenType) {
-                    let match = /^(([+-]?[0-9]*)?n)?([+-]?[0-9]+)?$/.exec(arena.resolveString(arena.stringValue[token]));
-                    success = match != null;
-                    // `n + 1`: the sign and the number follow the ident
-                    if (success && match?.[3] == null) {
-                        const sign = context.peek(1);
-                        // `n+1`: the sign is a part of the number
-                        if (arena.dataTypes[sign] === EnumToken.NumberTokenType) {
-                            if (!Number.isInteger(arena.numericValue[sign])) {
-                                success = false;
-                                break;
-                            }
-                            context.update(sign);
-                            return {
-                                success: true,
-                                valid: true,
-                                token: null,
-                                context,
-                                syntaxToken: property,
-                                errors: [],
-                            };
-                        }
-                        if (
-                        // inlined: arena.typeOf(sign)
-                        arena.dataTypes[sign] === EnumToken.Add ||
-                            // inlined: arena.typeOf(sign)
-                            arena.dataTypes[sign] === EnumToken.NextSiblingCombinatorTokenType ||
-                            // inlined: arena.typeOf(sign)
-                            arena.dataTypes[sign] === EnumToken.Sub) {
-                            token = context.peek(2);
-                            success =
-                                // inlined: arena.typeOf(token)
-                                arena.dataTypes[token] === EnumToken.NumberTokenType &&
-                                    Number.isInteger(arena.numericValue[token]);
-                            if (success) {
-                                context.update(token);
-                                return {
-                                    success: true,
-                                    valid: true,
-                                    token: null,
-                                    context,
-                                    syntaxToken: property,
-                                    errors: [],
-                                };
-                            }
-                        }
-                    }
-                    break;
-                }
-                if (
-                // inlined: arena.typeOf(token)
-                arena.dataTypes[token] === EnumToken.DimensionTokenType &&
-                    arena.resolveString(arena.unit[token]) === "n") {
-                    success = Number.isInteger(arena.numericValue[token]);
-                    token = context.peek(1);
-                    if (token == null) {
-                        break;
-                    }
-                    if (arena.dataTypes[token] === EnumToken.NumberTokenType) {
-                        // `2n+1`, `-2n -0`: the sign is a part of the number
-                        if (Number.isInteger(arena.numericValue[token])) {
-                            context.next();
-                        }
-                        else {
-                            success = false;
-                        }
-                        break;
-                    }
-                    if (arena.dataTypes[token] === EnumToken.NextSiblingCombinatorTokenType) {
-                        arena.dataTypes[token] = EnumToken.Add;
-                    }
-                    token = context.peek(2);
-                    if (
-                    // inlined: arena.typeOf(token)
-                    arena.dataTypes[token] === EnumToken.NumberTokenType &&
-                        Number.isInteger(arena.numericValue[token])) {
-                        success = true;
-                        context.next();
-                        context.next();
-                    }
-                    break;
-                }
+                success = false;
             }
             break;
         case "quote":

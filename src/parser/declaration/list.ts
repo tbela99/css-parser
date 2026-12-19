@@ -1,4 +1,4 @@
-import { isWildCardType } from "../../syntax/constants.ts";
+import { isGenericLightDark, isImageConstant, isWildCardType } from "../../syntax/constants.ts";
 import type {
     AstDeclaration,
     AstNode,
@@ -278,7 +278,8 @@ export type ComputedDeclarations = number[] | null;
  */
 function hasWildCardFunction(arena: AstArena, declaration: AstNode): boolean {
     for (const token of arena.tokens(declaration)) {
-        if (isWildCardType(arena.dataTypes[token])) {
+        // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b))`
+        if (isWildCardType(arena.dataTypes[token]) || isGenericLightDark(arena, token)) {
             return true;
         }
     }
@@ -930,9 +931,10 @@ export class PropertyList {
                     continue;
                 }
 
+                // `none` is an identifier, or a constant that matches `<image>`: `background: none`
                 if (
                     none !== 0 ||
-                    type !== EnumToken.IdenTokenType ||
+                    (type !== EnumToken.IdenTokenType && !isImageConstant(arena, token)) ||
                     !equalsIgnoreCase("none", arena.resolveString(arena.stringValue[token]))
                 ) {
                     none = 0;
@@ -1105,7 +1107,7 @@ export class PropertyList {
             const node: AstNode = nodes[i];
 
             // the converted copy of a declaration that contains an hdr color is not removed, it does not override the
-            // declarations that precede it, see Features.HDR_COLORS
+            // declarations that precede it, see Features.LOWER_HDR_COLORS
             if (
                 arena.dataTypes[node] !== EnumToken.DeclarationNodeType ||
                 arena.flags[node] & (EnumAstNodeStatus.Invalid | EnumAstNodeStatus.Preserve)

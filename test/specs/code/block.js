@@ -64,7 +64,7 @@ border-left-color: red;
 `;
             return transform(file, {
                 minify: true,
-            }).then((result) => expect(result.code).equals(`.test input[type=text],a{border-color:gold red}`));
+            }).then((result) => expect(result.code).equals(`.test input[type=text],:is(.test input[type=text],a){border-color:gold red}`));
         });
 
         it("merge selectors #4", function () {
@@ -752,7 +752,7 @@ content: '\\21 now\\21';
             expect(result.code).equals(`.invisible-scrollbar::-webkit-scrollbar {
  display: none
 }
-.invisible-scrollbar:is(::-moz-range-thumb,:has(::-moz-range-thumb)) {
+.invisible-scrollbar::-moz-range-thumb,.invisible-scrollbar:has(::-moz-range-thumb) {
  display: none
 }`),
         );
@@ -775,7 +775,7 @@ content: '\\21 now\\21';
 `;
         return transform(file, { features: Features.DEFAULT | Features.EXPAND_NESTING_RULES }).then((result) =>
             expect(result.code).equals(
-                `.invisible-scrollbar:is(::-moz-range-thumb,:has(::-moz-range-thumb)){display:none}`,
+                `.invisible-scrollbar::-moz-range-thumb,.invisible-scrollbar:has(::-moz-range-thumb){display:none}`,
             ),
         );
     });
@@ -975,7 +975,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(2n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-2n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );
@@ -988,7 +988,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(2n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-2n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );
@@ -1001,7 +1001,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(2n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-2n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );
@@ -1014,7 +1014,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(2n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-2n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );
@@ -1027,7 +1027,7 @@ content: '\\21 now\\21';
         return transform(file, {
             beautify: true,
         }).then((result) =>
-            expect(result.code).equals(`.table tr:nth-child(n of li.list-group-item) {
+            expect(result.code).equals(`.table tr:nth-child(-n of li.list-group-item) {
  background-color: #f2f2f2
 }`),
         );
@@ -1045,7 +1045,7 @@ content: '\\21 now\\21';
             beautify: true,
         }).then((result) =>
             expect(result.code).equals(`.markdown-body kbd {
- background: #fff url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3e%3cpath fill='%2328a745' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e")center right 1.75rem/calc(.75em + .375rem)calc(.75em + .375rem)no-repeat
+ background: #fff url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3e%3cpath fill='%2328a745' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e") center right 1.75rem/calc(.75em + .375rem) calc(.75em + .375rem) no-repeat
 }`),
         );
     });
@@ -1530,7 +1530,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
         return transform(options).then((result) =>
             expect(result.code).equals(`button {
  color: #c84528;
- color: #95534b;
+ color: #95594b;
  color: grey;
  color: #d700a280;
  color: #1c5470;
@@ -1565,7 +1565,7 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
         return transform(options).then((result) =>
             expect(result.code).equals(`button {
  color: color(srgb .78255 .272052 .15745);
- color: color(srgb .5852 .32384 .2948);
+ color: color(srgb .5852 .34804 .2948);
  color: color(srgb .5 .5 .5);
  color: color(srgb .843871 -.026576 .636172/50%);
  color: color(srgb .11 .33 .44);

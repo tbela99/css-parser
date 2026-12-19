@@ -2,17 +2,22 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
 import { EnumToken } from '../../ast/types.js';
 import { trimArray } from '../../validation/match.js';
 import { tokensfuncDefMap, isFunctionDefType } from '../../syntax/constants.js';
+import { matchOperatorFunction } from './at-rule-generic.js';
 import { parseMediaqueryList } from './at-rule-media.js';
 import { parseAtRuleSupportSyntax } from './at-rule-support.js';
 
 function matchAtRuleWhenElseSyntax(arena, stream, context, options = {}) {
+    const operatorError = matchOperatorFunction(arena, stream, options);
+    if (operatorError != null) {
+        return { success: false, errors: [operatorError] };
+    }
     const tokens = [];
     const stack = [];
     let i = 0;

@@ -2,12 +2,12 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken, ColorType } from '../ast/types.js';
 import { validationUnits, pseudoElements, containerFunc, urlFunc, gridTemplateFunc, imageFunc, timelineFunc, supportFunc, timingFunc, colorsFunc, mathFuncs, transformFunctions, whenElseFunc, wildCardFuncs, attrFuncs } from '../syntax/constants.js';
-import { isNewLine, isWhiteSpace, isLetter, isIdentStart, isDigit, isIdentCodepoint, isNonPrintable, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
+import { isNewLine, isWhiteSpace, isLetter, isIdentStart, isDigit, escapeEndInCodes, isIdentCodepoint, isNonPrintable, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
 import { SourceFile } from './source.js';
 import { getStreamSize, isCssInput, toCodeUnits } from './input.js';
 import { hashRangeLower, lowerAscii } from './utils/codes.js';
@@ -635,11 +635,11 @@ function isHexDigit(codepoint) {
 }
 /**
  * true if the character may follow a numeric token: the end of the stream, a whitespace, `)`, `;`, `!`
- * (`0!important`), `}`, `/`, `*`, `,`, and `+` after a dimension (`2n+1`)
+ * (`0!important`), `}`, `/`, `*`, `,`, `+` (`2n+1`), `[` and `]` (`100px[a]`), `<`, `>` and `=` (`400px>width`), and
+ * the other delimiters that follow a name
  * @param codepoint
- * @param isDimension
  */
-function isNumericTokenEnd(codepoint, isDimension) {
+function isNumericTokenEnd(codepoint) {
     return (
     // eof
     codepoint === undefined ||
@@ -652,7 +652,17 @@ function isNumericTokenEnd(codepoint, isDimension) {
         codepoint === 47 /* TokenMap.SLASH */ ||
         codepoint === 42 /* TokenMap.STAR */ ||
         codepoint === 44 /* TokenMap.COMMA */ ||
-        (isDimension && codepoint === 43 /* TokenMap.PLUS */));
+        codepoint === 43 /* TokenMap.PLUS */ ||
+        codepoint === 91 /* TokenMap.LEFT_BRACKETS */ ||
+        codepoint === 93 /* TokenMap.RIGHT_BRACKETS */ ||
+        codepoint === 60 /* TokenMap.LOWERTHAN */ ||
+        codepoint === 62 /* TokenMap.GREATERTHAN */ ||
+        codepoint === 61 /* TokenMap.EQUALS */ ||
+        codepoint === 58 /* TokenMap.COLON */ ||
+        codepoint === 124 /* TokenMap.PIPE */ ||
+        codepoint === 126 /* TokenMap.TILDA */ ||
+        codepoint === 94 /* TokenMap.CARET */ ||
+        codepoint === 36 /* TokenMap.DOLLAR */);
 }
 /**
  * the parse info of a css input: the input is converted to code units, see {@link Tokenizer.load}. a stream is read
@@ -822,6 +832,12 @@ class Tokenizer {
      */
     get sourceId() {
         return this.parseInfo.source.id;
+    }
+    /**
+     * the source file being tokenized
+     */
+    get sourceFile() {
+        return this.parseInfo.source;
     }
     /**
      * length of the css input, in code units. 0 when the input is a stream
@@ -1022,8 +1038,8 @@ class Tokenizer {
     /**
      * consume number, dimension, or percentage. the number is `[+-]? digits? [. digits]? [(e|E) [+-]? digits]?`:
      * `1.5e2`, `1e-3`, `.5e1`. the exponent requires a digit: `2em` is the number `2` and the unit `em`.
-     * the token is followed by the end of the stream, a whitespace, `)`, `;`, `!`, `}`, `/`, `*`, `,` (and `+` after
-     * a dimension: `2n+1`): otherwise it is not a numeric token
+     * the token is followed by the end of the stream, a whitespace or a delimiter, see {@link isNumericTokenEnd}:
+     * otherwise it is not a numeric token
      * @param parseInfo
      * @returns the length of the token, 0 if it is not a numeric token
      */
@@ -1073,7 +1089,7 @@ class Tokenizer {
         // percentage
         if (codepoint === 37 /* TokenMap.PERCENTAGE */) {
             const slice = position;
-            if (!isNumericTokenEnd(codes[++position], false)) {
+            if (!isNumericTokenEnd(codes[++position])) {
                 return 0;
             }
             this.slice = slice;
@@ -1089,7 +1105,7 @@ class Tokenizer {
                     break;
                 }
             }
-            if (!isNumericTokenEnd(codes[position], true)) {
+            if (!isNumericTokenEnd(codes[position])) {
                 return 0;
             }
             this.slice = slice;
@@ -1097,7 +1113,7 @@ class Tokenizer {
             return position - offset;
         }
         // number
-        return isNumericTokenEnd(codepoint, false) ? position - offset : 0;
+        return isNumericTokenEnd(codepoint) ? position - offset : 0;
     }
     /**
      *
@@ -1135,7 +1151,7 @@ class Tokenizer {
     /**
      * consume the code points of a name: the ident code points and the escapes. the name ends with the end of the
      * stream, a whitespace, or a delimiter (`:`, `{`, `}`, `(`, `)`, `[`, `]`, `;`, `!`, `/`, `#`, `*`, `=`, `~`,
-     * `|`, `^`, `$`, `,`, `>`, `.`, `+`)
+     * `|`, `^`, `$`, `,`, `<`, `>`, `.`, `+`)
      * @param parseInfo
      * @param position the position of the first code point to consume
      * @param offset the position of the start of the token
@@ -1157,6 +1173,13 @@ class Tokenizer {
                     codepoint === 0x2028 ||
                     codepoint === 0x2029) {
                     return 0;
+                }
+                // `\\31 0`: the whitespace that follows the hexadecimal digits is a part of the escape
+                if (isHexDigit(codepoint)) {
+                    position = escapeEndInCodes(parseInfo.codes, position) + 1;
+                    // the whitespace may be a new line
+                    this.identNonAscii = true;
+                    continue;
                 }
                 position += 2;
                 continue;
@@ -1187,9 +1210,12 @@ class Tokenizer {
                     case 94 /* TokenMap.CARET */:
                     case 36 /* TokenMap.DOLLAR */:
                     case 44 /* TokenMap.COMMA */:
+                    case 60 /* TokenMap.LOWERTHAN */:
                     case 62 /* TokenMap.GREATERTHAN */:
                     case 46 /* TokenMap.DOT */:
                     case 43 /* TokenMap.PLUS */:
+                    // `b&`, `.b&`
+                    case 38 /* TokenMap.AMPERSAND */:
                         return position - offset;
                 }
                 if (codepoint === undefined || isWhiteSpace(codepoint)) {
@@ -1256,15 +1282,16 @@ class Tokenizer {
         if (charCode === 34 /* TokenMap.DOUBLE_QUOTE */ || charCode === 39 /* TokenMap.SINGLE_QUOTE */) {
             return this.consumeStringAsURLToken(parseInfo);
         }
-        do {
-            this.advanceCode(parseInfo);
-            // inlined: this.peekCharCode(parseInfo)
-            charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
-        } while (
+        while (
         // !(value === "/" && this.match(parseInfo, "/*") &&
         charCode !== 41 /* TokenMap.RIGHT_PARENTHESIS */ &&
             !isWhiteSpace(charCode) &&
-            parseInfo.currentPosition < endPosition);
+            parseInfo.currentPosition < endPosition) {
+            // an escaped character: `url(a\\)b.png)`
+            this.advance(parseInfo, charCode === 92 /* TokenMap.REVERSE_SOLIDUS */ ? 2 : 1);
+            // inlined: this.peekCharCode(parseInfo)
+            charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
+        }
         if (charCode !== 41 /* TokenMap.RIGHT_PARENTHESIS */) {
             let k = 1;
             while (k < endPosition) {
@@ -1715,8 +1742,13 @@ class Tokenizer {
      */
     isURLToken(parseInfo) {
         let i = parseInfo.position - parseInfo.offset;
+        const end = parseInfo.currentPosition - parseInfo.offset;
         let c;
-        while (++i < parseInfo.currentPosition) {
+        // the whitespace before the url
+        while (i < end && isWhiteSpace(parseInfo.codes[i])) {
+            i++;
+        }
+        for (; i < end; i++) {
             c = parseInfo.codes[i];
             // single quote or double quote or start parenthesis or close parenthesis
             if (isNonPrintable(c) || c === 0x27 || c === 0x22 || c === 0x28 || c === 0x29) {
@@ -1725,12 +1757,12 @@ class Tokenizer {
             // valid escape
             if (c === 92 /* TokenMap.REVERSE_SOLIDUS */) {
                 i++;
-                if (i >= parseInfo.currentPosition) {
+                if (i >= end) {
                     return false;
                 }
                 c = parseInfo.codes[i];
                 // c is not '\n' or '\r' or '\f'
-                if (c === 0x6e || c === 0x72 || c === 0x66) {
+                if (c === 0x0a || c === 0x0d || c === 0x0c) {
                     return false;
                 }
                 continue;
@@ -1740,7 +1772,7 @@ class Tokenizer {
                 break;
             }
         }
-        return i === parseInfo.currentPosition;
+        return i === end;
     }
     done() {
         return this.typ === EnumToken.EOF;
@@ -1950,16 +1982,16 @@ class Tokenizer {
                     return this.makeToken(parseInfo, EnumToken.EndParensTokenType);
                 // '['
                 case 91 /* TokenMap.LEFT_BRACKETS */:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.AttrStartTokenType);
                 // ']'
                 case 93 /* TokenMap.RIGHT_BRACKETS */:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.AttrEndTokenType);
                 case 59 /* TokenMap.SEMICOLON */:
@@ -2088,6 +2120,10 @@ class Tokenizer {
                     if (!this.match(parseInfo, "/*")) {
                         this.skip(parseInfo, 1);
                         return this.makeToken(parseInfo, getSymbolHint(parseInfo, parseInfo.position - parseInfo.offset, parseInfo.currentPosition - parseInfo.offset));
+                    }
+                    // the characters that precede the comment are a token: `!/**/important`
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
                     }
                     this.skip(parseInfo, 2);
                     while ((charCode = this.advanceCode(parseInfo)) === charCode) {

@@ -1,5 +1,4 @@
 import { ColorType, EnumAstNodeStatus, SyntaxLoweredEnum, Features } from "../../../dist/ast/types.js";
-import { lowerHdrColors } from "../../../dist/parser/lowering.js";
 import { resolveFeatures } from "../../../dist/parser/feature-options.js";
 import { minify } from "../../../dist/ast/minify.js";
 import { epsilon, hdrColorTypes, hdrConversionColorType } from "../../../dist/syntax/constants.js";
@@ -309,8 +308,8 @@ export function run(describe, expect, it, transform, parse, render) {
             expect((await transform(`a { color: color-mix(in oklch, white, blue) }`)).code).equals("a{color:#74a3ff}");
         });
 
-        it("the hdr colors are converted with Features.HDR_COLORS #18", async function () {
-            const options = { features: Features.DEFAULT | Features.HDR_COLORS };
+        it("the hdr colors are converted with Features.LOWER_HDR_COLORS #18", async function () {
+            const options = { features: Features.DEFAULT | Features.LOWER_HDR_COLORS };
 
             // the copy is inserted before the declaration, its hdr colors are converted to xyz-d65
             expect((await transform("a { color: color(rec2100-pq .58 .58 .58) }", options)).code).equals(
@@ -331,7 +330,7 @@ export function run(describe, expect, it, transform, parse, render) {
             expect(
                 (
                     await transform("a { .b { color: jzczhz(.2 .1 30) } }", {
-                        features: Features.DEFAULT | Features.HDR_COLORS | Features.EXPAND_NESTING_RULES,
+                        features: Features.DEFAULT | Features.LOWER_HDR_COLORS | Features.EXPAND_NESTING_RULES,
                     })
                 ).code,
             ).equals("a .b{color:color(xyz .92135697 .64897042 .44803775);color:jzczhz(.2 .1 30)}");
@@ -353,7 +352,7 @@ export function run(describe, expect, it, transform, parse, render) {
             expect(
                 (
                     await transform("a { color: color(rec2100-pq .58 .58 .58) }", {
-                        features: Features.DEFAULT | Features.HDR_COLORS,
+                        features: Features.DEFAULT | Features.LOWER_HDR_COLORS,
                         hdrColorType: ColorType.OKLCH,
                         convertColor: ColorType.HEX,
                     })
@@ -362,17 +361,17 @@ export function run(describe, expect, it, transform, parse, render) {
             expect(
                 (
                     await transform("a { color: color(rec2100-pq .58 .58 .58) }", {
-                        features: Features.DEFAULT | Features.HDR_COLORS,
+                        features: Features.DEFAULT | Features.LOWER_HDR_COLORS,
                         hdrColorType: ColorType.HEX,
                     })
                 ).code,
             ).equals("a{color:#fefefe;color:color(rec2100-pq .58 .58 .58)}");
         });
 
-        it("the converted copy is flagged, it is not removed or copied again #20", async function () {
-            const result = await parse("a { color: jzazbz(.2 .01 -.02) }", {
-                features: Features.DEFAULT | Features.HDR_COLORS,
-            });
+        it("the converted copy is rendered, it is not inserted in the ast #20", async function () {
+            const options = { features: Features.DEFAULT | Features.LOWER_HDR_COLORS };
+            const expected = "a{color:color(xyz .75816594 .74222483 .99478721);color:jzazbz(.2 .01 -.02)}";
+            const result = await parse("a { color: jzazbz(.2 .01 -.02) }", options);
             const arena = result.arena;
             const rule = arena.firstChild[result.ast];
             const declarations = () => {
@@ -384,35 +383,38 @@ export function run(describe, expect, it, transform, parse, render) {
 
                 return list;
             };
-            const [copy, declaration] = declarations();
+            const [declaration] = declarations();
 
-            expect(arena.flags[copy] & EnumAstNodeStatus.Preserve).not.equals(0);
-            // the converted color is not converted again
-            expect(arena.flags[arena.firstToken[copy]] & EnumAstNodeStatus.ColorFallback).not.equals(0);
-            expect(arena.flags[copy] & EnumAstNodeStatus.HdrColor).equals(0);
-            // the declaration is lowered once by this feature
+            expect(declarations().length).equals(1);
             expect(arena.flags[declaration] & EnumAstNodeStatus.HdrColor).not.equals(0);
-            expect(arena.flags[declaration] & SyntaxLoweredEnum.HdrColorLowered).not.equals(0);
-            expect(arena.flags[copy] & SyntaxLoweredEnum.HdrColorLowered).equals(0);
-            // the flags are not part of the state of the node
-            expect(arena.flags[declaration] & EnumAstNodeStatus.StateMask).equals(
-                arena.flags[copy] & EnumAstNodeStatus.StateMask,
-            );
 
-            // the hdr colors are not converted: the declaration is not lowered
-            const kept = await parse("a { color: jzazbz(.2 .01 -.02) }");
-            const node = kept.arena.firstChild[kept.arena.firstChild[kept.ast]];
+            // each render renders the copy once: the ast is not changed
+            expect(render(arena, result.ast, options).code).equals(expected);
+            expect(render(arena, result.ast, options).code).equals(expected);
+            expect(declarations()).deep.equals([declaration]);
 
-            expect(kept.arena.flags[node] & EnumAstNodeStatus.HdrColor).not.equals(0);
-            expect(kept.arena.flags[node] & SyntaxLoweredEnum.HdrColorLowered).equals(0);
-
-            // the ast is lowered again: the copy is not copied again
-            lowerHdrColors(arena, result.ast);
-            expect(declarations()).deep.equals([copy, declaration]);
-
-            // the ast is minified again: the copy is not removed as a duplicate declaration
+            // the ast is minified again: the copy is still rendered once
             minify(arena, result.ast, { features: Features.DEFAULT }, true, [], false);
-            expect(declarations()).deep.equals([copy, declaration]);
+            expect(render(arena, result.ast, options).code).equals(expected);
+
+            // without the feature, the copy is not rendered
+            expect(render(arena, result.ast, { features: Features.DEFAULT }).code).equals("a{color:jzazbz(.2 .01 -.02)}");
+
+            // the copy is rendered with the source maps and with the beautified output
+            expect(render(arena, result.ast, { ...options, sourcemap: true }).code).equals(expected);
+            expect(render(arena, result.ast, { ...options, beautify: true }).code).equals(
+                "a {\n color: color(xyz .75816594 .74222483 .99478721);\n color: jzazbz(.2 .01 -.02)\n}",
+            );
+        });
+
+        it("Features.HDR_COLORS is a deprecated alias of Features.LOWER_HDR_COLORS #29", async function () {
+            expect(Features.HDR_COLORS).equals(Features.LOWER_HDR_COLORS);
+            // the name of the value is the new name
+            expect(Features[Features.LOWER_HDR_COLORS]).equals("LOWER_HDR_COLORS");
+            // the alias still converts the hdr colors
+            expect((await transform("a { color: jzazbz(.2 .01 -.02) }", { features: Features.DEFAULT | Features.HDR_COLORS })).code).equals(
+                "a{color:color(xyz .75816594 .74222483 .99478721);color:jzazbz(.2 .01 -.02)}",
+            );
         });
 
         it("the deprecated options are reported in the errors of the result #22", async function () {
@@ -551,7 +553,7 @@ export function run(describe, expect, it, transform, parse, render) {
         });
 
         it("the color-mix() of hdr colors is lowered #26", async function () {
-            const options = { beautify: false, features: Features.DEFAULT | Features.HDR_COLORS };
+            const options = { beautify: false, features: Features.DEFAULT | Features.LOWER_HDR_COLORS };
 
             expect(
                 (await transform("a { color: color-mix(in xyz-d65, jzazbz(.2 .01 -.02), red) }", options)).code,
@@ -573,13 +575,19 @@ export function run(describe, expect, it, transform, parse, render) {
     border-color: var(--accent);
     & .title { margin-top: 1px; margin-left: 1px; margin-right: 1px; margin-bottom: 1px }
 }`,
-                { features: Features.ALL & ~Features.EXPAND_NESTING_RULES },
+                { features: (Features.ALL | Features.LOWER_HDR_COLORS) & ~Features.EXPAND_NESTING_RULES },
             );
 
             expect(result.code).equals(
                 ".card{margin:0 8px 0 0;border-color:color(xyz .9442113 .99342986 1.08190249);border-color:color(rec2100-pq .58 .58 .58);& .title{margin:1px}}",
             );
             expect(result.errors).deep.equals([]);
+
+            // the hdr colors are opt-in: Features.ALL does not convert them
+            expect(Features.ALL & Features.LOWER_HDR_COLORS).equals(0);
+            expect((await transform("a { color: jzazbz(.2 .01 -.02) }", { features: Features.ALL })).code).equals(
+                "a{color:jzazbz(.2 .01 -.02)}",
+            );
 
             // the default features: the shorthands and the math functions are computed, the nesting is kept
             expect((await transform(".a { margin: 0 calc(2 * 4px) 0 0; & .b { color: red } }")).code).equals(

@@ -42,10 +42,6 @@ export class SourceMap {
     private keys: Set<string> = new Set();
 
     /**
-     * Last location
-     */
-    private lastLocation: { ln: number; col: number } | null = null;
-    /**
      * Version
      * @private
      */
@@ -70,16 +66,15 @@ export class SourceMap {
     private readonly sources: Array<string | null> = [];
 
     /**
-     * Map
+     * the segments of the generated lines: `[column]` or `[column, source, line, column]`. the positions are absolute and
+     * start at 0, they are encoded as deltas by {@link toJSON}
      * @private
-     *
      */
     private map: Map<number, number[][]> = new Map();
 
     /**
-     * Map
+     * the segments sorted by generated column, see {@link computePositions}
      * @private
-     *
      */
     private reverseMap: Map<number, number[][]> = new Map();
 
@@ -105,20 +100,13 @@ export class SourceMap {
     constructor(sourcemaps?: SourceMapObject | string) {
         if (typeof sourcemaps === "string") {
             if (sourcemaps.startsWith("data:")) {
-                let encoding: string = "";
-                let offset: number = sourcemaps.indexOf(",") + 1;
+                const offset: number = sourcemaps.indexOf(",") + 1;
+                const data: string = sourcemaps.slice(offset);
 
-                if (offset === 0) {
-                    offset = sourcemaps.lastIndexOf(";") + 1;
-                } else {
-                    encoding = sourcemaps.slice(sourcemaps.lastIndexOf(";") + 1, offset - 1);
-                }
-
-                if (encoding === "base64") {
-                    sourcemaps = atob(sourcemaps.slice(offset));
-                } else {
-                    sourcemaps = decodeURIComponent(sourcemaps.slice(offset));
-                }
+                sourcemaps = sourcemaps.slice(0, offset).endsWith(";base64,")
+                    ? // atob() returns the bytes of the utf-8 text
+                      new TextDecoder().decode(Uint8Array.from(atob(data), (chr: string): number => chr.charCodeAt(0)))
+                    : decodeURIComponent(data);
             }
 
             sourcemaps = JSON.parse(sourcemaps) as SourceMapObject;
@@ -127,22 +115,46 @@ export class SourceMap {
         if (sourcemaps != null) {
             this.sources = sourcemaps.sources?.slice() ?? [];
             this.sourcesContent = sourcemaps.sourcesContent?.slice() ?? [];
-            const decodedMappings = sourcemaps.mappings
-                .split(";")
-                // @ts-ignore
-                .map((mapping) => mapping.split(",").map((mapping) => decode(mapping))) as number[][][];
+            // the ids of the sources added later follow the sources of the input source map
+            this.sourcesMap = this.sources.map((): number => -1);
 
-            this.line = decodedMappings.length - 1;
+            const lines: string[] = sourcemaps.mappings.split(";");
+            // the fields are relative to the previous segment, across the lines
+            let source: number = 0;
+            let ln: number = 0;
+            let col: number = 0;
 
-            for (let index = 0; index < decodedMappings.length; index++) {
-                if (
-                    decodedMappings[index].length === 0 ||
-                    (decodedMappings[index].length === 1 && decodedMappings[index][0].length === 0)
-                ) {
-                    continue;
+            this.line = lines.length - 1;
+
+            for (let index: number = 0; index < lines.length; index++) {
+                // the generated column is relative to the previous segment of the line
+                let column: number = 0;
+                const segments: number[][] = [];
+
+                for (const mapping of lines[index].split(",")) {
+                    const segment: number[] = decode(mapping);
+
+                    if (segment.length === 0) {
+                        continue;
+                    }
+
+                    column += segment[0];
+
+                    if (segment.length < 4) {
+                        segments.push([column]);
+                        continue;
+                    }
+
+                    source += segment[1];
+                    ln += segment[2];
+                    col += segment[3];
+                    // the names (fifth field) are not used
+                    segments.push([column, source, ln, col]);
                 }
 
-                this.map.set(index, decodedMappings[index]);
+                if (segments.length > 0) {
+                    this.map.set(index, segments);
+                }
             }
 
             this.computePositions();
@@ -174,7 +186,10 @@ export class SourceMap {
     add(maps: Array<[newLine: number, newColumn: number, srcId: number, ln: number, col: number]>): void {
         let srcIndex: number;
 
-        for (let [newLine, newColumn, srcId, ln, col] of maps as Array<[number, number, number, number, number]>) {
+        // the positions are computed again by find()
+        this.reverseMap.clear();
+
+        for (const [newLine, newColumn, srcId, ln, col] of maps as Array<[number, number, number, number, number]>) {
             const key = `${srcId}:${ln}:${col}:${newLine}:${newColumn}`;
 
             if (this.keys.has(key)) {
@@ -184,7 +199,6 @@ export class SourceMap {
             this.keys.add(key);
 
             const line: number = newLine - 1;
-            let record: number[];
 
             if (line > this.line) {
                 this.line = line;
@@ -196,25 +210,14 @@ export class SourceMap {
                 throw new Error(`Source file ${srcId} not added to sourcemap`);
             }
 
-            if (!this.map.has(line)) {
-                record = [Math.max(0, newColumn - 1), srcIndex, ln - 1, col - 1];
+            const record: number[] = [Math.max(0, newColumn - 1), srcIndex, ln - 1, col - 1];
+            const records: number[][] | undefined = this.map.get(line);
 
+            if (records === undefined) {
                 this.map.set(line, [record]);
             } else {
-                const arr: number[][] = this.map.get(line) as number[][];
-
-                record = [Math.max(0, newColumn - 1) - arr[0][0], srcIndex - arr[0][1], ln - 1, col - 1];
-                arr.push(record);
+                records.push(record);
             }
-
-            if (this.lastLocation != null) {
-                record[2] -= this.lastLocation.ln - 1;
-                record[3] -= this.lastLocation.col - 1;
-            }
-
-            this.lastLocation ??= { ln, col };
-            this.lastLocation.ln = ln;
-            this.lastLocation.col = col;
         }
     }
 
@@ -223,62 +226,12 @@ export class SourceMap {
      */
     computePositions(): void {
         this.reverseMap.clear();
-        let sourceFileIndex: number = 0; // second field
-        let sourceCodeLine: number = 0; // third field
-        let sourceCodeColumn: number = 0; // fourth field
-        // let nameIndex: number = 0; // fifth field
-        let generatedCodeColumn: number;
-        let result: number[];
 
-        // mappings to original source
-        for (let [i, line] of this.map.entries()) {
-            if (line.length === 0 || (line.length === 1 && line[0].length === 0)) {
-                continue;
-            }
-
-            generatedCodeColumn = line[0][0]; // first field - reset each time
-
-            line = line
-                .map((segment: number[], index: number, array: number[][]) => {
-                    if (segment.length === 0) {
-                        return [];
-                    }
-
-                    generatedCodeColumn = index === 0 ? segment[0] : segment[0] + array[0][0];
-
-                    result = [generatedCodeColumn];
-
-                    if (segment.length <= 1) {
-                        return result;
-                    }
-
-                    sourceFileIndex = index === 0 ? segment[1] : segment[1] + array[0][1];
-                    sourceCodeLine += segment[2];
-                    sourceCodeColumn += segment[3];
-
-                    result.push(sourceFileIndex, sourceCodeLine, sourceCodeColumn);
-
-                    // nameIndex not needed
-                    // if (segment.length === 5) {
-                    //     nameIndex += segment[4];
-                    //     result.push(nameIndex);
-                    // }
-
-                    return result;
-                })
-                .sort((a, b) => {
-                    if (a[1] !== b[1]) {
-                        return a[1] - b[1];
-                    }
-
-                    return a[0] - b[0];
-                });
-
-            if (line.length === 0 || (line.length === 1 && line[0].length === 0)) {
-                continue;
-            }
-
-            this.reverseMap.set(i, line);
+        for (const [line, segments] of this.map.entries()) {
+            this.reverseMap.set(
+                line,
+                segments.slice().sort((a: number[], b: number[]): number => a[0] - b[0]),
+            );
         }
     }
 
@@ -300,7 +253,8 @@ export class SourceMap {
         const result: Array<[string | null, number, number, string | null]> = [];
 
         for (const record of this.reverseMap.get(line)!) {
-            if (record.length === 0 || record[0] < column) {
+            // a segment without source does not have an original position
+            if (record.length === 1 || record[0] < column) {
                 continue;
             }
             if (record[0] > column) {
@@ -331,20 +285,36 @@ export class SourceMap {
      */
     toJSON(): SourceMapObject {
         const mappings: string[] = [];
+        // the fields are relative to the previous segment, across the lines
+        let source: number = 0;
+        let ln: number = 0;
+        let col: number = 0;
 
-        let i: number = 0;
+        if (this.reverseMap.size === 0) {
+            this.computePositions();
+        }
 
-        for (; i <= this.line; i++) {
-            if (!this.map.has(i)) {
-                mappings.push("");
-            } else {
-                mappings.push(
-                    (<number[][]>this.map.get(i)).reduce(
-                        (acc, curr) => acc + (acc === "" ? "" : ",") + encode(curr),
-                        "",
-                    ),
-                );
+        for (let i: number = 0; i <= this.line; i++) {
+            // the generated column is relative to the previous segment of the line
+            let column: number = 0;
+            let line: string = "";
+
+            for (const segment of this.reverseMap.get(i) ?? []) {
+                const fields: number[] = [segment[0] - column];
+
+                column = segment[0];
+
+                if (segment.length > 1) {
+                    fields.push(segment[1] - source, segment[2] - ln, segment[3] - col);
+                    source = segment[1];
+                    ln = segment[2];
+                    col = segment[3];
+                }
+
+                line += (line === "" ? "" : ",") + encode(fields);
             }
+
+            mappings.push(line);
         }
 
         return {

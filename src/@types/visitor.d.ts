@@ -69,7 +69,11 @@ export declare type GenericVisitorAstNodeSyncHandlerMap<T> =
            * the handlers, by name
            */
           handler: Record<string, GenericVisitorSyncHandler<T>>;
-      };
+      }
+    /**
+     * several handlers for the key: `{ Declaration: [handler, { type: WalkerEvent.Enter, handler }] }`
+     */
+    | GenericVisitorAstNodeSyncHandlerMap<T>[];
 
 /**
  * Generic visitor handler
@@ -631,6 +635,10 @@ export declare type VisitorSyncTokenMap = {
      */
     LineNamesTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.ImageTokenType}: a constant that matches `<image>` (`none`)
+     */
+    ImageTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
@@ -766,6 +774,10 @@ export declare type VisitorSyncTokenMap = {
      * visitor of {@link EnumToken.ImageFunc}: alias for image function token type
      */
     ImageFunc?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Image}: alias for image token type
+     */
+    Image?: GenericVisitorAstNodeSyncHandlerMap<Token> | GenericVisitorAstNodeSyncHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.CommentNodeType}: alias for comment node type
      */
@@ -979,9 +991,20 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
     KeyframesAtRule?: GenericVisitorAstNodeSyncHandlerMap<AstKeyframesAtRule>;
 
     /**
-     * value visitor
+     * visits every token of the values: the values of the declarations, the preludes of the at-rules and their tokens
+     * (the arguments of the functions...). the nodes and the selectors are not visited
      */
-    Value?: GenericVisitorAstNodeSyncHandlerMap<Token>;
+    Value?:
+        | GenericVisitorSyncHandler<Token>
+        | {
+              /**
+               * when the handler is called: {@link WalkerEvent.Enter} (before the other handlers of the token) or
+               * {@link WalkerEvent.Leave} (after them)
+               */
+              type: WalkerEvent;
+              handler: GenericVisitorSyncHandler<Token>;
+          }
+        | Array<GenericVisitorSyncHandler<Token> | { type: WalkerEvent; handler: GenericVisitorSyncHandler<Token> }>;
 
 }
 
@@ -1020,7 +1043,11 @@ export declare type GenericVisitorAstNodeHandlerMap<T> =
            * the handlers, by name
            */
           handler: Record<string, GenericVisitorHandler<T>>;
-      };
+      }
+    /**
+     * several handlers for the key: `{ Declaration: [handler, { type: WalkerEvent.Enter, handler }] }`
+     */
+    | GenericVisitorAstNodeHandlerMap<T>[];
 
 /**
  * Generic visitor handler
@@ -1582,6 +1609,10 @@ export declare type VisitorTokenMap = {
      */
     LineNamesTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
+     * visitor of {@link EnumToken.ImageTokenType}: a constant that matches `<image>` (`none`)
+     */
+    ImageTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
      * visitor of {@link EnumToken.IfConditionTokenType}: if condition token
      */
     IfConditionTokenType?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
@@ -1717,6 +1748,10 @@ export declare type VisitorTokenMap = {
      * visitor of {@link EnumToken.ImageFunc}: alias for image function token type
      */
     ImageFunc?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
+    /**
+     * visitor of {@link EnumToken.Image}: alias for image token type
+     */
+    Image?: GenericVisitorAstNodeHandlerMap<Token> | GenericVisitorAstNodeHandlerMap<AstNode>;
     /**
      * visitor of {@link EnumToken.CommentNodeType}: alias for comment node type
      */
@@ -1930,9 +1965,20 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
     KeyframesAtRule?: GenericVisitorAstNodeHandlerMap<AstKeyframesAtRule>;
 
     /**
-     * value visitor
+     * visits every token of the values: the values of the declarations, the preludes of the at-rules and their tokens
+     * (the arguments of the functions...). the nodes and the selectors are not visited
      */
-    Value?: GenericVisitorAstNodeHandlerMap<Token>;
+    Value?:
+        | GenericVisitorHandler<Token>
+        | {
+              /**
+               * when the handler is called: {@link WalkerEvent.Enter} (before the other handlers of the token) or
+               * {@link WalkerEvent.Leave} (after them)
+               */
+              type: WalkerEvent;
+              handler: GenericVisitorHandler<Token>;
+          }
+        | Array<GenericVisitorHandler<Token> | { type: WalkerEvent; handler: GenericVisitorHandler<Token> }>;
 
 }
 
@@ -1965,6 +2011,18 @@ export interface ParsedVisitorHandlers {
      * post all visitors
      */
     postAllVisitorsHandlers?: Set<GenericVisitorHandler<Token>> | Set<GenericVisitorHandler<AstNode>>;
+    /**
+     * the visitors of the tokens of the values (`Value`)
+     */
+    valueVisitorsHandlers?: Set<GenericVisitorHandler<Token>>;
+    /**
+     * the visitors of the tokens of the values on enter (`Value: {type: WalkerEvent.Enter, handler}`)
+     */
+    preValueVisitorsHandlers?: Set<GenericVisitorHandler<Token>>;
+    /**
+     * the visitors of the tokens of the values on leave (`Value: {type: WalkerEvent.Leave, handler}`)
+     */
+    postValueVisitorsHandlers?: Set<GenericVisitorHandler<Token>>;
 }
 
 // the visitor maps list every token type name of EnumToken: a token type added to EnumToken and missing from the maps,

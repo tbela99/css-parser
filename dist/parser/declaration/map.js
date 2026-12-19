@@ -2,10 +2,10 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
-import { isWildCardType } from '../../syntax/constants.js';
+import { isImageConstant, isWildCardType, isGenericLightDark } from '../../syntax/constants.js';
 import { EnumToken } from '../../ast/types.js';
 import { renderValue } from '../../printer/render.js';
 import { matchesCalcType } from '../../validation/calc-type.js';
@@ -53,11 +53,14 @@ class ModelContext {
         return result;
     }
     /**
-     * the keyword of an identifier, lowercase. null if the token is not an identifier
+     * the keyword of an identifier or of a constant that matches `<image>` (`none`), lowercase. null if the token is
+     * not an identifier
      * @param token
      */
     keyword(token) {
-        return token !== undefined && this.arena.dataTypes[token] === EnumToken.IdenTokenType
+        // `none` is a constant that matches `<image>`: `background: none`
+        return token !== undefined &&
+            (this.arena.dataTypes[token] === EnumToken.IdenTokenType || isImageConstant(this.arena, token))
             ? this.arena.resolveString(this.arena.lowerStringId(this.arena.stringValue[token]))
             : null;
     }
@@ -143,14 +146,15 @@ class ModelContext {
     }
 }
 /**
- * true if a declaration contains var(), env(), if() or attr(): its value is computed when it is used
+ * true if a declaration contains var(), env(), if() or attr(), or `light-dark()` of generic arguments (see
+ * {@link isGenericLightDark}): its value is computed when it is used
  * @param arena
  * @param declaration
  */
 function isComputedLater(arena, declaration) {
     for (const token of arena.tokens(declaration)) {
         const type = arena.dataTypes[token];
-        if (isWildCardType(type) || type === EnumToken.ImportantTokenType) {
+        if (isWildCardType(type) || type === EnumToken.ImportantTokenType || isGenericLightDark(arena, token)) {
             return true;
         }
     }
@@ -1261,14 +1265,20 @@ class Grammar {
             }
             const value = this.minify(context, name, item.get(name));
             // a value of the longhand that is not a value of the shorthand: `font-width: 80%`, several values of a
-            // longhand of a single value (`border-width: 1px 2px`)
-            if ((value.length > 1 &&
-                !property.multiple &&
-                property.separator == null &&
-                property.modifiers == null &&
-                (property.box == null || property.box === false)) ||
-                !value.every((token) => this.accepts(context, name, token) ||
-                    (context.arena.dataTypes[token] === EnumToken.CommaTokenType && property.separator != null))) {
+            // longhand of a single value (`border-width: 1px 2px`). the initial value of a longhand is omitted, it is
+            // not matched: `grid-auto-rows: auto` in `grid: 1fr / 2fr` (`auto` is a track size of the template)
+            if (!(!property.required &&
+                !property.keepDefault &&
+                item.has(name) &&
+                this.isDefault(context, name, item.get(name)) &&
+                this.isOmitted(context, name, value, item)) &&
+                ((value.length > 1 &&
+                    !property.multiple &&
+                    property.separator == null &&
+                    property.modifiers == null &&
+                    (property.box == null || property.box === false)) ||
+                    !value.every((token) => this.accepts(context, name, token) ||
+                        (context.arena.dataTypes[token] === EnumToken.CommaTokenType && property.separator != null)))) {
                 return null;
             }
             values.set(name, value);

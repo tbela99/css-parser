@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { EnumToken, Features } from '../types.js';
@@ -229,7 +229,7 @@ class ExpandIfFeature {
     }
     static register(options) {
         // the deprecated option is read when the ast is minified directly
-        if ((options.features ?? Features.DEFAULT) & Features.IF_SYNTAX) {
+        if ((options.features ?? Features.DEFAULT) & Features.EXPAND_IF_SYNTAX) {
             // @ts-ignore
             options.featureList.push(new ExpandIfFeature());
         }

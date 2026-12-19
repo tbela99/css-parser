@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 /**
@@ -94,19 +94,17 @@ var EnumAstNodeStatus;
      */
     EnumAstNodeStatus[EnumAstNodeStatus["HdrPrecision"] = 8388608] = "HdrPrecision";
     /**
-     * a declaration whose value contains an hdr color, see {@link hdrColorTypes}: a converted copy is inserted before
-     * it when the hdr colors are converted (`Features.HDR_COLORS`)
+     * a declaration whose value contains an hdr color, see {@link hdrColorTypes}: a converted copy is rendered before
+     * it when the hdr colors are converted (`Features.LOWER_HDR_COLORS`)
      */
     EnumAstNodeStatus[EnumAstNodeStatus["HdrColor"] = 16777216] = "HdrColor";
     /**
-     * a color converted by the syntax lowering (`Features.HDR_COLORS`): it is not converted again when it is
+     * a color converted by the syntax lowering (`Features.LOWER_HDR_COLORS`): it is not converted again when it is
      * rendered (`convertColor`)
      */
     EnumAstNodeStatus[EnumAstNodeStatus["ColorFallback"] = 33554432] = "ColorFallback";
     /**
-     * a declaration that is preserved: it is not removed as a duplicate or an overridden declaration. the declarations
-     * inserted by the syntax lowering are preserved (the converted copy of a declaration that contains an hdr color,
-     * `Features.HDR_COLORS`)
+     * a declaration that is preserved: it is not removed as a duplicate or an overridden declaration
      */
     EnumAstNodeStatus[EnumAstNodeStatus["Preserve"] = 67108864] = "Preserve";
     /* bits 27 - 31: the syntax lowering features applied to the node, see SyntaxLoweredEnum */
@@ -701,6 +699,12 @@ var EnumToken;
      * the brackets are not tokens of the list: they are added when the token is rendered
      */
     EnumToken[EnumToken["LineNamesTokenType"] = 144] = "LineNamesTokenType";
+    /**
+     * image token type: a constant that matches `<image>`. `none`, the alternative of `<image>` (`<image> | none`):
+     * `background-image: none`, `light-dark(none, url(a.png))`. it is not a function, like a named color is a color. the
+     * images are the tokens of type {@link ImageTokenType} and {@link ImageFunctionTokenType}
+     */
+    EnumToken[EnumToken["ImageTokenType"] = 145] = "ImageTokenType";
     /* aliases */
     /**
      * alias for time token type
@@ -798,6 +802,10 @@ var EnumToken;
      * alias for image function token type
      */
     EnumToken[EnumToken["ImageFunc"] = 20] = "ImageFunc";
+    /**
+     * alias for image token type
+     */
+    EnumToken[EnumToken["Image"] = 145] = "Image";
     /**
      * alias for comment node type
      */
@@ -1116,7 +1124,7 @@ var MergeRulesEnum;
  * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
  *
  * // the default features and the hdr colors
- * await transform(css, {features: Features.DEFAULT | Features.HDR_COLORS});
+ * await transform(css, {features: Features.DEFAULT | Features.LOWER_HDR_COLORS});
  * // every feature but the nested rules, they are kept
  * await transform(css, {features: Features.ALL & ~Features.EXPAND_NESTING_RULES});
  * ```
@@ -1133,9 +1141,16 @@ var Features;
      */
     Features[Features["EXPAND_NESTING_RULES"] = 1] = "EXPAND_NESTING_RULES";
     /**
-     * convert the `if()` function into legacy syntax. replaces the deprecated option `expandIfSyntax`
+     * alias of {@link EXPAND_IF_SYNTAX}
+     *
+     * @deprecated use {@link EXPAND_IF_SYNTAX}
      */
     Features[Features["IF_SYNTAX"] = 2] = "IF_SYNTAX";
+    // declared after its alias: the name of the value (`Features[2]`) is `EXPAND_IF_SYNTAX`
+    /**
+     * convert the `if()` function into legacy syntax. replaces the deprecated option `expandIfSyntax`
+     */
+    Features[Features["EXPAND_IF_SYNTAX"] = 2] = "EXPAND_IF_SYNTAX";
     /**
      * evaluate the mixins and the custom functions. replaces the deprecated option `evaluateMixins`
      */
@@ -1145,10 +1160,18 @@ var Features;
      */
     Features[Features["REMOVE_PREFIXES"] = 8] = "REMOVE_PREFIXES";
     /**
-     * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
-     * declaration that contains an hdr color is inserted before it, for the browsers that do not support the hdr colors
+     * alias of {@link LOWER_HDR_COLORS}
+     *
+     * @deprecated use {@link LOWER_HDR_COLORS}
      */
     Features[Features["HDR_COLORS"] = 16] = "HDR_COLORS";
+    // declared after its alias: the name of the value (`Features[16]`) is `LOWER_HDR_COLORS`
+    /**
+     * convert the hdr colors (see {@link hdrColorTypes}) to {@link ParserOptions.hdrColorType}: a converted copy of each
+     * declaration that contains an hdr color is rendered before it, for the browsers that do not support the hdr colors.
+     * the copy is not inserted in the ast. opt-in: not part of {@link DEFAULT} nor of {@link ALL}
+     */
+    Features[Features["LOWER_HDR_COLORS"] = 16] = "LOWER_HDR_COLORS";
     /**
      * compute the math functions (`calc()`, `min()`, `clamp()`, ...). set by default. replaces the deprecated option
      * `computeCalcExpression`
@@ -1180,6 +1203,13 @@ var Features;
      */
     Features[Features["MINIFY_AST"] = 1024] = "MINIFY_AST";
     /**
+     * alias of {@link REMOVE_EMPTY_RULES}
+     *
+     * @deprecated use {@link REMOVE_EMPTY_RULES}
+     */
+    Features[Features["REMOVE_EMPTY"] = 2048] = "REMOVE_EMPTY";
+    // declared after its alias: the name of the value (`Features[2048]`) is `REMOVE_EMPTY_RULES`
+    /**
      * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
      * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
      */
@@ -1202,15 +1232,22 @@ var Features;
      */
     Features[Features["KEEP_MIXINS"] = 16384] = "KEEP_MIXINS";
     /**
+     * replace the custom media queries (`@custom-media`) with their value: `@custom-media --modern (color), (hover);
+     * @media (--modern) and (width > 1024px)` is `@media ((color) or (hover)) and (width > 1024px)`. the custom media
+     * queries that are replaced are replaced with a comment, the invalid custom media queries are not replaced
+     */
+    Features[Features["INLINE_CUSTOM_MEDIA"] = 32768] = "INLINE_CUSTOM_MEDIA";
+    /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
      * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
      * {@link REMOVE_DUPLICATE_DECLARATIONS}
      */
     Features[Features["DEFAULT"] = 16096] = "DEFAULT";
     /**
-     * every feature but {@link KEEP_MIXINS}: the evaluated mixins are dropped
+     * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
+     * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`
      */
-    Features[Features["ALL"] = 16383] = "ALL";
+    Features[Features["ALL"] = 49135] = "ALL";
 })(Features || (Features = {}));
 /**
  * the bit of the arena `flags` column of the first syntax lowering feature, see {@link SyntaxLoweredEnum}
@@ -1230,9 +1267,9 @@ var SyntaxLoweredEnum;
      */
     SyntaxLoweredEnum[SyntaxLoweredEnum["ExpandNestingRulesLowered"] = Features.EXPAND_NESTING_RULES << SYNTAX_LOWERED_SHIFT] = "ExpandNestingRulesLowered";
     /**
-     * the `if()` functions of the node are converted, see {@link Features.IF_SYNTAX}
+     * the `if()` functions of the node are converted, see {@link Features.EXPAND_IF_SYNTAX}
      */
-    SyntaxLoweredEnum[SyntaxLoweredEnum["IfSyntaxLowered"] = Features.IF_SYNTAX << SYNTAX_LOWERED_SHIFT] = "IfSyntaxLowered";
+    SyntaxLoweredEnum[SyntaxLoweredEnum["IfSyntaxLowered"] = Features.EXPAND_IF_SYNTAX << SYNTAX_LOWERED_SHIFT] = "IfSyntaxLowered";
     /**
      * the mixins of the node are evaluated, see {@link Features.MIXINS}
      */
@@ -1242,9 +1279,11 @@ var SyntaxLoweredEnum;
      */
     SyntaxLoweredEnum[SyntaxLoweredEnum["PrefixesLowered"] = Features.REMOVE_PREFIXES << SYNTAX_LOWERED_SHIFT] = "PrefixesLowered";
     /**
-     * the converted copy of the declaration is inserted before it, see {@link Features.HDR_COLORS}
+     * the converted copy of the declaration is inserted before it, see {@link Features.LOWER_HDR_COLORS}
+     *
+     * @deprecated the converted copy is rendered, it is not inserted in the ast: the flag is not set
      */
-    SyntaxLoweredEnum[SyntaxLoweredEnum["HdrColorLowered"] = Features.HDR_COLORS << SYNTAX_LOWERED_SHIFT] = "HdrColorLowered";
+    SyntaxLoweredEnum[SyntaxLoweredEnum["HdrColorLowered"] = Features.LOWER_HDR_COLORS << SYNTAX_LOWERED_SHIFT] = "HdrColorLowered";
 })(SyntaxLoweredEnum || (SyntaxLoweredEnum = {}));
 
 export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, SYNTAX_LOWERED_SHIFT, SyntaxLoweredEnum, WalkerEvent, WalkerOptionEnum };

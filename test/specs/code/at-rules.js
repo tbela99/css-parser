@@ -1,5 +1,5 @@
 import { Features } from "../../../dist/ast/types.js";
-export function run(describe, expect, it, transform, parse, render, dirname) {
+export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync) {
     describe("media queries level 5", function () {
         it("empty query #1", function () {
             return transform(
@@ -189,7 +189,183 @@ export function run(describe, expect, it, transform, parse, render, dirname) {
 
 `,
                 { beautify: true },
-            ).then((result) => expect(result.code).equals(``));
+            ).then((result) =>
+                expect(result.code).equals(`@container card scroll-state(stuck:top) and style(--themeBackground),not style(background-color:red),style(color:green) and style(background-color:transparent),style(--themeColor:blue) or style(--themeColor:purple) {
+ h2 {
+  font-size: 1.5em
+ }
+}`),
+            );
+        });
+
+        it("minify the conditions #9.2", function () {
+            const rule = "{.a{color:red}}";
+
+            for (const [prelude, expected] of [
+                // the negation of a comparison
+                ["@media (not (width<=1024px))", "@media (width>1024px)"],
+                ["@media not (width<1024px)", "@media (width>=1024px)"],
+                ["@media not (min-width:1024px)", "@media (width<1024px)"],
+                ["@media not (max-width:1024px)", "@media (width>1024px)"],
+                ["@media not (resolution<2dppx)", "@media (resolution>=2x)"],
+                ["@media not (aspect-ratio<16/9)", "@media (aspect-ratio>=16/9)"],
+                ["@media not all and (width<=1024px)", "@media (width>1024px)"],
+                ["@container not (inline-size<5px)", "@container (inline-size>=5px)"],
+                ["@container foo (not (width<=1024px))", "@container foo (width>1024px)"],
+                ["@when not media(not (width<=1px))", "@when not media(width>1px)"],
+                // the negation is kept
+                ["@media not (width=400px)", "@media not (width=400px)"],
+                ["@media not (400px<=width<=700px)", "@media not (400px<=width<=700px)"],
+                ["@media not (color)", "@media not (color)"],
+                ["@media not (grid:0)", "@media not (grid:0)"],
+                ["@media not (prefers-color-scheme:dark)", "@media not (prefers-color-scheme:dark)"],
+                ["@media not ((color) or (hover))", "@media not ((color) or (hover))"],
+                ["@media not all and (color)", "@media not all and (color)"],
+                ["@media not screen and (width<=1024px)", "@media not screen and (width<=1024px)"],
+                ["@media (not/**/(width<5px))", "@media (not (width<5px))"],
+                // the negation of a keyword
+                ["@media not (orientation:portrait)", "@media (orientation:landscape)"],
+                ["@container not (orientation:landscape)", "@container (orientation:portrait)"],
+                ["@media not (hover:none)", "@media (hover)"],
+                ["@media not (any-pointer:none)", "@media (any-pointer)"],
+                ["@media not (prefers-reduced-motion:no-preference)", "@media (prefers-reduced-motion)"],
+                // the double negation
+                ["@media not (not (color))", "@media (color)"],
+                ["@supports not (not (a:b))", "@supports (a:b)"],
+                ["@supports (not (not (a:b))) and (c:d)", "@supports (a:b) and (c:d)"],
+                // the parentheses
+                ["@media (((color)) and ((hover)))", "@media (color) and (hover)"],
+                ["@media ((color) or (hover)) and (grid)", "@media ((color) or (hover)) and (grid)"],
+                ["@supports (not (a:b))", "@supports not (a:b)"],
+                ["@supports ((a:b) and (c:d))", "@supports (a:b) and (c:d)"],
+                ["@container foo ((width>1px) or (height>1px))", "@container foo (width>1px) or (height>1px)"],
+                ["@when media((width>1px)) and supports((a:b))", "@when media(width>1px) and supports(a:b)"],
+                // all
+                ["@media all and (color) and (hover)", "@media (color) and (hover)"],
+                ["@media all and ((color) or (hover))", "@media (color) or (hover)"],
+                ["@media only all and (color)", "@media only all and (color)"],
+                ["@media not all,(color)", "@media (color)"],
+                ["@media not all", "@media not all"],
+                ["@media not all and (not ((color) and (hover)))", "@media (color) and (hover)"],
+                // the duplicate operands
+                ["@media (color) and (hover) and (color)", "@media (color) and (hover)"],
+                ["@supports (a:b) or (a:b)", "@supports (a:b)"],
+                // the features that are true when they are greater than 0
+                ["@media (color>0)", "@media (color)"],
+                ["@media (min-color:1)", "@media (color)"],
+                ["@media (color>=2)", "@media (color>=2)"],
+                // a lower bound and an upper bound
+                ["@media (width>=400px) and (width<=700px)", "@media (400px<=width<=700px)"],
+                ["@media (width<700px) and (width>=400px)", "@media (400px<=width<700px)"],
+                ["@media (width>400px) and (not (width>=700px))", "@media (400px<width<700px)"],
+                ["@media screen and (width>400px) and (width<700px) and (color)", "@media screen and (400px<width<700px) and (color)"],
+                ["@container (width<700px) and (width>400px)", "@container (400px<width<700px)"],
+                // two bounds of the same side, or of two features
+                ["@media (width>400px) and (width>=500px)", "@media (width>400px) and (width>=500px)"],
+                ["@container (width>400px) and (width>=500px)", "@container (width>400px) and (width>=500px)"],
+                ["@container (width<400px) and (width<=500px)", "@container (width<400px) and (width<=500px)"],
+                ["@media (width>400px) and (height<700px)", "@media (width>400px) and (height<700px)"],
+                ["@media (width>400px) or (width<300px)", "@media (width>400px) or (width<300px)"],
+            ]) {
+                expect(transformSync(prelude + rule).code, prelude).equals(expected + rule);
+                expect(transformSync(prelude + rule, { fastMode: true }).code, prelude).equals(expected + rule);
+            }
+
+            for (const prelude of [
+                "@media not (width<=1024px)",
+                "@media (width>=400px) and (width<=700px)",
+                "@media all and (color)",
+                "@supports ((a:b))",
+                "@container (width>=400px) and (width<=700px)",
+            ]) {
+                expect(
+                    transformSync(prelude + rule, { minify: false, beautify: false, removeComments: false }).code.replace(
+                        /\s+/g,
+                        "",
+                    ),
+                    prelude,
+                ).contains(prelude.replace(/\s+/g, ""));
+            }
+        });
+
+        it("the whitespace around and, or #9.1", function () {
+            const rule = "{.a{color:red}}";
+
+            for (const [prelude, expected] of [
+                // the whitespace before the operator is optional, it is added
+                ["@media (color)and (hover)", "@media (color) and (hover)"],
+                ["@supports ((display:grid)and (color:red))or (top:0)", "@supports ((display:grid) and (color:red)) or (top:0)"],
+                ["@container (width>1px)and (height>1px)", "@container (width>1px) and (height>1px)"],
+                // the whitespace after the operator is mandatory: `and(` is a function
+                ["@media (color) and(hover)"],
+                ["@media (color)or(hover)"],
+                ["@media screen and(color)"],
+                ["@media print,(color) and(hover)", "@media print"],
+                ["@supports (display:grid) and(color:red)"],
+                ["@supports (display:grid) or(color:red)"],
+                ["@container (width>1px) and(height>1px)"],
+                ["@when media(color) and(supports(display:grid))"],
+                // a function in a value is not an operator
+                ["@supports (--a:(x) and(y))", "@supports (--a:(x) and(y))"],
+                // `or` is valid at the top level, `and` and `or` are not mixed
+                ["@supports (top:0) or (left:0) or (right:0)", "@supports (top:0) or (left:0) or (right:0)"],
+                ["@supports (top:0) or (left:0) and (right:0)"],
+                ["@supports (top:0) and (left:0) or (right:0)"],
+                ["@container (width>1px) or (height>1px) or (width>5px)", "@container (width>1px) or (height>1px) or (width>5px)"],
+                ["@container (width>1px) or (height>1px) and (width>5px)"],
+                // not
+                ["@container foo not (width>1px)", "@container foo (width<=1px)"],
+                ["@container foo not style(--a:1)", "@container foo not style(--a:1)"],
+                ["@container (width>1px) and (not (height>1px))", "@container (width>1px) and (height<=1px)"],
+                ["@container (width>1px) and (not style(--a:1))", "@container (width>1px) and (not style(--a:1))"],
+                ["@container style(not (--a:1))", "@container style(not (--a:1))"],
+                ["@container (width>1px) and not (height>1px)"],
+                // the commas of a list
+                ["@container foo (width>1px), bar (height>1px)", "@container foo (width>1px),bar (height>1px)"],
+            ]) {
+                const result = expected == null ? "" : expected + rule;
+
+                expect(transformSync(prelude + rule).code, prelude).equals(result);
+                expect(transformSync(prelude + rule, { fastMode: true }).code, prelude).equals(result);
+            }
+
+            for (const [css, expected] of [
+                ["@custom-media --m (color)and (hover);", "@custom-media --m (color) and (hover);"],
+                ["@custom-media --m ((color)and (hover))or (color);", "@custom-media --m ((color) and (hover)) or (color);"],
+                [
+                    ".a{color:if((media(color)and supports(display:grid))or media(hover):red;else:blue)}",
+                    ".a{color:if((media(color) and supports(display:grid)) or media(hover):red;else:blue)}",
+                ],
+                [".a{color:if(media(color) and/**/(media(hover)):red;else:blue)}", ".a{color:if(media(color) and (media(hover)):red;else:blue)}"],
+            ]) {
+                expect(transformSync(css).code, css).equals(expected);
+            }
+        });
+
+        it("a number followed by a delimiter #9.2", function () {
+            for (const [css, expected = css] of [
+                ["@media (400px>width){.a{color:red}}", "@media (width<400px){.a{color:red}}"],
+                ["@media (400px<width){.a{color:red}}", "@media (width>400px){.a{color:red}}"],
+                ["@media (400px>=width){.a{color:red}}", "@media (width<=400px){.a{color:red}}"],
+                ["@container (400px>width){.a{color:red}}", "@container (width<400px){.a{color:red}}"],
+                [".a{grid-template-columns:[a]100px[b]1fr[c]}"],
+                [".a{--x:[red 5]}"],
+                [".a{--x:[[1,2],[3,4]]}"],
+                [".a{--x:5:6}"],
+                [".a{--x:5=6}"],
+                [".a{--x:5|6}"],
+                [".a{--x:5>6}"],
+                [".a{--x:5~6}"],
+            ]) {
+                expect(transformSync(css).code, css).equals(expected);
+                expect(transformSync(css, { fastMode: true }).code, css).equals(expected);
+            }
+        });
+
+        it("a color is not the value of a media feature #9.3", function () {
+            for (const color of ["rgb(255 0 0)", "rgba(0,0,0,1)", "hsl(1 2% 3%)", "oklch(1 2 3)"]) {
+                expect(transformSync(`@media (min-width:${color}){.a{color:red}}`).code, color).equals("");
+            }
         });
 
         it("container #10", function () {
@@ -1245,7 +1421,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
                 },
             ).then((result) =>
                 expect(result.code).equals(
-                    `@import 'charset.css' layer(layer.one.two.three) supports((selector(h2>p)) and (font-tech(color-COLRv1)))screen and (width>=30em) and (width<=50em),tv and (all),all and (((30em<=width<=50em)) or (all));`,
+                    `@import 'charset.css' layer(layer.one.two.three) supports((selector(h2>p)) and (font-tech(color-COLRv1)))screen and (30em<=width<=50em),tv and (all),(30em<=width<=50em) or (all);`,
                 ),
             );
         });
@@ -1435,7 +1611,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
                 },
             ).then((result) =>
                 expect(result.code).equals(`@font-palette-values --Alternate {
- font-family: "Bungee Spice";
+ font-family: Bungee Spice;
  override-colors: 0 #0fb,1 #074
 }
 .alternate {
@@ -1647,7 +1823,7 @@ body {
 
   `,
                 {
-                    features: Features.DEFAULT | Features.IF_SYNTAX,
+                    features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX,
                     beautify: true,
                     validation: true,
                 },
@@ -2297,6 +2473,161 @@ a {
  result: var(--a)
 }`),
             );
+        });
+    });
+
+    describe("@import position", function () {
+        const message = "@import is only valid at the beginning of the stylesheet, after @charset and @layer statements";
+
+        it("an @import that follows comments, @charset, @layer statements and @import is valid #1", async function () {
+            for (const css of [
+                '@import "a.css";.a{color:red}',
+                '/* a */@import "a.css";.a{color:red}',
+                '@import "a.css";@import "b.css";.a{color:red}',
+                '@layer a, b;@import "a.css";.a{color:red}',
+            ]) {
+                const result = await transform(css, { removeComments: false });
+
+                expect(result.errors.map((error) => error.message), css).not.include(message);
+                expect(result.code, css).include("@import");
+            }
+
+            const charset = await transform('@charset "utf-8";@import "a.css";.a{color:red}');
+
+            expect(charset.errors.map((error) => error.message)).not.include(message);
+            expect(charset.code).equals('@import "a.css";.a{color:red}');
+        });
+
+        it("an @import that follows a rule is dropped #2", async function () {
+            for (const [css, expected] of [
+                ['.a{color:red}@import "a.css";', ".a{color:red}"],
+                ['@media screen{.a{color:red}}@import "a.css";', "@media screen{.a{color:red}}"],
+                // a @layer block is not a @layer statement
+                ['@layer a{.a{color:red}}@import "a.css";', "@layer a{.a{color:red}}"],
+                ['@font-face{font-family:x;src:url(x.woff)}@import "a.css";', "@font-face{font-family:x;src:url(x.woff)}"],
+                // an @import is only valid in the stylesheet
+                ['@media screen{@import "a.css";.a{color:red}}', "@media screen{.a{color:red}}"],
+            ]) {
+                const result = await transform(css);
+
+                expect(result.code, css).equals(expected);
+                expect(result.errors.map((error) => [error.action, error.message]), css).deep.include(["drop", message]);
+            }
+        });
+
+        it("an @import that follows a rule is not resolved #3", async function () {
+            const root = new URL(dirname(import.meta.url) + "/../../../");
+            const file = new URL(dirname(import.meta.url) + "/../../files/css/inputs/sub/c.css").pathname.replace(root.pathname, "");
+            const result = await transform(`.a{color:red}@import "${file}";`, { resolveImport: true });
+
+            expect(result.code).equals(".a{color:red}");
+            expect(result.errors.map((error) => error.message)).deep.equals([message]);
+        });
+
+        it("the @import of an imported file must be at the beginning of the file #4", async function () {
+            const files = {
+                "a.css": '@import "b.css";.a{color:red}',
+                "b.css": '@import "c.css";.b{color:red}@import "d.css";',
+                "c.css": ".c{color:blue}",
+                "d.css": ".d{color:blue}",
+            };
+            const result = await transform('@import "a.css";', {
+                resolveImport: true,
+                load: (url) => files[(typeof url === "string" ? url : url.absolute).split("/").pop()],
+            });
+
+            expect(result.code).equals(".c{color:blue}.b,.a{color:red}");
+            expect(result.errors.map((error) => error.message)).deep.equals([message]);
+        });
+    });
+
+    describe("circular @import", function () {
+        // in memory files: the loader receives the resolved path
+        const loader = (files) => (url) => {
+            const path = typeof url === "string" ? url : url.absolute;
+            const name = Object.keys(files).find((file) => path.endsWith("/" + file) || path === file);
+
+            if (name == null) {
+                throw new Error(`File not found: '${path}'`);
+            }
+
+            return files[name];
+        };
+
+        it("a file that imports itself is rejected #1", async function () {
+            await expect(
+                transform('@import "s.css";', { resolveImport: true, load: loader({ "s.css": '@import "s.css";.s{color:red}' }) }),
+            ).to.be.rejectedWith(/circular @import: .*s\.css -> .*s\.css$/);
+        });
+
+        it("a circular chain of imports is rejected #2", async function () {
+            await expect(
+                transform('@import "a.css";', {
+                    resolveImport: true,
+                    load: loader({ "a.css": '@import "b.css";.a{color:red}', "b.css": '@import "a.css";.b{color:blue}' }),
+                }),
+            ).to.be.rejectedWith(/circular @import: .*a\.css -> .*b\.css -> .*a\.css$/);
+
+            await expect(
+                transform('@import "a.css";', {
+                    resolveImport: true,
+                    load: loader({ "a.css": '@import "b.css";', "b.css": '@import "c.css";', "c.css": '@import "a.css";' }),
+                }),
+            ).to.be.rejectedWith(/circular @import: .*a\.css -> .*b\.css -> .*c\.css -> .*a\.css$/);
+        });
+
+        it("the error has a name, a code and the chain of files #7", async function () {
+            const error = await transform('@import "a.css";', {
+                resolveImport: true,
+                load: loader({ "a.css": '@import "b.css";', "b.css": '@import "a.css";' }),
+            }).then(
+                () => null,
+                (error) => error,
+            );
+
+            expect(error).instanceOf(Error);
+            expect(error.name).equals("CircularImportError");
+            expect(error.code).equals("ERR_CIRCULAR_IMPORT");
+            expect(error.files.map((file) => file.split("/").pop())).deep.equals(["a.css", "b.css", "a.css"]);
+        });
+
+        it("a file imported twice without a cycle is not a circular import #3", async function () {
+            const result = await transform('@import "b.css";@import "c.css";', {
+                resolveImport: true,
+                load: loader({ "b.css": '@import "d.css";.b{color:red}', "c.css": '@import "d.css";.c{color:red}', "d.css": ".d{color:blue}" }),
+            });
+
+            expect(result.code).equals(".d{color:blue}.b{color:red}.d{color:blue}.c{color:red}");
+            expect(result.errors).deep.equals([]);
+        });
+
+        it("the imports of an imported file are resolved against its directory #4", async function () {
+            const result = await transform('@import "sub/b.css";', {
+                resolveImport: true,
+                load: loader({ "sub/b.css": '@import "c.css";.b{color:red}', "sub/c.css": '@import "../d.css";.c{color:red}', "d.css": ".d{color:blue}" }),
+            });
+
+            expect(result.code).equals(".d{color:blue}.c,.b{color:red}");
+            expect(result.errors).deep.equals([]);
+        });
+
+        it("files with the same name in different directories are not a circular import #5", async function () {
+            const result = await transform('@import "a.css";', {
+                resolveImport: true,
+                load: loader({ "sub/a.css": ".sub{color:blue}", "a.css": '@import "sub/a.css";.a{color:red}' }),
+            });
+
+            expect(result.code).equals(".sub{color:blue}.a{color:red}");
+            expect(result.errors).deep.equals([]);
+        });
+
+        it("paths are normalized before detecting cycles #6", async function () {
+            await expect(
+                transform('@import "a.css";', {
+                    resolveImport: true,
+                    load: loader({ "a.css": '@import "./sub/../b.css";', "b.css": '@import "./a.css";' }),
+                }),
+            ).to.be.rejectedWith(/circular @import: .*a\.css -> .*b\.css -> .*a\.css$/);
         });
     });
 }

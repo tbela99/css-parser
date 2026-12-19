@@ -789,8 +789,11 @@ function computeInfinity(
                 return l;
             }
 
-            if (lType !== rType) {
-                arena.dataTypes[l] = EnumToken.NegativeInfinityTokenType;
+            // Infinity * -Infinity is -Infinity, -Infinity * -Infinity is Infinity. the sign of a sum is the sign of
+            // its left operand: -Infinity - Infinity is -Infinity
+            if (op === EnumToken.Mul) {
+                arena.dataTypes[l] =
+                    lType === rType ? EnumToken.InfinityTokenType : EnumToken.NegativeInfinityTokenType;
             }
 
             return l;
@@ -820,7 +823,8 @@ function computeInfinity(
             return defaultReturn();
         }
 
-        if (sign === -1) {
+        // Infinity * -1 is -Infinity, Infinity + -1 is Infinity
+        if (sign === -1 && op === EnumToken.Mul) {
             arena.dataTypes[l] =
                 lType === EnumToken.InfinityTokenType
                     ? EnumToken.NegativeInfinityTokenType
@@ -851,6 +855,14 @@ function computeInfinity(
             }
 
             return defaultReturn();
+        }
+
+        // 1 - Infinity is -Infinity, -1 * Infinity is -Infinity
+        if (isNumber && (op === EnumToken.Sub || (op === EnumToken.Mul && sign < 0))) {
+            arena.dataTypes[r] =
+                rType === EnumToken.InfinityTokenType
+                    ? EnumToken.NegativeInfinityTokenType
+                    : EnumToken.InfinityTokenType;
         }
 
         return isNumber || value === 0 ? r : defaultReturn();
@@ -999,6 +1011,30 @@ export function canonicalValue(type: EnumToken, unit: string, value: number): nu
 }
 
 /**
+ * a value converted from a unit to another unit of the same type: `192dpi` is `2dppx`, `1in` is `96px`. null when the
+ * units cannot be converted (the relative lengths, the flexible lengths, the unknown units)
+ * @param type
+ * @param unit lowercase
+ * @param value
+ * @param target lowercase
+ */
+export function convertValue(type: EnumToken, unit: string, value: number, target: string): number | null {
+    if (unit === target) {
+        return value;
+    }
+
+    const a: number | null = canonicalValue(type, unit, value);
+    const b: number | null = a === null ? null : canonicalValue(type, target, 1);
+
+    return a === null || b === null ? null : a / b;
+}
+
+/**
+ * the units a resolution is rendered with, the shortest result is kept: `192dpi` is `2x`, `100dpi` is kept
+ */
+export const resolutionRenderUnits: readonly string[] = ["x", "dpi", "dpcm"];
+
+/**
  * the results of a sum are compared in their minified form
  */
 const minifyOptions = { minify: true };
@@ -1018,15 +1054,14 @@ function convertUnit(arena: AstArena, token: Token, target: Token): Token | null
         return null;
     }
 
-    const unit: string = arena.resolveString(arena.unit[target]);
-    const a: number | null = canonicalValue(
+    const converted: number | null = convertValue(
         typ,
         arena.resolveString(arena.lowerStringId(arena.unit[token])),
         typeof value === "number" ? value : value[0] / value[1],
+        arena.resolveString(arena.lowerStringId(arena.unit[target])),
     );
-    const b: number | null = canonicalValue(typ, arena.resolveString(arena.lowerStringId(arena.unit[target])), 1);
 
-    return a === null || b === null ? null : tokenAt(arena, typ, token, a / b, unit);
+    return converted === null ? null : tokenAt(arena, typ, token, converted, arena.resolveString(arena.unit[target]));
 }
 
 /**
@@ -1183,6 +1218,10 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
                           numbers.has(name) ? EnumToken.NumberTokenType : arena.dataTypes[value[0]],
                           value[0],
                           computed,
+                          // `abs(-1px)` is `1px`
+                          name === "abs" && arena.unit[value[0]] !== 0
+                              ? arena.resolveString(arena.unit[value[0]])
+                              : undefined,
                       ),
             ];
         }
@@ -1202,7 +1241,12 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
             for (let i = 0; i < chi.length; i++) {
                 const val = getValue(arena, chi[i]) as number;
 
-                if (Number.isNaN(val)) {
+                // the arguments have the same type and the same unit: `hypot(3px, 4em)` is not computed
+                if (
+                    Number.isNaN(val) ||
+                    arena.dataTypes[chi[i]] !== arena.dataTypes[ref] ||
+                    arena.unit[chi[i]] !== arena.unit[ref]
+                ) {
                     return null;
                 }
 
@@ -1234,7 +1278,12 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
                         continue;
                     }
 
-                    if (arena.dataTypes[t] !== typ) {
+                    // the units are the same: `mod(5px, 3em)` is not computed. the angles of atan2() are converted
+                    if (
+                        arena.dataTypes[t] !== typ ||
+                        (arena.unit[t] !== arena.unit[first] &&
+                            (name !== "atan2" || typ !== EnumToken.AngleTokenType))
+                    ) {
                         return null;
                     }
                 }
@@ -1366,19 +1415,22 @@ export function evaluateFunc(arena: AstArena, token: Token): Token[] | null {
                 }
 
                 if (name === "round") {
-                    let val = getValue(arena, values[0]) as number;
-                    let val2 = getValue(arena, values[1]) as number;
-
-                    if (strategy == null || strategy === "down") {
-                        val = val - (val % val2);
-                    } else {
-                        val =
-                            strategy === "to-zero"
-                                ? Math.trunc(val / val2) * val2
-                                : strategy === "nearest"
-                                  ? Math.round(val / val2) * val2
-                                  : Math.ceil(val / val2) * val2;
+                    // the step is 1 when it is omitted, the value is a number
+                    if (values.length === 1 && isDimensionType(arena.dataTypes[values[0]])) {
+                        return null;
                     }
+
+                    const step: number = values.length === 1 ? 1 : Math.abs(getValue(arena, values[1]) as number);
+                    const quotient: number = (getValue(arena, values[0]) as number) / step;
+                    // `nearest` is the default strategy
+                    const val: number =
+                        (strategy === "up"
+                            ? Math.ceil(quotient)
+                            : strategy === "down"
+                              ? Math.floor(quotient)
+                              : strategy === "to-zero"
+                                ? Math.trunc(quotient)
+                                : Math.round(quotient)) * step;
 
                     const result: Token = arena.clone(values[0], true);
 

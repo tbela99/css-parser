@@ -17,7 +17,7 @@ import { MediaFeatureType, ValidationSyntaxGroupEnum } from "../../validation/pa
 import type { ValidationFunctionToken } from "../../validation/parser/types.d.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
 import { getParsedSyntax } from "../../validation/config.ts";
-import { equalsIgnoreCase } from "./text.ts";
+import { matchOperatorFunction } from "./at-rule-generic.ts";
 
 // https://drafts.csswg.org/mediaqueries/#media-descriptor-table:~:text=It%20is%20invalid%20to%20mix%20and%20and%20or%20and%20not%20at%20the%20same%20%E2%80%9Clevel%E2%80%9D%20of%20a%20media%20query%2E
 // 'or' is not allowed at the same level as 'and' and 'not'
@@ -66,6 +66,12 @@ export function parseMediaqueryList(
             let calcMalformed: boolean = false;
             const tokens: Token[] = [];
             let expectAndOrComma: boolean = false;
+            const operatorError: ErrorDescription | null = matchOperatorFunction(arena, stream, options);
+
+            if (operatorError != null) {
+                success = false;
+                errors.push(operatorError);
+            }
 
             i = 0;
 
@@ -385,14 +391,17 @@ export function parseMediaqueryList(
                                 }
                             }
 
+                            const syntax = (
+                                getParsedSyntax(
+                                    ValidationSyntaxGroupEnum.Syntaxes,
+                                    arena.resolveString(arena.stringValue[tokens[index]]) + "()",
+                                ) as ValidationFunctionToken[]
+                            )?.[0]?.chi as ValidationFunctionToken[];
                             const result: ValidationMatch = matchAllSyntaxes(
                                 arena,
-                                (
-                                    getParsedSyntax(
-                                        ValidationSyntaxGroupEnum.Syntaxes,
-                                        arena.resolveString(arena.stringValue[tokens[index]]) + "()",
-                                    ) as ValidationFunctionToken[]
-                                )?.[0]?.chi as ValidationFunctionToken[],
+                                // the functions with several syntaxes are the colors, they are not the value of a media
+                                // feature: `(min-width: rgb(255 0 0))` is invalid
+                                Array.isArray(syntax?.[0]) ? [] : syntax,
                                 createValidationContext(arena, arena.tokens(tokens[index])),
                                 options,
                             );
@@ -779,84 +788,6 @@ export function parseMediaqueryList(
 
                                 tokens[l] = condition;
                                 tokens.length = l + 1;
-
-                                // media range query
-                                if (options.minify && arena.dataTypes[op] === EnumToken.AndTokenType) {
-                                    const leftCondition: Token | null =
-                                        left.length === 1 &&
-                                        arena.dataTypes[left[0]] === EnumToken.ParensTokenType &&
-                                        arena.tokenCount(left[0]) === 1
-                                            ? arena.firstToken[left[0]]
-                                            : null;
-                                    const rightCondition: Token | null =
-                                        right.length === 1 &&
-                                        arena.dataTypes[right[0]] === EnumToken.ParensTokenType &&
-                                        arena.tokenCount(right[0]) === 1
-                                            ? arena.firstToken[right[0]]
-                                            : null;
-
-                                    if (
-                                        leftCondition != null &&
-                                        rightCondition != null &&
-                                        arena.dataTypes[leftCondition] === EnumToken.MediaQueryConditionTokenType &&
-                                        arena.dataTypes[rightCondition] === EnumToken.MediaQueryConditionTokenType
-                                    ) {
-                                        const leftNames: Token[] = arena.fieldTokens(leftCondition, TokenField.L);
-                                        const rightNames: Token[] = arena.fieldTokens(rightCondition, TokenField.L);
-                                        const leftOp: Token = arena.field(leftCondition, TokenField.Op);
-                                        const rightOp: Token = arena.field(rightCondition, TokenField.Op);
-
-                                        if (
-                                            leftNames.length === 1 &&
-                                            arena.dataTypes[leftNames[0]] === EnumToken.IdenTokenType &&
-                                            (arena.dataTypes[leftOp] === EnumToken.GtTokenType ||
-                                                arena.dataTypes[leftOp] === EnumToken.GteTokenType) &&
-                                            rightNames.length === 1 &&
-                                            arena.dataTypes[rightNames[0]] === EnumToken.IdenTokenType &&
-                                            (arena.dataTypes[rightOp] === EnumToken.LtTokenType ||
-                                                arena.dataTypes[rightOp] === EnumToken.LteTokenType) &&
-                                            equalsIgnoreCase(
-                                                arena.resolveString(arena.stringValue[leftNames[0]]),
-                                                arena.resolveString(arena.stringValue[rightNames[0]]),
-                                            )
-                                        ) {
-                                            const rangeQuery: Token = arena.createToken(
-                                                EnumToken.MediaRangeQueryTokenType,
-                                            );
-
-                                            arena.dataTypes[leftOp] =
-                                                arena.dataTypes[leftOp] === EnumToken.GteTokenType
-                                                    ? EnumToken.LteTokenType
-                                                    : EnumToken.LtTokenType;
-
-                                            // inlined: arena.setField(rangeQuery, TokenField.L, ...arena.fieldTokens(leftCondition, TokenField.R))
-                                            arena.setTokenList(
-                                                arena.fieldList(rangeQuery, TokenField.L),
-                                                arena.fieldTokens(leftCondition, TokenField.R),
-                                            );
-                                            // inlined: arena.setField(rangeQuery, TokenField.Val, ...leftNames)
-                                            arena.setTokenList(arena.fieldList(rangeQuery, TokenField.Val), leftNames);
-                                            // inlined: arena.setField(rangeQuery, TokenField.Op, leftOp)
-                                            arena.setTokenList(arena.fieldList(rangeQuery, TokenField.Op), [leftOp]);
-                                            // inlined: arena.setField(rangeQuery, TokenField.Op2, rightOp)
-                                            arena.setTokenList(arena.fieldList(rangeQuery, TokenField.Op2), [rightOp]);
-                                            // inlined: arena.setField(rangeQuery, TokenField.R, ...arena.fieldTokens(rightCondition, TokenField.R))
-                                            arena.setTokenList(
-                                                arena.fieldList(rangeQuery, TokenField.R),
-                                                arena.fieldTokens(rightCondition, TokenField.R),
-                                            );
-                                            arena.spanLocation(rangeQuery, left[0], right[right.length - 1]);
-
-                                            const parens: Token = arena.createToken(EnumToken.ParensTokenType);
-
-                                            // inlined: arena.setTokens(parens, rangeQuery)
-                                            arena.setTokenList(parens, [rangeQuery]);
-                                            arena.copyLocation(parens, rangeQuery);
-                                            tokens[l] = parens;
-                                        }
-                                    }
-                                }
-
                                 expectAndOrComma = true;
                             }
                         }

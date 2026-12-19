@@ -3,6 +3,8 @@
 )](https://jsr.io/@tbela99/css-parser) [![cov](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftbela99.github.io%2Fcss-parser%2Fcoverage%2Fcoverage-summary.json&query=total.branches.pct&suffix=%25&label=coverage)](https://github.com/tbela99/css-parser/actions) [![Doc](https://tbela99.github.io/css-parser/docs/coverage.svg)](https://tbela99.github.io/css-parser/docs) [![NPM Downloads](https://img.shields.io/npm/dm/%40tbela99%2Fcss-parser)](https://www.npmjs.com/package/@tbela99/css-parser) [![bundle size](https://img.shields.io/bundlejs/size/%40tbela99/css-parser
 )](https://www.npmjs.com/package/@tbela99/css-parser)
 
+<!-- [![](https://data.jsdelivr.com/v1/package/npm/@tbela99/css-parser/badge)](https://www.jsdelivr.com/package/npm/@tbela99/css-parser) -->
+
 # css-parser
 
 A high-performance CSS parser, validator, minifier and transformer for Node.js, Bun, Deno and the browser, with no
@@ -11,16 +13,16 @@ dependencies. Every stylesheet is parsed into a typed AST, a reliable base for t
 ## Why css-parser
 
 - **Smaller output**: on the 12 stylesheets of the
-  [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), the output is 11.1% smaller than
-  lightningcss and 15.3% smaller than esbuild.
-- **As fast as lightningcss when speed matters**: in `fastMode`, the native build processes the benchmark in 54.1 ms,
-  lightningcss in 55.0 ms and esbuild in 106.1 ms.
+  [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), the output is 11.3% smaller than
+  lightningcss and 15.4% smaller than esbuild.
+- **As fast as lightningcss when speed matters**: in `fastMode`, the native build processes the benchmark in 58.6 ms,
+  lightningcss in 57.0 ms and esbuild in 113.8 ms. Its output is 4.2% smaller than lightningcss.
 - **Complete color support**: CSS Color 4 and 5 (`oklch()`, `lab()`, `color()`, `color-mix()`, relative
   colors, `light-dark()`), and the HDR colors of CSS Color HDR 1, converted without loss and lowered with a
   fallback.
 - **Standards-based validation**: the declarations are checked against the W3C definitions
-  ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), the invalid ones are dropped and reported
-  with their reason (`validation: true`).
+  ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), the invalid ones are reported with their
+  reason and the exact token and location that failed (`validation: true`), and dropped with `lenient: false`.
 - **Modern CSS for every browser**: nesting, `if()`, mixins and custom functions, vendor prefixes and HDR colors are
   lowered for the browsers that do not support them yet. The transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
@@ -39,8 +41,8 @@ The library is also ported to Rust, with the same API and the same output, faste
 
 | Package | Runs in | Speed |
 |---------|---------|-------|
-| [`@tbela99/rust-css-parser-napi`](https://tbela99.github.io/css-parser/docs/documents/Guide.Native_build_%28N-API%29.html) | Node.js on macOS, Linux and Windows | up to 2.1x faster |
-| [`@tbela99/rust-css-parser-wasm`](https://tbela99.github.io/css-parser/docs/documents/Guide.WebAssembly_build.html) | Node.js and the browsers, 865 KB gzipped | up to 1.9x faster |
+| [`@tbela99/rust-css-parser-napi`](https://tbela99.github.io/css-parser/docs/documents/Guide.Native_build_%28N-API%29.html) | Node.js on macOS, Linux and Windows | up to 2.4x faster |
+| [`@tbela99/rust-css-parser-wasm`](https://tbela99.github.io/css-parser/docs/documents/Guide.WebAssembly_build.html) | Node.js and the browsers, 1 MB gzipped | up to 1.9x faster |
 | [`rust-css-parser`](https://crates.io/crates/rust-css-parser) | Rust (`cargo add rust-css-parser`) | |
 | [`tbela99/css`](https://github.com/tbela99/css) | PHP 8.1+, native extension (`pie install tbela99/css`), experimental | |
 
@@ -78,7 +80,7 @@ Try it in the [playground](https://tbela99.github.io/css-parser/playground/).
 - **CSS modules**: scoped names, `composes`, `@value`, ICSS, see [CSS Modules](https://tbela99.github.io/css-parser/docs/documents/Guide.CSS_Modules.html)
 - **AST tooling**: visitors, plugins, traversal and search, an arena API, see
   [Custom Transform](https://tbela99.github.io/css-parser/docs/documents/Guide.Custom_Transform.html)
-- **Three builds, one API**: TypeScript, native N-API (up to 2.1x faster) and WebAssembly (up to 1.9x faster), plus a
+- **Three builds, one API**: TypeScript, native N-API (up to 2.4x faster) and WebAssembly (up to 1.9x faster), plus a
   Rust crate
 
 ## Benchmark
@@ -87,23 +89,24 @@ The output is the smallest of the benchmarked tools (lightningcss, esbuild, cssn
 
 | File | lightningcss | esbuild | css-parser |
 |------|-------------:|--------:|-----------:|
-| tailwind.css (2,380,419 bytes) | 1,864,728 | 1,961,145 | 1,624,003 |
-| bootstrap-4.css (200,078 bytes) | 153,616 | 160,755 | 144,638 |
-| bootstrap-5.css (205,484 bytes) | 159,987 | 162,024 | 150,807 |
+| tailwind.css (2,380,419 bytes) | 1,864,728 | 1,961,145 | 1,623,885 |
+| bootstrap-4.css (200,078 bytes) | 153,616 | 160,755 | 140,377 |
+| bootstrap-5.css (205,484 bytes) | 159,987 | 162,024 | 150,944 |
 
-`fastMode: true` trades the size for speed: the AST is not minified and the rules are not merged. The 12 files of
+`fastMode: true` trades the size for speed: the AST is not minified, only the duplicate declarations are dropped and
+the rules are not merged. The 12 files of
 the benchmark (3.0 MB), total of the median times (Apple M2, Node.js 27):
 
 | Library | Time | Output vs lightningcss |
 |---------|-----:|-----------------------:|
-| N-API, fastMode | 54.1 ms | +1.8% |
-| lightningcss | 55.0 ms | |
-| WebAssembly, fastMode | 67.5 ms | +1.8% |
-| esbuild | 106.1 ms | +4.9% |
-| N-API | 118.3 ms | **-11.1%** |
-| TypeScript, fastMode | 132.1 ms | +1.8% |
-| WebAssembly | 147.2 ms | **-11.1%** |
-| TypeScript | 253.8 ms | **-11.1%** |
+| lightningcss | 57.0 ms |  |
+| N-API, fastMode | 58.6 ms | -4.2% |
+| WebAssembly, fastMode | 75.9 ms | -4.2% |
+| esbuild | 113.8 ms | +4.9% |
+| N-API | 130.0 ms | **-11.3%** |
+| TypeScript, fastMode | 144.0 ms | -4.2% |
+| WebAssembly | 162.6 ms | **-11.3%** |
+| TypeScript | 286.6 ms | **-11.3%** |
 
 See [Performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) and the
 [full benchmark](https://tbela99.github.io/css-parser/benchmark/index.html).

@@ -14,15 +14,16 @@ fixtures/               real-world CSS files used as benchmark input
 src/minifiers.js        adapter: unifies each library's API + reads its installed version
 src/fixtures.js         loads the fixture files
 src/compute-sizes.js    one deterministic pass -> results/sizes.json (byte size per file x library)
-src/generate-report.js  merges sizes.json + bench-results.json -> results/benchmark.html
+src/generate-report.js  merges sizes.json + bench-results.json + api-results.json -> results/benchmark.html
 bench/minify.bench.js   the actual Vitest bench file (one describe per file, one bench per library)
+api/                    TypeScript vs N-API vs WebAssembly builds, see below
 ```
 
 ## Run it
 
 ```bash
 npm install
-npm run all       # sizes -> bench -> report
+npm run all       # sizes -> bench -> api -> report
 open results/benchmark.html
 ```
 
@@ -31,8 +32,11 @@ Or step by step:
 ```bash
 npm run sizes      # writes results/sizes.json
 npm run bench       # writes results/bench-results.json (vitest bench --outputJson)
+npm run api         # writes results/api-results.json, see below
 npm run report      # writes results/benchmark.html
 ```
+
+The report has two tabs: the parsers (`sizes` and `bench`) and the visitors (`api`).
 
 ## Notes
 
@@ -52,3 +56,26 @@ npm run report      # writes results/benchmark.html
 - To add another library: add an entry to the `minifiers` array in
   `src/minifiers.js` with an `id`, a `label`, and a `minify(css)` function
   (sync or async).
+
+## Compare the TypeScript, N-API and WebAssembly builds
+
+`npm run api` measures the parser, the walkers, the visitors and the object views of `@tbela99/css-parser` and of its two
+Rust builds with Tailwind CSS 2.0.4. It prints the tables and writes `results/api-results.json`, the "Visitors" tab of
+the report.
+
+It uses the local builds, not the installed packages: run `npm run build` in this repository and in
+`../rust-css-parser` first.
+
+Options of `npm run api`:
+
+```bash
+npm run api -- walkers visitors     # some suites: transform, walkers, visitors, objects
+npm run api -- --file=my.css        # another css file
+npm run api -- --duration=2000      # milliseconds per case (default 1000)
+npm run api -- --builds=ts,napi     # some builds
+```
+
+- The path of a build is changed with `CSS_PARSER_TS`, `CSS_PARSER_NAPI` and `CSS_PARSER_WASM` (the path of `node.js`).
+- Each build runs in its own process, one after the other. The time is the median.
+- The builds must return the same values: the command fails otherwise.
+- The report contains the last run of `npm run api`: the suites that did not run are not in it.

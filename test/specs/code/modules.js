@@ -809,7 +809,7 @@ a span {
  grid-template-columns: [line-name1-bd45b] 100px [line-name2-d3d89 line-name3-3258b]
 }
 .nav-7fb75 {
- grid-column: nav-7fb75/nav-7fb75
+ grid-column: nav-7fb75-start/nav-7fb75-end
 }`);
             });
         });
@@ -839,7 +839,7 @@ a span {
  grid-template-columns: [line-name1-bGluZ] 100px [line-name2-bGluZ line-name3-bGluZ]
 }
 .nav-bmF2O {
- grid-column: nav-bmF2O/nav-bmF2O
+ grid-column: nav-bmF2O-start/nav-bmF2O-end
 }`);
             });
         });
@@ -871,7 +871,7 @@ a span {
  grid-template-columns: [line-name1-6c696] 100px [line-name2-6c696 line-name3-6c696]
 }
 .nav-6e617 {
- grid-column: nav-6e617/nav-6e617
+ grid-column: nav-6e617-start/nav-6e617-end
 }`);
             });
         });
@@ -931,13 +931,15 @@ a span {
  line-name1: d;
  line-name2: e;
  line-name3: f;
+ nav-start: b-start;
+ nav-end: b-end;
 }
 .a {
  grid-template-areas: 'b c';
  grid-template-columns: [d] 100px [e f]
 }
 .b {
- grid-column: b/b
+ grid-column: b-start/b-end
 }`);
             });
         });
@@ -1177,6 +1179,62 @@ a span {
  animation: progressAnimation-name-button-folder-css-modules-ext-css-path-test_css-modules_button_css-hash-cHJvZ infinite alternate 3s;
  background: red
 }`);
+        });
+
+        // the files are read from memory
+        const files = { "values.css": "@value a: red;", "rules.css": "div{color:red}", "classes.css": ".b{color:red}.c{color:blue}" };
+        const load = (url) => files[(typeof url === "string" ? url : url.absolute).split("/").pop()];
+
+        it("@value from a file that does not contain the name #28", async function () {
+            for (const [file, errors] of [
+                ["values.css", ["value 'z' is not exported from 'k'"]],
+                ["rules.css", ["value 'a' is not exported from 'k'", "value 'z' is not exported from 'k'"]],
+            ]) {
+                const result = await transform(`@value k: "${file}";@value a, z from k;.x{color:a}`, { module: true, load });
+
+                expect(result.code).equals(`.x_u7bk0{color:${file === "values.css" ? "red" : "a"}}`);
+                expect(result.errors.map((error) => error.message)).deep.equals(errors);
+            }
+        });
+
+        it("composes from a file that does not contain a class #29", async function () {
+            const result = await transform('.x{composes:b from "rules.css"}', {
+                module: { scoped: ModuleScopeEnumOptions.Local | ModuleScopeEnumOptions.ICSS },
+                load,
+            });
+
+            expect({ ...result.mapping }).deep.equals({ x: `x_u7bk0 ${result.importMapping["./rules.css"].b}` });
+        });
+
+        it("the names composed from a file by several rules are exported #30", async function () {
+            const result = await transform('.x{composes:b from "classes.css"}.y{composes:c from "classes.css"}', {
+                module: { scoped: ModuleScopeEnumOptions.Local | ModuleScopeEnumOptions.ICSS },
+                load,
+            });
+
+            expect(Object.keys(result.importMapping["./classes.css"])).deep.equals(["b", "c"]);
+        });
+
+        it("the shortest names #31", async function () {
+            for (const module of [ModuleScopeEnumOptions.Shortest, { scoped: ModuleScopeEnumOptions.Shortest }]) {
+                for (const result of [await transform(".abc{color:red}.def{color:blue}", { module }), transformSync(".abc{color:red}.def{color:blue}", { module })]) {
+                    const { abc, def } = result.mapping;
+
+                    // the names are unique, the generator is shared
+                    expect(abc.length).to.be.below(3);
+                    expect(abc).not.equals(def);
+                    expect(result.code).equals(`.${abc}{color:red}.${def}{color:blue}`);
+                }
+            }
+        });
+
+        it("the files are not loaded by the sync functions #32", function () {
+            expect(() => transformSync('@value k: "values.css";', { module: true, load, src: "a.css" })).to.throw(
+                "css variable import not supported by parseSync() or transformSync(). use parse() or transform() instead.\nat a.css:1:",
+            );
+            expect(() => transformSync('.x{composes:b from "classes.css"}', { module: true, load, src: "a.css" })).to.throw(
+                "composes from file is not supported using parseSync() or transformSync(). Use parse() or transform() instead.\nat a.css:1:",
+            );
         });
     });
 }

@@ -676,6 +676,10 @@
     "supports()": {
       "syntax": "supports( <declaration> )"
     },
+    "keyframe-selector": {
+      "comment": "scroll-animations-1: the percentages of a named timeline range, `entry 0%`",
+      "syntax": "from | to | <percentage [0,100]> | <timeline-range-name> <percentage>"
+    },
     "keyframe-selectors": {
       "syntax": "<keyframe-selector>#"
     },
@@ -1024,6 +1028,10 @@
           "type": "number",
           "status": "deprecated"
         },
+        "-webkit-min-device-pixel-ratio": {
+          "type": "number",
+          "status": "deprecated"
+        },
         "-webkit-transform-3d": {
           "type": "boolean",
           "values": [
@@ -1039,10 +1047,6 @@
             1
           ],
           "status": "non-standard"
-        },
-        "-webkit-min-device-pixel-ratio": {
-          "type": "number",
-          "status": "deprecated"
         }
       },
       "-moz-": {
@@ -1438,7 +1442,22 @@
     ":-moz-ui-valid": ":user-valid",
     "::-moz-selection": "::selection",
     "-webkit-grab": "grab",
-    "-moz-grab": "grab"
+    "-moz-grab": "grab",
+    "-webkit-box": "flex",
+    "-webkit-inline-box": "inline-flex",
+    "-moz-box": "flex",
+    "-moz-inline-box": "inline-flex",
+    "-ms-flexbox": "flex",
+    "-ms-inline-flexbox": "inline-flex",
+    "-moz-inline-stack": "inline-block",
+    "-webkit-fill-available": "stretch",
+    "-moz-box-align": "align-items",
+    "-moz-box-direction": "flex-direction",
+    "-moz-box-flex": "flex-grow",
+    "-moz-box-lines": "flex-flow",
+    "-moz-box-ordinal-group": "order",
+    "-moz-box-orient": "flex-direction",
+    "-moz-box-pack": "justify-content"
   },
   "vendorExtensions": {
     "webkit": [

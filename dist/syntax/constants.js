@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.5.0
+	Version: 2.6.0
 	License: MIT
  */
 import { ColorType, EnumToken } from '../ast/types.js';
@@ -138,6 +138,17 @@ const wildCardFuncs = ["var", "env", "if"];
  */
 const attrFuncs = ["attr"];
 /**
+ * a constant that matches `<image>` ({@link EnumToken.ImageTokenType}): `none` in `light-dark(none, url(a.png))`,
+ * `background-image: none`
+ * @param arena
+ * @param token
+ *
+ * @private
+ */
+function isImageConstant(arena, token) {
+    return arena.dataTypes[token] === EnumToken.ImageTokenType;
+}
+/**
  * true if the token type is a wildcard function, substituted by any value: `var()`, `env()`, `if()` and `attr()`
  * @param type
  */
@@ -146,6 +157,38 @@ function isWildCardType(type) {
         type === EnumToken.WildCardFunctionTokenDefType ||
         type === EnumToken.AttrFunctionTokenType ||
         type === EnumToken.AttrFunctionTokenDefType);
+}
+/**
+ * true if `light-dark()` has generic arguments only (`var()`, `env()`, `if()`, `attr()`, `--fn()`, or `light-dark()`
+ * of generic arguments): `light-dark(var(--a), var(--b))`. its type is not known until the arguments are substituted,
+ * it is a color or an image: it is matched like `var()`. `background: light-dark(var(--a), var(--b)) none` and
+ * `background: light-dark(var(--a), var(--b)) red` are kept as they are written
+ * @param arena
+ * @param token
+ *
+ * @private
+ */
+function isGenericLightDark(arena, token) {
+    const type = arena.dataTypes[token];
+    if (!((type === EnumToken.ColorTokenType && arena.colorType[token] === ColorType.LIGHT_DARK) ||
+        (type === EnumToken.ImageFunctionTokenType &&
+            arena.resolveString(arena.lowerStringId(arena.stringValue[token])) === "light-dark"))) {
+        return false;
+    }
+    let count = 0;
+    for (let curr = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
+        const typ = arena.dataTypes[curr];
+        if (typ === EnumToken.CommaTokenType ||
+            typ === EnumToken.WhitespaceTokenType ||
+            typ === EnumToken.CommentTokenType) {
+            continue;
+        }
+        if (!isSubstitutionType(typ) && !isGenericLightDark(arena, curr)) {
+            return false;
+        }
+        count++;
+    }
+    return count === 2;
 }
 /**
  * true if the token type is a function that may be substituted by any value: a wildcard function (see
@@ -322,7 +365,7 @@ const predefinedRgbColorSpaces = constants.predefinedRgbColorSpaces;
  * the color spaces of `color()` that the library converts (see `convertValues()`), maintained manually. a color in
  * another color space is valid, it is kept as it is written: the color spaces added by the syntax update script. the
  * rec2100 color spaces (`rec2100-pq`, `rec2100-hlg`, `rec2100-linear`) are validated like the other color spaces, their
- * conversion is opt-in: see `hdrColorTypes` and `Features.HDR_COLORS`
+ * conversion is opt-in: see `hdrColorTypes` and `Features.LOWER_HDR_COLORS`
  */
 const convertibleColorSpaces = new Set([
     "srgb",
@@ -462,4 +505,4 @@ const hdrColorTypes = new Set([
  */
 const hdrConversionColorType = ColorType.XYZ_D65;
 
-export { COLORS_NAMES, D50, LOC, NAMES_COLORS, anglePrecision, attrFuncs, colorDistancePrecision, colorFuncColorSpace, colorFunctionNames, colorPrecision, colorRange, colorsFunc, combinators, containerFunc, convertibleColorSpaces, deprecatedSystemColors, epsilon, funcLike, gridTemplateFunc, hdrColorPrecision, hdrColorTypes, hdrConversionColorType, imageFunc, isFunctionDefType, isFunctionType, isSubstitutionType, isWildCardType, mFGT, mFLT, mathFuncs, mediaTypes, nonStandardColors, pageMarginBoxType, predefinedRgbColorSpaces, pseudoAliasMap, pseudoElements, rectangularColorSpaces, regMatchLinearGradient, regMatchRadialGradient, supportFunc, systemColors, timelineFunc, timingFunc, tokensMap, tokensfuncDefMap, tokensfuncSet, transformFunctions, trimTokenSpace, urlFunc, urlTokenMatcher, validationUnits, whenElseFunc, wildCardFuncs };
+export { COLORS_NAMES, D50, LOC, NAMES_COLORS, anglePrecision, attrFuncs, colorDistancePrecision, colorFuncColorSpace, colorFunctionNames, colorPrecision, colorRange, colorsFunc, combinators, containerFunc, convertibleColorSpaces, deprecatedSystemColors, epsilon, funcLike, gridTemplateFunc, hdrColorPrecision, hdrColorTypes, hdrConversionColorType, imageFunc, isFunctionDefType, isFunctionType, isGenericLightDark, isImageConstant, isSubstitutionType, isWildCardType, mFGT, mFLT, mathFuncs, mediaTypes, nonStandardColors, pageMarginBoxType, predefinedRgbColorSpaces, pseudoAliasMap, pseudoElements, rectangularColorSpaces, regMatchLinearGradient, regMatchRadialGradient, supportFunc, systemColors, timelineFunc, timingFunc, tokensMap, tokensfuncDefMap, tokensfuncSet, transformFunctions, trimTokenSpace, urlFunc, urlTokenMatcher, validationUnits, whenElseFunc, wildCardFuncs };

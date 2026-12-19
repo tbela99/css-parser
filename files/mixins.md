@@ -89,7 +89,7 @@ const result = await transform(css, {
 });
 
 console.debug(result.code);
-````
+```
 
 result:
 
@@ -106,7 +106,7 @@ p {
 .foo+* {
  color: red
 }
-````
+```
 
 ### Contents block
 
@@ -204,4 +204,4 @@ result:
 The width of `.parent > .child` is `100px`: `--same-size-size-1` is computed on `.parent`.
 
 ------
-[← Syntax Lowering](../documents/Guide.Syntax_Lowering.html) | [Custom Functions →](../documents/Guide.Custom_Functions.html)
+[← Syntax Lowering](./syntax-lowering.md) | [Custom Functions →](./custom-functions.md)

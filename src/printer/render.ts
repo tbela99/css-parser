@@ -1,22 +1,26 @@
 import { keepsZeroUnit } from "../parser/declaration/remap.ts";
-import { colorTypeOf } from "../syntax/color/utils/color-type.ts";
-import type { AstNode, ErrorDescription, RenderOptions, SourceLocation, Token } from "../@types/index.d.ts";
+import { colorTypeOf, isHdrColor } from "../syntax/color/utils/color-type.ts";
+import { lowerColor } from "../parser/lowering.ts";
+import { hdrConversionColorType } from "../syntax/constants.ts";
+import type { AstNode, ErrorDescription, RenderOptions, SourceMapObject, Token } from "../@types/index.d.ts";
 import { convertColor, getAngle } from "../syntax/color/color.ts";
 import { reduceHexValue } from "../syntax/color/hex.ts";
 import { hasWildCard, isInvalidColor } from "../syntax/color/utils/validate.ts";
 import { ColorType, EnumAstNodeStatus, EnumToken, Features } from "../ast/types.ts";
 import { resolveFeatures } from "../parser/feature-options.ts";
 import { SourceMap } from "./sourcemap.ts";
+import { isSourceMapFile, sourceMappingUrl } from "../utils/sync.ts";
 import {
     anglePrecision,
     pseudoElements,
     urlTokenMatcher,
     isFunctionType,
+    isGenericLightDark,
     isWildCardType,
 } from "../syntax/constants.ts";
 import {
     isColor,
-    isWhiteSpace,
+    isIdent,
     minifyHdrNumber,
     minifyNumber,
     parseColor,
@@ -26,15 +30,16 @@ import {
     toPrecisionAngle,
     toPrecisionValue,
 } from "../syntax/syntax.ts";
-import { equalsIgnoreCase } from "../parser/utils/text.ts";
+import { equalsIgnoreCase, lowercase, stripComments } from "../parser/utils/text.ts";
 import { toDegrees } from "../parser/utils/angle.ts";
-import { LineMap as LinesMap } from "../parser/linesmap.ts";
 import { dirname } from "../fs/resolve.ts";
 import { SourceFile } from "../parser/source.ts";
 import { AstArena, TokenField } from "../ast/arena.ts";
+import { StringFlag } from "../ast/strings.ts";
 import { ArenaMemos, StructuralMemo } from "../ast/cache.ts";
 import { DEFAULT_CAPACITY, Writer } from "./writer.ts";
 import { RenderResult } from "./result.ts";
+import { convertValue, resolutionRenderUnits } from "../ast/math/expression.ts";
 
 /**
  * Rendered strings shared by the renderer.
@@ -133,6 +138,13 @@ class RenderCache {
     readonly paths: Record<string, string> = Object.create(null);
 
     /**
+     * the source of the stylesheet, and its input source map read by {@link rootInputSourceMap}: it is used instead of
+     * the input source map of the source file
+     */
+    inputSourceId: number = -1;
+    inputSourceMap: SourceMap | null = null;
+
+    /**
      * @param memo rendered values
      * @param options options the memo is valid for
      */
@@ -155,9 +167,62 @@ function renderSignature(options: RenderOptions): string {
         (options.removeComments ? "1" : "0") +
         (options.preserveLicense ? "1" : "0") +
         (options.convertColor === false ? "f" : String(options.convertColor ?? true)) +
+        (options.hdrFallback != null ? "h" + options.hdrFallback : "") +
         "|" +
         (options.indent ?? "")
     );
+}
+
+/**
+ * the rendered value of an hdr color that cannot be converted: the converted copy of the declaration is not rendered,
+ * it would not be a fallback. the character cannot be part of the css: the memoized values keep it
+ */
+const hdrFallbackFailure: string = "\u0000";
+
+/**
+ * the options of the converted copies of the declarations, by render options, see {@link renderHdrFallback}
+ */
+const hdrFallbackOptions: WeakMap<RenderOptions, RenderOptions> = new WeakMap();
+
+/**
+ * the converted copy of a declaration that contains an hdr color ({@link EnumAstNodeStatus.HdrColor}), rendered before
+ * it with {@link Features.LOWER_HDR_COLORS}: `name:value`, its hdr colors converted to {@link RenderOptions.hdrColorType}.
+ * null when the feature is off, when the declaration has no hdr color or when one of its hdr colors cannot be converted.
+ * the copy is not inserted in the ast: each render renders it once
+ * @param arena
+ * @param node declaration
+ * @param options
+ * @param cache
+ */
+function renderHdrFallback(
+    arena: AstArena,
+    node: AstNode,
+    options: RenderOptions,
+    cache: RenderCache | { [key: string]: any },
+): string | null {
+    if (
+        (arena.flags[node] & EnumAstNodeStatus.HdrColor) === 0 ||
+        !((options.features ?? 0) & Features.LOWER_HDR_COLORS)
+    ) {
+        return null;
+    }
+
+    let fallback: RenderOptions | undefined = hdrFallbackOptions.get(options);
+
+    if (fallback === undefined) {
+        fallback = { ...options, hdrFallback: options.hdrColorType ?? hdrConversionColorType };
+        hdrFallbackOptions.set(options, fallback);
+    }
+
+    const rendered: string = renderDeclaration(
+        arena,
+        node,
+        fallback,
+        cache as RenderCache,
+        createReducer(arena, fallback, cache),
+    );
+
+    return rendered.includes(hdrFallbackFailure) ? null : rendered;
 }
 
 /**
@@ -235,9 +300,9 @@ interface SourceMapRecords {
      */
     sourceIds: Set<number>;
     /**
-     * [generated line, generated column, source id, original line, original column]
+     * [position in the generated css, source id, original line, original column], see {@link generatedPositions}
      */
-    maps: Array<[number, number, number, number, number]>;
+    maps: Array<[number, number, number, number]>;
 }
 
 /**
@@ -363,10 +428,6 @@ export class NodeRenderer {
      */
     private readonly indents: string[] = [];
     /**
-     * output location, not used: there is no source map
-     */
-    private readonly location: SourceLocation = { srcId: 0, sta: 0, end: 0 } as SourceLocation;
-    /**
      * the nodes are rendered without doRender(): no nesting expansion, no parents, no source map
      */
     private readonly direct: boolean;
@@ -424,8 +485,6 @@ export class NodeRenderer {
                 arena,
                 node,
                 this.resolved,
-                null,
-                this.location,
                 null,
                 this.errors,
                 this.reducer!,
@@ -500,6 +559,12 @@ export function doRender(
 
     // estimated from the node to render: the nodes rendered below may be copies
     const capacity: number = outputCapacity(arena, data);
+    // the stylesheet of the node: its last comment may be the url of the input source map
+    let root: AstNode = data;
+
+    while (arena.parents[root] !== 0) {
+        root = arena.parents[root];
+    }
 
     const expandNesting: boolean =
         (options.features! & Features.EXPAND_NESTING_RULES) !== 0 &&
@@ -548,14 +613,12 @@ export function doRender(
     // shared by the parser, the minifier and the renderer (see ArenaMemos)
     const cache: RenderCache = new RenderCache(memo ?? renderMemo(arena, options), options);
 
-    const sourceLocation = {
-        srcId: 0,
-        sta: 0,
-        end: 0,
-    } as SourceLocation;
-    const linesMap: LinesMap | null = options.sourcemap ? new LinesMap() : null;
     // the generated css is written to the buffer. its size is estimated from the input: it should not grow
     const writer: Writer = new Writer(capacity);
+
+    if (sourcemaps != null) {
+        rootInputSourceMap(arena, root, options, cache);
+    }
 
     if (mapping != null) {
         let code: string = "";
@@ -588,10 +651,6 @@ export function doRender(
         )}${options.newLine}}${options.newLine}`;
 
         writer.write(code);
-
-        if (sourcemap != null) {
-            move(sourceLocation, linesMap!, code);
-        }
     }
 
     if (options.output != null) {
@@ -604,8 +663,6 @@ export function doRender(
         data,
         options,
         sourcemaps,
-        sourceLocation,
-        linesMap,
         errors,
         createReducer(arena, options, cache, errors),
         cache,
@@ -625,12 +682,12 @@ export function doRender(
     if (sourcemap != null) {
         let source: SourceFile;
         for (const sourceId of sourcemaps!.sources) {
-            source = options!.sourcesMap!.get(sourceId)! as SourceFile;
+            source = (options!.sourcesMap ?? arena.sourceFiles).get(sourceId)! as SourceFile;
             // inlined: source.getFileName(), source.getContent()
             sourcemap.addSourceContent(source.id, source.file, source.content);
         }
 
-        sourcemap.add(sourcemaps!.maps!);
+        sourcemap.add(generatedPositions(writer, sourcemaps!.maps));
 
         if (options.sourcemap === "inline") {
             writer.write(`\n/*# sourceMappingURL=${sourcemap.toUrl()} */`);
@@ -641,15 +698,55 @@ export function doRender(
 }
 
 /**
+ * read the input source map of the stylesheet (the first source of the arena): the option `inputSourceMap` (an object,
+ * its JSON or a `data:` URL), or the `data:` URL of the `sourceMappingURL` comment that ends the stylesheet. a `.map`
+ * file is not loaded: `transform()` loads it and passes its content as the option. without them, the input source map of
+ * the source file is used (an arena imported with its source maps)
+ * @param arena
+ * @param root the stylesheet of the rendered node
+ * @param options
+ * @param cache
+ *
+ * @internal
+ */
+function rootInputSourceMap(arena: AstArena, root: AstNode, options: RenderOptions, cache: RenderCache): void {
+    const source: SourceFile | undefined =
+        arena.sources.length > 0 ? (options.sourcesMap ?? arena.sourceFiles).get(arena.sources[0]) : undefined;
+
+    if (source == null) {
+        return;
+    }
+
+    let map: SourceMapObject | string | null | undefined = options.inputSourceMap;
+
+    // the file of the option is not loaded: the comment is read instead
+    if (map == null || isSourceMapFile(map)) {
+        map = arena.dataTypes[root] === EnumToken.StyleSheetNodeType ? sourceMappingUrl(arena, root) : null;
+
+        // the url of a file is loaded by transform()
+        if (!map?.startsWith("data:")) {
+            map = null;
+        }
+    }
+
+    if (map != null) {
+        try {
+            cache.inputSourceMap = new SourceMap(map);
+            cache.inputSourceId = source.id;
+        } catch (error) {
+            console.error({ error });
+        }
+    }
+}
+
+/**
  * Update source map
  * @param arena
  * @param node
  * @param options
  * @param cache
  * @param sourcemaps
- * @param sourceLocation
- * @param linesMap
- * @param str
+ * @param offset position of the node in the generated css, in UTF-16 code units
  *
  * @internal
  */
@@ -659,32 +756,31 @@ function updateSourceMap(
     options: RenderOptions,
     cache: RenderCache,
     sourcemaps: SourceMapRecords,
-    sourceLocation: SourceLocation,
-    linesMap: LinesMap,
-    str: string,
+    offset: number,
 ) {
-    let offset: number = 0;
-
-    // eat leading whitespace
-    while (offset < str.length && isWhiteSpace(str.charCodeAt(offset))) {
-        offset++;
-    }
-
-    if (offset > 0) {
-        move(sourceLocation, linesMap, str, 0, offset + 1);
-    }
-
     if (arena.flags[node] & EnumAstNodeStatus.HasLocation) {
         // inlined: arena.getSource(node)
         let srcId: number = arena.sources[arena.getSourceId(node)] ?? 0;
-        const source = options.sourcesMap!.get(srcId) as SourceFile;
-        const inputSourceMap = source.getInputSourceMap();
-        // inlined: source.getOffsets(arena.getSpanStart(node))
-        const offsets: [number, number] = source.lineStarts.getOffsets(arena.getSpanStart(node)) as [number, number];
-        // generated position, see LineMap.getOffsets()
-        const line: number = linesMap.search(sourceLocation.end);
-        const newLine: number = line + 1;
-        const newColumn: number = sourceLocation.end - linesMap.lineStarts[line] + (line === 0 ? 1 : 0);
+        // the sources of the parse, or the source files of the arena
+        const sourcesMap: Map<number, SourceFile> = options.sourcesMap ?? arena.sourceFiles;
+        const source = sourcesMap.get(srcId) as SourceFile;
+        const inputSourceMap: SourceMap | null =
+            srcId === cache.inputSourceId ? cache.inputSourceMap : source.getInputSourceMap();
+        let start: number = arena.getSpanStart(node);
+
+        // the location of an at-rule follows `@`
+        if (
+            start > 0 &&
+            source.text != null &&
+            (arena.dataTypes[node] === EnumToken.AtRuleNodeType ||
+                arena.dataTypes[node] === EnumToken.KeyframesAtRuleNodeType) &&
+            (typeof source.text === "string" ? source.text.charCodeAt(start - 1) : source.text.bytes[start - 1]) === 0x40
+        ) {
+            start--;
+        }
+
+        // inlined: source.getOffsets(start)
+        const offsets: [number, number] = source.lineStarts.getOffsets(start) as [number, number];
         let records: Array<[string | null, number, number, string | null]> | null = null;
         // inlined: source.getFileName()
         let sourceFileName: string | null = (source.file as string) || null;
@@ -724,7 +820,7 @@ function updateSourceMap(
                     sourceFileName = cache.paths[sourceFileName];
                 }
 
-                for (const [id, file] of options.sourcesMap!.entries()) {
+                for (const [id, file] of sourcesMap.entries()) {
                     // inlined: file.getFileName()
                     if (file.file === sourceFileName) {
                         newId = id;
@@ -741,7 +837,7 @@ function updateSourceMap(
                 if (newId == null) {
                     const source = new SourceFile(sourceContent as string, [], sourceFileName);
 
-                    options.sourcesMap!.set(source.id, source);
+                    sourcesMap.set(source.id, source);
                     newId = source.id;
                 }
 
@@ -749,7 +845,7 @@ function updateSourceMap(
 
                 addSource(sourcemaps, srcId);
 
-                sourcemaps.maps.push([newLine, newColumn, srcId, offsets[0], offsets[1]]);
+                sourcemaps.maps.push([offset, srcId, offsets[0], offsets[1]]);
             }
         } else {
             // if (sourceFileName != null && options.output != null && !sourceFileName.startsWith("data:")) {
@@ -767,48 +863,53 @@ function updateSourceMap(
 
             addSource(sourcemaps, srcId);
 
-            sourcemaps.maps.push([newLine, newColumn, srcId, offsets[0], offsets[1]]);
+            sourcemaps.maps.push([offset, srcId, offsets[0], offsets[1]]);
         }
     }
-
-    move(sourceLocation, linesMap, str, offset);
 }
 
 /**
- * Update position
- * @param sourceLocation
- * @param linesMap
- * @param str
- * @param start
- * @param end
+ * the line and the column of the generated positions: `[line, column, source, original line, original column]`
+ * @param writer the generated css
+ * @param maps the positions in the generated css, in ascending order
  */
-export function move(sourceLocation: SourceLocation, linesMap: LinesMap, str: string, start?: number, end?: number) {
-    const j: number = end ?? str.length;
-    let i: number = start ?? 0;
-    let codepoint: number;
+function generatedPositions(
+    writer: Writer,
+    maps: Array<[number, number, number, number]>,
+): Array<[number, number, number, number, number]> {
+    const result: Array<[number, number, number, number, number]> = [];
+    const buffer: Uint8Array = writer.buffer;
+    let line: number = 1;
+    // the position of the byte, and the start of the line, in UTF-16 code units
+    let position: number = 0;
+    let lineStart: number = 0;
+    let index: number = 0;
 
-    for (; i < j; i++) {
-        codepoint = str.charCodeAt(i);
-        sourceLocation.end++;
+    for (let i: number = 0; i < writer.length && index < maps.length; i++) {
+        const byte: number = buffer[i];
 
-        if (
-            codepoint === 0xa || // \n
-            codepoint === 0xb || // \v
-            codepoint === 0xc || // \f
-            codepoint === 0xd || // \r
-            codepoint === 0x2028 || // \u2028
-            codepoint === 0x2029 // \u2029
-        ) {
-            if (codepoint === 0xd && i + 1 < str.length && str.charCodeAt(i + 1) === 0xa) {
-                // defer CRLF to the LF step so the next line starts after both characters
-            } else if (codepoint === 0xa && i > 0 && str.charCodeAt(i - 1) === 0xd) {
-                // nope
-            } else {
-                // inlined: linesMap.addLineStart(sourceLocation.end)
-                linesMap.lineStarts.push(sourceLocation.end);
-            }
+        // continuation byte
+        if ((byte & 0xc0) === 0x80) {
+            continue;
+        }
+
+        while (index < maps.length && maps[index][0] <= position) {
+            const [, srcId, ln, col] = maps[index++];
+
+            result.push([line, position - lineStart + 1, srcId, ln, col]);
+        }
+
+        // a character encoded with 4 bytes is a surrogate pair
+        position += byte >= 0xf0 ? 2 : 1;
+
+        // \n \r \r\n
+        if (byte === 0xa || (byte === 0xd && buffer[i + 1] !== 0xa)) {
+            line++;
+            lineStart = position;
         }
     }
+
+    return result;
 }
 
 /**
@@ -836,14 +937,105 @@ function writeString(arena: AstArena, id: number, writer: Writer): void {
 }
 
 /**
+ * true if an interned string contains the start of a comment. the string is not created
+ * @param arena
+ * @param id
+ */
+function hasComment(arena: AstArena, id: number): boolean {
+    let index: number = arena.stringIndexOf(id, 0x2f);
+
+    if (index === -1) {
+        return false;
+    }
+
+    for (const length: number = arena.stringLength(id) - 1; index < length; index++) {
+        if (arena.stringCodeAt(id, index) === 0x2f && arena.stringCodeAt(id, index + 1) === 0x2a) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * a selector or the prelude of an at-rule without the comments that are removed, see {@link stripComments}
+ * @param arena
+ * @param id string id
+ * @param options
+ * @param selector
+ * @returns null when there is nothing to remove: the string is not created
+ */
+function withoutComments(arena: AstArena, id: number, options: RenderOptions, selector: boolean): string | null {
+    // computed once per string
+    return options.removeComments &&
+        arena.stringFlagId(id, StringFlag.Comment, (id: number): boolean => hasComment(arena, id))
+        ? stripComments(arena.resolveString(id), !!options.preserveLicense, selector)
+        : null;
+}
+
+/**
+ * write a selector or the prelude of an at-rule
+ * @param arena
+ * @param id string id
+ * @param options
+ * @param selector
+ * @param writer
+ */
+function writePrelude(arena: AstArena, id: number, options: RenderOptions, selector: boolean, writer: Writer): void {
+    const length: number = writer.length;
+    const extra: number = writer.extra;
+
+    if (!selector && arena.stringLength(id) > 0) {
+        writer.write(options.indent || " ");
+    }
+
+    const start: number = writer.length;
+
+    writeString(arena, id, writer);
+
+    if (!options.removeComments) {
+        return;
+    }
+
+    // the comments are looked up in the bytes that are written: the string is not created
+    const buffer: Uint8Array = writer.buffer;
+
+    for (let i: number = start, end: number = writer.length - 1; i < end; i++) {
+        if (buffer[i] === 0x2f && buffer[i + 1] === 0x2a) {
+            const value: string = stripComments(arena.resolveString(id), !!options.preserveLicense, selector);
+
+            writer.truncate(length, extra);
+
+            // the prelude of an at-rule is separated from its name, unless it only contained comments
+            if (value !== "") {
+                writer.write(selector ? value : (options.indent || " ") + value);
+            }
+
+            return;
+        }
+    }
+}
+
+/**
+ * the length of a selector or of the prelude of an at-rule with its separator, see {@link writePrelude}
+ * @param arena
+ * @param id string id
+ * @param options
+ * @param selector
+ */
+function preludeLength(arena: AstArena, id: number, options: RenderOptions, selector: boolean): number {
+    const length: number = withoutComments(arena, id, options, selector)?.length ?? arena.stringLength(id);
+
+    return selector || length === 0 ? length : length + (options.indent || " ").length;
+}
+
+/**
  * render ast node: the rendered css is written to the writer. nothing is written when the node is rendered as an empty
  * string (removed comments, empty rules, ...)
  * @param arena
  * @param data node id
  * @param options
  * @param sourcemaps
- * @param sourceLocation
- * @param linesMap
  * @param errors
  * @param reducer
  * @param cache
@@ -858,8 +1050,6 @@ function renderAstNode(
     data: AstNode,
     options: RenderOptions,
     sourcemaps: SourceMapRecords | null,
-    sourceLocation: SourceLocation,
-    linesMap: LinesMap | null,
     errors: ErrorDescription[],
     reducer: (acc: string, curr: Token) => string,
     cache: RenderCache,
@@ -880,10 +1070,19 @@ function renderAstNode(
 
     switch (typ) {
         case EnumToken.DeclarationNodeType:
+            // the converted copy of a declaration that contains an hdr color is rendered before it
+            if (arena.flags[data] & EnumAstNodeStatus.HdrColor) {
+                const fallback: string | null = renderHdrFallback(arena, data, options, cache);
+
+                if (fallback != null) {
+                    writer.write(fallback + ";" + (options.newLine as string) + indent);
+                }
+            }
+
             writeString(arena, arena.name[data], writer);
             writer.writeByte(0x3a);
             writer.write(options.indent as string);
-            writer.write(renderDeclarationValue(arena, data, options.minifyValues as boolean, reducer));
+            writer.write(renderDeclarationValue(arena, data, options.minifyValues as boolean, reducer, !!options.indent));
             return;
 
         case EnumToken.CommentNodeType:
@@ -926,8 +1125,6 @@ function renderAstNode(
                     node,
                     options,
                     sourcemaps,
-                    sourceLocation,
-                    linesMap,
                     errors,
                     reducer,
                     cache,
@@ -942,10 +1139,6 @@ function renderAstNode(
                 }
 
                 empty = false;
-
-                if (sourcemaps != null && newLine) {
-                    move(sourceLocation, linesMap!, newLine);
-                }
             }
 
             return;
@@ -963,6 +1156,7 @@ function renderAstNode(
             // start of the node: the node is removed when it has no children
             const start: number = writer.length;
             const startExtra: number = writer.extra;
+            const mappings: number = sourcemaps === null ? 0 : sourcemaps.maps.length;
 
             if (indent.length > 0 && newLine !== "") {
                 writer.write(newLine);
@@ -972,14 +1166,15 @@ function renderAstNode(
                 writer.write(indent);
             }
 
+            if (sourcemaps !== null) {
+                updateSourceMap(arena, data, options, cache, sourcemaps, writer.codeLength);
+            }
+
             if (isAtRule) {
                 writer.writeByte(0x40);
                 writeString(arena, nameId, writer);
 
-                if (arena.stringLength(valueId) > 0) {
-                    writer.write(options.indent || " ");
-                    writeString(arena, valueId, writer);
-                }
+                writePrelude(arena, valueId, options, false, writer);
 
                 if (!(arena.flags[data] & EnumAstNodeStatus.HasChildren)) {
                     // @rule prelude;
@@ -987,7 +1182,7 @@ function renderAstNode(
                     return;
                 }
             } else {
-                writeString(arena, nameId, writer);
+                writePrelude(arena, nameId, options, true, writer);
             }
 
             if (options.indent !== "") {
@@ -995,25 +1190,6 @@ function renderAstNode(
             }
 
             writer.writeByte(0x7b);
-
-            // inlined: linesMap.getLineStarts()
-            const lineMapLength: number = linesMap ? linesMap.lineStarts.length : 0;
-            // the prelude is only needed by the source map
-            let prelude: string = "";
-
-            if (sourcemaps != null) {
-                const nam: string = arena.resolveString(nameId);
-                const val: string = arena.resolveString(valueId);
-
-                prelude =
-                    (indent.length > 0 ? newLine : "") +
-                    indent +
-                    (isAtRule
-                        ? `@${nam}${val === "" ? "" : options.indent || " "}${val}${options.indent}{`
-                        : nam + `${options.indent}{`);
-
-                updateSourceMap(arena, data, options, cache, sourcemaps, sourceLocation, linesMap!, prelude);
-            }
 
             const indentSub: string = indents[level + 1];
             // the children are written after the prelude
@@ -1046,6 +1222,15 @@ function renderAstNode(
                         writer.write(indentSub);
                     }
 
+                    // the converted copy of a declaration that contains an hdr color is written before it
+                    if (arena.flags[node] & EnumAstNodeStatus.HdrColor) {
+                        const fallback: string | null = renderHdrFallback(arena, node, options, cache);
+
+                        if (fallback != null) {
+                            writer.write(fallback + ";" + newLine + indentSub);
+                        }
+                    }
+
                     writeDeclaration(arena, node, options, cache, reducer, writer);
                     semicolon = true;
                     continue;
@@ -1066,6 +1251,15 @@ function renderAstNode(
                 } else if (nodeType === EnumToken.DeclarationNodeType) {
                     // the semicolon is not part of the rendered declaration
                     str = renderDeclaration(arena, node, options, cache, reducer);
+
+                    // the converted copy of a declaration that contains an hdr color is rendered before it
+                    if (arena.flags[node] & EnumAstNodeStatus.HdrColor) {
+                        const fallback: string | null = renderHdrFallback(arena, node, options, cache);
+
+                        if (fallback != null) {
+                            str = fallback + ";" + newLine + indentSub + str;
+                        }
+                    }
                 } else {
                     mark = writer.length;
 
@@ -1080,8 +1274,6 @@ function renderAstNode(
                         node,
                         options,
                         sourcemaps,
-                        sourceLocation,
-                        linesMap,
                         errors,
                         reducer,
                         cache,
@@ -1114,21 +1306,29 @@ function renderAstNode(
                     writer.writeByte(0x3b);
                 }
 
-                if (sourcemaps == null) {
-                    // comments
-                    if (newLine !== "") {
-                        writer.write(newLine);
-                    }
-
-                    if (indentSub !== "") {
-                        writer.write(indentSub);
-                    }
-
-                    writer.write(str);
-                } else {
-                    str = newLine + indentSub + str;
-                    writer.write(str);
+                if (newLine !== "") {
+                    writer.write(newLine);
                 }
+
+                if (indentSub !== "") {
+                    writer.write(indentSub);
+                }
+
+                // if declaration is child of at-rule, then record it
+                // .rule {
+                //     @media screen {
+                //         color: red;
+                //     }
+                // }
+                if (
+                    sourcemaps !== null &&
+                    nodeType === EnumToken.DeclarationNodeType &&
+                    recordDeclarationSourceMap
+                ) {
+                    updateSourceMap(arena, node, options, cache, sourcemaps, writer.codeLength);
+                }
+
+                writer.write(str);
 
                 if (nodeType === EnumToken.DeclarationNodeType) {
                     semicolon = true;
@@ -1140,30 +1340,6 @@ function renderAstNode(
                         writer.length--;
                     }
                 }
-
-                if (sourcemaps != null) {
-                    if (nodeType === EnumToken.DeclarationNodeType && recordDeclarationSourceMap) {
-                        // if declaration is child of at-rule, then record it
-                        // .rule {
-                        //     @media screen {
-                        //         color: red;
-                        //     }
-                        // }
-                        updateSourceMap(arena, node, options, cache, sourcemaps, sourceLocation, linesMap!, str);
-                    } else {
-                        move(sourceLocation, linesMap!, str);
-                    }
-
-                    if (nodeType === EnumToken.DeclarationNodeType) {
-                        // the semicolon
-                        sourceLocation.end++;
-                    }
-                }
-            }
-
-            // the semicolon that ends the last child is removed
-            if (semicolon) {
-                sourceLocation.end--;
             }
 
             // an empty contents block is kept: `@apply --mixin {}` does not use the default contents of the mixin.
@@ -1178,10 +1354,8 @@ function renderAstNode(
                         arena.stringEquals(nameId, "function"))
                 )
             ) {
-                if (sourcemaps != null) {
-                    sourceLocation.end -= prelude.length;
-                    // inlined: linesMap!.getLineStarts()
-                    linesMap!.lineStarts.length = lineMapLength;
+                if (sourcemaps !== null) {
+                    sourcemaps.maps.length = mappings;
                 }
 
                 writer.truncate(start, startExtra);
@@ -1197,10 +1371,6 @@ function renderAstNode(
             }
 
             writer.writeByte(0x7d);
-
-            if (sourcemaps != null) {
-                move(sourceLocation, linesMap!, newLine + indent + "}");
-            }
 
             return;
         }
@@ -1234,11 +1404,18 @@ function endsWithSemicolon(arena: AstArena, node: AstNode, writer: Writer): bool
     }
 }
 
-function renderTokenList(tokens: Token[], reducer: (acc: string, curr: Token) => string): string {
+function renderTokenList(
+    arena: AstArena,
+    tokens: Token[],
+    reducer: (acc: string, curr: Token) => string,
+): string {
     let result: string = "";
+    // the tokens may not be siblings: the arguments of a gradient are moved when they are minified
+    let previous: Token = 0;
 
     for (const token of tokens) {
-        result = reducer(result, token);
+        result = separateToken(arena, result, reducer(result, token), previous);
+        previous = token;
     }
 
     return result;
@@ -1452,7 +1629,96 @@ function renderDeclarationString(
         reducer = createReducer(arena, options, cache);
     }
 
-    return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues as boolean, reducer).trimEnd()}`;
+    return `${arena.resolveString(arena.name[node])}:${options.indent}${renderDeclarationValue(arena, node, options.minifyValues as boolean, reducer, !!options.indent).trimEnd()}`;
+}
+
+/**
+ * the keywords that a font family name made of identifiers cannot contain: the css-wide keywords and `default`, the
+ * quotes of `"inherit Foo"` are kept
+ */
+const reservedFontFamilyWords: Set<string> = new Set(["default", "inherit", "initial", "revert", "revert-layer", "unset"]);
+
+/**
+ * the generic families: a font family name that is a generic family is quoted, `"serif"` is not `serif`
+ */
+const genericFontFamilies: Set<string> = new Set([
+    "cursive",
+    "emoji",
+    "fangsong",
+    "fantasy",
+    "math",
+    "monospace",
+    "sans-serif",
+    "serif",
+    "system-ui",
+    "ui-monospace",
+    "ui-rounded",
+    "ui-sans-serif",
+    "ui-serif",
+]);
+
+/**
+ * true if the quotes of a font family name can be removed: the name is made of identifiers separated by a single space,
+ * it is not a generic family and it does not contain an escape or a css-wide keyword
+ * @param value the quoted name: `"Segoe UI"`
+ */
+function isUnquotedFontFamily(value: string): boolean {
+    const name: string = value.slice(1, -1);
+
+    return (
+        name.length > 0 &&
+        !name.includes("\\") &&
+        !name.includes('"') &&
+        !name.includes("'") &&
+        !genericFontFamilies.has(lowercase(name)) &&
+        name.split(" ").every((word: string): boolean => isIdent(word) && !reservedFontFamilyWords.has(lowercase(word)))
+    );
+}
+
+/**
+ * the font family names of a `font-family` declaration whose quotes are removed, by token: `"Segoe UI"` is `Segoe UI`. a
+ * name is unquoted when it is a family by itself (between commas) made of identifiers separated by a single space. the
+ * names that contain an escape, a generic family (`"serif"`), a css-wide keyword (`"inherit Foo"`) or a word that is not an identifier
+ * (`"Font 3"`) are kept quoted. null when no name is unquoted
+ * @param arena
+ * @param node declaration
+ */
+function unquotedFontFamilies(arena: AstArena, node: AstNode): Map<Token, string> | null {
+    let result: Map<Token, string> | null = null;
+    // the previous significant token is a comma, or the string is the first token
+    let separated: boolean = true;
+
+    for (let token: Token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
+        const type: EnumToken = arena.dataTypes[token];
+
+        if (type === EnumToken.WhitespaceTokenType || type === EnumToken.CommentTokenType) {
+            continue;
+        }
+
+        if (type === EnumToken.StringTokenType && separated) {
+            let next: Token = arena.nextSibling[token];
+
+            while (
+                next !== 0 &&
+                (arena.dataTypes[next] === EnumToken.WhitespaceTokenType ||
+                    arena.dataTypes[next] === EnumToken.CommentTokenType)
+            ) {
+                next = arena.nextSibling[next];
+            }
+
+            if (
+                (next === 0 || arena.dataTypes[next] === EnumToken.CommaTokenType) &&
+                // computed once per string
+                arena.stringFlag(arena.stringValue[token], StringFlag.UnquotedFontFamily, isUnquotedFontFamily)
+            ) {
+                (result ??= new Map()).set(token, arena.resolveString(arena.stringValue[token]).slice(1, -1));
+            }
+        }
+
+        separated = type === EnumToken.CommaTokenType;
+    }
+
+    return result;
 }
 
 /**
@@ -1535,7 +1801,7 @@ function declarationValue(
         reducer = createReducer(arena, options, cache);
     }
 
-    const value: string = renderDeclarationValue(arena, node, options.minifyValues as boolean, reducer).trimEnd();
+    const value: string = renderDeclarationValue(arena, node, options.minifyValues as boolean, reducer, !!options.indent).trimEnd();
 
     memo.values[slot] = value;
     return value;
@@ -1605,9 +1871,19 @@ function nodeSize(
     switch (typ) {
         case EnumToken.DeclarationNodeType: {
             const value: string = declarationValue(arena, data, options, cache, reducer);
+            // the converted copy of a declaration that contains an hdr color is rendered before it
+            const fallback: string | null =
+                arena.flags[data] & EnumAstNodeStatus.HdrColor
+                    ? renderHdrFallback(arena, data, options, cache)
+                    : null;
 
             return (
-                (arena.stringLength(arena.name[data]) + 1 + optIndent.length + value.length) * 2 +
+                ((fallback == null ? 0 : fallback.length + 1 + newLine.length + indentLength) +
+                    arena.stringLength(arena.name[data]) +
+                    1 +
+                    optIndent.length +
+                    value.length) *
+                    2 +
                 (value.endsWith(";") ? 1 : 0)
             );
         }
@@ -1667,17 +1943,13 @@ function nodeSize(
             size += indentLength;
 
             if (isAtRule) {
-                size += 1 + arena.stringLength(nameId);
-
-                if (arena.stringLength(valueId) > 0) {
-                    size += (optIndent || " ").length + arena.stringLength(valueId);
-                }
+                size += 1 + arena.stringLength(nameId) + preludeLength(arena, valueId, options, false);
 
                 if (!(arena.flags[data] & EnumAstNodeStatus.HasChildren)) {
                     return (size + 1) * 2 + 1;
                 }
             } else {
-                size += arena.stringLength(nameId);
+                size += preludeLength(arena, nameId, options, true);
             }
 
             size += optIndent.length + 1;
@@ -1772,19 +2044,21 @@ function nodeSize(
  * @param node declaration
  * @param minifyValues
  * @param reducer
+ * @param beautify the whitespace after a function is kept: `url(a.png) no-repeat`
  */
 function renderDeclarationValue(
     arena: AstArena,
     node: AstNode,
     minifyValues: boolean,
     reducer: (acc: string, curr: Token) => string,
+    beautify: boolean = false,
 ): string {
     let rendered: string = "";
     let token: Token = arena.firstToken[node];
 
     if (!minifyValues) {
         for (; token !== 0; token = arena.nextSibling[token]) {
-            rendered = reducer(rendered, token);
+            rendered = appendToken(arena, rendered, token, reducer);
         }
 
         return rendered;
@@ -1805,6 +2079,20 @@ function renderDeclarationValue(
     const ratio: boolean = equalsIgnoreCase(name, "aspect-ratio");
     // the denominator that is skipped, see ratio
     let skipUntil: Token = 0;
+    // the font family names that are rendered without quotes: `font-family: "Segoe UI"`
+    const unquoted: Map<Token, string> | null = equalsIgnoreCase(name, "font-family")
+        ? unquotedFontFamilies(arena, node)
+        : null;
+
+    if (unquoted !== null) {
+        const render = reducer;
+
+        reducer = (acc: string, curr: Token): string => {
+            const family: string | undefined = unquoted.get(curr);
+
+            return family === undefined ? render(acc, curr) : acc + family;
+        };
+    }
 
     for (; token !== 0; token = arena.nextSibling[token]) {
         const type: EnumToken = dataTypes[token];
@@ -1830,7 +2118,7 @@ function renderDeclarationValue(
 
             // the function is rendered before the whitespace is dropped: a color function may be rendered as a name or
             // a hex color, a math function as a number
-            rendered = reducer(rendered, pending);
+            rendered = appendToken(arena, rendered, pending, reducer);
             pending = 0;
 
             if (rendered.endsWith(")")) {
@@ -1864,7 +2152,7 @@ function renderDeclarationValue(
             }
 
             if (pending !== 0) {
-                rendered = reducer(rendered, pending);
+                rendered = appendToken(arena, rendered, pending, reducer);
             }
 
             pending = token;
@@ -1882,10 +2170,13 @@ function renderDeclarationValue(
             pending = 0;
             check = false;
         } else if (
+            !beautify &&
             isFunctionType(type) &&
             // color keywords and hex colors are not functions
             (type !== EnumToken.ColorTokenType || arena.firstToken[token] !== 0) &&
             !isWildCardType(type) &&
+            // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b)) none`
+            !isGenericLightDark(arena, token) &&
             arena.nextSibling[token] !== 0 &&
             dataTypes[arena.nextSibling[token]] === EnumToken.WhitespaceTokenType
         ) {
@@ -1893,13 +2184,13 @@ function renderDeclarationValue(
         }
 
         if (pending !== 0) {
-            rendered = reducer(rendered, pending);
+            rendered = appendToken(arena, rendered, pending, reducer);
         }
 
         pending = token;
     }
 
-    return pending === 0 ? rendered : reducer(rendered, pending);
+    return pending === 0 ? rendered : appendToken(arena, rendered, pending, reducer);
 }
 
 /**
@@ -1938,6 +2229,78 @@ function createReducer(
 }
 
 /**
+ * true if the characters around an offset belong to the same token when the css is parsed: two names (`red` and
+ * `solid`), a number and a name or a number (`2` and `auto`, `2` and `.5`)
+ * @param value
+ * @param offset
+ */
+export function isFused(value: string, offset: number): boolean {
+    const a: number = value.charCodeAt(offset - 1);
+    const b: number = value.charCodeAt(offset);
+    const digit: boolean = a >= 0x30 && a <= 0x39;
+
+    // `a/**/(b)` is not the function `a(b)`
+    return (digit || isNameCode(a)) && (isNameCode(b) || b === 0x5c || b === 0x28 || (digit && b === 0x2e));
+}
+
+/**
+ * true if a character can be part of a name: a letter, a digit, `-`, `_` or a non ascii character
+ * @param code
+ */
+function isNameCode(code: number): boolean {
+    return (
+        (code >= 0x61 && code <= 0x7a) ||
+        (code >= 0x41 && code <= 0x5a) ||
+        (code >= 0x30 && code <= 0x39) ||
+        code === 0x2d ||
+        code === 0x5f ||
+        code >= 0x80
+    );
+}
+
+/**
+ * append a rendered token to a value. a token that is not preceded by a whitespace may be merged with the token that
+ * precedes it, when a function is rendered as a name or a number, or when a comment is removed: they are separated by
+ * a whitespace. `rgb(255 0 0)solid` is `red solid`, `solid/**\/red` is `solid red`
+ * @param arena
+ * @param value
+ * @param token
+ * @param reducer
+ */
+function appendToken(
+    arena: AstArena,
+    value: string,
+    token: Token,
+    reducer: (acc: string, curr: Token) => string,
+): string {
+    return separateToken(arena, value, reducer(value, token), arena.previousSibling[token]);
+}
+
+/**
+ * the value to which a token was appended, the token is separated from the value when they are merged, see
+ * {@link appendToken}
+ * @param arena
+ * @param value
+ * @param result value and the rendered token
+ * @param previous the token that precedes the appended token, or 0
+ */
+function separateToken(arena: AstArena, value: string, result: string, previous: Token): string {
+    // most of the tokens are preceded by a whitespace or a comma: the characters are not read
+    if (
+        previous === 0 ||
+        arena.dataTypes[previous] === EnumToken.WhitespaceTokenType ||
+        arena.dataTypes[previous] === EnumToken.CommaTokenType ||
+        value.length === 0 ||
+        result.length === value.length ||
+        !isFused(result, value.length)
+    ) {
+        return result;
+    }
+
+    return value + " " + result.slice(value.length);
+}
+
+/**
  * render the tokens of a linked token list, starting at the first token, with the reducer. without a reducer, the
  * comments are handled like {@link createReducer} does: no closure is created
  * @param arena
@@ -1959,13 +2322,18 @@ function renderReduced(
 
     for (let token: Token = first; token !== 0; token = arena.nextSibling[token]) {
         if (reducer != null) {
-            result = reducer(result, token);
+            result = appendToken(arena, result, token, reducer);
         } else if (arena.dataTypes[token] === EnumToken.CommentTokenType && options.removeComments) {
             if (options.preserveLicense && arena.resolveString(arena.stringValue[token]).startsWith("/*!")) {
                 result += arena.resolveString(arena.stringValue[token]);
             }
         } else {
-            result += renderValue(arena, token, options, cache, null, errors);
+            result = separateToken(
+                arena,
+                result,
+                result + renderValue(arena, token, options, cache, null, errors),
+                arena.previousSibling[token],
+            );
         }
     }
 
@@ -1992,7 +2360,12 @@ function renderList(
     let result: string = "";
 
     for (let token: Token = first; token !== 0; token = arena.nextSibling[token]) {
-        result += renderValue(arena, token, options, cache, reducer, errors);
+        result = separateToken(
+            arena,
+            result,
+            result + renderValue(arena, token, options, cache, reducer, errors),
+            arena.previousSibling[token],
+        );
     }
 
     return result;
@@ -2114,6 +2487,7 @@ function renderRatioField(
     errors?: ErrorDescription[],
 ): string {
     return renderTokenList(
+        arena,
         withoutUnitDenominator(arena, arena.fieldTokens(token, field)),
         reducer ?? createReducer(arena, options, cache, errors),
     );
@@ -2168,7 +2542,7 @@ function renderColor(
     reducer?: null | ((acc: string, curr: Token) => string),
     errors?: ErrorDescription[],
 ): string {
-    // the colors converted from the hdr colors are not converted again, see Features.HDR_COLORS
+    // the colors converted from the hdr colors are not converted again, see Features.LOWER_HDR_COLORS
     if (options.convertColor !== false && (arena.flags[token] & EnumAstNodeStatus.ColorFallback) === 0) {
         const value: Token | null = convertColor(
             arena,
@@ -2473,6 +2847,20 @@ function renderToken(
         case EnumToken.ColorTokenType:
         case EnumToken.ImageFunctionTokenType: {
             const isColorToken: boolean = arena.dataTypes[token] === EnumToken.ColorTokenType;
+
+            // the converted copy of a declaration is rendered: its hdr colors are converted, see Features.LOWER_HDR_COLORS
+            if (options.hdrFallback != null && isColorToken && isHdrColor(arena, token)) {
+                const converted: Token | null = lowerColor(arena, token, options.hdrFallback);
+
+                if (converted == null) {
+                    return hdrFallbackFailure;
+                }
+
+                // the converted color is not converted again
+                arena.flags[converted] |= EnumAstNodeStatus.ColorFallback;
+                return renderValue(arena, converted, options, cache, reducer, errors);
+            }
+
             const isLightDark: boolean =
                 (isColorToken && arena.colorType[token] === ColorType.LIGHT_DARK) ||
                 (!isColorToken && equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "light-dark"));
@@ -2534,8 +2922,15 @@ function renderToken(
                                     : !!options.minifyValues;
                                 break;
 
-                            case EnumToken.UrlFunctionTokenType:
+                            case EnumToken.ImageTokenType:
+                                // `none` is `image(transparent)`: `light-dark(none, none)` is `image(#0000)`
+                                if (options.minifyValues) {
+                                    values.push(renderTransparentImage(arena, options, cache));
+                                    break;
+                                }
+
                             case EnumToken.ImageFunctionTokenType:
+                            case EnumToken.UrlFunctionTokenType:
                             case EnumToken.WildCardFunctionTokenType:
                             case EnumToken.AttrFunctionTokenType:
                             case EnumToken.CustomFunctionTokenType:
@@ -2558,7 +2953,7 @@ function renderToken(
                         }
                     }
 
-                    result += value;
+                    result = separateToken(arena, result, result + value, arena.previousSibling[curr]);
                 }
 
                 // the arguments of light-dark() resolve to the same value: light-dark() is its first argument.
@@ -3275,7 +3670,7 @@ function renderToken(
                 return (
                     arena.resolveString(arena.stringValue[token]) +
                     "(" +
-                    renderTokenList(slice, reducer ?? createReducer(arena, options, cache, errors)) +
+                    renderTokenList(arena, slice, reducer ?? createReducer(arena, options, cache, errors)) +
                     ")"
                 );
             }
@@ -3327,6 +3722,7 @@ function renderToken(
                 return (
                     "(" +
                     renderTokenList(
+                        arena,
                         withoutUnitDenominator(arena, arena.tokens(token)),
                         reducer ?? createReducer(arena, options, cache, errors),
                     ) +
@@ -3423,6 +3819,10 @@ function renderToken(
 
         case EnumToken.PipeTokenType:
             return "|";
+        // a constant that matches `<image>`: `none` in `light-dark(none, url(a.png))`, `background-image: none`
+        case EnumToken.ImageTokenType:
+            return arena.resolveString(arena.stringValue[token]);
+
         case EnumToken.AttrTokenType:
         case EnumToken.IdenListTokenType:
         // the brackets of the line names are not tokens: `[a b]`
@@ -3552,8 +3952,28 @@ function renderToken(
                 return val + "s";
             }
 
-            if (arena.dataTypes[token] === EnumToken.ResolutionTokenType && unit === "dppx") {
-                unit = "x";
+            // the shortest unit of a resolution: `192dpi` is `2x`, `dppx` is `x`
+            if (arena.dataTypes[token] === EnumToken.ResolutionTokenType && !val.includes("/")) {
+                const from: string = lowercase(unit);
+                let length: number = val.length + (from === "dppx" ? 1 : unit.length);
+
+                if (from === "dppx") {
+                    unit = "x";
+                }
+
+                for (const u of resolutionRenderUnits) {
+                    const converted: number | null = convertValue(EnumToken.ResolutionTokenType, from, arena.numericValue[token], u);
+
+                    if (converted !== null && u !== from) {
+                        const v: string = minifyNumber(converted);
+
+                        if (v.length + u.length < length) {
+                            val = v;
+                            unit = u;
+                            length = v.length + u.length;
+                        }
+                    }
+                }
             }
 
             return val.includes("/") ? val.replace("/", unit + "/") : minifyNumber(toPrecisionValue(val)) + unit;
@@ -3685,6 +4105,7 @@ function renderToken(
                     options.minifyValues as boolean,
                     (acc: string, curr: Token): string =>
                         acc + renderValue(arena, curr, options, cache, reducer, errors),
+                    !!options.indent,
                 )
             );
 
@@ -3816,6 +4237,8 @@ export function filterValues(arena: AstArena, values: Token[]): Token[] {
             // color keywords and hex colors are not functions
             (arena.dataTypes[values[i]] !== EnumToken.ColorTokenType || arena.firstToken[values[i]] !== 0) &&
             !isWildCardType(arena.dataTypes[values[i]]) &&
+            // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b)) none`
+            !isGenericLightDark(arena, values[i]) &&
             arena.dataTypes[values[i + 1]] === EnumToken.WhitespaceTokenType
         ) {
             values.splice(i + 1, 1);

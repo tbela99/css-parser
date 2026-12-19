@@ -29,7 +29,7 @@ type DeprecatedOption =
  */
 const deprecatedOptions: ReadonlyArray<[DeprecatedOption, Features, string, boolean?]> = [
     ["expandNestingRules", Features.EXPAND_NESTING_RULES, "EXPAND_NESTING_RULES"],
-    ["expandIfSyntax", Features.IF_SYNTAX, "IF_SYNTAX"],
+    ["expandIfSyntax", Features.EXPAND_IF_SYNTAX, "EXPAND_IF_SYNTAX"],
     ["evaluateMixins", Features.MIXINS, "MIXINS"],
     ["removePrefix", Features.REMOVE_PREFIXES, "REMOVE_PREFIXES"],
     ["computeCalcExpression", Features.COMPUTE_CALC_EXPRESSION, "COMPUTE_CALC_EXPRESSION"],

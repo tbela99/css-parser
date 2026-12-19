@@ -366,7 +366,7 @@ html {
                 beautify: true,}).then(result => expect(result.code).equals(`.foo,.foo:active,.foo:before {
  color: red
 }
-:hover.foo:is(*,:active) {
+:is(.foo,.foo:active):hover {
  color: blue
 }`))
         });
@@ -410,7 +410,7 @@ button {
 }
 `;
             return transform(nesting1, {
-                features: Features.DEFAULT | Features.IF_SYNTAX,
+                features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX,
                 beautify: true,}).then((result) => expect(result.code).equals(`button {
  aspect-ratio: 1;
  width: 44px;
@@ -448,7 +448,7 @@ div-4 {
 }
 `;
             return transform(nesting1, {
-                features: Features.DEFAULT | Features.IF_SYNTAX,
+                features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX,
                 beautify: true,}).then((result) => expect(result.code).equals(`div-1,div-2 {
  background-image: none
 }
@@ -483,7 +483,7 @@ button {
 }
 `;
             return transform(nesting1, {
-                features: Features.DEFAULT | Features.IF_SYNTAX,
+                features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX,
                 beautify: true,}).then((result) => expect(result.code).equals(`button {
  background: linear-gradient(#fff,#ccc);
  @media (min-width:768px) {
@@ -512,7 +512,7 @@ div-4 {
 }
 `;
             return transform(nesting1, {
-                features: Features.DEFAULT | Features.IF_SYNTAX,
+                features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX,
                 beautify: true,}).then((result) => expect(result.code).equals(`div-4 {
  color: if();
  background: light-dark(#fff,#000);

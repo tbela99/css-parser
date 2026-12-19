@@ -45,13 +45,13 @@ export function hwbvalues(
     // @ts-ignore
     let b: number = getNumber(arena, t);
 
-    // if (arena.dataTypes[components[1]] == EnumToken.NumberTokenType) {
-    w *= 100;
-    // }
+    if (arena.dataTypes[components[1]] === EnumToken.PercentageTokenType) {
+        w *= 100;
+    }
 
-    // if (arena.dataTypes[components[2]] == EnumToken.NumberTokenType) {
-    b *= 100;
-    // }
+    if (arena.dataTypes[components[2]] === EnumToken.PercentageTokenType) {
+        b *= 100;
+    }
 
     let a = null;
 
