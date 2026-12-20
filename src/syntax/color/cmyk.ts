@@ -2,6 +2,9 @@ import type { Token } from "../../@types/token.d.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
 
+/**
+ * convert srgb channels to cmyk
+ */
 export function srgb2cmykvalues(r: number, g: number, b: number, a: number | null = null): number[] {
     const k: number = 1 - Math.max(r, g, b);
     const div: number = 1 - k;
@@ -17,6 +20,9 @@ export function srgb2cmykvalues(r: number, g: number, b: number, a: number | nul
     return result;
 }
 
+/**
+ * create a `device-cmyk()` token
+ */
 export function cmyktoken(arena: AstArena, values: number[]): Token {
     const chi: Token[] = [];
 

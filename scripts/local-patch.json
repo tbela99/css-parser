@@ -1304,6 +1304,14 @@
       "comment": "css-color-6 draft: not referenced by <color>, the library parses it as a color (ColorType.COLOR_LAYERS)"
     }
   },
+  "imageFunctions": {
+    "paint()": {
+      "comment": "css-paint-api: not referenced by <image>"
+    },
+    "-webkit-image-set()": {
+      "comment": "the prefixed alias of image-set(), see https://developer.mozilla.org/docs/Web/CSS/image/image-set"
+    }
+  },
   "namedColors": {
     "transparent": {
       "comment": "a keyword of <color-base>, not a <named-color>",

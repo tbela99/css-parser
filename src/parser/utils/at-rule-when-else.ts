@@ -7,6 +7,9 @@ import { matchOperatorFunction } from "./at-rule-generic.ts";
 import { parseMediaqueryList } from "./at-rule-media.ts";
 import { parseAtRuleSupportSyntax } from "./at-rule-support.ts";
 
+/**
+ * parse and validate the condition of `@when` and `@else`
+ */
 export function matchAtRuleWhenElseSyntax(
     arena: AstArena,
     stream: Token[],

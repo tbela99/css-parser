@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { interpreted, seq, kws, alt, leaf, kw, rep, list, num, occ, opt, slash, unordered, fn, comma, rng, ref, optList, fndef, optGroup, closeParens, str, empty, colon, openParens } from './runtime.js';

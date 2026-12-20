@@ -10,6 +10,9 @@ import { minifyConditionFunction, minifyConditionList } from "./at-rule-conditio
 import { parseMediaqueryList } from "./at-rule-media.ts";
 import { parseAtRuleSupportSyntax } from "./at-rule-support.ts";
 
+/**
+ * parse and validate the prelude of `@import`
+ */
 export function matchAtRuleImportSyntax(
     arena: AstArena,
     atRule: Token,

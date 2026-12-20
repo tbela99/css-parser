@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { TokenField, numericTokenTypes } from '../arena.js';
@@ -16,6 +16,9 @@ import { renderValue } from '../../printer/render.js';
 import { minifyNumber } from '../../syntax/syntax.js';
 
 // the computed value is compared with the original one in its minified form
+/**
+ * the render options used to compare the length of the values
+ */
 const renderOptions = { minify: true };
 /**
  * minified length of a token
@@ -26,14 +29,29 @@ function renderedLength(arena, token) {
     // a fresh cache: the render memo would return a stale string once the token is updated
     return renderValue(arena, token, renderOptions, Object.create(null)).length;
 }
+/**
+ * compute `calc()` and the other math functions, see {@link Features.COMPUTE_CALC_EXPRESSION}
+ */
 class ComputeCalcExpressionFeature {
+    /**
+     * the node types the feature is applied to
+     */
     accept = new Set([EnumToken.RuleNodeType, EnumToken.AtRuleNodeType]);
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 3;
     }
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode() {
         return FeatureWalkMode.Post;
     }
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options) {
         if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
             // @ts-ignore
@@ -41,6 +59,7 @@ class ComputeCalcExpressionFeature {
         }
     }
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param ast

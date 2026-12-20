@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus, ColorType } from './types.js';
@@ -75,7 +75,13 @@ const structuredTokenTypes = new Set([
     EnumToken.NameSpaceAttributeTokenType,
 ]);
 // structuredFields() results, by token type
+/**
+ * the results of {@link structuredFields}, by token type
+ */
 const structuredFieldsCache = [];
+/**
+ * the fields of the token types that are not structured
+ */
 const noFields = [];
 /**
  * fields of a structured token type: the plain object key (`l`, `r`, `op`, `op1`, `op2`, `val`), the field index and
@@ -210,6 +216,9 @@ function createColumns(capacity, buffer = new ArrayBuffer(capacity * NODE_SIZE))
     };
 }
 // the nesting rules of these nodes are not expanded
+/**
+ * the states of the nodes whose nesting rules are not expanded
+ */
 const skipStates = EnumAstNodeStatus.Invalid |
     EnumAstNodeStatus.Disallowed |
     EnumAstNodeStatus.Unknown |
@@ -217,7 +226,13 @@ const skipStates = EnumAstNodeStatus.Invalid |
     EnumAstNodeStatus.Malformed;
 // stack of visitValues(), shared by the nested calls: each call uses the entries above its base. the entries are
 // written by index and the array never shrinks
+/**
+ * the stack of {@link AstArena.visitValues}, shared by the nested calls
+ */
 const visitStack = [];
+/**
+ * the number of entries of {@link visitStack} in use
+ */
 let visitTop = 0;
 /**
  * Arena memory manager.
@@ -232,6 +247,11 @@ class Arena {
      * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
      */
     stringTable = new StringTable();
+    /**
+     * a hash whose name starts with an escaped digit was parsed: the id `#\\31 23` is the color `#123` in a declaration
+     * @internal
+     */
+    hasEscapedHash = false;
     /**
      * identity of the node ids, see {@link nodeEpoch}
      */
@@ -591,6 +611,14 @@ class Arena {
      */
     normalizeNameId(id) {
         return this.stringTable.normalizeName(id);
+    }
+    /**
+     * Id of the canonical spelling of an at-rule name, without `@`: the escape sequences are decoded, and a known
+     * at-rule is matched ignoring the case: `MEDIA` and `m\\65 dia` are `media`. The case of an unknown at-rule is kept
+     * @param id string id
+     */
+    atRuleNameId(id) {
+        return this.stringTable.atRuleName(id);
     }
     /**
      * copy an interned string to a byte buffer when it is ascii (UTF-8 encoding). the string is not created
@@ -2596,7 +2624,7 @@ class AstArena extends Arena {
         const id = this.allocate();
         this.dataTypes[id] = typ;
         // strings or interned string ids
-        this.name[id] = typeof nam === "number" ? nam : this.normalizeNameId(this.internString(nam));
+        this.name[id] = typeof nam === "number" ? nam : this.atRuleNameId(this.internString(nam));
         this.stringValue[id] = typeof val === "number" ? val : this.internString(val);
         this.flags[id] = (block ? EnumAstNodeStatus.HasChildren : 0) | ((state ?? 0) & EnumAstNodeStatus.StateMask);
         if (tokens != null) {

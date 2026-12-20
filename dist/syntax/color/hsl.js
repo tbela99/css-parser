@@ -2,11 +2,14 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, ColorType } from '../../ast/types.js';
 
+/**
+ * create a `hsl()` token
+ */
 function hslToken(arena, values) {
     if (values[1] === 0) {
         values[0] = 0;
@@ -25,6 +28,9 @@ function hslToken(arena, values) {
     }
     return arena.createColor("hsl", ColorType.HSL, chi);
 }
+/**
+ * convert srgb channels to hsl
+ */
 function srgb2hslvalues(r, g, b, a = null) {
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);

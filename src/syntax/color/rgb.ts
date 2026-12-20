@@ -15,6 +15,9 @@ export function srgb2rgb(value: number): number {
     return minmax(Math.round(toPrecisionValue(value * 255)), 0, 255);
 }
 
+/**
+ * create a `rgb()` token
+ */
 export function rgb2RgbToken(arena: AstArena, values: number[]): Token | null {
     const chi: Token[] = <Token[]>[
         arena.createToken(EnumToken.NumberTokenType, values[0]),

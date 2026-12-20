@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { epsilon } from '../../syntax/constants.js';
@@ -373,6 +373,9 @@ function toZero(matrix) {
     return matrix;
 }
 // https://drafts.csswg.org/css-transforms-1/#2d-matrix
+/**
+ * true if the matrix is a 2d transform: it can be written with `matrix()`
+ */
 function is2DMatrix(matrix) {
     // m13,m14,  m23, m24, m31, m32, m34, m43 are all 0
     return (matrix[2] === 0 &&

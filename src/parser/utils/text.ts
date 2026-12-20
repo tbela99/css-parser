@@ -1,4 +1,5 @@
 /**
+ * convert a name to kebab case: `fooBar` is `foo-bar`
  *
  * @param value
  * @returns
@@ -8,6 +9,7 @@ export function dasherize(value: string) {
 }
 
 /**
+ * convert a name to camel case: `foo-bar` is `fooBar`
  *
  * @param value
  * @returns
@@ -34,6 +36,7 @@ export function lowercase(value: string): string {
 }
 
 /**
+ * true if two strings are equal, ignoring the case
  *
  * @param a
  * @param b
@@ -73,6 +76,7 @@ function isNameCode(code: number): boolean {
 }
 
 /**
+ * true if the code unit is a hexadecimal digit
  * @param code
  */
 function isHexCode(code: number): boolean {
@@ -80,6 +84,7 @@ function isHexCode(code: number): boolean {
 }
 
 /**
+ * true if the code unit is a whitespace
  * @param code
  */
 function isSpaceCode(code: number): boolean {

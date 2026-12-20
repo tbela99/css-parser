@@ -34,19 +34,43 @@ import { EnumAstNodeStatus, EnumToken } from "./types.ts";
  * (8 bits type, 8 bits color type, flags)
  */
 const enum Field {
+    /**
+     * the name of the node is in the key
+     */
     Name = 1 << 16,
+    /**
+     * the string value of the node is in the key
+     */
     String = 1 << 17,
+    /**
+     * the unit of the node is in the key
+     */
     Unit = 1 << 18,
     // 32 bits integer numeric value, other than 0
+    /**
+     * the numeric value is in the key, as an integer
+     */
     Integer = 1 << 19,
     // raw bits of the numeric value (2 values)
+    /**
+     * the numeric value is in the key, as the two halves of a double
+     */
     Number = 1 << 20,
     // token list, terminated by an end marker
+    /**
+     * the node has value tokens
+     */
     Tokens = 1 << 21,
     // children list, terminated by an end marker
+    /**
+     * the node has children
+     */
     Children = 1 << 22,
     // a color token that did not pass validation: a color function whose arguments do not match its syntax is
     // rendered as written, a valid one is converted
+    /**
+     * the validation of the node failed
+     */
     ValidationFailed = 1 << 23,
 }
 
@@ -137,6 +161,9 @@ export class StructuralMemo<T> {
      */
     private used: number = 0;
     // hash of the key being serialized, see serialize() and lookup()
+    /**
+     * hash of the key being serialized, see {@link serialize} and {@link lookup}
+     */
     private hash: number = 0x811c9dc5;
 
     /**
@@ -407,6 +434,9 @@ export class StructuralMemo<T> {
         return slot;
     }
 
+    /**
+     * double the capacity of the hash table
+     */
     private rehash(): void {
         // the table grows by 4: fewer reallocations
         const table: Int32Array = new Int32Array(this.table.length * 4);
@@ -476,6 +506,9 @@ export class ArenaMemos {
      * options object
      */
     renderOptions: RenderOptions | null = null;
+    /**
+     * the render memo used last
+     */
     lastRender: RenderMemo | null = null;
     /**
      * declaration validations, see {@link ValidationCache}

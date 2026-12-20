@@ -12,6 +12,9 @@ import { lowercase } from "./text.ts";
 import { minifyNthExpression } from "./selector.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
 
+/**
+ * parse and validate the condition of `@supports`
+ */
 export function parseAtRuleSupportSyntax(
     arena: AstArena,
     stream: Token[],

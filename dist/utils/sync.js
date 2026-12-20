@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken } from '../ast/types.js';
@@ -85,6 +85,7 @@ function parseResult(result, options) {
     return result;
 }
 /**
+ * throw an error when an option of a synchronous function is a promise or an asynchronous function
  *
  * @param options
  * @param prefix

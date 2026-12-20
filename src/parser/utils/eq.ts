@@ -1,6 +1,7 @@
 import type { AstArena } from "../../ast/arena.ts";
 
 /**
+ * true if two values are equal. the objects and the arrays are compared recursively
  *
  * @param a
  * @param b

@@ -22,13 +22,37 @@ import type { Token } from "../@types/index.d.ts";
  * index of a base type in a {@link CalcType}
  */
 const enum Base {
+    /**
+     * `<length>`
+     */
     Length = 0,
+    /**
+     * `<angle>`
+     */
     Angle = 1,
+    /**
+     * `<time>`
+     */
     Time = 2,
+    /**
+     * `<frequency>`
+     */
     Frequency = 3,
+    /**
+     * `<resolution>`
+     */
     Resolution = 4,
+    /**
+     * `<flex>`
+     */
     Flex = 5,
+    /**
+     * `<percentage>`
+     */
     Percent = 6,
+    /**
+     * the number of base types
+     */
     Count = 7,
 }
 
@@ -41,7 +65,13 @@ type CalcType = number[];
  * the type of a calculation: its type, and whether it contains a percentage
  */
 interface Typed {
+    /**
+     * the type of the calculation
+     */
     type: CalcType;
+    /**
+     * the calculation contains a percentage
+     */
     percent: boolean;
 }
 
@@ -197,7 +227,13 @@ function multiply(a: TypeResult, b: TypeResult, sign: 1 | -1): TypeResult {
  * strategy of `round()`)
  */
 interface Argument {
+    /**
+     * the type of the argument
+     */
     typed: TypeResult;
+    /**
+     * the name of the argument when it is an identifier
+     */
     ident: string | null;
 }
 
@@ -405,8 +441,14 @@ function treeFunctionType(arena: AstArena, token: Token): TypeResult {
  * (`atan2(` `10%` `,` `20%` `)`), the operators are tokens (`+`, `-`, `*`, `/`)
  */
 class RangeParser {
+    /**
+     * the position of the next token
+     */
     private index: number = 0;
 
+    /**
+     * @param arena the arena of the tokens
+     */
     constructor(
         private readonly arena: AstArena,
         private readonly tokens: Token[],
@@ -432,6 +474,9 @@ class RangeParser {
         return this.index < this.tokens.length ? this.arena.dataTypes[this.tokens[this.index]] : null;
     }
 
+    /**
+     * skip the whitespace and the comments
+     */
     private skip(): void {
         while (
             this.index < this.tokens.length &&

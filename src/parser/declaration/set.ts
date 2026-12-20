@@ -84,6 +84,9 @@ function sideIndex(index: number, count: number): number {
     return index;
 }
 
+/**
+ * remove the values that are implied by the previous ones: `1px 2px 1px 2px` is `1px 2px`
+ */
 function dedup(arena: AstArena, values: Token[][]): Token[][] {
     for (const value of values) {
         let i: number = value.length;
@@ -188,8 +191,17 @@ function spaced(arena: AstArena, tokens: Token[]): Token[] {
  * declarations are arena node ids
  */
 export class PropertySet {
+    /**
+     * the configuration of the shorthand
+     */
     protected config: ShorthandPropertyType;
+    /**
+     * the arena of the declarations
+     */
     protected arena: AstArena;
+    /**
+     * the declarations, by property name
+     */
     public declarations: Map<string, AstDeclaration>;
 
     /**
@@ -204,6 +216,9 @@ export class PropertySet {
      */
     public minify: boolean = false;
 
+    /**
+     * @param config the configuration of the shorthand
+     */
     constructor(arena: AstArena, config: ShorthandPropertyType) {
         this.arena = arena;
         this.config = config;
@@ -217,6 +232,9 @@ export class PropertySet {
         return this.config.multiple === true && this.config.separator?.typ === "Comma";
     }
 
+    /**
+     * add a declaration: a shorthand is split into its longhands
+     */
     add(declaration: AstDeclaration): this {
         const arena: AstArena = this.arena;
         const nam: string = arena.resolveString(arena.name[declaration]);
@@ -442,6 +460,9 @@ export class PropertySet {
         });
     }
 
+    /**
+     * true if the declarations can be written as the shorthand
+     */
     isShortHand(): boolean {
         if (this.declarations.has(this.config.shorthand)) {
             return this.declarations.size === 1;
@@ -467,6 +488,9 @@ export class PropertySet {
         return this.closed;
     }
 
+    /**
+     * iterate over the declarations
+     */
     [Symbol.iterator](): IterableIterator<AstDeclaration> {
         let iterator: IterableIterator<AstDeclaration>;
         const arena: AstArena = this.arena;

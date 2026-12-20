@@ -2,19 +2,34 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 // Alphabet: a-z, A-Z, 0-9, _, -
+/**
+ * the letters of the hash
+ */
 const LOWER = "abcdefghijklmnopqrstuvwxyz";
+/**
+ * the digits of the hash
+ */
 const DIGITS = "0123456789";
+/**
+ * the characters of the hash
+ */
 const FULL_ALPHABET = (LOWER + DIGITS).split(""); // 64 chars
+/**
+ * the first character of the hash: a name does not start with a digit
+ */
 const FIRST_ALPHABET = LOWER.split(""); // 54 chars (no digits)
 /**
  * supported hash algorithms
  */
 const hashAlgorithms = ["hex", "base64", "base64url", "sha1", "sha256", "sha384", "sha512"];
 // simple deterministic hash → number
+/**
+ * 32 bits hash of a string
+ */
 function hashCode(str) {
     let hash = 0;
     let l = str.length;

@@ -82,8 +82,17 @@ const MAX_DEPTH = 32;
  * custom function definition
  */
 export interface FunctionDefinition {
+    /**
+     * the `@function` rule
+     */
     node: AstNode;
+    /**
+     * name of the function
+     */
     name: string;
+    /**
+     * parameters of the function
+     */
     parameters: Parameter[];
 
     /**
@@ -125,6 +134,9 @@ class FunctionScope implements VariableScope {
         public readonly functions: FunctionEvaluator,
     ) {}
 
+    /**
+     * the value of a local variable or a parameter of the function
+     */
     lookup(name: string, descendant: boolean) {
         return this.locals.get(name) ?? this.args.get(name) ?? this.parent.lookup(name, descendant);
     }
@@ -291,6 +303,10 @@ export class FunctionRegistry implements FunctionEvaluator {
         private readonly options: ParserOptions,
     ) {}
 
+    /**
+     * evaluate the call of a custom function. undefined when the function is not defined in the stylesheet, null when
+     * the call cannot be evaluated
+     */
     call(arena: AstArena, token: Token, caller: VariableScope, descendant: boolean): string | null | undefined {
         const name: string = arena.resolveString(arena.stringValue[token]);
         const all: FunctionDefinition[] | undefined = this.definitions.get(name);

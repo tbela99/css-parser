@@ -2,12 +2,15 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { minifyNumber } from '../../syntax/syntax.js';
 import { EnumToken } from '../types.js';
 
+/**
+ * greatest common divisor
+ */
 function gcd(x, y) {
     x = x < 0 ? -x : x;
     y = y < 0 ? -y : y;
@@ -102,6 +105,9 @@ function compute(a, b, op) {
     }
     return shortestFraction([l2, r2], a2);
 }
+/**
+ * the largest number of decimals of the numbers, 0 when they are integers
+ */
 function rem(...a) {
     if (a.some((i) => !Number.isInteger(i))) {
         return a.reduce((max, value) => {
@@ -112,6 +118,9 @@ function rem(...a) {
     }
     return 0;
 }
+/**
+ * reduce a fraction: `[numerator, denominator]`. the numbers may have decimals
+ */
 function simplify(a, b) {
     if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) {
         return [a, b];
@@ -131,6 +140,9 @@ function simplify(a, b) {
     const fraction = g > 1 ? [numerator / g, denominator / g] : [numerator, denominator];
     return fraction[1] === 1 ? fraction : shortestFraction([a, b], fraction);
 }
+/**
+ * the fraction that has the shortest text, the reduced one when they have the same length
+ */
 function shortestFraction(original, reduced) {
     const originalLength = minifyNumber(original[0]).length + minifyNumber(original[1]).length;
     const reducedLength = minifyNumber(reduced[0]).length + minifyNumber(reduced[1]).length;

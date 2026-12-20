@@ -38,11 +38,10 @@ function sanitizePlugin() {
         EnumToken.ImageTokenType,
     ];
 
-    // the functions that are not standard images and load a string: -webkit-image-set("image.png" 1x), src("image.png").
-    // a name with an escape is removed too: -webkit-image\2dset() is the same function
+    // src("image.png") is not an image function. the escapes of the names are decoded: s\72 c() is src()
     const loads = (arena: AstArena, token: number): boolean =>
         resources.includes(arena.getType(token)) ||
-        (arena.getType(token) === EnumToken.FunctionTokenType && /^(-\w+-image-set|src)$|\\/i.test(arena.getValue(token) as string));
+        (arena.getType(token) === EnumToken.FunctionTokenType && arena.equalsIgnoreCase(token, "val", "src"));
 
     return {
         // remove the declarations that contain a url, even in a nested function
@@ -53,11 +52,9 @@ function sanitizePlugin() {
                 }
             }
         },
-        // remove the @import rules. the escapes of the names are decoded, @\69mport is import. the case is kept
-        AtRule(arena: AstArena, id: number) {
-            if (arena.getName(id).toLowerCase() === "import") {
-                return [];
-            }
+        // remove the @import rules: the names are normalized, @IMPORT and @\69mport are import
+        AtRule: {
+            import: () => [],
         },
     };
 }
@@ -124,7 +121,7 @@ import type { Token } from "@tbela99/css-parser";
 
 function toBase64(arraybuffer: Uint8Array) {
     // @ts-ignore
-    if (typeof Uint8Array.prototype.toBase64! == "function") {
+    if (typeof Uint8Array.prototype.toBase64 !== "function") {
         // @ts-ignore
         return arraybuffer.toBase64();
     }
@@ -207,7 +204,7 @@ import type { Token } from "@tbela99/css-parser";
 
 function toBase64(arraybuffer: Uint8Array) {
     // @ts-ignore
-    if (typeof Uint8Array.prototype.toBase64! == "function") {
+    if (typeof Uint8Array.prototype.toBase64 !== "function") {
         // @ts-ignore
         return arraybuffer.toBase64();
     }
@@ -278,6 +275,18 @@ const result = await transform(css, {
 
 console.error(result.code);
 // .goal .bg-indigo{background:url("data:image/jpg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4QugRXhpZgAA ...")}
+```
+
+## Using multiple plugins
+
+pass the plugins as an array of visitors.
+
+```ts
+
+const result = await transform(css, {
+    visitor: [sanitizePlugin(), inlineImagesPlugin(maxSize, extensions)]
+});
+
 ```
 
 ------

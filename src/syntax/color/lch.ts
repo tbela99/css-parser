@@ -4,6 +4,9 @@ import { getColorComponents } from "./utils/components.ts";
 import { getAngle, getNumber } from "./color.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
 
+/**
+ * create a `lch()` token
+ */
 export function lchToken(arena: AstArena, values: number[]): Token | null {
     const chi: Token[] = <Token[]>[
         arena.createToken(EnumToken.NumberTokenType, values[0]),
@@ -21,6 +24,9 @@ export function lchToken(arena: AstArena, values: number[]): Token | null {
     return arena.createColor("lch", ColorType.LCH, chi);
 }
 
+/**
+ * the channels of a `lch()` token, null when one is not a number
+ */
 export function getLCHComponents(arena: AstArena, token: Token): number[] | null {
     const components: Token[] | null = getColorComponents(arena, token);
 

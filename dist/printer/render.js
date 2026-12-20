@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { keepsZeroUnit } from '../parser/declaration/remap.js';
@@ -116,6 +116,9 @@ class RenderCache {
      * the input source map of the source file
      */
     inputSourceId = -1;
+    /**
+     * the input source map of the current file
+     */
     inputSourceMap = null;
     /**
      * @param memo rendered values
@@ -294,6 +297,9 @@ function resolveRenderOptions(options, warnings) {
  */
 const checkSize = globalThis.process?.env?.CSS_PARSER_CHECK_SIZE !=
     null;
+/**
+ * renders the nodes of a stylesheet into a writer
+ */
 class NodeRenderer {
     /**
      * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
@@ -1044,6 +1050,9 @@ function endsWithSemicolon(arena, node, writer) {
             return writer.lastByte() === 0x3b;
     }
 }
+/**
+ * render a list of tokens, a space is added between the tokens that would be merged
+ */
 function renderTokenList(arena, tokens, reducer) {
     let result = "";
     // the tokens may not be siblings: the arguments of a gradient are moved when they are minified
@@ -1139,6 +1148,9 @@ function keepsZeroUnitOf(arena, token) {
     return (arena.dataTypes[parent] === EnumToken.DeclarationNodeType &&
         keepsZeroUnit(arena.resolveString(arena.lowerStringId(arena.name[parent])), arena.dataTypes[token]));
 }
+/**
+ * true if the token is the basis of a `flex` declaration: the unit of a zero basis is kept
+ */
 function isFlexBasis(arena, token, percentage) {
     const parent = arena.getParent(token);
     if (arena.dataTypes[parent] !== EnumToken.DeclarationNodeType ||
@@ -1364,6 +1376,9 @@ function declarationValue(arena, node, options, cache, reducer, slot = -1) {
     memo.values[slot] = value;
     return value;
 }
+/**
+ * write the value of a declaration, the rendered values are memoized
+ */
 function writeDeclaration(arena, node, options, cache, reducer, writer) {
     const memo = getRenderMemo(arena, cache, options);
     // the name is part of the key
@@ -1662,6 +1677,9 @@ function renderDeclarationValue(arena, node, minifyValues, reducer, beautify = f
  * a source map is generated, with the cache of {@link doRender}
  */
 const defaultRenderOptions = {};
+/**
+ * the cache of the calls that do not provide one
+ */
 const defaultCache = Object.create(null);
 /**
  * reducer of the rendered tokens: comments are removed according to the options

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
@@ -128,6 +128,9 @@ function significantTokens(arena, tokens) {
     }
     return result;
 }
+/**
+ * true if the token is an identifier, ignoring the case
+ */
 function isIdent(arena, token, name) {
     return (arena.dataTypes[token] === EnumToken.IdenTokenType && arena.stringEqualsIgnoreCase(arena.stringValue[token], name));
 }
@@ -141,6 +144,9 @@ function isNegation(arena, tokens) {
         (arena.dataTypes[tokens[0]] === EnumToken.NotTokenType || isIdent(arena, tokens[0], "not")) &&
         (arena.dataTypes[tokens[1]] === EnumToken.ParensTokenType || isFunctionType(arena.dataTypes[tokens[1]])));
 }
+/**
+ * true if the tokens are `not all`
+ */
 function isNotAll(arena, tokens) {
     const list = tokens.length === 3 ? significantTokens(arena, tokens) : null;
     return list?.length === 2 && isIdent(arena, list[0], "not") && isIdent(arena, list[1], "all");
@@ -349,10 +355,16 @@ function mergeRange(arena, left, right) {
     arena.copyLocation(parens, range);
     return parens;
 }
+/**
+ * true if the operator of the feature is `>` or `>=`
+ */
 function isLowerBound(arena, feature) {
     const operator = arena.dataTypes[arena.field(feature, TokenField.Op)];
     return operator === EnumToken.GtTokenType || operator === EnumToken.GteTokenType;
 }
+/**
+ * true if the operator of the feature is `<` or `<=`
+ */
 function isUpperBound(arena, feature) {
     const operator = arena.dataTypes[arena.field(feature, TokenField.Op)];
     return operator === EnumToken.LtTokenType || operator === EnumToken.LteTokenType;

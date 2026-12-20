@@ -2,11 +2,14 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, ColorType } from '../../ast/types.js';
 
+/**
+ * convert srgb channels to cmyk
+ */
 function srgb2cmykvalues(r, g, b, a = null) {
     const k = 1 - Math.max(r, g, b);
     const div = 1 - k;
@@ -19,6 +22,9 @@ function srgb2cmykvalues(r, g, b, a = null) {
     }
     return result;
 }
+/**
+ * create a `device-cmyk()` token
+ */
 function cmyktoken(arena, values) {
     const chi = [];
     for (let index = 0; index < values.length; index++) {

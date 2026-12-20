@@ -42,6 +42,7 @@ npm run constants-update
 `syntax-update` also regenerates `src/data/constants.json` (see `scripts/constants.ts`), read by `src/syntax/constants.ts`. Do not edit it or the variables that read it:
 
 - `colorsFunc`: the color functions, the functions referenced by the definition of `<color>` (`rgb()`, `color-mix()`, `light-dark()`). The name of a function is the name of the function token of its syntax (`<hdr-color()> = color-hdr( ... )` is `color-hdr`). Add the other color functions to `colorFunctions` in `scripts/local-patch.json` (`color-layers()`).
+- `imageFunc`: the image functions, the functions referenced by the definition of `<image>` (`linear-gradient()`, `image-set()`), without the urls and the colors. Add the other image functions to `imageFunctions` in `scripts/local-patch.json` (`paint()`, `-webkit-image-set()`).
 - `colorFuncColorSpace`: the color spaces of `color()` (`<predefined-rgb>`, `<xyz-space>`) and the rectangular color spaces (`<rectangular-color-space>`). `rectangularColorSpaces` (the interpolation color spaces of `color-mix()`) and `predefinedRgbColorSpaces` (the color spaces whose channels are `r`, `g`, `b`) are updated too. A new color space is valid, it is not converted: add it to `convertibleColorSpaces` (`src/syntax/constants.ts`) when its conversion is implemented (`color2srgbvalues()`). The color functions that have no color type (`ColorType`) are not converted either.
 - `COLORS_NAMES`: the named colors of `<named-color>`, and their value, resolved from the pinned `color-name` package (`https://cdn.jsdelivr.net/npm/color-name@2.1.1/index.js`). A named color whose value is not resolved is not added, it is reported. Add the other named colors, or a value, to `namedColors` in `scripts/local-patch.json` (`transparent`).
 - the known pseudo classes and pseudo elements are the selectors of `src/data/validation.json`: add a vendor specific pseudo to the `selectors` of `scripts/local-patch.json` (`"::-webkit-search-decoration": { "syntax": "::-webkit-search-decoration" }`), not to the constants.
@@ -132,6 +133,12 @@ Validate your changes before committing using deno:
 
 ```sh
 deno publish --dry-run
+```
+
+Changes are also validated when building the documentation:
+
+```sh
+npm run doc
 ```
 
 ## Run tests

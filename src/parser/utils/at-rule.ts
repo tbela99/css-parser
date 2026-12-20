@@ -1,10 +1,12 @@
 import type { Token, ParserOptions, ValidationOptions, ErrorDescription } from "../../@types/index.d.ts";
 import type { AstArena } from "../../ast/arena.ts";
-import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationToken } from "../../validation/parser/types.d.ts";
-import { getSyntaxRule } from "../../validation/config.ts";
+import { getAtRuleSyntax } from "../../validation/config.ts";
 import { createValidationContext, matchAllSyntaxes, trimArray } from "../../validation/match.ts";
 
+/**
+ * validate the prelude of an at-rule against its syntax
+ */
 export function matchAtRuleSyntax(
     arena: AstArena,
     atRule: Token,
@@ -14,7 +16,7 @@ export function matchAtRuleSyntax(
     success: boolean;
     errors: ErrorDescription[];
 } {
-    const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[atRule]));
+    const syntaxRules = getAtRuleSyntax(arena, arena.name[atRule]);
     const syntax: ValidationToken[] = syntaxRules?.getPreludeRules()?.slice?.(1) as ValidationToken[];
 
     trimArray(arena, stream);

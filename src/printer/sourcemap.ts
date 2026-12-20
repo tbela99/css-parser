@@ -36,6 +36,7 @@ import { decode, encode } from "./lib/codec.ts";
  */
 export class SourceMap {
     /**
+     * the mappings already added
      *
      * @private
      */

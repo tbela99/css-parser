@@ -4,6 +4,9 @@ import { getColorComponents } from "./utils/components.ts";
 import { getAngle, getNumber } from "./color.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
 
+/**
+ * create an `oklch()` token
+ */
 export function oklchToken(arena: AstArena, values: number[]): Token | null {
 
     const chi: Token[] = <Token[]>[
@@ -22,6 +25,9 @@ export function oklchToken(arena: AstArena, values: number[]): Token | null {
     return arena.createColor("oklch", ColorType.OKLCH, chi);
 }
 
+/**
+ * the channels of an `oklch()` token, null when one is not a number
+ */
 export function getOKLCHComponents(arena: AstArena, token: Token): number[] | null {
     const components: Token[] | null = getColorComponents(arena, token);
 

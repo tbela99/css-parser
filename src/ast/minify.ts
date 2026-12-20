@@ -27,7 +27,13 @@ import { parseString } from "../parser/parse.ts";
 import { equalsIgnoreCase } from "../parser/utils/text.ts";
 import { ValueWalker } from "./walk.ts";
 
+/**
+ * a whitespace is not needed after these characters in a selector
+ */
 const notEndingWith: string[] = ["(", "["].concat(combinators);
+/**
+ * the minification features, by order of execution
+ */
 // @ts-ignore
 const features: MinifyFeature[] = Object.values(allFeatures as Record<string, MinifyFeature>).sort(
     (a: MinifyFeature, b: MinifyFeature) => a.ordering - b.ordering,
@@ -237,6 +243,9 @@ function minifyApplyPrelude(arena: AstArena, node: AstNode): void {
     arena.stringValue[node] = arena.internString(name);
 }
 
+/**
+ * remove the redundant whitespace of a media query
+ */
 function transformAtRuleMediaPrelude(arena: AstArena, values: Token[]) {
     return { hasUpdates: false, values: trimArray(arena, values) };
 }
@@ -508,9 +517,21 @@ function selectorSpecificity(selector: string): number {
     return result;
 }
 
+/**
+ * the specificity of a type selector or a pseudo element
+ */
 const SPECIFICITY_TYPE: number = 1;
+/**
+ * the specificity of a class, an attribute or a pseudo class
+ */
 const SPECIFICITY_CLASS: number = 0x400;
+/**
+ * the specificity of an id
+ */
 const SPECIFICITY_ID: number = 0x100000;
+/**
+ * the flag of a selector that contains `&`: its specificity depends on the parent rule
+ */
 const SPECIFICITY_NESTING: number = 0x40000000;
 
 /**
@@ -634,6 +655,9 @@ export function mergeRules(arena: AstArena, ast: AstNode, options: ParserOptions
     });
 }
 
+/**
+ * minify a node and its children, see {@link minify}
+ */
 function doMinify(
     arena: AstArena,
     ast: AstNode,
@@ -2325,6 +2349,10 @@ function samePrefixes(arena: AstArena, node1: AstRule, node2: AstRule): boolean 
     return true;
 }
 
+/**
+ * move the declarations shared by two rules to a new rule when the output is shorter. null when the rules are not
+ * modified
+ */
 function diff(
     arena: AstArena,
     n1: AstRule,
@@ -2904,12 +2932,27 @@ function firstPartRange(arena: AstArena, id: number, part: FirstPart): void {
  * range of the selector string otherwise
  */
 interface FirstPart {
+    /**
+     * the text of the part, null when the part is a range of the selector
+     */
     str: string | null;
+    /**
+     * start of the range in the selector
+     */
     start: number;
+    /**
+     * end of the range in the selector
+     */
     end: number;
 }
 
+/**
+ * first part of the first rule, reused by each comparison
+ */
 const firstPart1: FirstPart = { str: null, start: 0, end: 0 };
+/**
+ * first part of the second rule, reused by each comparison
+ */
 const firstPart2: FirstPart = { str: null, start: 0, end: 0 };
 
 /**
@@ -2941,12 +2984,35 @@ function firstPart(arena: AstArena, node: AstRule, part: FirstPart): boolean {
  * @param node2
  */
 function mayMatchSelectors(arena: AstArena, node1: AstRule, node2: AstRule): boolean {
-    if (!firstPart(arena, node1, firstPart1) || !firstPart(arena, node2, firstPart2)) {
+    if (!firstPart(arena, node1, firstPart1)) {
         return false;
     }
 
     const id1: number = arena.name[node1];
     const id2: number = arena.name[node2];
+
+    // the second selector is only split when it starts with the first part of the first selector
+    if (firstPart1.str === null && arena.raw.get(node2) == null) {
+        const start: number = firstPart1.start;
+
+        for (let i: number = start; i < firstPart1.end; i++) {
+            const code: number = arena.stringCodeAt(id2, i - start);
+
+            if (code !== arena.stringCodeAt(id1, i)) {
+                // the leading whitespace is not a part of the selector
+                if (i === start && isWhiteSpace(code)) {
+                    break;
+                }
+
+                return false;
+            }
+        }
+    }
+
+    if (!firstPart(arena, node2, firstPart2)) {
+        return false;
+    }
+
     const str1: string | null = firstPart1.str;
     const str2: string | null = firstPart2.str;
     const length1: number = str1 != null ? str1.length : firstPart1.end - firstPart1.start;

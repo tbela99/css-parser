@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
@@ -922,13 +922,25 @@ function evaluate(arena, ast, options) {
  * ```
  */
 class EvaluateMixinFeature {
+    /**
+     * the node types the feature is applied to
+     */
     accept = new Set([EnumToken.StyleSheetNodeType]);
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 0;
     }
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode() {
         return FeatureWalkMode.Pre;
     }
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options) {
         // the deprecated option is read when the ast is minified directly
         if ((options.features ?? Features.DEFAULT) & Features.MIXINS) {
@@ -946,6 +958,7 @@ class EvaluateMixinFeature {
         evaluate(arena, ast, options);
     }
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param ast

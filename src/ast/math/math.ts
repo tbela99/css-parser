@@ -6,6 +6,9 @@ import { EnumToken } from "../types.ts";
  */
 export type Fraction = [number, number];
 
+/**
+ * greatest common divisor
+ */
 export function gcd(x: number, y: number): number {
     x = x < 0 ? -x : x;
     y = y < 0 ? -y : y;
@@ -128,6 +131,9 @@ export function compute(
     return shortestFraction([l2, r2], a2);
 }
 
+/**
+ * the largest number of decimals of the numbers, 0 when they are integers
+ */
 export function rem(...a: number[]): number {
     if (a.some((i) => !Number.isInteger(i))) {
         return a.reduce((max: number, value: number): number => {
@@ -140,6 +146,9 @@ export function rem(...a: number[]): number {
     return 0;
 }
 
+/**
+ * reduce a fraction: `[numerator, denominator]`. the numbers may have decimals
+ */
 export function simplify(a: number, b: number): [number, number] {
     if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) {
         return [a, b];
@@ -165,6 +174,9 @@ export function simplify(a: number, b: number): [number, number] {
     return fraction[1] === 1 ? fraction : shortestFraction([a, b], fraction);
 }
 
+/**
+ * the fraction that has the shortest text, the reduced one when they have the same length
+ */
 function shortestFraction(original: [number, number], reduced: [number, number]): [number, number] {
     const originalLength: number = minifyNumber(original[0]).length + minifyNumber(original[1]).length;
     const reducedLength: number = minifyNumber(reduced[0]).length + minifyNumber(reduced[1]).length;

@@ -2,15 +2,15 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, ColorType } from '../ast/types.js';
 import { validationUnits, pseudoElements, containerFunc, urlFunc, gridTemplateFunc, imageFunc, timelineFunc, supportFunc, timingFunc, colorsFunc, mathFuncs, transformFunctions, whenElseFunc, wildCardFuncs, attrFuncs } from '../syntax/constants.js';
-import { isNewLine, isWhiteSpace, isLetter, isIdentStart, isDigit, escapeEndInCodes, isIdentCodepoint, isNonPrintable, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
+import { isNewLine, escapeEndInCodes, isWhiteSpace, isLetter, isIdentStart, isDigit, isIdentCodepoint, isUrlDelimiter, normalizeName, isNonPrintable, isEscapeKept, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
 import { SourceFile } from './source.js';
 import { getStreamSize, isCssInput, toCodeUnits } from './input.js';
-import { hashRangeLower, lowerAscii } from './utils/codes.js';
+import { fromCodes, lowerAscii, hashRangeLower } from './utils/codes.js';
 import { canonicalStart, canonicalEnd, canonicalCodes, registerCanonical } from './utils/canonical.js';
 
 /**
@@ -18,24 +18,35 @@ import { canonicalStart, canonicalEnd, canonicalCodes, registerCanonical } from 
  */
 let decoded = new Uint16Array(256);
 /**
- * decode the escape sequences of a range of code units into {@link decoded}: a backslash followed by a new line, or by
- * 1 to 6 hexadecimal digits, and an optional space. a new line is removed, the digits are replaced by the character
- * (U+FFFD for 0, the surrogates and the values larger than U+10FFFF). the other backslashes are kept.
- * no string is created
+ * decode the escape sequences of a range of code units into {@link decoded}: a backslash followed by a new line, by 1 to 6
+ * hexadecimal digits and an optional whitespace, or by a character. a new line is removed, the digits are replaced by
+ * the character (U+FFFD for the surrogates and the values larger than U+10FFFF). the value is a string: its quote,
+ * the backslashes and the characters that are not printable stay escaped. no string is created
  * @param codes
  * @param start
  * @param end
  * @returns the number of decoded code units
  */
 function decodeEscapes(codes, start, end, utf8) {
-    // the decoded value is not longer than the value
-    if (decoded.length < end - start) {
-        decoded = new Uint16Array(end - start);
+    // an escaped character may be longer than its source: `\\a` is followed by a space when a digit follows it
+    if (decoded.length < 1.5 * (end - start)) {
+        decoded = new Uint16Array(Math.ceil(1.5 * (end - start)));
     }
     const output = decoded;
+    const quote = codes[start];
     let length = 0;
     let i = start;
+    // the end of the hexadecimal digits of an escape, 0 when the next character is known
+    let hexadecimal = 0;
     while (i < end) {
+        // the space after the digits is required when a digit or a whitespace follows them
+        if (hexadecimal !== 0 && length > hexadecimal) {
+            if (isHexDigit(output[hexadecimal]) || isWhiteSpace(output[hexadecimal])) {
+                output.copyWithin(hexadecimal + 1, hexadecimal, length++);
+                output[hexadecimal] = 0x20;
+            }
+            hexadecimal = 0;
+        }
         const code = codes[i];
         if (code >= 0x80 && utf8) {
             const next = decodeUtf8Char(codes, i, output, length);
@@ -48,44 +59,62 @@ function decodeEscapes(codes, start, end, utf8) {
             i++;
             continue;
         }
-        let next = codes[i + 1];
-        // \n \r \f \v U+2028 U+2029: removed
-        if (next === 0xa || next === 0xb || next === 0xc || next === 0xd || next === 0x2028 || next === 0x2029) {
-            i += 2;
+        let codepoint = codes[i + 1];
+        // \n \r \f \v U+2028 U+2029: removed, with the space that follows
+        if (isNewLine(codepoint)) {
+            i += codepoint === 0xd && codes[i + 2] === 0xa ? 3 : 2;
+            if (i < end && codes[i] === 0x20) {
+                i++;
+            }
+            continue;
         }
-        else if (isHexDigit(next)) {
-            let codepoint = 0;
-            let k = i + 1;
-            while (k < end && k < i + 7 && isHexDigit((next = codes[k]))) {
-                codepoint = codepoint * 16 + (next <= 0x39 ? next - 0x30 : (next | 0x20) - 0x57);
-                k++;
+        if (!isHexDigit(codepoint)) {
+            // an escaped character
+            if (codepoint === quote || codepoint === 0x5c) {
+                output[length++] = code;
             }
-            i = k;
-            if (codepoint === 0 ||
-                // surrogates
-                (codepoint >= 0xd800 && codepoint <= 0xdfff) ||
-                codepoint > 0x10ffff) {
-                output[length++] = 0xfffd;
-            }
-            else if (codepoint > 0xffff) {
-                // surrogate pair
-                codepoint -= 0x10000;
-                output[length++] = 0xd800 + (codepoint >> 10);
-                output[length++] = 0xdc00 + (codepoint & 0x3ff);
+            if (codepoint >= 0x80 && utf8) {
+                i = decodeUtf8Char(codes, i + 1, output, length);
+                length = decodedLength;
             }
             else {
                 output[length++] = codepoint;
+                i += 2;
             }
-        }
-        else {
-            // not an escape sequence: the backslash is kept, the next character is read again
-            output[length++] = code;
-            i++;
             continue;
         }
-        // an optional space ends the escape sequence
-        if (i < end && codes[i] === 0x20) {
-            i++;
+        const next = escapeEndInCodes(codes, i) + 1;
+        codepoint = 0;
+        for (let k = i + 1; k < next && isHexDigit(codes[k]); k++) {
+            codepoint = codepoint * 16 + (codes[k] <= 0x39 ? codes[k] - 0x30 : (codes[k] | 0x20) - 0x57);
+        }
+        i = next;
+        if (
+        // surrogates
+        (codepoint >= 0xd800 && codepoint <= 0xdfff) ||
+            codepoint > 0x10ffff) {
+            output[length++] = 0xfffd;
+        }
+        else if (codepoint > 0xffff) {
+            // surrogate pair
+            codepoint -= 0x10000;
+            output[length++] = 0xd800 + (codepoint >> 10);
+            output[length++] = 0xdc00 + (codepoint & 0x3ff);
+        }
+        else if (isEscapeKept(codepoint)) {
+            output[length++] = code;
+            // the hexadecimal digits, without the leading zeros
+            for (let shift = codepoint > 0xff ? 12 : codepoint > 0xf ? 4 : 0; shift >= 0; shift -= 4) {
+                const digit = (codepoint >> shift) & 0xf;
+                output[length++] = digit < 10 ? 0x30 + digit : 0x57 + digit;
+            }
+            hexadecimal = length;
+        }
+        else {
+            if (codepoint === quote || codepoint === 0x5c) {
+                output[length++] = code;
+            }
+            output[length++] = codepoint;
         }
     }
     return length;
@@ -171,6 +200,27 @@ function lowerCodesOf(str) {
         codes[i] = lowerAscii(str.charCodeAt(i));
     }
     return codes;
+}
+/**
+ * code units of the last decoded name looked up in the tables, see {@link lookupCodesOf}. the buffer is reused
+ */
+let lookupCodes = new Uint16Array(64);
+/**
+ * the lowercase code units of a decoded name, in {@link lookupCodes}
+ * @param name
+ * @param parens append `(`: the key of a function
+ */
+function lookupCodesOf(name, parens) {
+    if (lookupCodes.length <= name.length) {
+        lookupCodes = new Uint16Array(name.length * 2);
+    }
+    for (let i = 0; i < name.length; i++) {
+        lookupCodes[i] = lowerAscii(name.charCodeAt(i));
+    }
+    if (parens) {
+        lookupCodes[name.length] = 40 /* TokenMap.LEFT_PARENTHESIS */;
+    }
+    return lookupCodes;
 }
 /**
  * hash table of ascii strings keyed by their hash. a range of the code units of the css source is looked up by its
@@ -413,6 +463,9 @@ function exactNumber(codes, start, end, exponent) {
     }
     return value * 2 ** -shift;
 }
+/**
+ * the powers of 10 that are exact numbers, see {@link parseNumber}
+ */
 const powersOf10 = [
     1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20,
     1e21, 1e22,
@@ -429,6 +482,9 @@ const itemTable = new HashTable();
  * symbols, units and function names: the definitions of {@link symbolTable}. only used to build the table
  */
 const symbolDefinitions = new Map();
+/**
+ * register the token type and the canonical spelling of names. the suffix is the `(` of a function
+ */
 function assignTokenMap(entries, tokenType, suffix = "", lowercase = false) {
     for (const entry of entries) {
         const key = (lowercase ? entry.toLowerCase() : entry) + suffix;
@@ -511,6 +567,9 @@ for (const [key, type] of symbolDefinitions) {
 }
 symbolDefinitions.clear();
 // do not capture the value
+/**
+ * the token types that have no value
+ */
 const hintsEnum = new Set([
     EnumToken.CommaTokenType,
     EnumToken.ImportantTokenType,
@@ -566,39 +625,135 @@ var TokenValueKind;
      */
     TokenValueKind[TokenValueKind["Escaped"] = 2] = "Escaped";
 })(TokenValueKind || (TokenValueKind = {}));
+/**
+ * the code units of the delimiters
+ */
 var TokenMap;
 (function (TokenMap) {
+    /**
+     * `!`
+     */
     TokenMap[TokenMap["EXCLAMATION"] = 33] = "EXCLAMATION";
+    /**
+     * `?`
+     */
     TokenMap[TokenMap["QUESTION"] = 63] = "QUESTION";
+    /**
+     * `/`
+     */
     TokenMap[TokenMap["SLASH"] = 47] = "SLASH";
+    /**
+     * `<`
+     */
     TokenMap[TokenMap["LOWERTHAN"] = 60] = "LOWERTHAN";
+    /**
+     * `#`
+     */
     TokenMap[TokenMap["HASH"] = 35] = "HASH";
+    /**
+     * the backslash
+     */
     TokenMap[TokenMap["REVERSE_SOLIDUS"] = 92] = "REVERSE_SOLIDUS";
+    /**
+     * `"`
+     */
     TokenMap[TokenMap["DOUBLE_QUOTE"] = 34] = "DOUBLE_QUOTE";
+    /**
+     * `'`
+     */
     TokenMap[TokenMap["SINGLE_QUOTE"] = 39] = "SINGLE_QUOTE";
+    /**
+     * `.`
+     */
     TokenMap[TokenMap["DOT"] = 46] = "DOT";
+    /**
+     * `@`
+     */
     TokenMap[TokenMap["AT"] = 64] = "AT";
+    /**
+     * `|`
+     */
     TokenMap[TokenMap["PIPE"] = 124] = "PIPE";
+    /**
+     * `=`
+     */
     TokenMap[TokenMap["EQUALS"] = 61] = "EQUALS";
+    /**
+     * `&`
+     */
     TokenMap[TokenMap["AMPERSAND"] = 38] = "AMPERSAND";
+    /**
+     * `*`
+     */
     TokenMap[TokenMap["STAR"] = 42] = "STAR";
+    /**
+     * `~`
+     */
     TokenMap[TokenMap["TILDA"] = 126] = "TILDA";
+    /**
+     * `^`
+     */
     TokenMap[TokenMap["CARET"] = 94] = "CARET";
+    /**
+     * `$`
+     */
     TokenMap[TokenMap["DOLLAR"] = 36] = "DOLLAR";
+    /**
+     * `,`
+     */
     TokenMap[TokenMap["COMMA"] = 44] = "COMMA";
+    /**
+     * `:`
+     */
     TokenMap[TokenMap["COLON"] = 58] = "COLON";
+    /**
+     * `;`
+     */
     TokenMap[TokenMap["SEMICOLON"] = 59] = "SEMICOLON";
+    /**
+     * `(`
+     */
     TokenMap[TokenMap["LEFT_PARENTHESIS"] = 40] = "LEFT_PARENTHESIS";
+    /**
+     * `)`
+     */
     TokenMap[TokenMap["RIGHT_PARENTHESIS"] = 41] = "RIGHT_PARENTHESIS";
+    /**
+     * `[`
+     */
     TokenMap[TokenMap["LEFT_BRACKETS"] = 91] = "LEFT_BRACKETS";
+    /**
+     * `]`
+     */
     TokenMap[TokenMap["RIGHT_BRACKETS"] = 93] = "RIGHT_BRACKETS";
+    /**
+     * `{`
+     */
     TokenMap[TokenMap["LEFT_BRACE"] = 123] = "LEFT_BRACE";
+    /**
+     * `}`
+     */
     TokenMap[TokenMap["RIGHT_BRACE"] = 125] = "RIGHT_BRACE";
+    /**
+     * `+`
+     */
     TokenMap[TokenMap["PLUS"] = 43] = "PLUS";
+    /**
+     * `-`
+     */
     TokenMap[TokenMap["MINUS"] = 45] = "MINUS";
+    /**
+     * `>`
+     */
     TokenMap[TokenMap["GREATERTHAN"] = 62] = "GREATERTHAN";
+    /**
+     * `%`
+     */
     TokenMap[TokenMap["PERCENTAGE"] = 37] = "PERCENTAGE";
 })(TokenMap || (TokenMap = {}));
+/**
+ * the token type of a symbol, a unit or a function (`(` included), null when it is not known
+ */
 function getSymbolHint(parseInfo, start, end) {
     const codes = parseInfo.codes;
     if (end > parseInfo.length) {
@@ -633,6 +788,24 @@ function isHexDigit(codepoint) {
         (codepoint >= 0x41 && codepoint <= 0x46) ||
         (codepoint >= 0x61 && codepoint <= 0x66));
 }
+/**
+ * true if the escape at the start of a name is a digit in its shortest form: `\\3` and the digit, followed by a space only
+ * when a hexadecimal digit follows it
+ * @param codes
+ * @param position the index of the backslash
+ */
+function isEscapedDigit(codes, position) {
+    if (codes[position + 1] !== 0x33 || !isDigit(codes[position + 2])) {
+        return false;
+    }
+    const next = codes[position + 3];
+    return next === 0x20 ? isHexDigit(codes[position + 4]) : !isHexDigit(next) && !isWhiteSpace(next);
+}
+/**
+ * 1 for the ascii code units of a name that is not escaped: the letters, the digits, `-` and `_`. the names are read with
+ * a single lookup for each code unit
+ */
+const nameCodes = Uint8Array.from({ length: 0x80 }, (_, code) => code === 45 /* TokenMap.MINUS */ || (code !== 92 /* TokenMap.REVERSE_SOLIDUS */ && isIdentCodepoint(code)) ? 1 : 0);
 /**
  * true if the character may follow a numeric token: the end of the stream, a whitespace, `)`, `;`, `!`
  * (`0!important`), `}`, `/`, `*`, `,`, `+` (`2n+1`), `[` and `]` (`100px[a]`), `<`, `>` and `=` (`400px>width`), and
@@ -751,10 +924,20 @@ class Tokenizer {
      */
     identNonAscii = false;
     /**
+     * the name of the current token (an identifier, a function, an at-rule) has escape sequences
+     */
+    escaped = false;
+    /**
      * token hint
      */
     hint = null;
+    /**
+     * the function being read: the content of `url(` is not tokenized as usual
+     */
     state = null;
+    /**
+     * the code units and the position of the tokenizer
+     */
     parseInfo;
     /**
      * true when the whole css is in {@link ParseInfo.codes}: the input is not a stream, or the stream is read to its end
@@ -846,6 +1029,7 @@ class Tokenizer {
         return this.parseInfo.length;
     }
     /**
+     * read a string. the current position is the position of the opening quote
      *
      * @param parseInfo
      * @returns
@@ -856,33 +1040,7 @@ class Tokenizer {
         let decodeSegments = false;
         while ((charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) !== undefined) {
             if (charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
-                if (charCode === parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1]) {
-                    this.advance(parseInfo, 2);
-                    continue;
-                }
-                charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1];
-                // \n \r \f \v
-                if (charCode === 0xa ||
-                    charCode === 0xb ||
-                    charCode === 0xc ||
-                    charCode === 0xd ||
-                    charCode === 0x2028 ||
-                    charCode === 0x2029) {
-                    this.advance(parseInfo, 2);
-                    decodeSegments = true;
-                    continue;
-                }
-                // the escape sequence: up to 6 hexadecimal digits, followed by an optional space
-                const escapeLength = this.escapeSequenceLength(parseInfo);
-                if (escapeLength > 0) {
-                    const length = escapeLength +
-                        1 +
-                        (isWhiteSpace(parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) ? 1 : 0);
-                    decodeSegments = true;
-                    this.advance(parseInfo, length);
-                    continue;
-                }
-                this.advance(parseInfo, 2);
+                decodeSegments = this.consumeStringEscape(parseInfo, quote) || decodeSegments;
                 continue;
             }
             if (charCode === quote) {
@@ -901,6 +1059,22 @@ class Tokenizer {
         // return result;
     }
     /**
+     * consume an escape in a string
+     * @param parseInfo the current position is the position of the backslash
+     * @param quote the quote of the string
+     * @returns true if the escape is decoded: the escaped quote and the escaped backslash stay escaped
+     */
+    consumeStringEscape(parseInfo, quote) {
+        const position = parseInfo.currentPosition - parseInfo.offset;
+        const charCode = parseInfo.codes[position + 1];
+        // \r\n is a single new line
+        this.advance(parseInfo, charCode === 0xd && parseInfo.codes[position + 2] === 0xa
+            ? 3
+            : escapeEndInCodes(parseInfo.codes, position) - position + 1);
+        return charCode !== undefined && charCode !== quote && charCode !== 92 /* TokenMap.REVERSE_SOLIDUS */;
+    }
+    /**
+     * read the string of `url("...")`. it is a bad url when the string is not followed by `)`
      *
      * @param parseInfo
      * @returns
@@ -911,21 +1085,7 @@ class Tokenizer {
         let decodeSegments = false;
         while ((charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) !== undefined) {
             if (charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
-                if (charCode === parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1]) {
-                    this.advance(parseInfo, 2);
-                    continue;
-                }
-                // the escape sequence: up to 6 hexadecimal digits, followed by an optional space
-                const escapeLength = this.escapeSequenceLength(parseInfo);
-                if (escapeLength > 0) {
-                    const length = escapeLength +
-                        1 +
-                        (isWhiteSpace(parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) ? 1 : 0);
-                    decodeSegments = true;
-                    this.advance(parseInfo, length);
-                    continue;
-                }
-                this.advance(parseInfo, 2);
+                decodeSegments = this.consumeStringEscape(parseInfo, quote) || decodeSegments;
                 continue;
             }
             if (charCode === quote) {
@@ -1097,13 +1257,19 @@ class Tokenizer {
             return position - offset;
         }
         // dimension: a unit, or a dashed ident (user defined unit)
-        if (isLetter(codepoint) || (codepoint === 45 /* TokenMap.MINUS */ && codes[position + 1] === 45 /* TokenMap.MINUS */)) {
+        if (isLetter(codepoint) ||
+            codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */ ||
+            (codepoint === 45 /* TokenMap.MINUS */ && codes[position + 1] === 45 /* TokenMap.MINUS */)) {
             const slice = position;
-            while (position < parseInfo.length) {
+            while (position < parseInfo.length && (isLetter(codepoint) || codepoint === 45 /* TokenMap.MINUS */)) {
                 codepoint = codes[++position];
-                if (!isLetter(codepoint) && codepoint !== 45 /* TokenMap.MINUS */) {
-                    break;
-                }
+            }
+            // the unit contains an escape: `1p\\78`, see makeEscapedDimension()
+            if (codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */) {
+                const length = this.consumeName(parseInfo, position, slice);
+                this.escaped = true;
+                this.slice = slice;
+                return length > 0 ? slice + length - offset : 0;
             }
             if (!isNumericTokenEnd(codes[position])) {
                 return 0;
@@ -1116,6 +1282,7 @@ class Tokenizer {
         return isNumericTokenEnd(codepoint) ? position - offset : 0;
     }
     /**
+     * the length of the identifier at the current position, 0 if it is not an identifier
      *
      * @param parseInfo
      * @returns
@@ -1158,12 +1325,24 @@ class Tokenizer {
      * @returns the length of the token, 0 if the name is not followed by a delimiter
      */
     consumeName(parseInfo, position, offset) {
+        const codes = parseInfo.codes;
         let codepoint;
-        while ((codepoint = parseInfo.codes[position]) !== undefined) {
+        while ((codepoint = codes[position]) !== undefined) {
+            if (codepoint < 0x80 && nameCodes[codepoint] === 1) {
+                position++;
+                continue;
+            }
             if (codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */) {
                 // eof
                 if ((codepoint = parseInfo.codes[position + 1]) === undefined) {
                     return 0;
+                }
+                // an escaped delimiter is already in its decoded form: `sm\\:a`. so is the digit that starts a name:
+                // `\\32xl`
+                if (!this.escaped &&
+                    (codepoint === 0x2d || isIdentCodepoint(codepoint)) &&
+                    !(position === offset && isEscapedDigit(parseInfo.codes, position))) {
+                    this.escaped = true;
                 }
                 // \n \r \f \v
                 if (codepoint === 0xa ||
@@ -1184,10 +1363,9 @@ class Tokenizer {
                 position += 2;
                 continue;
             }
-            if (codepoint === 0x2d || isIdentCodepoint(codepoint)) {
-                if (codepoint > 0x7f) {
-                    this.identNonAscii = true;
-                }
+            // a non ascii character
+            if (codepoint > 0x7f) {
+                this.identNonAscii = true;
                 position++;
             }
             else {
@@ -1218,15 +1396,13 @@ class Tokenizer {
                     case 38 /* TokenMap.AMPERSAND */:
                         return position - offset;
                 }
-                if (codepoint === undefined || isWhiteSpace(codepoint)) {
-                    return position - offset;
-                }
-                return 0;
+                return isWhiteSpace(codepoint) ? position - offset : 0;
             }
         }
         return position - offset;
     }
     /**
+     * the length of the hex color at the current position, 0 if it is not a color
      *
      * @param parseInfo
      * @returns
@@ -1270,6 +1446,9 @@ class Tokenizer {
         }
         return 0;
     }
+    /**
+     * read the content of `url(`, up to the `)`
+     */
     consumeURLToken(parseInfo, endPosition) {
         let charCode;
         // consume an <url>
@@ -1288,7 +1467,17 @@ class Tokenizer {
             !isWhiteSpace(charCode) &&
             parseInfo.currentPosition < endPosition) {
             // an escaped character: `url(a\\)b.png)`
-            this.advance(parseInfo, charCode === 92 /* TokenMap.REVERSE_SOLIDUS */ ? 2 : 1);
+            if (charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
+                const position = parseInfo.currentPosition - parseInfo.offset;
+                // an escaped delimiter is already in its decoded form: `a\\)b.png`
+                if (!isUrlDelimiter(parseInfo.codes[position + 1])) {
+                    this.escaped = true;
+                }
+                this.advance(parseInfo, escapeEndInCodes(parseInfo.codes, position) - position + 1);
+            }
+            else {
+                this.advance(parseInfo, 1);
+            }
             // inlined: this.peekCharCode(parseInfo)
             charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
         }
@@ -1455,6 +1644,76 @@ class Tokenizer {
         return this;
     }
     /**
+     * the decoded text of a name that has escape sequences, see `normalizeName()` in `syntax.ts`
+     * @param parseInfo
+     * @param start
+     * @param end
+     */
+    decodeName(parseInfo, start, end) {
+        if (parseInfo.utf8 === null) {
+            return normalizeName(fromCodes(parseInfo.codes, start, end));
+        }
+        // the buffer may be reallocated by the decoder: it is read after the decoding
+        const length = decodeUtf8(parseInfo.codes, start, end);
+        return normalizeName(fromCodes(decoded, 0, length));
+    }
+    /**
+     * a dimension whose unit has escape sequences: `1p\\78` is `1px`. the type and the canonical spelling of the unit are
+     * found with the decoded unit. a unit that cannot be written without an escape is not decoded: `1px\\9`, and `1\\65 3`
+     * is not the number `1e3`
+     * @param parseInfo the current position is the end of the unit
+     * @param slice the start of the unit
+     */
+    makeEscapedDimension(parseInfo, slice) {
+        const unit = this.decodeName(parseInfo, slice, parseInfo.currentPosition - parseInfo.offset);
+        if (unit.includes("\\") || /^e[+-]?\d/i.test(unit)) {
+            return this.makeToken(parseInfo, EnumToken.LiteralTokenType);
+        }
+        const codes = lookupCodesOf(unit, false);
+        const hint = symbolTable.get(codes, 0, unit.length) ?? EnumToken.DimensionTokenType;
+        const canonical = itemTable.get(codes, 0, unit.length)?.get(hint);
+        this.makeToken(parseInfo, hint, slice);
+        this.field = 4 /* TokenValueField.Unit */;
+        if (canonical !== undefined) {
+            this.valueKind = 1 /* TokenValueKind.Canonical */;
+            this.valueStart = canonicalStart(canonical);
+            this.valueEnd = canonicalEnd(canonical);
+        }
+        else if (unit.startsWith("--")) {
+            this.typ = EnumToken.UserDefinedDimensionTokenType;
+        }
+        return this;
+    }
+    /**
+     * the start of a function whose name has escape sequences: `u\\72l(` is `url(`. the type and the canonical spelling
+     * of the function are found with the decoded name
+     * @param parseInfo the current position is the position of `(`
+     */
+    makeEscapedFunction(parseInfo) {
+        const start = parseInfo.position - parseInfo.offset;
+        const end = parseInfo.currentPosition - parseInfo.offset;
+        const name = this.decodeName(parseInfo, start, end);
+        const codes = lookupCodesOf(name, true);
+        const hint = name.startsWith("--")
+            ? EnumToken.CustomFunctionTokenDefType
+            : (symbolTable.get(codes, 0, name.length + 1) ?? EnumToken.FunctionTokenDefType);
+        this.makeToken(parseInfo, hint);
+        const canonical = itemTable.get(codes, 0, name.length)?.get(hint);
+        if (canonical !== undefined) {
+            this.field = 3 /* TokenValueField.Value */;
+            this.valueKind = 1 /* TokenValueKind.Canonical */;
+            this.valueStart = canonicalStart(canonical);
+            this.valueEnd = canonicalEnd(canonical);
+        }
+        // consume '('
+        this.skip(parseInfo, 1);
+        parseInfo.position = parseInfo.currentPosition;
+        if (hint === EnumToken.UrlFunctionTokenDefType) {
+            this.state = hint;
+        }
+        return this;
+    }
+    /**
      * id of the string value of the current token in the arena (see {@link AstArena.internRange}). no string is
      * created:
      *
@@ -1537,6 +1796,7 @@ class Tokenizer {
         return true;
     }
     /**
+     * true if the input follows the current position, ignoring the case
      *
      * @param parseInfo
      * @param input
@@ -1551,32 +1811,6 @@ class Tokenizer {
             }
         }
         return true;
-    }
-    /**
-     * length of the escape sequence that follows the backslash at the current position: the hexadecimal digits (6
-     * characters at most, the space included) followed by an optional space. 0 when there is no hexadecimal digit.
-     * the code units are read: no string is created
-     * @param parseInfo
-     */
-    escapeSequenceLength(parseInfo) {
-        const codes = parseInfo.codes;
-        const position = parseInfo.currentPosition - parseInfo.offset;
-        const limit = parseInfo.length - position < 7 ? parseInfo.length - position : 7;
-        let digits = 0;
-        let length = 0;
-        for (let i = 1; i < limit; i++) {
-            const codepoint = codes[position + i];
-            if (codepoint === 0x20) {
-                length++;
-                break;
-            }
-            if (!isHexDigit(codepoint)) {
-                break;
-            }
-            digits++;
-            length++;
-        }
-        return digits > 0 ? length : 0;
     }
     /**
      * move forward by count characters (at most to the end of the stream) and record the new lines. the code units are
@@ -1657,6 +1891,7 @@ class Tokenizer {
         return codepoint;
     }
     /**
+     * true if the text of the current token is an identifier
      *
      * @param parseInfo
      * @returns
@@ -1718,6 +1953,7 @@ class Tokenizer {
         return true;
     }
     /**
+     * true if the current token starts with the input
      *
      * @param parseInfo
      * @param input
@@ -1736,6 +1972,7 @@ class Tokenizer {
         return true;
     }
     /**
+     * true if the text of the current token is a valid unquoted url
      *
      * @param parseInfo
      * @returns
@@ -1765,6 +2002,8 @@ class Tokenizer {
                 if (c === 0x0a || c === 0x0d || c === 0x0c) {
                     return false;
                 }
+                // the whitespace that ends the escape is a part of it
+                i = escapeEndInCodes(parseInfo.codes, i - 1);
                 continue;
             }
             // is white space
@@ -1774,6 +2013,9 @@ class Tokenizer {
         }
         return i === end;
     }
+    /**
+     * true if the end of the input is reached
+     */
     done() {
         return this.typ === EnumToken.EOF;
     }
@@ -1811,6 +2053,7 @@ class Tokenizer {
     nextToken() {
         const parseInfo = this.parseInfo;
         this.source = parseInfo.source;
+        this.escaped = false;
         let charCode;
         let nextCharCode;
         // const result: TokenizeResult[] = [];
@@ -1835,15 +2078,25 @@ class Tokenizer {
                 if (charCode === 45 /* TokenMap.MINUS */ ||
                     charCode === 43 /* TokenMap.PLUS */ ||
                     charCode === 46 /* TokenMap.DOT */ ||
-                    isDigit(charCode)) {
+                    // inlined: isDigit(charCode)
+                    (charCode >= 0x30 && charCode <= 0x39)) {
                     tokensCount = this.consumeNumericToken(parseInfo);
                     if (tokensCount > 0) {
                         // the range of an invalid exponent may contain new lines
                         this.advance(parseInfo, tokensCount);
+                        if (this.escaped) {
+                            return this.makeEscapedDimension(parseInfo, this.slice);
+                        }
                         return this.makeToken(parseInfo, this.hint ?? EnumToken.NumberTokenType, this.slice);
                     }
                 }
-                if (isIdentStart(charCode) || charCode === 45 /* TokenMap.MINUS */) {
+                // inlined: isIdentStart(charCode)
+                if ((charCode >= 0x61 && charCode <= 0x7a) ||
+                    charCode === 45 /* TokenMap.MINUS */ ||
+                    (charCode >= 0x41 && charCode <= 0x5a) ||
+                    charCode === 0x5f ||
+                    charCode >= 0x80 ||
+                    charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
                     tokensCount = this.consumeIdentToken(parseInfo);
                     if (tokensCount > 0) {
                         this.skipIdent(parseInfo, tokensCount);
@@ -1854,6 +2107,9 @@ class Tokenizer {
                             return this.makeToken(parseInfo, this.startsWith(parseInfo, "--")
                                 ? EnumToken.DashedIdenTokenType
                                 : EnumToken.IdenTokenType);
+                        }
+                        if (this.escaped) {
+                            return this.makeEscapedFunction(parseInfo);
                         }
                     }
                 }
@@ -1887,6 +2143,10 @@ class Tokenizer {
                         tokensCount = this.consumeHashName(parseInfo);
                     }
                     if (tokensCount > 0) {
+                        // `#\\31 23` may be the color `#123`
+                        if (parseInfo.codes[parseInfo.currentPosition - parseInfo.offset] === 92 /* TokenMap.REVERSE_SOLIDUS */) {
+                            this.escaped = true;
+                        }
                         this.skipIdent(parseInfo, tokensCount);
                         return this.makeToken(parseInfo, EnumToken.HashTokenType);
                     }
@@ -2023,14 +2283,25 @@ class Tokenizer {
                     if (parseInfo.position < parseInfo.currentPosition) {
                         return this.makeToken(parseInfo);
                     }
-                    this.advanceCode(parseInfo);
+                    // a space is not a new line
+                    if (charCode === 0x20) {
+                        parseInfo.currentPosition++;
+                    }
+                    else {
+                        this.advanceCode(parseInfo);
+                    }
                     // inlined: this.peekCharCode(parseInfo)
                     nextCharCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
                     while (nextCharCode === 0x20 ||
                         (nextCharCode >= 0x9 && nextCharCode <= 0xd) ||
                         nextCharCode === 0x2028 ||
                         nextCharCode === 0x2029) {
-                        this.advanceCode(parseInfo);
+                        if (nextCharCode === 0x20) {
+                            parseInfo.currentPosition++;
+                        }
+                        else {
+                            this.advanceCode(parseInfo);
+                        }
                         // inlined: this.peekCharCode(parseInfo)
                         nextCharCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
                     }
@@ -2112,6 +2383,15 @@ class Tokenizer {
                         return this.makeToken(parseInfo, EnumToken.ImportantTokenType);
                     }
                     this.skip(parseInfo, 1);
+                    // `!\\69mportant`
+                    tokensCount = this.consumeIdentToken(parseInfo);
+                    if (tokensCount > 0 && this.escaped) {
+                        const start = parseInfo.currentPosition - parseInfo.offset;
+                        if (this.decodeName(parseInfo, start, start + tokensCount).toLowerCase() === "important") {
+                            this.skipIdent(parseInfo, tokensCount);
+                            return this.makeToken(parseInfo, EnumToken.ImportantTokenType);
+                        }
+                    }
                     break;
                 case 47 /* TokenMap.SLASH */:
                     // if (parseInfo.position < parseInfo.currentPosition) {

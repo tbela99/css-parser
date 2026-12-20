@@ -5,6 +5,9 @@ import { ColorType } from "../../ast/types.ts";
 
 import { COLORS_NAMES, NAMES_COLORS } from "../constants.ts";
 
+/**
+ * the short form of a hex color: `#ff0000` is `#f00`
+ */
 export function reduceHexValue(value: string): string {
     if (value[0] !== "#") {
         value = COLORS_NAMES[lowercase(value)] ?? value;
@@ -29,6 +32,9 @@ export function reduceHexValue(value: string): string {
     return named_color != null && named_color.length <= value.length ? named_color : value;
 }
 
+/**
+ * the long form of a hex color: `#f00` is `#ff0000`
+ */
 export function expandHexValue(value: string): string {
     if (value.length === 4) {
         return `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`;
@@ -41,6 +47,9 @@ export function expandHexValue(value: string): string {
     return value;
 }
 
+/**
+ * create a hex color token
+ */
 export function hexToken(arena: AstArena, value: string): Token {
     value = reduceHexValue(value);
 

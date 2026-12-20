@@ -1,5 +1,11 @@
+/**
+ * the luminance of the hdr reference white, in cd/m²
+ */
 export const HDR_REFERENCE_WHITE = 203; // cd/m² (nits)
 
+/**
+ * the constants of the pq transfer function (SMPTE ST 2084)
+ */
 const PQ = {
   n: 2610 / (2 ** 14),
   m: 2523 / (2 ** 5),
@@ -9,6 +15,9 @@ const PQ = {
   ninv: (2 ** 14) / 2610,
 };
 
+/**
+ * multiply a matrix by a vector
+ */
 export function multiplyMatrix(m: number[][], [x, y, z]: [number, number, number]) {
   return [
     m[0][0] * x + m[0][1] * y + m[0][2] * z,
@@ -23,6 +32,9 @@ export function multiplyMatrix(m: number[][], [x, y, z]: [number, number, number
 export const JZAZBZ_PQ_EXPONENT: number = (1.7 * 2523) / 2 ** 5;
 
 // Forward PQ (nits ->) with sign preservation. m: the exponent of the curve, see JZAZBZ_PQ_EXPONENT
+/**
+ * encode a luminance with the pq transfer function
+ */
 export function pqEncode(nits: number, peak: number = 10000, m: number = PQ.m) {
   const sign = nits < 0 ? -1 : 1;
   const yn = (Math.abs(nits) / peak) ** PQ.n;
@@ -30,6 +42,9 @@ export function pqEncode(nits: number, peak: number = 10000, m: number = PQ.m) {
 }
 
 // Inverse PQ ([0, 1] -> nits) with sign preservation. m: the exponent of the curve, see JZAZBZ_PQ_EXPONENT
+/**
+ * decode a pq value to a luminance
+ */
 export function pqDecode(val: number, peak: number = 10000, m: number = PQ.m) {
   const sign = val < 0 ? -1 : 1;
   const vm = Math.abs(val) ** (1 / m);

@@ -94,6 +94,7 @@ export function parseResult(result: ParseResult, options: ParserOptions): ParseR
 }
 
 /**
+ * throw an error when an option of a synchronous function is a promise or an asynchronous function
  *
  * @param options
  * @param prefix

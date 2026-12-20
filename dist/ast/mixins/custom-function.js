@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from '../types.js';
@@ -33,6 +33,9 @@ class FunctionScope {
         this.parent = parent;
         this.functions = functions;
     }
+    /**
+     * the value of a local variable or a parameter of the function
+     */
     lookup(name, descendant) {
         return this.locals.get(name) ?? this.args.get(name) ?? this.parent.lookup(name, descendant);
     }
@@ -164,6 +167,10 @@ class FunctionRegistry {
         this.definitions = definitions;
         this.options = options;
     }
+    /**
+     * evaluate the call of a custom function. undefined when the function is not defined in the stylesheet, null when
+     * the call cannot be evaluated
+     */
     call(arena, token, caller, descendant) {
         const name = arena.resolveString(arena.stringValue[token]);
         const all = this.definitions.get(name);

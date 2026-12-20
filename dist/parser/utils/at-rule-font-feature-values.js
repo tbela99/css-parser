@@ -2,15 +2,17 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
-import { getSyntaxRule } from '../../validation/config.js';
+import { getAtRuleSyntax } from '../../validation/config.js';
 import { trimArray, matchAllSyntaxes, createValidationContext } from '../../validation/match.js';
-import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
 
+/**
+ * parse and validate the prelude of `@font-feature-values`
+ */
 function parseAtRuleFontFeatureValues(arena, stream, context, options = {}) {
-    const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
+    const syntaxRules = getAtRuleSyntax(arena, arena.name[context]);
     const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
     trimArray(arena, stream);
     const { success, errors /* , ...all */ } = matchAllSyntaxes(arena, syntax, createValidationContext(arena, stream), options);

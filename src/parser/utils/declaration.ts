@@ -18,6 +18,7 @@ import {
     getColorStatus,
     isColor,
     isColorName,
+    isHexColor,
     isValidColor,
     isWhiteSpace,
     parseColor,
@@ -29,7 +30,7 @@ import type { MathTypeError } from "../../syntax/color/utils/validate.ts";
 import { aliasColorSpace, isHdrColor } from "../../syntax/color/utils/color-type.ts";
 import { StringFlag } from "../../ast/strings.ts";
 import { StructuralMemo } from "../../ast/cache.ts";
-import { getParsedSyntax, getSyntaxRule, ValidationSyntaxRule } from "../../validation/config.ts";
+import { getAtRuleSyntax, getParsedSyntax, ValidationSyntaxRule } from "../../validation/config.ts";
 import { matchDeclarationSyntax, trimArray, validationCache } from "../../validation/match.ts";
 import type { ValidationCache } from "../../validation/match.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
@@ -43,6 +44,7 @@ import { renderValue } from "../../printer/render.ts";
 import { splitTokenList } from "../../validation/utils/list.ts";
 
 /**
+ * collapse the whitespace of a `grid-template-areas` row, and write the empty cells with a single dot
  *
  * @param template
  * @returns
@@ -161,8 +163,17 @@ const colorCheckFlags: number =
  * @internal
  */
 export interface ColorCheck {
+    /**
+     * the result of the check
+     */
     status: ColorStatus;
+    /**
+     * the flags of the color node
+     */
     flags: number;
+    /**
+     * the reason why the color is not valid
+     */
     message: string | undefined;
 }
 
@@ -405,6 +416,7 @@ function lightDarkKind(arena: AstArena, token: Token): LightDarkKind {
  * @param arena
  * @param token the `light-dark()` token
  * @param nam the name of the declaration
+ * @param parent the node that contains the declaration
  * @param isAtRule the declaration is in the block of an at-rule
  * @param parentNam the name of the at-rule
  *
@@ -414,6 +426,7 @@ function isLightDarkImage(
     arena: AstArena,
     token: Token,
     nam: string,
+    parent: AstNode | Token | null,
     isAtRule: boolean,
     parentNam: string | null,
 ): boolean {
@@ -423,7 +436,9 @@ function isLightDarkImage(
         return kind === LightDarkKind.Image;
     }
 
-    const syntax: ValidationToken[] | null = nam.startsWith("--") ? null : getDeclarationSyntax(nam, isAtRule, parentNam);
+    const syntax: ValidationToken[] | null = nam.startsWith("--")
+        ? null
+        : getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam);
 
     return syntax != null && isImageContext(syntax);
 }
@@ -611,6 +626,9 @@ function isImageContext(syntax: ValidationToken[]): boolean {
     return result;
 }
 
+/**
+ * parse a color: an identifier or a color function
+ */
 function parseColorToken(arena: AstArena, value: Token): void {
     if (arena.dataTypes[value] === EnumToken.IdenTokenType && isColor(arena, value)) {
         parseColor(arena, value);
@@ -672,11 +690,19 @@ function createDeclarationNode(
 /**
  * the syntax of a declaration: the syntax of the property, or of the descriptor of the at-rule that contains it. null
  * when the property or the descriptor is not known
+ * @param arena
  * @param nam the name of the declaration
+ * @param parent the node that contains the declaration
  * @param isAtRule the declaration is in the block of an at-rule
  * @param parentNam the name of the at-rule
  */
-function getDeclarationSyntax(nam: string, isAtRule: boolean, parentNam: string | null): ValidationToken[] | null {
+function getDeclarationSyntax(
+    arena: AstArena,
+    nam: string,
+    parent: AstNode | Token | null,
+    isAtRule: boolean,
+    parentNam: string | null,
+): ValidationToken[] | null {
     let rules: ValidationSyntaxRule | null;
     let syntaxRules: ValidationToken[] | null | undefined = null;
 
@@ -685,7 +711,7 @@ function getDeclarationSyntax(nam: string, isAtRule: boolean, parentNam: string 
         // pick up the syntax or reject immediately
 
         // else do this
-        rules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
+        rules = getAtRuleSyntax(arena, arena.name[parent as AstNode]);
 
         if (rules != null) {
             const propertyDescriptors = rules.getPropertyDescriptors();
@@ -795,6 +821,29 @@ function joinImportant(arena: AstArena, tokens: Token[]): void {
 }
 
 /**
+ * the hash tokens whose name starts with an escaped digit are colors: `#\\31 23` is `#123`
+ * @param arena
+ * @param tokens
+ */
+function parseEscapedColors(arena: AstArena, tokens: Token[]): void {
+    for (const token of tokens) {
+        if (arena.dataTypes[token] !== EnumToken.HashTokenType) {
+            continue;
+        }
+
+        const value: string = arena
+            .resolveString(arena.stringValue[token])
+            .replace(/\\([\da-f]{1,6})\s?/i, (_: string, digits: string) => String.fromCodePoint(parseInt(digits, 16)));
+
+        if (isHexColor(value)) {
+            arena.dataTypes[token] = EnumToken.ColorTokenType;
+            arena.colorType[token] = ColorType.HEX;
+            arena.stringValue[token] = arena.internString(value);
+        }
+    }
+}
+
+/**
  * true if a value token is vendor prefixed: an identifier or a function whose name starts with a vendor prefix,
  * `-webkit-box`, `-moz-calc()`
  * @param arena
@@ -812,6 +861,9 @@ function isVendorPrefixed(arena: AstArena, token: Token): boolean {
     return value.charCodeAt(0) === 0x2d && value.charCodeAt(1) !== 0x2d && value.indexOf("-", 2) > 1;
 }
 
+/**
+ * parse a declaration and validate its value
+ */
 export function parseDeclaration(
     arena: AstArena,
     tokens: Token[],
@@ -821,16 +873,6 @@ export function parseDeclaration(
 ): AstDeclaration {
     const name: Token = tokens.shift() as Token;
     let i: number;
-
-    // the name of the property: `c\\6flor` is `color`
-    if (arena.dataTypes[name] === EnumToken.IdenTokenType) {
-        arena.stringValue[name] = arena.normalizeNameId(arena.stringValue[name]);
-
-        // the hyphens are escaped: `\\--foo` is `--foo`
-        if (arena.stringStartsWith(arena.stringValue[name], "--")) {
-            arena.dataTypes[name] = EnumToken.DashedIdenTokenType;
-        }
-    }
 
     let nam: string = arena.resolveString(arena.stringValue[name]);
 
@@ -903,6 +945,10 @@ export function parseDeclaration(
 
     joinImportant(arena, tokens);
 
+    if (arena.hasEscapedHash) {
+        parseEscapedColors(arena, tokens);
+    }
+
     // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
     // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
     // a duplicate. with the validation, the renamed value matches the syntax of the standard property
@@ -924,7 +970,9 @@ export function parseDeclaration(
             arena.stringValue[first] = arena.internString(renamed);
         }
 
-        const rules: ValidationToken[] | null = validate ? getDeclarationSyntax(prefixed[0], isAtRule, parentNam) : null;
+        const rules: ValidationToken[] | null = validate
+            ? getDeclarationSyntax(arena, prefixed[0], parent, isAtRule, parentNam)
+            : null;
 
         if (!validate || (rules !== null && matchDeclarationSyntax(arena, rules, tokens, options).success)) {
             nam = prefixed[0];
@@ -946,7 +994,7 @@ export function parseDeclaration(
     // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
     // inlined: arena.typeOf(name)
     if (validate && arena.dataTypes[name] === EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)) {
-        syntaxRules = getDeclarationSyntax(nam, isAtRule, parentNam);
+        syntaxRules = getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam);
     }
 
     // inlined: arena.typeOf(name)
@@ -1361,7 +1409,7 @@ export function parseDeclaration(
                         // an image. `background-image: light-dark(var(--a), var(--b))` is an image
                         else if (
                             arena.colorType[tokens[index]] === ColorType.LIGHT_DARK &&
-                            isLightDarkImage(arena, tokens[index], nam, isAtRule, parentNam)
+                            isLightDarkImage(arena, tokens[index], nam, parent, isAtRule, parentNam)
                         ) {
                             arena.colorType[tokens[index]] = ColorType.NONE;
                             arena.unit[tokens[index]] = unit;
@@ -1574,7 +1622,7 @@ export function parseDeclaration(
                 arena.dataTypes[token] === EnumToken.IdenTokenType &&
                 equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "none")
             ) {
-                syntax ??= getDeclarationSyntax(nam, isAtRule, parentNam);
+                syntax ??= getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam);
 
                 if (syntax == null || !isNoneImageContext(syntax)) {
                     break;
@@ -1628,7 +1676,7 @@ export function parseDeclaration(
         !equalsIgnoreCase("composes", nam) &&
         (validate
             ? syntaxRules == null
-            : options.lenient === false && getDeclarationSyntax(nam, isAtRule, parentNam) == null)
+            : options.lenient === false && getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam) == null)
     ) {
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);

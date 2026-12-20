@@ -24,21 +24,36 @@ const styleAtRules: Set<string> = new Set([
     "else",
 ]);
 
+/**
+ * merge the longhand declarations into shorthands, see {@link Features.COMPUTE_SHORTHAND}
+ */
 export class ComputeShorthandFeature {
+    /**
+     * the node types the feature is applied to
+     */
     public accept: Set<EnumToken> = new Set([
         EnumToken.RuleNodeType,
         EnumToken.AtRuleNodeType,
         EnumToken.KeyframesRuleNodeType,
     ]);
 
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 5;
     }
 
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode(): FeatureWalkMode {
         return FeatureWalkMode.Post;
     }
 
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options: ParserOptions): void {
         if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_SHORTHAND) {
             // @ts-ignore

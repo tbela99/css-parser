@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { getColorComponents } from './utils/components.js';
@@ -14,6 +14,9 @@ import { COLORS_NAMES } from '../constants.js';
 // from https://www.w3.org/TR/css-color-4/#color-conversion-code
 // srgb-linear -> srgb
 // 0 <= r, g, b <= 1
+/**
+ * the srgb channels of a `rgb()` token, null when one is not a number
+ */
 function rgb2srgb(arena, token) {
     return (getColorComponents(arena, token)?.map?.((t, index) => index === 3
         ? arena.dataTypes[t] === EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[t]) === "none"
@@ -32,6 +35,9 @@ function rgb2srgb(arena, token) {
 //
 //     return result;
 // }
+/**
+ * the srgb channels of a hex color or a named color
+ */
 function hex2srgbvalues(arena, token) {
     const value = expandHexValue(arena.colorType[token] === ColorType.LIT
         ? COLORS_NAMES[arena.resolveString(arena.lowerStringId(arena.stringValue[token]))]
@@ -83,6 +89,9 @@ function hwb2srgb(h, w, b, alpha) {
     const srgb = [rChroma * factor + wNorm, gChroma * factor + wNorm, bChroma * factor + wNorm];
     return srgb;
 }
+/**
+ * the channels of a `hsl()` token, null when one is not a number
+ */
 function hslvalues(arena, token) {
     const components = getColorComponents(arena, token);
     if (components == null) {
@@ -114,6 +123,9 @@ function hslvalues(arena, token) {
     }
     return a == null ? { h, s, l } : { h, s, l, a };
 }
+/**
+ * convert hsl channels to srgb
+ */
 function hslvalues2srgbvalues(h, s, l, a = null) {
     const sNorm = s / 100;
     const lNorm = l / 100;

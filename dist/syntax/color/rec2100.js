@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { pqEncode, HDR_REFERENCE_WHITE, pqDecode } from './utils/pq.js';
@@ -24,10 +24,22 @@ const XYZ_D65_TO_REC2100 = [
     [0.0176398574453108, -0.0427706132578085, 0.9421031212354738],
 ];
 // the hlg constants (itu-r bt.2100)
+/**
+ * the a constant of the hlg transfer function
+ */
 const HLG_A = 0.17883277;
+/**
+ * the b constant of the hlg transfer function
+ */
 const HLG_B = 0.28466892; // 1 - 4a
+/**
+ * the c constant of the hlg transfer function
+ */
 const HLG_C = 0.55991073; // 0.5 - a * ln(4a)
 // anchors 0.75 hlg (diffuse white) to 1.0 linear
+/**
+ * the scale of the hlg linear light: the hdr reference white is 1
+ */
 const HLG_SCALE = 3.7743;
 /**
  * a rec2100-pq channel to linear light: `1` is the hdr reference white, the sign is kept

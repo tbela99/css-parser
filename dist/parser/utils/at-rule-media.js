@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
@@ -20,6 +20,9 @@ import { matchOperatorFunction } from './at-rule-generic.js';
 // 'or' is not allowed outside of parentheses
 // https://drafts.csswg.org/mediaqueries/#error-handling
 // error recovery
+/**
+ * parse and validate a list of media queries
+ */
 function parseMediaqueryList(arena, stream, options) {
     let matchCount = 0;
     const errors = [];

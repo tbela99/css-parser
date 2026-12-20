@@ -16,7 +16,32 @@ jobs:
           node-version: '26.x'
           registry-url: 'https://registry.npmjs.org'          
           package-manager-cache: false  # never use caching in release builds
+      # nothing is published without a section of the version in CHANGELOG.md
+      - name: Check the changelog
+        run: node scripts/release-notes.js
       - run: npm install
       - run: npm run build --if-present
       - run: npm test
       - run: npm publish  # Or: npm stage publish
+
+  # the GitHub release of the published version, described by its section of CHANGELOG.md, followed by the pull requests
+  # listed by GitHub. a release that already exists is kept as it is
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the release and its tag
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the release
+        run: |
+          tag="v$(node -p 'require("./package.json").version')"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "the release $tag already exists"
+            exit 0
+          fi
+          node scripts/release-notes.js > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes

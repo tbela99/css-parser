@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { evaluate } from '../../ast/math/expression.js';
@@ -149,6 +149,9 @@ function convertColor(arena, token, to) {
         ? null
         : valuesToken(arena, to, values, color.alpha, hdrColorTypes.has(color.type) || hdrColorTypes.has(to));
 }
+/**
+ * clamp a value between two bounds
+ */
 function minmax(value, min, max) {
     return value < min ? min : value > max ? max : value;
 }

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
@@ -383,11 +383,23 @@ function hasInvalidColor(arena, node, errors, options) {
     }
     return invalid;
 }
+/**
+ * replace `var()` with the value of the custom properties, see {@link Features.INLINE_CSS_VARIABLES}
+ */
 class InlineCssVariablesFeature {
+    /**
+     * the node types the feature is applied to
+     */
     accept = new Set([EnumToken.RuleNodeType, EnumToken.AtRuleNodeType]);
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 2;
     }
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode() {
         return FeatureWalkMode.Post;
     }
@@ -395,9 +407,15 @@ class InlineCssVariablesFeature {
      * the enabled features: {@link Features.INLINE_CSS_VARIABLES} and {@link Features.INLINE_CUSTOM_MEDIA}
      */
     features;
+    /**
+     * @param features the features to apply
+     */
     constructor(features = Features.INLINE_CSS_VARIABLES) {
         this.features = features;
     }
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options) {
         const features = (options.features ?? Features.DEFAULT) & (Features.INLINE_CSS_VARIABLES | Features.INLINE_CUSTOM_MEDIA);
         if (features !== 0) {
@@ -613,6 +631,7 @@ class InlineCssVariablesFeature {
         arena.release(node, true);
     }
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param ast
@@ -716,6 +735,8 @@ class InlineCssVariablesFeature {
         return null;
     }
     /**
+     * replace the definitions that are no longer used with a comment: the custom media queries and the custom
+     * properties
      *
      * @param arena
      * @param _ast

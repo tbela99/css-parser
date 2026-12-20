@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { ColorType, EnumToken } from '../ast/types.js';
@@ -17,15 +17,37 @@ const LOC = Symbol.for("loc");
  * the units of the validation data, in their canonical spelling (`Hz`, `Q`, `dB`)
  */
 const validationUnits = config.units;
+/**
+ * the vendor prefixed linear gradients
+ */
 const regMatchLinearGradient = /^-((webkit)|o|moz)(-repeating)?-linear-gradient$/i;
+/**
+ * the vendor prefixed radial gradients
+ */
 const regMatchRadialGradient = /^-((webkit)|o|moz)(-repeating)?-radial-gradient$/i;
+/**
+ * the tokens `<` and `<=`
+ */
 const mFLT = new Set([EnumToken.LtTokenType, EnumToken.LteTokenType]);
+/**
+ * the tokens `>` and `>=`
+ */
 const mFGT = new Set([EnumToken.GtTokenType, EnumToken.GteTokenType]);
+/**
+ * the operator of a symbol in a calculation: `*` and `+`
+ */
 const tokensMap = new Map([
     [EnumToken.Star, EnumToken.Mul],
     [EnumToken.Plus, EnumToken.Add],
 ]);
+/**
+ * a url, with or without quotes, that does not require its quotes
+ */
 const urlTokenMatcher = /^(["']?)[a-zA-Z0-9_/.-][a-zA-Z0-9_/:.#?-]+(\1)$/;
+/**
+ * the function token type of each function definition token type: `FunctionTokenDefType` (`foo(`) is
+ * `FunctionTokenType` (`foo()`)
+ */
 const tokensfuncDefMap = new Map([
     [EnumToken.FunctionTokenDefType, EnumToken.FunctionTokenType],
     [EnumToken.ColorFunctionTokenDefType, EnumToken.ColorTokenType],
@@ -45,6 +67,9 @@ const tokensfuncDefMap = new Map([
     [EnumToken.TransformFunctionTokenDefType, EnumToken.TransformFunctionTokenType],
     [EnumToken.GeneralEnclosedFunctionTokenDefType, EnumToken.GeneralEnclosedFunctionTokenType],
 ]);
+/**
+ * the function token types
+ */
 const tokensfuncSet = new Set(tokensfuncDefMap.values());
 /**
  * function definition token types (the keys of {@link tokensfuncDefMap}) and function token types (the values), by
@@ -122,6 +147,9 @@ const colorRange = {
     },
 };
 // https://www.w3.org/TR/css-values-4/#math-function
+/**
+ * the pseudo elements that are also written with a single colon, and the known pseudo elements
+ */
 const pseudoElements = [
     ":before",
     ":after",
@@ -132,6 +160,9 @@ const pseudoElements = [
     "::first-line",
     "::first-letter",
 ];
+/**
+ * the functions that can be used in place of any value
+ */
 const wildCardFuncs = ["var", "env", "if"];
 /**
  * the functions of the token type {@link EnumToken.AttrFunctionTokenType}
@@ -200,6 +231,9 @@ function isSubstitutionType(type) {
         type === EnumToken.CustomFunctionTokenType ||
         type === EnumToken.CustomFunctionTokenDefType);
 }
+/**
+ * the math functions
+ */
 const mathFuncs = [
     "minmax",
     "repeat",
@@ -232,6 +266,9 @@ const mathFuncs = [
 // export const colorFontTech: string[] = ['color-colrv0', 'color-colrv1', 'color-svg', 'color-sbix', 'color-cbdt'];
 // export const fontFeaturesTech: string[] = ['features-opentype', 'features-aat', 'features-graphite', 'incremental-patch', 'incremental-range', 'incremental-auto', 'variations', 'palettes'];
 // https://drafts.csswg.org/mediaqueries/#media-types
+/**
+ * the media types
+ */
 const mediaTypes = [
     "all",
     "print",
@@ -246,6 +283,9 @@ const mediaTypes = [
     "tv",
     "speech",
 ];
+/**
+ * the margin at-rules of `@page`
+ */
 const pageMarginBoxType = new Set([
     "top-left-corner",
     "top-left",
@@ -264,13 +304,34 @@ const pageMarginBoxType = new Set([
     "right-middle",
     "right-bottom",
 ]);
+/**
+ * the url functions
+ */
 const urlFunc = ["url"];
+/**
+ * the functions of `animation-timeline`
+ */
 const timelineFunc = ["view", "scroll"];
+/**
+ * the functions of the grid track lists
+ */
 const gridTemplateFunc = ["minmax", "fit-content", "repeat"];
 // export const generalEnclosedFunc: string[] = [];
+/**
+ * the functions of `@supports`
+ */
 const supportFunc = ["selector", "font-tech", "font-format", "at-rule", "named-feature"];
+/**
+ * the functions of `@when` and `@else`
+ */
 const whenElseFunc = ["media", "supports"];
+/**
+ * the functions of `@container`
+ */
 const containerFunc = ["style", "scroll-state"];
+/**
+ * the easing functions and keywords
+ */
 const timingFunc = [
     "ease",
     "ease-in",
@@ -292,26 +353,14 @@ const colorsFunc = constants.colorFunctions;
  * `color: foo(1)`
  */
 const colorFunctionNames = new Set(colorsFunc);
-const imageFunc = [
-    "linear-gradient",
-    "radial-gradient",
-    "repeating-linear-gradient",
-    "repeating-radial-gradient",
-    "repeating-conic-gradient",
-    "conic-gradient",
-    "image",
-    "image-set",
-    "element",
-    "cross-fade",
-    "paint",
-    "-o-linear-gradient",
-    "-moz-linear-gradient",
-    "-webkit-linear-gradient",
-    "-webkit-repeating-linear-gradient",
-    "-webkit-gradient",
-    "-webkit-radial-gradient",
-    "-webkit-repeating-radial-gradient",
-];
+/**
+ * the image functions: the functions referenced by the definition of `<image>` (`linear-gradient()`, `image-set()`) and
+ * the image functions of the local patch (`paint()`). updated by the syntax update script
+ */
+const imageFunc = constants.imageFunctions;
+/**
+ * the transform functions
+ */
 const transformFunctions = [
     "translate",
     "scale",
@@ -335,6 +384,9 @@ const transformFunctions = [
     "matrix",
     "matrix3d",
 ];
+/**
+ * the token types rendered with parentheses
+ */
 const funcLike = [
     EnumToken.ParensTokenType,
     EnumToken.FunctionTokenType,
@@ -386,9 +438,18 @@ const convertibleColorSpaces = new Set([
     "lch",
     "oklch",
 ]);
+/**
+ * the D50 reference white
+ */
 const D50 = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
+/**
+ * the color keywords that are not standard, in lowercase
+ */
 const nonStandardColors = new Set(config.syntaxes["-non-standard-color"].syntax.split(/[\s|]+/g).map((m) => m.toLowerCase()));
 // color module v4
+/**
+ * the system colors, in lowercase
+ */
 const systemColors = new Set([
     "ActiveText",
     "ButtonBorder",
@@ -408,6 +469,9 @@ const systemColors = new Set([
     "-webkit-focus-ring-color",
 ].map((m) => m.toLowerCase()));
 // deprecated
+/**
+ * the deprecated system colors, in lowercase
+ */
 const deprecatedSystemColors = new Set([
     "ActiveBorder",
     "ActiveCaption",
@@ -444,10 +508,16 @@ const deprecatedSystemColors = new Set([
  */
 const COLORS_NAMES = Object.seal({ ...constants.namedColors });
 // color to name
+/**
+ * the names of the colors, by hex value
+ */
 const NAMES_COLORS = Object.seal(Object.entries(COLORS_NAMES).reduce((acc, [key, value]) => {
     acc[value] = key;
     return acc;
 }, Object.create(null)));
+/**
+ * the tokens whose surrounding whitespace is removed
+ */
 const trimTokenSpace = new Set([
     EnumToken.Add,
     EnumToken.Mul,
@@ -460,6 +530,9 @@ const trimTokenSpace = new Set([
     EnumToken.SupportsQueryConditionTokenType,
     EnumToken.SupportsQueryUnaryConditionTokenType,
 ]);
+/**
+ * the combinators of the selectors
+ */
 const combinators = ["+", ">", "~", "||", "|"];
 /**
  * the vendor prefixed aliases of the standard pseudo classes, pseudo elements, properties, values and functions:

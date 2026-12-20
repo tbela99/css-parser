@@ -19,10 +19,22 @@ export const XYZ_D65_TO_REC2100: number[][] = [
 ];
 
 // the hlg constants (itu-r bt.2100)
+/**
+ * the a constant of the hlg transfer function
+ */
 const HLG_A: number = 0.17883277;
+/**
+ * the b constant of the hlg transfer function
+ */
 const HLG_B: number = 0.28466892; // 1 - 4a
+/**
+ * the c constant of the hlg transfer function
+ */
 const HLG_C: number = 0.55991073; // 0.5 - a * ln(4a)
 // anchors 0.75 hlg (diffuse white) to 1.0 linear
+/**
+ * the scale of the hlg linear light: the hdr reference white is 1
+ */
 const HLG_SCALE: number = 3.7743;
 
 /**

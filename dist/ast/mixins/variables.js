@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from '../types.js';
@@ -36,6 +36,9 @@ class RuleScope {
     get arguments() {
         return this.dynamic;
     }
+    /**
+     * the value of a custom property declared in the rule or in its ancestors
+     */
     lookup(name) {
         return this.properties.get(name) ?? null;
     }

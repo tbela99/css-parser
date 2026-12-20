@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
@@ -10,6 +10,9 @@ import { LOC } from '../../syntax/constants.js';
 import { ValidationTokenEnum } from './typedef.js';
 import { isIdentStart, parseDimension, isPseudo, isIdent } from '../../syntax/syntax.js';
 
+/**
+ * the token type of the symbols of the syntaxes
+ */
 const SymbolsMapTokens = {
     "&&": ValidationTokenEnum.Ampersand,
     "|": ValidationTokenEnum.Pipe,
@@ -39,6 +42,9 @@ const SymbolsMapTokens = {
     // '∞'
     "\u221e": ValidationTokenEnum.InfinityToken,
 };
+/**
+ * the token type of a group, by combinator: `||` and `&&`
+ */
 const makeBinaryOp = new Map([
     [ValidationTokenEnum.Column, ValidationTokenEnum.ColumnToken],
     [ValidationTokenEnum.Ampersand, ValidationTokenEnum.AmpersandToken],
@@ -182,6 +188,9 @@ function getTokenType(token, loc) {
         [LOC]: loc,
     };
 }
+/**
+ * remove the leading, trailing and repeated whitespace of a syntax, in place
+ */
 function trimSyntaxArray(tokens) {
     while (tokens[0]?.typ === ValidationTokenEnum.Whitespace) {
         tokens.shift();

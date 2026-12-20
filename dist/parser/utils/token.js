@@ -2,12 +2,15 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
 import { tokensfuncSet } from '../../syntax/constants.js';
 
+/**
+ * the tokens whose surrounding whitespace is removed
+ */
 const trimTokenSpace = new Set([
     EnumToken.CommaTokenType,
     EnumToken.DelimTokenType,
@@ -19,6 +22,9 @@ const trimTokenSpace = new Set([
     EnumToken.PipeTokenType,
     EnumToken.ColonTokenType,
 ]);
+/**
+ * the tokens whose following whitespace is removed
+ */
 const trimSpaceAfter = new Set([
     ...tokensfuncSet.values(),
     EnumToken.ChildCombinatorTokenType,

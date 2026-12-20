@@ -126,7 +126,7 @@ const removedComments = [
     ['[a="/*x*/"] /*y*/ .b{color:red}', '[a="/*x*/"] .b{color:red}'],
     [".a\\/\\*b /*y*/ .b{color:red}", ".a\\/\\*b .b{color:red}"],
     [".a\\ /*x*/{color:red}", ".a\\ {color:red}"],
-    [".a\\31 /*x*/ .b{color:red}", ".a\\31  .b{color:red}"],
+    [".a\\31 /*x*/ .b{color:red}", ".a1 .b{color:red}"],
     // two names are not merged
     ["a/*x*/b{color:red}", "a/**/b{color:red}"],
     ["@media screen/*x*/and (width>1px){a{color:red}}", "@media screen and (width>1px){a{color:red}}"],

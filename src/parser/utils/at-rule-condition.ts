@@ -147,6 +147,9 @@ function significantTokens(arena: AstArena, tokens: Token[]): Token[] | null {
     return result;
 }
 
+/**
+ * true if the token is an identifier, ignoring the case
+ */
 function isIdent(arena: AstArena, token: Token, name: string): boolean {
     return (
         arena.dataTypes[token] === EnumToken.IdenTokenType && arena.stringEqualsIgnoreCase(arena.stringValue[token], name)
@@ -166,6 +169,9 @@ function isNegation(arena: AstArena, tokens: Token[]): boolean {
     );
 }
 
+/**
+ * true if the tokens are `not all`
+ */
 function isNotAll(arena: AstArena, tokens: Token[]): boolean {
     const list: Token[] | null = tokens.length === 3 ? significantTokens(arena, tokens) : null;
 
@@ -439,12 +445,18 @@ function mergeRange(arena: AstArena, left: Token, right: Token): Token {
     return parens;
 }
 
+/**
+ * true if the operator of the feature is `>` or `>=`
+ */
 function isLowerBound(arena: AstArena, feature: Token): boolean {
     const operator: EnumToken = arena.dataTypes[arena.field(feature, TokenField.Op)];
 
     return operator === EnumToken.GtTokenType || operator === EnumToken.GteTokenType;
 }
 
+/**
+ * true if the operator of the feature is `<` or `<=`
+ */
 function isUpperBound(arena: AstArena, feature: Token): boolean {
     const operator: EnumToken = arena.dataTypes[arena.field(feature, TokenField.Op)];
 

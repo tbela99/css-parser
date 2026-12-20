@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { TokenField } from '../ast/arena.js';
@@ -20,7 +20,13 @@ import { parseTokens } from '../parser/parse.js';
 import { matchingAlternatives, isNullable, mayStartWith } from './first.js';
 import { compiledMatcher, matchCompiled } from './compiled/runtime.js';
 
+/**
+ * the css syntaxes
+ */
 const config = getSyntaxConfig();
+/**
+ * the css wide keywords: the values of `all`
+ */
 // @ts-expect-error
 const allValues = config.declarations.all.syntax.split(/[\s|]+/g);
 /**
@@ -35,6 +41,9 @@ function isCssWideKeyword(value) {
     }
     return false;
 }
+/**
+ * the tokens whose surrounding whitespace is not significant in a selector
+ */
 const selectorNodeTypes = [
     EnumToken.CommaTokenType,
     EnumToken.ColumnCombinatorTokenType,
@@ -42,12 +51,24 @@ const selectorNodeTypes = [
     EnumToken.NextSiblingCombinatorTokenType,
     EnumToken.SubsequentSiblingCombinatorTokenType,
 ];
+/**
+ * the tokens whose preceding whitespace is not significant in a selector
+ */
 const trimWhitespaceBefore = selectorNodeTypes.concat(EnumToken.DelimTokenType, EnumToken.DashMatchTokenType, EnumToken.IncludeMatchTokenType, EnumToken.ContainMatchTokenType, EnumToken.StartMatchTokenType, EnumToken.EndMatchTokenType, EnumToken.AttrEndTokenType);
+/**
+ * the tokens whose following whitespace is not significant in a selector
+ */
 const trimWhitespaceAfter = selectorNodeTypes.concat(EnumToken.DelimTokenType, EnumToken.DashMatchTokenType, EnumToken.IncludeMatchTokenType, EnumToken.ContainMatchTokenType, EnumToken.StartMatchTokenType, EnumToken.EndMatchTokenType, EnumToken.AttrStartTokenType);
+/**
+ * the combinators of the tokens `~` and `>`
+ */
 const selectorEnumMap = new Map([
     [EnumToken.Tilda, EnumToken.SubsequentSiblingCombinatorTokenType],
     [EnumToken.GtTokenType, EnumToken.ChildCombinatorTokenType],
 ]);
+/**
+ * the keywords of the properties, by property name
+ */
 const propertyKeywordValues = new Map();
 /**
  * empty error list shared by the results
@@ -196,6 +217,7 @@ function matchSimpleSelector(arena, tokens) {
     return true;
 }
 /**
+ * the definition of a media feature
  *
  * @param featureName
  * @returns
@@ -365,20 +387,38 @@ function isMFValue(arena, featureName, tokens, isMFRange, checkRange = true) {
  * validation context: a cursor over the tokens being validated. the methods are shared by all the contexts
  */
 class ValidationTokenContext {
+    /**
+     * the arena of the tokens
+     */
     arena;
+    /**
+     * the tokens to match
+     */
     tokens;
+    /**
+     * the position of the current token
+     */
     index;
+    /**
+     * @param tokens the tokens to match
+     */
     constructor(arena, tokens, index) {
         this.arena = arena;
         this.tokens = tokens;
         this.index = index;
     }
+    /**
+     * the current token
+     */
     current() {
         if (this.index < 0) {
             return null;
         }
         return this.tokens[this.index];
     }
+    /**
+     * the token that follows the current one, the whitespace is skipped
+     */
     peek(offset = 0) {
         let index = this.index;
         let token = this.tokens[++index];
@@ -397,6 +437,7 @@ class ValidationTokenContext {
         return token;
     }
     /**
+     * the tokens up to the matching closing token
      *
      * @returns
      * @param close
@@ -443,13 +484,22 @@ class ValidationTokenContext {
         }
         return tokens;
     }
+    /**
+     * the tokens that are not matched
+     */
     getRemainingTokens() {
         return this.tokens.slice(this.index + 1);
     }
+    /**
+     * move after the last token
+     */
     end() {
         this.index = this.tokens.length + 1;
         return this;
     }
+    /**
+     * move to the next token and return it
+     */
     next() {
         let token = this.tokens[++this.index];
         while (this.arena.dataTypes[token] === EnumToken.WhitespaceTokenType ||
@@ -462,9 +512,15 @@ class ValidationTokenContext {
         }
         return token;
     }
+    /**
+     * a context of the tokens that are not matched
+     */
     slice() {
         return new ValidationTokenContext(this.arena, this.index === -1 ? this.tokens.slice() : this.tokens.slice(this.index), this.index === -1 ? -1 : 0);
     }
+    /**
+     * move to a token
+     */
     update(token) {
         const index = token == null ? -1 : this.tokens.indexOf(token);
         if (index !== -1) {
@@ -472,6 +528,9 @@ class ValidationTokenContext {
         }
         return this;
     }
+    /**
+     * true if every token is matched
+     */
     done() {
         if (this.index + 1 < this.tokens.length) {
             let index = this.index + 1;
@@ -972,7 +1031,13 @@ const cachedValidMatch = Object.freeze({
  * children between markers -3 / -4. the buffer is reused: no allocation unless a new valid value is cached
  */
 let encoding = new Float64Array(512);
+/**
+ * the length of the encoding of the value being matched
+ */
 let encodingLength = 0;
+/**
+ * the hash of the encoding of the value being matched
+ */
 let encodingHash = 0;
 /**
  * true if the encoded value contains a token the compiled matchers do not handle (var(), a custom function call, ...): the interpreter validates the value, see {@link compiledVerdict}

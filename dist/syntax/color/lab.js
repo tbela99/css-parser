@@ -2,13 +2,16 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { getColorComponents } from './utils/components.js';
 import { getNumber } from './color.js';
 import { EnumToken, ColorType } from '../../ast/types.js';
 
+/**
+ * create a `lab()` token
+ */
 function labToken(arena, values) {
     const chi = [
         arena.createToken(EnumToken.NumberTokenType, values[0]),
@@ -22,6 +25,9 @@ function labToken(arena, values) {
 }
 // L: 0% = 0.0, 100% = 100.0
 // for a and b: -100% = -125, 100% = 125
+/**
+ * the channels of a `lab()` token, null when one is not a number
+ */
 function getLABComponents(arena, token) {
     const components = getColorComponents(arena, token);
     if (components == null) {

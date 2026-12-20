@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { DeclarationMemo, PropertyList } from '../../parser/declaration/list.js';
@@ -26,18 +26,33 @@ const styleAtRules = new Set([
     "when",
     "else",
 ]);
+/**
+ * merge the longhand declarations into shorthands, see {@link Features.COMPUTE_SHORTHAND}
+ */
 class ComputeShorthandFeature {
+    /**
+     * the node types the feature is applied to
+     */
     accept = new Set([
         EnumToken.RuleNodeType,
         EnumToken.AtRuleNodeType,
         EnumToken.KeyframesRuleNodeType,
     ]);
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 5;
     }
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode() {
         return FeatureWalkMode.Post;
     }
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options) {
         if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_SHORTHAND) {
             // @ts-ignore

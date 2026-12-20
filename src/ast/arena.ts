@@ -128,7 +128,13 @@ export const structuredTokenTypes: Set<EnumToken> = new Set([
 export declare type StructuredField = readonly [key: string, field: TokenField, single: boolean];
 
 // structuredFields() results, by token type
+/**
+ * the results of {@link structuredFields}, by token type
+ */
 const structuredFieldsCache: Array<ReadonlyArray<StructuredField> | undefined> = [];
+/**
+ * the fields of the token types that are not structured
+ */
 const noFields: ReadonlyArray<StructuredField> = [];
 
 /**
@@ -210,7 +216,24 @@ export interface ArenaProperties {
      * the source files of the nodes ({@link AstArena}): their id, file name, line starts and input source map. their
      * text is the text of the source in {@link strings}
      */
-    sourceFiles?: Array<{ id: number; file: string | null; lines: number[]; map: SourceMapObject | null }>;
+    sourceFiles?: Array<{
+        /**
+         * source id
+         */
+        id: number;
+        /**
+         * file name, null when the css is not read from a file
+         */
+        file: string | null;
+        /**
+         * offsets of the start of the lines
+         */
+        lines: number[];
+        /**
+         * input source map
+         */
+        map: SourceMapObject | null;
+    }>;
     /**
      * raw selectors cache ({@link AstArena})
      */
@@ -277,21 +300,69 @@ const arenaColumnTypes = {
  * the columns of an arena: views of one buffer
  */
 interface ArenaColumns {
+    /**
+     * type of each node, see {@link EnumToken}
+     */
     dataTypes: Uint8Array;
+    /**
+     * parent id of each node
+     */
     parents: Uint32Array;
+    /**
+     * id of the next sibling of each node, 0 when there is none
+     */
     nextSibling: Uint32Array;
+    /**
+     * id of the previous sibling of each node, 0 when there is none
+     */
     previousSibling: Uint32Array;
+    /**
+     * id of the first value token of each node, 0 when there is none
+     */
     firstToken: Uint32Array;
+    /**
+     * id of the last value token of each node, 0 when there is none
+     */
     lastToken: Uint32Array;
+    /**
+     * id of the first child of each node, 0 when there is none
+     */
     firstChild: Uint32Array;
+    /**
+     * id of the last child of each node, 0 when there is none
+     */
     lastChild: Uint32Array;
+    /**
+     * string id of the name of each node
+     */
     name: Uint32Array;
+    /**
+     * string id of the string value of each node
+     */
     stringValue: Uint32Array;
+    /**
+     * numeric value of each node
+     */
     numericValue: Float64Array;
+    /**
+     * string id of the unit of each node
+     */
     unit: Uint32Array;
+    /**
+     * state and flags of each node, see {@link EnumAstNodeStatus}
+     */
     flags: Uint32Array;
+    /**
+     * color type of each node, see {@link ColorType}
+     */
     colorType: Uint8Array;
+    /**
+     * location of each node: the index of its source, its start and its end, packed in 64 bits
+     */
     spans: BigUint64Array;
+    /**
+     * the 32 bits halves of {@link spans}
+     */
     spans32: Uint32Array;
 }
 
@@ -348,6 +419,9 @@ function createColumns(capacity: number, buffer: ArrayBuffer = new ArrayBuffer(c
 }
 
 // the nesting rules of these nodes are not expanded
+/**
+ * the states of the nodes whose nesting rules are not expanded
+ */
 const skipStates: number =
     EnumAstNodeStatus.Invalid |
     EnumAstNodeStatus.Disallowed |
@@ -357,7 +431,13 @@ const skipStates: number =
 
 // stack of visitValues(), shared by the nested calls: each call uses the entries above its base. the entries are
 // written by index and the array never shrinks
+/**
+ * the stack of {@link AstArena.visitValues}, shared by the nested calls
+ */
 const visitStack: number[] = [];
+/**
+ * the number of entries of {@link visitStack} in use
+ */
 let visitTop: number = 0;
 
 /**
@@ -388,6 +468,12 @@ export class Arena {
      * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
      */
     protected stringTable: StringTable = new StringTable();
+
+    /**
+     * a hash whose name starts with an escaped digit was parsed: the id `#\\31 23` is the color `#123` in a declaration
+     * @internal
+     */
+    public hasEscapedHash: boolean = false;
     /**
      * identity of the node ids, see {@link nodeEpoch}
      */
@@ -783,6 +869,15 @@ export class Arena {
      */
     public normalizeNameId(id: number): number {
         return this.stringTable.normalizeName(id);
+    }
+
+    /**
+     * Id of the canonical spelling of an at-rule name, without `@`: the escape sequences are decoded, and a known
+     * at-rule is matched ignoring the case: `MEDIA` and `m\\65 dia` are `media`. The case of an unknown at-rule is kept
+     * @param id string id
+     */
+    public atRuleNameId(id: number): number {
+        return this.stringTable.atRuleName(id);
     }
 
     /**
@@ -3158,7 +3253,7 @@ export class AstArena extends Arena {
 
         this.dataTypes[id] = typ;
         // strings or interned string ids
-        this.name[id] = typeof nam === "number" ? nam : this.normalizeNameId(this.internString(nam));
+        this.name[id] = typeof nam === "number" ? nam : this.atRuleNameId(this.internString(nam));
         this.stringValue[id] = typeof val === "number" ? val : this.internString(val);
         this.flags[id] = (block ? EnumAstNodeStatus.HasChildren : 0) | ((state ?? 0) & EnumAstNodeStatus.StateMask);
 

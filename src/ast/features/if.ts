@@ -102,6 +102,9 @@ function conditionValue(arena: AstArena, condition: Token, nodeMap: Map<Token, T
     return tokens.map((t: Token): Token => nodeMap.get(t) as Token);
 }
 
+/**
+ * replace an `if()` with the value of a branch: the declaration is cloned and wrapped in the condition of the branch
+ */
 function substituteIfElseNode(
     arena: AstArena,
     declaration: AstDeclaration,
@@ -326,17 +329,32 @@ function processNode(
     return result;
 }
 
+/**
+ * lower `if()` into `@media`, `@supports` and `@container` rules, see {@link Features.EXPAND_IF_SYNTAX}
+ */
 export class ExpandIfFeature {
+    /**
+     * the node types the feature is applied to
+     */
     public accept: Set<EnumToken> = new Set([EnumToken.DeclarationNodeType]);
 
+    /**
+     * the features run in ascending order
+     */
     get ordering(): number {
         return 1;
     }
 
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode(): FeatureWalkMode {
         return FeatureWalkMode.Pre;
     }
 
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options: ParserOptions): void {
         // the deprecated option is read when the ast is minified directly
         if ((options.features ?? Features.DEFAULT) & Features.EXPAND_IF_SYNTAX) {
@@ -346,6 +364,7 @@ export class ExpandIfFeature {
     }
 
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param declaration

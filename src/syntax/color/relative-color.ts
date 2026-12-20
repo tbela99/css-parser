@@ -9,15 +9,42 @@ import { colorTypeKey, colorTypeOf } from "./utils/color-type.ts";
 import { getColorComponents } from "./utils/components.ts";
 import { ValueWalker } from "../../ast/walk.ts";
 
+/**
+ * the channel keywords of `rgb()`
+ */
 type RGBKeyType = "r" | "g" | "b" | "alpha";
+/**
+ * the channel keywords of `hsl()`
+ */
 type HSLKeyType = "h" | "s" | "l" | "alpha";
+/**
+ * the channel keywords of `hwb()`
+ */
 type HWBKeyType = "h" | "w" | "b" | "alpha";
+/**
+ * the channel keywords of `lab()`
+ */
 type LABKeyType = "l" | "a" | "b" | "alpha";
+/**
+ * the channel keywords of `oklab()`
+ */
 type OKLABKeyType = "l" | "a" | "b" | "alpha";
+/**
+ * the channel keywords of the xyz color spaces
+ */
 type XYZKeyType = "x" | "y" | "z" | "alpha";
+/**
+ * the channel keywords of `lch()`
+ */
 type LCHKeyType = "l" | "c" | "h" | "alpha";
+/**
+ * the channel keywords of `oklch()`
+ */
 type OKLCHKeyType = "l" | "c" | "h" | "alpha";
 
+/**
+ * the channel keywords of the relative colors
+ */
 export type RelativeColorTypes =
     | RGBKeyType
     | HSLKeyType

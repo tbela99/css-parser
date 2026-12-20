@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
@@ -14,6 +14,9 @@ import { minifyConditionFunction, minifyConditionList } from './at-rule-conditio
 import { parseMediaqueryList } from './at-rule-media.js';
 import { parseAtRuleSupportSyntax } from './at-rule-support.js';
 
+/**
+ * parse and validate the prelude of `@import`
+ */
 function matchAtRuleImportSyntax(arena, atRule, stream, options) {
     let success = true;
     let index = 0;

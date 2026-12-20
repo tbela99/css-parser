@@ -77,7 +77,7 @@ not necessarily a string object: the string table stores where its code units ar
 - new strings are built from interned strings without creating strings: `arena.appendString(builder, id)` appends
   the code units of an interned string to a `StringBuilder`, `arena.internBuilder(builder)` interns the result.
   `arena.lowerStringId(id)` is the id of the lowercase string, `arena.normalizeNameId(id)` the id of a name whose
-  escape sequences are decoded
+  escape sequences are decoded, `arena.atRuleNameId(id)` the id of the canonical spelling of an at-rule name
 - a property of a string is computed once per id: `arena.stringFlag(id, flag, compute)` (the string is read once),
   `arena.stringFlagId(id, flag, compute)` (the property is computed from the code units)
 - the arena references the content of the sources (`arena.setSourceText(index, text)`), the canonical text is shared
@@ -189,6 +189,9 @@ result.arena.dispose();
   reused
 - the arenas of the TypeScript library are JavaScript buffers collected by the garbage collector: they have no
   `dispose()`
+- the memory of the WebAssembly module is limited to 4 GB. when the arenas hold more than 1 GB, the asynchronous functions
+  (`parse()`, `transform()`, `bundle()`) first release the arenas that are no longer used. the garbage collector does
+  not release them in a synchronous loop: dispose the results of `parseSync()` and `transformSync()`
 - `using` requires a runtime that supports explicit resource management (`Symbol.dispose`: node 24 and later, recent
   browsers). `arena.dispose()` works everywhere
 

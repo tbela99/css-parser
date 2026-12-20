@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 var colorFunctions = [
@@ -26,6 +26,33 @@ var colorFunctions = [
 	"device-cmyk",
 	"light-dark",
 	"color-layers"
+];
+var imageFunctions = [
+	"image",
+	"image-set",
+	"cross-fade",
+	"element",
+	"linear-gradient",
+	"repeating-linear-gradient",
+	"radial-gradient",
+	"repeating-radial-gradient",
+	"conic-gradient",
+	"repeating-conic-gradient",
+	"-webkit-gradient",
+	"-moz-linear-gradient",
+	"-webkit-linear-gradient",
+	"-o-linear-gradient",
+	"-moz-repeating-linear-gradient",
+	"-webkit-repeating-linear-gradient",
+	"-o-repeating-linear-gradient",
+	"-moz-radial-gradient",
+	"-webkit-radial-gradient",
+	"-o-radial-gradient",
+	"-moz-repeating-radial-gradient",
+	"-webkit-repeating-radial-gradient",
+	"-o-repeating-radial-gradient",
+	"paint",
+	"-webkit-image-set"
 ];
 var colorSpaces = [
 	"srgb",
@@ -658,6 +685,7 @@ var vendorExtensions = {
 };
 var constants = {
 	colorFunctions: colorFunctions,
+	imageFunctions: imageFunctions,
 	colorSpaces: colorSpaces,
 	rectangularColorSpaces: rectangularColorSpaces,
 	predefinedRgbColorSpaces: predefinedRgbColorSpaces,
@@ -666,4 +694,4 @@ var constants = {
 	vendorExtensions: vendorExtensions
 };
 
-export { colorFunctions, colorSpaces, constants as default, namedColors, predefinedRgbColorSpaces, pseudoAliases, rectangularColorSpaces, vendorExtensions };
+export { colorFunctions, colorSpaces, constants as default, imageFunctions, namedColors, predefinedRgbColorSpaces, pseudoAliases, rectangularColorSpaces, vendorExtensions };

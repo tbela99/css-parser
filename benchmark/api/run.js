@@ -6,6 +6,13 @@ import { builds } from "./builds.js";
 const [build, file, duration, ...names] = process.argv.slice(2);
 const api = await import(pathToFileURL(builds[build]).href);
 const css = await readFile(file, "utf8");
+
+// the suites release the rust arenas: the memory of the WebAssembly module is full otherwise, and the module aborts
+if (build !== "ts" && typeof api.AstArena?.prototype.dispose !== "function") {
+    console.error(`${build}: ${builds[build]} is outdated, build rust-css-parser again (npm run build)`);
+    process.exit(1);
+}
+
 const results = {};
 
 /**

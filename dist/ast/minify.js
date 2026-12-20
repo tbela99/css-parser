@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { eq, eqToken } from '../parser/utils/eq.js';
@@ -20,7 +20,13 @@ import { parseString } from '../parser/parse.js';
 import { equalsIgnoreCase } from '../parser/utils/text.js';
 import { ValueWalker } from './walk.js';
 
+/**
+ * a whitespace is not needed after these characters in a selector
+ */
 const notEndingWith = ["(", "["].concat(combinators);
+/**
+ * the minification features, by order of execution
+ */
 // @ts-ignore
 const features = Object.values(index).sort((a, b) => a.ordering - b.ordering);
 /**
@@ -152,6 +158,9 @@ function minifyApplyPrelude(arena, node) {
     // inlined: arena.setValueString(node, name)
     arena.stringValue[node] = arena.internString(name);
 }
+/**
+ * remove the redundant whitespace of a media query
+ */
 function transformAtRuleMediaPrelude(arena, values) {
     return { hasUpdates: false, values: trimArray(arena, values) };
 }
@@ -360,9 +369,21 @@ function selectorSpecificity(selector) {
     }
     return result;
 }
+/**
+ * the specificity of a type selector or a pseudo element
+ */
 const SPECIFICITY_TYPE = 1;
+/**
+ * the specificity of a class, an attribute or a pseudo class
+ */
 const SPECIFICITY_CLASS = 0x400;
+/**
+ * the specificity of an id
+ */
 const SPECIFICITY_ID = 0x100000;
+/**
+ * the flag of a selector that contains `&`: its specificity depends on the parent rule
+ */
 const SPECIFICITY_NESTING = 0x40000000;
 /**
  * true if the selectors have the same specificity. the specificity of `:is()` is the specificity of its most specific
@@ -459,6 +480,9 @@ function mergeRules(arena, ast, options) {
         mergeOnly: true,
     });
 }
+/**
+ * minify a node and its children, see {@link minify}
+ */
 function doMinify(arena, ast, options = {}, recursive = false, errors, nestingContent, context = {}) {
     if (!("nodes" in context)) {
         context.nodes = new Set();
@@ -1782,6 +1806,10 @@ function samePrefixes(arena, node1, node2) {
     }
     return true;
 }
+/**
+ * move the declarations shared by two rules to a new rule when the output is shorter. null when the rules are not
+ * modified
+ */
 function diff(arena, n1, n2, options, context) {
     // the declarations of a rule that applies a mixin are not moved: `@apply` inserts declarations at its position,
     // the declarations that follow it override them
@@ -2225,7 +2253,13 @@ function firstPartRange(arena, id, part) {
     }
     part.end = start === -1 ? -1 : Math.min(i, length);
 }
+/**
+ * first part of the first rule, reused by each comparison
+ */
 const firstPart1 = { str: null, start: 0, end: 0 };
+/**
+ * first part of the second rule, reused by each comparison
+ */
 const firstPart2 = { str: null, start: 0, end: 0 };
 /**
  * the first part of the first selector of a rule. false when the first selector is empty
@@ -2252,11 +2286,28 @@ function firstPart(arena, node, part) {
  * @param node2
  */
 function mayMatchSelectors(arena, node1, node2) {
-    if (!firstPart(arena, node1, firstPart1) || !firstPart(arena, node2, firstPart2)) {
+    if (!firstPart(arena, node1, firstPart1)) {
         return false;
     }
     const id1 = arena.name[node1];
     const id2 = arena.name[node2];
+    // the second selector is only split when it starts with the first part of the first selector
+    if (firstPart1.str === null && arena.raw.get(node2) == null) {
+        const start = firstPart1.start;
+        for (let i = start; i < firstPart1.end; i++) {
+            const code = arena.stringCodeAt(id2, i - start);
+            if (code !== arena.stringCodeAt(id1, i)) {
+                // the leading whitespace is not a part of the selector
+                if (i === start && isWhiteSpace(code)) {
+                    break;
+                }
+                return false;
+            }
+        }
+    }
+    if (!firstPart(arena, node2, firstPart2)) {
+        return false;
+    }
     const str1 = firstPart1.str;
     const str2 = firstPart2.str;
     const length1 = str1 != null ? str1.length : firstPart1.end - firstPart1.start;

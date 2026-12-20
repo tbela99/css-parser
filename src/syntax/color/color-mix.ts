@@ -13,6 +13,9 @@ import { colorRange, epsilon } from "../constants.ts";
 import { colorTypeOf, isHdrColor } from "./utils/color-type.ts";
 import { convertValues } from "./hub.ts";
 
+/**
+ * adjust two hues for an interpolation method: `shorter`, `longer`, `increasing`, `decreasing`
+ */
 function interpolateHue(interpolationMethod: string, h1: number, h2: number): number[] {
     switch (interpolationMethod) {
         case "longer":
@@ -503,6 +506,9 @@ export function colorMix(arena: AstArena, ...args: Token[]): Token | null {
     return null;
 }
 
+/**
+ * replace the powerless components of a color with `none`: the hue of a gray
+ */
 function processPowerlessComponents(arena: AstArena, color: Token): Token {
     let components: Token[] | null;
     let values: number[] | null;
@@ -568,6 +574,9 @@ function processPowerlessComponents(arena: AstArena, color: Token): Token {
     return color;
 }
 
+/**
+ * add a flag to a color node
+ */
 function setColorFlag(arena: AstArena, token: Token, flag: EnumAstNodeStatus) {
     arena.flags[token] |= flag;
 }

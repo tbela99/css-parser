@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { TokenField } from '../ast/arena.js';
@@ -28,13 +28,37 @@ import { EnumToken } from '../ast/types.js';
  */
 var Base;
 (function (Base) {
+    /**
+     * `<length>`
+     */
     Base[Base["Length"] = 0] = "Length";
+    /**
+     * `<angle>`
+     */
     Base[Base["Angle"] = 1] = "Angle";
+    /**
+     * `<time>`
+     */
     Base[Base["Time"] = 2] = "Time";
+    /**
+     * `<frequency>`
+     */
     Base[Base["Frequency"] = 3] = "Frequency";
+    /**
+     * `<resolution>`
+     */
     Base[Base["Resolution"] = 4] = "Resolution";
+    /**
+     * `<flex>`
+     */
     Base[Base["Flex"] = 5] = "Flex";
+    /**
+     * `<percentage>`
+     */
     Base[Base["Percent"] = 6] = "Percent";
+    /**
+     * the number of base types
+     */
     Base[Base["Count"] = 7] = "Count";
 })(Base || (Base = {}));
 /**
@@ -314,7 +338,13 @@ function treeFunctionType(arena, token) {
 class RangeParser {
     arena;
     tokens;
+    /**
+     * the position of the next token
+     */
     index = 0;
+    /**
+     * @param arena the arena of the tokens
+     */
     constructor(arena, tokens) {
         this.arena = arena;
         this.tokens = tokens;
@@ -334,6 +364,9 @@ class RangeParser {
         this.skip();
         return this.index < this.tokens.length ? this.arena.dataTypes[this.tokens[this.index]] : null;
     }
+    /**
+     * skip the whitespace and the comments
+     */
     skip() {
         while (this.index < this.tokens.length &&
             (this.arena.dataTypes[this.tokens[this.index]] === EnumToken.WhitespaceTokenType ||

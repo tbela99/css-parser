@@ -6,6 +6,9 @@ import type { Matrix } from "./type.d.ts";
  */
 const matrix: Matrix = new Float64Array(16);
 
+/**
+ * multiply a matrix by `translateX()`
+ */
 export function translateX(x: number, from: Matrix): Matrix {
     setIdentity(matrix);
     matrix[3 * 4] = x;
@@ -13,6 +16,9 @@ export function translateX(x: number, from: Matrix): Matrix {
     return multiplyInto(from, matrix, from);
 }
 
+/**
+ * multiply a matrix by `translateY()`
+ */
 export function translateY(y: number, from: Matrix): Matrix {
     setIdentity(matrix);
     matrix[3 * 4 + 1] = y;
@@ -20,6 +26,9 @@ export function translateY(y: number, from: Matrix): Matrix {
     return multiplyInto(from, matrix, from);
 }
 
+/**
+ * multiply a matrix by `translateZ()`
+ */
 export function translateZ(z: number, from: Matrix): Matrix {
     setIdentity(matrix);
     matrix[3 * 4 + 2] = z;

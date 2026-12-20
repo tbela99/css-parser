@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { isWildCardType, isGenericLightDark } from '../../syntax/constants.js';
@@ -78,6 +78,9 @@ function sideIndex(index, count) {
     }
     return index;
 }
+/**
+ * remove the values that are implied by the previous ones: `1px 2px 1px 2px` is `1px 2px`
+ */
 function dedup(arena, values) {
     for (const value of values) {
         let i = value.length;
@@ -162,8 +165,17 @@ function spaced(arena, tokens) {
  * declarations are arena node ids
  */
 class PropertySet {
+    /**
+     * the configuration of the shorthand
+     */
     config;
+    /**
+     * the arena of the declarations
+     */
     arena;
+    /**
+     * the declarations, by property name
+     */
     declarations;
     /**
      * a declaration that precedes the set sets a property that the shorthand resets without setting it, see
@@ -175,6 +187,9 @@ class PropertySet {
      * token type when they are not longer, see {@link remapUnits}
      */
     minify = false;
+    /**
+     * @param config the configuration of the shorthand
+     */
     constructor(arena, config) {
         this.arena = arena;
         this.config = config;
@@ -186,6 +201,9 @@ class PropertySet {
     isList() {
         return this.config.multiple === true && this.config.separator?.typ === "Comma";
     }
+    /**
+     * add a declaration: a shorthand is split into its longhands
+     */
     add(declaration) {
         const arena = this.arena;
         const nam = arena.resolveString(arena.name[declaration]);
@@ -345,6 +363,9 @@ class PropertySet {
             this.declarations.set(property, arena.createDeclaration(EnumToken.DeclarationNodeType, property, spaced(arena, values[sideIndex(index, values.length)].map((token) => arena.clone(token, true))), null, null));
         });
     }
+    /**
+     * true if the declarations can be written as the shorthand
+     */
     isShortHand() {
         if (this.declarations.has(this.config.shorthand)) {
             return this.declarations.size === 1;
@@ -366,6 +387,9 @@ class PropertySet {
     isClosed() {
         return this.closed;
     }
+    /**
+     * iterate over the declarations
+     */
     [Symbol.iterator]() {
         let iterator;
         const arena = this.arena;

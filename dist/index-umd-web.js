@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 (function (global, factory) {
@@ -1338,17 +1338,44 @@
      */
     class NodeWalker {
         arena;
+        /**
+         * ids of the nodes to visit, the next one is at the end
+         */
         stack;
+        /**
+         * called for each node, its result controls the walk
+         */
         filter = null;
+        /**
+         * the nodes are visited from the last to the first
+         */
         reverse = false;
+        /**
+         * the children of the nodes are visited
+         */
         children = true;
+        /**
+         * the value tokens of the nodes are visited
+         */
         attributes = false;
         // iteration result, reused
+        /**
+         * the iteration result, reused by each call of {@link next}
+         */
         iteration = { done: false, value: 0 };
         // node returned by the last call of next(): its children are pushed by the next call
+        /**
+         * id of the node visited last
+         */
         current = 0;
         // value returned by the filter for the current node
+        /**
+         * the result of the filter for the current node
+         */
         option = null;
+        /**
+         * see {@link AstArena.walk}
+         */
         constructor(arena, node, filter, reverse) {
             this.arena = arena;
             this.stack = [node];
@@ -1363,6 +1390,9 @@
                 this.reverse = reverse === true;
             }
         }
+        /**
+         * the walker is its own iterator
+         */
         [Symbol.iterator]() {
             return this;
         }
@@ -1395,6 +1425,9 @@
                 }
             }
         }
+        /**
+         * the next node: the children of the current node are added to the stack first
+         */
         next() {
             const stack = this.stack;
             const filter = this.filter;
@@ -1436,6 +1469,9 @@
             this.current = 0;
             return { done: true, value: value };
         }
+        /**
+         * stop the walk with an error
+         */
         throw(error) {
             this.return();
             throw error;
@@ -1447,17 +1483,44 @@
      */
     class ValueWalker {
         arena;
+        /**
+         * ids of the tokens to visit, the next one is at the end
+         */
         stack = [];
+        /**
+         * called for each token, its result controls the walk
+         */
         fn = null;
+        /**
+         * the tokens the filter is called for: a type, a list of types or a function. null for every token
+         */
         type = null;
+        /**
+         * when the filter is called: before or after the tokens nested in the token
+         */
         eventType = exports.WalkerEvent.Enter;
+        /**
+         * the tokens are visited from the last to the first
+         */
         reverse;
         // iteration result, reused
+        /**
+         * the iteration result, reused by each call of {@link next}
+         */
         iteration = { done: false, value: 0 };
         // token returned by the last call of next(): its children are visited by the next call
+        /**
+         * id of the token visited last
+         */
         current = 0;
         // value returned by the filter for the current token
+        /**
+         * the result of the filter for the current token
+         */
         option = null;
+        /**
+         * see {@link AstArena.walkValues}
+         */
         constructor(arena, tokens, filter, reverse) {
             this.arena = arena;
             this.reverse = reverse === true;
@@ -1485,6 +1548,9 @@
                 this.eventType = filter.event ?? exports.WalkerEvent.Enter;
             }
         }
+        /**
+         * the walker is its own iterator
+         */
         [Symbol.iterator]() {
             return this;
         }
@@ -1531,6 +1597,9 @@
                 }
             }
         }
+        /**
+         * the next token: the tokens nested in the current token are added to the stack first
+         */
         next() {
             const stack = this.stack;
             if (this.current !== 0) {
@@ -1570,6 +1639,9 @@
             this.current = 0;
             return { done: true, value: value };
         }
+        /**
+         * stop the walk with an error
+         */
         throw(error) {
             this.return();
             throw error;
@@ -2205,6 +2277,7 @@
     }
 
     /**
+     * true if two values are equal. the objects and the arrays are compared recursively
      *
      * @param a
      * @param b
@@ -9331,10 +9404,19 @@
     };
 
     Object.freeze(config$4);
+    /**
+     * the configuration of the shorthands (`config.json`)
+     */
     // @ts-expect-error
     const getConfig = () => config$4;
 
+    /**
+     * the configuration of the shorthands
+     */
     const propertiesConfig$1 = getConfig();
+    /**
+     * the render options used to compare the values
+     */
     const renderOptions$3 = { minify: true };
     /**
      * the settings, by setting and property name
@@ -16057,6 +16139,33 @@
     	"light-dark",
     	"color-layers"
     ];
+    var imageFunctions = [
+    	"image",
+    	"image-set",
+    	"cross-fade",
+    	"element",
+    	"linear-gradient",
+    	"repeating-linear-gradient",
+    	"radial-gradient",
+    	"repeating-radial-gradient",
+    	"conic-gradient",
+    	"repeating-conic-gradient",
+    	"-webkit-gradient",
+    	"-moz-linear-gradient",
+    	"-webkit-linear-gradient",
+    	"-o-linear-gradient",
+    	"-moz-repeating-linear-gradient",
+    	"-webkit-repeating-linear-gradient",
+    	"-o-repeating-linear-gradient",
+    	"-moz-radial-gradient",
+    	"-webkit-radial-gradient",
+    	"-o-radial-gradient",
+    	"-moz-repeating-radial-gradient",
+    	"-webkit-repeating-radial-gradient",
+    	"-o-repeating-radial-gradient",
+    	"paint",
+    	"-webkit-image-set"
+    ];
     var colorSpaces$2 = [
     	"srgb",
     	"srgb-linear",
@@ -16688,6 +16797,7 @@
     };
     var constants = {
     	colorFunctions: colorFunctions,
+    	imageFunctions: imageFunctions,
     	colorSpaces: colorSpaces$2,
     	rectangularColorSpaces: rectangularColorSpaces$1,
     	predefinedRgbColorSpaces: predefinedRgbColorSpaces$1,
@@ -16704,15 +16814,37 @@
      * the units of the validation data, in their canonical spelling (`Hz`, `Q`, `dB`)
      */
     const validationUnits = config$3.units;
+    /**
+     * the vendor prefixed linear gradients
+     */
     const regMatchLinearGradient = /^-((webkit)|o|moz)(-repeating)?-linear-gradient$/i;
+    /**
+     * the vendor prefixed radial gradients
+     */
     const regMatchRadialGradient = /^-((webkit)|o|moz)(-repeating)?-radial-gradient$/i;
+    /**
+     * the tokens `<` and `<=`
+     */
     const mFLT = new Set([exports.EnumToken.LtTokenType, exports.EnumToken.LteTokenType]);
+    /**
+     * the tokens `>` and `>=`
+     */
     const mFGT = new Set([exports.EnumToken.GtTokenType, exports.EnumToken.GteTokenType]);
+    /**
+     * the operator of a symbol in a calculation: `*` and `+`
+     */
     const tokensMap = new Map([
         [exports.EnumToken.Star, exports.EnumToken.Mul],
         [exports.EnumToken.Plus, exports.EnumToken.Add],
     ]);
+    /**
+     * a url, with or without quotes, that does not require its quotes
+     */
     const urlTokenMatcher = /^(["']?)[a-zA-Z0-9_/.-][a-zA-Z0-9_/:.#?-]+(\1)$/;
+    /**
+     * the function token type of each function definition token type: `FunctionTokenDefType` (`foo(`) is
+     * `FunctionTokenType` (`foo()`)
+     */
     const tokensfuncDefMap = new Map([
         [exports.EnumToken.FunctionTokenDefType, exports.EnumToken.FunctionTokenType],
         [exports.EnumToken.ColorFunctionTokenDefType, exports.EnumToken.ColorTokenType],
@@ -16732,6 +16864,9 @@
         [exports.EnumToken.TransformFunctionTokenDefType, exports.EnumToken.TransformFunctionTokenType],
         [exports.EnumToken.GeneralEnclosedFunctionTokenDefType, exports.EnumToken.GeneralEnclosedFunctionTokenType],
     ]);
+    /**
+     * the function token types
+     */
     const tokensfuncSet = new Set(tokensfuncDefMap.values());
     /**
      * function definition token types (the keys of {@link tokensfuncDefMap}) and function token types (the values), by
@@ -16809,6 +16944,9 @@
         },
     };
     // https://www.w3.org/TR/css-values-4/#math-function
+    /**
+     * the pseudo elements that are also written with a single colon, and the known pseudo elements
+     */
     const pseudoElements = [
         ":before",
         ":after",
@@ -16819,6 +16957,9 @@
         "::first-line",
         "::first-letter",
     ];
+    /**
+     * the functions that can be used in place of any value
+     */
     const wildCardFuncs = ["var", "env", "if"];
     /**
      * the functions of the token type {@link EnumToken.AttrFunctionTokenType}
@@ -16887,6 +17028,9 @@
             type === exports.EnumToken.CustomFunctionTokenType ||
             type === exports.EnumToken.CustomFunctionTokenDefType);
     }
+    /**
+     * the math functions
+     */
     const mathFuncs = [
         "minmax",
         "repeat",
@@ -16919,6 +17063,9 @@
     // export const colorFontTech: string[] = ['color-colrv0', 'color-colrv1', 'color-svg', 'color-sbix', 'color-cbdt'];
     // export const fontFeaturesTech: string[] = ['features-opentype', 'features-aat', 'features-graphite', 'incremental-patch', 'incremental-range', 'incremental-auto', 'variations', 'palettes'];
     // https://drafts.csswg.org/mediaqueries/#media-types
+    /**
+     * the media types
+     */
     const mediaTypes = [
         "all",
         "print",
@@ -16933,6 +17080,9 @@
         "tv",
         "speech",
     ];
+    /**
+     * the margin at-rules of `@page`
+     */
     const pageMarginBoxType = new Set([
         "top-left-corner",
         "top-left",
@@ -16951,13 +17101,34 @@
         "right-middle",
         "right-bottom",
     ]);
+    /**
+     * the url functions
+     */
     const urlFunc = ["url"];
+    /**
+     * the functions of `animation-timeline`
+     */
     const timelineFunc = ["view", "scroll"];
+    /**
+     * the functions of the grid track lists
+     */
     const gridTemplateFunc = ["minmax", "fit-content", "repeat"];
     // export const generalEnclosedFunc: string[] = [];
+    /**
+     * the functions of `@supports`
+     */
     const supportFunc = ["selector", "font-tech", "font-format", "at-rule", "named-feature"];
+    /**
+     * the functions of `@when` and `@else`
+     */
     const whenElseFunc = ["media", "supports"];
+    /**
+     * the functions of `@container`
+     */
     const containerFunc = ["style", "scroll-state"];
+    /**
+     * the easing functions and keywords
+     */
     const timingFunc = [
         "ease",
         "ease-in",
@@ -16979,26 +17150,14 @@
      * `color: foo(1)`
      */
     const colorFunctionNames = new Set(colorsFunc);
-    const imageFunc = [
-        "linear-gradient",
-        "radial-gradient",
-        "repeating-linear-gradient",
-        "repeating-radial-gradient",
-        "repeating-conic-gradient",
-        "conic-gradient",
-        "image",
-        "image-set",
-        "element",
-        "cross-fade",
-        "paint",
-        "-o-linear-gradient",
-        "-moz-linear-gradient",
-        "-webkit-linear-gradient",
-        "-webkit-repeating-linear-gradient",
-        "-webkit-gradient",
-        "-webkit-radial-gradient",
-        "-webkit-repeating-radial-gradient",
-    ];
+    /**
+     * the image functions: the functions referenced by the definition of `<image>` (`linear-gradient()`, `image-set()`) and
+     * the image functions of the local patch (`paint()`). updated by the syntax update script
+     */
+    const imageFunc = constants.imageFunctions;
+    /**
+     * the transform functions
+     */
     const transformFunctions = [
         "translate",
         "scale",
@@ -17022,6 +17181,9 @@
         "matrix",
         "matrix3d",
     ];
+    /**
+     * the token types rendered with parentheses
+     */
     const funcLike = [
         exports.EnumToken.ParensTokenType,
         exports.EnumToken.FunctionTokenType,
@@ -17073,9 +17235,18 @@
         "lch",
         "oklch",
     ]);
+    /**
+     * the D50 reference white
+     */
     const D50 = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
+    /**
+     * the color keywords that are not standard, in lowercase
+     */
     const nonStandardColors = new Set(config$3.syntaxes["-non-standard-color"].syntax.split(/[\s|]+/g).map((m) => m.toLowerCase()));
     // color module v4
+    /**
+     * the system colors, in lowercase
+     */
     const systemColors = new Set([
         "ActiveText",
         "ButtonBorder",
@@ -17095,6 +17266,9 @@
         "-webkit-focus-ring-color",
     ].map((m) => m.toLowerCase()));
     // deprecated
+    /**
+     * the deprecated system colors, in lowercase
+     */
     const deprecatedSystemColors = new Set([
         "ActiveBorder",
         "ActiveCaption",
@@ -17131,10 +17305,16 @@
      */
     const COLORS_NAMES = Object.seal({ ...constants.namedColors });
     // color to name
+    /**
+     * the names of the colors, by hex value
+     */
     const NAMES_COLORS = Object.seal(Object.entries(COLORS_NAMES).reduce((acc, [key, value]) => {
         acc[value] = key;
         return acc;
     }, Object.create(null)));
+    /**
+     * the tokens whose surrounding whitespace is removed
+     */
     const trimTokenSpace$1 = new Set([
         exports.EnumToken.Add,
         exports.EnumToken.Mul,
@@ -17147,6 +17327,9 @@
         exports.EnumToken.SupportsQueryConditionTokenType,
         exports.EnumToken.SupportsQueryUnaryConditionTokenType,
     ]);
+    /**
+     * the combinators of the selectors
+     */
     const combinators = ["+", ">", "~", "||", "|"];
     /**
      * the vendor prefixed aliases of the standard pseudo classes, pseudo elements, properties, values and functions:
@@ -17318,6 +17501,7 @@
     }
 
     /**
+     * convert a name to kebab case: `fooBar` is `foo-bar`
      *
      * @param value
      * @returns
@@ -17326,6 +17510,7 @@
         return value.replace(/[A-Z]/g, (one) => `-${one.toLowerCase()}`);
     }
     /**
+     * convert a name to camel case: `foo-bar` is `fooBar`
      *
      * @param value
      * @returns
@@ -17348,6 +17533,7 @@
         return value;
     }
     /**
+     * true if two strings are equal, ignoring the case
      *
      * @param a
      * @param b
@@ -17384,12 +17570,14 @@
             code >= 0x80);
     }
     /**
+     * true if the code unit is a hexadecimal digit
      * @param code
      */
     function isHexCode(code) {
         return (code >= 0x30 && code <= 0x39) || ((code | 0x20) >= 0x61 && (code | 0x20) <= 0x66);
     }
     /**
+     * true if the code unit is a whitespace
      * @param code
      */
     function isSpaceCode(code) {
@@ -17504,6 +17692,9 @@
         return removed && space ? result.slice(0, mark) : result;
     }
 
+    /**
+     * greatest common divisor
+     */
     function gcd(x, y) {
         x = x < 0 ? -x : x;
         y = y < 0 ? -y : y;
@@ -17598,6 +17789,9 @@
         }
         return shortestFraction([l2, r2], a2);
     }
+    /**
+     * the largest number of decimals of the numbers, 0 when they are integers
+     */
     function rem(...a) {
         if (a.some((i) => !Number.isInteger(i))) {
             return a.reduce((max, value) => {
@@ -17608,6 +17802,9 @@
         }
         return 0;
     }
+    /**
+     * reduce a fraction: `[numerator, denominator]`. the numbers may have decimals
+     */
     function simplify(a, b) {
         if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) {
             return [a, b];
@@ -17627,6 +17824,9 @@
         const fraction = g > 1 ? [numerator / g, denominator / g] : [numerator, denominator];
         return fraction[1] === 1 ? fraction : shortestFraction([a, b], fraction);
     }
+    /**
+     * the fraction that has the shortest text, the reduced one when they have the same length
+     */
     function shortestFraction(original, reduced) {
         const originalLength = minifyNumber(original[0]).length + minifyNumber(original[1]).length;
         const reducedLength = minifyNumber(reduced[0]).length + minifyNumber(reduced[1]).length;
@@ -17653,13 +17853,37 @@
      */
     var Base;
     (function (Base) {
+        /**
+         * `<length>`
+         */
         Base[Base["Length"] = 0] = "Length";
+        /**
+         * `<angle>`
+         */
         Base[Base["Angle"] = 1] = "Angle";
+        /**
+         * `<time>`
+         */
         Base[Base["Time"] = 2] = "Time";
+        /**
+         * `<frequency>`
+         */
         Base[Base["Frequency"] = 3] = "Frequency";
+        /**
+         * `<resolution>`
+         */
         Base[Base["Resolution"] = 4] = "Resolution";
+        /**
+         * `<flex>`
+         */
         Base[Base["Flex"] = 5] = "Flex";
+        /**
+         * `<percentage>`
+         */
         Base[Base["Percent"] = 6] = "Percent";
+        /**
+         * the number of base types
+         */
         Base[Base["Count"] = 7] = "Count";
     })(Base || (Base = {}));
     /**
@@ -17939,7 +18163,13 @@
     class RangeParser {
         arena;
         tokens;
+        /**
+         * the position of the next token
+         */
         index = 0;
+        /**
+         * @param arena the arena of the tokens
+         */
         constructor(arena, tokens) {
             this.arena = arena;
             this.tokens = tokens;
@@ -17959,6 +18189,9 @@
             this.skip();
             return this.index < this.tokens.length ? this.arena.dataTypes[this.tokens[this.index]] : null;
         }
+        /**
+         * skip the whitespace and the comments
+         */
         skip() {
             while (this.index < this.tokens.length &&
                 (this.arena.dataTypes[this.tokens[this.index]] === exports.EnumToken.WhitespaceTokenType ||
@@ -18197,6 +18430,9 @@
         return base === target.base || (target.percent && base === 6 /* Base.Percent */);
     }
 
+    /**
+     * the functions whose result is a number. the angles of `asin()` and `acos()` are created before the lookup
+     */
     const numbers = new Set(["sin", "cos", "asin", "acos", "sign", "tan"]);
     /**
      * numeric value of a token: a number or a fraction
@@ -18461,6 +18697,9 @@
         }
         return result;
     }
+    /**
+     * group the values whose units can be converted into each other, each group is replaced by its sum
+     */
     function mergeCompatibleValues(arena, values, sumTerms) {
         const groups = [];
         for (const value of values) {
@@ -18475,6 +18714,7 @@
         return groups.map((group) => shortestSum(arena, group, sumTerms));
     }
     /**
+     * true if the unit of each value can be converted to the unit of the other
      *
      * @param arena
      * @param a
@@ -18493,6 +18733,9 @@
             convertUnit(arena, a, b) !== null &&
             convertUnit(arena, b, a) !== null);
     }
+    /**
+     * the sum of the values, in the unit that gives the shortest result
+     */
     function shortestSum(arena, values, sumTerms) {
         if (values.length < 2) {
             return values[0];
@@ -18717,6 +18960,7 @@
         return token;
     }
     /**
+     * the result of an operation that has a `NaN` operand, the default result when it is not known
      *
      * @param arena
      * @param l
@@ -18761,6 +19005,7 @@
         return defaultReturn();
     }
     /**
+     * the result of an operation that has an infinite operand, the default result when it is not known
      *
      * @param arena
      * @param l
@@ -19075,6 +19320,9 @@
     function isDimensionType(type) {
         return type !== exports.EnumToken.NumberTokenType && numericTokenTypes.has(type);
     }
+    /**
+     * compute a math function. null when it cannot be computed
+     */
     function evaluateFunc(arena, token) {
         const values = arena.tokens(token);
         const name = arena.resolveString(arena.stringValue[token]);
@@ -19342,6 +19590,9 @@
         }
         terms.push([negative, token]);
     }
+    /**
+     * true if the token is the number `-1`
+     */
     function isNegativeOne(arena, token) {
         return (arena.dataTypes[token] === exports.EnumToken.NumberTokenType &&
             arena.unit[token] === 0 &&
@@ -19405,12 +19656,18 @@
         }
         return doEvaluate(arena, l, r, op, sum);
     }
+    /**
+     * true if the token is a number larger than zero
+     */
     function isPositiveNumber(arena, token) {
         const type = arena.dataTypes[token];
         return (arena.unit[token] === 0 &&
             (type === exports.EnumToken.NumberTokenType || type === exports.EnumToken.FractionTokenType) &&
             getValue$1(arena, token) > 0);
     }
+    /**
+     * divide a value by a number: a sum is divided term by term when each term can be divided
+     */
     function divideByNumber(arena, numerator, divisor) {
         if (arena.dataTypes[numerator] === exports.EnumToken.BinaryExpressionTokenType) {
             const op = arena.numericValue[numerator];
@@ -19476,6 +19733,10 @@
         }
         return doEvaluate(arena, numerator, divisor, exports.EnumToken.Div);
     }
+    /**
+     * the arguments of `min()` or `max()` are fractions with the same denominator: the denominator is moved out of the
+     * function. null otherwise
+     */
     function factorCommonFraction(arena, token, args) {
         if (args.length < 2) {
             return null;
@@ -19528,6 +19789,9 @@
         arena.spanLocation(result, token, denominator);
         return result;
     }
+    /**
+     * true if the value, or each term of a sum, can be divided by a number
+     */
     function canDivideByNumber(arena, numerator) {
         if (arena.dataTypes[numerator] === exports.EnumToken.BinaryExpressionTokenType) {
             const op = arena.numericValue[numerator];
@@ -19605,6 +19869,9 @@
     function isZero(arena, token) {
         return (numericTokenTypes.has(arena.dataTypes[token]) && !arena.hasFraction(token) && arena.numericValue[token] === 0);
     }
+    /**
+     * true if a zero can be removed from a sum: the type of the result does not depend on it
+     */
     function canDropZeroTerm(arena, zero, terms) {
         const type = arena.dataTypes[zero];
         if (type === exports.EnumToken.NumberTokenType || type === exports.EnumToken.PercentageTokenType) {
@@ -19637,6 +19904,10 @@
         }
         return true;
     }
+    /**
+     * true if the token is an operand of a calculation: a number, a dimension, a percentage, a constant or a math
+     * function
+     */
     function isScalarToken(arena, token) {
         const typ = arena.dataTypes[token];
         return (arena.unit[token] !== 0 ||
@@ -19685,6 +19956,9 @@
         }
         return factor(arena, factor(arena, operands, ["/", "*"]), ["+", "-"])[0];
     }
+    /**
+     * the token type of an operator
+     */
     function getArithmeticOperation(op) {
         if (op === "+") {
             return exports.EnumToken.Add;
@@ -19757,6 +20031,9 @@
     function srgb2rgb(value) {
         return minmax(Math.round(toPrecisionValue(value * 255)), 0, 255);
     }
+    /**
+     * create a `rgb()` token
+     */
     function rgb2RgbToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -19769,6 +20046,9 @@
         return arena.createColor("rgb", exports.ColorType.RGB, chi);
     }
 
+    /**
+     * create a `hsl()` token
+     */
     function hslToken(arena, values) {
         if (values[1] === 0) {
             values[0] = 0;
@@ -19787,6 +20067,9 @@
         }
         return arena.createColor("hsl", exports.ColorType.HSL, chi);
     }
+    /**
+     * convert srgb channels to hsl
+     */
     function srgb2hslvalues(r, g, b, a = null) {
         const max = Math.max(r, g, b);
         const min = Math.min(r, g, b);
@@ -19818,6 +20101,9 @@
         return hsl;
     }
 
+    /**
+     * the short form of a hex color: `#ff0000` is `#f00`
+     */
     function reduceHexValue(value) {
         if (value[0] !== "#") {
             value = COLORS_NAMES[lowercase(value)] ?? value;
@@ -19838,6 +20124,9 @@
         }
         return named_color != null && named_color.length <= value.length ? named_color : value;
     }
+    /**
+     * the long form of a hex color: `#f00` is `#ff0000`
+     */
     function expandHexValue(value) {
         if (value.length === 4) {
             return `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`;
@@ -19847,6 +20136,9 @@
         }
         return value;
     }
+    /**
+     * create a hex color token
+     */
     function hexToken(arena, value) {
         value = reduceHexValue(value);
         return arena.createColor(value, value[0] === "#" ? exports.ColorType.HEX : exports.ColorType.LIT);
@@ -19901,6 +20193,9 @@
         return result;
     }
 
+    /**
+     * create a `hwb()` token
+     */
     function hwbToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -19912,6 +20207,9 @@
         }
         return arena.createColor("hwb", exports.ColorType.HWB, chi);
     }
+    /**
+     * the channels of a `hwb()` token, null when its arguments are not known
+     */
     function hwbvalues(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -19943,6 +20241,9 @@
         }
         return a == null ? { h, w, b } : { h, w, b, a };
     }
+    /**
+     * convert srgb channels to hwb
+     */
     function srgb2hwb(r, g, b, a = null) {
         // 1. Clamp inputs to the standard web-safe sRGB gamut [0.0, 1.0]
         const rClamp = Math.min(1, Math.max(0, r));
@@ -19977,6 +20278,9 @@
         return result;
     }
 
+    /**
+     * create a `lab()` token
+     */
     function labToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -19990,6 +20294,9 @@
     }
     // L: 0% = 0.0, 100% = 100.0
     // for a and b: -100% = -125, 100% = 125
+    /**
+     * the channels of a `lab()` token, null when one is not a number
+     */
     function getLABComponents(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -20026,6 +20333,9 @@
         return result;
     }
 
+    /**
+     * create a `lch()` token
+     */
     function lchToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -20037,6 +20347,9 @@
         }
         return arena.createColor("lch", exports.ColorType.LCH, chi);
     }
+    /**
+     * the channels of a `lch()` token, null when one is not a number
+     */
     function getLCHComponents(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -20071,6 +20384,9 @@
         return alpha == null ? [l, c, h] : [l, c, h, alpha];
     }
 
+    /**
+     * create an `oklab()` token
+     */
     function oklabToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -20082,6 +20398,9 @@
         }
         return arena.createColor("oklab", exports.ColorType.OKLAB, chi);
     }
+    /**
+     * the channels of an `oklab()` token, null when one is not a number
+     */
     function getOKLABComponents(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null || components.length < 3) {
@@ -20111,6 +20430,9 @@
         return rgb;
     }
 
+    /**
+     * create an `oklch()` token
+     */
     function oklchToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -20122,6 +20444,9 @@
         }
         return arena.createColor("oklch", exports.ColorType.OKLCH, chi);
     }
+    /**
+     * the channels of an `oklch()` token, null when one is not a number
+     */
     function getOKLCHComponents(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -20157,6 +20482,9 @@
         return [l, c, h, alpha];
     }
 
+    /**
+     * convert srgb channels to cmyk
+     */
     function srgb2cmykvalues(r, g, b, a = null) {
         const k = 1 - Math.max(r, g, b);
         const div = 1 - k;
@@ -20169,6 +20497,9 @@
         }
         return result;
     }
+    /**
+     * create a `device-cmyk()` token
+     */
     function cmyktoken(arena, values) {
         const chi = [];
         for (let index = 0; index < values.length; index++) {
@@ -20183,6 +20514,9 @@
     // from https://www.w3.org/TR/css-color-4/#color-conversion-code
     // srgb-linear -> srgb
     // 0 <= r, g, b <= 1
+    /**
+     * the srgb channels of a `rgb()` token, null when one is not a number
+     */
     function rgb2srgb(arena, token) {
         return (getColorComponents(arena, token)?.map?.((t, index) => index === 3
             ? arena.dataTypes[t] === exports.EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[t]) === "none"
@@ -20201,6 +20535,9 @@
     //
     //     return result;
     // }
+    /**
+     * the srgb channels of a hex color or a named color
+     */
     function hex2srgbvalues(arena, token) {
         const value = expandHexValue(arena.colorType[token] === exports.ColorType.LIT
             ? COLORS_NAMES[arena.resolveString(arena.lowerStringId(arena.stringValue[token]))]
@@ -20252,6 +20589,9 @@
         const srgb = [rChroma * factor + wNorm, gChroma * factor + wNorm, bChroma * factor + wNorm];
         return srgb;
     }
+    /**
+     * the channels of a `hsl()` token, null when one is not a number
+     */
     function hslvalues(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -20283,6 +20623,9 @@
         }
         return a == null ? { h, s, l } : { h, s, l, a };
     }
+    /**
+     * convert hsl channels to srgb
+     */
     function hslvalues2srgbvalues(h, s, l, a = null) {
         const sNorm = s / 100;
         const lNorm = l / 100;
@@ -20320,7 +20663,13 @@
         return values;
     }
 
+    /**
+     * the luminance of the hdr reference white, in cd/m²
+     */
     const HDR_REFERENCE_WHITE = 203; // cd/m² (nits)
+    /**
+     * the constants of the pq transfer function (SMPTE ST 2084)
+     */
     const PQ = {
         n: 2610 / (2 ** 14),
         m: 2523 / (2 ** 5),
@@ -20329,6 +20678,9 @@
         c3: 2392 / (2 ** 7),
         ninv: (2 ** 14) / 2610,
     };
+    /**
+     * multiply a matrix by a vector
+     */
     function multiplyMatrix(m, [x, y, z]) {
         return [
             m[0][0] * x + m[0][1] * y + m[0][2] * z,
@@ -20341,12 +20693,18 @@
      */
     const JZAZBZ_PQ_EXPONENT = (1.7 * 2523) / 2 ** 5;
     // Forward PQ (nits ->) with sign preservation. m: the exponent of the curve, see JZAZBZ_PQ_EXPONENT
+    /**
+     * encode a luminance with the pq transfer function
+     */
     function pqEncode(nits, peak = 10000, m = PQ.m) {
         const sign = nits < 0 ? -1 : 1;
         const yn = (Math.abs(nits) / peak) ** PQ.n;
         return sign * (((PQ.c1 + PQ.c2 * yn) / (1 + PQ.c3 * yn)) ** m);
     }
     // Inverse PQ ([0, 1] -> nits) with sign preservation. m: the exponent of the curve, see JZAZBZ_PQ_EXPONENT
+    /**
+     * decode a pq value to a luminance
+     */
     function pqDecode(val, peak = 10000, m = PQ.m) {
         const sign = val < 0 ? -1 : 1;
         const vm = Math.abs(val) ** (1 / m);
@@ -20372,10 +20730,22 @@
         [0.0176398574453108, -0.0427706132578085, 0.9421031212354738],
     ];
     // the hlg constants (itu-r bt.2100)
+    /**
+     * the a constant of the hlg transfer function
+     */
     const HLG_A = 0.17883277;
+    /**
+     * the b constant of the hlg transfer function
+     */
     const HLG_B = 0.28466892; // 1 - 4a
+    /**
+     * the c constant of the hlg transfer function
+     */
     const HLG_C = 0.55991073; // 0.5 - a * ln(4a)
     // anchors 0.75 hlg (diffuse white) to 1.0 linear
+    /**
+     * the scale of the hlg linear light: the hdr reference white is 1
+     */
     const HLG_SCALE = 3.7743;
     /**
      * a rec2100-pq channel to linear light: `1` is the hdr reference white, the sign is kept
@@ -20410,33 +20780,51 @@
         return sign * (v <= 1 / 12 ? Math.sqrt(3 * v) : HLG_A * Math.log(12 * v - HLG_B) + HLG_C);
     }
 
+    /**
+     * the constants of the jzazbz color space
+     */
     const JZ_PARAMS = {
         b: 1.15,
         g: 0.66,
         d: -0.56,
         d0: 1.6295499532821566e-11,
     };
+    /**
+     * xyz-d65 to the lms cone responses of jzazbz
+     */
     const XYZ_TO_LMS_JZ = [
         [0.41478972, 0.579999, 0.0146480],
         [-0.20151, 1.120649, 0.0531008],
         [-0.0166008, 0.264800, 0.6684799],
     ];
+    /**
+     * the lms cone responses of jzazbz to xyz-d65
+     */
     const LMS_TO_XYZ_JZ = [
         [1.9242264357876067, -1.0047923125953657, 0.0376514040306180],
         [0.3503167620949991, 0.7264811939316552, -0.065384422948085],
         [-0.0909828109828475, -0.3127282905230739, 1.5227665613052603],
     ];
+    /**
+     * the pq encoded lms cone responses to izazbz
+     */
     const LMS_PQ_TO_IZAZBZ = [
         [0.500000, 0.500000, 0.000000],
         [3.524000, -4.066708, 0.542708],
         [0.199076, 1.096799, -1.295875],
     ];
+    /**
+     * izazbz to the pq encoded lms cone responses
+     */
     const IZAZBZ_TO_LMS_PQ = [
         [1.0, 0.1386050432715393, 0.0580473161561189],
         [1.0, -0.1386050432715393, -0.0580473161561189],
         [1.0, -0.0960192420263189, -0.811891896056039],
     ];
     // absolute lms (cd/m²) -> jzazbz
+    /**
+     * convert the lms cone responses to jzazbz
+     */
     function lmsToJzazbz(lms) {
         const lmsPQ = lms.map((v) => pqEncode(v, 10000, JZAZBZ_PQ_EXPONENT));
         const [iz, az, bz] = multiplyMatrix(LMS_PQ_TO_IZAZBZ, lmsPQ);
@@ -20444,6 +20832,9 @@
         return [jz, az, bz];
     }
     // jzazbz -> absolute lms (cd/m²)
+    /**
+     * convert jzazbz to the lms cone responses
+     */
     function jzazbzToLms([jz, az, bz]) {
         const jzOffset = jz + JZ_PARAMS.d0;
         const iz = jzOffset / (1 + JZ_PARAMS.d - JZ_PARAMS.d * jzOffset);
@@ -20451,22 +20842,34 @@
         return lmsPQ.map((v) => pqDecode(v, 10000, JZAZBZ_PQ_EXPONENT));
     }
 
+    /**
+     * the pq encoded lms cone responses to ictcp
+     */
     const LMS_PQ_TO_ICTCP = [
         [0.500000000000000, 0.500000000000000, 0.000000000000000],
         [1.613769531250000, -3.323486328125, 1.709716796875000],
         [4.378173828125000, -4.24560546875, -0.132568359375],
     ];
+    /**
+     * ictcp to the pq encoded lms cone responses
+     */
     const ICTCP_TO_LMS_PQ = [
         [1.000000000000000, 0.008609037037933, 0.111029625003026],
         [1.000000000000000, -0.008609037037933, -0.111029625003026],
         [1.000000000000000, 0.560031335710679, -0.320627174987319],
     ];
     // absolute lms (cd/m²) -> ictcp
+    /**
+     * convert the lms cone responses to ictcp
+     */
     function lmsToIctcp(lms) {
         const lmsPQ = lms.map((v) => pqEncode(v, 10000));
         return multiplyMatrix(LMS_PQ_TO_ICTCP, lmsPQ);
     }
     // ictcp -> absolute lms (cd/m²)
+    /**
+     * convert ictcp to the lms cone responses
+     */
     function ictcpToLms(ictcp) {
         const lmsPQ = multiplyMatrix(ICTCP_TO_LMS_PQ, ictcp);
         return lmsPQ.map((v) => pqDecode(v, 10000));
@@ -20523,95 +20926,155 @@
     // the color spaces of a family are converted without their anchor: `hsl` to `hwb` goes through `srgb`, `lch` to `lab`
     // does not go through `xyz-d50`
     // the chroma below which the hue is powerless: css color 4 (lch, oklch) and css color hdr 1 (jzczhz)
+    /**
+     * the lch chroma under which the hue is powerless
+     */
     const LCH_POWERLESS_CHROMA = 0.0015;
+    /**
+     * the oklch chroma under which the hue is powerless
+     */
     const OKLCH_POWERLESS_CHROMA = 0.000004;
+    /**
+     * the jzczhz chroma under which the hue is powerless
+     */
     const JZCZHZ_POWERLESS_CHROMA = 0.0000026;
     // the matrices of the anchors: their values to xyz-d65 and xyz-d65 to their values
     // https://www.w3.org/TR/css-color-4/#color-conversion-code
+    /**
+     * the identity matrix
+     */
     const IDENTITY = [
         [1, 0, 0],
         [0, 1, 0],
         [0, 0, 1],
     ];
+    /**
+     * linear srgb to xyz-d65
+     */
     const LINEAR_SRGB_TO_XYZ = [
         [0.4123907992659595, 0.35758433938387796, 0.1804807884018343],
         [0.21263900587151036, 0.7151686787677559, 0.07219231536073371],
         [0.01933081871559185, 0.11919477979462599, 0.9505321522496606],
     ];
+    /**
+     * xyz-d65 to linear srgb
+     */
     const XYZ_TO_LINEAR_SRGB = [
         [12831 / 3959, -329 / 214, -1974 / 3959],
         [-851781 / 878810, 1648619 / 878810, 36519 / 878810],
         [705 / 12673, -2585 / 12673, 705 / 667],
     ];
+    /**
+     * linear display-p3 to xyz-d65
+     */
     const LINEAR_P3_TO_XYZ = [
         [608311 / 1250200, 189793 / 714400, 198249 / 1000160],
         [35783 / 156275, 247089 / 357200, 198249 / 2500400],
         [0, 32229 / 714400, 5220557 / 5000800],
     ];
+    /**
+     * xyz-d65 to linear display-p3
+     */
     const XYZ_TO_LINEAR_P3 = [
         [446124 / 178915, -333277 / 357830, -72051 / 178915],
         [-14852 / 17905, 63121 / 35810, 423 / 17905],
         [11844 / 330415, -50337 / 660830, 316169 / 330415],
     ];
+    /**
+     * linear a98-rgb to xyz-d65
+     */
     const LINEAR_A98_TO_XYZ = [
         [573536 / 994567, 263643 / 1420810, 187206 / 994567],
         [591459 / 1989134, 6239551 / 9945670, 374412 / 4972835],
         [53769 / 1989134, 351524 / 4972835, 4929758 / 4972835],
     ];
+    /**
+     * xyz-d65 to linear a98-rgb
+     */
     const XYZ_TO_LINEAR_A98 = [
         [1829569 / 896150, -506331 / 896150, -308931 / 896150],
         [-851781 / 878810, 1648619 / 878810, 36519 / 878810],
         [16779 / 1248040, -147721 / 1248040, 1266979 / 1248040],
     ];
     // bradford chromatic adaptation (css color 4). the two matrices are the inverse of each other
+    /**
+     * xyz-d50 to xyz-d65
+     */
     const D50_TO_D65 = [
         [0.955473421488075, -0.02309845494876471, 0.06325924320057072],
         [-0.0283697093338637, 1.0099953980813041, 0.021041441191917323],
         [0.012314014864481998, -0.020507649298898964, 1.330365926242124],
     ];
+    /**
+     * xyz-d65 to xyz-d50
+     */
     const D65_TO_D50 = [
         [1.0479297925449969, 0.022946870601609652, -0.05019226628920524],
         [0.02962780877005599, 0.9904344267538799, -0.017073799063418826],
         [-0.009243040646204504, 0.015055191490298152, 0.7518742814281371],
     ];
     // prophoto-rgb is relative to d50
+    /**
+     * linear prophoto-rgb to xyz-d50
+     */
     const LINEAR_PROPHOTO_TO_XYZ_D50 = [
         [0.7977666449006423, 0.1351812974005331, 0.0313477341283922],
         [0.2880748288194013, 0.7118352342418731, 0.0000899369387256],
         [0, 0, 0.8251046025104602],
     ];
+    /**
+     * xyz-d50 to linear prophoto-rgb
+     */
     const XYZ_D50_TO_LINEAR_PROPHOTO = [
         [1.3457868816471585, -0.2555720873797946, -0.0511018649755453],
         [-0.5446307051249019, 1.5082477428451466, 0.0205274474364214],
         [0, 0, 1.2119675456389452],
     ];
     // oklab: xyz-d65 to lms and lms to xyz-d65 (the anchor), lms (cube root) to oklab and oklab to lms (cube root)
+    /**
+     * the lms cone responses of oklab to xyz-d65
+     */
     const OKLAB_LMS_TO_XYZ = [
         [1.2268798758459243, -0.5578149944602171, 0.2813910456659647],
         [-0.0405757452148008, 1.112286803280317, -0.0717110580655164],
         [-0.0763729366746601, -0.4214933324022432, 1.5869240198367816],
     ];
+    /**
+     * xyz-d65 to the lms cone responses of oklab
+     */
     const XYZ_TO_OKLAB_LMS = [
         [0.819022437996703, 0.3619062600528904, -0.1288737815209879],
         [0.0329836539323885, 0.9292868615863434, 0.0361446663506424],
         [0.0481771893596242, 0.2642395317527308, 0.6335478284694309],
     ];
+    /**
+     * oklab to its non linear lms cone responses
+     */
     const OKLAB_TO_OKLAB_LMS = [
         [1.0, 0.3963377773761749, 0.2158037573099136],
         [1.0, -0.1055613458156586, -0.0638541728258133],
         [1.0, -0.0894841775298119, -1.2914855480194092],
     ];
+    /**
+     * the non linear lms cone responses to oklab
+     */
     const OKLAB_LMS_TO_OKLAB = [
         [0.210454268309314, 0.7936177747023054, -0.0040720430116193],
         [1.9779985324311684, -2.42859224204858, 0.450593709617411],
         [0.0259040424655478, 0.7827717124575296, -0.8086757549230774],
     ];
     // jzazbz: the blue pre-compensation of xyz (linear) and its inverse
+    /**
+     * the precompensation applied to xyz-d65 before the conversion to jzazbz
+     */
     const JZ_PRECOMPENSATION = [
         [JZ_PARAMS.b, 0, 1 - JZ_PARAMS.b],
         [1 - JZ_PARAMS.g, JZ_PARAMS.g, 0],
         [0, 0, 1],
     ];
+    /**
+     * the inverse of {@link JZ_PRECOMPENSATION}
+     */
     const JZ_PRECOMPENSATION_INVERSE = [
         [1 / JZ_PARAMS.b, 0, (JZ_PARAMS.b - 1) / JZ_PARAMS.b],
         [
@@ -20622,12 +21085,27 @@
         [0, 0, 1],
     ];
     // cie lab constants
+    /**
+     * the κ constant of the CIE standard
+     */
     const LAB_K = 24389 / 27; // 29^3/3^3
+    /**
+     * the ε constant of the CIE standard
+     */
     const LAB_E = 216 / 24389; // 6^3/29^3
     // rec2020 transfer function (itu-r bt.2020)
+    /**
+     * the α constant of the rec2020 transfer function
+     */
     const REC2020_ALPHA = 1.09929682680944;
+    /**
+     * the β constant of the rec2020 transfer function
+     */
     const REC2020_BETA = 0.018053968510807;
     // the polar color spaces: degrees to radians
+    /**
+     * the radians of a degree
+     */
     const RADIANS = Math.PI / 180;
     /**
      * the product of two 3×3 matrices
@@ -20658,34 +21136,58 @@
         ];
     }
     // the transfer functions of the rgb color spaces: they keep the sign of the values (the values out of the gamut)
+    /**
+     * a srgb or display-p3 channel to linear light
+     */
     function srgbToLinear(value) {
         const abs = Math.abs(value);
         return abs <= 0.04045 ? value / 12.92 : (Math.sign(value) || 1) * Math.pow((abs + 0.055) / 1.055, 2.4);
     }
+    /**
+     * linear light to a srgb or display-p3 channel
+     */
     function linearToSrgb(value) {
         const abs = Math.abs(value);
         return abs > 0.0031308 ? (Math.sign(value) || 1) * (1.055 * Math.pow(abs, 1 / 2.4) - 0.055) : 12.92 * value;
     }
+    /**
+     * an a98-rgb channel to linear light
+     */
     function a98ToLinear(value) {
         return (value < 0 ? -1 : 1) * Math.pow(Math.abs(value), 563 / 256);
     }
+    /**
+     * linear light to an a98-rgb channel
+     */
     function linearToA98(value) {
         return (value < 0 ? -1 : 1) * Math.pow(Math.abs(value), 256 / 563);
     }
+    /**
+     * a prophoto-rgb channel to linear light
+     */
     function prophotoToLinear(value) {
         const abs = Math.abs(value);
         return abs >= 16 / 512 ? Math.sign(value) * Math.pow(abs, 1.8) : value / 16;
     }
+    /**
+     * linear light to a prophoto-rgb channel
+     */
     function linearToProphoto(value) {
         const abs = Math.abs(value);
         return abs >= 1 / 512 ? Math.sign(value) * Math.pow(abs, 1 / 1.8) : 16 * value;
     }
+    /**
+     * a rec2020 channel to linear light
+     */
     function rec2020ToLinear(value) {
         const abs = Math.abs(value);
         return abs < REC2020_BETA * 4.5
             ? value / 4.5
             : (value < 0 ? -1 : 1) * Math.pow((abs + REC2020_ALPHA - 1) / REC2020_ALPHA, 1 / 0.45);
     }
+    /**
+     * linear light to a rec2020 channel
+     */
     function linearToRec2020(value) {
         const abs = Math.abs(value);
         return abs > REC2020_BETA
@@ -20862,30 +21364,66 @@
         return { name, anchor: anchor.anchor, toAnchor, fromAnchor, family };
     }
     // the anchors
+    /**
+     * the xyz-d65 color space
+     */
     const xyzD65 = anchor("xyz-d65", IDENTITY, IDENTITY);
+    /**
+     * the xyz-d50 color space
+     */
     const xyzD50 = anchor("xyz-d50", D50_TO_D65, D65_TO_D50);
+    /**
+     * the linear srgb color space
+     */
     const srgbLinear = anchor("srgb-linear", LINEAR_SRGB_TO_XYZ, XYZ_TO_LINEAR_SRGB);
+    /**
+     * the linear display-p3 color space
+     */
     const displayP3Linear = anchor("display-p3-linear", LINEAR_P3_TO_XYZ, XYZ_TO_LINEAR_P3);
+    /**
+     * the linear a98-rgb color space
+     */
     const a98Linear = anchor("a98-rgb-linear", LINEAR_A98_TO_XYZ, XYZ_TO_LINEAR_A98);
+    /**
+     * the linear prophoto-rgb color space
+     */
     const prophotoLinear = anchor("prophoto-rgb-linear", multiply(D50_TO_D65, LINEAR_PROPHOTO_TO_XYZ_D50), multiply(XYZ_D50_TO_LINEAR_PROPHOTO, D65_TO_D50));
     // rec2020 and rec2100 share their primaries: `1` is the sdr white of rec2020 and the hdr reference white of rec2100
+    /**
+     * the linear rec2100 and rec2020 color space
+     */
     const rec2100Linear = anchor("rec2100-linear", REC2100_TO_XYZ_D65, XYZ_D65_TO_REC2100);
     // the lms (cone response) color spaces of oklab, jzazbz and ictcp are linear. the lms of jzazbz and ictcp are absolute
     // (cd/m², the hdr reference white is 203): the blue pre-compensation of jzazbz is part of its matrix
+    /**
+     * the lms color space of oklab
+     */
     const oklabLms = anchor("oklab-lms", OKLAB_LMS_TO_XYZ, XYZ_TO_OKLAB_LMS);
+    /**
+     * the lms color space of jzazbz
+     */
     const jzazbzLms = anchor("jzazbz-lms", scale$1(multiply(JZ_PRECOMPENSATION_INVERSE, LMS_TO_XYZ_JZ), 1 / HDR_REFERENCE_WHITE), scale$1(multiply(XYZ_TO_LMS_JZ, JZ_PRECOMPENSATION), HDR_REFERENCE_WHITE));
     // the absolute xyz-d65 (cd/m²) to the lms of ictcp (ITU-R BT.2100, with the crosstalk matrix), see ictp.ts
+    /**
+     * xyz-d65 to the lms cone responses of ictcp
+     */
     const XYZ_TO_LMS_ICTCP = [
         [0.359283259012122, 0.697605114777950, -0.035891593232029],
         [-0.192080846370499, 1.100476797037432, 0.075374865851912],
         [0.007079784460748, 0.074839666218637, 0.843326545389877],
     ];
     // the inverse of XYZ_TO_LMS_ICTCP
+    /**
+     * the lms cone responses of ictcp to xyz-d65
+     */
     const LMS_TO_XYZ_ICTCP = [
         [2.070152218389422, -1.3263473389671558, 0.20665104762940548],
         [0.3647385209748065, 0.6805660249472277, -0.04530454592203482],
         [-0.049747207535812826, -0.049260966696613666, 1.1880659249923036],
     ];
+    /**
+     * the lms color space of ictcp
+     */
     const ictcpLms = anchor("ictcp-lms", scale$1(LMS_TO_XYZ_ICTCP, 1 / HDR_REFERENCE_WHITE), scale$1(XYZ_TO_LMS_ICTCP, HDR_REFERENCE_WHITE));
     // the conversion matrices between the anchors
     for (let from = 0; from < anchorMatrices.length; from++) {
@@ -20901,68 +21439,152 @@
         }
     }
     // the families
+    /**
+     * the color spaces converted through srgb, without the linear light
+     */
     const srgbFamily = (toSrgb, fromSrgb) => ({
         name: "srgb",
         toFamily: toSrgb,
         fromFamily: fromSrgb,
     });
+    /**
+     * the values are not converted
+     */
     const same = (values) => values;
+    /**
+     * convert the rectangular channels (l, a, b) to the polar channels (l, c, h)
+     */
     const toPolar = (powerless) => (values) => {
         const chroma = Math.sqrt(values[1] ** 2 + values[2] ** 2);
         return [values[0], chroma, hue(values[1], values[2], chroma, powerless)];
     };
+    /**
+     * convert the polar channels (l, c, h) to the rectangular channels (l, a, b)
+     */
     const fromPolar = (values) => [
         values[0],
         values[1] * Math.cos(values[2] * RADIANS),
         values[1] * Math.sin(values[2] * RADIANS),
     ];
+    /**
+     * hsl to srgb
+     */
     const hslToSrgb = (values) => hslvalues2srgbvalues(values[0], values[1], values[2]);
+    /**
+     * srgb to hsl
+     */
     const srgbToHsl = (values) => srgb2hslvalues(values[0], values[1], values[2]);
+    /**
+     * hwb to srgb
+     */
     const hwbToSrgb = (values) => hwb2srgb(values[0], values[1], values[2]).slice(0, 3);
+    /**
+     * srgb to hwb
+     */
     const srgbToHwb = (values) => srgb2hwb(values[0], values[1], values[2]);
+    /**
+     * srgb to cmyk
+     */
     const srgbToCmyk = (values) => srgb2cmykvalues(values[0], values[1], values[2]);
+    /**
+     * the srgb channels to linear light
+     */
     const decodeSrgb = channels(srgbToLinear);
+    /**
+     * linear light to the srgb channels
+     */
     const encodeSrgb = channels(linearToSrgb);
     // the rgb color spaces
+    /**
+     * the srgb color space
+     */
     const srgb = space("srgb", srgbLinear, decodeSrgb, encodeSrgb, srgbFamily(same, same));
+    /**
+     * the display-p3 color space
+     */
     const displayP3 = space("display-p3", displayP3Linear, decodeSrgb, encodeSrgb);
+    /**
+     * the a98-rgb color space
+     */
     const a98 = space("a98-rgb", a98Linear, channels(a98ToLinear), channels(linearToA98));
+    /**
+     * the prophoto-rgb color space
+     */
     const prophoto = space("prophoto-rgb", prophotoLinear, channels(prophotoToLinear), channels(linearToProphoto));
+    /**
+     * the rec2020 color space
+     */
     const rec2020 = space("rec2020", rec2100Linear, channels(rec2020ToLinear), channels(linearToRec2020));
+    /**
+     * the rec2100-pq color space
+     */
     const rec2100Pq = space("rec2100-pq", rec2100Linear, channels(pqToLinear), channels(linearToPq));
+    /**
+     * the rec2100-hlg color space
+     */
     const rec2100Hlg = space("rec2100-hlg", rec2100Linear, channels(hlgToLinear), channels(linearToHlg));
     // the color spaces computed from srgb
+    /**
+     * the hsl color space
+     */
     const hsl = space("hsl", srgbLinear, (values) => decodeSrgb(hslToSrgb(values)), (values) => srgbToHsl(encodeSrgb(values)), srgbFamily(hslToSrgb, srgbToHsl));
+    /**
+     * the hwb color space
+     */
     const hwb = space("hwb", srgbLinear, (values) => decodeSrgb(hwbToSrgb(values)), (values) => srgbToHwb(encodeSrgb(values)), srgbFamily(hwbToSrgb, srgbToHwb));
+    /**
+     * the device-cmyk color space
+     */
     const cmyk = space("device-cmyk", srgbLinear, (values) => decodeSrgb(cmykToSrgb(values)), (values) => srgbToCmyk(encodeSrgb(values)), srgbFamily(cmykToSrgb, srgbToCmyk));
     // the lab color spaces
+    /**
+     * the lab color space
+     */
     const lab = space("lab", xyzD50, labToXyzD50(false), xyzD50ToLab(false), {
         name: "lab",
         toFamily: same,
         fromFamily: same,
     });
+    /**
+     * the lch color space
+     */
     const lch = space("lch", xyzD50, labToXyzD50(true), xyzD50ToLab(true), {
         name: "lab",
         toFamily: fromPolar,
         fromFamily: toPolar(LCH_POWERLESS_CHROMA),
     });
+    /**
+     * the oklab color space
+     */
     const oklab = space("oklab", oklabLms, oklabToLms(false), lmsToOklab(false), {
         name: "oklab",
         toFamily: same,
         fromFamily: same,
     });
+    /**
+     * the oklch color space
+     */
     const oklch = space("oklch", oklabLms, oklabToLms(true), lmsToOklab(true), {
         name: "oklab",
         toFamily: fromPolar,
         fromFamily: toPolar(OKLCH_POWERLESS_CHROMA),
     });
     // the hdr color spaces (css-color-hdr-1)
+    /**
+     * the jzazbz color space
+     */
     const jzazbz = space("jzazbz", jzazbzLms, (values) => jzazbzToLms(values), (values) => lmsToJzazbz(values), { name: "jzazbz", toFamily: same, fromFamily: same });
+    /**
+     * the jzczhz color space
+     */
     const jzczhz = space("jzczhz", jzazbzLms, jzczhzToLms, lmsToJzczhz, {
         name: "jzazbz",
         toFamily: fromPolar,
         fromFamily: toPolar(JZCZHZ_POWERLESS_CHROMA),
     });
+    /**
+     * the ictcp color space
+     */
     const ictcp = space("ictcp", ictcpLms, (values) => ictcpToLms(values), (values) => lmsToIctcp(values));
     for (const [types, colorSpace] of [
         [[exports.ColorType.RGB, exports.ColorType.HEX, exports.ColorType.LIT, exports.ColorType.SRGB], srgb],
@@ -21035,6 +21657,9 @@
         return target.fromAnchor(matrix === IDENTITY ? linear : transform$1(matrix, linear));
     }
 
+    /**
+     * adjust two hues for an interpolation method: `shorter`, `longer`, `increasing`, `decreasing`
+     */
     function interpolateHue(interpolationMethod, h1, h2) {
         switch (interpolationMethod) {
             case "longer":
@@ -21400,6 +22025,9 @@
         }
         return null;
     }
+    /**
+     * replace the powerless components of a color with `none`: the hue of a gray
+     */
     function processPowerlessComponents(arena, color) {
         let components;
         let values;
@@ -21451,6 +22079,9 @@
         // console.error({ color: arena.tokens(color) ?? color, values });
         return color;
     }
+    /**
+     * add a flag to a color node
+     */
     function setColorFlag(arena, token, flag) {
         arena.flags[token] |= flag;
     }
@@ -21717,19 +22348,43 @@
      */
     var Field;
     (function (Field) {
+        /**
+         * the name of the node is in the key
+         */
         Field[Field["Name"] = 65536] = "Name";
+        /**
+         * the string value of the node is in the key
+         */
         Field[Field["String"] = 131072] = "String";
+        /**
+         * the unit of the node is in the key
+         */
         Field[Field["Unit"] = 262144] = "Unit";
         // 32 bits integer numeric value, other than 0
+        /**
+         * the numeric value is in the key, as an integer
+         */
         Field[Field["Integer"] = 524288] = "Integer";
         // raw bits of the numeric value (2 values)
+        /**
+         * the numeric value is in the key, as the two halves of a double
+         */
         Field[Field["Number"] = 1048576] = "Number";
         // token list, terminated by an end marker
+        /**
+         * the node has value tokens
+         */
         Field[Field["Tokens"] = 2097152] = "Tokens";
         // children list, terminated by an end marker
+        /**
+         * the node has children
+         */
         Field[Field["Children"] = 4194304] = "Children";
         // a color token that did not pass validation: a color function whose arguments do not match its syntax is
         // rendered as written, a valid one is converted
+        /**
+         * the validation of the node failed
+         */
         Field[Field["ValidationFailed"] = 8388608] = "ValidationFailed";
     })(Field || (Field = {}));
     /**
@@ -21815,6 +22470,9 @@
          */
         used = 0;
         // hash of the key being serialized, see serialize() and lookup()
+        /**
+         * hash of the key being serialized, see {@link serialize} and {@link lookup}
+         */
         hash = 0x811c9dc5;
         /**
          * @param numericEquality compare the numeric values with `==` semantics (`0` and `-0` are equal) and consider
@@ -22036,6 +22694,9 @@
             }
             return slot;
         }
+        /**
+         * double the capacity of the hash table
+         */
         rehash() {
             // the table grows by 4: fewer reallocations
             const table = new Int32Array(this.table.length * 4);
@@ -22096,6 +22757,9 @@
          * options object
          */
         renderOptions = null;
+        /**
+         * the render memo used last
+         */
         lastRender = null;
         /**
          * declaration validations, see {@link ValidationCache}
@@ -22429,6 +23093,9 @@
         MediaFeatureType["StringType"] = "string";
     })(exports.MediaFeatureType || (exports.MediaFeatureType = {}));
 
+    /**
+     * the token type of the symbols of the syntaxes
+     */
     const SymbolsMapTokens = {
         "&&": exports.ValidationTokenEnum.Ampersand,
         "|": exports.ValidationTokenEnum.Pipe,
@@ -22458,6 +23125,9 @@
         // '∞'
         "\u221e": exports.ValidationTokenEnum.InfinityToken,
     };
+    /**
+     * the token type of a group, by combinator: `||` and `&&`
+     */
     const makeBinaryOp = new Map([
         [exports.ValidationTokenEnum.Column, exports.ValidationTokenEnum.ColumnToken],
         [exports.ValidationTokenEnum.Ampersand, exports.ValidationTokenEnum.AmpersandToken],
@@ -22601,6 +23271,9 @@
             [LOC]: loc,
         };
     }
+    /**
+     * remove the leading, trailing and repeated whitespace of a syntax, in place
+     */
     function trimSyntaxArray(tokens) {
         while (tokens[0]?.typ === exports.ValidationTokenEnum.Whitespace) {
             tokens.shift();
@@ -23313,6 +23986,9 @@
      */
     const parsedSyntaxes = new WeakMap();
     Object.freeze(config$3);
+    /**
+     * the css syntaxes (`validation.json`)
+     */
     function getSyntaxConfig() {
         // @ts-ignore
         return config$3;
@@ -23370,6 +24046,9 @@
     function getSyntax(key) {
         return lookupNode(exports.ValidationSyntaxGroupEnum.Syntaxes, key)?.syntax ?? null;
     }
+    /**
+     * find a syntax definition, the vendor prefix of the name is ignored when the prefixed name is not known
+     */
     function findNode(group, key) {
         let obj = lookupNode(group, key);
         if (obj == null) {
@@ -23386,6 +24065,9 @@
         }
         return obj;
     }
+    /**
+     * the parsed syntax of a property, a function, a selector or a type. null when it is not known
+     */
     const getParsedSyntax = memoize((group, key) => {
         // @ts-ignore
         const obj = findNode(group, key);
@@ -23433,6 +24115,9 @@
         }
         return nodeKeys.get(node) ?? null;
     }
+    /**
+     * the syntax of an at-rule, null when it is not known
+     */
     const getSyntaxRule = memoize((group, key) => {
         const node = findNode(group, key);
         if (node == null) {
@@ -23500,7 +24185,53 @@
             getPropertyDescriptors: () => propertyDescriptors,
         };
     });
+    /**
+     * the names of the at-rules that have a syntax, without `@`
+     */
+    const atRuleNames = new Set(Object.keys(getSyntaxConfig().atRules).map((name) => name.slice(1)));
+    /**
+     * the canonical spelling of the name of an at-rule: the name that has a syntax, found ignoring the case. a vendor prefix
+     * is lowercase: `-WEBKIT-Keyframes` is `-webkit-keyframes`. the name of an unknown at-rule is not changed
+     * @param name the name without `@`. the names are cached by the string table, see `AstArena.atRuleNameId()`
+     */
+    function canonicalAtRuleName(name) {
+        if (atRuleNames.has(name)) {
+            return name;
+        }
+        const prefix = name.charCodeAt(0) === 0x2d ? (name.match(/^-[a-zA-Z]+-/)?.[0] ?? "") : "";
+        const unprefixed = name.slice(prefix.length);
+        for (const atRule of atRuleNames) {
+            if (equalsIgnoreCase(atRule, unprefixed)) {
+                return prefix.toLowerCase() + atRule;
+            }
+        }
+        return name;
+    }
+    /**
+     * the arena of the name read by {@link computeAtRuleSyntax}: the function passed to the string table is not a closure
+     */
+    let atRuleArena$1 = null;
+    /**
+     * the syntax of an at-rule of {@link atRuleArena}, see {@link getAtRuleSyntax}
+     * @param id string id of the name, without `@`
+     */
+    function computeAtRuleSyntax(id) {
+        return getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + atRuleArena$1.resolveString(id));
+    }
+    /**
+     * the syntax of an at-rule, null when it is unknown. it is computed once per name: the key `@name` is not created for
+     * each at-rule
+     * @param arena
+     * @param id string id of the name, without `@`
+     */
+    function getAtRuleSyntax(arena, id) {
+        atRuleArena$1 = arena;
+        return arena.stringDerived(id, 7 /* StringDerived.AtRuleSyntax */, computeAtRuleSyntax);
+    }
 
+    /**
+     * the An+B syntax: `even`, `odd`, `3`, `2n + 1`
+     */
     const nthPattern = /^(?:(even|odd)|([+-]?\d+)|([+-]?\d*)n(?:\s*([+-])\s*(\d+))?)$/i;
     /**
      * the pseudo classes whose argument is an an+b expression
@@ -24061,6 +24792,9 @@
          * number of memoized named lookups
          */
         names = 0;
+        /**
+         * @param alternatives the alternatives of the syntax
+         */
         constructor(alternatives) {
             this.sets = alternatives.map((syntaxes) => firstOfSequence(syntaxes));
             this.filtered = this.sets.some((set) => !set.any && !set.nullable);
@@ -26503,7 +27237,13 @@
         }
     }
 
+    /**
+     * the css syntaxes
+     */
     const config$2 = getSyntaxConfig();
+    /**
+     * the css wide keywords: the values of `all`
+     */
     // @ts-expect-error
     const allValues = config$2.declarations.all.syntax.split(/[\s|]+/g);
     /**
@@ -26518,6 +27258,9 @@
         }
         return false;
     }
+    /**
+     * the tokens whose surrounding whitespace is not significant in a selector
+     */
     const selectorNodeTypes = [
         exports.EnumToken.CommaTokenType,
         exports.EnumToken.ColumnCombinatorTokenType,
@@ -26525,12 +27268,24 @@
         exports.EnumToken.NextSiblingCombinatorTokenType,
         exports.EnumToken.SubsequentSiblingCombinatorTokenType,
     ];
+    /**
+     * the tokens whose preceding whitespace is not significant in a selector
+     */
     const trimWhitespaceBefore = selectorNodeTypes.concat(exports.EnumToken.DelimTokenType, exports.EnumToken.DashMatchTokenType, exports.EnumToken.IncludeMatchTokenType, exports.EnumToken.ContainMatchTokenType, exports.EnumToken.StartMatchTokenType, exports.EnumToken.EndMatchTokenType, exports.EnumToken.AttrEndTokenType);
+    /**
+     * the tokens whose following whitespace is not significant in a selector
+     */
     const trimWhitespaceAfter = selectorNodeTypes.concat(exports.EnumToken.DelimTokenType, exports.EnumToken.DashMatchTokenType, exports.EnumToken.IncludeMatchTokenType, exports.EnumToken.ContainMatchTokenType, exports.EnumToken.StartMatchTokenType, exports.EnumToken.EndMatchTokenType, exports.EnumToken.AttrStartTokenType);
+    /**
+     * the combinators of the tokens `~` and `>`
+     */
     const selectorEnumMap = new Map([
         [exports.EnumToken.Tilda, exports.EnumToken.SubsequentSiblingCombinatorTokenType],
         [exports.EnumToken.GtTokenType, exports.EnumToken.ChildCombinatorTokenType],
     ]);
+    /**
+     * the keywords of the properties, by property name
+     */
     const propertyKeywordValues = new Map();
     /**
      * empty error list shared by the results
@@ -26679,6 +27434,7 @@
         return true;
     }
     /**
+     * the definition of a media feature
      *
      * @param featureName
      * @returns
@@ -26848,20 +27604,38 @@
      * validation context: a cursor over the tokens being validated. the methods are shared by all the contexts
      */
     class ValidationTokenContext {
+        /**
+         * the arena of the tokens
+         */
         arena;
+        /**
+         * the tokens to match
+         */
         tokens;
+        /**
+         * the position of the current token
+         */
         index;
+        /**
+         * @param tokens the tokens to match
+         */
         constructor(arena, tokens, index) {
             this.arena = arena;
             this.tokens = tokens;
             this.index = index;
         }
+        /**
+         * the current token
+         */
         current() {
             if (this.index < 0) {
                 return null;
             }
             return this.tokens[this.index];
         }
+        /**
+         * the token that follows the current one, the whitespace is skipped
+         */
         peek(offset = 0) {
             let index = this.index;
             let token = this.tokens[++index];
@@ -26880,6 +27654,7 @@
             return token;
         }
         /**
+         * the tokens up to the matching closing token
          *
          * @returns
          * @param close
@@ -26926,13 +27701,22 @@
             }
             return tokens;
         }
+        /**
+         * the tokens that are not matched
+         */
         getRemainingTokens() {
             return this.tokens.slice(this.index + 1);
         }
+        /**
+         * move after the last token
+         */
         end() {
             this.index = this.tokens.length + 1;
             return this;
         }
+        /**
+         * move to the next token and return it
+         */
         next() {
             let token = this.tokens[++this.index];
             while (this.arena.dataTypes[token] === exports.EnumToken.WhitespaceTokenType ||
@@ -26945,9 +27729,15 @@
             }
             return token;
         }
+        /**
+         * a context of the tokens that are not matched
+         */
         slice() {
             return new ValidationTokenContext(this.arena, this.index === -1 ? this.tokens.slice() : this.tokens.slice(this.index), this.index === -1 ? -1 : 0);
         }
+        /**
+         * move to a token
+         */
         update(token) {
             const index = token == null ? -1 : this.tokens.indexOf(token);
             if (index !== -1) {
@@ -26955,6 +27745,9 @@
             }
             return this;
         }
+        /**
+         * true if every token is matched
+         */
         done() {
             if (this.index + 1 < this.tokens.length) {
                 let index = this.index + 1;
@@ -27455,7 +28248,13 @@
      * children between markers -3 / -4. the buffer is reused: no allocation unless a new valid value is cached
      */
     let encoding = new Float64Array(512);
+    /**
+     * the length of the encoding of the value being matched
+     */
     let encodingLength = 0;
+    /**
+     * the hash of the encoding of the value being matched
+     */
     let encodingHash = 0;
     /**
      * true if the encoded value contains a token the compiled matchers do not handle (var(), a custom function call, ...): the interpreter validates the value, see {@link compiledVerdict}
@@ -30049,6 +30848,9 @@
             ? null
             : valuesToken(arena, to, values, color.alpha, hdrColorTypes.has(color.type) || hdrColorTypes.has(to));
     }
+    /**
+     * clamp a value between two bounds
+     */
     function minmax(value, min, max) {
         return value < min ? min : value > max ? max : value;
     }
@@ -30349,9 +31151,21 @@
          */
         ColorStatus[ColorStatus["Convertible"] = 3] = "Convertible";
     })(ColorStatus || (ColorStatus = {}));
+    /**
+     * the arguments of `rgb()` and `rgba()`
+     */
     const rgbSyntax = { channels: 3, hue: -1, keywords: ["r", "g", "b"] };
+    /**
+     * the arguments of `hsl()` and `hsla()`
+     */
     const hslSyntax = { channels: 3, hue: 0, keywords: ["h", "s", "l"] };
+    /**
+     * the arguments of `lab()` and `oklab()`
+     */
     const labSyntax = { channels: 3, hue: -1, keywords: ["l", "a", "b"] };
+    /**
+     * the arguments of `lch()` and `oklch()`
+     */
     const lchSyntax = { channels: 3, hue: 2, keywords: ["l", "c", "h"] };
     /**
      * the syntax of the color functions whose arguments are checked by {@link checkColorArguments}, by function name.
@@ -31137,6 +31951,7 @@
     }
 
     /**
+     * encode a string to base64
      *
      * @param value
      * @returns
@@ -31151,8 +31966,17 @@
 
     // from https://github.com/Rich-Harris/vlq/tree/master
     // credit: Rich Harris
+    /**
+     * the base64 characters, by value
+     */
     const integer_to_char = {};
+    /**
+     * the values of the base64 characters
+     */
     const char_to_integer = {};
+    /**
+     * the value of the next base64 character
+     */
     let i = 0;
     for (const char of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") {
         char_to_integer[char] = i;
@@ -31190,6 +32014,7 @@
         return result;
     }
     /**
+     * encode integers to base64 VLQ, the encoding of the source map mappings
      *
      * @param value
      * @returns
@@ -31205,6 +32030,7 @@
         return result;
     }
     /**
+     * encode an integer to base64 VLQ
      *
      * @param num
      * @returns
@@ -31262,6 +32088,7 @@
      */
     class SourceMap {
         /**
+         * the mappings already added
          *
          * @private
          */
@@ -31493,6 +32320,9 @@
      * match url
      */
     const matchUrl = /^(https?:)?\/\//;
+    /**
+     * a path that starts with a drive: `C:/a.css`, `/C:/a.css`
+     */
     const windowsPathnameRegexp = /^\/?[a-zA-Z]:/;
     /**
      * the origin (scheme and authority) and the path of a url
@@ -31698,6 +32528,7 @@
         };
     }
     /**
+     * join paths into an absolute path, `.` and `..` are resolved
      *
      * @param parts
      * @returns
@@ -31830,6 +32661,7 @@
         return result;
     }
     /**
+     * throw an error when an option of a synchronous function is a promise or an asynchronous function
      *
      * @param options
      * @param prefix
@@ -31967,6 +32799,9 @@
          * css (a {@link Utf8Text}), the offsets are byte offsets
          */
         text;
+        /**
+         * the source map of the file, null when there is none
+         */
         inputSourceMap = null;
         /**
          * Constructor
@@ -31996,6 +32831,9 @@
             // the sources of an input source map without content (`sourcesContent` null) have no text
             return typeof this.text === "string" || this.text == null ? this.text : this.text.content;
         }
+        /**
+         * replace the text: a chunk of the stream was appended
+         */
         set content(content) {
             this.setText(content);
         }
@@ -32499,6 +33337,9 @@
          * the input source map of the source file
          */
         inputSourceId = -1;
+        /**
+         * the input source map of the current file
+         */
         inputSourceMap = null;
         /**
          * @param memo rendered values
@@ -32677,6 +33518,9 @@
      */
     const checkSize = globalThis.process?.env?.CSS_PARSER_CHECK_SIZE !=
         null;
+    /**
+     * renders the nodes of a stylesheet into a writer
+     */
     class NodeRenderer {
         /**
          * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
@@ -33427,6 +34271,9 @@
                 return writer.lastByte() === 0x3b;
         }
     }
+    /**
+     * render a list of tokens, a space is added between the tokens that would be merged
+     */
     function renderTokenList(arena, tokens, reducer) {
         let result = "";
         // the tokens may not be siblings: the arguments of a gradient are moved when they are minified
@@ -33522,6 +34369,9 @@
         return (arena.dataTypes[parent] === exports.EnumToken.DeclarationNodeType &&
             keepsZeroUnit(arena.resolveString(arena.lowerStringId(arena.name[parent])), arena.dataTypes[token]));
     }
+    /**
+     * true if the token is the basis of a `flex` declaration: the unit of a zero basis is kept
+     */
     function isFlexBasis(arena, token, percentage) {
         const parent = arena.getParent(token);
         if (arena.dataTypes[parent] !== exports.EnumToken.DeclarationNodeType ||
@@ -33747,6 +34597,9 @@
         memo.values[slot] = value;
         return value;
     }
+    /**
+     * write the value of a declaration, the rendered values are memoized
+     */
     function writeDeclaration(arena, node, options, cache, reducer, writer) {
         const memo = getRenderMemo(arena, cache, options);
         // the name is part of the key
@@ -34045,6 +34898,9 @@
      * a source map is generated, with the cache of {@link doRender}
      */
     const defaultRenderOptions = {};
+    /**
+     * the cache of the calls that do not provide one
+     */
     const defaultCache = Object.create(null);
     /**
      * reducer of the rendered tokens: comments are removed according to the options
@@ -35524,7 +36380,13 @@
         return result;
     }
 
+    /**
+     * the syntaxes used to validate the unprefixed selectors
+     */
     const config$1 = getSyntaxConfig();
+    /**
+     * replace the vendor prefixed pseudo classes and pseudo elements of a selector with their standard name
+     */
     function replacePseudo(tokens) {
         return tokens.map((raw) => raw.map((r) => {
             if (r.includes("(")) {
@@ -35540,6 +36402,9 @@
                 : r;
         }));
     }
+    /**
+     * replace the vendor prefixed names of the values with their standard name. returns true when a token is modified
+     */
     function replaceAstNodes(arena, tokens) {
         let result = false;
         // inlined: arena.walkValues(tokens)
@@ -35679,17 +36544,29 @@
         }
         return false;
     }
+    /**
+     * remove the vendor prefixes, see {@link Features.REMOVE_PREFIXES}
+     */
     class ComputePrefixFeature {
         /**
          * the declarations that keep their vendor prefix, see {@link legacyFlexbox}
          */
         kept = new Set();
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 0;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Pre;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             // the deprecated option is read when the ast is minified directly
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.REMOVE_PREFIXES) {
@@ -35698,6 +36575,7 @@
             }
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param node
@@ -36605,11 +37483,23 @@
         }
         return invalid;
     }
+    /**
+     * replace `var()` with the value of the custom properties, see {@link Features.INLINE_CSS_VARIABLES}
+     */
     class InlineCssVariablesFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([exports.EnumToken.RuleNodeType, exports.EnumToken.AtRuleNodeType]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 2;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Post;
         }
@@ -36617,9 +37507,15 @@
          * the enabled features: {@link Features.INLINE_CSS_VARIABLES} and {@link Features.INLINE_CUSTOM_MEDIA}
          */
         features;
+        /**
+         * @param features the features to apply
+         */
         constructor(features = exports.Features.INLINE_CSS_VARIABLES) {
             this.features = features;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             const features = (options.features ?? exports.Features.DEFAULT) & (exports.Features.INLINE_CSS_VARIABLES | exports.Features.INLINE_CUSTOM_MEDIA);
             if (features !== 0) {
@@ -36835,6 +37731,7 @@
             arena.release(node, true);
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param ast
@@ -36938,6 +37835,8 @@
             return null;
         }
         /**
+         * replace the definitions that are no longer used with a comment: the custom media queries and the custom
+         * properties
          *
          * @param arena
          * @param _ast
@@ -37008,6 +37907,9 @@
         get arguments() {
             return this.dynamic;
         }
+        /**
+         * the value of a custom property declared in the rule or in its ancestors
+         */
         lookup(name) {
             return this.properties.get(name) ?? null;
         }
@@ -37672,6 +38574,9 @@
             this.parent = parent;
             this.functions = functions;
         }
+        /**
+         * the value of a local variable or a parameter of the function
+         */
         lookup(name, descendant) {
             return this.locals.get(name) ?? this.args.get(name) ?? this.parent.lookup(name, descendant);
         }
@@ -37803,6 +38708,10 @@
             this.definitions = definitions;
             this.options = options;
         }
+        /**
+         * evaluate the call of a custom function. undefined when the function is not defined in the stylesheet, null when
+         * the call cannot be evaluated
+         */
         call(arena, token, caller, descendant) {
             const name = arena.resolveString(arena.stringValue[token]);
             const all = this.definitions.get(name);
@@ -38947,13 +39856,25 @@
      * ```
      */
     class EvaluateMixinFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([exports.EnumToken.StyleSheetNodeType]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 0;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Pre;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             // the deprecated option is read when the ast is minified directly
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.MIXINS) {
@@ -38971,6 +39892,7 @@
             evaluate(arena, ast, options);
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param ast
@@ -39206,6 +40128,9 @@
         }
         return index;
     }
+    /**
+     * remove the values that are implied by the previous ones: `1px 2px 1px 2px` is `1px 2px`
+     */
     function dedup(arena, values) {
         for (const value of values) {
             let i = value.length;
@@ -39290,8 +40215,17 @@
      * declarations are arena node ids
      */
     class PropertySet {
+        /**
+         * the configuration of the shorthand
+         */
         config;
+        /**
+         * the arena of the declarations
+         */
         arena;
+        /**
+         * the declarations, by property name
+         */
         declarations;
         /**
          * a declaration that precedes the set sets a property that the shorthand resets without setting it, see
@@ -39303,6 +40237,9 @@
          * token type when they are not longer, see {@link remapUnits}
          */
         minify = false;
+        /**
+         * @param config the configuration of the shorthand
+         */
         constructor(arena, config) {
             this.arena = arena;
             this.config = config;
@@ -39314,6 +40251,9 @@
         isList() {
             return this.config.multiple === true && this.config.separator?.typ === "Comma";
         }
+        /**
+         * add a declaration: a shorthand is split into its longhands
+         */
         add(declaration) {
             const arena = this.arena;
             const nam = arena.resolveString(arena.name[declaration]);
@@ -39473,6 +40413,9 @@
                 this.declarations.set(property, arena.createDeclaration(exports.EnumToken.DeclarationNodeType, property, spaced(arena, values[sideIndex(index, values.length)].map((token) => arena.clone(token, true))), null, null));
             });
         }
+        /**
+         * true if the declarations can be written as the shorthand
+         */
         isShortHand() {
             if (this.declarations.has(this.config.shorthand)) {
                 return this.declarations.size === 1;
@@ -39494,6 +40437,9 @@
         isClosed() {
             return this.closed;
         }
+        /**
+         * iterate over the declarations
+         */
         [Symbol.iterator]() {
             let iterator;
             const arena = this.arena;
@@ -39719,7 +40665,13 @@
         return false;
     }
 
+    /**
+     * the configuration of the shorthands
+     */
     const propertiesConfig = getConfig();
+    /**
+     * the render options used to compare the values
+     */
     const renderOptions$1 = { minify: true };
     /**
      * the helpers of the models
@@ -39733,6 +40685,9 @@
          * the tokens that are not separated from the tokens that surround them: the interleaved values (`'a'10px'b'`)
          */
         tight = new Set();
+        /**
+         * @param arena the arena of the tokens
+         */
         constructor(arena, memo) {
             this.arena = arena;
             this.memo = memo;
@@ -39888,6 +40843,9 @@
          * the definition of the shorthand (`map` in properties.json)
          */
         config;
+        /**
+         * the arena of the declarations
+         */
         arena;
         /**
          * results shared by the lists of a minification: the default values are parsed once
@@ -39907,6 +40865,9 @@
          * the grammar of the shorthand, from its definition
          */
         model;
+        /**
+         * the context of the grammar of the shorthand
+         */
         context;
         /**
          * @param arena
@@ -39977,6 +40938,9 @@
             }
             return this;
         }
+        /**
+         * iterate over the declarations
+         */
         [Symbol.iterator]() {
             // the values of a longhand defined by a set are reduced by the set
             const declarations = [...this.declarations.values()].flatMap((value) => value instanceof PropertySet ? [...value] : [value]);
@@ -40418,12 +41382,21 @@
      *   (the order of the values), `final` (a value of the last item), `box` (the values of the sides)
      */
     class Grammar {
+        /**
+         * the configuration of the shorthand
+         */
         config;
+        /**
+         * the longhands, in the order of their values
+         */
         pattern;
         /**
          * the order of the values when the longhands are merged
          */
         order;
+        /**
+         * the value is a comma separated list
+         */
         list;
         /**
          * the properties that match the values by type only
@@ -40447,6 +41420,9 @@
          * without a flag. the type of a value depends on the value (a zero is a length), it is not indexed
          */
         typedLonghands = [];
+        /**
+         * @param config the configuration of the shorthand
+         */
         constructor(config) {
             this.config = config;
             this.pattern = config.pattern.split(" ");
@@ -40477,9 +41453,15 @@
             const keyword = context.keyword(token);
             return keyword === null ? [] : (this.keywords.get(keyword) ?? []);
         }
+        /**
+         * the configuration of a longhand
+         */
         property(name) {
             return this.config.properties[name];
         }
+        /**
+         * the token that precedes the value of a longhand: the `/` of `line-height`. null when there is none
+         */
         prefix(name) {
             return this.property(name).prefix ?? null;
         }
@@ -40543,6 +41525,9 @@
             }
             return matchType(context.arena, token, typed);
         }
+        /**
+         * true if a token is a value of a longhand
+         */
         accepts(context, name, token) {
             return this.keyword(context, name, token) || this.type(context, name, token);
         }
@@ -41250,6 +42235,9 @@
         return model;
     }
 
+    /**
+     * the configuration of the shorthands
+     */
     const config = getConfig();
     /**
      * the groups of declarations closed by a property, by property name: the property sets or resets a longhand of the
@@ -41510,6 +42498,9 @@
      * the generation of the current call of {@link PropertyList.removeOverridden}
      */
     let overriddenGeneration = 0;
+    /**
+     * the declarations of a rule: the duplicates are removed, the longhands are merged into shorthands
+     */
     class PropertyList {
         /**
          * options
@@ -42308,18 +43299,33 @@
         "when",
         "else",
     ]);
+    /**
+     * merge the longhand declarations into shorthands, see {@link Features.COMPUTE_SHORTHAND}
+     */
     class ComputeShorthandFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([
             exports.EnumToken.RuleNodeType,
             exports.EnumToken.AtRuleNodeType,
             exports.EnumToken.KeyframesRuleNodeType,
         ]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 5;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Post;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.COMPUTE_SHORTHAND) {
                 // @ts-ignore
@@ -42443,6 +43449,9 @@
     }
 
     // the computed value is compared with the original one in its minified form
+    /**
+     * the render options used to compare the length of the values
+     */
     const renderOptions = { minify: true };
     /**
      * minified length of a token
@@ -42453,14 +43462,29 @@
         // a fresh cache: the render memo would return a stale string once the token is updated
         return renderValue(arena, token, renderOptions, Object.create(null)).length;
     }
+    /**
+     * compute `calc()` and the other math functions, see {@link Features.COMPUTE_CALC_EXPRESSION}
+     */
     class ComputeCalcExpressionFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([exports.EnumToken.RuleNodeType, exports.EnumToken.AtRuleNodeType]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 3;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Post;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.COMPUTE_CALC_EXPRESSION) {
                 // @ts-ignore
@@ -42468,6 +43492,7 @@
             }
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param ast
@@ -43002,6 +44027,9 @@
         return matrix;
     }
     // https://drafts.csswg.org/css-transforms-1/#2d-matrix
+    /**
+     * true if the matrix is a 2d transform: it can be written with `matrix()`
+     */
     function is2DMatrix(matrix) {
         // m13,m14,  m23, m24, m31, m32, m34, m43 are all 0
         return (matrix[2] === 0 &&
@@ -43020,16 +44048,25 @@
      * the translation matrix. the functions multiply the matrix they receive in place: `from = from × translation`
      */
     const matrix$4 = new Float64Array(16);
+    /**
+     * multiply a matrix by `translateX()`
+     */
     function translateX(x, from) {
         setIdentity(matrix$4);
         matrix$4[3 * 4] = x;
         return multiplyInto(from, matrix$4, from);
     }
+    /**
+     * multiply a matrix by `translateY()`
+     */
     function translateY(y, from) {
         setIdentity(matrix$4);
         matrix$4[3 * 4 + 1] = y;
         return multiplyInto(from, matrix$4, from);
     }
+    /**
+     * multiply a matrix by `translateZ()`
+     */
     function translateZ(z, from) {
         setIdentity(matrix$4);
         matrix$4[3 * 4 + 2] = z;
@@ -43112,27 +44149,42 @@
      * the scale matrix. the functions multiply the matrix they receive in place: `from = from × scale`
      */
     const matrix$2 = new Float64Array(16);
+    /**
+     * multiply a matrix by `scaleX()`
+     */
     function scaleX(x, from) {
         setIdentity(matrix$2);
         matrix$2[0] = x;
         return multiplyInto(from, matrix$2, from);
     }
+    /**
+     * multiply a matrix by `scaleY()`
+     */
     function scaleY(y, from) {
         setIdentity(matrix$2);
         matrix$2[4 + 1] = y;
         return multiplyInto(from, matrix$2, from);
     }
+    /**
+     * multiply a matrix by `scaleZ()`
+     */
     function scaleZ(z, from) {
         setIdentity(matrix$2);
         matrix$2[2 * 4 + 2] = z;
         return multiplyInto(from, matrix$2, from);
     }
+    /**
+     * multiply a matrix by `scale()`
+     */
     function scale(x, y, from) {
         setIdentity(matrix$2);
         matrix$2[0] = x;
         matrix$2[4 + 1] = y;
         return multiplyInto(from, matrix$2, from);
     }
+    /**
+     * multiply a matrix by `scale3d()`
+     */
     function scale3d(x, y, z, from) {
         setIdentity(matrix$2);
         matrix$2[0] = x;
@@ -43457,6 +44509,9 @@
      * the skew matrix. the functions multiply the matrix they receive in place: `from = from × skew`. angles in radian
      */
     const matrix$1 = new Float64Array(16);
+    /**
+     * multiply a matrix by `skewY()`
+     */
     function skewY(y, from) {
         setIdentity(matrix$1);
         matrix$1[1] = Math.tan(y);
@@ -43551,27 +44606,93 @@
      */
     var TransformKind;
     (function (TransformKind) {
+        /**
+         * not a transform function
+         */
         TransformKind[TransformKind["None"] = 0] = "None";
+        /**
+         * `translate()`
+         */
         TransformKind[TransformKind["Translate"] = 1] = "Translate";
+        /**
+         * `translateX()`
+         */
         TransformKind[TransformKind["TranslateX"] = 2] = "TranslateX";
+        /**
+         * `translateY()`
+         */
         TransformKind[TransformKind["TranslateY"] = 3] = "TranslateY";
+        /**
+         * `translateZ()`
+         */
         TransformKind[TransformKind["TranslateZ"] = 4] = "TranslateZ";
+        /**
+         * `translate3d()`
+         */
         TransformKind[TransformKind["Translate3d"] = 5] = "Translate3d";
+        /**
+         * `rotate()`
+         */
         TransformKind[TransformKind["Rotate"] = 6] = "Rotate";
+        /**
+         * `rotateX()`
+         */
         TransformKind[TransformKind["RotateX"] = 7] = "RotateX";
+        /**
+         * `rotateY()`
+         */
         TransformKind[TransformKind["RotateY"] = 8] = "RotateY";
+        /**
+         * `rotateZ()`
+         */
         TransformKind[TransformKind["RotateZ"] = 9] = "RotateZ";
+        /**
+         * `rotate3d()`
+         */
         TransformKind[TransformKind["Rotate3d"] = 10] = "Rotate3d";
+        /**
+         * `scale()`
+         */
         TransformKind[TransformKind["Scale"] = 11] = "Scale";
+        /**
+         * `scaleX()`
+         */
         TransformKind[TransformKind["ScaleX"] = 12] = "ScaleX";
+        /**
+         * `scaleY()`
+         */
         TransformKind[TransformKind["ScaleY"] = 13] = "ScaleY";
+        /**
+         * `scaleZ()`
+         */
         TransformKind[TransformKind["ScaleZ"] = 14] = "ScaleZ";
+        /**
+         * `scale3d()`
+         */
         TransformKind[TransformKind["Scale3d"] = 15] = "Scale3d";
+        /**
+         * `skew()`
+         */
         TransformKind[TransformKind["Skew"] = 16] = "Skew";
+        /**
+         * `skewX()`
+         */
         TransformKind[TransformKind["SkewX"] = 17] = "SkewX";
+        /**
+         * `skewY()`
+         */
         TransformKind[TransformKind["SkewY"] = 18] = "SkewY";
+        /**
+         * `perspective()`
+         */
         TransformKind[TransformKind["Perspective"] = 19] = "Perspective";
+        /**
+         * `matrix()`
+         */
         TransformKind[TransformKind["Matrix"] = 20] = "Matrix";
+        /**
+         * `matrix3d()`
+         */
         TransformKind[TransformKind["Matrix3d"] = 21] = "Matrix3d";
         /**
          * the name of the `transform` property or of a prefixed version (`-webkit-transform`)
@@ -44125,18 +45246,33 @@
          */
         values = new StructuralMemo();
     }
+    /**
+     * compute the shortest form of the transform functions, see {@link Features.COMPUTE_TRANSFORM}
+     */
     class TransformCssFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([
             exports.EnumToken.RuleNodeType,
             exports.EnumToken.AtRuleNodeType,
             exports.EnumToken.KeyframesRuleNodeType,
         ]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 4;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Post;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             // @ts-ignore
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.COMPUTE_TRANSFORM) {
@@ -44316,6 +45452,9 @@
         }
         return tokens.map((t) => nodeMap.get(t));
     }
+    /**
+     * replace an `if()` with the value of a branch: the declaration is cloned and wrapped in the condition of the branch
+     */
     function substituteIfElseNode(arena, declaration, node, wrapper, parentWrapper, cache, parent) {
         const result = [];
         const nodeMap = new Map();
@@ -44459,14 +45598,29 @@
         // else remove node?
         return result;
     }
+    /**
+     * lower `if()` into `@media`, `@supports` and `@container` rules, see {@link Features.EXPAND_IF_SYNTAX}
+     */
     class ExpandIfFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([exports.EnumToken.DeclarationNodeType]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 1;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Pre;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             // the deprecated option is read when the ast is minified directly
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.EXPAND_IF_SYNTAX) {
@@ -44475,6 +45629,7 @@
             }
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param declaration
@@ -44679,12 +45834,21 @@
         return codes;
     }
 
+    /**
+     * encodes the strings to utf-8
+     */
     const encoder = new TextEncoder();
     /**
      * the code units of a Uint16Array are stored in the platform byte order
      */
     const littleEndian$1 = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+    /**
+     * decodes the utf-8 bytes
+     */
     const decoder = new TextDecoder();
+    /**
+     * the bytes of an empty input
+     */
     const empty = new Uint8Array(0);
     /**
      * true if the input is an ArrayBuffer or a view of an ArrayBuffer
@@ -45081,6 +46245,14 @@
          * the unit of a dimension is known, see `isKnownUnit()`
          */
         StringDerived[StringDerived["KnownUnit"] = 5] = "KnownUnit";
+        /**
+         * the id of the canonical spelling of an at-rule name, see `AstArena.atRuleNameId()`
+         */
+        StringDerived[StringDerived["AtRuleName"] = 6] = "AtRuleName";
+        /**
+         * the syntax of an at-rule, by name without `@`, see `getAtRuleSyntax()`
+         */
+        StringDerived[StringDerived["AtRuleSyntax"] = 7] = "AtRuleSyntax";
     })(StringDerived || (StringDerived = {}));
     /**
      * builds a string from code units, strings and interned strings, then interns it: no string is created
@@ -45677,14 +46849,15 @@
                 return this.names[id] - 1;
             }
             const length = this.length(id);
-            let result = id;
-            for (let i = 0; i < length; i++) {
-                // a backslash
-                if (this.codeAt(id, i) === 0x5c) {
-                    result = this.intern(normalizeName(this.get(id)));
-                    break;
-                }
+            let index = 0;
+            while (index < length && this.codeAt(id, index) !== 0x5c) {
+                index++;
             }
+            // no escape: the id is not stored, a stylesheet without escapes does not allocate the list
+            if (index === length) {
+                return id;
+            }
+            const result = this.intern(normalizeName(this.get(id)));
             if (id >= this.names.length) {
                 const names = new Int32Array(Math.max(this.count, id + 1) * 2);
                 names.set(this.names);
@@ -45693,6 +46866,23 @@
             this.names[id] = result + 1;
             return result;
         }
+        /**
+         * id of the canonical spelling of an at-rule name: the escapes are decoded, the name of a known at-rule is matched
+         * ignoring the case. computed once per name
+         * @param id
+         */
+        atRuleName(id) {
+            return this.derived(id, 6 /* StringDerived.AtRuleName */, this.computeAtRuleName);
+        }
+        /**
+         * see {@link atRuleName}
+         */
+        computeAtRuleName = (id) => {
+            const normalized = this.normalizeName(id);
+            const name = this.get(normalized);
+            const canonical = canonicalAtRuleName(name);
+            return canonical === name ? normalized : this.intern(canonical);
+        };
         /**
          * true if the string of an id starts with a string. the string is not created
          * @param id
@@ -46009,7 +47199,13 @@
         }
     }
 
+    /**
+     * a whitespace is not needed after these characters in a selector
+     */
     const notEndingWith = ["(", "["].concat(combinators);
+    /**
+     * the minification features, by order of execution
+     */
     // @ts-ignore
     const features = Object.values(allFeatures).sort((a, b) => a.ordering - b.ordering);
     /**
@@ -46141,6 +47337,9 @@
         // inlined: arena.setValueString(node, name)
         arena.stringValue[node] = arena.internString(name);
     }
+    /**
+     * remove the redundant whitespace of a media query
+     */
     function transformAtRuleMediaPrelude(arena, values) {
         return { hasUpdates: false, values: trimArray(arena, values) };
     }
@@ -46349,9 +47548,21 @@
         }
         return result;
     }
+    /**
+     * the specificity of a type selector or a pseudo element
+     */
     const SPECIFICITY_TYPE = 1;
+    /**
+     * the specificity of a class, an attribute or a pseudo class
+     */
     const SPECIFICITY_CLASS = 0x400;
+    /**
+     * the specificity of an id
+     */
     const SPECIFICITY_ID = 0x100000;
+    /**
+     * the flag of a selector that contains `&`: its specificity depends on the parent rule
+     */
     const SPECIFICITY_NESTING = 0x40000000;
     /**
      * true if the selectors have the same specificity. the specificity of `:is()` is the specificity of its most specific
@@ -46448,6 +47659,9 @@
             mergeOnly: true,
         });
     }
+    /**
+     * minify a node and its children, see {@link minify}
+     */
     function doMinify(arena, ast, options = {}, recursive = false, errors, nestingContent, context = {}) {
         if (!("nodes" in context)) {
             context.nodes = new Set();
@@ -47771,6 +48985,10 @@
         }
         return true;
     }
+    /**
+     * move the declarations shared by two rules to a new rule when the output is shorter. null when the rules are not
+     * modified
+     */
     function diff(arena, n1, n2, options, context) {
         // the declarations of a rule that applies a mixin are not moved: `@apply` inserts declarations at its position,
         // the declarations that follow it override them
@@ -48214,7 +49432,13 @@
         }
         part.end = start === -1 ? -1 : Math.min(i, length);
     }
+    /**
+     * first part of the first rule, reused by each comparison
+     */
     const firstPart1 = { str: null, start: 0, end: 0 };
+    /**
+     * first part of the second rule, reused by each comparison
+     */
     const firstPart2 = { str: null, start: 0, end: 0 };
     /**
      * the first part of the first selector of a rule. false when the first selector is empty
@@ -48241,11 +49465,28 @@
      * @param node2
      */
     function mayMatchSelectors(arena, node1, node2) {
-        if (!firstPart(arena, node1, firstPart1) || !firstPart(arena, node2, firstPart2)) {
+        if (!firstPart(arena, node1, firstPart1)) {
             return false;
         }
         const id1 = arena.name[node1];
         const id2 = arena.name[node2];
+        // the second selector is only split when it starts with the first part of the first selector
+        if (firstPart1.str === null && arena.raw.get(node2) == null) {
+            const start = firstPart1.start;
+            for (let i = start; i < firstPart1.end; i++) {
+                const code = arena.stringCodeAt(id2, i - start);
+                if (code !== arena.stringCodeAt(id1, i)) {
+                    // the leading whitespace is not a part of the selector
+                    if (i === start && isWhiteSpace(code)) {
+                        break;
+                    }
+                    return false;
+                }
+            }
+        }
+        if (!firstPart(arena, node2, firstPart2)) {
+            return false;
+        }
         const str1 = firstPart1.str;
         const str2 = firstPart2.str;
         const length1 = str1 != null ? str1.length : firstPart1.end - firstPart1.start;
@@ -48597,7 +49838,13 @@
         exports.EnumToken.NameSpaceAttributeTokenType,
     ]);
     // structuredFields() results, by token type
+    /**
+     * the results of {@link structuredFields}, by token type
+     */
     const structuredFieldsCache = [];
+    /**
+     * the fields of the token types that are not structured
+     */
     const noFields = [];
     /**
      * fields of a structured token type: the plain object key (`l`, `r`, `op`, `op1`, `op2`, `val`), the field index and
@@ -48732,6 +49979,9 @@
         };
     }
     // the nesting rules of these nodes are not expanded
+    /**
+     * the states of the nodes whose nesting rules are not expanded
+     */
     const skipStates = exports.EnumAstNodeStatus.Invalid |
         exports.EnumAstNodeStatus.Disallowed |
         exports.EnumAstNodeStatus.Unknown |
@@ -48739,7 +49989,13 @@
         exports.EnumAstNodeStatus.Malformed;
     // stack of visitValues(), shared by the nested calls: each call uses the entries above its base. the entries are
     // written by index and the array never shrinks
+    /**
+     * the stack of {@link AstArena.visitValues}, shared by the nested calls
+     */
     const visitStack = [];
+    /**
+     * the number of entries of {@link visitStack} in use
+     */
     let visitTop = 0;
     /**
      * Arena memory manager.
@@ -48754,6 +50010,11 @@
          * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
          */
         stringTable = new StringTable();
+        /**
+         * a hash whose name starts with an escaped digit was parsed: the id `#\\31 23` is the color `#123` in a declaration
+         * @internal
+         */
+        hasEscapedHash = false;
         /**
          * identity of the node ids, see {@link nodeEpoch}
          */
@@ -49113,6 +50374,14 @@
          */
         normalizeNameId(id) {
             return this.stringTable.normalizeName(id);
+        }
+        /**
+         * Id of the canonical spelling of an at-rule name, without `@`: the escape sequences are decoded, and a known
+         * at-rule is matched ignoring the case: `MEDIA` and `m\\65 dia` are `media`. The case of an unknown at-rule is kept
+         * @param id string id
+         */
+        atRuleNameId(id) {
+            return this.stringTable.atRuleName(id);
         }
         /**
          * copy an interned string to a byte buffer when it is ascii (UTF-8 encoding). the string is not created
@@ -51118,7 +52387,7 @@
             const id = this.allocate();
             this.dataTypes[id] = typ;
             // strings or interned string ids
-            this.name[id] = typeof nam === "number" ? nam : this.normalizeNameId(this.internString(nam));
+            this.name[id] = typeof nam === "number" ? nam : this.atRuleNameId(this.internString(nam));
             this.stringValue[id] = typeof val === "number" ? val : this.internString(val);
             this.flags[id] = (block ? exports.EnumAstNodeStatus.HasChildren : 0) | ((state ?? 0) & exports.EnumAstNodeStatus.StateMask);
             if (tokens != null) {
@@ -52289,12 +53558,33 @@
     // https://www.w3.org/TR/CSS21/syndata.html#syntax
     // https://www.w3.org/TR/2021/CRD-css-syntax-3-20211224/#typedef-ident-token
     // '\\'
+    /**
+     * the backslash
+     */
     const REVERSE_SOLIDUS = 0x5c;
+    /**
+     * the units of `<flex>`
+     */
     const flexUnits = ["fr"];
+    /**
+     * the units of `<frequency>`
+     */
     const frequencyUnits = ["Hz", "kHz"];
+    /**
+     * the units of `<time>`
+     */
     const timeUnits = ["ms", "s"];
+    /**
+     * the units of `<angle>`
+     */
     const angleUnits = ["rad", "turn", "deg", "grad"];
+    /**
+     * the units of `<resolution>`
+     */
     const resolutionUnits = ["dpi", "dpcm", "dppx", "x"];
+    /**
+     * the units of `<length>`
+     */
     const dimensionUnits = [
         "cap",
         "ch",
@@ -52348,6 +53638,9 @@
     ];
     // renamed standard properties: the legacy name aliases of webref that are not vendor prefixed (see scripts/webref.ts),
     // updated manually. the vendor prefixed aliases are not renamed: they use the syntax of the standard property (alias)
+    /**
+     * the standard name of the legacy properties
+     */
     const renamedStandardProperties = new Map([
         ["color-adjust", "print-color-adjust"],
         ["font-stretch", "font-width"],
@@ -52358,10 +53651,16 @@
     ]);
     // the keywords of the renamed Internet Explorer 10 flexbox properties: `-ms-flex-pack: justify` is
     // `justify-content: space-between`. the other keywords are the same
+    /**
+     * the standard keywords of `-ms-flex-align`
+     */
     const flexAlignValues = new Map([
         ["start", "flex-start"],
         ["end", "flex-end"],
     ]);
+    /**
+     * the standard keywords of `-ms-flex-pack`
+     */
     const flexPackValues = new Map([
         ["start", "flex-start"],
         ["end", "flex-end"],
@@ -52504,10 +53803,25 @@
      * the units of each dimension, lower case: the units are case-insensitive (`Q`, `Hz`, `kHz`)
      */
     const lengthUnitSet = new Set(dimensionUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<resolution>`, in lowercase
+     */
     const resolutionUnitSet = new Set(resolutionUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<angle>`, in lowercase
+     */
     const angleUnitSet = new Set(angleUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<time>`, in lowercase
+     */
     const timeUnitSet = new Set(timeUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<frequency>`, in lowercase
+     */
     const frequencyUnitSet = new Set(frequencyUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<flex>`, in lowercase
+     */
     const flexUnitSet = new Set(flexUnits.map((unit) => unit.toLowerCase()));
     /**
      * true if the unit is a length unit
@@ -52551,6 +53865,9 @@
     function isFlexUnit(unit) {
         return flexUnitSet.has(lowercase(unit));
     }
+    /**
+     * true if the unit is a length unit
+     */
     function isLength(arena, dimension) {
         return arena.unit[dimension] !== 0 && isLengthUnit(arena.resolveString(arena.unit[dimension]));
     }
@@ -52795,6 +54112,9 @@
         }
         return children;
     }
+    /**
+     * the keywords of the arguments of the color functions
+     */
     const colorKeywords = ["in", "hue", "from", "alpha", "none", "shorter", "longer", "increasing", "decreasing"];
     /**
      * true if the token is a valid color that can be converted by {@link convertColor}. a color that is valid but cannot be
@@ -53359,22 +54679,37 @@
         }
         return token;
     }
+    /**
+     * true if the code point is an ascii letter
+     */
     function isLetter(codepoint) {
         // lowercase
         return ((codepoint >= 0x61 && codepoint <= 0x7a) ||
             // uppercase
             (codepoint >= 0x41 && codepoint <= 0x5a));
     }
+    /**
+     * true if the code point is not an ascii character
+     */
     function isNonAscii(codepoint) {
         return codepoint >= 0x80;
     }
+    /**
+     * true if the code point can start an identifier
+     */
     function isIdentStart(codepoint) {
         // _
         return codepoint === 0x5f || isLetter(codepoint) || isNonAscii(codepoint) || codepoint === REVERSE_SOLIDUS;
     }
+    /**
+     * true if the code point is an ascii digit
+     */
     function isDigit(codepoint) {
         return codepoint >= 0x30 && codepoint <= 0x39;
     }
+    /**
+     * true if the code point is allowed in an identifier
+     */
     function isIdentCodepoint(codepoint) {
         // -
         return codepoint === 0x2d || isDigit(codepoint) || isIdentStart(codepoint);
@@ -53403,14 +54738,27 @@
         return end;
     }
     /**
-     * {@link escapeEnd} in a list of code units. the tokenizer and the selector scanners call it instead of creating the
-     * function: a function that contains a closure keeps its variables in a context, which is slower even when the closure is
-     * not created
+     * {@link escapeEnd} in a list of code units. the code units are read without a function: the tokenizer and the selector
+     * scanners do not allocate a closure for each escape
      * @param codes
      * @param position the index of the backslash
      */
     function escapeEndInCodes(codes, position) {
-        return escapeEnd((index) => codes[index], position);
+        let end = position + 1;
+        if (!isHexDigit$1(codes[end])) {
+            return end;
+        }
+        while (end - position < 6 && isHexDigit$1(codes[end + 1])) {
+            end++;
+        }
+        if (isWhiteSpace(codes[end + 1])) {
+            end++;
+            // \r\n is a single whitespace
+            if (codes[end] === 0xd && codes[end + 1] === 0xa) {
+                end++;
+            }
+        }
+        return end;
     }
     /**
      * {@link escapeEnd} in a string, see {@link escapeEndInCodes}
@@ -53421,55 +54769,153 @@
         return escapeEnd((index) => str.charCodeAt(index), position);
     }
     /**
-     * decode the escapes of a property or at-rule name: `\\63olor` is `color`. the case is kept. a character that is not
-     * allowed in an identifier stays escaped: the name is valid css, `--a\\3a b` is `--a\\:b`
-     * @param name a name that contains a backslash
+     * index of the last code unit of the escape decoded by {@link decodeEscape}
+     */
+    let decodedEnd = 0;
+    /**
+     * the character of an escape: U+FFFD for the surrogates and the values out of range. the end of the escape is
+     * {@link decodedEnd}
+     * @param str
+     * @param position the index of the backslash
+     */
+    function decodeEscape(str, position) {
+        let codepoint = str.codePointAt(position + 1);
+        if (!isHexDigit$1(codepoint)) {
+            decodedEnd = position + (codepoint > 0xffff ? 2 : 1);
+            return codepoint;
+        }
+        let end = position + 1;
+        codepoint = 0;
+        // no string is created
+        for (let code; end < position + 7 && isHexDigit$1((code = str.charCodeAt(end))); end++) {
+            codepoint = codepoint * 16 + (code <= 0x39 ? code - 0x30 : (code | 0x20) - 0x57);
+        }
+        // the whitespace that ends the escape, \r\n is a single whitespace
+        if (isWhiteSpace(str.charCodeAt(end))) {
+            end += str.charCodeAt(end) === 0xd && str.charCodeAt(end + 1) === 0xa ? 2 : 1;
+        }
+        decodedEnd = end - 1;
+        return (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff ? 0xfffd : codepoint;
+    }
+    /**
+     * true if an escaped character is not decoded: the control characters, the tab and the new lines (U+2028 and U+2029 are
+     * new lines of the tokenizer)
+     * @param codepoint
+     */
+    function isEscapeKept(codepoint) {
+        return (codepoint < 0x20 ||
+            (codepoint >= 0x7f && codepoint <= 0x9f) ||
+            codepoint === 0x2028 ||
+            codepoint === 0x2029);
+    }
+    /**
+     * decode the escapes of a name: `\\63olor` is `color`. the case is kept. the characters that are not printable stay
+     * escaped (see {@link isEscapeKept}), and a delimiter is written with a backslash: the name is valid css, `--a\\3a b` is
+     * `--a\\:b`
+     * @param name a name that contains a backslash. a class or a hash starts with `.` or `#`
      */
     function normalizeName(name) {
+        const first = name.charCodeAt(0);
+        // `.`, `#`
+        if (first === 0x2e || first === 0x23) {
+            return name.charAt(0) + normalizeName(name.slice(1));
+        }
         let result = "";
+        // the result ends with the hexadecimal digits of an escape
+        let hexadecimal = false;
         for (let i = 0; i < name.length; i++) {
-            if (name.charCodeAt(i) !== REVERSE_SOLIDUS || i + 1 === name.length) {
-                // `\\-1` is not the number `-1`
-                result += result === "-" && isDigit(name.charCodeAt(i)) ? `\\3${name.charAt(i)} ` : name.charAt(i);
+            let codepoint = name.charCodeAt(i);
+            let escaped = false;
+            if (codepoint === REVERSE_SOLIDUS && i + 1 < name.length) {
+                escaped = true;
+                codepoint = decodeEscape(name, i);
+                i = decodedEnd;
+            }
+            if (
+            // `\\-1` is not the number `-1`
+            (isDigit(codepoint) && (result === "-" || (escaped && result === ""))) ||
+                (escaped && isEscapeKept(codepoint))) {
+                result += "\\" + codepoint.toString(16);
+                hexadecimal = true;
                 continue;
             }
-            const end = escapeEndInString(name, i);
-            let codepoint = name.codePointAt(i + 1);
-            if (isHexDigit$1(codepoint)) {
-                codepoint = parseInt(name.slice(i + 1, end + 1), 16);
-                // null, the surrogates and the values out of range
-                if (codepoint === 0 || (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff) {
-                    codepoint = 0xfffd;
-                }
-                i = end;
+            if (escaped &&
+                (codepoint === REVERSE_SOLIDUS ||
+                    !isIdentCodepoint(codepoint) ||
+                    // a hyphen is not an identifier
+                    (codepoint === 0x2d && result === "" && i === name.length - 1))) {
+                result += "\\";
             }
-            else {
-                i += codepoint > 0xffff ? 2 : 1;
+            else if (hexadecimal && isHexDigit$1(codepoint)) {
+                // the space ends the escape
+                result += " ";
             }
-            if (codepoint < 0x20 ||
-                codepoint === 0x7f ||
-                // the new lines of the tokenizer
-                codepoint === 0x2028 ||
-                codepoint === 0x2029 ||
-                // an identifier does not start with a digit, or with a hyphen and a digit
-                (isDigit(codepoint) && (result === "" || result === "-"))) {
-                result += "\\" + codepoint.toString(16) + " ";
+            result += escaped ? String.fromCodePoint(codepoint) : name.charAt(i);
+            hexadecimal = false;
+        }
+        // the whitespace that ends the last escape of the name is kept: what follows the name is not known
+        return hexadecimal && isWhiteSpace(name.charCodeAt(name.length - 1)) ? result + " " : result;
+    }
+    /**
+     * true if a character is always escaped in an unquoted url: the space, the quotes, the parentheses and the backslash
+     * @param codepoint
+     */
+    function isUrlDelimiter(codepoint) {
+        return (codepoint === 0x20 ||
+            codepoint === 0x22 ||
+            codepoint === 0x27 ||
+            codepoint === 0x28 ||
+            codepoint === 0x29 ||
+            codepoint === REVERSE_SOLIDUS);
+    }
+    /**
+     * decode the escapes of an unquoted url: `\\61.png` is `a.png`. a character that is not allowed in an unquoted url stays
+     * escaped: `a\\29 b.png` is `a\\)b.png`
+     * @param url an url that contains a backslash
+     */
+    function normalizeUrl(url) {
+        let result = "";
+        let hexadecimal = false;
+        for (let i = 0; i < url.length; i++) {
+            let next = url.indexOf("\\", i);
+            // a backslash that ends the url is not an escape
+            if (next === -1 || next === url.length - 1) {
+                next = url.length;
             }
-            else if (codepoint === REVERSE_SOLIDUS ||
-                !isIdentCodepoint(codepoint) ||
-                // a hyphen is not an identifier
-                (codepoint === 0x2d && result === "" && i === name.length - 1)) {
-                result += "\\" + String.fromCodePoint(codepoint);
+            // the characters before the next escape: a data url may be long
+            if (next > i) {
+                result += (hexadecimal && isHexDigit$1(url.charCodeAt(i)) ? " " : "") + url.slice(i, next);
+                hexadecimal = false;
+                i = next - 1;
+                continue;
             }
-            else {
-                result += String.fromCodePoint(codepoint);
+            const codepoint = decodeEscape(url, i);
+            i = decodedEnd;
+            if (isEscapeKept(codepoint)) {
+                result += "\\" + codepoint.toString(16);
+                hexadecimal = true;
+                continue;
             }
+            if (isUrlDelimiter(codepoint)) {
+                result += "\\";
+            }
+            else if (hexadecimal && isHexDigit$1(codepoint)) {
+                result += " ";
+            }
+            result += String.fromCodePoint(codepoint);
+            hexadecimal = false;
         }
         return result;
     }
+    /**
+     * true if the code point is a hexadecimal digit
+     */
     function isHexDigit$1(codepoint) {
         return (isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66));
     }
+    /**
+     * true if the name is an identifier
+     */
     const isIdent$1 = memoize(function (name) {
         const j = name.length - 1;
         let i = 0;
@@ -53521,6 +54967,9 @@
         }
         return true;
     });
+    /**
+     * true if the code point is not allowed in an unquoted url
+     */
     function isNonPrintable(codepoint) {
         // null -> backspace
         return ((codepoint >= 0 && codepoint <= 0x8) ||
@@ -53568,11 +55017,17 @@
     //
     //     return i == str.length;
     // }
+    /**
+     * true if the name is a pseudo class or a pseudo element: `:name`, `::name`, `:name(`
+     */
     function isPseudo(name) {
         return (name.charAt(0) === ":" &&
             ((name.endsWith("(") && isIdent$1(name.charAt(1) === ":" ? name.slice(2, -1) : name.slice(1, -1))) ||
                 isIdent$1(name.charAt(1) === ":" ? name.slice(2) : name.slice(1))));
     }
+    /**
+     * true if the name starts like an id selector: `#` and the start of an identifier
+     */
     function isHash(name) {
         return name.charAt(0) === "#" && isIdentStart(name.charCodeAt(1));
     }
@@ -53664,6 +55119,9 @@
     // export function isPercentage(name: string) {
     //     return name.endsWith("%") && isNumber(name.slice(0, -1));
     // }
+    /**
+     * parse a dimension: its type, its value and its unit. null when it is not a dimension
+     */
     function parseDimension(name) {
         let index = name.length;
         while (index--) {
@@ -53706,33 +55164,25 @@
         }
         return dimension;
     }
-    // export function isHexColor(name: string): boolean {
-    //     if (name.charAt(0) != "#" || ![4, 5, 7, 9].includes(name.length)) {
-    //         return false;
-    //     }
-    //
-    //     for (let chr of name.slice(1)) {
-    //         let codepoint: number = chr.charCodeAt(0) as number;
-    //
-    //         if (
-    //             !isDigit(codepoint) &&
-    //             // A-F
-    //             !(codepoint >= 0x41 && codepoint <= 0x46) &&
-    //             // a-f
-    //             !(codepoint >= 0x61 && codepoint <= 0x66)
-    //         ) {
-    //             return false;
-    //         }
-    //     }
-    //
-    //     return true;
-    // }
+    /**
+     * true if the value is a hex color: `#` and 3, 4, 6 or 8 hexadecimal digits
+     * @param value
+     */
+    function isHexColor(value) {
+        return /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(value);
+    }
+    /**
+     * true if the name is the start of a function: `foo(`
+     */
     function isFunction(name) {
         return name.endsWith("(") && isIdent$1(name.slice(0, -1));
     }
     // export function isAtKeyword(name: string): boolean {
     //     return name.charCodeAt(0) == 0x40 && isIdent(name.slice(1));
     // }
+    /**
+     * true if the code point is a new line
+     */
     function isNewLine(codepoint) {
         // \n \r \f \v
         return (codepoint === 0xa ||
@@ -53742,6 +55192,9 @@
             codepoint === 0x2028 ||
             codepoint === 0x2029);
     }
+    /**
+     * true if the code point is a whitespace
+     */
     function isWhiteSpace(codepoint) {
         return (codepoint === 0x9 ||
             codepoint === 0x20 ||
@@ -53893,12 +55346,18 @@
         }
         return val;
     }
+    /**
+     * round a number, a number that is almost zero is zero
+     */
     function toPrecisionValue(value, precision = colorPrecision) {
         const div = precision === colorPrecision ? colorPrecisionFactor : Math.pow(10, precision);
         // @ts-ignore
         value = Math.round(value * div) / div;
         return -epsilon < value && value < epsilon ? 0 : value;
     }
+    /**
+     * round an angle. it is reduced to one turn when `correctValue` is true
+     */
     function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true) {
         angle = toPrecisionValue(angle, precision);
         if (correctValue && Math.abs(angle) >= 360) {
@@ -53915,24 +55374,35 @@
      */
     let decoded = new Uint16Array(256);
     /**
-     * decode the escape sequences of a range of code units into {@link decoded}: a backslash followed by a new line, or by
-     * 1 to 6 hexadecimal digits, and an optional space. a new line is removed, the digits are replaced by the character
-     * (U+FFFD for 0, the surrogates and the values larger than U+10FFFF). the other backslashes are kept.
-     * no string is created
+     * decode the escape sequences of a range of code units into {@link decoded}: a backslash followed by a new line, by 1 to 6
+     * hexadecimal digits and an optional whitespace, or by a character. a new line is removed, the digits are replaced by
+     * the character (U+FFFD for the surrogates and the values larger than U+10FFFF). the value is a string: its quote,
+     * the backslashes and the characters that are not printable stay escaped. no string is created
      * @param codes
      * @param start
      * @param end
      * @returns the number of decoded code units
      */
     function decodeEscapes(codes, start, end, utf8) {
-        // the decoded value is not longer than the value
-        if (decoded.length < end - start) {
-            decoded = new Uint16Array(end - start);
+        // an escaped character may be longer than its source: `\\a` is followed by a space when a digit follows it
+        if (decoded.length < 1.5 * (end - start)) {
+            decoded = new Uint16Array(Math.ceil(1.5 * (end - start)));
         }
         const output = decoded;
+        const quote = codes[start];
         let length = 0;
         let i = start;
+        // the end of the hexadecimal digits of an escape, 0 when the next character is known
+        let hexadecimal = 0;
         while (i < end) {
+            // the space after the digits is required when a digit or a whitespace follows them
+            if (hexadecimal !== 0 && length > hexadecimal) {
+                if (isHexDigit(output[hexadecimal]) || isWhiteSpace(output[hexadecimal])) {
+                    output.copyWithin(hexadecimal + 1, hexadecimal, length++);
+                    output[hexadecimal] = 0x20;
+                }
+                hexadecimal = 0;
+            }
             const code = codes[i];
             if (code >= 0x80 && utf8) {
                 const next = decodeUtf8Char(codes, i, output, length);
@@ -53945,44 +55415,62 @@
                 i++;
                 continue;
             }
-            let next = codes[i + 1];
-            // \n \r \f \v U+2028 U+2029: removed
-            if (next === 0xa || next === 0xb || next === 0xc || next === 0xd || next === 0x2028 || next === 0x2029) {
-                i += 2;
+            let codepoint = codes[i + 1];
+            // \n \r \f \v U+2028 U+2029: removed, with the space that follows
+            if (isNewLine(codepoint)) {
+                i += codepoint === 0xd && codes[i + 2] === 0xa ? 3 : 2;
+                if (i < end && codes[i] === 0x20) {
+                    i++;
+                }
+                continue;
             }
-            else if (isHexDigit(next)) {
-                let codepoint = 0;
-                let k = i + 1;
-                while (k < end && k < i + 7 && isHexDigit((next = codes[k]))) {
-                    codepoint = codepoint * 16 + (next <= 0x39 ? next - 0x30 : (next | 0x20) - 0x57);
-                    k++;
+            if (!isHexDigit(codepoint)) {
+                // an escaped character
+                if (codepoint === quote || codepoint === 0x5c) {
+                    output[length++] = code;
                 }
-                i = k;
-                if (codepoint === 0 ||
-                    // surrogates
-                    (codepoint >= 0xd800 && codepoint <= 0xdfff) ||
-                    codepoint > 0x10ffff) {
-                    output[length++] = 0xfffd;
-                }
-                else if (codepoint > 0xffff) {
-                    // surrogate pair
-                    codepoint -= 0x10000;
-                    output[length++] = 0xd800 + (codepoint >> 10);
-                    output[length++] = 0xdc00 + (codepoint & 0x3ff);
+                if (codepoint >= 0x80 && utf8) {
+                    i = decodeUtf8Char(codes, i + 1, output, length);
+                    length = decodedLength;
                 }
                 else {
                     output[length++] = codepoint;
+                    i += 2;
                 }
-            }
-            else {
-                // not an escape sequence: the backslash is kept, the next character is read again
-                output[length++] = code;
-                i++;
                 continue;
             }
-            // an optional space ends the escape sequence
-            if (i < end && codes[i] === 0x20) {
-                i++;
+            const next = escapeEndInCodes(codes, i) + 1;
+            codepoint = 0;
+            for (let k = i + 1; k < next && isHexDigit(codes[k]); k++) {
+                codepoint = codepoint * 16 + (codes[k] <= 0x39 ? codes[k] - 0x30 : (codes[k] | 0x20) - 0x57);
+            }
+            i = next;
+            if (
+            // surrogates
+            (codepoint >= 0xd800 && codepoint <= 0xdfff) ||
+                codepoint > 0x10ffff) {
+                output[length++] = 0xfffd;
+            }
+            else if (codepoint > 0xffff) {
+                // surrogate pair
+                codepoint -= 0x10000;
+                output[length++] = 0xd800 + (codepoint >> 10);
+                output[length++] = 0xdc00 + (codepoint & 0x3ff);
+            }
+            else if (isEscapeKept(codepoint)) {
+                output[length++] = code;
+                // the hexadecimal digits, without the leading zeros
+                for (let shift = codepoint > 0xff ? 12 : codepoint > 0xf ? 4 : 0; shift >= 0; shift -= 4) {
+                    const digit = (codepoint >> shift) & 0xf;
+                    output[length++] = digit < 10 ? 0x30 + digit : 0x57 + digit;
+                }
+                hexadecimal = length;
+            }
+            else {
+                if (codepoint === quote || codepoint === 0x5c) {
+                    output[length++] = code;
+                }
+                output[length++] = codepoint;
             }
         }
         return length;
@@ -54068,6 +55556,27 @@
             codes[i] = lowerAscii(str.charCodeAt(i));
         }
         return codes;
+    }
+    /**
+     * code units of the last decoded name looked up in the tables, see {@link lookupCodesOf}. the buffer is reused
+     */
+    let lookupCodes = new Uint16Array(64);
+    /**
+     * the lowercase code units of a decoded name, in {@link lookupCodes}
+     * @param name
+     * @param parens append `(`: the key of a function
+     */
+    function lookupCodesOf(name, parens) {
+        if (lookupCodes.length <= name.length) {
+            lookupCodes = new Uint16Array(name.length * 2);
+        }
+        for (let i = 0; i < name.length; i++) {
+            lookupCodes[i] = lowerAscii(name.charCodeAt(i));
+        }
+        if (parens) {
+            lookupCodes[name.length] = 40 /* TokenMap.LEFT_PARENTHESIS */;
+        }
+        return lookupCodes;
     }
     /**
      * hash table of ascii strings keyed by their hash. a range of the code units of the css source is looked up by its
@@ -54310,6 +55819,9 @@
         }
         return value * 2 ** -shift;
     }
+    /**
+     * the powers of 10 that are exact numbers, see {@link parseNumber}
+     */
     const powersOf10 = [
         1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20,
         1e21, 1e22,
@@ -54326,6 +55838,9 @@
      * symbols, units and function names: the definitions of {@link symbolTable}. only used to build the table
      */
     const symbolDefinitions = new Map();
+    /**
+     * register the token type and the canonical spelling of names. the suffix is the `(` of a function
+     */
     function assignTokenMap(entries, tokenType, suffix = "", lowercase = false) {
         for (const entry of entries) {
             const key = (lowercase ? entry.toLowerCase() : entry) + suffix;
@@ -54408,6 +55923,9 @@
     }
     symbolDefinitions.clear();
     // do not capture the value
+    /**
+     * the token types that have no value
+     */
     const hintsEnum = new Set([
         exports.EnumToken.CommaTokenType,
         exports.EnumToken.ImportantTokenType,
@@ -54463,39 +55981,135 @@
          */
         TokenValueKind[TokenValueKind["Escaped"] = 2] = "Escaped";
     })(TokenValueKind || (TokenValueKind = {}));
+    /**
+     * the code units of the delimiters
+     */
     var TokenMap;
     (function (TokenMap) {
+        /**
+         * `!`
+         */
         TokenMap[TokenMap["EXCLAMATION"] = 33] = "EXCLAMATION";
+        /**
+         * `?`
+         */
         TokenMap[TokenMap["QUESTION"] = 63] = "QUESTION";
+        /**
+         * `/`
+         */
         TokenMap[TokenMap["SLASH"] = 47] = "SLASH";
+        /**
+         * `<`
+         */
         TokenMap[TokenMap["LOWERTHAN"] = 60] = "LOWERTHAN";
+        /**
+         * `#`
+         */
         TokenMap[TokenMap["HASH"] = 35] = "HASH";
+        /**
+         * the backslash
+         */
         TokenMap[TokenMap["REVERSE_SOLIDUS"] = 92] = "REVERSE_SOLIDUS";
+        /**
+         * `"`
+         */
         TokenMap[TokenMap["DOUBLE_QUOTE"] = 34] = "DOUBLE_QUOTE";
+        /**
+         * `'`
+         */
         TokenMap[TokenMap["SINGLE_QUOTE"] = 39] = "SINGLE_QUOTE";
+        /**
+         * `.`
+         */
         TokenMap[TokenMap["DOT"] = 46] = "DOT";
+        /**
+         * `@`
+         */
         TokenMap[TokenMap["AT"] = 64] = "AT";
+        /**
+         * `|`
+         */
         TokenMap[TokenMap["PIPE"] = 124] = "PIPE";
+        /**
+         * `=`
+         */
         TokenMap[TokenMap["EQUALS"] = 61] = "EQUALS";
+        /**
+         * `&`
+         */
         TokenMap[TokenMap["AMPERSAND"] = 38] = "AMPERSAND";
+        /**
+         * `*`
+         */
         TokenMap[TokenMap["STAR"] = 42] = "STAR";
+        /**
+         * `~`
+         */
         TokenMap[TokenMap["TILDA"] = 126] = "TILDA";
+        /**
+         * `^`
+         */
         TokenMap[TokenMap["CARET"] = 94] = "CARET";
+        /**
+         * `$`
+         */
         TokenMap[TokenMap["DOLLAR"] = 36] = "DOLLAR";
+        /**
+         * `,`
+         */
         TokenMap[TokenMap["COMMA"] = 44] = "COMMA";
+        /**
+         * `:`
+         */
         TokenMap[TokenMap["COLON"] = 58] = "COLON";
+        /**
+         * `;`
+         */
         TokenMap[TokenMap["SEMICOLON"] = 59] = "SEMICOLON";
+        /**
+         * `(`
+         */
         TokenMap[TokenMap["LEFT_PARENTHESIS"] = 40] = "LEFT_PARENTHESIS";
+        /**
+         * `)`
+         */
         TokenMap[TokenMap["RIGHT_PARENTHESIS"] = 41] = "RIGHT_PARENTHESIS";
+        /**
+         * `[`
+         */
         TokenMap[TokenMap["LEFT_BRACKETS"] = 91] = "LEFT_BRACKETS";
+        /**
+         * `]`
+         */
         TokenMap[TokenMap["RIGHT_BRACKETS"] = 93] = "RIGHT_BRACKETS";
+        /**
+         * `{`
+         */
         TokenMap[TokenMap["LEFT_BRACE"] = 123] = "LEFT_BRACE";
+        /**
+         * `}`
+         */
         TokenMap[TokenMap["RIGHT_BRACE"] = 125] = "RIGHT_BRACE";
+        /**
+         * `+`
+         */
         TokenMap[TokenMap["PLUS"] = 43] = "PLUS";
+        /**
+         * `-`
+         */
         TokenMap[TokenMap["MINUS"] = 45] = "MINUS";
+        /**
+         * `>`
+         */
         TokenMap[TokenMap["GREATERTHAN"] = 62] = "GREATERTHAN";
+        /**
+         * `%`
+         */
         TokenMap[TokenMap["PERCENTAGE"] = 37] = "PERCENTAGE";
     })(TokenMap || (TokenMap = {}));
+    /**
+     * the token type of a symbol, a unit or a function (`(` included), null when it is not known
+     */
     function getSymbolHint(parseInfo, start, end) {
         const codes = parseInfo.codes;
         if (end > parseInfo.length) {
@@ -54530,6 +56144,24 @@
             (codepoint >= 0x41 && codepoint <= 0x46) ||
             (codepoint >= 0x61 && codepoint <= 0x66));
     }
+    /**
+     * true if the escape at the start of a name is a digit in its shortest form: `\\3` and the digit, followed by a space only
+     * when a hexadecimal digit follows it
+     * @param codes
+     * @param position the index of the backslash
+     */
+    function isEscapedDigit(codes, position) {
+        if (codes[position + 1] !== 0x33 || !isDigit(codes[position + 2])) {
+            return false;
+        }
+        const next = codes[position + 3];
+        return next === 0x20 ? isHexDigit(codes[position + 4]) : !isHexDigit(next) && !isWhiteSpace(next);
+    }
+    /**
+     * 1 for the ascii code units of a name that is not escaped: the letters, the digits, `-` and `_`. the names are read with
+     * a single lookup for each code unit
+     */
+    const nameCodes = Uint8Array.from({ length: 0x80 }, (_, code) => code === 45 /* TokenMap.MINUS */ || (code !== 92 /* TokenMap.REVERSE_SOLIDUS */ && isIdentCodepoint(code)) ? 1 : 0);
     /**
      * true if the character may follow a numeric token: the end of the stream, a whitespace, `)`, `;`, `!`
      * (`0!important`), `}`, `/`, `*`, `,`, `+` (`2n+1`), `[` and `]` (`100px[a]`), `<`, `>` and `=` (`400px>width`), and
@@ -54648,10 +56280,20 @@
          */
         identNonAscii = false;
         /**
+         * the name of the current token (an identifier, a function, an at-rule) has escape sequences
+         */
+        escaped = false;
+        /**
          * token hint
          */
         hint = null;
+        /**
+         * the function being read: the content of `url(` is not tokenized as usual
+         */
         state = null;
+        /**
+         * the code units and the position of the tokenizer
+         */
         parseInfo;
         /**
          * true when the whole css is in {@link ParseInfo.codes}: the input is not a stream, or the stream is read to its end
@@ -54743,6 +56385,7 @@
             return this.parseInfo.length;
         }
         /**
+         * read a string. the current position is the position of the opening quote
          *
          * @param parseInfo
          * @returns
@@ -54753,33 +56396,7 @@
             let decodeSegments = false;
             while ((charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) !== undefined) {
                 if (charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
-                    if (charCode === parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1]) {
-                        this.advance(parseInfo, 2);
-                        continue;
-                    }
-                    charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1];
-                    // \n \r \f \v
-                    if (charCode === 0xa ||
-                        charCode === 0xb ||
-                        charCode === 0xc ||
-                        charCode === 0xd ||
-                        charCode === 0x2028 ||
-                        charCode === 0x2029) {
-                        this.advance(parseInfo, 2);
-                        decodeSegments = true;
-                        continue;
-                    }
-                    // the escape sequence: up to 6 hexadecimal digits, followed by an optional space
-                    const escapeLength = this.escapeSequenceLength(parseInfo);
-                    if (escapeLength > 0) {
-                        const length = escapeLength +
-                            1 +
-                            (isWhiteSpace(parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) ? 1 : 0);
-                        decodeSegments = true;
-                        this.advance(parseInfo, length);
-                        continue;
-                    }
-                    this.advance(parseInfo, 2);
+                    decodeSegments = this.consumeStringEscape(parseInfo, quote) || decodeSegments;
                     continue;
                 }
                 if (charCode === quote) {
@@ -54798,6 +56415,22 @@
             // return result;
         }
         /**
+         * consume an escape in a string
+         * @param parseInfo the current position is the position of the backslash
+         * @param quote the quote of the string
+         * @returns true if the escape is decoded: the escaped quote and the escaped backslash stay escaped
+         */
+        consumeStringEscape(parseInfo, quote) {
+            const position = parseInfo.currentPosition - parseInfo.offset;
+            const charCode = parseInfo.codes[position + 1];
+            // \r\n is a single new line
+            this.advance(parseInfo, charCode === 0xd && parseInfo.codes[position + 2] === 0xa
+                ? 3
+                : escapeEndInCodes(parseInfo.codes, position) - position + 1);
+            return charCode !== undefined && charCode !== quote && charCode !== 92 /* TokenMap.REVERSE_SOLIDUS */;
+        }
+        /**
+         * read the string of `url("...")`. it is a bad url when the string is not followed by `)`
          *
          * @param parseInfo
          * @returns
@@ -54808,21 +56441,7 @@
             let decodeSegments = false;
             while ((charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) !== undefined) {
                 if (charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
-                    if (charCode === parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1]) {
-                        this.advance(parseInfo, 2);
-                        continue;
-                    }
-                    // the escape sequence: up to 6 hexadecimal digits, followed by an optional space
-                    const escapeLength = this.escapeSequenceLength(parseInfo);
-                    if (escapeLength > 0) {
-                        const length = escapeLength +
-                            1 +
-                            (isWhiteSpace(parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) ? 1 : 0);
-                        decodeSegments = true;
-                        this.advance(parseInfo, length);
-                        continue;
-                    }
-                    this.advance(parseInfo, 2);
+                    decodeSegments = this.consumeStringEscape(parseInfo, quote) || decodeSegments;
                     continue;
                 }
                 if (charCode === quote) {
@@ -54994,13 +56613,19 @@
                 return position - offset;
             }
             // dimension: a unit, or a dashed ident (user defined unit)
-            if (isLetter(codepoint) || (codepoint === 45 /* TokenMap.MINUS */ && codes[position + 1] === 45 /* TokenMap.MINUS */)) {
+            if (isLetter(codepoint) ||
+                codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */ ||
+                (codepoint === 45 /* TokenMap.MINUS */ && codes[position + 1] === 45 /* TokenMap.MINUS */)) {
                 const slice = position;
-                while (position < parseInfo.length) {
+                while (position < parseInfo.length && (isLetter(codepoint) || codepoint === 45 /* TokenMap.MINUS */)) {
                     codepoint = codes[++position];
-                    if (!isLetter(codepoint) && codepoint !== 45 /* TokenMap.MINUS */) {
-                        break;
-                    }
+                }
+                // the unit contains an escape: `1p\\78`, see makeEscapedDimension()
+                if (codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */) {
+                    const length = this.consumeName(parseInfo, position, slice);
+                    this.escaped = true;
+                    this.slice = slice;
+                    return length > 0 ? slice + length - offset : 0;
                 }
                 if (!isNumericTokenEnd(codes[position])) {
                     return 0;
@@ -55013,6 +56638,7 @@
             return isNumericTokenEnd(codepoint) ? position - offset : 0;
         }
         /**
+         * the length of the identifier at the current position, 0 if it is not an identifier
          *
          * @param parseInfo
          * @returns
@@ -55055,12 +56681,24 @@
          * @returns the length of the token, 0 if the name is not followed by a delimiter
          */
         consumeName(parseInfo, position, offset) {
+            const codes = parseInfo.codes;
             let codepoint;
-            while ((codepoint = parseInfo.codes[position]) !== undefined) {
+            while ((codepoint = codes[position]) !== undefined) {
+                if (codepoint < 0x80 && nameCodes[codepoint] === 1) {
+                    position++;
+                    continue;
+                }
                 if (codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */) {
                     // eof
                     if ((codepoint = parseInfo.codes[position + 1]) === undefined) {
                         return 0;
+                    }
+                    // an escaped delimiter is already in its decoded form: `sm\\:a`. so is the digit that starts a name:
+                    // `\\32xl`
+                    if (!this.escaped &&
+                        (codepoint === 0x2d || isIdentCodepoint(codepoint)) &&
+                        !(position === offset && isEscapedDigit(parseInfo.codes, position))) {
+                        this.escaped = true;
                     }
                     // \n \r \f \v
                     if (codepoint === 0xa ||
@@ -55081,10 +56719,9 @@
                     position += 2;
                     continue;
                 }
-                if (codepoint === 0x2d || isIdentCodepoint(codepoint)) {
-                    if (codepoint > 0x7f) {
-                        this.identNonAscii = true;
-                    }
+                // a non ascii character
+                if (codepoint > 0x7f) {
+                    this.identNonAscii = true;
                     position++;
                 }
                 else {
@@ -55115,15 +56752,13 @@
                         case 38 /* TokenMap.AMPERSAND */:
                             return position - offset;
                     }
-                    if (codepoint === undefined || isWhiteSpace(codepoint)) {
-                        return position - offset;
-                    }
-                    return 0;
+                    return isWhiteSpace(codepoint) ? position - offset : 0;
                 }
             }
             return position - offset;
         }
         /**
+         * the length of the hex color at the current position, 0 if it is not a color
          *
          * @param parseInfo
          * @returns
@@ -55167,6 +56802,9 @@
             }
             return 0;
         }
+        /**
+         * read the content of `url(`, up to the `)`
+         */
         consumeURLToken(parseInfo, endPosition) {
             let charCode;
             // consume an <url>
@@ -55185,7 +56823,17 @@
                 !isWhiteSpace(charCode) &&
                 parseInfo.currentPosition < endPosition) {
                 // an escaped character: `url(a\\)b.png)`
-                this.advance(parseInfo, charCode === 92 /* TokenMap.REVERSE_SOLIDUS */ ? 2 : 1);
+                if (charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
+                    const position = parseInfo.currentPosition - parseInfo.offset;
+                    // an escaped delimiter is already in its decoded form: `a\\)b.png`
+                    if (!isUrlDelimiter(parseInfo.codes[position + 1])) {
+                        this.escaped = true;
+                    }
+                    this.advance(parseInfo, escapeEndInCodes(parseInfo.codes, position) - position + 1);
+                }
+                else {
+                    this.advance(parseInfo, 1);
+                }
                 // inlined: this.peekCharCode(parseInfo)
                 charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
             }
@@ -55352,6 +57000,76 @@
             return this;
         }
         /**
+         * the decoded text of a name that has escape sequences, see `normalizeName()` in `syntax.ts`
+         * @param parseInfo
+         * @param start
+         * @param end
+         */
+        decodeName(parseInfo, start, end) {
+            if (parseInfo.utf8 === null) {
+                return normalizeName(fromCodes(parseInfo.codes, start, end));
+            }
+            // the buffer may be reallocated by the decoder: it is read after the decoding
+            const length = decodeUtf8(parseInfo.codes, start, end);
+            return normalizeName(fromCodes(decoded, 0, length));
+        }
+        /**
+         * a dimension whose unit has escape sequences: `1p\\78` is `1px`. the type and the canonical spelling of the unit are
+         * found with the decoded unit. a unit that cannot be written without an escape is not decoded: `1px\\9`, and `1\\65 3`
+         * is not the number `1e3`
+         * @param parseInfo the current position is the end of the unit
+         * @param slice the start of the unit
+         */
+        makeEscapedDimension(parseInfo, slice) {
+            const unit = this.decodeName(parseInfo, slice, parseInfo.currentPosition - parseInfo.offset);
+            if (unit.includes("\\") || /^e[+-]?\d/i.test(unit)) {
+                return this.makeToken(parseInfo, exports.EnumToken.LiteralTokenType);
+            }
+            const codes = lookupCodesOf(unit, false);
+            const hint = symbolTable.get(codes, 0, unit.length) ?? exports.EnumToken.DimensionTokenType;
+            const canonical = itemTable.get(codes, 0, unit.length)?.get(hint);
+            this.makeToken(parseInfo, hint, slice);
+            this.field = 4 /* TokenValueField.Unit */;
+            if (canonical !== undefined) {
+                this.valueKind = 1 /* TokenValueKind.Canonical */;
+                this.valueStart = canonicalStart(canonical);
+                this.valueEnd = canonicalEnd(canonical);
+            }
+            else if (unit.startsWith("--")) {
+                this.typ = exports.EnumToken.UserDefinedDimensionTokenType;
+            }
+            return this;
+        }
+        /**
+         * the start of a function whose name has escape sequences: `u\\72l(` is `url(`. the type and the canonical spelling
+         * of the function are found with the decoded name
+         * @param parseInfo the current position is the position of `(`
+         */
+        makeEscapedFunction(parseInfo) {
+            const start = parseInfo.position - parseInfo.offset;
+            const end = parseInfo.currentPosition - parseInfo.offset;
+            const name = this.decodeName(parseInfo, start, end);
+            const codes = lookupCodesOf(name, true);
+            const hint = name.startsWith("--")
+                ? exports.EnumToken.CustomFunctionTokenDefType
+                : (symbolTable.get(codes, 0, name.length + 1) ?? exports.EnumToken.FunctionTokenDefType);
+            this.makeToken(parseInfo, hint);
+            const canonical = itemTable.get(codes, 0, name.length)?.get(hint);
+            if (canonical !== undefined) {
+                this.field = 3 /* TokenValueField.Value */;
+                this.valueKind = 1 /* TokenValueKind.Canonical */;
+                this.valueStart = canonicalStart(canonical);
+                this.valueEnd = canonicalEnd(canonical);
+            }
+            // consume '('
+            this.skip(parseInfo, 1);
+            parseInfo.position = parseInfo.currentPosition;
+            if (hint === exports.EnumToken.UrlFunctionTokenDefType) {
+                this.state = hint;
+            }
+            return this;
+        }
+        /**
          * id of the string value of the current token in the arena (see {@link AstArena.internRange}). no string is
          * created:
          *
@@ -55434,6 +57152,7 @@
             return true;
         }
         /**
+         * true if the input follows the current position, ignoring the case
          *
          * @param parseInfo
          * @param input
@@ -55448,32 +57167,6 @@
                 }
             }
             return true;
-        }
-        /**
-         * length of the escape sequence that follows the backslash at the current position: the hexadecimal digits (6
-         * characters at most, the space included) followed by an optional space. 0 when there is no hexadecimal digit.
-         * the code units are read: no string is created
-         * @param parseInfo
-         */
-        escapeSequenceLength(parseInfo) {
-            const codes = parseInfo.codes;
-            const position = parseInfo.currentPosition - parseInfo.offset;
-            const limit = parseInfo.length - position < 7 ? parseInfo.length - position : 7;
-            let digits = 0;
-            let length = 0;
-            for (let i = 1; i < limit; i++) {
-                const codepoint = codes[position + i];
-                if (codepoint === 0x20) {
-                    length++;
-                    break;
-                }
-                if (!isHexDigit(codepoint)) {
-                    break;
-                }
-                digits++;
-                length++;
-            }
-            return digits > 0 ? length : 0;
         }
         /**
          * move forward by count characters (at most to the end of the stream) and record the new lines. the code units are
@@ -55554,6 +57247,7 @@
             return codepoint;
         }
         /**
+         * true if the text of the current token is an identifier
          *
          * @param parseInfo
          * @returns
@@ -55615,6 +57309,7 @@
             return true;
         }
         /**
+         * true if the current token starts with the input
          *
          * @param parseInfo
          * @param input
@@ -55633,6 +57328,7 @@
             return true;
         }
         /**
+         * true if the text of the current token is a valid unquoted url
          *
          * @param parseInfo
          * @returns
@@ -55662,6 +57358,8 @@
                     if (c === 0x0a || c === 0x0d || c === 0x0c) {
                         return false;
                     }
+                    // the whitespace that ends the escape is a part of it
+                    i = escapeEndInCodes(parseInfo.codes, i - 1);
                     continue;
                 }
                 // is white space
@@ -55671,6 +57369,9 @@
             }
             return i === end;
         }
+        /**
+         * true if the end of the input is reached
+         */
         done() {
             return this.typ === exports.EnumToken.EOF;
         }
@@ -55708,6 +57409,7 @@
         nextToken() {
             const parseInfo = this.parseInfo;
             this.source = parseInfo.source;
+            this.escaped = false;
             let charCode;
             let nextCharCode;
             // const result: TokenizeResult[] = [];
@@ -55732,15 +57434,25 @@
                     if (charCode === 45 /* TokenMap.MINUS */ ||
                         charCode === 43 /* TokenMap.PLUS */ ||
                         charCode === 46 /* TokenMap.DOT */ ||
-                        isDigit(charCode)) {
+                        // inlined: isDigit(charCode)
+                        (charCode >= 0x30 && charCode <= 0x39)) {
                         tokensCount = this.consumeNumericToken(parseInfo);
                         if (tokensCount > 0) {
                             // the range of an invalid exponent may contain new lines
                             this.advance(parseInfo, tokensCount);
+                            if (this.escaped) {
+                                return this.makeEscapedDimension(parseInfo, this.slice);
+                            }
                             return this.makeToken(parseInfo, this.hint ?? exports.EnumToken.NumberTokenType, this.slice);
                         }
                     }
-                    if (isIdentStart(charCode) || charCode === 45 /* TokenMap.MINUS */) {
+                    // inlined: isIdentStart(charCode)
+                    if ((charCode >= 0x61 && charCode <= 0x7a) ||
+                        charCode === 45 /* TokenMap.MINUS */ ||
+                        (charCode >= 0x41 && charCode <= 0x5a) ||
+                        charCode === 0x5f ||
+                        charCode >= 0x80 ||
+                        charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
                         tokensCount = this.consumeIdentToken(parseInfo);
                         if (tokensCount > 0) {
                             this.skipIdent(parseInfo, tokensCount);
@@ -55751,6 +57463,9 @@
                                 return this.makeToken(parseInfo, this.startsWith(parseInfo, "--")
                                     ? exports.EnumToken.DashedIdenTokenType
                                     : exports.EnumToken.IdenTokenType);
+                            }
+                            if (this.escaped) {
+                                return this.makeEscapedFunction(parseInfo);
                             }
                         }
                     }
@@ -55784,6 +57499,10 @@
                             tokensCount = this.consumeHashName(parseInfo);
                         }
                         if (tokensCount > 0) {
+                            // `#\\31 23` may be the color `#123`
+                            if (parseInfo.codes[parseInfo.currentPosition - parseInfo.offset] === 92 /* TokenMap.REVERSE_SOLIDUS */) {
+                                this.escaped = true;
+                            }
                             this.skipIdent(parseInfo, tokensCount);
                             return this.makeToken(parseInfo, exports.EnumToken.HashTokenType);
                         }
@@ -55920,14 +57639,25 @@
                         if (parseInfo.position < parseInfo.currentPosition) {
                             return this.makeToken(parseInfo);
                         }
-                        this.advanceCode(parseInfo);
+                        // a space is not a new line
+                        if (charCode === 0x20) {
+                            parseInfo.currentPosition++;
+                        }
+                        else {
+                            this.advanceCode(parseInfo);
+                        }
                         // inlined: this.peekCharCode(parseInfo)
                         nextCharCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
                         while (nextCharCode === 0x20 ||
                             (nextCharCode >= 0x9 && nextCharCode <= 0xd) ||
                             nextCharCode === 0x2028 ||
                             nextCharCode === 0x2029) {
-                            this.advanceCode(parseInfo);
+                            if (nextCharCode === 0x20) {
+                                parseInfo.currentPosition++;
+                            }
+                            else {
+                                this.advanceCode(parseInfo);
+                            }
                             // inlined: this.peekCharCode(parseInfo)
                             nextCharCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
                         }
@@ -56009,6 +57739,15 @@
                             return this.makeToken(parseInfo, exports.EnumToken.ImportantTokenType);
                         }
                         this.skip(parseInfo, 1);
+                        // `!\\69mportant`
+                        tokensCount = this.consumeIdentToken(parseInfo);
+                        if (tokensCount > 0 && this.escaped) {
+                            const start = parseInfo.currentPosition - parseInfo.offset;
+                            if (this.decodeName(parseInfo, start, start + tokensCount).toLowerCase() === "important") {
+                                this.skipIdent(parseInfo, tokensCount);
+                                return this.makeToken(parseInfo, exports.EnumToken.ImportantTokenType);
+                            }
+                        }
                         break;
                     case 47 /* TokenMap.SLASH */:
                         // if (parseInfo.position < parseInfo.currentPosition) {
@@ -56243,15 +57982,30 @@
     const streamEncoder = new TextEncoder();
 
     // Alphabet: a-z, A-Z, 0-9, _, -
+    /**
+     * the letters of the hash
+     */
     const LOWER = "abcdefghijklmnopqrstuvwxyz";
+    /**
+     * the digits of the hash
+     */
     const DIGITS = "0123456789";
+    /**
+     * the characters of the hash
+     */
     const FULL_ALPHABET = (LOWER + DIGITS).split(""); // 64 chars
+    /**
+     * the first character of the hash: a name does not start with a digit
+     */
     const FIRST_ALPHABET = LOWER.split(""); // 54 chars (no digits)
     /**
      * supported hash algorithms
      */
     const hashAlgorithms = ["hex", "base64", "base64url", "sha1", "sha256", "sha384", "sha512"];
     // simple deterministic hash → number
+    /**
+     * 32 bits hash of a string
+     */
     function hashCode(str) {
         let hash = 0;
         let l = str.length;
@@ -56922,6 +58676,9 @@
         errors: Object.freeze([]),
     });
     // options of the rendering of the selector tokens
+    /**
+     * the render options of the selectors in the errors
+     */
     const selectorRenderOptions = { minify: false };
     /**
      * builder of the pseudo classes and pseudo elements
@@ -56937,7 +58694,7 @@
      * @param id the at-rule name
      */
     function atRuleAcceptsRules(id) {
-        const syntaxRule = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + atRuleArena.resolveString(id));
+        const syntaxRule = getAtRuleSyntax(atRuleArena, id);
         if (syntaxRule?.acceptAnyRule) {
             return true;
         }
@@ -57444,6 +59201,9 @@
         }
         return tokens;
     }
+    /**
+     * parse and validate the prelude of an at-rule that has no parser of its own
+     */
     function matchGenericSyntax(arena, stream, options) {
         const stack = [];
         let i = 0;
@@ -57570,6 +59330,7 @@
     }
 
     /**
+     * collapse the whitespace of a `grid-template-areas` row, and write the empty cells with a single dot
      *
      * @param template
      * @returns
@@ -57848,17 +59609,20 @@
      * @param arena
      * @param token the `light-dark()` token
      * @param nam the name of the declaration
+     * @param parent the node that contains the declaration
      * @param isAtRule the declaration is in the block of an at-rule
      * @param parentNam the name of the at-rule
      *
      * @private
      */
-    function isLightDarkImage(arena, token, nam, isAtRule, parentNam) {
+    function isLightDarkImage(arena, token, nam, parent, isAtRule, parentNam) {
         const kind = lightDarkKind(arena, token);
         if (kind !== 1 /* LightDarkKind.Generic */) {
             return kind === 2 /* LightDarkKind.Image */;
         }
-        const syntax = nam.startsWith("--") ? null : getDeclarationSyntax(nam, isAtRule, parentNam);
+        const syntax = nam.startsWith("--")
+            ? null
+            : getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam);
         return syntax != null && isImageContext(syntax);
     }
     /**
@@ -57999,6 +59763,9 @@
         }
         return result;
     }
+    /**
+     * parse a color: an identifier or a color function
+     */
     function parseColorToken(arena, value) {
         if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType && isColor(arena, value)) {
             parseColor(arena, value);
@@ -58045,18 +59812,20 @@
     /**
      * the syntax of a declaration: the syntax of the property, or of the descriptor of the at-rule that contains it. null
      * when the property or the descriptor is not known
+     * @param arena
      * @param nam the name of the declaration
+     * @param parent the node that contains the declaration
      * @param isAtRule the declaration is in the block of an at-rule
      * @param parentNam the name of the at-rule
      */
-    function getDeclarationSyntax(nam, isAtRule, parentNam) {
+    function getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam) {
         let rules;
         let syntaxRules = null;
         if (isAtRule && parentNam !== "import" && parentNam !== "supports" && parentNam !== "media") {
             // check @at-rule description
             // pick up the syntax or reject immediately
             // else do this
-            rules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
+            rules = getAtRuleSyntax(arena, arena.name[parent]);
             if (rules != null) {
                 const propertyDescriptors = rules.getPropertyDescriptors();
                 if (propertyDescriptors != null) {
@@ -58145,6 +59914,26 @@
         tokens.length = i + 1;
     }
     /**
+     * the hash tokens whose name starts with an escaped digit are colors: `#\\31 23` is `#123`
+     * @param arena
+     * @param tokens
+     */
+    function parseEscapedColors(arena, tokens) {
+        for (const token of tokens) {
+            if (arena.dataTypes[token] !== exports.EnumToken.HashTokenType) {
+                continue;
+            }
+            const value = arena
+                .resolveString(arena.stringValue[token])
+                .replace(/\\([\da-f]{1,6})\s?/i, (_, digits) => String.fromCodePoint(parseInt(digits, 16)));
+            if (isHexColor(value)) {
+                arena.dataTypes[token] = exports.EnumToken.ColorTokenType;
+                arena.colorType[token] = exports.ColorType.HEX;
+                arena.stringValue[token] = arena.internString(value);
+            }
+        }
+    }
+    /**
      * true if a value token is vendor prefixed: an identifier or a function whose name starts with a vendor prefix,
      * `-webkit-box`, `-moz-calc()`
      * @param arena
@@ -58158,17 +59947,12 @@
         const value = arena.resolveString(arena.stringValue[token]);
         return value.charCodeAt(0) === 0x2d && value.charCodeAt(1) !== 0x2d && value.indexOf("-", 2) > 1;
     }
+    /**
+     * parse a declaration and validate its value
+     */
     function parseDeclaration(arena, tokens, parent, options, errors) {
         const name = tokens.shift();
         let i;
-        // the name of the property: `c\\6flor` is `color`
-        if (arena.dataTypes[name] === exports.EnumToken.IdenTokenType) {
-            arena.stringValue[name] = arena.normalizeNameId(arena.stringValue[name]);
-            // the hyphens are escaped: `\\--foo` is `--foo`
-            if (arena.stringStartsWith(arena.stringValue[name], "--")) {
-                arena.dataTypes[name] = exports.EnumToken.DashedIdenTokenType;
-            }
-        }
         let nam = arena.resolveString(arena.stringValue[name]);
         // parent at-rule name
         const isAtRule = parent != null && typeof parent === "number" && arena.dataTypes[parent] === exports.EnumToken.AtRuleNodeType;
@@ -58221,6 +60005,9 @@
         }
         tokens = tokens.slice(start, end);
         joinImportant(arena, tokens);
+        if (arena.hasEscapedHash) {
+            parseEscapedColors(arena, tokens);
+        }
         // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
         // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
         // a duplicate. with the validation, the renamed value matches the syntax of the standard property
@@ -58238,7 +60025,9 @@
             if (renamed !== undefined) {
                 arena.stringValue[first] = arena.internString(renamed);
             }
-            const rules = validate ? getDeclarationSyntax(prefixed[0], isAtRule, parentNam) : null;
+            const rules = validate
+                ? getDeclarationSyntax(arena, prefixed[0], parent, isAtRule, parentNam)
+                : null;
             if (!validate || (rules !== null && matchDeclarationSyntax(arena, rules, tokens, options).success)) {
                 nam = prefixed[0];
                 // inlined: arena.setStr(name, nam)
@@ -58257,7 +60046,7 @@
         // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
         // inlined: arena.typeOf(name)
         if (validate && arena.dataTypes[name] === exports.EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)) {
-            syntaxRules = getDeclarationSyntax(nam, isAtRule, parentNam);
+            syntaxRules = getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam);
         }
         // inlined: arena.typeOf(name)
         if (tokens.length === 0 &&
@@ -58559,7 +60348,7 @@
                             // the arguments are generic values: the syntax of the declaration tells whether it is a color or
                             // an image. `background-image: light-dark(var(--a), var(--b))` is an image
                             else if (arena.colorType[tokens[index]] === exports.ColorType.LIGHT_DARK &&
-                                isLightDarkImage(arena, tokens[index], nam, isAtRule, parentNam)) {
+                                isLightDarkImage(arena, tokens[index], nam, parent, isAtRule, parentNam)) {
                                 arena.colorType[tokens[index]] = exports.ColorType.NONE;
                                 arena.unit[tokens[index]] = unit;
                                 arena.dataTypes[tokens[index]] = exports.EnumToken.ImageFunctionTokenType;
@@ -58724,7 +60513,7 @@
             for (const token of tokens) {
                 if (arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
                     equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "none")) {
-                    syntax ??= getDeclarationSyntax(nam, isAtRule, parentNam);
+                    syntax ??= getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam);
                     if (syntax == null || !isNoneImageContext(syntax)) {
                         break;
                     }
@@ -58764,7 +60553,7 @@
             !equalsIgnoreCase("composes", nam) &&
             (validate
                 ? syntaxRules == null
-                : options.lenient === false && getDeclarationSyntax(nam, isAtRule, parentNam) == null)) {
+                : options.lenient === false && getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam) == null)) {
             if (tokens.length > 0) {
                 arena.spanLocation(name, name, tokens[tokens.length - 1]);
             }
@@ -58981,6 +60770,9 @@
         }
         return result;
     }
+    /**
+     * true if the token is an identifier, ignoring the case
+     */
     function isIdent(arena, token, name) {
         return (arena.dataTypes[token] === exports.EnumToken.IdenTokenType && arena.stringEqualsIgnoreCase(arena.stringValue[token], name));
     }
@@ -58994,6 +60786,9 @@
             (arena.dataTypes[tokens[0]] === exports.EnumToken.NotTokenType || isIdent(arena, tokens[0], "not")) &&
             (arena.dataTypes[tokens[1]] === exports.EnumToken.ParensTokenType || isFunctionType(arena.dataTypes[tokens[1]])));
     }
+    /**
+     * true if the tokens are `not all`
+     */
     function isNotAll(arena, tokens) {
         const list = tokens.length === 3 ? significantTokens(arena, tokens) : null;
         return list?.length === 2 && isIdent(arena, list[0], "not") && isIdent(arena, list[1], "all");
@@ -59202,10 +60997,16 @@
         arena.copyLocation(parens, range);
         return parens;
     }
+    /**
+     * true if the operator of the feature is `>` or `>=`
+     */
     function isLowerBound(arena, feature) {
         const operator = arena.dataTypes[arena.field(feature, exports.TokenField.Op)];
         return operator === exports.EnumToken.GtTokenType || operator === exports.EnumToken.GteTokenType;
     }
+    /**
+     * true if the operator of the feature is `<` or `<=`
+     */
     function isUpperBound(arena, feature) {
         const operator = arena.dataTypes[arena.field(feature, exports.TokenField.Op)];
         return operator === exports.EnumToken.LtTokenType || operator === exports.EnumToken.LteTokenType;
@@ -59383,6 +61184,9 @@
     // 'or' is not allowed outside of parentheses
     // https://drafts.csswg.org/mediaqueries/#error-handling
     // error recovery
+    /**
+     * parse and validate a list of media queries
+     */
     function parseMediaqueryList(arena, stream, options) {
         let matchCount = 0;
         const errors = [];
@@ -59990,6 +61794,9 @@
         };
     }
 
+    /**
+     * parse and validate the condition of `@supports`
+     */
     function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
         const operatorError = matchOperatorFunction(arena, stream, options);
         if (operatorError != null) {
@@ -60205,6 +62012,9 @@
         return { success, errors };
     }
 
+    /**
+     * parse and validate the prelude of `@import`
+     */
     function matchAtRuleImportSyntax(arena, atRule, stream, options) {
         let success = true;
         let index = 0;
@@ -60404,6 +62214,9 @@
         };
     }
 
+    /**
+     * parse and validate the condition of `@when` and `@else`
+     */
     function matchAtRuleWhenElseSyntax(arena, stream, context, options = {}) {
         const operatorError = matchOperatorFunction(arena, stream, options);
         if (operatorError != null) {
@@ -60524,6 +62337,9 @@
         return { success, errors };
     }
 
+    /**
+     * the tokens whose surrounding whitespace is removed
+     */
     const trimTokenSpace = new Set([
         exports.EnumToken.CommaTokenType,
         exports.EnumToken.DelimTokenType,
@@ -60535,6 +62351,9 @@
         exports.EnumToken.PipeTokenType,
         exports.EnumToken.ColonTokenType,
     ]);
+    /**
+     * the tokens whose following whitespace is removed
+     */
     const trimSpaceAfter = new Set([
         ...tokensfuncSet.values(),
         exports.EnumToken.ChildCombinatorTokenType,
@@ -60581,10 +62400,13 @@
         return tokens;
     }
 
+    /**
+     * parse and validate the prelude of `@container`
+     */
     function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
         let matchCount = 0;
         const errors = [];
-        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
+        const syntaxRules = getAtRuleSyntax(arena, arena.name[context]);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         const parts = [[]];
         const commas = [];
@@ -61079,8 +62901,11 @@
         };
     }
 
+    /**
+     * validate the prelude of an at-rule against its syntax
+     */
     function matchAtRuleSyntax(arena, atRule, stream, options) {
-        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[atRule]));
+        const syntaxRules = getAtRuleSyntax(arena, arena.name[atRule]);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         trimArray(arena, stream);
         if (syntax.length === 0) {
@@ -61090,8 +62915,11 @@
         return { success, errors };
     }
 
+    /**
+     * parse and validate the prelude of `@font-feature-values`
+     */
     function parseAtRuleFontFeatureValues(arena, stream, context, options = {}) {
-        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
+        const syntaxRules = getAtRuleSyntax(arena, arena.name[context]);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         trimArray(arena, stream);
         const { success, errors /* , ...all */ } = matchAllSyntaxes(arena, syntax, createValidationContext(arena, stream), options);
@@ -61174,6 +63002,9 @@
      * the at-rules whose prelude is a condition
      */
     const conditionalAtRules = new Set(["media", "supports", "container", "layer", "when", "else"]);
+    /**
+     * render a list of tokens
+     */
     function renderTokens(arena, tokens, options) {
         if (tokens == null || tokens.length === 0)
             return "";
@@ -61296,6 +63127,45 @@
         return length === 0 && tokenizer.isStreaming ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 64);
     }
     /**
+     * decode the escape sequences of the value of a token: an identifier, a function, a class, a hash or an unquoted url.
+     * the hash `#\\66 00` is the color `#f00`
+     * @param arena
+     * @param item
+     */
+    function decodeToken(arena, item) {
+        switch (arena.dataTypes[item]) {
+            case exports.EnumToken.UrlTokenTokenType:
+                arena.stringValue[item] = arena.internString(normalizeUrl(arena.resolveString(arena.stringValue[item])));
+                break;
+            case exports.EnumToken.HashTokenType: {
+                arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                const value = arena.resolveString(arena.stringValue[item]);
+                if (isHexColor(value)) {
+                    arena.dataTypes[item] = exports.EnumToken.ColorTokenType;
+                    arena.colorType[item] = exports.ColorType.HEX;
+                }
+                else if (value.includes("\\")) {
+                    // the id `#\\31 23` is the color `#123` in a declaration
+                    arena.hasEscapedHash = true;
+                }
+                break;
+            }
+            case exports.EnumToken.IdenTokenType:
+                arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                // the hyphens are escaped: `\\--foo` is `--foo`
+                if (arena.stringStartsWith(arena.stringValue[item], "--")) {
+                    arena.dataTypes[item] = exports.EnumToken.DashedIdenTokenType;
+                }
+                break;
+            case exports.EnumToken.DashedIdenTokenType:
+            case exports.EnumToken.FunctionTokenDefType:
+            case exports.EnumToken.CustomFunctionTokenDefType:
+            case exports.EnumToken.ClassSelectorTokenType:
+                arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                break;
+        }
+    }
+    /**
      * allocate the current tokenizer token in the arena
      * @param arena
      * @param tokenizer
@@ -61310,10 +63180,13 @@
             case 4 /* TokenValueField.Unit */:
                 arena.numericValue[item] = tokenizer.num;
                 arena.unit[item] = tokenizer.internValue(arena, sourceIndex);
+                if (tokenizer.escaped) {
+                    arena.unit[item] = arena.normalizeNameId(arena.unit[item]);
+                }
                 break;
             case 2 /* TokenValueField.Name */:
-                // the name of an at-rule: `@\\69mport` is `@import`
-                arena.name[item] = arena.normalizeNameId(tokenizer.internValue(arena, sourceIndex));
+                // the name of an at-rule: `@\\69mport` and `@IMPORT` are `@import`
+                arena.name[item] = arena.atRuleNameId(tokenizer.internValue(arena, sourceIndex));
                 break;
             case 1 /* TokenValueField.Number */:
                 arena.numericValue[item] = tokenizer.num;
@@ -61322,9 +63195,9 @@
                 // whitespace is always rendered as a single space: the text is not kept
                 if (tokenizer.typ !== exports.EnumToken.WhitespaceTokenType) {
                     arena.stringValue[item] = tokenizer.internValue(arena, sourceIndex);
-                    // the references of a custom property have the spelling of its declaration: `var(--f\\6fo)` is `var(--foo)`
-                    if (tokenizer.typ === exports.EnumToken.DashedIdenTokenType) {
-                        arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                    // `r\\65 d` is `red`
+                    if (tokenizer.escaped) {
+                        decodeToken(arena, item);
                     }
                 }
                 if (tokenizer.kin != null) {
@@ -61423,6 +63296,9 @@
             }
         }
     }
+    /**
+     * the tokens whose surrounding whitespace is not significant in a selector or a prelude
+     */
     const trimWhiteSpace = [
         exports.EnumToken.GtTokenType,
         exports.EnumToken.GteTokenType,
@@ -61462,6 +63338,9 @@
             type === exports.EnumToken.BadStringTokenType);
     }
     // new Map([["keyframes", EnumToken.KeyframesAtRuleNodeType]]);
+    /**
+     * the counter of the generated names
+     */
     let keyNameCounter = 0;
     /**
      * Short-scoped name generator.
@@ -61701,6 +63580,9 @@
         // if leading char is digit, prefix underscore (very rare)
         return (/^[0-9]/.test(result) ? "_" : "") + result;
     });
+    /**
+     * the scoped name of a css module name, see {@link generateScopedName}
+     */
     const generateSyncScopedName = memoize((localName, filePath, pattern, hashLength = 5) => {
         if (localName.startsWith("--")) {
             localName = localName.slice(2);
@@ -61812,6 +63694,7 @@
             isIdentColor(arena, token));
     }
     /**
+     * sort the visitors by node type, token type and event
      *
      * @param visitorsDef
      * @param errors
@@ -62041,6 +63924,9 @@
          * the error code: `ERR_CIRCULAR_IMPORT`
          */
         code = "ERR_CIRCULAR_IMPORT";
+        /**
+         * @param files the files of the import chain
+         */
         constructor(files) {
             super(`circular @import: ${files.join(" -> ")}`);
             this.name = "CircularImportError";
@@ -64352,6 +66238,9 @@
         }
         return result;
     }
+    /**
+     * parse the tokens of a statement and append the node to its parent. null when the statement is dropped
+     */
     function parseNode(arena, tokens, context, options, errors, stats, invalidNodes, parensMatch) {
         let i = 0;
         const contextType = arena.dataTypes[context];
@@ -64553,7 +66442,13 @@
      * its generation is the current one: the declarations are forgotten without clearing the arrays
      */
     let fastDeclarationNodes = new Int32Array(1024);
+    /**
+     * the generation of the rule that declared each property, by string id of the property
+     */
     let fastDeclarationGenerations = new Uint32Array(1024);
+    /**
+     * the generation of the rule being parsed: the tracked declarations are forgotten when it is incremented
+     */
     let fastGeneration = 1;
     /**
      * the `-ms-` aliases of the rule being parsed that are not renamed, by lowercase id of the standard property
@@ -64567,6 +66462,9 @@
      * the arena of the rule that has tracked declarations, null when no declaration is tracked
      */
     let fastDeclarationsArena = null;
+    /**
+     * the rule that has tracked declarations, 0 when no declaration is tracked
+     */
     let fastDeclarationsRule = 0;
     /**
      * forget the tracked declarations
@@ -64843,6 +66741,7 @@
         return true;
     }
     /**
+     * parse the tokens of an at-rule and append the node to its parent. null when the at-rule is dropped
      * @param arena
      * @param stream
      * @param context
@@ -64866,7 +66765,7 @@
         if (atRuleName.startsWith("-")) {
             atRuleName = lowercase(atRuleName.replace(/^-[a-z]+-/, ""));
         }
-        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + nam);
+        const syntaxRules = getAtRuleSyntax(arena, arena.name[atRule]);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         const blockAllowed = syntaxRules?.getBlockRules() != null;
         if (syntaxRules == null) {
@@ -65696,7 +67595,13 @@
             }
         }
     }
+    /**
+     * the deprecation notice of {@link parseDeclarations} is written once
+     */
     let parseDeclarationsWarned = false;
+    /**
+     * implementation of the overloads
+     */
     function parseDeclarations(first, second) {
         // `parseDeclarations(declaration)` and the deprecated `parseDeclarations(declaration, arena)`: the declaration first
         if (typeof first === "string" && arguments.length > 1 && !parseDeclarationsWarned) {
@@ -65791,6 +67696,9 @@
         }
         return parseAtRule(arena, tokens, context, { ...options, source }, errors, true);
     }
+    /**
+     * implementation of the overloads
+     */
     function parseString(...args) {
         // `parseString(src, ...)`: the tokens are allocated in a new arena
         const offset = typeof args[0] === "string" ? 0 : 1;
@@ -66068,7 +67976,7 @@
     /**
      * Version number
      */
-    const version = "2.6.0";
+    const version = "2.7.0";
 
     /**
      * Load file or url

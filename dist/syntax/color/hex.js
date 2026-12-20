@@ -2,13 +2,16 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { lowercase } from '../../parser/utils/text.js';
 import { ColorType } from '../../ast/types.js';
 import { COLORS_NAMES, NAMES_COLORS } from '../constants.js';
 
+/**
+ * the short form of a hex color: `#ff0000` is `#f00`
+ */
 function reduceHexValue(value) {
     if (value[0] !== "#") {
         value = COLORS_NAMES[lowercase(value)] ?? value;
@@ -29,6 +32,9 @@ function reduceHexValue(value) {
     }
     return named_color != null && named_color.length <= value.length ? named_color : value;
 }
+/**
+ * the long form of a hex color: `#f00` is `#ff0000`
+ */
 function expandHexValue(value) {
     if (value.length === 4) {
         return `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`;
@@ -38,6 +44,9 @@ function expandHexValue(value) {
     }
     return value;
 }
+/**
+ * create a hex color token
+ */
 function hexToken(arena, value) {
     value = reduceHexValue(value);
     return arena.createColor(value, value[0] === "#" ? ColorType.HEX : ColorType.LIT);

@@ -69,18 +69,45 @@ function pushValues(arena: AstArena, stack: number[], value: number, reverse: bo
  * children of a node are read when the next node is requested: the node may be modified by the caller
  */
 export class NodeWalker implements IterableIterator<AstNode | Token> {
+    /**
+     * ids of the nodes to visit, the next one is at the end
+     */
     private readonly stack: number[];
+    /**
+     * called for each node, its result controls the walk
+     */
     private readonly filter: WalkerFilter | null = null;
+    /**
+     * the nodes are visited from the last to the first
+     */
     private readonly reverse: boolean = false;
+    /**
+     * the children of the nodes are visited
+     */
     private readonly children: boolean = true;
+    /**
+     * the value tokens of the nodes are visited
+     */
     private readonly attributes: boolean = false;
     // iteration result, reused
+    /**
+     * the iteration result, reused by each call of {@link next}
+     */
     private readonly iteration: IteratorResult<number> = { done: false, value: 0 };
     // node returned by the last call of next(): its children are pushed by the next call
+    /**
+     * id of the node visited last
+     */
     private current: number = 0;
     // value returned by the filter for the current node
+    /**
+     * the result of the filter for the current node
+     */
     private option: WalkerOption = null;
 
+    /**
+     * see {@link AstArena.walk}
+     */
     constructor(
         private readonly arena: AstArena,
         node: AstNode | Token,
@@ -100,6 +127,9 @@ export class NodeWalker implements IterableIterator<AstNode | Token> {
         }
     }
 
+    /**
+     * the walker is its own iterator
+     */
     [Symbol.iterator](): this {
         return this;
     }
@@ -136,6 +166,9 @@ export class NodeWalker implements IterableIterator<AstNode | Token> {
         }
     }
 
+    /**
+     * the next node: the children of the current node are added to the stack first
+     */
     next(): IteratorResult<number> {
         const stack: number[] = this.stack;
         const filter: WalkerFilter | null = this.filter;
@@ -189,6 +222,9 @@ export class NodeWalker implements IterableIterator<AstNode | Token> {
         return { done: true, value: value as undefined };
     }
 
+    /**
+     * stop the walk with an error
+     */
     throw(error?: unknown): IteratorResult<number> {
         this.return();
 
@@ -201,18 +237,45 @@ export class NodeWalker implements IterableIterator<AstNode | Token> {
  * next token is requested: the token may be modified by the caller
  */
 export class ValueWalker implements IterableIterator<Token> {
+    /**
+     * ids of the tokens to visit, the next one is at the end
+     */
     private readonly stack: Token[] = [];
+    /**
+     * called for each token, its result controls the walk
+     */
     private readonly fn: WalkerValueFilter | null = null;
+    /**
+     * the tokens the filter is called for: a type, a list of types or a function. null for every token
+     */
     private readonly type: EnumToken | EnumToken[] | ((arena: AstArena, token: Token) => boolean) | null = null;
+    /**
+     * when the filter is called: before or after the tokens nested in the token
+     */
     private readonly eventType: WalkerEvent = WalkerEvent.Enter;
+    /**
+     * the tokens are visited from the last to the first
+     */
     private readonly reverse: boolean;
     // iteration result, reused
+    /**
+     * the iteration result, reused by each call of {@link next}
+     */
     private readonly iteration: IteratorResult<Token> = { done: false, value: 0 };
     // token returned by the last call of next(): its children are visited by the next call
+    /**
+     * id of the token visited last
+     */
     private current: Token = 0;
     // value returned by the filter for the current token
+    /**
+     * the result of the filter for the current token
+     */
     private option: WalkerOption | Token[] = null;
 
+    /**
+     * see {@link AstArena.walkValues}
+     */
     constructor(
         private readonly arena: AstArena,
         tokens: Token | Token[],
@@ -244,6 +307,9 @@ export class ValueWalker implements IterableIterator<Token> {
         }
     }
 
+    /**
+     * the walker is its own iterator
+     */
     [Symbol.iterator](): this {
         return this;
     }
@@ -299,6 +365,9 @@ export class ValueWalker implements IterableIterator<Token> {
         }
     }
 
+    /**
+     * the next token: the tokens nested in the current token are added to the stack first
+     */
     next(): IteratorResult<Token> {
         const stack: Token[] = this.stack;
 
@@ -350,6 +419,9 @@ export class ValueWalker implements IterableIterator<Token> {
         return { done: true, value: value as undefined };
     }
 
+    /**
+     * stop the walk with an error
+     */
     throw(error?: unknown): IteratorResult<Token> {
         this.return();
 

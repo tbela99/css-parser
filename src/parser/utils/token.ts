@@ -3,6 +3,9 @@ import { EnumToken } from "../../ast/types.ts";
 import { tokensfuncSet } from "../../syntax/constants.ts";
 import type { AstArena } from "../../ast/arena.ts";
 
+/**
+ * the tokens whose surrounding whitespace is removed
+ */
 const trimTokenSpace: Set<EnumToken> = new Set([
     EnumToken.CommaTokenType,
     EnumToken.DelimTokenType,
@@ -14,6 +17,9 @@ const trimTokenSpace: Set<EnumToken> = new Set([
     EnumToken.PipeTokenType,
     EnumToken.ColonTokenType,
 ]);
+/**
+ * the tokens whose following whitespace is removed
+ */
 const trimSpaceAfter: Set<EnumToken> = new Set([
     ...tokensfuncSet.values(),
     EnumToken.ChildCombinatorTokenType,

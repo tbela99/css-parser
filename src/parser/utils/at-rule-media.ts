@@ -25,6 +25,9 @@ import { matchOperatorFunction } from "./at-rule-generic.ts";
 // https://drafts.csswg.org/mediaqueries/#error-handling
 // error recovery
 
+/**
+ * parse and validate a list of media queries
+ */
 export function parseMediaqueryList(
     arena: AstArena,
     stream: Token[],

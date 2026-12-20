@@ -1,7 +1,16 @@
 // from https://github.com/Rich-Harris/vlq/tree/master
 // credit: Rich Harris
+/**
+ * the base64 characters, by value
+ */
 const integer_to_char: { [key: number]: string } = {};
+/**
+ * the values of the base64 characters
+ */
 const char_to_integer: { [key: string]: number } = {};
+/**
+ * the value of the next base64 character
+ */
 let i = 0;
 
 for (const char of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") {
@@ -48,6 +57,7 @@ export function decode(str: string) {
 }
 
 /**
+ * encode integers to base64 VLQ, the encoding of the source map mappings
  *
  * @param value
  * @returns
@@ -66,6 +76,7 @@ export function encode(value: number[]) {
 }
 
 /**
+ * encode an integer to base64 VLQ
  *
  * @param num
  * @returns

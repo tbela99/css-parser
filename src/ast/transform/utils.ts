@@ -456,6 +456,9 @@ export function toZero(matrix: Matrix): Matrix {
 }
 
 // https://drafts.csswg.org/css-transforms-1/#2d-matrix
+/**
+ * true if the matrix is a 2d transform: it can be written with `matrix()`
+ */
 export function is2DMatrix(matrix: Matrix): boolean {
     // m13,m14,  m23, m24, m31, m32, m34, m43 are all 0
     return (

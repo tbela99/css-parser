@@ -35,16 +35,40 @@ export enum ColorStatus {
  * the channel keywords of the relative color syntax (`rgb(from red r g b)`)
  */
 interface ChannelSyntax {
+    /**
+     * the number of channels
+     */
     channels: number;
+    /**
+     * the index of the hue, -1 when there is none
+     */
     hue: number;
+    /**
+     * the channel keywords of the relative color syntax
+     */
     keywords: string[];
     // the number of channels is a minimum: `color(--custom 1 2 3 4)`
+    /**
+     * the number of channels is a minimum
+     */
     variadic?: boolean;
 }
 
+/**
+ * the arguments of `rgb()` and `rgba()`
+ */
 const rgbSyntax: ChannelSyntax = { channels: 3, hue: -1, keywords: ["r", "g", "b"] };
+/**
+ * the arguments of `hsl()` and `hsla()`
+ */
 const hslSyntax: ChannelSyntax = { channels: 3, hue: 0, keywords: ["h", "s", "l"] };
+/**
+ * the arguments of `lab()` and `oklab()`
+ */
 const labSyntax: ChannelSyntax = { channels: 3, hue: -1, keywords: ["l", "a", "b"] };
+/**
+ * the arguments of `lch()` and `oklch()`
+ */
 const lchSyntax: ChannelSyntax = { channels: 3, hue: 2, keywords: ["l", "c", "h"] };
 
 /**
@@ -182,6 +206,9 @@ function isChannel(arena: AstArena, token: Token, hue: boolean, keywords: string
  * an error in the arguments of a color, see {@link checkColorArguments}
  */
 interface ArgumentError {
+    /**
+     * the reason why the arguments are not valid
+     */
     message: string;
     /**
      * the token that is not valid: an argument, the operand of a math function whose type is incompatible, the first

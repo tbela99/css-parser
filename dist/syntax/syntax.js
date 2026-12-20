@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { TokenField } from '../ast/arena.js';
@@ -24,12 +24,33 @@ import { colorTypeOf, isHdrColor } from './color/utils/color-type.js';
 // https://www.w3.org/TR/CSS21/syndata.html#syntax
 // https://www.w3.org/TR/2021/CRD-css-syntax-3-20211224/#typedef-ident-token
 // '\\'
+/**
+ * the backslash
+ */
 const REVERSE_SOLIDUS = 0x5c;
+/**
+ * the units of `<flex>`
+ */
 const flexUnits = ["fr"];
+/**
+ * the units of `<frequency>`
+ */
 const frequencyUnits = ["Hz", "kHz"];
+/**
+ * the units of `<time>`
+ */
 const timeUnits = ["ms", "s"];
+/**
+ * the units of `<angle>`
+ */
 const angleUnits = ["rad", "turn", "deg", "grad"];
+/**
+ * the units of `<resolution>`
+ */
 const resolutionUnits = ["dpi", "dpcm", "dppx", "x"];
+/**
+ * the units of `<length>`
+ */
 const dimensionUnits = [
     "cap",
     "ch",
@@ -83,6 +104,9 @@ const dimensionUnits = [
 ];
 // renamed standard properties: the legacy name aliases of webref that are not vendor prefixed (see scripts/webref.ts),
 // updated manually. the vendor prefixed aliases are not renamed: they use the syntax of the standard property (alias)
+/**
+ * the standard name of the legacy properties
+ */
 const renamedStandardProperties = new Map([
     ["color-adjust", "print-color-adjust"],
     ["font-stretch", "font-width"],
@@ -93,10 +117,16 @@ const renamedStandardProperties = new Map([
 ]);
 // the keywords of the renamed Internet Explorer 10 flexbox properties: `-ms-flex-pack: justify` is
 // `justify-content: space-between`. the other keywords are the same
+/**
+ * the standard keywords of `-ms-flex-align`
+ */
 const flexAlignValues = new Map([
     ["start", "flex-start"],
     ["end", "flex-end"],
 ]);
+/**
+ * the standard keywords of `-ms-flex-pack`
+ */
 const flexPackValues = new Map([
     ["start", "flex-start"],
     ["end", "flex-end"],
@@ -239,10 +269,25 @@ function findUnknownUnitToken(arena, token) {
  * the units of each dimension, lower case: the units are case-insensitive (`Q`, `Hz`, `kHz`)
  */
 const lengthUnitSet = new Set(dimensionUnits.map((unit) => unit.toLowerCase()));
+/**
+ * the units of `<resolution>`, in lowercase
+ */
 const resolutionUnitSet = new Set(resolutionUnits.map((unit) => unit.toLowerCase()));
+/**
+ * the units of `<angle>`, in lowercase
+ */
 const angleUnitSet = new Set(angleUnits.map((unit) => unit.toLowerCase()));
+/**
+ * the units of `<time>`, in lowercase
+ */
 const timeUnitSet = new Set(timeUnits.map((unit) => unit.toLowerCase()));
+/**
+ * the units of `<frequency>`, in lowercase
+ */
 const frequencyUnitSet = new Set(frequencyUnits.map((unit) => unit.toLowerCase()));
+/**
+ * the units of `<flex>`, in lowercase
+ */
 const flexUnitSet = new Set(flexUnits.map((unit) => unit.toLowerCase()));
 /**
  * true if the unit is a length unit
@@ -286,6 +331,9 @@ function isFrequencyUnit(unit) {
 function isFlexUnit(unit) {
     return flexUnitSet.has(lowercase(unit));
 }
+/**
+ * true if the unit is a length unit
+ */
 function isLength(arena, dimension) {
     return arena.unit[dimension] !== 0 && isLengthUnit(arena.resolveString(arena.unit[dimension]));
 }
@@ -530,6 +578,9 @@ function filterChildren(arena, token, types) {
     }
     return children;
 }
+/**
+ * the keywords of the arguments of the color functions
+ */
 const colorKeywords = ["in", "hue", "from", "alpha", "none", "shorter", "longer", "increasing", "decreasing"];
 /**
  * true if the token is a valid color that can be converted by {@link convertColor}. a color that is valid but cannot be
@@ -1094,22 +1145,37 @@ function parseColor(arena, token) {
     }
     return token;
 }
+/**
+ * true if the code point is an ascii letter
+ */
 function isLetter(codepoint) {
     // lowercase
     return ((codepoint >= 0x61 && codepoint <= 0x7a) ||
         // uppercase
         (codepoint >= 0x41 && codepoint <= 0x5a));
 }
+/**
+ * true if the code point is not an ascii character
+ */
 function isNonAscii(codepoint) {
     return codepoint >= 0x80;
 }
+/**
+ * true if the code point can start an identifier
+ */
 function isIdentStart(codepoint) {
     // _
     return codepoint === 0x5f || isLetter(codepoint) || isNonAscii(codepoint) || codepoint === REVERSE_SOLIDUS;
 }
+/**
+ * true if the code point is an ascii digit
+ */
 function isDigit(codepoint) {
     return codepoint >= 0x30 && codepoint <= 0x39;
 }
+/**
+ * true if the code point is allowed in an identifier
+ */
 function isIdentCodepoint(codepoint) {
     // -
     return codepoint === 0x2d || isDigit(codepoint) || isIdentStart(codepoint);
@@ -1138,14 +1204,27 @@ function escapeEnd(codeAt, position) {
     return end;
 }
 /**
- * {@link escapeEnd} in a list of code units. the tokenizer and the selector scanners call it instead of creating the
- * function: a function that contains a closure keeps its variables in a context, which is slower even when the closure is
- * not created
+ * {@link escapeEnd} in a list of code units. the code units are read without a function: the tokenizer and the selector
+ * scanners do not allocate a closure for each escape
  * @param codes
  * @param position the index of the backslash
  */
 function escapeEndInCodes(codes, position) {
-    return escapeEnd((index) => codes[index], position);
+    let end = position + 1;
+    if (!isHexDigit(codes[end])) {
+        return end;
+    }
+    while (end - position < 6 && isHexDigit(codes[end + 1])) {
+        end++;
+    }
+    if (isWhiteSpace(codes[end + 1])) {
+        end++;
+        // \r\n is a single whitespace
+        if (codes[end] === 0xd && codes[end + 1] === 0xa) {
+            end++;
+        }
+    }
+    return end;
 }
 /**
  * {@link escapeEnd} in a string, see {@link escapeEndInCodes}
@@ -1156,55 +1235,153 @@ function escapeEndInString(str, position) {
     return escapeEnd((index) => str.charCodeAt(index), position);
 }
 /**
- * decode the escapes of a property or at-rule name: `\\63olor` is `color`. the case is kept. a character that is not
- * allowed in an identifier stays escaped: the name is valid css, `--a\\3a b` is `--a\\:b`
- * @param name a name that contains a backslash
+ * index of the last code unit of the escape decoded by {@link decodeEscape}
+ */
+let decodedEnd = 0;
+/**
+ * the character of an escape: U+FFFD for the surrogates and the values out of range. the end of the escape is
+ * {@link decodedEnd}
+ * @param str
+ * @param position the index of the backslash
+ */
+function decodeEscape(str, position) {
+    let codepoint = str.codePointAt(position + 1);
+    if (!isHexDigit(codepoint)) {
+        decodedEnd = position + (codepoint > 0xffff ? 2 : 1);
+        return codepoint;
+    }
+    let end = position + 1;
+    codepoint = 0;
+    // no string is created
+    for (let code; end < position + 7 && isHexDigit((code = str.charCodeAt(end))); end++) {
+        codepoint = codepoint * 16 + (code <= 0x39 ? code - 0x30 : (code | 0x20) - 0x57);
+    }
+    // the whitespace that ends the escape, \r\n is a single whitespace
+    if (isWhiteSpace(str.charCodeAt(end))) {
+        end += str.charCodeAt(end) === 0xd && str.charCodeAt(end + 1) === 0xa ? 2 : 1;
+    }
+    decodedEnd = end - 1;
+    return (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff ? 0xfffd : codepoint;
+}
+/**
+ * true if an escaped character is not decoded: the control characters, the tab and the new lines (U+2028 and U+2029 are
+ * new lines of the tokenizer)
+ * @param codepoint
+ */
+function isEscapeKept(codepoint) {
+    return (codepoint < 0x20 ||
+        (codepoint >= 0x7f && codepoint <= 0x9f) ||
+        codepoint === 0x2028 ||
+        codepoint === 0x2029);
+}
+/**
+ * decode the escapes of a name: `\\63olor` is `color`. the case is kept. the characters that are not printable stay
+ * escaped (see {@link isEscapeKept}), and a delimiter is written with a backslash: the name is valid css, `--a\\3a b` is
+ * `--a\\:b`
+ * @param name a name that contains a backslash. a class or a hash starts with `.` or `#`
  */
 function normalizeName(name) {
+    const first = name.charCodeAt(0);
+    // `.`, `#`
+    if (first === 0x2e || first === 0x23) {
+        return name.charAt(0) + normalizeName(name.slice(1));
+    }
     let result = "";
+    // the result ends with the hexadecimal digits of an escape
+    let hexadecimal = false;
     for (let i = 0; i < name.length; i++) {
-        if (name.charCodeAt(i) !== REVERSE_SOLIDUS || i + 1 === name.length) {
-            // `\\-1` is not the number `-1`
-            result += result === "-" && isDigit(name.charCodeAt(i)) ? `\\3${name.charAt(i)} ` : name.charAt(i);
+        let codepoint = name.charCodeAt(i);
+        let escaped = false;
+        if (codepoint === REVERSE_SOLIDUS && i + 1 < name.length) {
+            escaped = true;
+            codepoint = decodeEscape(name, i);
+            i = decodedEnd;
+        }
+        if (
+        // `\\-1` is not the number `-1`
+        (isDigit(codepoint) && (result === "-" || (escaped && result === ""))) ||
+            (escaped && isEscapeKept(codepoint))) {
+            result += "\\" + codepoint.toString(16);
+            hexadecimal = true;
             continue;
         }
-        const end = escapeEndInString(name, i);
-        let codepoint = name.codePointAt(i + 1);
-        if (isHexDigit(codepoint)) {
-            codepoint = parseInt(name.slice(i + 1, end + 1), 16);
-            // null, the surrogates and the values out of range
-            if (codepoint === 0 || (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff) {
-                codepoint = 0xfffd;
-            }
-            i = end;
+        if (escaped &&
+            (codepoint === REVERSE_SOLIDUS ||
+                !isIdentCodepoint(codepoint) ||
+                // a hyphen is not an identifier
+                (codepoint === 0x2d && result === "" && i === name.length - 1))) {
+            result += "\\";
         }
-        else {
-            i += codepoint > 0xffff ? 2 : 1;
+        else if (hexadecimal && isHexDigit(codepoint)) {
+            // the space ends the escape
+            result += " ";
         }
-        if (codepoint < 0x20 ||
-            codepoint === 0x7f ||
-            // the new lines of the tokenizer
-            codepoint === 0x2028 ||
-            codepoint === 0x2029 ||
-            // an identifier does not start with a digit, or with a hyphen and a digit
-            (isDigit(codepoint) && (result === "" || result === "-"))) {
-            result += "\\" + codepoint.toString(16) + " ";
+        result += escaped ? String.fromCodePoint(codepoint) : name.charAt(i);
+        hexadecimal = false;
+    }
+    // the whitespace that ends the last escape of the name is kept: what follows the name is not known
+    return hexadecimal && isWhiteSpace(name.charCodeAt(name.length - 1)) ? result + " " : result;
+}
+/**
+ * true if a character is always escaped in an unquoted url: the space, the quotes, the parentheses and the backslash
+ * @param codepoint
+ */
+function isUrlDelimiter(codepoint) {
+    return (codepoint === 0x20 ||
+        codepoint === 0x22 ||
+        codepoint === 0x27 ||
+        codepoint === 0x28 ||
+        codepoint === 0x29 ||
+        codepoint === REVERSE_SOLIDUS);
+}
+/**
+ * decode the escapes of an unquoted url: `\\61.png` is `a.png`. a character that is not allowed in an unquoted url stays
+ * escaped: `a\\29 b.png` is `a\\)b.png`
+ * @param url an url that contains a backslash
+ */
+function normalizeUrl(url) {
+    let result = "";
+    let hexadecimal = false;
+    for (let i = 0; i < url.length; i++) {
+        let next = url.indexOf("\\", i);
+        // a backslash that ends the url is not an escape
+        if (next === -1 || next === url.length - 1) {
+            next = url.length;
         }
-        else if (codepoint === REVERSE_SOLIDUS ||
-            !isIdentCodepoint(codepoint) ||
-            // a hyphen is not an identifier
-            (codepoint === 0x2d && result === "" && i === name.length - 1)) {
-            result += "\\" + String.fromCodePoint(codepoint);
+        // the characters before the next escape: a data url may be long
+        if (next > i) {
+            result += (hexadecimal && isHexDigit(url.charCodeAt(i)) ? " " : "") + url.slice(i, next);
+            hexadecimal = false;
+            i = next - 1;
+            continue;
         }
-        else {
-            result += String.fromCodePoint(codepoint);
+        const codepoint = decodeEscape(url, i);
+        i = decodedEnd;
+        if (isEscapeKept(codepoint)) {
+            result += "\\" + codepoint.toString(16);
+            hexadecimal = true;
+            continue;
         }
+        if (isUrlDelimiter(codepoint)) {
+            result += "\\";
+        }
+        else if (hexadecimal && isHexDigit(codepoint)) {
+            result += " ";
+        }
+        result += String.fromCodePoint(codepoint);
+        hexadecimal = false;
     }
     return result;
 }
+/**
+ * true if the code point is a hexadecimal digit
+ */
 function isHexDigit(codepoint) {
     return (isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66));
 }
+/**
+ * true if the name is an identifier
+ */
 const isIdent = memoize(function (name) {
     const j = name.length - 1;
     let i = 0;
@@ -1256,6 +1433,9 @@ const isIdent = memoize(function (name) {
     }
     return true;
 });
+/**
+ * true if the code point is not allowed in an unquoted url
+ */
 function isNonPrintable(codepoint) {
     // null -> backspace
     return ((codepoint >= 0 && codepoint <= 0x8) ||
@@ -1303,11 +1483,17 @@ function isNonPrintable(codepoint) {
 //
 //     return i == str.length;
 // }
+/**
+ * true if the name is a pseudo class or a pseudo element: `:name`, `::name`, `:name(`
+ */
 function isPseudo(name) {
     return (name.charAt(0) === ":" &&
         ((name.endsWith("(") && isIdent(name.charAt(1) === ":" ? name.slice(2, -1) : name.slice(1, -1))) ||
             isIdent(name.charAt(1) === ":" ? name.slice(2) : name.slice(1))));
 }
+/**
+ * true if the name starts like an id selector: `#` and the start of an identifier
+ */
 function isHash(name) {
     return name.charAt(0) === "#" && isIdentStart(name.charCodeAt(1));
 }
@@ -1399,6 +1585,9 @@ function isHash(name) {
 // export function isPercentage(name: string) {
 //     return name.endsWith("%") && isNumber(name.slice(0, -1));
 // }
+/**
+ * parse a dimension: its type, its value and its unit. null when it is not a dimension
+ */
 function parseDimension(name) {
     let index = name.length;
     while (index--) {
@@ -1441,33 +1630,25 @@ function parseDimension(name) {
     }
     return dimension;
 }
-// export function isHexColor(name: string): boolean {
-//     if (name.charAt(0) != "#" || ![4, 5, 7, 9].includes(name.length)) {
-//         return false;
-//     }
-//
-//     for (let chr of name.slice(1)) {
-//         let codepoint: number = chr.charCodeAt(0) as number;
-//
-//         if (
-//             !isDigit(codepoint) &&
-//             // A-F
-//             !(codepoint >= 0x41 && codepoint <= 0x46) &&
-//             // a-f
-//             !(codepoint >= 0x61 && codepoint <= 0x66)
-//         ) {
-//             return false;
-//         }
-//     }
-//
-//     return true;
-// }
+/**
+ * true if the value is a hex color: `#` and 3, 4, 6 or 8 hexadecimal digits
+ * @param value
+ */
+function isHexColor(value) {
+    return /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(value);
+}
+/**
+ * true if the name is the start of a function: `foo(`
+ */
 function isFunction(name) {
     return name.endsWith("(") && isIdent(name.slice(0, -1));
 }
 // export function isAtKeyword(name: string): boolean {
 //     return name.charCodeAt(0) == 0x40 && isIdent(name.slice(1));
 // }
+/**
+ * true if the code point is a new line
+ */
 function isNewLine(codepoint) {
     // \n \r \f \v
     return (codepoint === 0xa ||
@@ -1477,6 +1658,9 @@ function isNewLine(codepoint) {
         codepoint === 0x2028 ||
         codepoint === 0x2029);
 }
+/**
+ * true if the code point is a whitespace
+ */
 function isWhiteSpace(codepoint) {
     return (codepoint === 0x9 ||
         codepoint === 0x20 ||
@@ -1628,12 +1812,18 @@ function stripLeadingZero(val) {
     }
     return val;
 }
+/**
+ * round a number, a number that is almost zero is zero
+ */
 function toPrecisionValue(value, precision = colorPrecision) {
     const div = precision === colorPrecision ? colorPrecisionFactor : Math.pow(10, precision);
     // @ts-ignore
     value = Math.round(value * div) / div;
     return -epsilon < value && value < epsilon ? 0 : value;
 }
+/**
+ * round an angle. it is reduced to one turn when `correctValue` is true
+ */
 function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true) {
     angle = toPrecisionValue(angle, precision);
     if (correctValue && Math.abs(angle) >= 360) {
@@ -1645,4 +1835,4 @@ function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true
     return angle;
 }
 
-export { angleUnits, dimensionUnits, escapeEnd, escapeEndInCodes, escapeEndInString, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isFlexUnit, isFrequencyUnit, isFunction, isHash, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isValidColor, isWhiteSpace, legacyFlexboxValues, length2Px, minifyHdrNumber, minifyNumber, normalizeName, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardNames, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };
+export { angleUnits, dimensionUnits, escapeEnd, escapeEndInCodes, escapeEndInString, findUnknownUnit, flexUnits, frequencyUnits, getColorStatus, isAngleUnit, isColor, isColorName, isDigit, isEscapeKept, isFlexUnit, isFrequencyUnit, isFunction, isHash, isHexColor, isIdent, isIdentCodepoint, isIdentColor, isIdentStart, isKnownUnit, isLength, isLengthUnit, isLetter, isNewLine, isNonPrintable, isPolarColorspace, isPseudo, isRectangularOrthogonalColorspace, isResolutionUnit, isTimeUnit, isUrlDelimiter, isValidColor, isWhiteSpace, legacyFlexboxValues, length2Px, minifyHdrNumber, minifyNumber, normalizeName, normalizeUrl, parseColor, parseDimension, reduceColorStops, reduceConicColorStops, reducegradientBackgroundPosition, renamedPrefixedProperties, renamedStandardNames, renamedStandardProperties, resolutionUnits, timeUnits, toPrecisionAngle, toPrecisionValue };

@@ -6,6 +6,9 @@ import { getNumber } from "./color.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
 import { colorRange } from "../constants.ts";
 
+/**
+ * create an `oklab()` token
+ */
 export function oklabToken(arena: AstArena, values: number[]): Token | null {
     const chi: Token[] = <Token[]>[
         arena.createToken(EnumToken.NumberTokenType, values[0]),
@@ -23,6 +26,9 @@ export function oklabToken(arena: AstArena, values: number[]): Token | null {
     return arena.createColor("oklab", ColorType.OKLAB, chi);
 }
 
+/**
+ * the channels of an `oklab()` token, null when one is not a number
+ */
 export function getOKLABComponents(arena: AstArena, token: Token): number[] | null {
     const components: Token[] | null = getColorComponents(arena, token);
 

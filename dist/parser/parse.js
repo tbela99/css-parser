@@ -2,13 +2,13 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
-import { isIdentColor, parseColor, isValidColor, findUnknownUnit, renamedPrefixedProperties, renamedStandardNames } from '../syntax/syntax.js';
+import { isIdentColor, parseColor, isValidColor, isHexColor, normalizeUrl, findUnknownUnit, renamedPrefixedProperties, renamedStandardNames } from '../syntax/syntax.js';
 import { camelize, equalsIgnoreCase, dasherize, lowercase } from './utils/text.js';
 import { renderValue } from '../printer/render.js';
-import { EnumToken, Features, EnumAstNodeStatus, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, WalkerEvent } from '../ast/types.js';
+import { EnumToken, Features, EnumAstNodeStatus, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, WalkerEvent, ColorType } from '../ast/types.js';
 import { minify, mergeRules } from '../ast/minify.js';
 import { resolveFeatures } from './feature-options.js';
 import { Tokenizer, createParseInfo } from './tokenize.js';
@@ -20,9 +20,8 @@ import { aliasColorSpace } from '../syntax/color/utils/color-type.js';
 import { hashAlgorithms, syncHash, hash } from './utils/hash.js';
 import { parseSelector, parseScopeSelector } from './utils/selector.js';
 import { checkColor, parseDeclaration } from './utils/declaration.js';
-import { getSyntaxRule } from '../validation/config.js';
+import { getAtRuleSyntax } from '../validation/config.js';
 import { matchSelectorSyntax, trimArray, matchAllSyntaxes, createValidationContext } from '../validation/match.js';
-import { ValidationSyntaxGroupEnum } from '../validation/parser/typedef.js';
 import { matchAtRuleImportSyntax } from './utils/at-rule-import.js';
 import { matchAtRuleWhenElseSyntax } from './utils/at-rule-when-else.js';
 import { parseAtRuleSupportSyntax } from './utils/at-rule-support.js';
@@ -115,6 +114,9 @@ const animationKeywords = new Set([
  * the at-rules whose prelude is a condition
  */
 const conditionalAtRules = new Set(["media", "supports", "container", "layer", "when", "else"]);
+/**
+ * render a list of tokens
+ */
 function renderTokens(arena, tokens, options) {
     if (tokens == null || tokens.length === 0)
         return "";
@@ -237,6 +239,45 @@ function arenaCapacity(tokenizer) {
     return length === 0 && tokenizer.isStreaming ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 64);
 }
 /**
+ * decode the escape sequences of the value of a token: an identifier, a function, a class, a hash or an unquoted url.
+ * the hash `#\\66 00` is the color `#f00`
+ * @param arena
+ * @param item
+ */
+function decodeToken(arena, item) {
+    switch (arena.dataTypes[item]) {
+        case EnumToken.UrlTokenTokenType:
+            arena.stringValue[item] = arena.internString(normalizeUrl(arena.resolveString(arena.stringValue[item])));
+            break;
+        case EnumToken.HashTokenType: {
+            arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+            const value = arena.resolveString(arena.stringValue[item]);
+            if (isHexColor(value)) {
+                arena.dataTypes[item] = EnumToken.ColorTokenType;
+                arena.colorType[item] = ColorType.HEX;
+            }
+            else if (value.includes("\\")) {
+                // the id `#\\31 23` is the color `#123` in a declaration
+                arena.hasEscapedHash = true;
+            }
+            break;
+        }
+        case EnumToken.IdenTokenType:
+            arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+            // the hyphens are escaped: `\\--foo` is `--foo`
+            if (arena.stringStartsWith(arena.stringValue[item], "--")) {
+                arena.dataTypes[item] = EnumToken.DashedIdenTokenType;
+            }
+            break;
+        case EnumToken.DashedIdenTokenType:
+        case EnumToken.FunctionTokenDefType:
+        case EnumToken.CustomFunctionTokenDefType:
+        case EnumToken.ClassSelectorTokenType:
+            arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+            break;
+    }
+}
+/**
  * allocate the current tokenizer token in the arena
  * @param arena
  * @param tokenizer
@@ -251,10 +292,13 @@ function allocateToken(arena, tokenizer, sourceIndex) {
         case 4 /* TokenValueField.Unit */:
             arena.numericValue[item] = tokenizer.num;
             arena.unit[item] = tokenizer.internValue(arena, sourceIndex);
+            if (tokenizer.escaped) {
+                arena.unit[item] = arena.normalizeNameId(arena.unit[item]);
+            }
             break;
         case 2 /* TokenValueField.Name */:
-            // the name of an at-rule: `@\\69mport` is `@import`
-            arena.name[item] = arena.normalizeNameId(tokenizer.internValue(arena, sourceIndex));
+            // the name of an at-rule: `@\\69mport` and `@IMPORT` are `@import`
+            arena.name[item] = arena.atRuleNameId(tokenizer.internValue(arena, sourceIndex));
             break;
         case 1 /* TokenValueField.Number */:
             arena.numericValue[item] = tokenizer.num;
@@ -263,9 +307,9 @@ function allocateToken(arena, tokenizer, sourceIndex) {
             // whitespace is always rendered as a single space: the text is not kept
             if (tokenizer.typ !== EnumToken.WhitespaceTokenType) {
                 arena.stringValue[item] = tokenizer.internValue(arena, sourceIndex);
-                // the references of a custom property have the spelling of its declaration: `var(--f\\6fo)` is `var(--foo)`
-                if (tokenizer.typ === EnumToken.DashedIdenTokenType) {
-                    arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                // `r\\65 d` is `red`
+                if (tokenizer.escaped) {
+                    decodeToken(arena, item);
                 }
             }
             if (tokenizer.kin != null) {
@@ -364,6 +408,9 @@ function recycleStatementTokens(arena, tokens, errors, errorStart, invalidNodes,
         }
     }
 }
+/**
+ * the tokens whose surrounding whitespace is not significant in a selector or a prelude
+ */
 const trimWhiteSpace = [
     EnumToken.GtTokenType,
     EnumToken.GteTokenType,
@@ -403,6 +450,9 @@ function isBadToken(type) {
         type === EnumToken.BadStringTokenType);
 }
 // new Map([["keyframes", EnumToken.KeyframesAtRuleNodeType]]);
+/**
+ * the counter of the generated names
+ */
 let keyNameCounter = 0;
 /**
  * Short-scoped name generator.
@@ -642,6 +692,9 @@ const generateScopedName = memoize(async (localName, filePath, pattern, hashLeng
     // if leading char is digit, prefix underscore (very rare)
     return (/^[0-9]/.test(result) ? "_" : "") + result;
 });
+/**
+ * the scoped name of a css module name, see {@link generateScopedName}
+ */
 const generateSyncScopedName = memoize((localName, filePath, pattern, hashLength = 5) => {
     if (localName.startsWith("--")) {
         localName = localName.slice(2);
@@ -753,6 +806,7 @@ function composedNames(arena, composes) {
         isIdentColor(arena, token));
 }
 /**
+ * sort the visitors by node type, token type and event
  *
  * @param visitorsDef
  * @param errors
@@ -982,6 +1036,9 @@ class CircularImportError extends Error {
      * the error code: `ERR_CIRCULAR_IMPORT`
      */
     code = "ERR_CIRCULAR_IMPORT";
+    /**
+     * @param files the files of the import chain
+     */
     constructor(files) {
         super(`circular @import: ${files.join(" -> ")}`);
         this.name = "CircularImportError";
@@ -3293,6 +3350,9 @@ async function doParse(iter, options = {}) {
     }
     return result;
 }
+/**
+ * parse the tokens of a statement and append the node to its parent. null when the statement is dropped
+ */
 function parseNode(arena, tokens, context, options, errors, stats, invalidNodes, parensMatch) {
     let i = 0;
     const contextType = arena.dataTypes[context];
@@ -3494,7 +3554,13 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes,
  * its generation is the current one: the declarations are forgotten without clearing the arrays
  */
 let fastDeclarationNodes = new Int32Array(1024);
+/**
+ * the generation of the rule that declared each property, by string id of the property
+ */
 let fastDeclarationGenerations = new Uint32Array(1024);
+/**
+ * the generation of the rule being parsed: the tracked declarations are forgotten when it is incremented
+ */
 let fastGeneration = 1;
 /**
  * the `-ms-` aliases of the rule being parsed that are not renamed, by lowercase id of the standard property
@@ -3508,6 +3574,9 @@ const msStandards = new Set();
  * the arena of the rule that has tracked declarations, null when no declaration is tracked
  */
 let fastDeclarationsArena = null;
+/**
+ * the rule that has tracked declarations, 0 when no declaration is tracked
+ */
 let fastDeclarationsRule = 0;
 /**
  * forget the tracked declarations
@@ -3784,6 +3853,7 @@ function isMixinScope(arena, node) {
     return true;
 }
 /**
+ * parse the tokens of an at-rule and append the node to its parent. null when the at-rule is dropped
  * @param arena
  * @param stream
  * @param context
@@ -3807,7 +3877,7 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
     if (atRuleName.startsWith("-")) {
         atRuleName = lowercase(atRuleName.replace(/^-[a-z]+-/, ""));
     }
-    const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + nam);
+    const syntaxRules = getAtRuleSyntax(arena, arena.name[atRule]);
     const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
     const blockAllowed = syntaxRules?.getBlockRules() != null;
     if (syntaxRules == null) {
@@ -4637,7 +4707,13 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
         }
     }
 }
+/**
+ * the deprecation notice of {@link parseDeclarations} is written once
+ */
 let parseDeclarationsWarned = false;
+/**
+ * implementation of the overloads
+ */
 function parseDeclarations(first, second) {
     // `parseDeclarations(declaration)` and the deprecated `parseDeclarations(declaration, arena)`: the declaration first
     if (typeof first === "string" && arguments.length > 1 && !parseDeclarationsWarned) {
@@ -4732,6 +4808,9 @@ function parseAtRulePrelude(arena, name, prelude, context, options, errors = [])
     }
     return parseAtRule(arena, tokens, context, { ...options, source }, errors, true);
 }
+/**
+ * implementation of the overloads
+ */
 function parseString(...args) {
     // `parseString(src, ...)`: the tokens are allocated in a new arena
     const offset = typeof args[0] === "string" ? 0 : 1;

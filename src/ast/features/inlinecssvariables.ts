@@ -553,13 +553,25 @@ function hasInvalidColor(
     return invalid;
 }
 
+/**
+ * replace `var()` with the value of the custom properties, see {@link Features.INLINE_CSS_VARIABLES}
+ */
 export class InlineCssVariablesFeature {
+    /**
+     * the node types the feature is applied to
+     */
     public accept: Set<EnumToken> = new Set([EnumToken.RuleNodeType, EnumToken.AtRuleNodeType]);
 
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 2;
     }
 
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode(): FeatureWalkMode {
         return FeatureWalkMode.Post;
     }
@@ -569,10 +581,16 @@ export class InlineCssVariablesFeature {
      */
     public features: number;
 
+    /**
+     * @param features the features to apply
+     */
     constructor(features: number = Features.INLINE_CSS_VARIABLES) {
         this.features = features;
     }
 
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options: ParserOptions): void {
         const features: number =
             (options.features ?? Features.DEFAULT) & (Features.INLINE_CSS_VARIABLES | Features.INLINE_CUSTOM_MEDIA);
@@ -876,6 +894,7 @@ export class InlineCssVariablesFeature {
     }
 
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param ast
@@ -1017,6 +1036,8 @@ export class InlineCssVariablesFeature {
     }
 
     /**
+     * replace the definitions that are no longer used with a comment: the custom media queries and the custom
+     * properties
      *
      * @param arena
      * @param _ast

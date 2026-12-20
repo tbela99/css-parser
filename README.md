@@ -5,17 +5,14 @@
   </picture>
 </p>
 
-[![playground](https://img.shields.io/badge/playground-try%20it%20now-%230a7398
-)](https://tbela99.github.io/css-parser/playground/) [![npm](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftbela99%2Fcss-parser%2Fmaster%2Fpackage.json&query=version&logo=npm&label=npm&link=https%3A%2F%2Fwww.npmjs.com%2Fpackage%2F%40tbela99%2Fcss-parser)](https://www.npmjs.com/package/@tbela99/css-parser) [![npm](https://img.shields.io/jsr/v/%40tbela99/css-parser?link=https%3A%2F%2Fjsr.io%2F%40tbela99%2Fcss-parser
-)](https://jsr.io/@tbela99/css-parser) [![cov](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftbela99.github.io%2Fcss-parser%2Fcoverage%2Fcoverage-summary.json&query=total.branches.pct&suffix=%25&label=coverage)](https://github.com/tbela99/css-parser/actions) [![Doc](https://tbela99.github.io/css-parser/docs/coverage.svg)](https://tbela99.github.io/css-parser/docs) [![NPM Downloads](https://img.shields.io/npm/dm/%40tbela99%2Fcss-parser)](https://www.npmjs.com/package/@tbela99/css-parser) [![bundle size](https://img.shields.io/bundlejs/size/%40tbela99/css-parser
-)](https://www.npmjs.com/package/@tbela99/css-parser)
+[![playground](https://img.shields.io/badge/playground-try%20it%20now-%230a7398)](https://tbela99.github.io/css-parser/playground/) [![npm](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftbela99%2Fcss-parser%2Fmaster%2Fpackage.json&query=version&logo=npm&label=npm&link=https%3A%2F%2Fwww.npmjs.com%2Fpackage%2F%40tbela99%2Fcss-parser)](https://www.npmjs.com/package/@tbela99/css-parser) [![jsr](https://img.shields.io/jsr/v/%40tbela99/css-parser)](https://jsr.io/@tbela99/css-parser) [![cov](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ftbela99.github.io%2Fcss-parser%2Fcoverage%2Fcoverage-summary.json&query=total.branches.pct&suffix=%25&label=coverage)](https://github.com/tbela99/css-parser/actions) [![Doc](https://tbela99.github.io/css-parser/docs/coverage.svg)](https://tbela99.github.io/css-parser/docs) [![NPM Downloads](https://img.shields.io/npm/dm/%40tbela99%2Fcss-parser)](https://www.npmjs.com/package/@tbela99/css-parser) [![bundle size](https://img.shields.io/bundlejs/size/%40tbela99/css-parser)](https://www.npmjs.com/package/@tbela99/css-parser)
 
 <!-- [![](https://data.jsdelivr.com/v1/package/npm/@tbela99/css-parser/badge)](https://www.jsdelivr.com/package/npm/@tbela99/css-parser) -->
 
 # css-parser
 
 A high-performance CSS parser, validator, minifier and transformer for Node.js, Bun, Deno and the browser, with no
-dependencies. Every stylesheet is parsed into a typed AST, a reliable base for transformations, plugins and analysis.
+runtime dependencies. Every stylesheet is parsed into a typed AST, a reliable base for transformations, plugins and analysis.
 
 ## Why css-parser
 
@@ -30,19 +27,27 @@ dependencies. Every stylesheet is parsed into a typed AST, a reliable base for t
 - **Standards-based validation**: the declarations are checked against the W3C definitions
   ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), the invalid ones are reported with their
   reason and the exact token and location that failed (`validation: true`), and dropped with `lenient: false`.
-- **Modern CSS for every browser**: nesting, `if()`, mixins and custom functions, vendor prefixes and HDR colors are
-  lowered for the browsers that do not support them yet. The transform functions are minified too.
+- **Modern CSS across browser targets**: nesting, `if()`, vendor prefixes and HDR colors can be lowered for browsers
+  that do not support them yet. Mixins and custom functions are experimental. Transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
   remove them.
-- **Built for tooling**: Zero
-  dependencies, ESM, with TypeScript types.
+- **Built for tooling**: no runtime dependencies, ESM, and TypeScript types.
 
 ## Installation
 
 ```shell
-$ npm install @tbela99/css-parser
-$ deno add @tbela99/css-parser
+npm install @tbela99/css-parser
 ```
+
+```shell
+bun add @tbela99/css-parser
+```
+
+```shell
+deno add jsr:@tbela99/css-parser
+```
+
+The package also provides a browser build through `@tbela99/css-parser/web`.
 
 The library is also ported to Rust, with the same API and the same output, faster:
 
@@ -55,42 +60,51 @@ The library is also ported to Rust, with the same API and the same output, faste
 
 Switching between the JavaScript builds only changes the import.
 
+A common performance pitfall for visitors and walkers in N-API and WebAssembly builds has been addressed.
+In the `tailwind.css` benchmark, `walk()` is 33.0x faster in N-API (15.20 ms → 0.46 ms) and 34.3x faster in
+WebAssembly (17.48 ms → 0.51 ms) in v2.6 compared with v2.5. The `All` visitor is 1.47x faster in N-API
+(164.16 ms → 111.55 ms) and 1.67x faster in WebAssembly (179.16 ms → 107.34 ms).
+
 ## Usage
 
 ```javascript
-import { writeFile } from 'node:fs/promises';
 import { transformSync } from "@tbela99/css-parser";
 
-const result = transformSync(".a { color: #ff0000; width: calc(100px + 20px) }");
+const result = transformSync(
+  ".a { color: #ff0000; width: calc(100px + 20px) }"
+);
 
-// use result as array buffer to write in a file or a Response object
-await writeFile('style.css', result.write);
-
-// use result as string
-console.log(result.code); // .a{color:red;width:120px}
+console.log(result.code);
+// .a{color:red;width:120px}
 ```
+
+Use `result.write` as an `ArrayBuffer` for files or `Response` objects.
 
 Try it in the [playground](https://tbela99.github.io/css-parser/playground/).
 
 ## Features
 
-- **Parsing**: fault-tolerant ([CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/)), from a string, UTF-8 bytes
-  (tokenized without copy or decoding), a file, a URL or a stream. `@import` flattening and source maps
-- **Validation** of the properties, the values, the selectors and the at-rules, with lenient mode
-- **Minification**: math functions (`calc()`, `clamp()`, `min()`...), 77 shorthands, transform functions, colors,
-  gradients, duplicate declarations, selectors (`:is()`), rule merging and automatic CSS nesting
-- **Colors**: `color()`, `lab()`, `lch()`, `oklab()`, `oklch()`, relative colors, `color-mix()`, `light-dark()`, system
-  colors and the HDR colors of CSS Color HDR 1, converted between every supported color space, see
-  [Colors](https://tbela99.github.io/css-parser/docs/documents/Guide.Colors.html)
-- **Syntax lowering**: nesting, `if()`, vendor prefixes, HDR color fallbacks, CSS variables inlining, mixins and
-  custom functions (experimental)
-- **CSS modules**: scoped names, `composes`, `@value`, ICSS, see [CSS Modules](https://tbela99.github.io/css-parser/docs/documents/Guide.CSS_Modules.html)
-- **AST tooling**: visitors, plugins, traversal and search, an arena API, see
-  [Custom Transform](https://tbela99.github.io/css-parser/docs/documents/Guide.Custom_Transform.html)
-- **Three builds, one API**: TypeScript, native N-API (up to 2.4x faster) and WebAssembly (up to 1.9x faster), plus a
-  Rust crate
+- **Parse and validate**: fault-tolerant [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/) parsing from
+  strings, bytes, files, URLs or streams. Validate properties, values, selectors and at-rules, with lenient mode and
+  source maps.
+- **Minify**: optimize math functions, 77 shorthands, transforms, colors, gradients, duplicate declarations, selectors,
+  rules and nested CSS.
+- **Support modern colors**: convert `color()`, `lab()`, `lch()`, `oklab()`, `oklch()`, relative colors,
+  `color-mix()`, `light-dark()`, system colors and CSS Color HDR 1 values across supported color spaces. See
+  [Colors](https://tbela99.github.io/css-parser/docs/documents/Guide.Colors.html).
+- **Lower syntax**: transform nesting, `if()`, vendor-prefixed features, HDR fallbacks and CSS variables for older
+  browsers. Mixins and custom functions are experimental.
+- **Use CSS modules**: scope names and support `composes`, `@value` and ICSS. See
+  [CSS Modules](https://tbela99.github.io/css-parser/docs/documents/Guide.CSS_Modules.html).
+- **Build tools**: use typed AST visitors, plugins, traversal and search, plus the arena API. See
+  [Custom Transform](https://tbela99.github.io/css-parser/docs/documents/Guide.Custom_Transform.html).
+- **Choose a runtime**: use the TypeScript build, native N-API build or WebAssembly build with the same API, plus the
+  Rust crate.
 
 ## Benchmark
+
+Measured on Apple M2 with Node.js 27, median time across 12 stylesheet files totaling 3 MB. The full benchmark
+includes the setup and configuration: [open the full benchmark](https://tbela99.github.io/css-parser/benchmark/index.html).
 
 The output is the smallest of the benchmarked tools (lightningcss, esbuild, cssnano, csso, clean-css, css-tree):
 
@@ -118,25 +132,53 @@ the benchmark (3.0 MB), total of the median times (Apple M2, Node.js 27):
 See [Performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) and the
 [full benchmark](https://tbela99.github.io/css-parser/benchmark/index.html).
 
+## FAQ
+
+**When should I use `fastMode: true`?**
+
+Use it when parsing speed matters more than the smallest possible output. It skips rule merging and some AST
+minification while still removing duplicate declarations.
+
+**Which runtime build should I use?**
+
+Start with the TypeScript package. Use N-API for the fastest Node.js execution, WebAssembly for browser or
+runtime-portable execution, and the Rust crate for Rust applications.
+
+**Does validation remove invalid declarations?**
+
+Use `validation: true` to report invalid declarations with their location and reason. Use `lenient: false` to drop
+invalid and unknown declarations.
+
 ## Documentation
+
+**Getting started**
 
 - [Getting started](https://tbela99.github.io/css-parser/docs/documents/Guide.Getting_started.html)
 - [Usage](https://tbela99.github.io/css-parser/docs/documents/Guide.Usage.html)
-- [Architecture](https://tbela99.github.io/css-parser/docs/documents/Guide.Architecture.html)
+- [Migration to 2.0](https://tbela99.github.io/css-parser/docs/documents/Guide.Migration.html)
+- [API reference](https://tbela99.github.io/css-parser/docs/)
+
+**Processing CSS**
+
 - [Validation](https://tbela99.github.io/css-parser/docs/documents/Guide.Validation.html)
 - [Minification](https://tbela99.github.io/css-parser/docs/documents/Guide.Minification.html)
 - [Colors](https://tbela99.github.io/css-parser/docs/documents/Guide.Colors.html)
-- [CSS Modules](https://tbela99.github.io/css-parser/docs/documents/Guide.CSS_Modules.html)
 - [Syntax Lowering](https://tbela99.github.io/css-parser/docs/documents/Guide.Syntax_Lowering.html)
 - [Prefix Removal](https://tbela99.github.io/css-parser/docs/documents/Guide.Prefix_Removal.html)
 - [Sourcemap](https://tbela99.github.io/css-parser/docs/documents/Guide.Sourcemap.html)
+- [CSS Modules](https://tbela99.github.io/css-parser/docs/documents/Guide.CSS_Modules.html)
+
+**Tools and integrations**
+
 - [Custom Transform](https://tbela99.github.io/css-parser/docs/documents/Guide.Custom_Transform.html)
 - [Plugins API](https://tbela99.github.io/css-parser/docs/documents/Guide.Plugins_API.html)
-- [Ast Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide.Ast_Manipulation.html)
-- [Arena Memory](https://tbela99.github.io/css-parser/docs/documents/Guide.Arena_Memory.html)
+- [AST Manipulation](https://tbela99.github.io/css-parser/docs/documents/Guide.Ast_Manipulation.html)
 - [Utility Functions](https://tbela99.github.io/css-parser/docs/documents/Guide.Utility_Functions.html)
+
+**Runtime builds and internals**
+
+- [Architecture](https://tbela99.github.io/css-parser/docs/documents/Guide.Architecture.html)
+- [Arena Memory](https://tbela99.github.io/css-parser/docs/documents/Guide.Arena_Memory.html)
 - [Native build](https://tbela99.github.io/css-parser/docs/documents/Guide.Native_build_%28N-API%29.html)
 - [WebAssembly build](https://tbela99.github.io/css-parser/docs/documents/Guide.WebAssembly_build.html)
 - [Rust crate](https://tbela99.github.io/css-parser/docs/documents/Guide.Rust_crate.html)
-- [Migration to 2.0](https://tbela99.github.io/css-parser/docs/documents/Guide.Migration.html)
-- [API reference](https://tbela99.github.io/css-parser/docs/)

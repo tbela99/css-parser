@@ -16,8 +16,14 @@ import { equalsIgnoreCase } from "../../parser/utils/text.ts";
 import { toDegrees } from "../../parser/utils/angle.ts";
 import { ValueWalker } from "../walk.ts";
 
+/**
+ * the syntaxes used to validate the unprefixed selectors
+ */
 const config: ValidationConfiguration = getSyntaxConfig();
 
+/**
+ * replace the vendor prefixed pseudo classes and pseudo elements of a selector with their standard name
+ */
 function replacePseudo(tokens: string[][]): string[][] {
     return tokens.map((raw) =>
         raw.map((r) => {
@@ -39,6 +45,9 @@ function replacePseudo(tokens: string[][]): string[][] {
     );
 }
 
+/**
+ * replace the vendor prefixed names of the values with their standard name. returns true when a token is modified
+ */
 function replaceAstNodes(arena: AstArena, tokens: Token[]): boolean {
     let result: boolean = false;
 
@@ -216,20 +225,32 @@ function hasPrevious(arena: AstArena, node: AstNode, name: string): boolean {
     return false;
 }
 
+/**
+ * remove the vendor prefixes, see {@link Features.REMOVE_PREFIXES}
+ */
 export class ComputePrefixFeature {
     /**
      * the declarations that keep their vendor prefix, see {@link legacyFlexbox}
      */
     private kept: Set<AstNode> = new Set();
 
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 0;
     }
 
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode(): FeatureWalkMode {
         return FeatureWalkMode.Pre;
     }
 
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options: ParserOptions) {
         // the deprecated option is read when the ast is minified directly
         if ((options.features ?? Features.DEFAULT) & Features.REMOVE_PREFIXES) {
@@ -239,6 +260,7 @@ export class ComputePrefixFeature {
     }
 
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param node

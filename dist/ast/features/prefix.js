@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { Features, EnumAstNodeStatus, EnumToken } from '../types.js';
@@ -20,7 +20,13 @@ import { equalsIgnoreCase } from '../../parser/utils/text.js';
 import { toDegrees } from '../../parser/utils/angle.js';
 import { ValueWalker } from '../walk.js';
 
+/**
+ * the syntaxes used to validate the unprefixed selectors
+ */
 const config = getSyntaxConfig();
+/**
+ * replace the vendor prefixed pseudo classes and pseudo elements of a selector with their standard name
+ */
 function replacePseudo(tokens) {
     return tokens.map((raw) => raw.map((r) => {
         if (r.includes("(")) {
@@ -36,6 +42,9 @@ function replacePseudo(tokens) {
             : r;
     }));
 }
+/**
+ * replace the vendor prefixed names of the values with their standard name. returns true when a token is modified
+ */
 function replaceAstNodes(arena, tokens) {
     let result = false;
     // inlined: arena.walkValues(tokens)
@@ -175,17 +184,29 @@ function hasPrevious(arena, node, name) {
     }
     return false;
 }
+/**
+ * remove the vendor prefixes, see {@link Features.REMOVE_PREFIXES}
+ */
 class ComputePrefixFeature {
     /**
      * the declarations that keep their vendor prefix, see {@link legacyFlexbox}
      */
     kept = new Set();
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 0;
     }
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode() {
         return FeatureWalkMode.Pre;
     }
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options) {
         // the deprecated option is read when the ast is minified directly
         if ((options.features ?? Features.DEFAULT) & Features.REMOVE_PREFIXES) {
@@ -194,6 +215,7 @@ class ComputePrefixFeature {
         }
     }
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param node

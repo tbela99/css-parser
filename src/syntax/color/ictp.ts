@@ -8,12 +8,18 @@ import { COLORS_NAMES } from "../constants.ts";
 import { isColor } from "../syntax.ts";
 import { multiplyMatrix, pqDecode, pqEncode } from "./utils/pq.ts";
 
+/**
+ * the pq encoded lms cone responses to ictcp
+ */
 const LMS_PQ_TO_ICTCP = [
   [ 0.500000000000000,  0.500000000000000,  0.000000000000000],
   [ 1.613769531250000, -3.323486328125000,  1.709716796875000],
   [ 4.378173828125000, -4.245605468750000, -0.132568359375000],
 ];
 
+/**
+ * ictcp to the pq encoded lms cone responses
+ */
 const ICTCP_TO_LMS_PQ = [
   [ 1.000000000000000,  0.008609037037933,  0.111029625003026],
   [ 1.000000000000000, -0.008609037037933, -0.111029625003026],
@@ -21,12 +27,18 @@ const ICTCP_TO_LMS_PQ = [
 ];
 
 // absolute lms (cd/m²) -> ictcp
+/**
+ * convert the lms cone responses to ictcp
+ */
 export function lmsToIctcp(lms: [number, number, number]): [number, number, number] {
   const lmsPQ = lms.map((v) => pqEncode(v, 10000));
   return multiplyMatrix(LMS_PQ_TO_ICTCP, lmsPQ as [number, number, number]) as [number, number, number];
 }
 
 // ictcp -> absolute lms (cd/m²)
+/**
+ * convert ictcp to the lms cone responses
+ */
 export function ictcpToLms(ictcp: [number, number, number]): [number, number, number] {
   const lmsPQ = multiplyMatrix(ICTCP_TO_LMS_PQ, ictcp);
   return lmsPQ.map((v) => pqDecode(v, 10000)) as [number, number, number];

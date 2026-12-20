@@ -2,10 +2,11 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 /**
+ * convert a name to kebab case: `fooBar` is `foo-bar`
  *
  * @param value
  * @returns
@@ -14,6 +15,7 @@ function dasherize(value) {
     return value.replace(/[A-Z]/g, (one) => `-${one.toLowerCase()}`);
 }
 /**
+ * convert a name to camel case: `foo-bar` is `fooBar`
  *
  * @param value
  * @returns
@@ -36,6 +38,7 @@ function lowercase(value) {
     return value;
 }
 /**
+ * true if two strings are equal, ignoring the case
  *
  * @param a
  * @param b
@@ -72,12 +75,14 @@ function isNameCode(code) {
         code >= 0x80);
 }
 /**
+ * true if the code unit is a hexadecimal digit
  * @param code
  */
 function isHexCode(code) {
     return (code >= 0x30 && code <= 0x39) || ((code | 0x20) >= 0x61 && (code | 0x20) <= 0x66);
 }
 /**
+ * true if the code unit is a whitespace
  * @param code
  */
 function isSpaceCode(code) {

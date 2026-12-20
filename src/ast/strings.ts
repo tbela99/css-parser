@@ -23,6 +23,7 @@ import { type CodeUnits, fromCodes, hashRange, hashString } from "../parser/util
 import { canonicalCodes, canonicalText } from "../parser/utils/canonical.ts";
 import { type SourceText, Utf8Text } from "../parser/input.ts";
 import { normalizeName } from "../syntax/syntax.ts";
+import { canonicalAtRuleName } from "../validation/config.ts";
 
 /**
  * where the code units of an interned string are stored. a value that is not negative is the index of a source
@@ -107,6 +108,14 @@ export const enum StringDerived {
      * the unit of a dimension is known, see `isKnownUnit()`
      */
     KnownUnit = 5,
+    /**
+     * the id of the canonical spelling of an at-rule name, see `AstArena.atRuleNameId()`
+     */
+    AtRuleName = 6,
+    /**
+     * the syntax of an at-rule, by name without `@`, see `getAtRuleSyntax()`
+     */
+    AtRuleSyntax = 7,
 }
 
 /**
@@ -859,15 +868,18 @@ export class StringTable {
         }
 
         const length: number = this.length(id);
-        let result: number = id;
+        let index: number = 0;
 
-        for (let i: number = 0; i < length; i++) {
-            // a backslash
-            if (this.codeAt(id, i) === 0x5c) {
-                result = this.intern(normalizeName(this.get(id)));
-                break;
-            }
+        while (index < length && this.codeAt(id, index) !== 0x5c) {
+            index++;
         }
+
+        // no escape: the id is not stored, a stylesheet without escapes does not allocate the list
+        if (index === length) {
+            return id;
+        }
+
+        const result: number = this.intern(normalizeName(this.get(id)));
 
         if (id >= this.names.length) {
             const names: Int32Array = new Int32Array(Math.max(this.count, id + 1) * 2);
@@ -879,6 +891,26 @@ export class StringTable {
         this.names[id] = result + 1;
         return result;
     }
+
+    /**
+     * id of the canonical spelling of an at-rule name: the escapes are decoded, the name of a known at-rule is matched
+     * ignoring the case. computed once per name
+     * @param id
+     */
+    atRuleName(id: number): number {
+        return this.derived(id, StringDerived.AtRuleName, this.computeAtRuleName);
+    }
+
+    /**
+     * see {@link atRuleName}
+     */
+    private readonly computeAtRuleName = (id: number): number => {
+        const normalized: number = this.normalizeName(id);
+        const name: string = this.get(normalized);
+        const canonical: string = canonicalAtRuleName(name);
+
+        return canonical === name ? normalized : this.intern(canonical);
+    };
 
     /**
      * true if the string of an id starts with a string. the string is not created

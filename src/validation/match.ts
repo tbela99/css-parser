@@ -48,8 +48,14 @@ import { compiledMatcher, matchCompiled, type Matcher } from "./compiled/runtime
 import { syntaxKey } from "./config.ts";
 import { renderValue } from "../printer/render.ts";
 
+/**
+ * the css syntaxes
+ */
 const config: ValidationConfiguration = getSyntaxConfig();
 
+/**
+ * the css wide keywords: the values of `all`
+ */
 // @ts-expect-error
 const allValues = config.declarations.all!.syntax.split(/[\s|]+/g) as string[];
 
@@ -67,6 +73,9 @@ export function isCssWideKeyword(value: string): boolean {
     return false;
 }
 
+/**
+ * the tokens whose surrounding whitespace is not significant in a selector
+ */
 const selectorNodeTypes: EnumToken[] = [
     EnumToken.CommaTokenType,
     EnumToken.ColumnCombinatorTokenType,
@@ -74,6 +83,9 @@ const selectorNodeTypes: EnumToken[] = [
     EnumToken.NextSiblingCombinatorTokenType,
     EnumToken.SubsequentSiblingCombinatorTokenType,
 ];
+/**
+ * the tokens whose preceding whitespace is not significant in a selector
+ */
 const trimWhitespaceBefore: EnumToken[] = selectorNodeTypes.concat(
     EnumToken.DelimTokenType,
     EnumToken.DashMatchTokenType,
@@ -83,6 +95,9 @@ const trimWhitespaceBefore: EnumToken[] = selectorNodeTypes.concat(
     EnumToken.EndMatchTokenType,
     EnumToken.AttrEndTokenType,
 );
+/**
+ * the tokens whose following whitespace is not significant in a selector
+ */
 const trimWhitespaceAfter: EnumToken[] = selectorNodeTypes.concat(
     EnumToken.DelimTokenType,
     EnumToken.DashMatchTokenType,
@@ -92,10 +107,16 @@ const trimWhitespaceAfter: EnumToken[] = selectorNodeTypes.concat(
     EnumToken.EndMatchTokenType,
     EnumToken.AttrStartTokenType,
 );
+/**
+ * the combinators of the tokens `~` and `>`
+ */
 const selectorEnumMap: Map<EnumToken, EnumToken> = new Map([
     [EnumToken.Tilda, EnumToken.SubsequentSiblingCombinatorTokenType],
     [EnumToken.GtTokenType, EnumToken.ChildCombinatorTokenType],
 ]);
+/**
+ * the keywords of the properties, by property name
+ */
 const propertyKeywordValues = new Map<string, Set<string>>();
 
 /**
@@ -286,6 +307,7 @@ export function matchSimpleSelector(arena: AstArena, tokens: Token[]): boolean {
 }
 
 /**
+ * the definition of a media feature
  *
  * @param featureName
  * @returns
@@ -504,16 +526,31 @@ export function isMFValue(
  * validation context: a cursor over the tokens being validated. the methods are shared by all the contexts
  */
 export class ValidationTokenContext implements ValidationContext {
+    /**
+     * the arena of the tokens
+     */
     arena: AstArena;
+    /**
+     * the tokens to match
+     */
     tokens: Token[];
+    /**
+     * the position of the current token
+     */
     index: number;
 
+    /**
+     * @param tokens the tokens to match
+     */
     constructor(arena: AstArena, tokens: Token[], index: number) {
         this.arena = arena;
         this.tokens = tokens;
         this.index = index;
     }
 
+    /**
+     * the current token
+     */
     current() {
         if (this.index < 0) {
             return null;
@@ -522,6 +559,9 @@ export class ValidationTokenContext implements ValidationContext {
         return this.tokens[this.index];
     }
 
+    /**
+     * the token that follows the current one, the whitespace is skipped
+     */
     peek(offset: number = 0) {
         let index: number = this.index;
         let token: Token = this.tokens[++index];
@@ -547,6 +587,7 @@ export class ValidationTokenContext implements ValidationContext {
     }
 
     /**
+     * the tokens up to the matching closing token
      *
      * @returns
      * @param close
@@ -602,15 +643,24 @@ export class ValidationTokenContext implements ValidationContext {
         return tokens;
     }
 
+    /**
+     * the tokens that are not matched
+     */
     getRemainingTokens(): Token[] {
         return this.tokens.slice(this.index + 1);
     }
 
+    /**
+     * move after the last token
+     */
     end() {
         this.index = this.tokens.length + 1;
         return this;
     }
 
+    /**
+     * move to the next token and return it
+     */
     next() {
         let token: Token = this.tokens[++this.index];
 
@@ -628,6 +678,9 @@ export class ValidationTokenContext implements ValidationContext {
         return token;
     }
 
+    /**
+     * a context of the tokens that are not matched
+     */
     slice(): ValidationTokenContext {
         return new ValidationTokenContext(
             this.arena,
@@ -636,6 +689,9 @@ export class ValidationTokenContext implements ValidationContext {
         );
     }
 
+    /**
+     * move to a token
+     */
     update(token: Token | null | undefined) {
         const index = token == null ? -1 : this.tokens.indexOf(token);
 
@@ -646,6 +702,9 @@ export class ValidationTokenContext implements ValidationContext {
         return this;
     }
 
+    /**
+     * true if every token is matched
+     */
     done() {
         if (this.index + 1 < this.tokens.length) {
             let index: number = this.index + 1;
@@ -1371,7 +1430,13 @@ const cachedValidMatch: ValidationMatch = Object.freeze({
  * children between markers -3 / -4. the buffer is reused: no allocation unless a new valid value is cached
  */
 let encoding: Float64Array = new Float64Array(512);
+/**
+ * the length of the encoding of the value being matched
+ */
 let encodingLength: number = 0;
+/**
+ * the hash of the encoding of the value being matched
+ */
 let encodingHash: number = 0;
 
 /**

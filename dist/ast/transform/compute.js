@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { setIdentity, multiplyInto, toZero } from './utils.js';
@@ -22,27 +22,93 @@ import { length2Px } from '../../syntax/syntax.js';
  */
 var TransformKind;
 (function (TransformKind) {
+    /**
+     * not a transform function
+     */
     TransformKind[TransformKind["None"] = 0] = "None";
+    /**
+     * `translate()`
+     */
     TransformKind[TransformKind["Translate"] = 1] = "Translate";
+    /**
+     * `translateX()`
+     */
     TransformKind[TransformKind["TranslateX"] = 2] = "TranslateX";
+    /**
+     * `translateY()`
+     */
     TransformKind[TransformKind["TranslateY"] = 3] = "TranslateY";
+    /**
+     * `translateZ()`
+     */
     TransformKind[TransformKind["TranslateZ"] = 4] = "TranslateZ";
+    /**
+     * `translate3d()`
+     */
     TransformKind[TransformKind["Translate3d"] = 5] = "Translate3d";
+    /**
+     * `rotate()`
+     */
     TransformKind[TransformKind["Rotate"] = 6] = "Rotate";
+    /**
+     * `rotateX()`
+     */
     TransformKind[TransformKind["RotateX"] = 7] = "RotateX";
+    /**
+     * `rotateY()`
+     */
     TransformKind[TransformKind["RotateY"] = 8] = "RotateY";
+    /**
+     * `rotateZ()`
+     */
     TransformKind[TransformKind["RotateZ"] = 9] = "RotateZ";
+    /**
+     * `rotate3d()`
+     */
     TransformKind[TransformKind["Rotate3d"] = 10] = "Rotate3d";
+    /**
+     * `scale()`
+     */
     TransformKind[TransformKind["Scale"] = 11] = "Scale";
+    /**
+     * `scaleX()`
+     */
     TransformKind[TransformKind["ScaleX"] = 12] = "ScaleX";
+    /**
+     * `scaleY()`
+     */
     TransformKind[TransformKind["ScaleY"] = 13] = "ScaleY";
+    /**
+     * `scaleZ()`
+     */
     TransformKind[TransformKind["ScaleZ"] = 14] = "ScaleZ";
+    /**
+     * `scale3d()`
+     */
     TransformKind[TransformKind["Scale3d"] = 15] = "Scale3d";
+    /**
+     * `skew()`
+     */
     TransformKind[TransformKind["Skew"] = 16] = "Skew";
+    /**
+     * `skewX()`
+     */
     TransformKind[TransformKind["SkewX"] = 17] = "SkewX";
+    /**
+     * `skewY()`
+     */
     TransformKind[TransformKind["SkewY"] = 18] = "SkewY";
+    /**
+     * `perspective()`
+     */
     TransformKind[TransformKind["Perspective"] = 19] = "Perspective";
+    /**
+     * `matrix()`
+     */
     TransformKind[TransformKind["Matrix"] = 20] = "Matrix";
+    /**
+     * `matrix3d()`
+     */
     TransformKind[TransformKind["Matrix3d"] = 21] = "Matrix3d";
     /**
      * the name of the `transform` property or of a prefixed version (`-webkit-transform`)

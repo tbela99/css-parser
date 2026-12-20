@@ -48,21 +48,36 @@ class TransformMemo {
 
 export type { TransformMemo };
 
+/**
+ * compute the shortest form of the transform functions, see {@link Features.COMPUTE_TRANSFORM}
+ */
 export class TransformCssFeature {
+    /**
+     * the node types the feature is applied to
+     */
     public accept: Set<EnumToken> = new Set([
         EnumToken.RuleNodeType,
         EnumToken.AtRuleNodeType,
         EnumToken.KeyframesRuleNodeType,
     ]);
 
+    /**
+     * the features run in ascending order
+     */
     get ordering(): number {
         return 4;
     }
 
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode(): FeatureWalkMode {
         return FeatureWalkMode.Post;
     }
 
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options: ParserOptions): void {
         // @ts-ignore
         if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_TRANSFORM) {

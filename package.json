@@ -1,7 +1,7 @@
 {
   "name": "@tbela99/css-parser",
   "description": "CSS parser, minifier and validator for node, deno, bun and the browser",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -30,9 +30,10 @@
     "test:web": "web-test-runner \"./test/specs/web.spec.js\" --timeout 30000 --node-resolve --playwright --browsers chromium firefox webkit --root-dir=.",
     "test:node": "mocha -p --reporter-options='maxDiffSize=1801920' --timeout=10000 \"test/specs/node.spec.js\"",
     "test:cov": "superc8 -x 'test/specs/**/*.js' -x 'scripts/**' --reporter=html --reporter=text --reporter=json-summary mocha --reporter-options='maxDiffSize=1801920' -p --timeout=10000 'test/allFiles.js' 'test/specs/node.spec.js'",
-    "test:web-cov": "web-test-runner -x 'test/specs/code/*.js' --node-resolve --playwright --browsers chromium firefox webkit --root-dir=. --coverage \"test/specs/web.spec.js\"",
+    "test:web-cov": "web-test-runner --node-resolve --playwright --browsers chromium firefox webkit --root-dir=. --coverage \"test/specs/web.spec.js\"",
     "profile": "deno run --allow-read --cpu-prof --cpu-prof-flamegraph test/inspect.js",
     "config-update": "esno scripts/shorthand.ts",
+    "constants-update": "esno scripts/update-constants.ts",
     "syntax-update": "esno scripts/webref.ts && npm run syntax-compile",
     "syntax-compile": "esno scripts/compile-syntax.ts",
     "syntax-verify": "esno scripts/verify-syntax.ts",

@@ -30,6 +30,9 @@ import type {
 } from "./types.d.ts";
 import type { DimensionToken } from "../../@types/index.d.ts";
 
+/**
+ * the token type of the symbols of the syntaxes
+ */
 const SymbolsMapTokens: Record<string, ValidationTokenEnum> = {
     "&&": ValidationTokenEnum.Ampersand,
     "|": ValidationTokenEnum.Pipe,
@@ -60,6 +63,9 @@ const SymbolsMapTokens: Record<string, ValidationTokenEnum> = {
     "\u221e": ValidationTokenEnum.InfinityToken,
 };
 
+/**
+ * the token type of a group, by combinator: `||` and `&&`
+ */
 const makeBinaryOp: Map<ValidationTokenEnum, ValidationTokenEnum> = new Map([
     [ValidationTokenEnum.Column, ValidationTokenEnum.ColumnToken],
     [ValidationTokenEnum.Ampersand, ValidationTokenEnum.AmpersandToken],
@@ -233,6 +239,9 @@ function getTokenType(token: string, loc: Position): ValidationToken {
     } as ValidationKeywordToken;
 }
 
+/**
+ * remove the leading, trailing and repeated whitespace of a syntax, in place
+ */
 export function trimSyntaxArray(tokens: ValidationToken[]) {
     while (tokens[0]?.typ === ValidationTokenEnum.Whitespace) {
         tokens.shift();
@@ -1109,6 +1118,9 @@ export function parseSyntax(syntax: string): ValidationToken[] {
     return trimSyntaxArray(tokens);
 }
 
+/**
+ * render a syntax to its text
+ */
 export function renderSyntax(
     token: ValidationToken,
     options: { minify?: boolean; indent?: number } = { minify: true, indent: 1 },
@@ -1349,6 +1361,9 @@ export function renderSyntax(
     }
 }
 
+/**
+ * render the multipliers of a syntax: `#`, `?`, `*`, `+`, `{1,2}`
+ */
 function renderAttributes(token: ValidationToken): string {
     let result: string = "";
 
