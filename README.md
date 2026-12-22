@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tbela99/css-parser/master/files/assets/logo-dark.svg">
-    <img alt="css-parser" src="https://raw.githubusercontent.com/tbela99/css-parser/master/files/assets/logo.svg" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="./files/assets/logo-dark.svg">
+    <img alt="css-parser" src="./files/assets/logo.svg" width="420">
   </picture>
 </p>
 

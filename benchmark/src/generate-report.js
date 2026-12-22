@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { minifiers } from "./minifiers.js";
 import { fixtures } from "./fixtures.js";
-import { apiSection, apiStyle } from "../api/report.js";
+import { apiScript, apiSection, apiStyle } from "../api/report.js";
 
 const resultsDir = fileURLToPath(new URL("../results/", import.meta.url));
 
@@ -301,13 +301,14 @@ ${api == null ? "" : `<div id="visitors" role="tabpanel" aria-labelledby="tab-vi
 
     tbody.append(...rows);
 
-    for (const other of document.querySelectorAll(".sort button")) {
+    for (const other of document.querySelectorAll("#parsers .sort button")) {
       other.classList.remove("active", "asc", "desc");
     }
 
     button.classList.add("active", ascending ? "asc" : "desc");
   });
 
+${api == null ? "" : apiScript}
   // the tabs: the url fragment (#visitors) selects a tab, the arrow keys move between the tabs
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   const select = (id) => {
