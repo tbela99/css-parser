@@ -1,3 +1,4 @@
+import { Features } from "../../../dist/ast/types.js";
 
 // [css, expected output, { options, errors, throws }]: the errors are empty unless they are specified
 const tests = [
@@ -7,13 +8,30 @@ const tests = [
     [".a{<!-- color:red}", "", { errors: ["Bad token"] }],
     ["<!-- .a{color:red} -->", ""],
     ["@else{.a{color:red}}", "", { errors: ["at-rule @when is required before @else block"] }],
-    [".x{color:red}@else{.a{color:red}}", ".x{color:red}", { errors: ["at-rule @when is required before @else block"] }],
-    ["@when media(width>1px){.a{color:red}}@else{.a{color:blue}}", "@when media(width>1px){.a{color:red}}@else{.a{color:blue}}"],
-    ["@when media(width>1px){.a{color:red}}@else supports(display:grid){.a{color:green}}@else{.a{color:blue}}", "@when media(width>1px){.a{color:red}}@else supports(display:grid){.a{color:green}}@else{.a{color:blue}}"],
-    ["@media print{.a{color:red}}@else{.a{color:red}}", "@media print{.a{color:red}}", { errors: ["at-rule @when is required before @else block"] }],
+    [
+        ".x{color:red}@else{.a{color:red}}",
+        ".x{color:red}",
+        { errors: ["at-rule @when is required before @else block"] },
+    ],
+    [
+        "@when media(width>1px){.a{color:red}}@else{.a{color:blue}}",
+        "@when media(width>1px){.a{color:red}}@else{.a{color:blue}}",
+    ],
+    [
+        "@when media(width>1px){.a{color:red}}@else supports(display:grid){.a{color:green}}@else{.a{color:blue}}",
+        "@when media(width>1px){.a{color:red}}@else supports(display:grid){.a{color:green}}@else{.a{color:blue}}",
+    ],
+    [
+        "@media print{.a{color:red}}@else{.a{color:red}}",
+        "@media print{.a{color:red}}",
+        { errors: ["at-rule @when is required before @else block"] },
+    ],
     ["@scope (.a){.b{color:red}}", "@scope (.a){.b{color:red}}"],
     ["@scope (.a) to (.b){.b{color:red}}", "@scope (.a) to (.b){.b{color:red}}"],
-    ["@scope (:not(.a) .b) to (:is(.c, .d) > .e, :nth-child(2n) div){.b{color:red}}", "@scope (:not(.a) .b) to (:is(.c,.d)>.e,:nth-child(2n) div){.b{color:red}}"],
+    [
+        "@scope (:not(.a) .b) to (:is(.c, .d) > .e, :nth-child(2n) div){.b{color:red}}",
+        "@scope (:not(.a) .b) to (:is(.c,.d)>.e,:nth-child(2n) div){.b{color:red}}",
+    ],
     ["@scope .a{.b{color:red}}", "", { errors: ["expected '(' at start of @scope block"] }],
     ["@scope (.a) .b{.c{color:red}}", "", { errors: ["expected 'to' at end of @scope block"] }],
     ["@scope (.a) to .b{.c{color:red}}", "", { errors: ["expected 'to' at end of @scope block"] }],
@@ -27,8 +45,12 @@ const tests = [
     ["@scope (.a::before){.b{color:red}}", "@scope (.a:before){.b{color:red}}"],
     ["@scope (#abc) to (#foo){.b{color:red}}", "@scope (#abc) to (#foo){.b{color:red}}"],
     ["@scope (#123){.b{color:red}}", "", { errors: ["invalid hash id"] }],
-    ["@scope (a:nth-child( 2n + 1 )){.b{color:red}}", "@scope (a:nth-child(odd)){.b{color:red}}", { options: { lenient: false } }],
-    ["@scope ([a=\"b\"]:not([c])){.b{color:red}}", "@scope ([a=b]:not([c])){.b{color:red}}"],
+    [
+        "@scope (a:nth-child( 2n + 1 )){.b{color:red}}",
+        "@scope (a:nth-child(odd)){.b{color:red}}",
+        { options: { lenient: false } },
+    ],
+    ['@scope ([a="b"]:not([c])){.b{color:red}}', "@scope ([a=b]:not([c])){.b{color:red}}"],
     ["@scope (/* a */ .a:hover /* b */) to (.b /* c */){.b{color:red}}", "@scope (.a:hover) to (.b){.b{color:red}}"],
     ["@scope (:hover()){.b{color:red}}", "", { errors: ["unexpected arguments: :hover is not a pseudo function"] }],
     ["@scope (:nth-child){.b{color:red}}", "", { errors: ["missing arguments: :nth-child() is a pseudo function"] }],
@@ -43,21 +65,39 @@ const tests = [
     ["@page{@top-left;}", "", { errors: ["at-rule block is required"] }],
     ["@stylistic{a:1}", "", { errors: ["unexpected at-rule stylistic"] }],
     ["@font-feature-values a{@stylistic foo{a:1}}", "", { errors: ["unexpected token"] }],
-    ["@custom-media --a ((width)and(height));", "@custom-media --a ((width)and(height));", { errors: ["expecting a whitespace after 'and'"] }],
-    ["a{<!-- -->color:red;<!-- -->}", "a{color:red}", { errors: ["CDOCOMM not allowed here", "CDOCOMM not allowed here"] }],
+    [
+        "@custom-media --a ((width)and(height));",
+        "@custom-media --a ((width)and(height));",
+        { errors: ["expecting a whitespace after 'and'"] },
+    ],
+    [
+        "a{<!-- -->color:red;<!-- -->}",
+        "a{color:red}",
+        { errors: ["CDOCOMM not allowed here", "CDOCOMM not allowed here"] },
+    ],
     ["a{--b:{", "", { errors: ["Unsupported selector token DashedIden"] }],
     ["a{b:(c;", "", { errors: ["unbalanced token"] }],
     ['@import "a" layer(x', '@import "a" layer(x);'],
     ["@media (min-width:10foo) and {.a{color:red}}", "", { options: { lenient: false }, errors: ["unknown unit"] }],
     ["@layer 10foo{.a{color:red}}", "@layer 10foo{.a{color:red}}"],
     ["@layer 10foo{.a{color:red}}", "", { options: { lenient: false }, errors: ["unknown unit"] }],
-    ["@when (width>1px){.a{color:red}}/* a */ @else{.a{color:blue}}", "@when (width>1px){.a{color:red}}@else{.a{color:blue}}", { options: { removeComments: true } }],
+    [
+        "@when (width>1px){.a{color:red}}/* a */ @else{.a{color:blue}}",
+        "@when (width>1px){.a{color:red}}@else{.a{color:blue}}",
+        { options: { removeComments: true } },
+    ],
     ["@value a red;", "", { errors: ["could not match syntax"] }],
     ["@container (min-width:10foo) and{.a{color:red}}", "", { errors: ["unexpected token"] }],
     ['@namespace a "b" /* x */ /* y */;', '@namespace a "b";'],
-    ["@font-feature-values Font One{@styleset{nice-style:12}}", "@font-feature-values Font One{@styleset{nice-style:12}}"],
+    [
+        "@font-feature-values Font One{@styleset{nice-style:12}}",
+        "@font-feature-values Font One{@styleset{nice-style:12}}",
+    ],
     ["@font-feature-values{@styleset{nice-style:12}}", "", { errors: ["could not match syntax"] }],
-    ["@font-feature-values Font One{@styleset x{nice-style:12}}", "@font-feature-values Font One{@styleset x{nice-style:12}}"],
+    [
+        "@font-feature-values Font One{@styleset x{nice-style:12}}",
+        "@font-feature-values Font One{@styleset x{nice-style:12}}",
+    ],
     ["@font-face{font-family:a;src:url(a.woff)}", "@font-face{font-family:a;src:url(a.woff)}"],
     ["@font-face x{font-family:a}", "@font-face x{font-family:a}"],
     ["@font-face;", "", { errors: ["at-rule block is required"] }],
@@ -73,7 +113,11 @@ const tests = [
     ["@namespace svg url(http://a);", "@namespace svg url(http://a);"],
     ["@namespace;", "", { errors: ["could not match syntax"] }],
     ["@import url(a.css);", '@import "a.css";'],
-    [".a{color:red}@import url(a.css);", ".a{color:red}", { errors: ["@import is only valid at the beginning of the stylesheet, after @charset and @layer statements"] }],
+    [
+        ".a{color:red}@import url(a.css);",
+        ".a{color:red}",
+        { errors: ["@import is only valid at the beginning of the stylesheet, after @charset and @layer statements"] },
+    ],
     ["@import 1;", "", { errors: ["Expected string or url()"] }],
     ["@unknown foo;", "@unknown foo;", { errors: ["unknown at-rule"] }],
     ["@unknown foo{.a{color:red}}", "@unknown foo{.a{color:red}}", { errors: ["unknown at-rule"] }],
@@ -107,10 +151,17 @@ const tests = [
     ["@supports not (display:grid){.a{color:red}}", "@supports not (display:grid){.a{color:red}}"],
     ["@supports selector(a>b){.a{color:red}}", "@supports selector(a>b){.a{color:red}}"],
     ["@supports font-tech(color-COLRv1){.a{color:red}}", "@supports font-tech(color-COLRv1){.a{color:red}}"],
-    ["@supports (display:grid) and (color:red) or (top:0){.a{color:red}}", "", { errors: ["cannot mix <and> and <or> at the same level at :1:42"] }],
+    [
+        "@supports (display:grid) and (color:red) or (top:0){.a{color:red}}",
+        "",
+        { errors: ["cannot mix <and> and <or> at the same level at :1:42"] },
+    ],
     ['@counter-style x{system:cyclic;symbols:"a"}', '@counter-style x{system:cyclic;symbols:"a"}'],
     ["@counter-style{system:cyclic}", "", { errors: ["could not match syntax"] }],
-    ['@property --a{syntax:"<length>";inherits:false;initial-value:1px}', '@property --a{syntax:"<length>";inherits:false;initial-value:1px}'],
+    [
+        '@property --a{syntax:"<length>";inherits:false;initial-value:1px}',
+        '@property --a{syntax:"<length>";inherits:false;initial-value:1px}',
+    ],
     ['@property a{syntax:"*"}', "", { errors: ["could not match syntax"] }],
     ["@keyframes x{from{color:red}to{color:blue}}", "@keyframes x{0%{color:red}to{color:blue}}"],
     ["@keyframes x{entry 0%{top:0}exit 100%{top:1px}}", "@keyframes x{entry 0%{top:0}exit 100%{top:1px}}"],
@@ -124,27 +175,45 @@ const tests = [
     ["@view-transition{navigation:auto}", "@view-transition{navigation:auto}"],
     ["@position-try --a{top:1px}", "@position-try --a{top:1px}"],
     ["@color-profile --a{src:url(a)}", "@color-profile --a{src:url(a)}"],
-    ["@font-palette-values --a{font-family:a;base-palette:1}", "@font-palette-values --a{font-family:a;base-palette:1}"],
+    [
+        "@font-palette-values --a{font-family:a;base-palette:1}",
+        "@font-palette-values --a{font-family:a;base-palette:1}",
+    ],
     ["@document url(a){.a{color:red}}", "@document url(a){.a{color:red}}"],
     ["@-moz-document url(){.a{color:red}}", "@-moz-document url(){.a{color:red}}"],
     ["@charset utf-8;", "", { errors: ["expecting <string>"] }],
-    ["@custom-media --a (width>1px);@media (--a){.a{color:red}}", "@custom-media --a (width>1px);@media (--a){.a{color:red}}"],
+    [
+        "@custom-media --a (width>1px);@media (--a){.a{color:red}}",
+        "@custom-media --a (width>1px);@media (--a){.a{color:red}}",
+    ],
     ["@nest &{color:red}", "@nest &{color:red}", { errors: ["unknown at-rule"] }],
     [".a{@nest .b &{color:red}}", ".a{@nest .b &{color:red}}", { errors: ["unknown at-rule"] }],
     ["@function --f(--x){result:var(--x)}.a{width:--f(1px)}", "@function --f(--x){result:var(--x)}.a{width:--f(1px)}"],
     ["@mixin --m{color:red}.a{@apply --m}", "@mixin --m{color:red}.a{@apply --m}"],
 ];
 
-export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync) {
-
+export function run(
+    describe,
+    expect,
+    it,
+    transform,
+    parse,
+    render,
+    dirname,
+    readFile,
+    resolve,
+    ColorType,
+    EnumToken,
+    ModuleCaseTransformEnum,
+    ModuleScopeEnumOptions,
+    transformSync,
+) {
     describe("at-rules: valid and invalid preludes", function () {
-
         for (const [css, expected, { options = {}, errors = [], throws = null } = {}] of tests) {
-
-            const name = css.replace(/\s+/g, ' ') + (Object.keys(options).length > 0 ? ' ' + JSON.stringify(options) : '');
+            const name =
+                css.replace(/\s+/g, " ") + (Object.keys(options).length > 0 ? " " + JSON.stringify(options) : "");
 
             it(name, async function () {
-
                 if (throws != null) {
                     let messages = [];
 
@@ -166,8 +235,16 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 }
 
                 for (const result of [
-                    await transform(css, { resolveImport: false, ...options }),
-                    transformSync(css, { resolveImport: false, ...options }),
+                    await transform(css, {
+                        resolveImport: false,
+                        ...options,
+                        features: Features.DEFAULT & ~Features.INLINE_CUSTOM_MEDIA,
+                    }),
+                    transformSync(css, {
+                        resolveImport: false,
+                        ...options,
+                        features: Features.DEFAULT & ~Features.INLINE_CUSTOM_MEDIA,
+                    }),
                 ]) {
                     expect(result.code).equals(expected);
                     expect(result.errors.map((error) => error.message)).deep.equals(errors);

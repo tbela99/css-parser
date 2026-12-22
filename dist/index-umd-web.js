@@ -1247,8 +1247,9 @@
          * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
          * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
          * {@link REMOVE_DUPLICATE_DECLARATIONS}
+         * {@link INLINE_CUSTOM_MEDIA}
          */
-        Features[Features["DEFAULT"] = 16096] = "DEFAULT";
+        Features[Features["DEFAULT"] = 48864] = "DEFAULT";
         /**
          * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
          * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`

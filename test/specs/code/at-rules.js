@@ -1,5 +1,20 @@
 import { Features } from "../../../dist/ast/types.js";
-export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync) {
+export function run(
+    describe,
+    expect,
+    it,
+    transform,
+    parse,
+    render,
+    dirname,
+    readFile,
+    resolve,
+    ColorType,
+    EnumToken,
+    ModuleCaseTransformEnum,
+    ModuleScopeEnumOptions,
+    transformSync,
+) {
     describe("media queries level 5", function () {
         it("empty query #1", function () {
             return transform(
@@ -190,7 +205,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 `,
                 { beautify: true },
             ).then((result) =>
-                expect(result.code).equals(`@container card scroll-state(stuck:top) and style(--themeBackground),not style(background-color:red),style(color:green) and style(background-color:transparent),style(--themeColor:blue) or style(--themeColor:purple) {
+                expect(result.code)
+                    .equals(`@container card scroll-state(stuck:top) and style(--themeBackground),not style(background-color:red),style(color:green) and style(background-color:transparent),style(--themeColor:blue) or style(--themeColor:purple) {
  h2 {
   font-size: 1.5em
  }
@@ -258,7 +274,10 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 ["@media (width>=400px) and (width<=700px)", "@media (400px<=width<=700px)"],
                 ["@media (width<700px) and (width>=400px)", "@media (400px<=width<700px)"],
                 ["@media (width>400px) and (not (width>=700px))", "@media (400px<width<700px)"],
-                ["@media screen and (width>400px) and (width<700px) and (color)", "@media screen and (400px<width<700px) and (color)"],
+                [
+                    "@media screen and (width>400px) and (width<700px) and (color)",
+                    "@media screen and (400px<width<700px) and (color)",
+                ],
                 ["@container (width<700px) and (width>400px)", "@container (400px<width<700px)"],
                 // two bounds of the same side, or of two features
                 ["@media (width>400px) and (width>=500px)", "@media (width>400px) and (width>=500px)"],
@@ -279,10 +298,11 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 "@container (width>=400px) and (width<=700px)",
             ]) {
                 expect(
-                    transformSync(prelude + rule, { minify: false, beautify: false, removeComments: false }).code.replace(
-                        /\s+/g,
-                        "",
-                    ),
+                    transformSync(prelude + rule, {
+                        minify: false,
+                        beautify: false,
+                        removeComments: false,
+                    }).code.replace(/\s+/g, ""),
                     prelude,
                 ).contains(prelude.replace(/\s+/g, ""));
             }
@@ -294,7 +314,10 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
             for (const [prelude, expected] of [
                 // the whitespace before the operator is optional, it is added
                 ["@media (color)and (hover)", "@media (color) and (hover)"],
-                ["@supports ((display:grid)and (color:red))or (top:0)", "@supports ((display:grid) and (color:red)) or (top:0)"],
+                [
+                    "@supports ((display:grid)and (color:red))or (top:0)",
+                    "@supports ((display:grid) and (color:red)) or (top:0)",
+                ],
                 ["@container (width>1px)and (height>1px)", "@container (width>1px) and (height>1px)"],
                 // the whitespace after the operator is mandatory: `and(` is a function
                 ["@media (color) and(hover)"],
@@ -311,7 +334,10 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 ["@supports (top:0) or (left:0) or (right:0)", "@supports (top:0) or (left:0) or (right:0)"],
                 ["@supports (top:0) or (left:0) and (right:0)"],
                 ["@supports (top:0) and (left:0) or (right:0)"],
-                ["@container (width>1px) or (height>1px) or (width>5px)", "@container (width>1px) or (height>1px) or (width>5px)"],
+                [
+                    "@container (width>1px) or (height>1px) or (width>5px)",
+                    "@container (width>1px) or (height>1px) or (width>5px)",
+                ],
                 ["@container (width>1px) or (height>1px) and (width>5px)"],
                 // not
                 ["@container foo not (width>1px)", "@container foo (width<=1px)"],
@@ -331,14 +357,23 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
 
             for (const [css, expected] of [
                 ["@custom-media --m (color)and (hover);", "@custom-media --m (color) and (hover);"],
-                ["@custom-media --m ((color)and (hover))or (color);", "@custom-media --m ((color) and (hover)) or (color);"],
+                [
+                    "@custom-media --m ((color)and (hover))or (color);",
+                    "@custom-media --m ((color) and (hover)) or (color);",
+                ],
                 [
                     ".a{color:if((media(color)and supports(display:grid))or media(hover):red;else:blue)}",
                     ".a{color:if((media(color) and supports(display:grid)) or media(hover):red;else:blue)}",
                 ],
-                [".a{color:if(media(color) and/**/(media(hover)):red;else:blue)}", ".a{color:if(media(color) and (media(hover)):red;else:blue)}"],
+                [
+                    ".a{color:if(media(color) and/**/(media(hover)):red;else:blue)}",
+                    ".a{color:if(media(color) and (media(hover)):red;else:blue)}",
+                ],
             ]) {
-                expect(transformSync(css).code, css).equals(expected);
+                expect(
+                    transformSync(css, { features: Features.DEFAULT & ~Features.INLINE_CUSTOM_MEDIA }).code,
+                    css,
+                ).equals(expected);
             }
         });
 
@@ -457,7 +492,8 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
         });
 
         it("custom-media #14", function () {
-            return transform(`
+            return transform(
+                `
  /* --modern targets modern devices that support color or hover */
 @custom-media --modern (color), (hover);
 
@@ -465,7 +501,9 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
   .a { color: green; }
 }
 
-`).then((result) =>
+`,
+                { features: Features.DEFAULT & ~Features.INLINE_CUSTOM_MEDIA },
+            ).then((result) =>
                 expect(result.code).equals(
                     `@custom-media --modern (color),(hover);@media (--modern) and (width>1024px){.a{color:green}}`,
                 ),
@@ -674,7 +712,11 @@ width: env(viewport-segment-width 1 0);
                 ["(horizontal-viewport-segments: 1.5)", "", ["expected <mf-value>"]],
                 ["(horizontal-viewport-segments > 0)", "@media (horizontal-viewport-segments>0){a{color:red}}", []],
                 ["(0 < horizontal-viewport-segments)", "@media (horizontal-viewport-segments>0){a{color:red}}", []],
-                ["(0 < horizontal-viewport-segments < 3)", "@media (0<horizontal-viewport-segments<3){a{color:red}}", []],
+                [
+                    "(0 < horizontal-viewport-segments < 3)",
+                    "@media (0<horizontal-viewport-segments<3){a{color:red}}",
+                    [],
+                ],
                 ["(horizontal-viewport-segments)", "@media (horizontal-viewport-segments){a{color:red}}", []],
             ]) {
                 const result = await transform(`@media ${query} { a { color: red } }`, {
@@ -2477,7 +2519,8 @@ a {
     });
 
     describe("@import position", function () {
-        const message = "@import is only valid at the beginning of the stylesheet, after @charset and @layer statements";
+        const message =
+            "@import is only valid at the beginning of the stylesheet, after @charset and @layer statements";
 
         it("an @import that follows comments, @charset, @layer statements and @import is valid #1", async function () {
             for (const css of [
@@ -2488,7 +2531,10 @@ a {
             ]) {
                 const result = await transform(css, { removeComments: false });
 
-                expect(result.errors.map((error) => error.message), css).not.include(message);
+                expect(
+                    result.errors.map((error) => error.message),
+                    css,
+                ).not.include(message);
                 expect(result.code, css).include("@import");
             }
 
@@ -2504,20 +2550,29 @@ a {
                 ['@media screen{.a{color:red}}@import "a.css";', "@media screen{.a{color:red}}"],
                 // a @layer block is not a @layer statement
                 ['@layer a{.a{color:red}}@import "a.css";', "@layer a{.a{color:red}}"],
-                ['@font-face{font-family:x;src:url(x.woff)}@import "a.css";', "@font-face{font-family:x;src:url(x.woff)}"],
+                [
+                    '@font-face{font-family:x;src:url(x.woff)}@import "a.css";',
+                    "@font-face{font-family:x;src:url(x.woff)}",
+                ],
                 // an @import is only valid in the stylesheet
                 ['@media screen{@import "a.css";.a{color:red}}', "@media screen{.a{color:red}}"],
             ]) {
                 const result = await transform(css);
 
                 expect(result.code, css).equals(expected);
-                expect(result.errors.map((error) => [error.action, error.message]), css).deep.include(["drop", message]);
+                expect(
+                    result.errors.map((error) => [error.action, error.message]),
+                    css,
+                ).deep.include(["drop", message]);
             }
         });
 
         it("an @import that follows a rule is not resolved #3", async function () {
             const root = new URL(dirname(import.meta.url) + "/../../../");
-            const file = new URL(dirname(import.meta.url) + "/../../files/css/inputs/sub/c.css").pathname.replace(root.pathname, "");
+            const file = new URL(dirname(import.meta.url) + "/../../files/css/inputs/sub/c.css").pathname.replace(
+                root.pathname,
+                "",
+            );
             const result = await transform(`.a{color:red}@import "${file}";`, { resolveImport: true });
 
             expect(result.code).equals(".a{color:red}");
@@ -2556,7 +2611,10 @@ a {
 
         it("a file that imports itself is rejected #1", async function () {
             await expect(
-                transform('@import "s.css";', { resolveImport: true, load: loader({ "s.css": '@import "s.css";.s{color:red}' }) }),
+                transform('@import "s.css";', {
+                    resolveImport: true,
+                    load: loader({ "s.css": '@import "s.css";.s{color:red}' }),
+                }),
             ).to.be.rejectedWith(/circular @import: .*s\.css -> .*s\.css$/);
         });
 
@@ -2564,14 +2622,21 @@ a {
             await expect(
                 transform('@import "a.css";', {
                     resolveImport: true,
-                    load: loader({ "a.css": '@import "b.css";.a{color:red}', "b.css": '@import "a.css";.b{color:blue}' }),
+                    load: loader({
+                        "a.css": '@import "b.css";.a{color:red}',
+                        "b.css": '@import "a.css";.b{color:blue}',
+                    }),
                 }),
             ).to.be.rejectedWith(/circular @import: .*a\.css -> .*b\.css -> .*a\.css$/);
 
             await expect(
                 transform('@import "a.css";', {
                     resolveImport: true,
-                    load: loader({ "a.css": '@import "b.css";', "b.css": '@import "c.css";', "c.css": '@import "a.css";' }),
+                    load: loader({
+                        "a.css": '@import "b.css";',
+                        "b.css": '@import "c.css";',
+                        "c.css": '@import "a.css";',
+                    }),
                 }),
             ).to.be.rejectedWith(/circular @import: .*a\.css -> .*b\.css -> .*c\.css -> .*a\.css$/);
         });
@@ -2594,7 +2659,11 @@ a {
         it("a file imported twice without a cycle is not a circular import #3", async function () {
             const result = await transform('@import "b.css";@import "c.css";', {
                 resolveImport: true,
-                load: loader({ "b.css": '@import "d.css";.b{color:red}', "c.css": '@import "d.css";.c{color:red}', "d.css": ".d{color:blue}" }),
+                load: loader({
+                    "b.css": '@import "d.css";.b{color:red}',
+                    "c.css": '@import "d.css";.c{color:red}',
+                    "d.css": ".d{color:blue}",
+                }),
             });
 
             expect(result.code).equals(".d{color:blue}.b{color:red}.d{color:blue}.c{color:red}");
@@ -2604,7 +2673,11 @@ a {
         it("the imports of an imported file are resolved against its directory #4", async function () {
             const result = await transform('@import "sub/b.css";', {
                 resolveImport: true,
-                load: loader({ "sub/b.css": '@import "c.css";.b{color:red}', "sub/c.css": '@import "../d.css";.c{color:red}', "d.css": ".d{color:blue}" }),
+                load: loader({
+                    "sub/b.css": '@import "c.css";.b{color:red}',
+                    "sub/c.css": '@import "../d.css";.c{color:red}',
+                    "d.css": ".d{color:blue}",
+                }),
             });
 
             expect(result.code).equals(".d{color:blue}.c,.b{color:red}");
