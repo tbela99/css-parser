@@ -278,7 +278,9 @@ function lightDarkKind(arena, token) {
                 break;
             case EnumToken.ColorTokenType: {
                 // `light-dark()` of images: `light-dark(light-dark(url(a.png), none), url(b.png))`
-                const kind = arena.colorType[curr] === ColorType.LIGHT_DARK ? lightDarkKind(arena, curr) : 0 /* LightDarkKind.NotImage */;
+                const kind = arena.colorType[curr] === ColorType.LIGHT_DARK
+                    ? lightDarkKind(arena, curr)
+                    : 0 /* LightDarkKind.NotImage */;
                 if (kind === 0 /* LightDarkKind.NotImage */) {
                     return kind;
                 }
@@ -385,7 +387,9 @@ function isNoneImageContext(syntax) {
                 }
             }
             for (const key in token) {
-                if (key !== "typ" && key !== "val" && typeof token[key] === "object") {
+                if (key !== "typ" &&
+                    key !== "val" &&
+                    typeof token[key] === "object") {
                     visit(token[key]);
                 }
             }
@@ -445,7 +449,9 @@ function isImageContext(syntax) {
                 }
             }
             for (const key in token) {
-                if (key !== "typ" && key !== "val" && typeof token[key] === "object") {
+                if (key !== "typ" &&
+                    key !== "val" &&
+                    typeof token[key] === "object") {
                     visit(token[key]);
                 }
             }
@@ -646,6 +652,13 @@ function isVendorPrefixed(arena, token) {
 function parseDeclaration(arena, tokens, parent, options, errors) {
     const name = tokens.shift();
     let i;
+    if (arena.dataTypes[name] == EnumToken.IdenTokenType) {
+        // force lower case
+        const loweredId = arena.lowerStringId(arena.stringValue[name]);
+        if (arena.stringValue[name] != loweredId) {
+            arena.stringValue[name] = loweredId;
+        }
+    }
     let nam = arena.resolveString(arena.stringValue[name]);
     // parent at-rule name
     const isAtRule = parent != null && typeof parent === "number" && arena.dataTypes[parent] === EnumToken.AtRuleNodeType;
@@ -709,7 +722,9 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
         ? renamedPrefixedProperties.get(lowercase(nam))
         : undefined;
-    if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token) => isVendorPrefixed(arena, token))) {
+    if (prefixed !== undefined &&
+        tokens.length > 0 &&
+        !tokens.some((token) => isVendorPrefixed(arena, token))) {
         const first = tokens[0];
         const value = arena.stringValue[first];
         const renamed = arena.dataTypes[first] === EnumToken.IdenTokenType

@@ -683,7 +683,7 @@ export class InlineCssVariablesFeature {
                 continue;
             }
 
-            const name: string = arena.resolveString(arena.name[node]).toLowerCase();
+            const name: string = arena.resolveString(arena.name[node]);
 
             if (name === "custom-media") {
                 const definition: CustomMediaDefinition | null = InlineCssVariablesFeature.createCustomMedia(arena, node);
@@ -743,7 +743,8 @@ export class InlineCssVariablesFeature {
             return null;
         }
 
-        const value: string = match[2].trim().toLowerCase();
+        // custom property names are case sensitive
+        const value: string = match[2]; //.trim(); 
 
         return {
             node: <AstAtRule>node,
@@ -914,7 +915,7 @@ export class InlineCssVariablesFeature {
         if (
             this.features & Features.INLINE_CUSTOM_MEDIA &&
             arena.dataTypes[ast] === EnumToken.AtRuleNodeType &&
-            arena.resolveString(arena.name[ast]).toLowerCase() === "media"
+            arena.resolveString(arena.name[ast]) === "media"
         ) {
             InlineCssVariablesFeature.inlineCustomMedia(arena, <AstAtRule>ast, _options, context);
         }

@@ -385,7 +385,9 @@ function lightDarkKind(arena: AstArena, token: Token): LightDarkKind {
             case EnumToken.ColorTokenType: {
                 // `light-dark()` of images: `light-dark(light-dark(url(a.png), none), url(b.png))`
                 const kind: LightDarkKind =
-                    arena.colorType[curr] === ColorType.LIGHT_DARK ? lightDarkKind(arena, curr) : LightDarkKind.NotImage;
+                    arena.colorType[curr] === ColorType.LIGHT_DARK
+                        ? lightDarkKind(arena, curr)
+                        : LightDarkKind.NotImage;
 
                 if (kind === LightDarkKind.NotImage) {
                     return kind;
@@ -536,7 +538,11 @@ function isNoneImageContext(syntax: ValidationToken[]): boolean {
             }
 
             for (const key in token) {
-                if (key !== "typ" && key !== "val" && typeof (token as unknown as Record<string, unknown>)[key] === "object") {
+                if (
+                    key !== "typ" &&
+                    key !== "val" &&
+                    typeof (token as unknown as Record<string, unknown>)[key] === "object"
+                ) {
                     visit((token as unknown as Record<string, unknown>)[key]);
                 }
             }
@@ -612,7 +618,11 @@ function isImageContext(syntax: ValidationToken[]): boolean {
             }
 
             for (const key in token) {
-                if (key !== "typ" && key !== "val" && typeof (token as unknown as Record<string, unknown>)[key] === "object") {
+                if (
+                    key !== "typ" &&
+                    key !== "val" &&
+                    typeof (token as unknown as Record<string, unknown>)[key] === "object"
+                ) {
                     visit((token as unknown as Record<string, unknown>)[key]);
                 }
             }
@@ -872,7 +882,17 @@ export function parseDeclaration(
     errors: ErrorDescription[],
 ): AstDeclaration {
     const name: Token = tokens.shift() as Token;
+
     let i: number;
+
+    if (arena.dataTypes[name] == EnumToken.IdenTokenType) {
+        // force lower case
+        const loweredId = arena.lowerStringId(arena.stringValue[name]);
+
+        if (arena.stringValue[name] != loweredId) {
+            arena.stringValue[name] = loweredId;
+        }
+    }
 
     let nam: string = arena.resolveString(arena.stringValue[name]);
 
@@ -958,7 +978,11 @@ export function parseDeclaration(
             ? renamedPrefixedProperties.get(lowercase(nam))
             : undefined;
 
-    if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token: Token): boolean => isVendorPrefixed(arena, token))) {
+    if (
+        prefixed !== undefined &&
+        tokens.length > 0 &&
+        !tokens.some((token: Token): boolean => isVendorPrefixed(arena, token))
+    ) {
         const first: Token = tokens[0];
         const value: number = arena.stringValue[first];
         const renamed: string | undefined =

@@ -238,7 +238,7 @@ export function matchAtRuleImportSyntax(
     }
 
     const splice = stream.splice(index, stream.length - index);
-    const sliced = parseMediaqueryList(arena, splice, options);
+    const sliced = parseMediaqueryList(arena, splice, options, false);
 
     if (sliced.success) {
         minifyConditionList(arena, "media", splice, options);

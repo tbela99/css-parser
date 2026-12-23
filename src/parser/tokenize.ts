@@ -16,6 +16,9 @@ import {
     whenElseFunc,
     wildCardFuncs,
     attrFuncs,
+    pseudoAliasMap,
+    webkitExtensions,
+    mozExtensions,
 } from "../syntax/constants.ts";
 import {
     angleUnits,
@@ -42,7 +45,6 @@ import { type CodeUnits, fromCodes, hashRangeLower, lowerAscii } from "./utils/c
 import { canonicalCodes, canonicalEnd, canonicalStart, registerCanonical } from "./utils/canonical.ts";
 import type { AstArena } from "../ast/arena.ts";
 import { StringSource } from "../ast/strings.ts";
-
 
 /**
  * decoded code units of the last value decoded by {@link decodeEscapes}
@@ -661,6 +663,11 @@ assignTokenMap(resolutionUnits, EnumToken.ResolutionTokenType);
 assignTokenMap(angleUnits, EnumToken.AngleTokenType);
 assignTokenMap(timeUnits, EnumToken.TimeTokenType);
 assignTokenMap(frequencyUnits, EnumToken.FrequencyTokenType);
+// known vendor prefixed pseudo selectors
+assignTokenMap(
+    [...new Set(Object.keys(pseudoAliasMap).concat(...webkitExtensions, ...mozExtensions))],
+    EnumToken.PseudoClassTokenType,
+);
 
 // the units of the other dimensions are rendered in their canonical spelling: `6DB` is rendered `6dB`
 for (const unit of validationUnits) {
@@ -1871,10 +1878,16 @@ export class Tokenizer {
             } else if (!isHint) {
                 valueStart = (slice as number) ?? start;
                 // the canonical spelling of a known unit: `6DB` is rendered `6dB`
+                // or vendor prefixed pseudo selector
                 canonical =
                     hint === EnumToken.DimensionTokenType
                         ? findItem(EnumToken.DimensionTokenType, parseInfo, valueStart, end)
-                        : -1;
+                        : hint === EnumToken.IdenTokenType &&
+                            end > valueStart &&
+                            parseInfo.codes[valueStart] === TokenMap.MINUS &&
+                            parseInfo.codes[valueStart + 1] !== TokenMap.MINUS
+                          ? findItem(EnumToken.PseudoClassTokenType, parseInfo, valueStart, end)
+                          : -1;
                 hasValue = true;
             }
 
@@ -2582,7 +2595,9 @@ export class Tokenizer {
 
                     if (tokensCount > 0) {
                         // `#\\31 23` may be the color `#123`
-                        if (parseInfo.codes[parseInfo.currentPosition - parseInfo.offset] === TokenMap.REVERSE_SOLIDUS) {
+                        if (
+                            parseInfo.codes[parseInfo.currentPosition - parseInfo.offset] === TokenMap.REVERSE_SOLIDUS
+                        ) {
                             this.escaped = true;
                         }
 

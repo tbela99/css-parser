@@ -193,7 +193,7 @@ function isImportPosition(arena, context, inputStart) {
             continue;
         }
         if (typ === EnumToken.AtRuleNodeType) {
-            const name = arena.resolveString(arena.name[node]).toLowerCase();
+            const name = arena.resolveString(arena.name[node]);
             if (name === "charset" ||
                 name === "import" ||
                 // a @layer statement, not a @layer block
@@ -520,8 +520,7 @@ function setGlobalTokens(arena, tokens, global, isGlobal) {
  * @param node
  */
 function isScopeAtRule(arena, node) {
-    return (arena.dataTypes[node] === EnumToken.AtRuleNodeType &&
-        arena.stringEqualsIgnoreCase(arena.name[node], "scope"));
+    return (arena.dataTypes[node] === EnumToken.AtRuleNodeType && arena.stringEqualsIgnoreCase(arena.name[node], "scope"));
 }
 /**
  * parse the prelude of `@scope`: the tokens are parsed from its value because `&` was replaced when the nested rules
@@ -1060,8 +1059,7 @@ function dropMergedImports(arena, ast, source, errors) {
     let next;
     for (let node = arena.firstChild[ast]; node !== 0; node = next) {
         next = arena.nextSibling[node];
-        if (arena.dataTypes[node] === EnumToken.AtRuleNodeType &&
-            arena.resolveString(arena.name[node]).toLowerCase() === "import") {
+        if (arena.dataTypes[node] === EnumToken.AtRuleNodeType && arena.resolveString(arena.name[node]) === "import") {
             errors.push({
                 action: "drop",
                 message: "@import is only valid in the first input: set resolveImport: true to resolve it",
@@ -4323,7 +4321,16 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
         }
         case "media": {
             options = { ...options, parseColor: false };
-            const result = parseMediaqueryList(arena, stream, options);
+            let mixinOrFunctionBody = false;
+            let parent = context;
+            while (!mixinOrFunctionBody && parent != 0) {
+                mixinOrFunctionBody =
+                    arena.equalsIgnoreCase(parent, "nam", "function") ||
+                        arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                        arena.equalsIgnoreCase(parent, "nam", "apply");
+                parent = arena.parents[parent];
+            }
+            const result = parseMediaqueryList(arena, stream, options, mixinOrFunctionBody);
             if (result.success) {
                 minifyConditionList(arena, atRuleName, stream, options);
             }
@@ -4591,20 +4598,6 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
         default: {
             options = { ...options, parseColor: false };
             let result = null;
-            // not reachable: a known at-rule has a syntax, the at-rules that are not known are handled above
-            // if (syntax == null) {
-            //     // check matching '(' and ')'
-            //     // check commas ',' or ',,'
-            //     // check colon ':'
-            //     // check 'or' and 'and'
-            //     result = matchGenericSyntax(arena, stream, options);
-            //
-            //     if (result.errors.length > 0) {
-            //         for (const error of result.errors) {
-            //             errors.push(error);
-            //         }
-            //     }
-            // } else
             {
                 result = matchAtRuleSyntax(arena, atRule, stream, options);
                 if (result.errors.length > 0) {

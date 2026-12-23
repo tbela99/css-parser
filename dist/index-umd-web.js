@@ -17349,7 +17349,7 @@
      * - https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
      * - https://developer.mozilla.org/en-US/docs/Web/CSS/::-webkit-scrollbar
      */
-    new Set(constants.vendorExtensions.webkit);
+    const webkitExtensions = new Set(constants.vendorExtensions.webkit);
     /**
      * the Mozilla extensions documented by MDN: the vendor prefixed pseudo classes, pseudo elements, properties, values
      * and media features. maintained in scripts/local-patch.json (`vendorExtensions.moz`), copied by the syntax update
@@ -17357,7 +17357,7 @@
      *
      * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
      */
-    new Set(constants.vendorExtensions.moz);
+    const mozExtensions = new Set(constants.vendorExtensions.moz);
     /**
      * the hdr color types (css-color-hdr-1). their conversion is opt-in: the colors are kept as they are written, see
      * {@link hdrConversionColorType}
@@ -33126,11 +33126,12 @@
          */
         static shape = new RenderResult(new Uint8Array(0), [], { total: "0ms" });
         /**
-         * Rendered CSS, encoded as UTF-8: the output of the render, no conversion. Use it to write the css to a file or to
+         * Rendered CSS, encoded as UTF-8, for use in I/O without utf-8 decoding overhead: Use it to write the css to a file or to
          * the network, or to send it to another thread without a copy:
          *
          * ```ts
          * self.postMessage(result.write, [result.write.buffer]);
+         * // new Response(result.write)
          * ```
          *
          * It is a view of the first bytes of a larger buffer (`write.buffer`): without a transfer, `postMessage()` copies
@@ -36662,7 +36663,7 @@
                             const val = arena.resolveString(arena.stringValue[value]);
                             const match = val.match(vendorPrefix);
                             if (match != null) {
-                                const name = pseudoAliasMap[val.toLowerCase() + (isFunction ? "()" : "")] ?? match[1];
+                                const name = pseudoAliasMap[val + (isFunction ? "()" : "")] ?? match[1];
                                 changes.push([value, arena.stringValue[value], arena.dataTypes[value]]);
                                 // `-webkit-calc()` is tokenized as an unknown function
                                 if (isFunction && equalsIgnoreCase(name, "calc")) {
@@ -37585,7 +37586,7 @@
                 if (typ !== exports.EnumToken.AtRuleNodeType) {
                     continue;
                 }
-                const name = arena.resolveString(arena.name[node]).toLowerCase();
+                const name = arena.resolveString(arena.name[node]);
                 if (name === "custom-media") {
                     const definition = InlineCssVariablesFeature.createCustomMedia(arena, node);
                     if (definition == null) {
@@ -37631,7 +37632,8 @@
             if (match == null || match[2] === "") {
                 return null;
             }
-            const value = match[2].trim().toLowerCase();
+            // custom property names are case sensitive
+            const value = match[2]; //.trim(); 
             return {
                 node: node,
                 name: match[1],
@@ -37743,7 +37745,7 @@
         run(arena, ast, _options = {}, parent, context) {
             if (this.features & exports.Features.INLINE_CUSTOM_MEDIA &&
                 arena.dataTypes[ast] === exports.EnumToken.AtRuleNodeType &&
-                arena.resolveString(arena.name[ast]).toLowerCase() === "media") {
+                arena.resolveString(arena.name[ast]) === "media") {
                 InlineCssVariablesFeature.inlineCustomMedia(arena, ast, _options, context);
             }
             // the variables of a mixin or a custom function body are private variables
@@ -55893,6 +55895,8 @@
     assignTokenMap(angleUnits, exports.EnumToken.AngleTokenType);
     assignTokenMap(timeUnits, exports.EnumToken.TimeTokenType);
     assignTokenMap(frequencyUnits, exports.EnumToken.FrequencyTokenType);
+    // known vendor prefixed pseudo selectors
+    assignTokenMap([...new Set(Object.keys(pseudoAliasMap).concat(...webkitExtensions, ...mozExtensions))], exports.EnumToken.PseudoClassTokenType);
     // the units of the other dimensions are rendered in their canonical spelling: `6DB` is rendered `6dB`
     for (const unit of validationUnits) {
         let items = itemTable.getKey(unit);
@@ -56929,10 +56933,16 @@
                 else if (!isHint) {
                     valueStart = slice ?? start;
                     // the canonical spelling of a known unit: `6DB` is rendered `6dB`
+                    // or vendor prefixed pseudo selector
                     canonical =
                         hint === exports.EnumToken.DimensionTokenType
                             ? findItem(exports.EnumToken.DimensionTokenType, parseInfo, valueStart, end)
-                            : -1;
+                            : hint === exports.EnumToken.IdenTokenType &&
+                                end > valueStart &&
+                                parseInfo.codes[valueStart] === 45 /* TokenMap.MINUS */ &&
+                                parseInfo.codes[valueStart + 1] !== 45 /* TokenMap.MINUS */
+                                ? findItem(exports.EnumToken.PseudoClassTokenType, parseInfo, valueStart, end)
+                                : -1;
                     hasValue = true;
                 }
                 typ = hint;
@@ -59586,7 +59596,9 @@
                     break;
                 case exports.EnumToken.ColorTokenType: {
                     // `light-dark()` of images: `light-dark(light-dark(url(a.png), none), url(b.png))`
-                    const kind = arena.colorType[curr] === exports.ColorType.LIGHT_DARK ? lightDarkKind(arena, curr) : 0 /* LightDarkKind.NotImage */;
+                    const kind = arena.colorType[curr] === exports.ColorType.LIGHT_DARK
+                        ? lightDarkKind(arena, curr)
+                        : 0 /* LightDarkKind.NotImage */;
                     if (kind === 0 /* LightDarkKind.NotImage */) {
                         return kind;
                     }
@@ -59693,7 +59705,9 @@
                     }
                 }
                 for (const key in token) {
-                    if (key !== "typ" && key !== "val" && typeof token[key] === "object") {
+                    if (key !== "typ" &&
+                        key !== "val" &&
+                        typeof token[key] === "object") {
                         visit(token[key]);
                     }
                 }
@@ -59753,7 +59767,9 @@
                     }
                 }
                 for (const key in token) {
-                    if (key !== "typ" && key !== "val" && typeof token[key] === "object") {
+                    if (key !== "typ" &&
+                        key !== "val" &&
+                        typeof token[key] === "object") {
                         visit(token[key]);
                     }
                 }
@@ -59954,6 +59970,13 @@
     function parseDeclaration(arena, tokens, parent, options, errors) {
         const name = tokens.shift();
         let i;
+        if (arena.dataTypes[name] == exports.EnumToken.IdenTokenType) {
+            // force lower case
+            const loweredId = arena.lowerStringId(arena.stringValue[name]);
+            if (arena.stringValue[name] != loweredId) {
+                arena.stringValue[name] = loweredId;
+            }
+        }
         let nam = arena.resolveString(arena.stringValue[name]);
         // parent at-rule name
         const isAtRule = parent != null && typeof parent === "number" && arena.dataTypes[parent] === exports.EnumToken.AtRuleNodeType;
@@ -60017,7 +60040,9 @@
         nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
             ? renamedPrefixedProperties.get(lowercase(nam))
             : undefined;
-        if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token) => isVendorPrefixed(arena, token))) {
+        if (prefixed !== undefined &&
+            tokens.length > 0 &&
+            !tokens.some((token) => isVendorPrefixed(arena, token))) {
             const first = tokens[0];
             const value = arena.stringValue[first];
             const renamed = arena.dataTypes[first] === exports.EnumToken.IdenTokenType
@@ -61188,7 +61213,7 @@
     /**
      * parse and validate a list of media queries
      */
-    function parseMediaqueryList(arena, stream, options) {
+    function parseMediaqueryList(arena, stream, options, mixinOrFunctionBody) {
         let matchCount = 0;
         const errors = [];
         let hasErrors = false;
@@ -61207,6 +61232,8 @@
                 matchCount--;
             }
         }
+        // console.error(EnumToken[arena.dataTypes[stream[0] as number]]);
+        // console.error(new Error('foo'));
         {
             for (const stream of parts.slice()) {
                 let success = true;
@@ -61272,9 +61299,13 @@
                 }
                 else if (i < stream.length) {
                     if (arena.dataTypes[stream[i]] === exports.EnumToken.IdenTokenType) {
-                        const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
+                        const loweredId = arena.lowerStringId(arena.stringValue[stream[i]]);
+                        const val = arena.resolveString(loweredId);
                         if (mediaTypes.includes(val)) {
                             tokens.push(stream[i]);
+                            if (arena.stringValue[stream[i]] != loweredId) {
+                                arena.stringValue[stream[i]] = loweredId;
+                            }
                             i++;
                         }
                         else {
@@ -61322,12 +61353,12 @@
                     // or `)`, like `(` until `)`: one value follows the operator, or the start of the expression.
                     // `calc(1px +)`, `calc( + 1px)`, `calc(1px 2px)` are malformed
                     const expression = stack.length > 0 &&
-                        ((arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
+                        (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
                             arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Sub ||
                             arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Mul ||
                             arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Div ||
                             (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.MathFunctionTokenDefType &&
-                                arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"))) ||
+                                arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc")) ||
                             (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType &&
                                 stack.length > 1 &&
                                 (arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Add ||
@@ -61491,6 +61522,36 @@
                                 }
                                 break;
                             }
+                            if (stack.length > 0 &&
+                                arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType) {
+                                const openIndex = tokens.indexOf(stack[stack.length - 1]);
+                                const featureTokens = trimArray(arena, tokens.slice(openIndex + 1, tokens.length - 1));
+                                if (featureTokens.length === 1 &&
+                                    arena.dataTypes[featureTokens[0]] === exports.EnumToken.IdenTokenType) {
+                                    const name = arena.resolveString(arena.stringValue[featureTokens[0]]);
+                                    if (!mixinOrFunctionBody && !name.startsWith("--")) {
+                                        if (getMFInfo(name) != null) {
+                                            const loweredId = arena.lowerStringId(arena.stringValue[featureTokens[0]]);
+                                            if (loweredId !== arena.stringValue[featureTokens[0]]) {
+                                                arena.stringValue[featureTokens[0]] = loweredId;
+                                            }
+                                        }
+                                        else {
+                                            success = false;
+                                            errors.push({
+                                                action: "drop",
+                                                node: featureTokens[0],
+                                                location: [
+                                                    options.source.file,
+                                                    ...options.source.lineStarts.getOffsets(arena.getSpanStart(featureTokens[0])),
+                                                ],
+                                                message: `invalid <mf-name>: '${arena.resolveString(arena.stringValue[featureTokens[0]])}'`,
+                                            });
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
                             // feature
                             if (stack.length > 0 &&
                                 (mFLT.has(arena.dataTypes[stack[stack.length - 1]]) ||
@@ -61537,7 +61598,8 @@
                                             const filteredValues = val.filter((n) => arena.dataTypes[n] !== exports.EnumToken.WhitespaceTokenType &&
                                                 arena.dataTypes[n] !== exports.EnumToken.CommentTokenType);
                                             if (filteredValues.length === 3) {
-                                                if ((options.features ?? exports.Features.DEFAULT) & exports.Features.COMPUTE_CALC_EXPRESSION) {
+                                                if ((options.features ?? exports.Features.DEFAULT) &
+                                                    exports.Features.COMPUTE_CALC_EXPRESSION) {
                                                     const div = gcd(arena.numericValue[filteredValues[0]], arena.numericValue[filteredValues[2]]);
                                                     if (div > 1) {
                                                         arena.numericValue[filteredValues[0]] =
@@ -61639,9 +61701,10 @@
                                 const isComparison = mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
                                     mFLT.has(arena.dataTypes[stack[stack.length - 1]]);
                                 const mfValue = isMFValue(arena, name, values, isComparison || arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.DelimTokenType, !isComparison);
-                                if (!mfValue.success) {
+                                if (!mixinOrFunctionBody && !mfValue.success) {
                                     success = false;
                                     const arr = values;
+                                    const str = arena.resolveString(arena.stringValue[names[0]]);
                                     errors.push({
                                         action: "drop",
                                         node: arr[0],
@@ -61650,15 +61713,16 @@
                                             options.source.file,
                                             ...options.source.lineStarts.getOffsets(arena.getSpanStart(arr[0])),
                                         ],
-                                        message: mfValue.isValueAllowed === false
-                                            ? "invalid <mf-name>"
-                                            : mfValue.range != null
-                                                ? `expected <mf-value> ${mfValue.range.max == null
-                                                ? `>= ${mfValue.range.min}`
-                                                : mfValue.range.min == null
-                                                    ? `<= ${mfValue.range.max}`
-                                                    : `in the range [${mfValue.range.min}, ${mfValue.range.max}]`}`
-                                                : "expected <mf-value>",
+                                        message: mfInfo == null ? `invalid <mf-name> '${str}'` :
+                                            mfValue.isValueAllowed === false
+                                                ? `invalid <mf-name>: '${str}'`
+                                                : mfValue.range != null
+                                                    ? `expected <mf-value>: '${str}' ${mfValue.range.max == null
+                                                    ? `>= ${mfValue.range.min}`
+                                                    : mfValue.range.min == null
+                                                        ? `<= ${mfValue.range.max}`
+                                                        : `in the range [${mfValue.range.min}, ${mfValue.range.max}]`}`
+                                                    : `invalid value <mf-value>: '${str}'. expected value of type ${mfInfo?.type ?? mfInfo?.values ?? JSON.stringify(mfInfo.values ?? mfInfo?.range)}`,
                                     });
                                     break;
                                 }
@@ -62190,7 +62254,7 @@
             }
         }
         const splice = stream.splice(index, stream.length - index);
-        const sliced = parseMediaqueryList(arena, splice, options);
+        const sliced = parseMediaqueryList(arena, splice, options, false);
         if (sliced.success) {
             minifyConditionList(arena, "media", splice, options);
         }
@@ -62281,7 +62345,16 @@
                         arena.spanLocation(parens, stream[i], stream[j]);
                         const tokenList = [parens].concat(slice.slice(1));
                         if ("media" === funcName) {
-                            const result = parseMediaqueryList(arena, tokenList, options);
+                            let mixinOrFunctionBody = false;
+                            let parent = context;
+                            while (!mixinOrFunctionBody && parent != 0) {
+                                mixinOrFunctionBody =
+                                    arena.equalsIgnoreCase(parent, "nam", "function") ||
+                                        arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                                        arena.equalsIgnoreCase(parent, "nam", "apply");
+                                parent = arena.parents[parent];
+                            }
+                            const result = parseMediaqueryList(arena, tokenList, options, mixinOrFunctionBody);
                             if (!result.success) {
                                 return result;
                             }
@@ -63082,7 +63155,7 @@
                 continue;
             }
             if (typ === exports.EnumToken.AtRuleNodeType) {
-                const name = arena.resolveString(arena.name[node]).toLowerCase();
+                const name = arena.resolveString(arena.name[node]);
                 if (name === "charset" ||
                     name === "import" ||
                     // a @layer statement, not a @layer block
@@ -63409,8 +63482,7 @@
      * @param node
      */
     function isScopeAtRule(arena, node) {
-        return (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType &&
-            arena.stringEqualsIgnoreCase(arena.name[node], "scope"));
+        return (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType && arena.stringEqualsIgnoreCase(arena.name[node], "scope"));
     }
     /**
      * parse the prelude of `@scope`: the tokens are parsed from its value because `&` was replaced when the nested rules
@@ -63949,8 +64021,7 @@
         let next;
         for (let node = arena.firstChild[ast]; node !== 0; node = next) {
             next = arena.nextSibling[node];
-            if (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType &&
-                arena.resolveString(arena.name[node]).toLowerCase() === "import") {
+            if (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType && arena.resolveString(arena.name[node]) === "import") {
                 errors.push({
                     action: "drop",
                     message: "@import is only valid in the first input: set resolveImport: true to resolve it",
@@ -67212,7 +67283,16 @@
             }
             case "media": {
                 options = { ...options, parseColor: false };
-                const result = parseMediaqueryList(arena, stream, options);
+                let mixinOrFunctionBody = false;
+                let parent = context;
+                while (!mixinOrFunctionBody && parent != 0) {
+                    mixinOrFunctionBody =
+                        arena.equalsIgnoreCase(parent, "nam", "function") ||
+                            arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                            arena.equalsIgnoreCase(parent, "nam", "apply");
+                    parent = arena.parents[parent];
+                }
+                const result = parseMediaqueryList(arena, stream, options, mixinOrFunctionBody);
                 if (result.success) {
                     minifyConditionList(arena, atRuleName, stream, options);
                 }
@@ -67480,20 +67560,6 @@
             default: {
                 options = { ...options, parseColor: false };
                 let result = null;
-                // not reachable: a known at-rule has a syntax, the at-rules that are not known are handled above
-                // if (syntax == null) {
-                //     // check matching '(' and ')'
-                //     // check commas ',' or ',,'
-                //     // check colon ':'
-                //     // check 'or' and 'and'
-                //     result = matchGenericSyntax(arena, stream, options);
-                //
-                //     if (result.errors.length > 0) {
-                //         for (const error of result.errors) {
-                //             errors.push(error);
-                //         }
-                //     }
-                // } else
                 {
                     result = matchAtRuleSyntax(arena, atRule, stream, options);
                     if (result.errors.length > 0) {
