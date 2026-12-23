@@ -21,7 +21,7 @@ import { pseudoAliasMap } from "../src/syntax/constants.ts";
  * the css definitions of the W3C Webref repository, see scripts/webref.ts (same version): the shorthands, the
  * properties they reset and the logical property groups. `CSS_WEBREF` is a local file or an url that replaces it
  */
-const webrefUrl: string = process.env.CSS_WEBREF ?? "https://cdn.jsdelivr.net/npm/@webref/css@8.8.3/css.json";
+const webrefUrl: string = process.env.CSS_WEBREF ?? "https://cdn.jsdelivr.net/npm/@webref/css@8.8.4/css.json";
 
 function createProperties(data: ShorthandPropertyType) {
     const map: string = <string>data.map;

@@ -1027,9 +1027,6 @@ var declarations = {
 	"background-size": {
 		syntax: "<bg-size>#"
 	},
-	"background-tbd": {
-		syntax: "<bg-layer>#"
-	},
 	"baseline-shift": {
 		syntax: "<length-percentage> | sub | super | top | center | bottom"
 	},
@@ -2549,7 +2546,7 @@ var declarations = {
 		syntax: "<length-percentage [0,∞]>"
 	},
 	"reading-flow": {
-		syntax: "normal | source-order | flex-visual | flex-flow | grid-rows | grid-columns | grid-order"
+		syntax: "normal | source-order | flex-visual | flex-flow | grid-rows | grid-columns | grid-order | grid-lanes-flow | grid-lanes-track | grid-lanes-order"
 	},
 	"reading-order": {
 		syntax: "<integer>"
@@ -3215,7 +3212,7 @@ var declarations = {
 		syntax: "none | move"
 	},
 	"word-break": {
-		syntax: "normal | break-all | keep-all | manual | auto-phrase | break-word"
+		syntax: "normal | break-all | keep-all | keep-hangul | manual | auto-phrase | break-word"
 	},
 	"word-space-transform": {
 		syntax: "none | [ space | ideographic-space ] && auto-phrase?"
@@ -4686,7 +4683,7 @@ var syntaxes = {
 		syntax: "<string> | <custom-ident>+"
 	},
 	"filter()": {
-		syntax: "filter( [ <image> | <string> ], <filter-value-list> )"
+		syntax: "filter( <image>, <filter-value-list> )"
 	},
 	"first-valid()": {
 		syntax: "first-valid( <declaration-value># )"
@@ -4729,6 +4726,9 @@ var syntaxes = {
 	},
 	"forgiving-selector-list": {
 		syntax: "<complex-real-selector-list>"
+	},
+	"freeform-gradient()": {
+		syntax: "freeform-gradient( <color-interpolation-method>? , <freeform-color-stop># )"
 	},
 	"function-name": {
 		syntax: "<dashed-ident>("
@@ -4861,6 +4861,9 @@ var syntaxes = {
 	},
 	"media()": {
 		syntax: "media( [ <mf-plain> | <mf-boolean> | <mf-range> ] )"
+	},
+	"mesh-gradient()": {
+		syntax: "mesh-gradient( <color-interpolation-method>?, <mesh-point>#{2,} [ ';' <mesh-point>#{2,} ]+ )"
 	},
 	"min()": {
 		syntax: "min( <calc-sum># )"
@@ -5214,6 +5217,9 @@ var syntaxes = {
 var types = {
 	syntax: {
 		syntax: "'*' | <syntax-component> [ <syntax-combinator> <syntax-component> ]* | <syntax-string>"
+	},
+	"2d-gradient": {
+		syntax: "[ <mesh-gradient()> | <freeform-gradient()> ]"
 	},
 	"a-n-plus-b": {
 		syntax: "odd | even | <integer> | <n-dimension> | '+'? n | -n | <ndashdigit-dimension> | '+'? <ndashdigit-ident> | <dashndashdigit-ident> | <n-dimension> <signed-integer> | '+'? n <signed-integer> | -n <signed-integer> | <ndash-dimension> <signless-integer> | '+'? n- <signless-integer> | -n- <signless-integer> | <n-dimension> ['+' | '-'] <signless-integer> | '+'? n ['+' | '-'] <signless-integer> | -n ['+' | '-'] <signless-integer>"
@@ -5659,6 +5665,9 @@ var types = {
 	"form-control-identifier": {
 		syntax: "select"
 	},
+	"freeform-color-stop": {
+		syntax: "<color> <position> [ / <number [-∞,∞]> ]?"
+	},
 	"frequency-percentage": {
 		syntax: "[ <frequency> | <percentage> ]"
 	},
@@ -5705,7 +5714,7 @@ var types = {
 		syntax: "<shape-box> | fill-box | stroke-box | view-box"
 	},
 	gradient: {
-		syntax: "[ <linear-gradient()> | <repeating-linear-gradient()> | <radial-gradient()> | <repeating-radial-gradient()> | <conic-gradient()> | <repeating-conic-gradient()> ] | <-legacy-gradient>"
+		syntax: "[ <linear-gradient()> | <repeating-linear-gradient()> | <radial-gradient()> | <repeating-radial-gradient()> | <conic-gradient()> | <repeating-conic-gradient()> | <2d-gradient> ] | <-legacy-gradient>"
 	},
 	"grid-line": {
 		syntax: "auto | <custom-ident> | [ [ <integer [-∞,-1]> | <integer [1,∞]> ] && <custom-ident>? ] | [ span && [ <integer [1,∞]> || <custom-ident> ] ]"
@@ -5940,6 +5949,18 @@ var types = {
 	},
 	"media-type": {
 		syntax: "<ident>"
+	},
+	"mesh-absolute-position": {
+		syntax: "<position> [ with <position> [ / <position> ]{0,3} ]?"
+	},
+	"mesh-point": {
+		syntax: "<color> [ <mesh-absolute-position> | <mesh-relative-position> ]?"
+	},
+	"mesh-relative-control-point": {
+		syntax: "<coordinate-pair> [from origin]?"
+	},
+	"mesh-relative-position": {
+		syntax: "by <coordinate-pair> [ with <mesh-relative-control-point> [ / <mesh-relative-control-point> ]{0,3} ]?"
 	},
 	"mf-boolean": {
 		syntax: "<mf-name>"
@@ -6341,7 +6362,7 @@ var types = {
 		syntax: "<length>"
 	},
 	"spacing-trim": {
-		syntax: "[ trim-start | space-start | space-first ] || [ trim-adjacent | space-adjacent ] || [ trim-end | space-end | allow-end ] | trim-both | space-all | trim-all"
+		syntax: "[ trim-start | space-start | space-first ] || [ trim-adjacent | space-adjacent ] || [ trim-end | space-end | allow-end ] | normal | trim-both | space-all | trim-all"
 	},
 	"spread-shadow": {
 		syntax: "<'box-shadow-color'>? && [ [ none | <length>{2} ] [ <'box-shadow-blur'> <'box-shadow-spread'>? ]? ] && <'box-shadow-position'>?"

@@ -38,6 +38,8 @@ var imageFunctions = [
 	"repeating-radial-gradient",
 	"conic-gradient",
 	"repeating-conic-gradient",
+	"mesh-gradient",
+	"freeform-gradient",
 	"-webkit-gradient",
 	"-moz-linear-gradient",
 	"-webkit-linear-gradient",

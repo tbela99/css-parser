@@ -5387,11 +5387,13 @@ var overrides = {
 	],
 	"place-content": [
 		"all",
+		"-moz-box-pack",
 		"-webkit-align-content",
 		"-webkit-justify-content"
 	],
 	"place-items": [
 		"all",
+		"-moz-box-align",
 		"-webkit-align-items"
 	],
 	"place-self": [
@@ -5402,6 +5404,9 @@ var overrides = {
 	],
 	"flex-flow": [
 		"all",
+		"-moz-box-direction",
+		"-moz-box-lines",
+		"-moz-box-orient",
 		"-webkit-box-direction",
 		"-webkit-box-lines",
 		"-webkit-flex-direction",
@@ -5449,6 +5454,10 @@ var overrides = {
 	],
 	flex: [
 		"all",
+		"-moz-box",
+		"-moz-box-flex",
+		"-ms-flexbox",
+		"-webkit-box",
 		"-webkit-flex",
 		"-webkit-flex-basis",
 		"-webkit-flex-grow",
