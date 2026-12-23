@@ -176,7 +176,20 @@ function identValue(c: MatchContext, token: Token): string | null {
  * @param value the lowercase keyword
  */
 export function kw(value: string): Matcher {
-    return (c: MatchContext, p: number): number => (identValue(c, c.toks[p]) === value ? p + 1 : FAIL);
+    return (c: MatchContext, p: number): number => {
+        if (identValue(c, c.toks[p]) === value) {
+            const canonical = c.arena.internString(value);
+
+            // enforce case
+            if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                c.arena.stringValue[c.toks[p]] = canonical;
+            }
+
+            return p + 1;
+        }
+
+        return FAIL;
+    };
 }
 
 /**
@@ -196,9 +209,11 @@ export function kws(values: string[]): Matcher {
             if (canonical !== c.arena.stringValue[c.toks[p]]) {
                 c.arena.stringValue[c.toks[p]] = canonical;
             }
+
+            return p + 1;
         }
 
-        return value !== null && set.has(value) ? p + 1 : FAIL;
+        return FAIL;
     };
 }
 

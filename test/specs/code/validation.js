@@ -872,9 +872,12 @@ html, body, div, span, applet, object, iframe,
         });
 
         it("unicode range #35", function () {
-            return transform(`@font-face{font-family:x;unicode-range:U+0025-00FF,U+4??,u+1e00!important}u+a,p{color:red}`, {
-                validation: true,
-            }).then((result) => {
+            return transform(
+                `@font-face{font-family:x;unicode-range:U+0025-00FF,U+4??,u+1e00!important}u+a,p{color:red}`,
+                {
+                    validation: true,
+                },
+            ).then((result) => {
                 expect(result.errors.length).equals(0);
                 expect(result.code).equals(
                     `@font-face{font-family:x;unicode-range:U+0025-00FF,U+4??,u+1e00!important}u+a,p{color:red}`,
@@ -887,7 +890,9 @@ html, body, div, span, applet, object, iframe,
                 validation: true,
             }).then((result) => {
                 expect(result.errors.length).equals(0);
-                expect(result.code).equals(`.a{line-height:150!important;voice-volume:6dB;width:2Q;margin:8px 0 0!important}`);
+                expect(result.code).equals(
+                    `.a{line-height:150!important;voice-volume:6dB;width:2Q;margin:8px 0 0!important}`,
+                );
             });
         });
 
@@ -956,7 +961,9 @@ html, body, div, span, applet, object, iframe,
                 transform(`.a{-webkit-align-content:foo}`, { validation: true }),
             ]).then(([valid, invalidWidth, invalidAlign]) => {
                 expect(valid.errors.length).equals(0);
-                expect(valid.code).equals(`.a{-webkit-mask-box-image-width:10px;-webkit-mask-box-image-repeat:round stretch}`);
+                expect(valid.code).equals(
+                    `.a{-webkit-mask-box-image-width:10px;-webkit-mask-box-image-repeat:round stretch}`,
+                );
                 expect(invalidWidth.errors.length).equals(1);
                 expect(invalidAlign.errors.length).equals(1);
             });
@@ -1002,11 +1009,12 @@ html, body, div, span, applet, object, iframe,
         });
 
         it("removePrefix renames the 2009 flexbox properties #43", function () {
-            return transform(`.a{-webkit-box-orient:horizontal;-webkit-box-direction:normal;-webkit-font-smoothing:antialiased}`, {
-features: Features.DEFAULT | Features.REMOVE_PREFIXES,
-            }).then((result) =>
-                expect(result.code).equals(`.a{flex-direction:row;font-smooth:antialiased}`),
-            );
+            return transform(
+                `.a{-webkit-box-orient:horizontal;-webkit-box-direction:normal;-webkit-font-smoothing:antialiased}`,
+                {
+                    features: Features.DEFAULT | Features.REMOVE_PREFIXES,
+                },
+            ).then((result) => expect(result.code).equals(`.a{flex-direction:row;font-smooth:antialiased}`));
         });
 
         it("legacy name alias that is not vendor prefixed is renamed #41", function () {
@@ -1067,7 +1075,12 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 [".a{clip-path:circle(10px 20px)}", ["could not match syntax"]],
                 [".a{clip-path:ellipse(1px 2px 3px)}", ["could not match syntax"]],
             ]) {
-                const result = await transform(css, { validation: true, lenient: false, minify: false, beautify: false });
+                const result = await transform(css, {
+                    validation: true,
+                    lenient: false,
+                    minify: false,
+                    beautify: false,
+                });
 
                 expect(
                     result.errors.map((error) => error.message),
@@ -1096,9 +1109,9 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 ]);
             }
 
-            expect((await transform(css, { validation: true, lenient: false, minify: false, beautify: false })).code).equals(
-                ".a{margin:1px;margin-top:2px}",
-            );
+            expect(
+                (await transform(css, { validation: true, lenient: false, minify: false, beautify: false })).code,
+            ).equals(".a{margin:1px;margin-top:2px}");
             expect((await transform(css, { validation: true, minify: false, beautify: false })).code).equals(
                 ".a{margin:1px;margin:foo(1);margin-top:2px}",
             );
@@ -1169,7 +1182,10 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                         return css.slice(error.location[2] - 1);
                     }),
                     css,
-                ).satisfies((texts) => texts.length === expected.length && texts.every((text, i) => text.startsWith(expected[i])));
+                ).satisfies(
+                    (texts) =>
+                        texts.length === expected.length && texts.every((text, i) => text.startsWith(expected[i])),
+                );
             }
         });
 
@@ -1183,7 +1199,10 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 // a color function is not a color of another property
                 [".a{color:alpha(opacity=50)}", ["could not match syntax", "invalid color"]],
                 [".a{color:hsl(from red h calc(s + 10%) l)}", ["incompatible types in math function in hsl()"]],
-                [".a{color:lch(from red l c min(h,10deg))}", ["could not match syntax", "incompatible types in math function in lch()"]],
+                [
+                    ".a{color:lch(from red l c min(h,10deg))}",
+                    ["could not match syntax", "incompatible types in math function in lch()"],
+                ],
                 [".a{color:lch(from red l c calc(h + 10deg))}", ["incompatible types in math function in lch()"]],
                 [".a{color:lch(from red calc(l + 10%) c h)}", ["incompatible types in math function in lch()"]],
             ]) {
@@ -1219,31 +1238,91 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             // validation: the nodes that fail the syntax validation are kept (ValidationFailed, lenient: true) or dropped
             // (Invalid, lenient: false)
             [".a{border-style:medium;color:red}", {}, ".a{border-style:medium;color:red}", []],
-            [".a{border-style:medium;color:red}", { validation: false, lenient: false }, ".a{border-style:medium;color:red}", []],
-            [".a{border-style:medium;color:red}", { validation: true }, ".a{border-style:medium;color:red}", ["drop:could not match syntax"]],
-            [".a{border-style:medium;color:red}", { validation: true, lenient: false }, ".a{color:red}", ["drop:could not match syntax"]],
-            ["@page{margin:foo(1);size:A4}", { validation: true }, "@page{margin:foo(1);size:A4}", ["drop:could not match syntax"]],
-            ["@page{margin:foo(1);size:A4}", { validation: true, lenient: false }, "@page{size:A4}", ["drop:could not match syntax"]],
+            [
+                ".a{border-style:medium;color:red}",
+                { validation: false, lenient: false },
+                ".a{border-style:medium;color:red}",
+                [],
+            ],
+            [
+                ".a{border-style:medium;color:red}",
+                { validation: true },
+                ".a{border-style:medium;color:red}",
+                ["drop:could not match syntax"],
+            ],
+            [
+                ".a{border-style:medium;color:red}",
+                { validation: true, lenient: false },
+                ".a{color:red}",
+                ["drop:could not match syntax"],
+            ],
+            [
+                "@page{margin:foo(1);size:A4}",
+                { validation: true },
+                "@page{margin:foo(1);size:A4}",
+                ["drop:could not match syntax"],
+            ],
+            [
+                "@page{margin:foo(1);size:A4}",
+                { validation: true, lenient: false },
+                "@page{size:A4}",
+                ["drop:could not match syntax"],
+            ],
             // the declarations of a shorthand are always validated: a declaration that is not valid is not merged
             [".a{margin-top:foo(1);margin:0}", {}, ".a{margin-top:foo(1);margin:0}", []],
             // lenient: the unknown declarations and at-rules are kept, or rejected
             [".a{foo:#333;color:red}", {}, ".a{foo:#333;color:red}", []],
             [".a{foo:#333;color:red}", { validation: true }, ".a{foo:#333;color:red}", []],
             [".a{foo:#333;color:red}", { lenient: false }, ".a{color:red}", ["drop:unknown declaration"]],
-            [".a{foo:#333;color:red}", { validation: true, lenient: false }, ".a{color:red}", ["drop:unknown declaration"]],
-            ["@font-face{font-family:a;foo:bar;src:url(a.woff)}", { lenient: false }, "@font-face{font-family:a;src:url(a.woff)}", ["drop:unknown declaration"]],
-            ["@unknown {}", { features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES }, "@unknown{}", ["ignore:unknown at-rule"]],
+            [
+                ".a{foo:#333;color:red}",
+                { validation: true, lenient: false },
+                ".a{color:red}",
+                ["drop:unknown declaration"],
+            ],
+            [
+                "@font-face{font-family:a;foo:bar;src:url(a.woff)}",
+                { lenient: false },
+                "@font-face{font-family:a;src:url(a.woff)}",
+                ["drop:unknown declaration"],
+            ],
+            [
+                "@unknown {}",
+                { features: Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES },
+                "@unknown{}",
+                ["ignore:unknown at-rule"],
+            ],
             ["@unknown foo;.a{color:red}", {}, "@unknown foo;.a{color:red}", ["ignore:unknown at-rule"]],
             ["@unknown { .a{color:red} }", {}, "@unknown{.a{color:red}}", ["ignore:unknown at-rule"]],
             ["@unknown { .a{color:red} }.b{color:red}", { lenient: false }, ".b{color:red}", ["drop:unknown at-rule"]],
             // a function that is not a color function is not a <color>: `color: foo(1)` fails the validation
             [".s{color:#321;color:foo(1)}", { minify: false }, ".s{color:#321;color:foo(1)}", []],
-            [".s{color:#321;color:foo(1)}", { validation: true, minify: false }, ".s{color:#321;color:foo(1)}", ["drop:could not match syntax"]],
-            [".s{color:#321;color:foo(1)}", { validation: true, minify: false, lenient: false }, ".s{color:#321}", ["drop:could not match syntax"]],
+            [
+                ".s{color:#321;color:foo(1)}",
+                { validation: true, minify: false },
+                ".s{color:#321;color:foo(1)}",
+                ["drop:could not match syntax"],
+            ],
+            [
+                ".s{color:#321;color:foo(1)}",
+                { validation: true, minify: false, lenient: false },
+                ".s{color:#321}",
+                ["drop:could not match syntax"],
+            ],
             [".s{color:foo(1)}", { validation: true }, ".s{color:foo(1)}", ["drop:could not match syntax"]],
             [".s{color:foo(1)}", { validation: true, lenient: false }, "", ["drop:could not match syntax"]],
-            [".s{background-color:foo(1);color:red}", { validation: true }, ".s{background-color:foo(1);color:red}", ["drop:could not match syntax"]],
-            [".s{background-color:foo(1);color:red}", { validation: true, lenient: false }, ".s{color:red}", ["drop:could not match syntax"]],
+            [
+                ".s{background-color:foo(1);color:red}",
+                { validation: true },
+                ".s{background-color:foo(1);color:red}",
+                ["drop:could not match syntax"],
+            ],
+            [
+                ".s{background-color:foo(1);color:red}",
+                { validation: true, lenient: false },
+                ".s{color:red}",
+                ["drop:could not match syntax"],
+            ],
             // the color functions and the substituted functions are colors
             [".s{color:rgb(1 2 3)}", { validation: true }, ".s{color:#010203}", []],
             [".s{color:RGB(1 2 3)}", { validation: true }, ".s{color:#010203}", []],
@@ -1254,17 +1333,57 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             [".s{color:--foo(1)}", { validation: true }, ".s{color:--foo(1)}", []],
             // a declaration that fails the validation never replaces a valid declaration
             [".s{color:#321;color:foo(1)}", {}, ".s{color:#321;color:foo(1)}", []],
-            [".s{color:#321;color:foo(1)}", { validation: true }, ".s{color:#321;color:foo(1)}", ["drop:could not match syntax"]],
-            [".s{color:#321;color:foo(1)}", { validation: true, lenient: false }, ".s{color:#321}", ["drop:could not match syntax"]],
-            [".s{color:#321;color:foo(1)}", { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND }, ".s{color:#321;color:foo(1)}", []],
-            [".s{color:#321!important;color:foo(1)!important}", {}, ".s{color:#321!important;color:foo(1)!important}", []],
+            [
+                ".s{color:#321;color:foo(1)}",
+                { validation: true },
+                ".s{color:#321;color:foo(1)}",
+                ["drop:could not match syntax"],
+            ],
+            [
+                ".s{color:#321;color:foo(1)}",
+                { validation: true, lenient: false },
+                ".s{color:#321}",
+                ["drop:could not match syntax"],
+            ],
+            [
+                ".s{color:#321;color:foo(1)}",
+                { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND },
+                ".s{color:#321;color:foo(1)}",
+                [],
+            ],
+            [
+                ".s{color:#321!important;color:foo(1)!important}",
+                {},
+                ".s{color:#321!important;color:foo(1)!important}",
+                [],
+            ],
             [".s{color:#321}.s{color:foo(1)}", {}, ".s{color:#321;color:foo(1)}", []],
-            [".s{color:#321}.s{color:foo(1)}", { validation: true }, ".s{color:#321;color:foo(1)}", ["drop:could not match syntax"]],
-            [".s{color:#321}.s{color:foo(1)}", { validation: true, lenient: false }, ".s{color:#321}", ["drop:could not match syntax"]],
+            [
+                ".s{color:#321}.s{color:foo(1)}",
+                { validation: true },
+                ".s{color:#321;color:foo(1)}",
+                ["drop:could not match syntax"],
+            ],
+            [
+                ".s{color:#321}.s{color:foo(1)}",
+                { validation: true, lenient: false },
+                ".s{color:#321}",
+                ["drop:could not match syntax"],
+            ],
             // a malformed declaration is dropped, whatever the options
             [".a{color:rgb(1 2 3;width:1px}", {}, "", ["drop:unbalanced token"]],
-            [".a{color:rgb(1 2 3;width:1px}", { validation: true }, "", ["drop:could not match syntax", "drop:unbalanced token"]],
-            [".a{color:foo(1 2 3}.b{color:red}", { validation: true, lenient: false }, ".b{color:red}", ["drop:could not match syntax", "drop:unbalanced token"]],
+            [
+                ".a{color:rgb(1 2 3;width:1px}",
+                { validation: true },
+                "",
+                ["drop:could not match syntax", "drop:unbalanced token"],
+            ],
+            [
+                ".a{color:foo(1 2 3}.b{color:red}",
+                { validation: true, lenient: false },
+                ".b{color:red}",
+                ["drop:could not match syntax", "drop:unbalanced token"],
+            ],
             // pseudo classes and pseudo elements: the rules whose selector contains an unknown pseudo are kept in lenient
             // mode, they are rejected otherwise, whatever the value of `validation`
             [".s,b:foo{color:red}", {}, ".s,b:foo{color:red}", []],
@@ -1282,10 +1401,25 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             [":is(a:foo,b){color:red}", { lenient: false }, "", ["drop:unknown pseudo-class"]],
             [".a{&:foo{color:red}}.b{color:red}", { lenient: false }, ".b{color:red}", ["drop:unknown pseudo-class"]],
             // the known pseudos, the vendor prefixed pseudos of a known pseudo and the aliases are kept
-            ["a:HOVER,a::before,a:before,a:nth-child(2n+1){color:red}", { lenient: false }, "a{&:HOVER,&:before,&:nth-child(odd){color:red}}", []],
+            [
+                "a:HOVER,a::before,a:before,a:nth-child(2n+1){color:red}",
+                { lenient: false },
+                "a{&:HOVER,&:before,&:nth-child(odd){color:red}}",
+                [],
+            ],
             ["p::-moz-selection{color:red}", { lenient: false }, "p::-moz-selection{color:red}", []],
-            ["input:-ms-input-placeholder{color:red}", { lenient: false }, "input:-ms-input-placeholder{color:red}", []],
-            ["p::-webkit-input-placeholder{color:red}", { lenient: false }, "p::-webkit-input-placeholder{color:red}", []],
+            [
+                "input:-ms-input-placeholder{color:red}",
+                { lenient: false },
+                "input:-ms-input-placeholder{color:red}",
+                [],
+            ],
+            [
+                "p::-webkit-input-placeholder{color:red}",
+                { lenient: false },
+                "p::-webkit-input-placeholder{color:red}",
+                [],
+            ],
             ["::part(x),:host(.a),:host{color:red}", { lenient: false }, "::part(x),:host(.a),:host{color:red}", []],
             ["p::-webkit-scrollbar{width:0}", {}, "p::-webkit-scrollbar{width:0}", []],
             ["p::-webkit-scrollbar{width:0}", { lenient: false }, "", ["drop:unknown pseudo-element"]],
@@ -1318,9 +1452,24 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
                 ".a{width:1vh}",
                 ["drop:could not match syntax", "drop:could not match syntax"],
             ],
-            [".a{width:2px;width:foo(1);width:1vh;width:bar}", { features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
-            [".a{width:2px;width:foo(1);width:1vh;width:bar}", { removeDuplicateDeclarations: "width" }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
-            [".a{width:2px;width:foo(1);width:1vh;width:bar}", { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND }, ".a{width:2px;width:foo(1);width:1vh;width:bar}", []],
+            [
+                ".a{width:2px;width:foo(1);width:1vh;width:bar}",
+                { features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS },
+                ".a{width:2px;width:foo(1);width:1vh;width:bar}",
+                [],
+            ],
+            [
+                ".a{width:2px;width:foo(1);width:1vh;width:bar}",
+                { removeDuplicateDeclarations: "width" },
+                ".a{width:2px;width:foo(1);width:1vh;width:bar}",
+                [],
+            ],
+            [
+                ".a{width:2px;width:foo(1);width:1vh;width:bar}",
+                { features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND },
+                ".a{width:2px;width:foo(1);width:1vh;width:bar}",
+                [],
+            ],
             [".a{WIDTH:foo(1);width:1px}", {}, ".a{width:1px}", []],
             // an !important declaration is replaced by a valid !important declaration only
             [".a{width:foo(1)!important;width:1px}", {}, ".a{width:foo(1)!important;width:1px}", []],
@@ -1333,23 +1482,53 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             // the custom properties are never dropped, whatever the values of validation and lenient: their value is any
             // value, a block included
             [".a{--w:{a:b};color:red}", { validation: true, lenient: false }, ".a{--w:{a:b};color:red}", []],
-            [".a{--w: {a:b; c: d};--v:x{y}z;--e:{}}", { validation: true, lenient: false }, ".a{--w:{a:b;c:d};--v:x{y}z;--e:{}}", []],
+            [
+                ".a{--w: {a:b; c: d};--v:x{y}z;--e:{}}",
+                { validation: true, lenient: false },
+                ".a{--w:{a:b;c:d};--v:x{y}z;--e:{}}",
+                [],
+            ],
             [".a{& .b{--w:{a:{b}}}}", { validation: true, lenient: false }, ".a{& .b{--w:{a:{b}}}}", []],
             [".a{--w:hover{color:red}}", { lenient: false }, ".a{--w:hover{color:red}}", []],
             [".a{--x:foo:bar;color:red}", { validation: true, lenient: false }, ".a{--x:foo:bar;color:red}", []],
             // a malformed calc() expression is always dropped, a custom property included
-            [".a{--x:calc(1px +);color:red}", { validation: true, lenient: false }, ".a{color:red}", ["drop:malformed calc() expression"]],
+            [
+                ".a{--x:calc(1px +);color:red}",
+                { validation: true, lenient: false },
+                ".a{color:red}",
+                ["drop:malformed calc() expression"],
+            ],
             [".a{--x:calc(1px + (2px *));color:red}", {}, ".a{color:red}", ["drop:malformed calc() expression"]],
             [".a{--x:calc( + );color:red}", { lenient: true }, ".a{color:red}", ["drop:malformed calc() expression"]],
             [".a{--x:calc(1px var(--op) 2px)}", {}, ".a{--x:calc(1px var(--op) 2px)}", []],
-            [".a{--x:rgb(300 0 0 / 2 3);--y:;--z:!important}", { validation: true, lenient: false }, ".a{--x:rgb(300 0 0 / 2 3);--y:;--z:!important}", []],
+            [
+                ".a{--x:rgb(300 0 0 / 2 3);--y:;--z:!important}",
+                { validation: true, lenient: false },
+                ".a{--x:rgb(300 0 0 / 2 3);--y:;--z:!important}",
+                [],
+            ],
             // a malformed calc() expression: the declaration is dropped whatever the values of validation and lenient,
             // it does not throw
             [".a{width:calc(1px +);color:red}", {}, ".a{color:red}", ["drop:malformed calc() expression"]],
             [".a{width:1px;width:calc(1px * )}", {}, ".a{width:1px}", ["drop:malformed calc() expression"]],
-            [".a{width:calc(1px *);color:red}", { validation: true, lenient: true }, ".a{color:red}", ["drop:malformed calc() expression"]],
-            [".a{width:calc( / 1px);color:red}", { lenient: true }, ".a{color:red}", ["drop:malformed calc() expression"]],
-            [".a{width:calc( + );color:red}", { lenient: false }, ".a{color:red}", ["drop:malformed calc() expression"]],
+            [
+                ".a{width:calc(1px *);color:red}",
+                { validation: true, lenient: true },
+                ".a{color:red}",
+                ["drop:malformed calc() expression"],
+            ],
+            [
+                ".a{width:calc( / 1px);color:red}",
+                { lenient: true },
+                ".a{color:red}",
+                ["drop:malformed calc() expression"],
+            ],
+            [
+                ".a{width:calc( + );color:red}",
+                { lenient: false },
+                ".a{color:red}",
+                ["drop:malformed calc() expression"],
+            ],
             [".a{width:calc( - 1px);color:red}", {}, ".a{color:red}", ["drop:malformed calc() expression"]],
             [".a{width:calc(1px + + 2px);color:red}", {}, ".a{color:red}", ["drop:malformed calc() expression"]],
             [".a{width:calc(1px 2px)}", {}, "", ["drop:malformed calc() expression"]],
@@ -1361,10 +1540,20 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             [".a{width:calc( + 1px + 2px)}", { validation: true }, "", ["drop:malformed calc() expression"]],
             [".a{width:calc(2px * ( + 3))}", { validation: true }, "", ["drop:malformed calc() expression"]],
             [".a{--x:calc( + 1px)}", {}, "", ["drop:malformed calc() expression"]],
-            ["@media (width > calc( + 10px)){.a{color:red}}", {}, "", ["drop:malformed calc() expression", "drop:could not match syntax"]],
+            [
+                "@media (width > calc( + 10px)){.a{color:red}}",
+                {},
+                "",
+                ["drop:malformed calc() expression", "drop:could not match syntax"],
+            ],
             ["@container (width > calc(1px +)){.a{color:red}}", {}, "", ["drop:malformed calc() expression"]],
             ["@container (width > calc(1px 2px)){.a{color:red}}", {}, "", ["drop:malformed calc() expression"]],
-            ["@container (width > calc((1px + 2px) * 2)){.a{color:red}}", {}, "@container (width>6px){.a{color:red}}", []],
+            [
+                "@container (width > calc((1px + 2px) * 2)){.a{color:red}}",
+                {},
+                "@container (width>6px){.a{color:red}}",
+                [],
+            ],
             [".a{width:calc(1px var(--op) 2px)}", {}, ".a{width:calc(1px var(--op) 2px)}", []],
             [".a{width:calc( +1px)}", {}, ".a{width:1px}", []],
             [".a{width:calc(2px * (+3))}", { validation: true }, ".a{width:6px}", []],
@@ -1388,10 +1577,25 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             [".a{width:10foo;color:red}", { validation: true }, ".a{width:10foo;color:red}", []],
             [".a{width:10foo;color:red}", { lenient: false }, ".a{color:red}", ["drop:unknown unit"]],
             [".a{width:10foo;color:red}", { validation: true, lenient: false }, ".a{color:red}", ["drop:unknown unit"]],
-            [".a{width:calc(10foo + 1px);margin:1px 2foo;transition:1s 2foo}", { validation: true }, ".a{width:calc(10foo + 1px);margin:1px 2foo;transition:1s 2foo}", []],
-            [".a{width:calc(10foo + 1px);margin:1px 2foo;color:red}", { lenient: false }, ".a{color:red}", ["drop:unknown unit", "drop:unknown unit"]],
+            [
+                ".a{width:calc(10foo + 1px);margin:1px 2foo;transition:1s 2foo}",
+                { validation: true },
+                ".a{width:calc(10foo + 1px);margin:1px 2foo;transition:1s 2foo}",
+                [],
+            ],
+            [
+                ".a{width:calc(10foo + 1px);margin:1px 2foo;color:red}",
+                { lenient: false },
+                ".a{color:red}",
+                ["drop:unknown unit", "drop:unknown unit"],
+            ],
             // the known units, the case is ignored, the user defined units and the custom properties
-            [".a{width:10PX;height:1cqw;font-size:1Q;--x:10foo;top:10--a}", { validation: true, lenient: false }, ".a{width:10px;height:1cqw;font-size:1Q;--x:10foo;top:10--a}", []],
+            [
+                ".a{width:10PX;height:1cqw;font-size:1Q;--x:10foo;top:10--a}",
+                { validation: true, lenient: false },
+                ".a{width:10px;height:1cqw;font-size:1Q;--x:10foo;top:10--a}",
+                [],
+            ],
             // an unknown property is an unknown declaration
             [".a{foo:10bar}", { lenient: false }, "", ["drop:unknown declaration"]],
             // a valid declaration replaces a declaration with an unknown unit that precedes it, not the opposite
@@ -1400,22 +1604,62 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             [".a{margin:1px 2foo;margin-top:3px}", {}, ".a{margin:1px 2foo;margin-top:3px}", []],
             // the prelude of an at-rule is kept
             ["@media (min-width:10foo){.a{color:red}}", {}, "@media (width>=10foo){.a{color:red}}", []],
-            ["@media (min-width:10foo){.a{color:red}}.b{color:red}", { lenient: false }, ".b{color:red}", ["drop:unknown unit"]],
-            ["@media screen and (10foo<width<20px){.a{color:red}}", { validation: true }, "@media screen and (10foo<width<20px){.a{color:red}}", []],
+            [
+                "@media (min-width:10foo){.a{color:red}}.b{color:red}",
+                { lenient: false },
+                ".b{color:red}",
+                ["drop:unknown unit"],
+            ],
+            [
+                "@media screen and (10foo<width<20px){.a{color:red}}",
+                { validation: true },
+                "@media screen and (10foo<width<20px){.a{color:red}}",
+                [],
+            ],
             ["@container (width>10foo){.a{color:red}}", { lenient: false }, "", ["drop:unknown unit"]],
             ["@import url(a.css) (min-width:10foo);", {}, '@import "a.css" (width>=10foo);', []],
             // a supports condition tests the support of a declaration: it is kept
-            ["@supports (width:10foo){.a{color:red}}", { validation: true, lenient: false }, "@supports (width:10foo){.a{color:red}}", []],
+            [
+                "@supports (width:10foo){.a{color:red}}",
+                { validation: true, lenient: false },
+                "@supports (width:10foo){.a{color:red}}",
+                [],
+            ],
             // @import url(): the url is written as a string, `@import a.css` is not valid
             ["@import url(a.css);@import url(a.css) screen;", {}, '@import "a.css";@import "a.css" screen;', []],
             // the sign of the offset of an+b in a supports selector is kept
-            ["@supports selector(:nth-child(-n+3)){.a{color:red}}", {}, "@supports selector(:nth-child(-n+3)){.a{color:red}}", []],
-            ["@supports selector(:nth-child(2n+1)){.a{color:red}}", {}, "@supports selector(:nth-child(odd)){.a{color:red}}", []],
+            [
+                "@supports selector(:nth-child(-n+3)){.a{color:red}}",
+                {},
+                "@supports selector(:nth-child(-n+3)){.a{color:red}}",
+                [],
+            ],
+            [
+                "@supports selector(:nth-child(2n+1)){.a{color:red}}",
+                {},
+                "@supports selector(:nth-child(odd)){.a{color:red}}",
+                [],
+            ],
             // the vendor prefixed values of cursor are aliases of grab
-            [".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", { features: Features.DEFAULT | Features.REMOVE_PREFIXES }, ".a,.b{cursor:grab}", []],
-            [".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", { lenient: false, validation: true }, ".a{cursor:-webkit-grab}.b{cursor:-moz-grab}", []],
+            [
+                ".a{cursor:-webkit-grab}.b{cursor:-moz-grab}",
+                { features: Features.DEFAULT | Features.REMOVE_PREFIXES },
+                ".a,.b{cursor:grab}",
+                [],
+            ],
+            [
+                ".a{cursor:-webkit-grab}.b{cursor:-moz-grab}",
+                { lenient: false, validation: true },
+                ".a{cursor:-webkit-grab}.b{cursor:-moz-grab}",
+                [],
+            ],
             // the declarations of the CSS modules and of the custom functions are not unknown declarations
-            [".a{composes:b from './b.css';color:red}", { validation: true, lenient: false }, ".a{composes:b from './b.css';color:red}", []],
+            [
+                ".a{composes:b from './b.css';color:red}",
+                { validation: true, lenient: false },
+                ".a{composes:b from './b.css';color:red}",
+                [],
+            ],
             [
                 "@function --f(--x){result:calc(var(--x) * 2)}.a{width:--f(2px)}",
                 { validation: true, lenient: false },
@@ -1479,7 +1723,9 @@ features: Features.DEFAULT | Features.REMOVE_PREFIXES,
             const { arena, ast } = await parse(".s,b:foo{color:red}", { minify: false });
             const errors = arena.getErrors(arena.getFirstChild(ast));
 
-            expect(errors.map((error) => `${error.action}:${error.message}`)).deep.equals(["ignore:unknown pseudo-class"]);
+            expect(errors.map((error) => `${error.action}:${error.message}`)).deep.equals([
+                "ignore:unknown pseudo-class",
+            ]);
         });
     });
 }

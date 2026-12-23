@@ -174,20 +174,10 @@ export const getParsedSyntax = memoize((group: ValidationSyntaxGroupEnum, key: s
     return syntax;
 }) as (group: ValidationSyntaxGroupEnum, key: string) => null | ValidationToken[];
 
-export function defineUserSyntax(group: ValidationSyntaxGroupEnum.Declarations | ValidationSyntaxGroupEnum.AtRules | ValidationSyntaxGroupEnum.Selectors | ValidationSyntaxGroupEnum.Types, key: string) {
-
-
-}
-
 /**
  * the definition node of a parsed syntax, see {@link syntaxKey}
  */
 const syntaxNodes = new WeakMap<ValidationToken[], object>();
-
-/**
- * the definition node of a parsed syntax, see {@link syntaxKey}
- */
-const userSyntaxNodes = new WeakMap<ValidationToken[], object>();
 
 /**
  * the key of the definitions that are compiled (`group/name`, see scripts/compile-syntax.ts), by definition node

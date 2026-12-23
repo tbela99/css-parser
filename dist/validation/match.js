@@ -327,13 +327,13 @@ function isMFValue(arena, featureName, tokens, isMFRange, checkRange = true) {
             break;
         case MediaFeatureType.KeywordType:
             {
-                const loweredId = arena.lowerStringId(arena.stringValue[tokens[0]]);
+                const canonical = arena.lowerStringId(arena.stringValue[tokens[0]]);
                 success =
                     tokens.length === 1 &&
                         arena.dataTypes[tokens[0]] === EnumToken.IdenTokenType &&
-                        mediaFeature.values.includes(arena.resolveString(loweredId));
-                if (success && arena.stringValue[tokens[0]] !== loweredId) {
-                    arena.stringValue[tokens[0]] = loweredId;
+                        mediaFeature.values.includes(arena.resolveString(canonical));
+                if (success && arena.stringValue[tokens[0]] !== canonical) {
+                    arena.stringValue[tokens[0]] = canonical;
                 }
             }
             break;
@@ -2745,26 +2745,26 @@ function matchProperty(arena, property, context, options) {
                 values = new Set((getSyntax(property.val) ?? "").split(/[\s|]+/));
                 propertyKeywordValues.set(property.val, values);
             }
-            const loweredId = arena.lowerStringId(arena.stringValue[token]);
+            const canonical = arena.lowerStringId(arena.stringValue[token]);
             // inlined: arena.typeOf(token)
             success =
                 arena.dataTypes[token] === EnumToken.IdenTokenType &&
-                    values.has(arena.resolveString(loweredId));
-            if (success && loweredId !== arena.stringValue[token]) {
-                arena.stringValue[token] = loweredId;
+                    values.has(arena.resolveString(canonical));
+            if (success && canonical !== arena.stringValue[token]) {
+                arena.stringValue[token] = canonical;
             }
             break;
         }
         case "mf-name":
             {
                 const token = context.peek();
-                const loweredId = arena.lowerStringId(arena.stringValue[token]);
+                const canonical = arena.lowerStringId(arena.stringValue[token]);
                 success =
                     // inlined: arena.typeOf(token)
                     arena.dataTypes[token] === EnumToken.IdenTokenType &&
-                        arena.resolveString(loweredId) in config.mediaFeatures;
-                if (success && arena.stringValue[token] !== loweredId) {
-                    arena.stringValue[token] = loweredId;
+                        arena.resolveString(canonical) in config.mediaFeatures;
+                if (success && arena.stringValue[token] !== canonical) {
+                    arena.stringValue[token] = canonical;
                 }
             }
             break;

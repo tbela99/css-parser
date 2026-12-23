@@ -119,7 +119,17 @@ function identValue(c, token) {
  * @param value the lowercase keyword
  */
 function kw(value) {
-    return (c, p) => (identValue(c, c.toks[p]) === value ? p + 1 : FAIL);
+    return (c, p) => {
+        if (identValue(c, c.toks[p]) === value) {
+            const canonical = c.arena.internString(value);
+            // enforce case
+            if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                c.arena.stringValue[c.toks[p]] = canonical;
+            }
+            return p + 1;
+        }
+        return FAIL;
+    };
 }
 /**
  * alternative keywords, ignoring the case
@@ -135,8 +145,9 @@ function kws(values) {
             if (canonical !== c.arena.stringValue[c.toks[p]]) {
                 c.arena.stringValue[c.toks[p]] = canonical;
             }
+            return p + 1;
         }
-        return value !== null && set.has(value) ? p + 1 : FAIL;
+        return FAIL;
     };
 }
 /**

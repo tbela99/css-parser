@@ -26690,7 +26690,17 @@
      * @param value the lowercase keyword
      */
     function kw(value) {
-        return (c, p) => (identValue(c, c.toks[p]) === value ? p + 1 : FAIL);
+        return (c, p) => {
+            if (identValue(c, c.toks[p]) === value) {
+                const canonical = c.arena.internString(value);
+                // enforce case
+                if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                    c.arena.stringValue[c.toks[p]] = canonical;
+                }
+                return p + 1;
+            }
+            return FAIL;
+        };
     }
     /**
      * alternative keywords, ignoring the case
@@ -26706,8 +26716,9 @@
                 if (canonical !== c.arena.stringValue[c.toks[p]]) {
                     c.arena.stringValue[c.toks[p]] = canonical;
                 }
+                return p + 1;
             }
-            return value !== null && set.has(value) ? p + 1 : FAIL;
+            return FAIL;
         };
     }
     /**
@@ -27592,13 +27603,13 @@
                 break;
             case exports.MediaFeatureType.KeywordType:
                 {
-                    const loweredId = arena.lowerStringId(arena.stringValue[tokens[0]]);
+                    const canonical = arena.lowerStringId(arena.stringValue[tokens[0]]);
                     success =
                         tokens.length === 1 &&
                             arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType &&
-                            mediaFeature.values.includes(arena.resolveString(loweredId));
-                    if (success && arena.stringValue[tokens[0]] !== loweredId) {
-                        arena.stringValue[tokens[0]] = loweredId;
+                            mediaFeature.values.includes(arena.resolveString(canonical));
+                    if (success && arena.stringValue[tokens[0]] !== canonical) {
+                        arena.stringValue[tokens[0]] = canonical;
                     }
                 }
                 break;
@@ -30010,26 +30021,26 @@
                     values = new Set((getSyntax(property.val) ?? "").split(/[\s|]+/));
                     propertyKeywordValues.set(property.val, values);
                 }
-                const loweredId = arena.lowerStringId(arena.stringValue[token]);
+                const canonical = arena.lowerStringId(arena.stringValue[token]);
                 // inlined: arena.typeOf(token)
                 success =
                     arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                        values.has(arena.resolveString(loweredId));
-                if (success && loweredId !== arena.stringValue[token]) {
-                    arena.stringValue[token] = loweredId;
+                        values.has(arena.resolveString(canonical));
+                if (success && canonical !== arena.stringValue[token]) {
+                    arena.stringValue[token] = canonical;
                 }
                 break;
             }
             case "mf-name":
                 {
                     const token = context.peek();
-                    const loweredId = arena.lowerStringId(arena.stringValue[token]);
+                    const canonical = arena.lowerStringId(arena.stringValue[token]);
                     success =
                         // inlined: arena.typeOf(token)
                         arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                            arena.resolveString(loweredId) in config$2.mediaFeatures;
-                    if (success && arena.stringValue[token] !== loweredId) {
-                        arena.stringValue[token] = loweredId;
+                            arena.resolveString(canonical) in config$2.mediaFeatures;
+                    if (success && arena.stringValue[token] !== canonical) {
+                        arena.stringValue[token] = canonical;
                     }
                 }
                 break;
