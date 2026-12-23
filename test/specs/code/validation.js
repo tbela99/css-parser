@@ -554,7 +554,7 @@ html, body, div, span, applet, object, iframe,
                 { validation: true },
             ).then((result) =>
                 expect(render(result.arena, result.ast, { minify: false }).code).equals(`@page wide {
- size: a4 landscape
+ size: A4 landscape
 }`),
             );
         });

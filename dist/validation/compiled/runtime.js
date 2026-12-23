@@ -129,6 +129,13 @@ function kws(values) {
     const set = new Set(values);
     return (c, p) => {
         const value = identValue(c, c.toks[p]);
+        if (value !== null && set.has(value)) {
+            const canonical = c.arena.internString(value);
+            // enforce case
+            if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                c.arena.stringValue[c.toks[p]] = canonical;
+            }
+        }
         return value !== null && set.has(value) ? p + 1 : FAIL;
     };
 }
@@ -555,7 +562,8 @@ const closeParens = tokenType(EnumToken.EndParensTokenType);
  */
 const slash = (c, p) => {
     const token = c.toks[p];
-    return c.arena.dataTypes[token] === EnumToken.LiteralTokenType && c.arena.resolveString(c.arena.stringValue[token]) === "/"
+    return c.arena.dataTypes[token] === EnumToken.LiteralTokenType &&
+        c.arena.resolveString(c.arena.stringValue[token]) === "/"
         ? p + 1
         : FAIL;
 };

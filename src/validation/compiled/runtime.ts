@@ -189,6 +189,15 @@ export function kws(values: string[]): Matcher {
     return (c: MatchContext, p: number): number => {
         const value: string | null = identValue(c, c.toks[p]);
 
+        if (value !== null && set.has(value)) {
+            const canonical = c.arena.internString(value);
+
+            // enforce case
+            if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                c.arena.stringValue[c.toks[p]] = canonical;
+            }
+        }
+
         return value !== null && set.has(value) ? p + 1 : FAIL;
     };
 }
@@ -651,8 +660,7 @@ export function fndef(name: string, syntax: Matcher | null): Matcher {
  * @param unitText the unit of a dimension
  */
 export function num(value: number, unit: string | null, unitText: string | null): Matcher {
-    const unitType: EnumToken | null =
-        unit === null ? null : (EnumToken as unknown as Record<string, EnumToken>)[unit];
+    const unitType: EnumToken | null = unit === null ? null : (EnumToken as unknown as Record<string, EnumToken>)[unit];
     const lowerUnit: string | null = unitText === null ? null : unitText.toLowerCase();
 
     return (c: MatchContext, p: number): number => {
@@ -717,7 +725,8 @@ export const openCurly: Matcher = tokenType(EnumToken.BlockStartTokenType);
 export const slash: Matcher = (c: MatchContext, p: number): number => {
     const token: Token = c.toks[p];
 
-    return c.arena.dataTypes[token] === EnumToken.LiteralTokenType && c.arena.resolveString(c.arena.stringValue[token]) === "/"
+    return c.arena.dataTypes[token] === EnumToken.LiteralTokenType &&
+        c.arena.resolveString(c.arena.stringValue[token]) === "/"
         ? p + 1
         : FAIL;
 };

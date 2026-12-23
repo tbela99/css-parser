@@ -9,7 +9,7 @@ This release adds three features and fixes 9 bugs.
 - [x] Features.INLINE_CUSTOM_MEDIA is enabled by default
 - [x] validate unknown and invalid media query features
 - [x] declarations are case insensitive while custome properties are.
-- [ ] bump css validation syntax tp @webref/css@8.8.4
+- [x] bump css validation syntax tp @webref/css@8.8.4
 
 ## Fix
 - [x] names: the escape sequences in the names of the at-rules, of the declarations and of the custom properties were not decoded: `@\69mport` was an unknown at-rule and `c\6flor` was not `color`. the visitors and `arena.getName()` read the decoded names

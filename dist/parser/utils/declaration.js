@@ -528,18 +528,18 @@ function getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam) {
         if (rules != null) {
             const propertyDescriptors = rules.getPropertyDescriptors();
             if (propertyDescriptors != null) {
-                syntaxRules = propertyDescriptors[lowercase(nam)];
+                syntaxRules = propertyDescriptors[nam];
             }
             else {
                 syntaxRules =
                     rules.acceptAnyDeclaration && rules.acceptAnyRule
-                        ? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
+                        ? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, nam)
                         : rules.getBlockRules();
             }
         }
     }
     else {
-        syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+        syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, nam);
     }
     // <declaration-list>, <declaration-rule-list> or <block-contents>
     // else
@@ -564,7 +564,7 @@ function getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam) {
             syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-character-variant");
         }
         else {
-            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+            syntaxRules = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, nam);
         }
     }
     return syntaxRules ?? null;
@@ -720,7 +720,7 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     const prefixed = 
     // `-m`: the custom properties are not read
     nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
-        ? renamedPrefixedProperties.get(lowercase(nam))
+        ? renamedPrefixedProperties.get(nam)
         : undefined;
     if (prefixed !== undefined &&
         tokens.length > 0 &&

@@ -326,10 +326,16 @@ function isMFValue(arena, featureName, tokens, isMFRange, checkRange = true) {
                     (arena.numericValue[tokens[0]] === 0 || arena.numericValue[tokens[0]] === 1);
             break;
         case MediaFeatureType.KeywordType:
-            success =
-                tokens.length === 1 &&
-                    arena.dataTypes[tokens[0]] === EnumToken.IdenTokenType &&
-                    mediaFeature.values.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[0]])));
+            {
+                const loweredId = arena.lowerStringId(arena.stringValue[tokens[0]]);
+                success =
+                    tokens.length === 1 &&
+                        arena.dataTypes[tokens[0]] === EnumToken.IdenTokenType &&
+                        mediaFeature.values.includes(arena.resolveString(loweredId));
+                if (success && arena.stringValue[tokens[0]] !== loweredId) {
+                    arena.stringValue[tokens[0]] = loweredId;
+                }
+            }
             break;
         case MediaFeatureType.LengthType:
             success =
@@ -678,7 +684,8 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
             case EnumToken.PseudoClassFuncTokenType:
                 // the arguments of a pseudo function that has no syntax are not validated
                 if (selectorFunctionSyntax(arena, token) != null) {
-                    const result = matchAllSyntaxes(arena, selectorFunctionSyntax(arena, token)?.[0]?.chi ?? [], createValidationContext(arena, arena.tokens(token)), options);
+                    const result = matchAllSyntaxes(arena, selectorFunctionSyntax(arena, token)?.[0]
+                        ?.chi ?? [], createValidationContext(arena, arena.tokens(token)), options);
                     if (!result.success) {
                         success = false;
                         if (result.errors.length > 0) {
@@ -2021,8 +2028,8 @@ function matchSyntax(arena, syntaxes, context, options, out = createMatch()) {
                 case ValidationTokenEnum.Keyword:
                     // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
                     if ((arena.dataTypes[token] === EnumToken.IdenTokenType || isImageConstant(arena, token)) &&
-                        arena.resolveString(arena.lowerStringId(arena.stringValue[token])) ===
-                            lowercase(syntaxes[i].val)) {
+                        arena.equalsIgnoreCase(token, "val", syntaxes[i].val)) {
+                        arena.stringValue[token] = arena.internString(syntaxes[i].val);
                         success = true;
                         visitedSyntaxes[visit] = null;
                         context.next();
@@ -2738,19 +2745,27 @@ function matchProperty(arena, property, context, options) {
                 values = new Set((getSyntax(property.val) ?? "").split(/[\s|]+/));
                 propertyKeywordValues.set(property.val, values);
             }
+            const loweredId = arena.lowerStringId(arena.stringValue[token]);
             // inlined: arena.typeOf(token)
             success =
                 arena.dataTypes[token] === EnumToken.IdenTokenType &&
-                    values.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])));
+                    values.has(arena.resolveString(loweredId));
+            if (success && loweredId !== arena.stringValue[token]) {
+                arena.stringValue[token] = loweredId;
+            }
             break;
         }
         case "mf-name":
             {
                 const token = context.peek();
+                const loweredId = arena.lowerStringId(arena.stringValue[token]);
                 success =
                     // inlined: arena.typeOf(token)
                     arena.dataTypes[token] === EnumToken.IdenTokenType &&
-                        arena.resolveString(arena.lowerStringId(arena.stringValue[token])) in config.mediaFeatures;
+                        arena.resolveString(loweredId) in config.mediaFeatures;
+                if (success && arena.stringValue[token] !== loweredId) {
+                    arena.stringValue[token] = loweredId;
+                }
             }
             break;
         case "line-names":

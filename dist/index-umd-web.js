@@ -26700,6 +26700,13 @@
         const set = new Set(values);
         return (c, p) => {
             const value = identValue(c, c.toks[p]);
+            if (value !== null && set.has(value)) {
+                const canonical = c.arena.internString(value);
+                // enforce case
+                if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                    c.arena.stringValue[c.toks[p]] = canonical;
+                }
+            }
             return value !== null && set.has(value) ? p + 1 : FAIL;
         };
     }
@@ -27126,7 +27133,8 @@
      */
     const slash = (c, p) => {
         const token = c.toks[p];
-        return c.arena.dataTypes[token] === exports.EnumToken.LiteralTokenType && c.arena.resolveString(c.arena.stringValue[token]) === "/"
+        return c.arena.dataTypes[token] === exports.EnumToken.LiteralTokenType &&
+            c.arena.resolveString(c.arena.stringValue[token]) === "/"
             ? p + 1
             : FAIL;
     };
@@ -27583,10 +27591,16 @@
                         (arena.numericValue[tokens[0]] === 0 || arena.numericValue[tokens[0]] === 1);
                 break;
             case exports.MediaFeatureType.KeywordType:
-                success =
-                    tokens.length === 1 &&
-                        arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType &&
-                        mediaFeature.values.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[0]])));
+                {
+                    const loweredId = arena.lowerStringId(arena.stringValue[tokens[0]]);
+                    success =
+                        tokens.length === 1 &&
+                            arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType &&
+                            mediaFeature.values.includes(arena.resolveString(loweredId));
+                    if (success && arena.stringValue[tokens[0]] !== loweredId) {
+                        arena.stringValue[tokens[0]] = loweredId;
+                    }
+                }
                 break;
             case exports.MediaFeatureType.LengthType:
                 success =
@@ -27935,7 +27949,8 @@
                 case exports.EnumToken.PseudoClassFuncTokenType:
                     // the arguments of a pseudo function that has no syntax are not validated
                     if (selectorFunctionSyntax(arena, token) != null) {
-                        const result = matchAllSyntaxes(arena, selectorFunctionSyntax(arena, token)?.[0]?.chi ?? [], createValidationContext(arena, arena.tokens(token)), options);
+                        const result = matchAllSyntaxes(arena, selectorFunctionSyntax(arena, token)?.[0]
+                            ?.chi ?? [], createValidationContext(arena, arena.tokens(token)), options);
                         if (!result.success) {
                             success = false;
                             if (result.errors.length > 0) {
@@ -29278,8 +29293,8 @@
                     case exports.ValidationTokenEnum.Keyword:
                         // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
                         if ((arena.dataTypes[token] === exports.EnumToken.IdenTokenType || isImageConstant(arena, token)) &&
-                            arena.resolveString(arena.lowerStringId(arena.stringValue[token])) ===
-                                lowercase(syntaxes[i].val)) {
+                            arena.equalsIgnoreCase(token, "val", syntaxes[i].val)) {
+                            arena.stringValue[token] = arena.internString(syntaxes[i].val);
                             success = true;
                             visitedSyntaxes[visit] = null;
                             context.next();
@@ -29995,19 +30010,27 @@
                     values = new Set((getSyntax(property.val) ?? "").split(/[\s|]+/));
                     propertyKeywordValues.set(property.val, values);
                 }
+                const loweredId = arena.lowerStringId(arena.stringValue[token]);
                 // inlined: arena.typeOf(token)
                 success =
                     arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                        values.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])));
+                        values.has(arena.resolveString(loweredId));
+                if (success && loweredId !== arena.stringValue[token]) {
+                    arena.stringValue[token] = loweredId;
+                }
                 break;
             }
             case "mf-name":
                 {
                     const token = context.peek();
+                    const loweredId = arena.lowerStringId(arena.stringValue[token]);
                     success =
                         // inlined: arena.typeOf(token)
                         arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                            arena.resolveString(arena.lowerStringId(arena.stringValue[token])) in config$2.mediaFeatures;
+                            arena.resolveString(loweredId) in config$2.mediaFeatures;
+                    if (success && arena.stringValue[token] !== loweredId) {
+                        arena.stringValue[token] = loweredId;
+                    }
                 }
                 break;
             case "line-names":
@@ -59885,18 +59908,18 @@
             if (rules != null) {
                 const propertyDescriptors = rules.getPropertyDescriptors();
                 if (propertyDescriptors != null) {
-                    syntaxRules = propertyDescriptors[lowercase(nam)];
+                    syntaxRules = propertyDescriptors[nam];
                 }
                 else {
                     syntaxRules =
                         rules.acceptAnyDeclaration && rules.acceptAnyRule
-                            ? getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
+                            ? getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, nam)
                             : rules.getBlockRules();
                 }
             }
         }
         else {
-            syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+            syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, nam);
         }
         // <declaration-list>, <declaration-rule-list> or <block-contents>
         // else
@@ -59921,7 +59944,7 @@
                 syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-character-variant");
             }
             else {
-                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, nam);
             }
         }
         return syntaxRules ?? null;
@@ -60077,7 +60100,7 @@
         const prefixed = 
         // `-m`: the custom properties are not read
         nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
-            ? renamedPrefixedProperties.get(lowercase(nam))
+            ? renamedPrefixedProperties.get(nam)
             : undefined;
         if (prefixed !== undefined &&
             tokens.length > 0 &&
