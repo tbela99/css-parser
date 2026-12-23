@@ -301,7 +301,7 @@ class ComputePrefixFeature {
                         const val = arena.resolveString(arena.stringValue[value]);
                         const match = val.match(vendorPrefix);
                         if (match != null) {
-                            const name = pseudoAliasMap[val.toLowerCase() + (isFunction ? "()" : "")] ?? match[1];
+                            const name = pseudoAliasMap[val + (isFunction ? "()" : "")] ?? match[1];
                             changes.push([value, arena.stringValue[value], arena.dataTypes[value]]);
                             // `-webkit-calc()` is tokenized as an unknown function
                             if (isFunction && equalsIgnoreCase(name, "calc")) {

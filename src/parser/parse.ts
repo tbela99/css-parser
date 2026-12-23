@@ -1,4 +1,13 @@
-import { findUnknownUnit, isHexColor, isIdentColor, isValidColor, normalizeUrl, parseColor, renamedPrefixedProperties, renamedStandardNames } from "../syntax/syntax.ts";
+import {
+    findUnknownUnit,
+    isHexColor,
+    isIdentColor,
+    isValidColor,
+    normalizeUrl,
+    parseColor,
+    renamedPrefixedProperties,
+    renamedStandardNames,
+} from "../syntax/syntax.ts";
 import { camelize, dasherize, equalsIgnoreCase, lowercase } from "./utils/text.ts";
 import { renderValue } from "../printer/render.ts";
 import { StringFlag } from "../ast/strings.ts";
@@ -258,7 +267,7 @@ function isImportPosition(arena: AstArena, context: AstNode, inputStart: AstNode
         }
 
         if (typ === EnumToken.AtRuleNodeType) {
-            const name: string = arena.resolveString(arena.name[node]).toLowerCase();
+            const name: string = arena.resolveString(arena.name[node]);
 
             if (
                 name === "charset" ||
@@ -665,8 +674,7 @@ function setGlobalTokens(arena: AstArena, tokens: Token[], global: Set<Token>, i
  */
 function isScopeAtRule(arena: AstArena, node: AstNode): boolean {
     return (
-        arena.dataTypes[node] === EnumToken.AtRuleNodeType &&
-        arena.stringEqualsIgnoreCase(arena.name[node], "scope")
+        arena.dataTypes[node] === EnumToken.AtRuleNodeType && arena.stringEqualsIgnoreCase(arena.name[node], "scope")
     );
 }
 
@@ -1396,10 +1404,7 @@ export function dropMergedImports(
     for (let node = arena.firstChild[ast]; node !== 0; node = next) {
         next = arena.nextSibling[node];
 
-        if (
-            arena.dataTypes[node] === EnumToken.AtRuleNodeType &&
-            arena.resolveString(arena.name[node]).toLowerCase() === "import"
-        ) {
+        if (arena.dataTypes[node] === EnumToken.AtRuleNodeType && arena.resolveString(arena.name[node]) === "import") {
             errors.push({
                 action: "drop",
                 message: "@import is only valid in the first input: set resolveImport: true to resolve it",
@@ -5801,7 +5806,19 @@ export function parseAtRule(
         case "media": {
             options = { ...options, parseColor: false };
 
-            const result = parseMediaqueryList(arena, stream, options);
+            let mixinOrFunctionBody: boolean = false;
+            let parent = context;
+
+            while (!mixinOrFunctionBody && parent != 0) {
+                mixinOrFunctionBody =
+                    arena.equalsIgnoreCase(parent, "nam", "function") ||
+                    arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                    arena.equalsIgnoreCase(parent, "nam", "apply");
+
+                parent = arena.parents[parent];
+            }
+
+            const result = parseMediaqueryList(arena, stream, options, mixinOrFunctionBody);
 
             if (result.success) {
                 minifyConditionList(arena, atRuleName, stream, options);
@@ -5871,11 +5888,7 @@ export function parseAtRule(
                     const start: number = stream.indexOf(range[0]) + 1;
 
                     // the whitespace after a function is a combinator: `:not(.a) .b`. the range does not contain the comments of the stream
-                    stream.splice(
-                        start,
-                        stream.indexOf(range.at(-1)!) - start,
-                        ...trimArray(arena, srange),
-                    );
+                    stream.splice(start, stream.indexOf(range.at(-1)!) - start, ...trimArray(arena, srange));
                 }
             }
 
@@ -6186,20 +6199,6 @@ export function parseAtRule(
 
             let result = null;
 
-            // not reachable: a known at-rule has a syntax, the at-rules that are not known are handled above
-            // if (syntax == null) {
-            //     // check matching '(' and ')'
-            //     // check commas ',' or ',,'
-            //     // check colon ':'
-            //     // check 'or' and 'and'
-            //     result = matchGenericSyntax(arena, stream, options);
-            //
-            //     if (result.errors.length > 0) {
-            //         for (const error of result.errors) {
-            //             errors.push(error);
-            //         }
-            //     }
-            // } else
             {
                 result = matchAtRuleSyntax(arena, atRule, stream, options);
 

@@ -551,7 +551,7 @@ const pseudoAliasMap = constants.pseudoAliases;
  * - https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
  * - https://developer.mozilla.org/en-US/docs/Web/CSS/::-webkit-scrollbar
  */
-new Set(constants.vendorExtensions.webkit);
+const webkitExtensions = new Set(constants.vendorExtensions.webkit);
 /**
  * the Mozilla extensions documented by MDN: the vendor prefixed pseudo classes, pseudo elements, properties, values
  * and media features. maintained in scripts/local-patch.json (`vendorExtensions.moz`), copied by the syntax update
@@ -559,7 +559,7 @@ new Set(constants.vendorExtensions.webkit);
  *
  * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
  */
-new Set(constants.vendorExtensions.moz);
+const mozExtensions = new Set(constants.vendorExtensions.moz);
 /**
  * the hdr color types (css-color-hdr-1). their conversion is opt-in: the colors are kept as they are written, see
  * {@link hdrConversionColorType}
@@ -578,4 +578,4 @@ const hdrColorTypes = new Set([
  */
 const hdrConversionColorType = ColorType.XYZ_D65;
 
-export { COLORS_NAMES, D50, LOC, NAMES_COLORS, anglePrecision, attrFuncs, colorDistancePrecision, colorFuncColorSpace, colorFunctionNames, colorPrecision, colorRange, colorsFunc, combinators, containerFunc, convertibleColorSpaces, deprecatedSystemColors, epsilon, funcLike, gridTemplateFunc, hdrColorPrecision, hdrColorTypes, hdrConversionColorType, imageFunc, isFunctionDefType, isFunctionType, isGenericLightDark, isImageConstant, isSubstitutionType, isWildCardType, mFGT, mFLT, mathFuncs, mediaTypes, nonStandardColors, pageMarginBoxType, predefinedRgbColorSpaces, pseudoAliasMap, pseudoElements, rectangularColorSpaces, regMatchLinearGradient, regMatchRadialGradient, supportFunc, systemColors, timelineFunc, timingFunc, tokensMap, tokensfuncDefMap, tokensfuncSet, transformFunctions, trimTokenSpace, urlFunc, urlTokenMatcher, validationUnits, whenElseFunc, wildCardFuncs };
+export { COLORS_NAMES, D50, LOC, NAMES_COLORS, anglePrecision, attrFuncs, colorDistancePrecision, colorFuncColorSpace, colorFunctionNames, colorPrecision, colorRange, colorsFunc, combinators, containerFunc, convertibleColorSpaces, deprecatedSystemColors, epsilon, funcLike, gridTemplateFunc, hdrColorPrecision, hdrColorTypes, hdrConversionColorType, imageFunc, isFunctionDefType, isFunctionType, isGenericLightDark, isImageConstant, isSubstitutionType, isWildCardType, mFGT, mFLT, mathFuncs, mediaTypes, mozExtensions, nonStandardColors, pageMarginBoxType, predefinedRgbColorSpaces, pseudoAliasMap, pseudoElements, rectangularColorSpaces, regMatchLinearGradient, regMatchRadialGradient, supportFunc, systemColors, timelineFunc, timingFunc, tokensMap, tokensfuncDefMap, tokensfuncSet, transformFunctions, trimTokenSpace, urlFunc, urlTokenMatcher, validationUnits, webkitExtensions, whenElseFunc, wildCardFuncs };

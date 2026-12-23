@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { EnumToken, ColorType } from '../ast/types.js';
-import { validationUnits, pseudoElements, containerFunc, urlFunc, gridTemplateFunc, imageFunc, timelineFunc, supportFunc, timingFunc, colorsFunc, mathFuncs, transformFunctions, whenElseFunc, wildCardFuncs, attrFuncs } from '../syntax/constants.js';
+import { pseudoAliasMap, webkitExtensions, mozExtensions, validationUnits, pseudoElements, containerFunc, urlFunc, gridTemplateFunc, imageFunc, timelineFunc, supportFunc, timingFunc, colorsFunc, mathFuncs, transformFunctions, whenElseFunc, wildCardFuncs, attrFuncs } from '../syntax/constants.js';
 import { isNewLine, escapeEndInCodes, isWhiteSpace, isLetter, isIdentStart, isDigit, isIdentCodepoint, isUrlDelimiter, normalizeName, isNonPrintable, isEscapeKept, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
 import { SourceFile } from './source.js';
 import { getStreamSize, isCssInput, toCodeUnits } from './input.js';
@@ -536,6 +536,8 @@ assignTokenMap(resolutionUnits, EnumToken.ResolutionTokenType);
 assignTokenMap(angleUnits, EnumToken.AngleTokenType);
 assignTokenMap(timeUnits, EnumToken.TimeTokenType);
 assignTokenMap(frequencyUnits, EnumToken.FrequencyTokenType);
+// known vendor prefixed pseudo selectors
+assignTokenMap([...new Set(Object.keys(pseudoAliasMap).concat(...webkitExtensions, ...mozExtensions))], EnumToken.PseudoClassTokenType);
 // the units of the other dimensions are rendered in their canonical spelling: `6DB` is rendered `6dB`
 for (const unit of validationUnits) {
     let items = itemTable.getKey(unit);
@@ -1572,10 +1574,16 @@ class Tokenizer {
             else if (!isHint) {
                 valueStart = slice ?? start;
                 // the canonical spelling of a known unit: `6DB` is rendered `6dB`
+                // or vendor prefixed pseudo selector
                 canonical =
                     hint === EnumToken.DimensionTokenType
                         ? findItem(EnumToken.DimensionTokenType, parseInfo, valueStart, end)
-                        : -1;
+                        : hint === EnumToken.IdenTokenType &&
+                            end > valueStart &&
+                            parseInfo.codes[valueStart] === 45 /* TokenMap.MINUS */ &&
+                            parseInfo.codes[valueStart + 1] !== 45 /* TokenMap.MINUS */
+                            ? findItem(EnumToken.PseudoClassTokenType, parseInfo, valueStart, end)
+                            : -1;
                 hasValue = true;
             }
             typ = hint;

@@ -23,7 +23,7 @@ import { matchOperatorFunction } from './at-rule-generic.js';
 /**
  * parse and validate a list of media queries
  */
-function parseMediaqueryList(arena, stream, options) {
+function parseMediaqueryList(arena, stream, options, mixinOrFunctionBody) {
     let matchCount = 0;
     const errors = [];
     let hasErrors = false;
@@ -42,6 +42,8 @@ function parseMediaqueryList(arena, stream, options) {
             matchCount--;
         }
     }
+    // console.error(EnumToken[arena.dataTypes[stream[0] as number]]);
+    // console.error(new Error('foo'));
     {
         for (const stream of parts.slice()) {
             let success = true;
@@ -107,9 +109,13 @@ function parseMediaqueryList(arena, stream, options) {
             }
             else if (i < stream.length) {
                 if (arena.dataTypes[stream[i]] === EnumToken.IdenTokenType) {
-                    const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
+                    const loweredId = arena.lowerStringId(arena.stringValue[stream[i]]);
+                    const val = arena.resolveString(loweredId);
                     if (mediaTypes.includes(val)) {
                         tokens.push(stream[i]);
+                        if (arena.stringValue[stream[i]] != loweredId) {
+                            arena.stringValue[stream[i]] = loweredId;
+                        }
                         i++;
                     }
                     else {
@@ -157,12 +163,12 @@ function parseMediaqueryList(arena, stream, options) {
                 // or `)`, like `(` until `)`: one value follows the operator, or the start of the expression.
                 // `calc(1px +)`, `calc( + 1px)`, `calc(1px 2px)` are malformed
                 const expression = stack.length > 0 &&
-                    ((arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                    (arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
                         arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
                         arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
                         arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div ||
                         (arena.dataTypes[stack[stack.length - 1]] === EnumToken.MathFunctionTokenDefType &&
-                            arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"))) ||
+                            arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc")) ||
                         (arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType &&
                             stack.length > 1 &&
                             (arena.dataTypes[stack[stack.length - 2]] === EnumToken.Add ||
@@ -326,6 +332,36 @@ function parseMediaqueryList(arena, stream, options) {
                             }
                             break;
                         }
+                        if (stack.length > 0 &&
+                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType) {
+                            const openIndex = tokens.indexOf(stack[stack.length - 1]);
+                            const featureTokens = trimArray(arena, tokens.slice(openIndex + 1, tokens.length - 1));
+                            if (featureTokens.length === 1 &&
+                                arena.dataTypes[featureTokens[0]] === EnumToken.IdenTokenType) {
+                                const name = arena.resolveString(arena.stringValue[featureTokens[0]]);
+                                if (!mixinOrFunctionBody && !name.startsWith("--")) {
+                                    if (getMFInfo(name) != null) {
+                                        const loweredId = arena.lowerStringId(arena.stringValue[featureTokens[0]]);
+                                        if (loweredId !== arena.stringValue[featureTokens[0]]) {
+                                            arena.stringValue[featureTokens[0]] = loweredId;
+                                        }
+                                    }
+                                    else {
+                                        success = false;
+                                        errors.push({
+                                            action: "drop",
+                                            node: featureTokens[0],
+                                            location: [
+                                                options.source.file,
+                                                ...options.source.lineStarts.getOffsets(arena.getSpanStart(featureTokens[0])),
+                                            ],
+                                            message: `invalid <mf-name>: '${arena.resolveString(arena.stringValue[featureTokens[0]])}'`,
+                                        });
+                                        break;
+                                    }
+                                }
+                            }
+                        }
                         // feature
                         if (stack.length > 0 &&
                             (mFLT.has(arena.dataTypes[stack[stack.length - 1]]) ||
@@ -372,7 +408,8 @@ function parseMediaqueryList(arena, stream, options) {
                                         const filteredValues = val.filter((n) => arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
                                             arena.dataTypes[n] !== EnumToken.CommentTokenType);
                                         if (filteredValues.length === 3) {
-                                            if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
+                                            if ((options.features ?? Features.DEFAULT) &
+                                                Features.COMPUTE_CALC_EXPRESSION) {
                                                 const div = gcd(arena.numericValue[filteredValues[0]], arena.numericValue[filteredValues[2]]);
                                                 if (div > 1) {
                                                     arena.numericValue[filteredValues[0]] =
@@ -474,9 +511,10 @@ function parseMediaqueryList(arena, stream, options) {
                             const isComparison = mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
                                 mFLT.has(arena.dataTypes[stack[stack.length - 1]]);
                             const mfValue = isMFValue(arena, name, values, isComparison || arena.dataTypes[stack[stack.length - 1]] === EnumToken.DelimTokenType, !isComparison);
-                            if (!mfValue.success) {
+                            if (!mixinOrFunctionBody && !mfValue.success) {
                                 success = false;
                                 const arr = values;
+                                const str = arena.resolveString(arena.stringValue[names[0]]);
                                 errors.push({
                                     action: "drop",
                                     node: arr[0],
@@ -485,15 +523,16 @@ function parseMediaqueryList(arena, stream, options) {
                                         options.source.file,
                                         ...options.source.lineStarts.getOffsets(arena.getSpanStart(arr[0])),
                                     ],
-                                    message: mfValue.isValueAllowed === false
-                                        ? "invalid <mf-name>"
-                                        : mfValue.range != null
-                                            ? `expected <mf-value> ${mfValue.range.max == null
-                                                ? `>= ${mfValue.range.min}`
-                                                : mfValue.range.min == null
-                                                    ? `<= ${mfValue.range.max}`
-                                                    : `in the range [${mfValue.range.min}, ${mfValue.range.max}]`}`
-                                            : "expected <mf-value>",
+                                    message: mfInfo == null ? `invalid <mf-name> '${str}'` :
+                                        mfValue.isValueAllowed === false
+                                            ? `invalid <mf-name>: '${str}'`
+                                            : mfValue.range != null
+                                                ? `expected <mf-value>: '${str}' ${mfValue.range.max == null
+                                                    ? `>= ${mfValue.range.min}`
+                                                    : mfValue.range.min == null
+                                                        ? `<= ${mfValue.range.max}`
+                                                        : `in the range [${mfValue.range.min}, ${mfValue.range.max}]`}`
+                                                : `invalid value <mf-value>: '${str}'. expected value of type ${mfInfo?.type ?? mfInfo?.values ?? JSON.stringify(mfInfo.values ?? mfInfo?.range)}`,
                                 });
                                 break;
                             }

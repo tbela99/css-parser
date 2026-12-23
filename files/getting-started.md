@@ -26,7 +26,7 @@ It follows [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/), validates 
 - **Standards-based validation**: the declarations are checked against the W3C definitions
   ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), the invalid ones are reported with their
   reason and the exact token and location that failed (`validation: true`), and dropped with `lenient: false`.
-- **Modern CSS for every browser**: nesting, `if()`, mixins and custom functions, vendor prefixes and HDR colors are
+- **Modern CSS for every browser**: nesting, `if()`, mixins and custom functions, vendor prefixes, custom media queries and HDR colors are
   lowered for the browsers that do not support them yet. The transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
   remove them.
@@ -43,7 +43,7 @@ It follows [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/), validates 
 - **Colors**: `color()`, `lab()`, `lch()`, `oklab()`, `oklch()`, relative colors, `color-mix()`, `light-dark()`, system
   colors and the HDR colors of CSS Color HDR 1, converted between every supported color space, see
   [Colors](./colors.md)
-- **Syntax lowering**: nesting, `if()`, vendor prefixes, HDR color fallbacks, CSS variables inlining, mixins and
+- **Syntax lowering**: nesting, `if()`, vendor prefixes, HDR color fallbacks, CSS variables inlining, mixins, custom media queries and
   custom functions (experimental), see [Syntax Lowering](./syntax-lowering.md)
 - **CSS modules**: scoped names, `composes`, `@value`, ICSS, see [CSS Modules](./css-module.md)
 - **AST tooling**: visitors, plugins, traversal and search, an arena API, see [Custom Transform](./transform.md)

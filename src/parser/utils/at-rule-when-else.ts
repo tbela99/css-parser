@@ -98,7 +98,19 @@ export function matchAtRuleWhenElseSyntax(
                     const tokenList: Token[] = [parens].concat(slice.slice(1));
 
                     if ("media" === funcName) {
-                        const result = parseMediaqueryList(arena, tokenList, options);
+                        let mixinOrFunctionBody: boolean = false;
+                        let parent = context;
+
+                        while (!mixinOrFunctionBody && parent != 0) {
+                            mixinOrFunctionBody =
+                                arena.equalsIgnoreCase(parent, "nam", "function") ||
+                                arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                                arena.equalsIgnoreCase(parent, "nam", "apply");
+
+                            parent = arena.parents[parent];
+                        }
+
+                        const result = parseMediaqueryList(arena, tokenList, options, mixinOrFunctionBody);
 
                         if (!result.success) {
                             return result;

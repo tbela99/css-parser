@@ -484,7 +484,7 @@ class InlineCssVariablesFeature {
             if (typ !== EnumToken.AtRuleNodeType) {
                 continue;
             }
-            const name = arena.resolveString(arena.name[node]).toLowerCase();
+            const name = arena.resolveString(arena.name[node]);
             if (name === "custom-media") {
                 const definition = InlineCssVariablesFeature.createCustomMedia(arena, node);
                 if (definition == null) {
@@ -530,7 +530,8 @@ class InlineCssVariablesFeature {
         if (match == null || match[2] === "") {
             return null;
         }
-        const value = match[2].trim().toLowerCase();
+        // custom property names are case sensitive
+        const value = match[2]; //.trim(); 
         return {
             node: node,
             name: match[1],
@@ -642,7 +643,7 @@ class InlineCssVariablesFeature {
     run(arena, ast, _options = {}, parent, context) {
         if (this.features & Features.INLINE_CUSTOM_MEDIA &&
             arena.dataTypes[ast] === EnumToken.AtRuleNodeType &&
-            arena.resolveString(arena.name[ast]).toLowerCase() === "media") {
+            arena.resolveString(arena.name[ast]) === "media") {
             InlineCssVariablesFeature.inlineCustomMedia(arena, ast, _options, context);
         }
         // the variables of a mixin or a custom function body are private variables

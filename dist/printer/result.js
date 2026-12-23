@@ -38,11 +38,12 @@ class RenderResult {
      */
     static shape = new RenderResult(new Uint8Array(0), [], { total: "0ms" });
     /**
-     * Rendered CSS, encoded as UTF-8: the output of the render, no conversion. Use it to write the css to a file or to
+     * Rendered CSS, encoded as UTF-8, for use in I/O without utf-8 decoding overhead: Use it to write the css to a file or to
      * the network, or to send it to another thread without a copy:
      *
      * ```ts
      * self.postMessage(result.write, [result.write.buffer]);
+     * // new Response(result.write)
      * ```
      *
      * It is a view of the first bytes of a larger buffer (`write.buffer`): without a transfer, `postMessage()` copies

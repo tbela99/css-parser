@@ -54,7 +54,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
         });
 
         it("a name without an escape is kept as it is written #3", async function () {
-            expect(await names("@Foo{a{COLOR:red;--Foo:1}}")).deep.equals(["Foo", "COLOR", "--Foo"]);
+            expect(await names("@Foo{a{COLOR:red;--Foo:1}}")).deep.equals(["Foo", "color", "--Foo"]);
         });
 
         it("the case of an escaped name is kept #4", async function () {

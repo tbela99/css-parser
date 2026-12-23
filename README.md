@@ -27,7 +27,7 @@ runtime dependencies. Every stylesheet is parsed into a typed AST, a reliable ba
 - **Standards-based validation**: the declarations are checked against the W3C definitions
   ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), the invalid ones are reported with their
   reason and the exact token and location that failed (`validation: true`), and dropped with `lenient: false`.
-- **Modern CSS across browser targets**: nesting, `if()`, vendor prefixes and HDR colors can be lowered for browsers
+- **Modern CSS across browser targets**: nesting, `if()`, vendor prefixes, custom media queries and HDR colors can be lowered for browsers
   that do not support them yet. Mixins and custom functions are experimental. Transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
   remove them.

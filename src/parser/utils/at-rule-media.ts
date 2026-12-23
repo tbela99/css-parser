@@ -32,6 +32,7 @@ export function parseMediaqueryList(
     arena: AstArena,
     stream: Token[],
     options: ParserOptions,
+    mixinOrFunctionBody: boolean
 ): {
     errors: ErrorDescription[];
     success: boolean;
@@ -52,11 +53,16 @@ export function parseMediaqueryList(
         parts[parts.length - 1].push(token);
 
         if (type === EnumToken.StartParensTokenType || isFunctionDefType(type)) {
+
             matchCount++;
         } else if (type === EnumToken.EndParensTokenType && matchCount > 0) {
             matchCount--;
         }
     }
+
+
+    // console.error(EnumToken[arena.dataTypes[stream[0] as number]]);
+    // console.error(new Error('foo'));
 
     {
         for (const stream of parts.slice()) {
@@ -134,10 +140,15 @@ export function parseMediaqueryList(
                 });
             } else if (i < stream.length) {
                 if (arena.dataTypes[stream[i]] === EnumToken.IdenTokenType) {
-                    const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
+                    const loweredId = arena.lowerStringId(arena.stringValue[stream[i]]);
+                    const val = arena.resolveString(loweredId);
 
                     if (mediaTypes.includes(val)) {
                         tokens.push(stream[i]);
+
+                        if (arena.stringValue[stream[i]] != loweredId) {
+                            arena.stringValue[stream[i]] = loweredId;
+                        }
                         i++;
                     } else {
                         success = false;
@@ -205,12 +216,12 @@ export function parseMediaqueryList(
                 // `calc(1px +)`, `calc( + 1px)`, `calc(1px 2px)` are malformed
                 const expression: boolean =
                     stack.length > 0 &&
-                    ((arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
-                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
-                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
-                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div ||
-                            (arena.dataTypes[stack[stack.length - 1]] === EnumToken.MathFunctionTokenDefType &&
-                                arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"))) ||
+                    (arena.dataTypes[stack[stack.length - 1]] === EnumToken.Add ||
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Sub ||
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Mul ||
+                        arena.dataTypes[stack[stack.length - 1]] === EnumToken.Div ||
+                        (arena.dataTypes[stack[stack.length - 1]] === EnumToken.MathFunctionTokenDefType &&
+                            arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc")) ||
                         (arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType &&
                             stack.length > 1 &&
                             (arena.dataTypes[stack[stack.length - 2]] === EnumToken.Add ||
@@ -218,7 +229,10 @@ export function parseMediaqueryList(
                                 arena.dataTypes[stack[stack.length - 2]] === EnumToken.Mul ||
                                 arena.dataTypes[stack[stack.length - 2]] === EnumToken.Div ||
                                 (arena.dataTypes[stack[stack.length - 2]] === EnumToken.MathFunctionTokenDefType &&
-                                    arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 2]], "calc")))));
+                                    arena.stringEqualsIgnoreCase(
+                                        arena.stringValue[stack[stack.length - 2]],
+                                        "calc",
+                                    )))));
 
                 if (expression) {
                     if (arena.dataTypes[stream[i]] === EnumToken.Plus) {
@@ -361,7 +375,10 @@ export function parseMediaqueryList(
                             ) as EnumToken;
                             arena.setTokenList(
                                 tokens[index],
-                                withoutCommaWhitespace(arena, trimArray(arena, tokens.slice(index + 1, tokens.length - 1))),
+                                withoutCommaWhitespace(
+                                    arena,
+                                    trimArray(arena, tokens.slice(index + 1, tokens.length - 1)),
+                                ),
                             );
 
                             tokens.length = index + 1;
@@ -422,6 +439,48 @@ export function parseMediaqueryList(
                             }
 
                             break;
+                        }
+
+                        if (
+                            stack.length > 0 &&
+                            arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType
+                        ) {
+                            const openIndex: number = tokens.indexOf(stack[stack.length - 1]);
+                            const featureTokens: Token[] = trimArray(
+                                arena,
+                                tokens.slice(openIndex + 1, tokens.length - 1),
+                            );
+
+                            if (
+                                featureTokens.length === 1 &&
+                                arena.dataTypes[featureTokens[0]] === EnumToken.IdenTokenType
+                            ) {
+                                const name: string = arena.resolveString(arena.stringValue[featureTokens[0]]);
+
+                                if (!mixinOrFunctionBody && !name.startsWith("--")) {
+                                    if (getMFInfo(name) != null) {
+                                        const loweredId = arena.lowerStringId(arena.stringValue[featureTokens[0]]);
+
+                                        if (loweredId !== arena.stringValue[featureTokens[0]]) {
+                                            arena.stringValue[featureTokens[0]] = loweredId;
+                                        }
+                                    } else {
+                                        success = false;
+                                        errors.push({
+                                            action: "drop",
+                                            node: featureTokens[0],
+                                            location: [
+                                                options.source!.file,
+                                                ...options.source!.lineStarts.getOffsets(
+                                                    arena.getSpanStart(featureTokens[0]),
+                                                ),
+                                            ],
+                                            message: `invalid <mf-name>: '${arena.resolveString(arena.stringValue[featureTokens[0]])}'`,
+                                        });
+                                        break;
+                                    }
+                                }
+                            }
                         }
 
                         // feature
@@ -492,7 +551,10 @@ export function parseMediaqueryList(
                                         );
 
                                         if (filteredValues.length === 3) {
-                                            if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
+                                            if (
+                                                (options.features ?? Features.DEFAULT) &
+                                                Features.COMPUTE_CALC_EXPRESSION
+                                            ) {
                                                 const div = gcd(
                                                     arena.numericValue[filteredValues[0]] as number,
                                                     arena.numericValue[filteredValues[2]] as number,
@@ -601,6 +663,7 @@ export function parseMediaqueryList(
                             const name: string = arena.resolveString(arena.stringValue[filteredNames[0]]);
 
                             const mfInfo = getMFInfo(name);
+
                             if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
                                 if (
                                     mfInfo == null ||
@@ -642,9 +705,10 @@ export function parseMediaqueryList(
                                 !isComparison,
                             );
 
-                            if (!mfValue.success) {
+                            if (!mixinOrFunctionBody && !mfValue.success) {
                                 success = false;
                                 const arr = swapped ? names : values;
+                                const str = arena.resolveString(arena.stringValue[names[0]]);
                                 errors.push({
                                     action: "drop",
                                     node: arr[0],
@@ -654,17 +718,18 @@ export function parseMediaqueryList(
                                         ...options.source!.lineStarts.getOffsets(arena.getSpanStart(arr[0])),
                                     ],
                                     message:
+                                    mfInfo == null ? `invalid <mf-name> '${str}'` :
                                         mfValue.isValueAllowed === false
-                                            ? "invalid <mf-name>"
+                                            ? `invalid <mf-name>: '${str}'`
                                             : mfValue.range != null
-                                              ? `expected <mf-value> ${
+                                              ? `expected <mf-value>: '${str}' ${
                                                     mfValue.range.max == null
                                                         ? `>= ${mfValue.range.min}`
                                                         : mfValue.range.min == null
                                                           ? `<= ${mfValue.range.max}`
                                                           : `in the range [${mfValue.range.min}, ${mfValue.range.max}]`
                                                 }`
-                                              : "expected <mf-value>",
+                                              : `invalid value <mf-value>: '${str}'. expected value of type ${mfInfo?.type ?? mfInfo?.values  ?? JSON.stringify(mfInfo.values ?? mfInfo?.range)}`,
                                 });
 
                                 break;

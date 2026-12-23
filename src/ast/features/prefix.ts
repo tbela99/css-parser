@@ -376,7 +376,7 @@ export class ComputePrefixFeature {
 
                         if (match != null) {
                             const name: string =
-                                pseudoAliasMap[val.toLowerCase() + (isFunction ? "()" : "")] ?? match[1];
+                                pseudoAliasMap[val + (isFunction ? "()" : "")] ?? match[1];
 
                             changes.push([value, arena.stringValue[value], arena.dataTypes[value]]);
 

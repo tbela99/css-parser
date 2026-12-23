@@ -705,11 +705,27 @@ width: env(viewport-segment-width 1 0);
             for (const [query, expected, errors] of [
                 ["(horizontal-viewport-segments: 1)", "@media (horizontal-viewport-segments:1){a{color:red}}", []],
                 ["(horizontal-viewport-segments = 2)", "@media (horizontal-viewport-segments=2){a{color:red}}", []],
-                ["(horizontal-viewport-segments: 0)", "", ["expected <mf-value> >= 1"]],
-                ["(horizontal-viewport-segments: -1)", "", ["expected <mf-value> >= 1"]],
-                ["(horizontal-viewport-segments = 0)", "", ["expected <mf-value> >= 1"]],
-                ["(horizontal-viewport-segments: calc(1 - 1))", "", ["expected <mf-value> >= 1"]],
-                ["(horizontal-viewport-segments: 1.5)", "", ["expected <mf-value>"]],
+                ["(horizontal-viewport-segments: 0)", "", ["expected <mf-value>: 'horizontal-viewport-segments' >= 1"]],
+                [
+                    "(horizontal-viewport-segments: -1)",
+                    "",
+                    ["expected <mf-value>: 'horizontal-viewport-segments' >= 1"],
+                ],
+                [
+                    "(horizontal-viewport-segments = 0)",
+                    "",
+                    ["expected <mf-value>: 'horizontal-viewport-segments' >= 1"],
+                ],
+                [
+                    "(horizontal-viewport-segments: calc(1 - 1))",
+                    "",
+                    ["expected <mf-value>: 'horizontal-viewport-segments' >= 1"],
+                ],
+                [
+                    "(horizontal-viewport-segments: 1.5)",
+                    "",
+                    ["invalid value <mf-value>: 'horizontal-viewport-segments'. expected value of type integer"],
+                ],
                 ["(horizontal-viewport-segments > 0)", "@media (horizontal-viewport-segments>0){a{color:red}}", []],
                 ["(0 < horizontal-viewport-segments)", "@media (horizontal-viewport-segments>0){a{color:red}}", []],
                 [
@@ -1410,7 +1426,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
   flowing: -1
  }
  @styleset {
-  double-W: 14;
+  double-w: 14;
   sharp-terminals: 16 1
  }
 }`),
@@ -1463,7 +1479,7 @@ supports((selector(h2 > p)) and (font-tech(color-COLRv1))) {
                 },
             ).then((result) =>
                 expect(result.code).equals(
-                    `@import 'charset.css' layer(layer.one.two.three) supports((selector(h2>p)) and (font-tech(color-COLRv1)))screen and (30em<=width<=50em),tv and (all),(30em<=width<=50em) or (all);`,
+                    `@import 'charset.css' layer(layer.one.two.three) supports((selector(h2>p)) and (font-tech(color-COLRv1)))screen and (30em<=width<=50em);`,
                 ),
             );
         });
