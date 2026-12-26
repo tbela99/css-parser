@@ -940,6 +940,10 @@ function doMinify(
 
                             if (match != null) {
                                 wrapper = wrapNodes(arena, previous as AstNode, node, match, reducer);
+                                // the wrapper can be a node that was minified: it is minified again, its size is
+                                // computed again
+                                context.nodes.delete(wrapper);
+                                options.cache?.delete(wrapper);
                             }
                         }
                     }
@@ -967,6 +971,8 @@ function doMinify(
                             }
 
                             wrapper = wrapNodes(arena, wrapper, nextNode, match, reducer);
+                            context.nodes.delete(wrapper);
+                            options.cache?.delete(wrapper);
                             nextNode = arena.nextSibling[wrapper];
                         }
 
@@ -2133,7 +2139,10 @@ function wrapNodes(
     // @ts-ignore
     let nSel: string = match.selector2.reduce(reducer, []).join(",");
 
-    const wrapper: AstRule = arena.cloneNode(previous);
+    // when the selector of previous is the matched selector and node follows it, previous is the wrapper: its children
+    // are not moved (the following rules that match are added to the same wrapper)
+    const reuse: boolean = (pSel === "&" || pSel === "") && arena.nextSibling[previous] === node;
+    const wrapper: AstRule = reuse ? previous : arena.cloneNode(previous);
 
     // the selector of the wrapper is the common part of both selectors: it has no unknown pseudo (see diff()) when one
     // of the selectors has none
@@ -2153,6 +2162,25 @@ function wrapNodes(
     arena.setTokenList(wrapper, []);
 
     const parent: AstNode = arena.parents[node];
+
+    if (reuse) {
+        if (nSel === "&" || nSel === "") {
+            arena.moveChildren(node, wrapper);
+            arena.detach(node);
+        } else {
+            arena.appendChild(wrapper, node);
+            // inlined: arena.setSelector(node, nSel)
+            arena.name[node] = arena.internString(nSel);
+            arena.raw.set(node, match.selector2);
+            // inlined: arena.setTokens(node)
+            arena.setTokenList(node, []);
+        }
+
+        reduceRuleSelector(arena, wrapper);
+        // inlined: arena.setTokens(wrapper)
+        arena.setTokenList(wrapper, []);
+        return wrapper;
+    }
 
     // the wrapper takes the place of node
     arena.insertBefore(node, wrapper);

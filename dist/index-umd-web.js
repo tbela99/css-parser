@@ -47951,6 +47951,10 @@
                                 match = matchSelectors(rawSelector(arena, previous), rawSelector(arena, node));
                                 if (match != null) {
                                     wrapper = wrapNodes(arena, previous, node, match, reducer);
+                                    // the wrapper can be a node that was minified: it is minified again, its size is
+                                    // computed again
+                                    context.nodes.delete(wrapper);
+                                    options.cache?.delete(wrapper);
                                 }
                             }
                         }
@@ -47971,6 +47975,8 @@
                                     break;
                                 }
                                 wrapper = wrapNodes(arena, wrapper, nextNode, match, reducer);
+                                context.nodes.delete(wrapper);
+                                options.cache?.delete(wrapper);
                                 nextNode = arena.nextSibling[wrapper];
                             }
                             previous = wrapper;
@@ -48881,7 +48887,10 @@
         let pSel = match.selector1.reduce(reducer, []).join(",");
         // @ts-ignore
         let nSel = match.selector2.reduce(reducer, []).join(",");
-        const wrapper = arena.cloneNode(previous);
+        // when the selector of previous is the matched selector and node follows it, previous is the wrapper: its children
+        // are not moved (the following rules that match are added to the same wrapper)
+        const reuse = (pSel === "&" || pSel === "") && arena.nextSibling[previous] === node;
+        const wrapper = reuse ? previous : arena.cloneNode(previous);
         // the selector of the wrapper is the common part of both selectors: it has no unknown pseudo (see diff()) when one
         // of the selectors has none
         if (!(arena.flags[node] & exports.EnumAstNodeStatus.Unknown)) {
@@ -48898,6 +48907,24 @@
         // inlined: arena.setTokens(wrapper)
         arena.setTokenList(wrapper, []);
         const parent = arena.parents[node];
+        if (reuse) {
+            if (nSel === "&" || nSel === "") {
+                arena.moveChildren(node, wrapper);
+                arena.detach(node);
+            }
+            else {
+                arena.appendChild(wrapper, node);
+                // inlined: arena.setSelector(node, nSel)
+                arena.name[node] = arena.internString(nSel);
+                arena.raw.set(node, match.selector2);
+                // inlined: arena.setTokens(node)
+                arena.setTokenList(node, []);
+            }
+            reduceRuleSelector(arena, wrapper);
+            // inlined: arena.setTokens(wrapper)
+            arena.setTokenList(wrapper, []);
+            return wrapper;
+        }
         // the wrapper takes the place of node
         arena.insertBefore(node, wrapper);
         if (pSel === "&" || pSel === "") {
@@ -60656,14 +60683,16 @@
             if (tokens.length > 0) {
                 arena.spanLocation(name, name, tokens[tokens.length - 1]);
             }
-            if (options.lenient === false && !invalidValue && !malformedValue) {
-                errors.push({
+            let error = null;
+            if (options.lenient === false && (result == null || (!invalidValue && !malformedValue))) {
+                error = {
                     action: "drop",
                     message: "unknown declaration",
                     node: name,
                     // inlined: options.source!.getSourceLocation(arena.getSpanStart(name))
                     location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(name))],
-                });
+                };
+                errors.push(error);
             }
             return createDeclarationNode(arena, name, tokens, (malformedValue
                 ? exports.EnumAstNodeStatus.Malformed
@@ -60671,7 +60700,7 @@
                     ? options.lenient === true
                         ? exports.EnumAstNodeStatus.ValidationFailed
                         : exports.EnumAstNodeStatus.Invalid
-                    : exports.EnumAstNodeStatus.Unknown) | (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
+                    : exports.EnumAstNodeStatus.Unknown) | (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? (error ? [error] : null));
         }
         // a dimension whose unit is not known, see above. an invalid or a malformed value is not unknown
         if (unknownUnit !== 0 && !invalidValue && !malformedValue) {

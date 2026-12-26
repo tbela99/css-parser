@@ -23,7 +23,7 @@ api/                    TypeScript vs N-API vs WebAssembly builds, see below
 
 ```bash
 npm install
-npm run all       # sizes -> bench -> api -> report
+npm run all       # sizes -> bench -> api -> large -> report
 open results/benchmark.html
 ```
 
@@ -33,10 +33,11 @@ Or step by step:
 npm run sizes      # writes results/sizes.json
 npm run bench       # writes results/bench-results.json (vitest bench --outputJson)
 npm run api         # writes results/api-results.json, see below
+npm run large       # compares the three parser builds on larger.css.txt and full.css.txt
 npm run report      # writes results/benchmark.html
 ```
 
-The report has two tabs: the parsers (`sizes` and `bench`) and the visitors (`api`).
+The report has three tabs: the parsers (`sizes` and `bench`), the visitors (`api`) and the large CSS parser benchmarks (`larger.css.txt` and `full.css.txt`). The selected tab is reflected in the URL hash and restored when the report is opened.
 
 ## Notes
 
@@ -62,6 +63,9 @@ The report has two tabs: the parsers (`sizes` and `bench`) and the visitors (`ap
 `npm run api` measures the parser, the walkers, the visitors and the object views of `@tbela99/css-parser` and of its two
 Rust builds with Tailwind CSS 2.0.4. It prints the tables and writes `results/api-results.json`, the "Visitors" tab of
 the report.
+
+`npm run large` runs the same suites on `fixtures/larger.css.txt` and `fixtures/full.css.txt`, and writes both reports to
+`results/large-results.json` for the "Large" tab of the report.
 
 It uses the local builds, not the installed packages: run `npm run build` in this repository and in
 `../rust-css-parser` first.

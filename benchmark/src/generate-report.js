@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { minifiers } from "./minifiers.js";
 import { fixtures } from "./fixtures.js";
-import { apiScript, apiSection, apiStyle } from "../api/report.js";
+import { apiScript, apiSection, apiStyle, largeSection } from "../api/report.js";
 
 const resultsDir = fileURLToPath(new URL("../results/", import.meta.url));
 
@@ -112,6 +112,8 @@ for (const m of ranked) {
 
 // the comparison of the builds (npm run api): the tabs are written when it ran
 const api = apiSection();
+const large = largeSection("large-results.json");
+const hasTabs = api != null || large != null;
 
 const html = `<!DOCTYPE html>
 <html lang="en">
@@ -228,14 +230,15 @@ ${apiStyle}</style>
 <body>
 <h1>CSS Benchmark</h1>
 ${
-    api == null
-        ? ""
-        : `<div class="tabs" role="tablist" aria-label="Benchmarks">
+  hasTabs
+    ? `<div class="tabs" role="tablist" aria-label="Benchmarks">
   <button type="button" role="tab" id="tab-parsers" aria-controls="parsers" aria-selected="true">Parsers</button>
-  <button type="button" role="tab" id="tab-visitors" aria-controls="visitors" aria-selected="false" tabindex="-1">Visitors</button>
+  ${api == null ? "" : '<button type="button" role="tab" id="tab-visitors" aria-controls="visitors" aria-selected="false" tabindex="-1">Visitors</button>'}
+  ${large == null ? "" : '<button type="button" role="tab" id="tab-large" aria-controls="large" aria-selected="false" tabindex="-1">Large</button>'}
 </div>`
+    : ""
 }
-<div id="parsers"${api == null ? "" : ' role="tabpanel" aria-labelledby="tab-parsers"'}>
+<div id="parsers"${hasTabs ? ' role="tabpanel" aria-labelledby="tab-parsers"' : ""}>
 <div class="table-wrapper">
 <table>
   <thead>
@@ -252,7 +255,8 @@ Platform: ${process.platform} ${process.arch}
 Bench engine: Vitest bench (tinybench) -- time-boxed to 300ms per (file x library) with a 5-iteration floor
 </div>
 </div>
-${api == null ? "" : `<div id="visitors" role="tabpanel" aria-labelledby="tab-visitors" hidden>\n${api}\n</div>`}
+${api == null ? "" : `<div id="visitors" class="api-report" role="tabpanel" aria-labelledby="tab-visitors" hidden>\n${api}\n</div>`}
+${large == null ? "" : `<div id="large" class="api-report" role="tabpanel" aria-labelledby="tab-large" hidden>\n${large}\n</div>`}
 <script>
   // a click highlights the row (a second click removes the highlight). the links keep their behavior
   document.querySelector("#parsers tbody").addEventListener("click", (event) => {
@@ -308,7 +312,7 @@ ${api == null ? "" : `<div id="visitors" role="tabpanel" aria-labelledby="tab-vi
     button.classList.add("active", ascending ? "asc" : "desc");
   });
 
-${api == null ? "" : apiScript}
+${!hasTabs ? "" : apiScript}
   // the tabs: the url fragment (#visitors) selects a tab, the arrow keys move between the tabs
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   const select = (id) => {

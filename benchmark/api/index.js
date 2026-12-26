@@ -20,8 +20,10 @@ const { values: options, positionals } = parseArgs({
     allowPositionals: true,
     options: {
         file: { type: "string", default: resolve(import.meta.dirname, "../../test/files/css/tailwind-2.0.4.css") },
+        files: { type: "string", multiple: true },
         duration: { type: "string", default: "1000" },
         builds: { type: "string", default: Object.keys(builds).join() },
+        output: { type: "string", default: "api-results.json" },
     },
 });
 const names = positionals.length > 0 ? positionals : suites;
@@ -35,78 +37,88 @@ if (unknown.length > 0) {
     process.exit(2);
 }
 
-const results = {};
+const output = resolve(import.meta.dirname, "../results");
+const inputFiles = options.files?.length > 0 ? options.files : [options.file];
+const reports = [];
 
-for (const build of options.builds.split(",")) {
-    if (!existsSync(builds[build])) {
-        console.error(`${build}: ${builds[build]} not found, the build is skipped`);
-        continue;
+for (const file of inputFiles) {
+    const results = {};
+
+    for (const build of options.builds.split(",")) {
+        if (!existsSync(builds[build])) {
+            console.error(`${build}: ${builds[build]} not found, the build is skipped`);
+            continue;
+        }
+
+        // one at a time: the processes do not share the cpu
+        const { stdout } = await promisify(execFile)(
+            process.execPath,
+            [resolve(import.meta.dirname, "run.js"), build, resolve(file), options.duration, ...names],
+            { maxBuffer: 1 << 26 },
+        );
+
+        results[build] = JSON.parse(stdout.trim().split("\n").at(-1));
     }
 
-    // one at a time: the processes do not share the cpu
-    const { stdout } = await promisify(execFile)(
-        process.execPath,
-        [resolve(import.meta.dirname, "run.js"), build, resolve(options.file), options.duration, ...names],
-        { maxBuffer: 1 << 26 },
-    );
+    const ran = Object.keys(results);
 
-    results[build] = JSON.parse(stdout.trim().split("\n").at(-1));
-}
+    if (ran.length === 0) {
+        process.exit(1);
+    }
 
-const ran = Object.keys(results);
+    const report = {
+        date: new Date().toISOString(),
+        file: basename(file),
+        size: statSync(file).size,
+        node: process.version,
+        platform: `${process.platform} ${process.arch}`,
+        duration: Number(options.duration),
+        builds: ran,
+        suites: [],
+    };
 
-if (ran.length === 0) {
-    process.exit(1);
-}
+    console.log(`${basename(file)}, node ${process.version}, ${process.platform} ${process.arch}. median time, speedup over ${ran[0]}`);
 
-const report = {
-    date: new Date().toISOString(),
-    file: basename(options.file),
-    size: statSync(options.file).size,
-    node: process.version,
-    platform: `${process.platform} ${process.arch}`,
-    duration: Number(options.duration),
-    builds: ran,
-    suites: [],
-};
+    for (const name of names) {
+        const { title } = await import(`./suites/${name}.js`);
+        const table = {};
+        const cases = [];
 
-console.log(`${basename(options.file)}, node ${process.version}, ${process.platform} ${process.arch}. median time, speedup over ${ran[0]}`);
+        report.suites.push({ name, title, cases });
 
-for (const name of names) {
-    const { title } = await import(`./suites/${name}.js`);
-    const table = {};
-    const cases = [];
+        for (const label of Object.keys(results[ran[0]]?.[name] ?? {})) {
+            const reference = results[ran[0]][name][label];
+            const row = (table[label] = {});
 
-    report.suites.push({ name, title, cases });
+            cases.push({
+                label,
+                times: Object.fromEntries(ran.map((build) => [build, results[build][name][label].time])),
+                values: Object.fromEntries(ran.map((build) => [build, results[build][name][label].value])),
+            });
 
-    for (const label of Object.keys(results[ran[0]]?.[name] ?? {})) {
-        const reference = results[ran[0]][name][label];
-        const row = (table[label] = {});
+            for (const build of ran) {
+                const { time, value } = results[build][name][label];
 
-        cases.push({ label, times: Object.fromEntries(ran.map((build) => [build, results[build][name][label].time])) });
+                row[build] = `${time.toFixed(2)} ms`;
 
-        for (const build of ran) {
-            const { time, value } = results[build][name][label];
+                if (build !== ran[0]) {
+                    row[`${build} speedup`] = `${(reference.time / time).toFixed(2)}x`;
+                }
 
-            row[build] = `${time.toFixed(2)} ms`;
-
-            if (build !== ran[0]) {
-                row[`${build} speedup`] = `${(reference.time / time).toFixed(2)}x`;
-            }
-
-            if (value !== reference.value) {
-                console.error(`${label}: ${build} returned ${value}, ${ran[0]} returned ${reference.value}`);
-                process.exitCode = 1;
+                if (value !== reference.value) {
+                    console.error(`${label}: ${build} returned ${value}, ${ran[0]} returned ${reference.value}`);
+                    process.exitCode = 1;
+                }
             }
         }
+
+        console.log(`\n${title}`);
+        console.table(table);
     }
 
-    console.log(`\n${title}`);
-    console.table(table);
+    reports.push(report);
 }
 
-const output = resolve(import.meta.dirname, "../results");
-
 mkdirSync(output, { recursive: true });
-writeFileSync(resolve(output, "api-results.json"), JSON.stringify(report, null, 2) + "\n");
-console.log("\nwrote results/api-results.json");
+writeFileSync(resolve(output, options.output), JSON.stringify(reports.length === 1 ? reports[0] : { files: reports }, null, 2) + "\n");
+console.log(`\nwrote results/${options.output}`);

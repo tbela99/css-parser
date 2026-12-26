@@ -42,6 +42,7 @@ import { buildExpression } from "../../ast/math/expression.ts";
 import { remapUnits, remapUnitsOf } from "../declaration/remap.ts";
 import { renderValue } from "../../printer/render.ts";
 import { splitTokenList } from "../../validation/utils/list.ts";
+import { opt } from "../../validation/compiled/runtime.ts";
 
 /**
  * collapse the whitespace of a `grid-template-areas` row, and write the empty cells with a single dot
@@ -1151,7 +1152,7 @@ export function parseDeclaration(
             continue;
         }
 
-        switch (arena.dataTypes[token]) { 
+        switch (arena.dataTypes[token]) {
             case EnumToken.Literal:
                 // inlined: arena.typeOf(stack.at(-1))
                 if (
@@ -1706,14 +1707,18 @@ export function parseDeclaration(
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
 
-        if (options.lenient === false && !invalidValue && !malformedValue) {
-            errors.push({
+        let error: ErrorDescription | null = null;
+
+        if (options.lenient === false && (result == null || (!invalidValue && !malformedValue))) {
+            error = {
                 action: "drop",
                 message: "unknown declaration",
                 node: name,
                 // inlined: options.source!.getSourceLocation(arena.getSpanStart(name))
                 location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(name))],
-            });
+            };
+
+            errors.push(error);
         }
 
         return createDeclarationNode(
@@ -1727,7 +1732,7 @@ export function parseDeclaration(
                       ? EnumAstNodeStatus.ValidationFailed
                       : EnumAstNodeStatus.Invalid
                   : EnumAstNodeStatus.Unknown) | (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0),
-            result?.errors ?? null,
+            result?.errors ?? (error ? [error] : null),
         );
     }
 

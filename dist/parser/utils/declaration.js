@@ -1265,14 +1265,16 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
-        if (options.lenient === false && !invalidValue && !malformedValue) {
-            errors.push({
+        let error = null;
+        if (options.lenient === false && (result == null || (!invalidValue && !malformedValue))) {
+            error = {
                 action: "drop",
                 message: "unknown declaration",
                 node: name,
                 // inlined: options.source!.getSourceLocation(arena.getSpanStart(name))
                 location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(name))],
-            });
+            };
+            errors.push(error);
         }
         return createDeclarationNode(arena, name, tokens, (malformedValue
             ? EnumAstNodeStatus.Malformed
@@ -1280,7 +1282,7 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
                 ? options.lenient === true
                     ? EnumAstNodeStatus.ValidationFailed
                     : EnumAstNodeStatus.Invalid
-                : EnumAstNodeStatus.Unknown) | (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
+                : EnumAstNodeStatus.Unknown) | (hasImportantFlag ? EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? (error ? [error] : null));
     }
     // a dimension whose unit is not known, see above. an invalid or a malformed value is not unknown
     if (unknownUnit !== 0 && !invalidValue && !malformedValue) {

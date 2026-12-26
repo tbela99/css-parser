@@ -50,7 +50,6 @@ import { ColorType, EnumAstNodeStatus, EnumToken } from "./types.ts";
 import { NodeWalker, ValueWalker } from "./walk.ts";
 import { ARENA, ARENAID, AstArenaNode, isNodeObjectType } from "./arena-node.ts";
 import { expandSelector, splitRule } from "./minify.ts";
-import { combinators } from "../syntax/constants.ts";
 import { parseString } from "../parser/parse.ts";
 import { renderValue } from "../printer/render.ts";
 import type { CodeUnits } from "../parser/utils/codes.ts";
