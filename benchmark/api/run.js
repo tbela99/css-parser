@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { builds } from "./builds.js";
+import { measure } from "./measure.js";
 
 const [build, file, duration, ...names] = process.argv.slice(2);
 const api = await import(pathToFileURL(builds[build]).href);
@@ -15,39 +16,13 @@ if (build !== "ts" && typeof api.AstArena?.prototype.dispose !== "function") {
 
 const results = {};
 
-/**
- * run a function repeatedly
- * @param fn returns a number: the builds must return the same number
- * @returns the median time in milliseconds, and the number returned by the function
- */
-function measure(fn) {
-    const times = [];
-    const end = performance.now() + Number(duration);
-    let value;
-
-    // warm up
-    for (let i = 0; i < 3; i++) {
-        value = fn();
-    }
-
-    while (times.length < 5 || performance.now() < end) {
-        const start = performance.now();
-
-        value = fn();
-        times.push(performance.now() - start);
-    }
-
-    times.sort((a, b) => a - b);
-    return { time: times[times.length >> 1], value };
-}
-
 for (const name of names) {
     const { cases } = await import(`./suites/${name}.js`);
 
     results[name] = {};
 
     for (const [title, fn] of Object.entries(cases(api, css))) {
-        results[name][title] = measure(fn);
+        results[name][title] = measure(fn, duration);
     }
 }
 

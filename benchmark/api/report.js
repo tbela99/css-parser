@@ -98,43 +98,33 @@ Bench engine: ${fileReport.duration} ms per case, one process per build</div>`;
     }
 
     const report = JSON.parse(readFileSync(input, "utf8"));
-    const reports = report.files ?? [report];
-    const files = reports.map(({ file, size }) => ({ file, size }));
+
+    // the format of npm run large before api/larger.js
+    if (report.rows == null) {
+      return null;
+    }
+
+    const files = report.files;
     const originalTotal = files.reduce((total, file) => total + file.size, 0);
-    const builds = reports[0].builds;
-    const variants = ["transformSync()", "transformSync(), fast mode"];
     const header = [
-      `<th class="minifier-cell" scope="col">Parser</th>`,
+      `<th class="minifier-cell" scope="col">Minifier</th>`,
       `<th class="total-col" scope="col">Total<br><span class="orig-size">original: ${formatBytes(originalTotal)}</span>${largeSortButtons(1)}</th>`,
       ...files.map(
         ({ file, size }, index) =>
           `<th scope="col">${escape(file)}<br><span class="orig-size">original: ${formatBytes(size)}</span>${largeSortButtons(index + 2)}</th>`,
       ),
     ].join("\n");
-    const rows = [];
+    const rows = report.rows.map(({ label, variant, results }) => {
+      const measurements = files.map((_, index) => results[index] ?? { size: null, time: null });
+      const totalSize = measurements.every(({ size }) => size != null)
+        ? measurements.reduce((total, { size }) => total + size, 0)
+        : null;
+      const totalTime = measurements.every(({ time }) => time != null)
+        ? measurements.reduce((total, { time }) => total + time, 0)
+        : null;
 
-    for (const build of builds) {
-      for (const variant of variants) {
-        const measurements = reports.map((fileReport) => {
-          const benchmark = fileReport.suites
-            .find(({ name }) => name === "transform")
-            ?.cases.find(({ label }) => label === variant);
-
-          return {
-            size: benchmark?.values?.[build] ?? null,
-            time: benchmark?.times?.[build] ?? null,
-          };
-        });
-        const totalSize = measurements.every(({ size }) => size != null)
-          ? measurements.reduce((total, { size }) => total + size, 0)
-          : null;
-        const totalTime = measurements.every(({ time }) => time != null)
-          ? measurements.reduce((total, { time }) => total + time, 0)
-          : null;
-
-        rows.push({ totalTime, totalSize, html: `<tr><th class="minifier-cell" scope="row">${escape(name(build))} (${variant === variants[0] ? "default" : "fast mode"})</th>${largeCell(originalTotal, totalSize, totalTime).replace("<td ", '<td class="total-col" ')}${measurements.map(({ size, time }, index) => largeCell(files[index].size, size, time)).join("")}</tr>` });
-      }
-    }
+      return { totalTime, totalSize, html: `<tr><th class="minifier-cell" scope="row">${escape(label)} (${escape(variant)})</th>${largeCell(originalTotal, totalSize, totalTime).replace("<td ", '<td class="total-col" ')}${measurements.map(({ size, time }, index) => largeCell(files[index].size, size, time)).join("")}</tr>` };
+    });
 
     // the total time, then the total size, from the smallest. the rows without a value stay last
     const ascending = (x, y) => (x == null || y == null ? (x == null) - (y == null) : x - y);
@@ -148,7 +138,11 @@ Bench engine: ${fileReport.duration} ms per case, one process per build</div>`;
     <thead><tr>${header}</tr></thead>
     <tbody>${rows.map(({ html }) => html).join("\n")}</tbody>
   </table>
-  </div>`;
+  </div>
+  <div class="meta">Generated: ${new Date(report.date).toUTCString()}
+Node: ${escape(report.node)}
+Platform: ${escape(report.platform)}
+Bench engine: ${report.duration} ms per case, one process per minifier</div>`;
   }
 
 /**

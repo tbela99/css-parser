@@ -234,7 +234,7 @@ ${
     ? `<div class="tabs" role="tablist" aria-label="Benchmarks">
   <button type="button" role="tab" id="tab-parsers" aria-controls="parsers" aria-selected="true">Parsers</button>
   ${api == null ? "" : '<button type="button" role="tab" id="tab-visitors" aria-controls="visitors" aria-selected="false" tabindex="-1">Visitors</button>'}
-  ${large == null ? "" : '<button type="button" role="tab" id="tab-large" aria-controls="large" aria-selected="false" tabindex="-1">Large</button>'}
+  ${large == null ? "" : '<button type="button" role="tab" id="tab-large" aria-controls="large" aria-selected="false" tabindex="-1">Large files</button>'}
 </div>`
     : ""
 }
