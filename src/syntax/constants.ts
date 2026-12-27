@@ -17,16 +17,38 @@ export const LOC: unique symbol = Symbol.for("loc");
  */
 export const validationUnits: string[] = config.units as string[];
 
+/**
+ * the vendor prefixed linear gradients
+ */
 export const regMatchLinearGradient = /^-((webkit)|o|moz)(-repeating)?-linear-gradient$/i;
+/**
+ * the vendor prefixed radial gradients
+ */
 export const regMatchRadialGradient = /^-((webkit)|o|moz)(-repeating)?-radial-gradient$/i;
+/**
+ * the tokens `<` and `<=`
+ */
 export const mFLT = new Set([EnumToken.LtTokenType, EnumToken.LteTokenType]);
+/**
+ * the tokens `>` and `>=`
+ */
 export const mFGT = new Set([EnumToken.GtTokenType, EnumToken.GteTokenType]);
 
+/**
+ * the operator of a symbol in a calculation: `*` and `+`
+ */
 export const tokensMap: Map<EnumToken, EnumToken> = new Map([
     [EnumToken.Star, EnumToken.Mul],
     [EnumToken.Plus, EnumToken.Add],
 ]);
+/**
+ * a url, with or without quotes, that does not require its quotes
+ */
 export const urlTokenMatcher: RegExp = /^(["']?)[a-zA-Z0-9_/.-][a-zA-Z0-9_/:.#?-]+(\1)$/;
+/**
+ * the function token type of each function definition token type: `FunctionTokenDefType` (`foo(`) is
+ * `FunctionTokenType` (`foo()`)
+ */
 export const tokensfuncDefMap = new Map([
     [EnumToken.FunctionTokenDefType, EnumToken.FunctionTokenType],
     [EnumToken.ColorFunctionTokenDefType, EnumToken.ColorTokenType],
@@ -47,6 +69,9 @@ export const tokensfuncDefMap = new Map([
     [EnumToken.GeneralEnclosedFunctionTokenDefType, EnumToken.GeneralEnclosedFunctionTokenType],
 ]) as Map<EnumToken, EnumToken>;
 
+/**
+ * the function token types
+ */
 export const tokensfuncSet: Set<EnumToken> = new Set(tokensfuncDefMap.values());
 
 /**
@@ -131,6 +156,9 @@ export const colorRange = {
 
 // https://www.w3.org/TR/css-values-4/#math-function
 
+/**
+ * the pseudo elements that are also written with a single colon, and the known pseudo elements
+ */
 export const pseudoElements: string[] = [
     ":before",
     ":after",
@@ -142,6 +170,9 @@ export const pseudoElements: string[] = [
     "::first-letter",
 ];
 
+/**
+ * the functions that can be used in place of any value
+ */
 export const wildCardFuncs = ["var", "env", "if"];
 /**
  * the functions of the token type {@link EnumToken.AttrFunctionTokenType}
@@ -231,6 +262,9 @@ export function isSubstitutionType(type: EnumToken): boolean {
         type === EnumToken.CustomFunctionTokenDefType
     );
 }
+/**
+ * the math functions
+ */
 export const mathFuncs = [
     "minmax",
     "repeat",
@@ -265,6 +299,9 @@ export const mathFuncs = [
 // export const fontFeaturesTech: string[] = ['features-opentype', 'features-aat', 'features-graphite', 'incremental-patch', 'incremental-range', 'incremental-auto', 'variations', 'palettes'];
 // https://drafts.csswg.org/mediaqueries/#media-types
 
+/**
+ * the media types
+ */
 export const mediaTypes: string[] = [
     "all",
     "print",
@@ -280,6 +317,9 @@ export const mediaTypes: string[] = [
     "speech",
 ];
 
+/**
+ * the margin at-rules of `@page`
+ */
 export const pageMarginBoxType: Set<string> = new Set([
     "top-left-corner",
     "top-left",
@@ -299,13 +339,34 @@ export const pageMarginBoxType: Set<string> = new Set([
     "right-bottom",
 ]);
 
+/**
+ * the url functions
+ */
 export const urlFunc: string[] = ["url"];
+/**
+ * the functions of `animation-timeline`
+ */
 export const timelineFunc: string[] = ["view", "scroll"];
+/**
+ * the functions of the grid track lists
+ */
 export const gridTemplateFunc: string[] = ["minmax", "fit-content", "repeat"];
 // export const generalEnclosedFunc: string[] = [];
+/**
+ * the functions of `@supports`
+ */
 export const supportFunc: string[] = ["selector", "font-tech", "font-format", "at-rule", "named-feature"];
+/**
+ * the functions of `@when` and `@else`
+ */
 export const whenElseFunc: string[] = ["media", "supports"];
+/**
+ * the functions of `@container`
+ */
 export const containerFunc: string[] = ["style", "scroll-state"];
+/**
+ * the easing functions and keywords
+ */
 export const timingFunc: string[] = [
     "ease",
     "ease-in",
@@ -327,26 +388,14 @@ export const colorsFunc: string[] = constants.colorFunctions;
  * `color: foo(1)`
  */
 export const colorFunctionNames: Set<string> = new Set(colorsFunc);
-export const imageFunc: string[] = [
-    "linear-gradient",
-    "radial-gradient",
-    "repeating-linear-gradient",
-    "repeating-radial-gradient",
-    "repeating-conic-gradient",
-    "conic-gradient",
-    "image",
-    "image-set",
-    "element",
-    "cross-fade",
-    "paint",
-    "-o-linear-gradient",
-    "-moz-linear-gradient",
-    "-webkit-linear-gradient",
-    "-webkit-repeating-linear-gradient",
-    "-webkit-gradient",
-    "-webkit-radial-gradient",
-    "-webkit-repeating-radial-gradient",
-];
+/**
+ * the image functions: the functions referenced by the definition of `<image>` (`linear-gradient()`, `image-set()`) and
+ * the image functions of the local patch (`paint()`). updated by the syntax update script
+ */
+export const imageFunc: string[] = constants.imageFunctions;
+/**
+ * the transform functions
+ */
 export const transformFunctions: string[] = [
     "translate",
     "scale",
@@ -370,6 +419,9 @@ export const transformFunctions: string[] = [
     "matrix",
     "matrix3d",
 ];
+/**
+ * the token types rendered with parentheses
+ */
 export const funcLike: EnumToken[] = [
     EnumToken.ParensTokenType,
     EnumToken.FunctionTokenType,
@@ -422,16 +474,31 @@ export const convertibleColorSpaces: Set<string> = new Set([
     "lch",
     "oklch",
 ]);
+/**
+ * the D50 reference white
+ */
 export const D50: number[] = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
 
+/**
+ * the κ constant of the CIE standard
+ */
 export const k: number = Math.pow(29, 3) / Math.pow(3, 3);
+/**
+ * the ε constant of the CIE standard
+ */
 export const e: number = Math.pow(6, 3) / Math.pow(29, 3);
 
+/**
+ * the color keywords that are not standard, in lowercase
+ */
 export const nonStandardColors: Set<string> = new Set(
     config.syntaxes["-non-standard-color"].syntax.split(/[\s|]+/g).map((m: string) => m.toLowerCase()),
 );
 
 // color module v4
+/**
+ * the system colors, in lowercase
+ */
 export const systemColors: Set<string> = new Set(
     [
         "ActiveText",
@@ -453,6 +520,9 @@ export const systemColors: Set<string> = new Set(
     ].map((m) => m.toLowerCase()),
 );
 // deprecated
+/**
+ * the deprecated system colors, in lowercase
+ */
 export const deprecatedSystemColors: Set<string> = new Set(
     [
         "ActiveBorder",
@@ -492,6 +562,9 @@ export const deprecatedSystemColors: Set<string> = new Set(
  */
 export const COLORS_NAMES: { [key: string]: string } = Object.seal({ ...constants.namedColors });
 // color to name
+/**
+ * the names of the colors, by hex value
+ */
 export const NAMES_COLORS: { [key: string]: string } = Object.seal(
     Object.entries(COLORS_NAMES).reduce(
         (
@@ -507,6 +580,9 @@ export const NAMES_COLORS: { [key: string]: string } = Object.seal(
     ),
 );
 
+/**
+ * the tokens whose surrounding whitespace is removed
+ */
 export const trimTokenSpace: Set<EnumToken> = new Set([
     EnumToken.Add,
     EnumToken.Mul,
@@ -519,6 +595,9 @@ export const trimTokenSpace: Set<EnumToken> = new Set([
     EnumToken.SupportsQueryConditionTokenType,
     EnumToken.SupportsQueryUnaryConditionTokenType,
 ]);
+/**
+ * the combinators of the selectors
+ */
 export const combinators: string[] = ["+", ">", "~", "||", "|"];
 
 /**

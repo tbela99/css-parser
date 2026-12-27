@@ -1,4 +1,5 @@
 /**
+ * encode a string to base64
  *
  * @param value
  * @returns

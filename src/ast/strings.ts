@@ -22,6 +22,8 @@
 import { type CodeUnits, fromCodes, hashRange, hashString } from "../parser/utils/codes.ts";
 import { canonicalCodes, canonicalText } from "../parser/utils/canonical.ts";
 import { type SourceText, Utf8Text } from "../parser/input.ts";
+import { normalizeName } from "../syntax/syntax.ts";
+import { canonicalAtRuleName } from "../validation/config.ts";
 
 /**
  * where the code units of an interned string are stored. a value that is not negative is the index of a source
@@ -106,6 +108,14 @@ export const enum StringDerived {
      * the unit of a dimension is known, see `isKnownUnit()`
      */
     KnownUnit = 5,
+    /**
+     * the id of the canonical spelling of an at-rule name, see `AstArena.atRuleNameId()`
+     */
+    AtRuleName = 6,
+    /**
+     * the syntax of an at-rule, by name without `@`, see `getAtRuleSyntax()`
+     */
+    AtRuleSyntax = 7,
 }
 
 /**
@@ -310,6 +320,12 @@ export class StringTable {
      * id of the lowercase string + 1, by id. 0 when it is not computed (see {@link lower})
      */
     private lowers: Int32Array = new Int32Array(0);
+
+    /**
+     * id + 1 of the normalized name of each string, 0 when it is not computed, see {@link normalizeName}
+     */
+    private names: Int32Array = new Int32Array(0);
+
     /**
      * builder of the lowercase strings
      */
@@ -842,6 +858,61 @@ export class StringTable {
     }
 
     /**
+     * id of a property or at-rule name whose escapes are decoded: the id itself when the name has no escape. it is
+     * computed once per name, see `normalizeName()` in `syntax.ts`
+     * @param id
+     */
+    normalizeName(id: number): number {
+        if (id < this.names.length && this.names[id] !== 0) {
+            return this.names[id] - 1;
+        }
+
+        const length: number = this.length(id);
+        let index: number = 0;
+
+        while (index < length && this.codeAt(id, index) !== 0x5c) {
+            index++;
+        }
+
+        // no escape: the id is not stored, a stylesheet without escapes does not allocate the list
+        if (index === length) {
+            return id;
+        }
+
+        const result: number = this.intern(normalizeName(this.get(id)));
+
+        if (id >= this.names.length) {
+            const names: Int32Array = new Int32Array(Math.max(this.count, id + 1) * 2);
+
+            names.set(this.names);
+            this.names = names;
+        }
+
+        this.names[id] = result + 1;
+        return result;
+    }
+
+    /**
+     * id of the canonical spelling of an at-rule name: the escapes are decoded, the name of a known at-rule is matched
+     * ignoring the case. computed once per name
+     * @param id
+     */
+    atRuleName(id: number): number {
+        return this.derived(id, StringDerived.AtRuleName, this.computeAtRuleName);
+    }
+
+    /**
+     * see {@link atRuleName}
+     */
+    private readonly computeAtRuleName = (id: number): number => {
+        const normalized: number = this.normalizeName(id);
+        const name: string = this.get(normalized);
+        const canonical: string = canonicalAtRuleName(name);
+
+        return canonical === name ? normalized : this.intern(canonical);
+    };
+
+    /**
      * true if the string of an id starts with a string. the string is not created
      * @param id
      * @param str
@@ -1175,6 +1246,7 @@ export class StringTable {
         this.cache = [];
         this.epoch = {};
         this.lowers = new Int32Array(0);
+        this.names = new Int32Array(0);
         this.flags = new Uint16Array(0);
         this.derivedValues = [];
         this.hashes = new Int32Array(size);

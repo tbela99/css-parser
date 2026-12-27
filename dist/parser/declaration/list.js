@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { isImageConstant, isWildCardType, isGenericLightDark } from '../../syntax/constants.js';
@@ -17,6 +17,9 @@ import { equalsIgnoreCase, lowercase } from '../utils/text.js';
 import { StructuralMemo, ArenaMemos } from '../../ast/cache.js';
 import { parseString } from '../parse.js';
 
+/**
+ * the configuration of the shorthands
+ */
 const config = getConfig();
 /**
  * the groups of declarations closed by a property, by property name: the property sets or resets a longhand of the
@@ -277,6 +280,9 @@ let overriddenGenerations = new Uint32Array(1024);
  * the generation of the current call of {@link PropertyList.removeOverridden}
  */
 let overriddenGeneration = 0;
+/**
+ * the declarations of a rule: the duplicates are removed, the longhands are merged into shorthands
+ */
 class PropertyList {
     /**
      * options

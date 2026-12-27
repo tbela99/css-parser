@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from './types.js';
@@ -13,19 +13,43 @@ import { EnumToken, EnumAstNodeStatus } from './types.js';
  */
 var Field;
 (function (Field) {
+    /**
+     * the name of the node is in the key
+     */
     Field[Field["Name"] = 65536] = "Name";
+    /**
+     * the string value of the node is in the key
+     */
     Field[Field["String"] = 131072] = "String";
+    /**
+     * the unit of the node is in the key
+     */
     Field[Field["Unit"] = 262144] = "Unit";
     // 32 bits integer numeric value, other than 0
+    /**
+     * the numeric value is in the key, as an integer
+     */
     Field[Field["Integer"] = 524288] = "Integer";
     // raw bits of the numeric value (2 values)
+    /**
+     * the numeric value is in the key, as the two halves of a double
+     */
     Field[Field["Number"] = 1048576] = "Number";
     // token list, terminated by an end marker
+    /**
+     * the node has value tokens
+     */
     Field[Field["Tokens"] = 2097152] = "Tokens";
     // children list, terminated by an end marker
+    /**
+     * the node has children
+     */
     Field[Field["Children"] = 4194304] = "Children";
     // a color token that did not pass validation: a color function whose arguments do not match its syntax is
     // rendered as written, a valid one is converted
+    /**
+     * the validation of the node failed
+     */
     Field[Field["ValidationFailed"] = 8388608] = "ValidationFailed";
 })(Field || (Field = {}));
 /**
@@ -111,6 +135,9 @@ class StructuralMemo {
      */
     used = 0;
     // hash of the key being serialized, see serialize() and lookup()
+    /**
+     * hash of the key being serialized, see {@link serialize} and {@link lookup}
+     */
     hash = 0x811c9dc5;
     /**
      * @param numericEquality compare the numeric values with `==` semantics (`0` and `-0` are equal) and consider
@@ -332,6 +359,9 @@ class StructuralMemo {
         }
         return slot;
     }
+    /**
+     * double the capacity of the hash table
+     */
     rehash() {
         // the table grows by 4: fewer reallocations
         const table = new Int32Array(this.table.length * 4);
@@ -392,6 +422,9 @@ class ArenaMemos {
      * options object
      */
     renderOptions = null;
+    /**
+     * the render memo used last
+     */
     lastRender = null;
     /**
      * declaration validations, see {@link ValidationCache}

@@ -1216,8 +1216,9 @@ declare enum Features {
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
      * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
      * {@link REMOVE_DUPLICATE_DECLARATIONS}
+     * {@link INLINE_CUSTOM_MEDIA}
      */
-    DEFAULT = 16096,
+    DEFAULT = 48864,
     /**
      * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
      * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`
@@ -1616,6 +1617,7 @@ declare class Utf8Text {
  */
 declare class SourceMap {
     /**
+     * the mappings already added
      *
      * @private
      */
@@ -1751,6 +1753,9 @@ declare class SourceFile {
      * css (a {@link Utf8Text}), the offsets are byte offsets
      */
     text: SourceText;
+    /**
+     * the source map of the file, null when there is none
+     */
     private inputSourceMap;
     /**
      * Constructor
@@ -1764,6 +1769,9 @@ declare class SourceFile {
      * Source file content
      */
     get content(): string;
+    /**
+     * replace the text: a chunk of the stream was appended
+     */
     set content(content: string);
     /**
      * set the text the tokens are read from, see {@link text}
@@ -1866,7 +1874,15 @@ declare const enum StringDerived {
     /**
      * the unit of a dimension is known, see `isKnownUnit()`
      */
-    KnownUnit = 5
+    KnownUnit = 5,
+    /**
+     * the id of the canonical spelling of an at-rule name, see `AstArena.atRuleNameId()`
+     */
+    AtRuleName = 6,
+    /**
+     * the syntax of an at-rule, by name without `@`, see `getAtRuleSyntax()`
+     */
+    AtRuleSyntax = 7
 }
 /**
  * structured-cloneable copy of a string table, see `StringTable.export()`
@@ -2026,6 +2042,10 @@ declare class StringTable {
      */
     private lowers;
     /**
+     * id + 1 of the normalized name of each string, 0 when it is not computed, see {@link normalizeName}
+     */
+    private names;
+    /**
      * builder of the lowercase strings
      */
     private readonly builder;
@@ -2162,6 +2182,22 @@ declare class StringTable {
      * @param id
      */
     lower(id: number): number;
+    /**
+     * id of a property or at-rule name whose escapes are decoded: the id itself when the name has no escape. it is
+     * computed once per name, see `normalizeName()` in `syntax.ts`
+     * @param id
+     */
+    normalizeName(id: number): number;
+    /**
+     * id of the canonical spelling of an at-rule name: the escapes are decoded, the name of a known at-rule is matched
+     * ignoring the case. computed once per name
+     * @param id
+     */
+    atRuleName(id: number): number;
+    /**
+     * see {@link atRuleName}
+     */
+    private readonly computeAtRuleName;
     /**
      * true if the string of an id starts with a string. the string is not created
      * @param id
@@ -2315,9 +2351,21 @@ interface ArenaProperties {
      * text is the text of the source in {@link strings}
      */
     sourceFiles?: Array<{
+        /**
+         * source id
+         */
         id: number;
+        /**
+         * file name, null when the css is not read from a file
+         */
         file: string | null;
+        /**
+         * offsets of the start of the lines
+         */
         lines: number[];
+        /**
+         * input source map
+         */
         map: SourceMapObject | null;
     }>;
     /**
@@ -2370,6 +2418,11 @@ declare class Arena {
      * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
      */
     protected stringTable: StringTable;
+    /**
+     * a hash whose name starts with an escaped digit was parsed: the id `#\\31 23` is the color `#123` in a declaration
+     * @internal
+     */
+    hasEscapedHash: boolean;
     /**
      * identity of the node ids, see {@link nodeEpoch}
      */
@@ -2618,6 +2671,18 @@ declare class Arena {
      * @param id
      */
     lowerStringId(id: number): number;
+    /**
+     * Id of a property or at-rule name whose escape sequences are decoded: `c\\6flor` is `color`. The case is kept. The
+     * id itself when the name has no escape sequence
+     * @param id string id
+     */
+    normalizeNameId(id: number): number;
+    /**
+     * Id of the canonical spelling of an at-rule name, without `@`: the escape sequences are decoded, and a known
+     * at-rule is matched ignoring the case: `MEDIA` and `m\\65 dia` are `media`. The case of an unknown at-rule is kept
+     * @param id string id
+     */
+    atRuleNameId(id: number): number;
     /**
      * copy an interned string to a byte buffer when it is ascii (UTF-8 encoding). the string is not created
      * @param id
@@ -6879,9 +6944,24 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
                * {@link WalkerEvent.Leave} (after them)
                */
               type: WalkerEvent;
+              /**
+               * the function called with the token
+               */
               handler: GenericVisitorSyncHandler<Token>;
           }
-        | Array<GenericVisitorSyncHandler<Token> | { type: WalkerEvent; handler: GenericVisitorSyncHandler<Token> }>;
+        | Array<
+              | GenericVisitorSyncHandler<Token>
+              | {
+                    /**
+                     * when the handler is called
+                     */
+                    type: WalkerEvent;
+                    /**
+                     * the function called with the token
+                     */
+                    handler: GenericVisitorSyncHandler<Token>;
+                }
+          >;
 
 }
 
@@ -7853,9 +7933,24 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
                * {@link WalkerEvent.Leave} (after them)
                */
               type: WalkerEvent;
+              /**
+               * the function called with the token
+               */
               handler: GenericVisitorHandler<Token>;
           }
-        | Array<GenericVisitorHandler<Token> | { type: WalkerEvent; handler: GenericVisitorHandler<Token> }>;
+        | Array<
+              | GenericVisitorHandler<Token>
+              | {
+                    /**
+                     * when the handler is called
+                     */
+                    type: WalkerEvent;
+                    /**
+                     * the function called with the token
+                     */
+                    handler: GenericVisitorHandler<Token>;
+                }
+          >;
 
 }
 
@@ -7906,14 +8001,26 @@ interface ParsedVisitorHandlers {
 // or a key that is not a token type name, is a type error. the declaration files are checked with `skipLibCheck: false`:
 // `tsc --ignoreConfig --noEmit --skipLibCheck false --strict --target esnext --module nodenext --moduleResolution nodenext
 // --allowImportingTsExtensions src/@types/visitor.d.ts`
-/** @hidden */
+/**
+ * a compile time check: a type error when a key is missing or unknown
+ *
+ * @hidden
+ */
 type ExactKeys<T extends never> = T;
-/** @hidden */
+/**
+ * check the keys of {@link VisitorSyncTokenMap}: the names of the token types
+ *
+ * @hidden
+ */
 type CheckVisitorSyncTokenMap = ExactKeys<
     | Exclude<keyof typeof EnumToken, keyof VisitorSyncTokenMap>
     | Exclude<keyof VisitorSyncTokenMap, keyof typeof EnumToken>
 >;
-/** @hidden */
+/**
+ * check the keys of {@link VisitorTokenMap}: the names of the token types
+ *
+ * @hidden
+ */
 type CheckVisitorTokenMap = ExactKeys<
     | Exclude<keyof typeof EnumToken, keyof VisitorTokenMap>
     | Exclude<keyof VisitorTokenMap, keyof typeof EnumToken>
@@ -9161,11 +9268,12 @@ declare class RenderResult {
      */
     static readonly shape: RenderResult;
     /**
-     * Rendered CSS, encoded as UTF-8: the output of the render, no conversion. Use it to write the css to a file or to
+     * Rendered CSS, encoded as UTF-8, for use in I/O without utf-8 decoding overhead: Use it to write the css to a file or to
      * the network, or to send it to another thread without a copy:
      *
      * ```ts
      * self.postMessage(result.write, [result.write.buffer]);
+     * // new Response(result.write)
      * ```
      *
      * It is a view of the first bytes of a larger buffer (`write.buffer`): without a transfer, `postMessage()` copies
@@ -10819,6 +10927,9 @@ declare class CircularImportError extends Error {
      * the error code: `ERR_CIRCULAR_IMPORT`
      */
     readonly code = "ERR_CIRCULAR_IMPORT";
+    /**
+     * @param files the files of the import chain
+     */
     constructor(files: string[]);
 }
 /**
@@ -11090,7 +11201,7 @@ declare function parseSyntax(syntax: string): ValidationToken[];
 /**
  * Version number
  */
-declare const version = "2.6.0";
+declare const version = "2.7.0";
 
 /**
  * Load file or url

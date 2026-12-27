@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
@@ -13,6 +13,9 @@ import { matchOperatorFunction } from './at-rule-generic.js';
 import { parseMediaqueryList } from './at-rule-media.js';
 import { parseAtRuleSupportSyntax } from './at-rule-support.js';
 
+/**
+ * parse and validate the condition of `@when` and `@else`
+ */
 function matchAtRuleWhenElseSyntax(arena, stream, context, options = {}) {
     const operatorError = matchOperatorFunction(arena, stream, options);
     if (operatorError != null) {
@@ -76,7 +79,16 @@ function matchAtRuleWhenElseSyntax(arena, stream, context, options = {}) {
                     arena.spanLocation(parens, stream[i], stream[j]);
                     const tokenList = [parens].concat(slice.slice(1));
                     if ("media" === funcName) {
-                        const result = parseMediaqueryList(arena, tokenList, options);
+                        let mixinOrFunctionBody = false;
+                        let parent = context;
+                        while (!mixinOrFunctionBody && parent != 0) {
+                            mixinOrFunctionBody =
+                                arena.equalsIgnoreCase(parent, "nam", "function") ||
+                                    arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                                    arena.equalsIgnoreCase(parent, "nam", "apply");
+                            parent = arena.parents[parent];
+                        }
+                        const result = parseMediaqueryList(arena, tokenList, options, mixinOrFunctionBody);
                         if (!result.success) {
                             return result;
                         }

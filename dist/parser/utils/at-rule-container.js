@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
@@ -10,14 +10,16 @@ import { evaluate, buildExpression } from '../../ast/math/expression.js';
 import { EnumToken, Features } from '../../ast/types.js';
 import { isFunctionDefType, mFGT, mFLT, tokensfuncDefMap } from '../../syntax/constants.js';
 import { matchAllSyntaxes, createValidationContext, trimArray, withoutCommaWhitespace } from '../../validation/match.js';
-import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
-import { getSyntaxRule } from '../../validation/config.js';
+import { getAtRuleSyntax } from '../../validation/config.js';
 import { equalsIgnoreCase } from './text.js';
 
+/**
+ * parse and validate the prelude of `@container`
+ */
 function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
     let matchCount = 0;
     const errors = [];
-    const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
+    const syntaxRules = getAtRuleSyntax(arena, arena.name[context]);
     const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
     const parts = [[]];
     const commas = [];

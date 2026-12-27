@@ -10,6 +10,9 @@ import { minifyConditionFunction, minifyConditionList } from "./at-rule-conditio
 import { parseMediaqueryList } from "./at-rule-media.ts";
 import { parseAtRuleSupportSyntax } from "./at-rule-support.ts";
 
+/**
+ * parse and validate the prelude of `@import`
+ */
 export function matchAtRuleImportSyntax(
     arena: AstArena,
     atRule: Token,
@@ -235,7 +238,7 @@ export function matchAtRuleImportSyntax(
     }
 
     const splice = stream.splice(index, stream.length - index);
-    const sliced = parseMediaqueryList(arena, splice, options);
+    const sliced = parseMediaqueryList(arena, splice, options, false);
 
     if (sliced.success) {
         minifyConditionList(arena, "media", splice, options);

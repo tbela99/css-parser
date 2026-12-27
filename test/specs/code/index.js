@@ -76,3 +76,4 @@ export * as visitorHandlers from './visitor-handlers.js';
 export * as streams from './streams.js';
 export * as nestingSelectors from './nesting-selectors.js';
 export * as callbacks from './callbacks.js';
+export * as names from './names.js';

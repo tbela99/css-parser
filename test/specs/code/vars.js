@@ -196,7 +196,9 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
                     ["invalid color"],
                 ],
             ]) {
-                const result = await transform(`:root{${root}}.p{color:${color};width:1px}`, { features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES });
+                const result = await transform(`:root{${root}}.p{color:${color};width:1px}`, {
+                    features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES,
+                });
 
                 expect(result.code, color).equals(expected);
                 expect(
@@ -259,7 +261,10 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
                     "@custom-media --modern (color), (hover);@media (--modern) and (width > 1024px){.a{color:red}}",
                     "@media ((color) or (hover)) and (width>1024px){.a{color:red}}",
                 ],
-                ["@custom-media --modern (color), (hover);@media (--modern){.a{color:red}}", "@media (color),(hover){.a{color:red}}"],
+                [
+                    "@custom-media --modern (color), (hover);@media (--modern){.a{color:red}}",
+                    "@media (color),(hover){.a{color:red}}",
+                ],
                 [
                     "@custom-media --modern (color), (hover);@media (--modern){.a{color:red}}",
                     "/* @custom-media --modern (color),(hover) */@media (color),(hover){.a{color:red}}",
@@ -278,13 +283,20 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
                     "@custom-media --t true;@custom-media --f false;@media (--t){.a{color:red}}@media (--f){.b{color:red}}",
                     "@media all{.a{color:red}}@media not all{.b{color:red}}",
                 ],
-                ["@custom-media --m (color),(hover);@media not (--m){.a{color:red}}", "@media not ((color) or (hover)){.a{color:red}}"],
+                [
+                    "@custom-media --m (color),(hover);@media not (--m){.a{color:red}}",
+                    "@media not ((color) or (hover)){.a{color:red}}",
+                ],
                 [
                     "@custom-media --a (color);@custom-media --a (hover);@media (--a){.a{color:red}}",
                     "/* @custom-media --a (color) *//* @custom-media --a (hover) */@media (hover){.a{color:red}}",
                     { removeComments: false },
                 ],
-                ["@custom-media --unused (hover);.a{color:red}", "/* @custom-media --unused (hover) */.a{color:red}", { removeComments: false }],
+                [
+                    "@custom-media --unused (hover);.a{color:red}",
+                    "/* @custom-media --unused (hover) */.a{color:red}",
+                    { removeComments: false },
+                ],
             ]) {
                 const result = await transform(css, { features, ...options });
 
@@ -307,7 +319,9 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
             }
 
             // the feature is disabled
-            const result = await transform("@custom-media --modern (color), (hover);@media (--modern){.a{color:red}}");
+            const result = await transform("@custom-media --modern (color), (hover);@media (--modern){.a{color:red}}", {
+                features: Features.DEFAULT & ~Features.INLINE_CUSTOM_MEDIA,
+            });
 
             expect(result.code).equals("@custom-media --modern (color),(hover);@media (--modern){.a{color:red}}");
         });
@@ -340,9 +354,15 @@ border-color:  rgba(var(--bs-body-color-rgb), .03);
                     "@container card (width>30em){/* @custom-media --a (hover) */@media (hover){.x{color:red}}}@media (--a){.y{color:red}}",
                 ],
                 // the prelude of a @media rule is in the scope of its parent
-                ["@media (--a){@custom-media --a (color);.x{color:red}}", "@media (--a){/* @custom-media --a (color) */.x{color:red}}"],
+                [
+                    "@media (--a){@custom-media --a (color);.x{color:red}}",
+                    "@media (--a){/* @custom-media --a (color) */.x{color:red}}",
+                ],
                 // a style rule is not a scope
-                [".p{@custom-media --a (color);}@media (--a){.y{color:red}}", ".p{/* @custom-media --a (color) */}@media (color){.y{color:red}}"],
+                [
+                    ".p{@custom-media --a (color);}@media (--a){.y{color:red}}",
+                    ".p{/* @custom-media --a (color) */}@media (color){.y{color:red}}",
+                ],
             ]) {
                 const result = await transform(css, { features, removeComments: false });
 

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { TokenField } from '../../../ast/arena.js';
@@ -34,9 +34,21 @@ var ColorStatus;
      */
     ColorStatus[ColorStatus["Convertible"] = 3] = "Convertible";
 })(ColorStatus || (ColorStatus = {}));
+/**
+ * the arguments of `rgb()` and `rgba()`
+ */
 const rgbSyntax = { channels: 3, hue: -1, keywords: ["r", "g", "b"] };
+/**
+ * the arguments of `hsl()` and `hsla()`
+ */
 const hslSyntax = { channels: 3, hue: 0, keywords: ["h", "s", "l"] };
+/**
+ * the arguments of `lab()` and `oklab()`
+ */
 const labSyntax = { channels: 3, hue: -1, keywords: ["l", "a", "b"] };
+/**
+ * the arguments of `lch()` and `oklch()`
+ */
 const lchSyntax = { channels: 3, hue: 2, keywords: ["l", "c", "h"] };
 /**
  * the syntax of the color functions whose arguments are checked by {@link checkColorArguments}, by function name.

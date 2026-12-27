@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
@@ -119,7 +119,17 @@ function identValue(c, token) {
  * @param value the lowercase keyword
  */
 function kw(value) {
-    return (c, p) => (identValue(c, c.toks[p]) === value ? p + 1 : FAIL);
+    return (c, p) => {
+        if (identValue(c, c.toks[p]) === value) {
+            const canonical = c.arena.internString(value);
+            // enforce case
+            if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                c.arena.stringValue[c.toks[p]] = canonical;
+            }
+            return p + 1;
+        }
+        return FAIL;
+    };
 }
 /**
  * alternative keywords, ignoring the case
@@ -129,7 +139,15 @@ function kws(values) {
     const set = new Set(values);
     return (c, p) => {
         const value = identValue(c, c.toks[p]);
-        return value !== null && set.has(value) ? p + 1 : FAIL;
+        if (value !== null && set.has(value)) {
+            const canonical = c.arena.internString(value);
+            // enforce case
+            if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                c.arena.stringValue[c.toks[p]] = canonical;
+            }
+            return p + 1;
+        }
+        return FAIL;
     };
 }
 /**
@@ -555,7 +573,8 @@ const closeParens = tokenType(EnumToken.EndParensTokenType);
  */
 const slash = (c, p) => {
     const token = c.toks[p];
-    return c.arena.dataTypes[token] === EnumToken.LiteralTokenType && c.arena.resolveString(c.arena.stringValue[token]) === "/"
+    return c.arena.dataTypes[token] === EnumToken.LiteralTokenType &&
+        c.arena.resolveString(c.arena.stringValue[token]) === "/"
         ? p + 1
         : FAIL;
 };

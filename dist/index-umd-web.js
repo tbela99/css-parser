@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 (function (global, factory) {
@@ -1247,8 +1247,9 @@
          * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
          * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
          * {@link REMOVE_DUPLICATE_DECLARATIONS}
+         * {@link INLINE_CUSTOM_MEDIA}
          */
-        Features[Features["DEFAULT"] = 16096] = "DEFAULT";
+        Features[Features["DEFAULT"] = 48864] = "DEFAULT";
         /**
          * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
          * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`
@@ -1338,17 +1339,44 @@
      */
     class NodeWalker {
         arena;
+        /**
+         * ids of the nodes to visit, the next one is at the end
+         */
         stack;
+        /**
+         * called for each node, its result controls the walk
+         */
         filter = null;
+        /**
+         * the nodes are visited from the last to the first
+         */
         reverse = false;
+        /**
+         * the children of the nodes are visited
+         */
         children = true;
+        /**
+         * the value tokens of the nodes are visited
+         */
         attributes = false;
         // iteration result, reused
+        /**
+         * the iteration result, reused by each call of {@link next}
+         */
         iteration = { done: false, value: 0 };
         // node returned by the last call of next(): its children are pushed by the next call
+        /**
+         * id of the node visited last
+         */
         current = 0;
         // value returned by the filter for the current node
+        /**
+         * the result of the filter for the current node
+         */
         option = null;
+        /**
+         * see {@link AstArena.walk}
+         */
         constructor(arena, node, filter, reverse) {
             this.arena = arena;
             this.stack = [node];
@@ -1363,6 +1391,9 @@
                 this.reverse = reverse === true;
             }
         }
+        /**
+         * the walker is its own iterator
+         */
         [Symbol.iterator]() {
             return this;
         }
@@ -1395,6 +1426,9 @@
                 }
             }
         }
+        /**
+         * the next node: the children of the current node are added to the stack first
+         */
         next() {
             const stack = this.stack;
             const filter = this.filter;
@@ -1436,6 +1470,9 @@
             this.current = 0;
             return { done: true, value: value };
         }
+        /**
+         * stop the walk with an error
+         */
         throw(error) {
             this.return();
             throw error;
@@ -1447,17 +1484,44 @@
      */
     class ValueWalker {
         arena;
+        /**
+         * ids of the tokens to visit, the next one is at the end
+         */
         stack = [];
+        /**
+         * called for each token, its result controls the walk
+         */
         fn = null;
+        /**
+         * the tokens the filter is called for: a type, a list of types or a function. null for every token
+         */
         type = null;
+        /**
+         * when the filter is called: before or after the tokens nested in the token
+         */
         eventType = exports.WalkerEvent.Enter;
+        /**
+         * the tokens are visited from the last to the first
+         */
         reverse;
         // iteration result, reused
+        /**
+         * the iteration result, reused by each call of {@link next}
+         */
         iteration = { done: false, value: 0 };
         // token returned by the last call of next(): its children are visited by the next call
+        /**
+         * id of the token visited last
+         */
         current = 0;
         // value returned by the filter for the current token
+        /**
+         * the result of the filter for the current token
+         */
         option = null;
+        /**
+         * see {@link AstArena.walkValues}
+         */
         constructor(arena, tokens, filter, reverse) {
             this.arena = arena;
             this.reverse = reverse === true;
@@ -1485,6 +1549,9 @@
                 this.eventType = filter.event ?? exports.WalkerEvent.Enter;
             }
         }
+        /**
+         * the walker is its own iterator
+         */
         [Symbol.iterator]() {
             return this;
         }
@@ -1531,6 +1598,9 @@
                 }
             }
         }
+        /**
+         * the next token: the tokens nested in the current token are added to the stack first
+         */
         next() {
             const stack = this.stack;
             if (this.current !== 0) {
@@ -1570,6 +1640,9 @@
             this.current = 0;
             return { done: true, value: value };
         }
+        /**
+         * stop the walk with an error
+         */
         throw(error) {
             this.return();
             throw error;
@@ -2205,6 +2278,7 @@
     }
 
     /**
+     * true if two values are equal. the objects and the arrays are compared recursively
      *
      * @param a
      * @param b
@@ -7675,11 +7749,13 @@
     	],
     	"place-content": [
     		"all",
+    		"-moz-box-pack",
     		"-webkit-align-content",
     		"-webkit-justify-content"
     	],
     	"place-items": [
     		"all",
+    		"-moz-box-align",
     		"-webkit-align-items"
     	],
     	"place-self": [
@@ -7690,6 +7766,9 @@
     	],
     	"flex-flow": [
     		"all",
+    		"-moz-box-direction",
+    		"-moz-box-lines",
+    		"-moz-box-orient",
     		"-webkit-box-direction",
     		"-webkit-box-lines",
     		"-webkit-flex-direction",
@@ -7737,6 +7816,10 @@
     	],
     	flex: [
     		"all",
+    		"-moz-box",
+    		"-moz-box-flex",
+    		"-ms-flexbox",
+    		"-webkit-box",
     		"-webkit-flex",
     		"-webkit-flex-basis",
     		"-webkit-flex-grow",
@@ -9331,10 +9414,19 @@
     };
 
     Object.freeze(config$4);
+    /**
+     * the configuration of the shorthands (`config.json`)
+     */
     // @ts-expect-error
     const getConfig = () => config$4;
 
+    /**
+     * the configuration of the shorthands
+     */
     const propertiesConfig$1 = getConfig();
+    /**
+     * the render options used to compare the values
+     */
     const renderOptions$3 = { minify: true };
     /**
      * the settings, by setting and property name
@@ -10466,9 +10558,6 @@
     	},
     	"background-size": {
     		syntax: "<bg-size>#"
-    	},
-    	"background-tbd": {
-    		syntax: "<bg-layer>#"
     	},
     	"baseline-shift": {
     		syntax: "<length-percentage> | sub | super | top | center | bottom"
@@ -11989,7 +12078,7 @@
     		syntax: "<length-percentage [0,∞]>"
     	},
     	"reading-flow": {
-    		syntax: "normal | source-order | flex-visual | flex-flow | grid-rows | grid-columns | grid-order"
+    		syntax: "normal | source-order | flex-visual | flex-flow | grid-rows | grid-columns | grid-order | grid-lanes-flow | grid-lanes-track | grid-lanes-order"
     	},
     	"reading-order": {
     		syntax: "<integer>"
@@ -12655,7 +12744,7 @@
     		syntax: "none | move"
     	},
     	"word-break": {
-    		syntax: "normal | break-all | keep-all | manual | auto-phrase | break-word"
+    		syntax: "normal | break-all | keep-all | keep-hangul | manual | auto-phrase | break-word"
     	},
     	"word-space-transform": {
     		syntax: "none | [ space | ideographic-space ] && auto-phrase?"
@@ -14126,7 +14215,7 @@
     		syntax: "<string> | <custom-ident>+"
     	},
     	"filter()": {
-    		syntax: "filter( [ <image> | <string> ], <filter-value-list> )"
+    		syntax: "filter( <image>, <filter-value-list> )"
     	},
     	"first-valid()": {
     		syntax: "first-valid( <declaration-value># )"
@@ -14169,6 +14258,9 @@
     	},
     	"forgiving-selector-list": {
     		syntax: "<complex-real-selector-list>"
+    	},
+    	"freeform-gradient()": {
+    		syntax: "freeform-gradient( <color-interpolation-method>? , <freeform-color-stop># )"
     	},
     	"function-name": {
     		syntax: "<dashed-ident>("
@@ -14301,6 +14393,9 @@
     	},
     	"media()": {
     		syntax: "media( [ <mf-plain> | <mf-boolean> | <mf-range> ] )"
+    	},
+    	"mesh-gradient()": {
+    		syntax: "mesh-gradient( <color-interpolation-method>?, <mesh-point>#{2,} [ ';' <mesh-point>#{2,} ]+ )"
     	},
     	"min()": {
     		syntax: "min( <calc-sum># )"
@@ -14654,6 +14749,9 @@
     var types = {
     	syntax: {
     		syntax: "'*' | <syntax-component> [ <syntax-combinator> <syntax-component> ]* | <syntax-string>"
+    	},
+    	"2d-gradient": {
+    		syntax: "[ <mesh-gradient()> | <freeform-gradient()> ]"
     	},
     	"a-n-plus-b": {
     		syntax: "odd | even | <integer> | <n-dimension> | '+'? n | -n | <ndashdigit-dimension> | '+'? <ndashdigit-ident> | <dashndashdigit-ident> | <n-dimension> <signed-integer> | '+'? n <signed-integer> | -n <signed-integer> | <ndash-dimension> <signless-integer> | '+'? n- <signless-integer> | -n- <signless-integer> | <n-dimension> ['+' | '-'] <signless-integer> | '+'? n ['+' | '-'] <signless-integer> | -n ['+' | '-'] <signless-integer>"
@@ -15099,6 +15197,9 @@
     	"form-control-identifier": {
     		syntax: "select"
     	},
+    	"freeform-color-stop": {
+    		syntax: "<color> <position> [ / <number [-∞,∞]> ]?"
+    	},
     	"frequency-percentage": {
     		syntax: "[ <frequency> | <percentage> ]"
     	},
@@ -15145,7 +15246,7 @@
     		syntax: "<shape-box> | fill-box | stroke-box | view-box"
     	},
     	gradient: {
-    		syntax: "[ <linear-gradient()> | <repeating-linear-gradient()> | <radial-gradient()> | <repeating-radial-gradient()> | <conic-gradient()> | <repeating-conic-gradient()> ] | <-legacy-gradient>"
+    		syntax: "[ <linear-gradient()> | <repeating-linear-gradient()> | <radial-gradient()> | <repeating-radial-gradient()> | <conic-gradient()> | <repeating-conic-gradient()> | <2d-gradient> ] | <-legacy-gradient>"
     	},
     	"grid-line": {
     		syntax: "auto | <custom-ident> | [ [ <integer [-∞,-1]> | <integer [1,∞]> ] && <custom-ident>? ] | [ span && [ <integer [1,∞]> || <custom-ident> ] ]"
@@ -15380,6 +15481,18 @@
     	},
     	"media-type": {
     		syntax: "<ident>"
+    	},
+    	"mesh-absolute-position": {
+    		syntax: "<position> [ with <position> [ / <position> ]{0,3} ]?"
+    	},
+    	"mesh-point": {
+    		syntax: "<color> [ <mesh-absolute-position> | <mesh-relative-position> ]?"
+    	},
+    	"mesh-relative-control-point": {
+    		syntax: "<coordinate-pair> [from origin]?"
+    	},
+    	"mesh-relative-position": {
+    		syntax: "by <coordinate-pair> [ with <mesh-relative-control-point> [ / <mesh-relative-control-point> ]{0,3} ]?"
     	},
     	"mf-boolean": {
     		syntax: "<mf-name>"
@@ -15781,7 +15894,7 @@
     		syntax: "<length>"
     	},
     	"spacing-trim": {
-    		syntax: "[ trim-start | space-start | space-first ] || [ trim-adjacent | space-adjacent ] || [ trim-end | space-end | allow-end ] | trim-both | space-all | trim-all"
+    		syntax: "[ trim-start | space-start | space-first ] || [ trim-adjacent | space-adjacent ] || [ trim-end | space-end | allow-end ] | normal | trim-both | space-all | trim-all"
     	},
     	"spread-shadow": {
     		syntax: "<'box-shadow-color'>? && [ [ none | <length>{2} ] [ <'box-shadow-blur'> <'box-shadow-spread'>? ]? ] && <'box-shadow-position'>?"
@@ -16056,6 +16169,35 @@
     	"device-cmyk",
     	"light-dark",
     	"color-layers"
+    ];
+    var imageFunctions = [
+    	"image",
+    	"image-set",
+    	"cross-fade",
+    	"element",
+    	"linear-gradient",
+    	"repeating-linear-gradient",
+    	"radial-gradient",
+    	"repeating-radial-gradient",
+    	"conic-gradient",
+    	"repeating-conic-gradient",
+    	"mesh-gradient",
+    	"freeform-gradient",
+    	"-webkit-gradient",
+    	"-moz-linear-gradient",
+    	"-webkit-linear-gradient",
+    	"-o-linear-gradient",
+    	"-moz-repeating-linear-gradient",
+    	"-webkit-repeating-linear-gradient",
+    	"-o-repeating-linear-gradient",
+    	"-moz-radial-gradient",
+    	"-webkit-radial-gradient",
+    	"-o-radial-gradient",
+    	"-moz-repeating-radial-gradient",
+    	"-webkit-repeating-radial-gradient",
+    	"-o-repeating-radial-gradient",
+    	"paint",
+    	"-webkit-image-set"
     ];
     var colorSpaces$2 = [
     	"srgb",
@@ -16688,6 +16830,7 @@
     };
     var constants = {
     	colorFunctions: colorFunctions,
+    	imageFunctions: imageFunctions,
     	colorSpaces: colorSpaces$2,
     	rectangularColorSpaces: rectangularColorSpaces$1,
     	predefinedRgbColorSpaces: predefinedRgbColorSpaces$1,
@@ -16704,15 +16847,37 @@
      * the units of the validation data, in their canonical spelling (`Hz`, `Q`, `dB`)
      */
     const validationUnits = config$3.units;
+    /**
+     * the vendor prefixed linear gradients
+     */
     const regMatchLinearGradient = /^-((webkit)|o|moz)(-repeating)?-linear-gradient$/i;
+    /**
+     * the vendor prefixed radial gradients
+     */
     const regMatchRadialGradient = /^-((webkit)|o|moz)(-repeating)?-radial-gradient$/i;
+    /**
+     * the tokens `<` and `<=`
+     */
     const mFLT = new Set([exports.EnumToken.LtTokenType, exports.EnumToken.LteTokenType]);
+    /**
+     * the tokens `>` and `>=`
+     */
     const mFGT = new Set([exports.EnumToken.GtTokenType, exports.EnumToken.GteTokenType]);
+    /**
+     * the operator of a symbol in a calculation: `*` and `+`
+     */
     const tokensMap = new Map([
         [exports.EnumToken.Star, exports.EnumToken.Mul],
         [exports.EnumToken.Plus, exports.EnumToken.Add],
     ]);
+    /**
+     * a url, with or without quotes, that does not require its quotes
+     */
     const urlTokenMatcher = /^(["']?)[a-zA-Z0-9_/.-][a-zA-Z0-9_/:.#?-]+(\1)$/;
+    /**
+     * the function token type of each function definition token type: `FunctionTokenDefType` (`foo(`) is
+     * `FunctionTokenType` (`foo()`)
+     */
     const tokensfuncDefMap = new Map([
         [exports.EnumToken.FunctionTokenDefType, exports.EnumToken.FunctionTokenType],
         [exports.EnumToken.ColorFunctionTokenDefType, exports.EnumToken.ColorTokenType],
@@ -16732,6 +16897,9 @@
         [exports.EnumToken.TransformFunctionTokenDefType, exports.EnumToken.TransformFunctionTokenType],
         [exports.EnumToken.GeneralEnclosedFunctionTokenDefType, exports.EnumToken.GeneralEnclosedFunctionTokenType],
     ]);
+    /**
+     * the function token types
+     */
     const tokensfuncSet = new Set(tokensfuncDefMap.values());
     /**
      * function definition token types (the keys of {@link tokensfuncDefMap}) and function token types (the values), by
@@ -16809,6 +16977,9 @@
         },
     };
     // https://www.w3.org/TR/css-values-4/#math-function
+    /**
+     * the pseudo elements that are also written with a single colon, and the known pseudo elements
+     */
     const pseudoElements = [
         ":before",
         ":after",
@@ -16819,6 +16990,9 @@
         "::first-line",
         "::first-letter",
     ];
+    /**
+     * the functions that can be used in place of any value
+     */
     const wildCardFuncs = ["var", "env", "if"];
     /**
      * the functions of the token type {@link EnumToken.AttrFunctionTokenType}
@@ -16887,6 +17061,9 @@
             type === exports.EnumToken.CustomFunctionTokenType ||
             type === exports.EnumToken.CustomFunctionTokenDefType);
     }
+    /**
+     * the math functions
+     */
     const mathFuncs = [
         "minmax",
         "repeat",
@@ -16919,6 +17096,9 @@
     // export const colorFontTech: string[] = ['color-colrv0', 'color-colrv1', 'color-svg', 'color-sbix', 'color-cbdt'];
     // export const fontFeaturesTech: string[] = ['features-opentype', 'features-aat', 'features-graphite', 'incremental-patch', 'incremental-range', 'incremental-auto', 'variations', 'palettes'];
     // https://drafts.csswg.org/mediaqueries/#media-types
+    /**
+     * the media types
+     */
     const mediaTypes = [
         "all",
         "print",
@@ -16933,6 +17113,9 @@
         "tv",
         "speech",
     ];
+    /**
+     * the margin at-rules of `@page`
+     */
     const pageMarginBoxType = new Set([
         "top-left-corner",
         "top-left",
@@ -16951,13 +17134,34 @@
         "right-middle",
         "right-bottom",
     ]);
+    /**
+     * the url functions
+     */
     const urlFunc = ["url"];
+    /**
+     * the functions of `animation-timeline`
+     */
     const timelineFunc = ["view", "scroll"];
+    /**
+     * the functions of the grid track lists
+     */
     const gridTemplateFunc = ["minmax", "fit-content", "repeat"];
     // export const generalEnclosedFunc: string[] = [];
+    /**
+     * the functions of `@supports`
+     */
     const supportFunc = ["selector", "font-tech", "font-format", "at-rule", "named-feature"];
+    /**
+     * the functions of `@when` and `@else`
+     */
     const whenElseFunc = ["media", "supports"];
+    /**
+     * the functions of `@container`
+     */
     const containerFunc = ["style", "scroll-state"];
+    /**
+     * the easing functions and keywords
+     */
     const timingFunc = [
         "ease",
         "ease-in",
@@ -16979,26 +17183,14 @@
      * `color: foo(1)`
      */
     const colorFunctionNames = new Set(colorsFunc);
-    const imageFunc = [
-        "linear-gradient",
-        "radial-gradient",
-        "repeating-linear-gradient",
-        "repeating-radial-gradient",
-        "repeating-conic-gradient",
-        "conic-gradient",
-        "image",
-        "image-set",
-        "element",
-        "cross-fade",
-        "paint",
-        "-o-linear-gradient",
-        "-moz-linear-gradient",
-        "-webkit-linear-gradient",
-        "-webkit-repeating-linear-gradient",
-        "-webkit-gradient",
-        "-webkit-radial-gradient",
-        "-webkit-repeating-radial-gradient",
-    ];
+    /**
+     * the image functions: the functions referenced by the definition of `<image>` (`linear-gradient()`, `image-set()`) and
+     * the image functions of the local patch (`paint()`). updated by the syntax update script
+     */
+    const imageFunc = constants.imageFunctions;
+    /**
+     * the transform functions
+     */
     const transformFunctions = [
         "translate",
         "scale",
@@ -17022,6 +17214,9 @@
         "matrix",
         "matrix3d",
     ];
+    /**
+     * the token types rendered with parentheses
+     */
     const funcLike = [
         exports.EnumToken.ParensTokenType,
         exports.EnumToken.FunctionTokenType,
@@ -17073,9 +17268,18 @@
         "lch",
         "oklch",
     ]);
+    /**
+     * the D50 reference white
+     */
     const D50 = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
+    /**
+     * the color keywords that are not standard, in lowercase
+     */
     const nonStandardColors = new Set(config$3.syntaxes["-non-standard-color"].syntax.split(/[\s|]+/g).map((m) => m.toLowerCase()));
     // color module v4
+    /**
+     * the system colors, in lowercase
+     */
     const systemColors = new Set([
         "ActiveText",
         "ButtonBorder",
@@ -17095,6 +17299,9 @@
         "-webkit-focus-ring-color",
     ].map((m) => m.toLowerCase()));
     // deprecated
+    /**
+     * the deprecated system colors, in lowercase
+     */
     const deprecatedSystemColors = new Set([
         "ActiveBorder",
         "ActiveCaption",
@@ -17131,10 +17338,16 @@
      */
     const COLORS_NAMES = Object.seal({ ...constants.namedColors });
     // color to name
+    /**
+     * the names of the colors, by hex value
+     */
     const NAMES_COLORS = Object.seal(Object.entries(COLORS_NAMES).reduce((acc, [key, value]) => {
         acc[value] = key;
         return acc;
     }, Object.create(null)));
+    /**
+     * the tokens whose surrounding whitespace is removed
+     */
     const trimTokenSpace$1 = new Set([
         exports.EnumToken.Add,
         exports.EnumToken.Mul,
@@ -17147,6 +17360,9 @@
         exports.EnumToken.SupportsQueryConditionTokenType,
         exports.EnumToken.SupportsQueryUnaryConditionTokenType,
     ]);
+    /**
+     * the combinators of the selectors
+     */
     const combinators = ["+", ">", "~", "||", "|"];
     /**
      * the vendor prefixed aliases of the standard pseudo classes, pseudo elements, properties, values and functions:
@@ -17165,7 +17381,7 @@
      * - https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
      * - https://developer.mozilla.org/en-US/docs/Web/CSS/::-webkit-scrollbar
      */
-    new Set(constants.vendorExtensions.webkit);
+    const webkitExtensions = new Set(constants.vendorExtensions.webkit);
     /**
      * the Mozilla extensions documented by MDN: the vendor prefixed pseudo classes, pseudo elements, properties, values
      * and media features. maintained in scripts/local-patch.json (`vendorExtensions.moz`), copied by the syntax update
@@ -17173,7 +17389,7 @@
      *
      * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
      */
-    new Set(constants.vendorExtensions.moz);
+    const mozExtensions = new Set(constants.vendorExtensions.moz);
     /**
      * the hdr color types (css-color-hdr-1). their conversion is opt-in: the colors are kept as they are written, see
      * {@link hdrConversionColorType}
@@ -17318,6 +17534,7 @@
     }
 
     /**
+     * convert a name to kebab case: `fooBar` is `foo-bar`
      *
      * @param value
      * @returns
@@ -17326,6 +17543,7 @@
         return value.replace(/[A-Z]/g, (one) => `-${one.toLowerCase()}`);
     }
     /**
+     * convert a name to camel case: `foo-bar` is `fooBar`
      *
      * @param value
      * @returns
@@ -17348,6 +17566,7 @@
         return value;
     }
     /**
+     * true if two strings are equal, ignoring the case
      *
      * @param a
      * @param b
@@ -17384,12 +17603,14 @@
             code >= 0x80);
     }
     /**
+     * true if the code unit is a hexadecimal digit
      * @param code
      */
     function isHexCode(code) {
         return (code >= 0x30 && code <= 0x39) || ((code | 0x20) >= 0x61 && (code | 0x20) <= 0x66);
     }
     /**
+     * true if the code unit is a whitespace
      * @param code
      */
     function isSpaceCode(code) {
@@ -17504,6 +17725,9 @@
         return removed && space ? result.slice(0, mark) : result;
     }
 
+    /**
+     * greatest common divisor
+     */
     function gcd(x, y) {
         x = x < 0 ? -x : x;
         y = y < 0 ? -y : y;
@@ -17598,6 +17822,9 @@
         }
         return shortestFraction([l2, r2], a2);
     }
+    /**
+     * the largest number of decimals of the numbers, 0 when they are integers
+     */
     function rem(...a) {
         if (a.some((i) => !Number.isInteger(i))) {
             return a.reduce((max, value) => {
@@ -17608,6 +17835,9 @@
         }
         return 0;
     }
+    /**
+     * reduce a fraction: `[numerator, denominator]`. the numbers may have decimals
+     */
     function simplify(a, b) {
         if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) {
             return [a, b];
@@ -17627,6 +17857,9 @@
         const fraction = g > 1 ? [numerator / g, denominator / g] : [numerator, denominator];
         return fraction[1] === 1 ? fraction : shortestFraction([a, b], fraction);
     }
+    /**
+     * the fraction that has the shortest text, the reduced one when they have the same length
+     */
     function shortestFraction(original, reduced) {
         const originalLength = minifyNumber(original[0]).length + minifyNumber(original[1]).length;
         const reducedLength = minifyNumber(reduced[0]).length + minifyNumber(reduced[1]).length;
@@ -17653,13 +17886,37 @@
      */
     var Base;
     (function (Base) {
+        /**
+         * `<length>`
+         */
         Base[Base["Length"] = 0] = "Length";
+        /**
+         * `<angle>`
+         */
         Base[Base["Angle"] = 1] = "Angle";
+        /**
+         * `<time>`
+         */
         Base[Base["Time"] = 2] = "Time";
+        /**
+         * `<frequency>`
+         */
         Base[Base["Frequency"] = 3] = "Frequency";
+        /**
+         * `<resolution>`
+         */
         Base[Base["Resolution"] = 4] = "Resolution";
+        /**
+         * `<flex>`
+         */
         Base[Base["Flex"] = 5] = "Flex";
+        /**
+         * `<percentage>`
+         */
         Base[Base["Percent"] = 6] = "Percent";
+        /**
+         * the number of base types
+         */
         Base[Base["Count"] = 7] = "Count";
     })(Base || (Base = {}));
     /**
@@ -17939,7 +18196,13 @@
     class RangeParser {
         arena;
         tokens;
+        /**
+         * the position of the next token
+         */
         index = 0;
+        /**
+         * @param arena the arena of the tokens
+         */
         constructor(arena, tokens) {
             this.arena = arena;
             this.tokens = tokens;
@@ -17959,6 +18222,9 @@
             this.skip();
             return this.index < this.tokens.length ? this.arena.dataTypes[this.tokens[this.index]] : null;
         }
+        /**
+         * skip the whitespace and the comments
+         */
         skip() {
             while (this.index < this.tokens.length &&
                 (this.arena.dataTypes[this.tokens[this.index]] === exports.EnumToken.WhitespaceTokenType ||
@@ -18197,6 +18463,9 @@
         return base === target.base || (target.percent && base === 6 /* Base.Percent */);
     }
 
+    /**
+     * the functions whose result is a number. the angles of `asin()` and `acos()` are created before the lookup
+     */
     const numbers = new Set(["sin", "cos", "asin", "acos", "sign", "tan"]);
     /**
      * numeric value of a token: a number or a fraction
@@ -18461,6 +18730,9 @@
         }
         return result;
     }
+    /**
+     * group the values whose units can be converted into each other, each group is replaced by its sum
+     */
     function mergeCompatibleValues(arena, values, sumTerms) {
         const groups = [];
         for (const value of values) {
@@ -18475,6 +18747,7 @@
         return groups.map((group) => shortestSum(arena, group, sumTerms));
     }
     /**
+     * true if the unit of each value can be converted to the unit of the other
      *
      * @param arena
      * @param a
@@ -18493,6 +18766,9 @@
             convertUnit(arena, a, b) !== null &&
             convertUnit(arena, b, a) !== null);
     }
+    /**
+     * the sum of the values, in the unit that gives the shortest result
+     */
     function shortestSum(arena, values, sumTerms) {
         if (values.length < 2) {
             return values[0];
@@ -18717,6 +18993,7 @@
         return token;
     }
     /**
+     * the result of an operation that has a `NaN` operand, the default result when it is not known
      *
      * @param arena
      * @param l
@@ -18761,6 +19038,7 @@
         return defaultReturn();
     }
     /**
+     * the result of an operation that has an infinite operand, the default result when it is not known
      *
      * @param arena
      * @param l
@@ -19075,6 +19353,9 @@
     function isDimensionType(type) {
         return type !== exports.EnumToken.NumberTokenType && numericTokenTypes.has(type);
     }
+    /**
+     * compute a math function. null when it cannot be computed
+     */
     function evaluateFunc(arena, token) {
         const values = arena.tokens(token);
         const name = arena.resolveString(arena.stringValue[token]);
@@ -19342,6 +19623,9 @@
         }
         terms.push([negative, token]);
     }
+    /**
+     * true if the token is the number `-1`
+     */
     function isNegativeOne(arena, token) {
         return (arena.dataTypes[token] === exports.EnumToken.NumberTokenType &&
             arena.unit[token] === 0 &&
@@ -19405,12 +19689,18 @@
         }
         return doEvaluate(arena, l, r, op, sum);
     }
+    /**
+     * true if the token is a number larger than zero
+     */
     function isPositiveNumber(arena, token) {
         const type = arena.dataTypes[token];
         return (arena.unit[token] === 0 &&
             (type === exports.EnumToken.NumberTokenType || type === exports.EnumToken.FractionTokenType) &&
             getValue$1(arena, token) > 0);
     }
+    /**
+     * divide a value by a number: a sum is divided term by term when each term can be divided
+     */
     function divideByNumber(arena, numerator, divisor) {
         if (arena.dataTypes[numerator] === exports.EnumToken.BinaryExpressionTokenType) {
             const op = arena.numericValue[numerator];
@@ -19476,6 +19766,10 @@
         }
         return doEvaluate(arena, numerator, divisor, exports.EnumToken.Div);
     }
+    /**
+     * the arguments of `min()` or `max()` are fractions with the same denominator: the denominator is moved out of the
+     * function. null otherwise
+     */
     function factorCommonFraction(arena, token, args) {
         if (args.length < 2) {
             return null;
@@ -19528,6 +19822,9 @@
         arena.spanLocation(result, token, denominator);
         return result;
     }
+    /**
+     * true if the value, or each term of a sum, can be divided by a number
+     */
     function canDivideByNumber(arena, numerator) {
         if (arena.dataTypes[numerator] === exports.EnumToken.BinaryExpressionTokenType) {
             const op = arena.numericValue[numerator];
@@ -19605,6 +19902,9 @@
     function isZero(arena, token) {
         return (numericTokenTypes.has(arena.dataTypes[token]) && !arena.hasFraction(token) && arena.numericValue[token] === 0);
     }
+    /**
+     * true if a zero can be removed from a sum: the type of the result does not depend on it
+     */
     function canDropZeroTerm(arena, zero, terms) {
         const type = arena.dataTypes[zero];
         if (type === exports.EnumToken.NumberTokenType || type === exports.EnumToken.PercentageTokenType) {
@@ -19637,6 +19937,10 @@
         }
         return true;
     }
+    /**
+     * true if the token is an operand of a calculation: a number, a dimension, a percentage, a constant or a math
+     * function
+     */
     function isScalarToken(arena, token) {
         const typ = arena.dataTypes[token];
         return (arena.unit[token] !== 0 ||
@@ -19685,6 +19989,9 @@
         }
         return factor(arena, factor(arena, operands, ["/", "*"]), ["+", "-"])[0];
     }
+    /**
+     * the token type of an operator
+     */
     function getArithmeticOperation(op) {
         if (op === "+") {
             return exports.EnumToken.Add;
@@ -19757,6 +20064,9 @@
     function srgb2rgb(value) {
         return minmax(Math.round(toPrecisionValue(value * 255)), 0, 255);
     }
+    /**
+     * create a `rgb()` token
+     */
     function rgb2RgbToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -19769,6 +20079,9 @@
         return arena.createColor("rgb", exports.ColorType.RGB, chi);
     }
 
+    /**
+     * create a `hsl()` token
+     */
     function hslToken(arena, values) {
         if (values[1] === 0) {
             values[0] = 0;
@@ -19787,6 +20100,9 @@
         }
         return arena.createColor("hsl", exports.ColorType.HSL, chi);
     }
+    /**
+     * convert srgb channels to hsl
+     */
     function srgb2hslvalues(r, g, b, a = null) {
         const max = Math.max(r, g, b);
         const min = Math.min(r, g, b);
@@ -19818,6 +20134,9 @@
         return hsl;
     }
 
+    /**
+     * the short form of a hex color: `#ff0000` is `#f00`
+     */
     function reduceHexValue(value) {
         if (value[0] !== "#") {
             value = COLORS_NAMES[lowercase(value)] ?? value;
@@ -19838,6 +20157,9 @@
         }
         return named_color != null && named_color.length <= value.length ? named_color : value;
     }
+    /**
+     * the long form of a hex color: `#f00` is `#ff0000`
+     */
     function expandHexValue(value) {
         if (value.length === 4) {
             return `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`;
@@ -19847,6 +20169,9 @@
         }
         return value;
     }
+    /**
+     * create a hex color token
+     */
     function hexToken(arena, value) {
         value = reduceHexValue(value);
         return arena.createColor(value, value[0] === "#" ? exports.ColorType.HEX : exports.ColorType.LIT);
@@ -19901,6 +20226,9 @@
         return result;
     }
 
+    /**
+     * create a `hwb()` token
+     */
     function hwbToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -19912,6 +20240,9 @@
         }
         return arena.createColor("hwb", exports.ColorType.HWB, chi);
     }
+    /**
+     * the channels of a `hwb()` token, null when its arguments are not known
+     */
     function hwbvalues(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -19943,6 +20274,9 @@
         }
         return a == null ? { h, w, b } : { h, w, b, a };
     }
+    /**
+     * convert srgb channels to hwb
+     */
     function srgb2hwb(r, g, b, a = null) {
         // 1. Clamp inputs to the standard web-safe sRGB gamut [0.0, 1.0]
         const rClamp = Math.min(1, Math.max(0, r));
@@ -19977,6 +20311,9 @@
         return result;
     }
 
+    /**
+     * create a `lab()` token
+     */
     function labToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -19990,6 +20327,9 @@
     }
     // L: 0% = 0.0, 100% = 100.0
     // for a and b: -100% = -125, 100% = 125
+    /**
+     * the channels of a `lab()` token, null when one is not a number
+     */
     function getLABComponents(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -20026,6 +20366,9 @@
         return result;
     }
 
+    /**
+     * create a `lch()` token
+     */
     function lchToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -20037,6 +20380,9 @@
         }
         return arena.createColor("lch", exports.ColorType.LCH, chi);
     }
+    /**
+     * the channels of a `lch()` token, null when one is not a number
+     */
     function getLCHComponents(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -20071,6 +20417,9 @@
         return alpha == null ? [l, c, h] : [l, c, h, alpha];
     }
 
+    /**
+     * create an `oklab()` token
+     */
     function oklabToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -20082,6 +20431,9 @@
         }
         return arena.createColor("oklab", exports.ColorType.OKLAB, chi);
     }
+    /**
+     * the channels of an `oklab()` token, null when one is not a number
+     */
     function getOKLABComponents(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null || components.length < 3) {
@@ -20111,6 +20463,9 @@
         return rgb;
     }
 
+    /**
+     * create an `oklch()` token
+     */
     function oklchToken(arena, values) {
         const chi = [
             arena.createToken(exports.EnumToken.NumberTokenType, values[0]),
@@ -20122,6 +20477,9 @@
         }
         return arena.createColor("oklch", exports.ColorType.OKLCH, chi);
     }
+    /**
+     * the channels of an `oklch()` token, null when one is not a number
+     */
     function getOKLCHComponents(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -20157,6 +20515,9 @@
         return [l, c, h, alpha];
     }
 
+    /**
+     * convert srgb channels to cmyk
+     */
     function srgb2cmykvalues(r, g, b, a = null) {
         const k = 1 - Math.max(r, g, b);
         const div = 1 - k;
@@ -20169,6 +20530,9 @@
         }
         return result;
     }
+    /**
+     * create a `device-cmyk()` token
+     */
     function cmyktoken(arena, values) {
         const chi = [];
         for (let index = 0; index < values.length; index++) {
@@ -20183,6 +20547,9 @@
     // from https://www.w3.org/TR/css-color-4/#color-conversion-code
     // srgb-linear -> srgb
     // 0 <= r, g, b <= 1
+    /**
+     * the srgb channels of a `rgb()` token, null when one is not a number
+     */
     function rgb2srgb(arena, token) {
         return (getColorComponents(arena, token)?.map?.((t, index) => index === 3
             ? arena.dataTypes[t] === exports.EnumToken.IdenTokenType && arena.resolveString(arena.stringValue[t]) === "none"
@@ -20201,6 +20568,9 @@
     //
     //     return result;
     // }
+    /**
+     * the srgb channels of a hex color or a named color
+     */
     function hex2srgbvalues(arena, token) {
         const value = expandHexValue(arena.colorType[token] === exports.ColorType.LIT
             ? COLORS_NAMES[arena.resolveString(arena.lowerStringId(arena.stringValue[token]))]
@@ -20252,6 +20622,9 @@
         const srgb = [rChroma * factor + wNorm, gChroma * factor + wNorm, bChroma * factor + wNorm];
         return srgb;
     }
+    /**
+     * the channels of a `hsl()` token, null when one is not a number
+     */
     function hslvalues(arena, token) {
         const components = getColorComponents(arena, token);
         if (components == null) {
@@ -20283,6 +20656,9 @@
         }
         return a == null ? { h, s, l } : { h, s, l, a };
     }
+    /**
+     * convert hsl channels to srgb
+     */
     function hslvalues2srgbvalues(h, s, l, a = null) {
         const sNorm = s / 100;
         const lNorm = l / 100;
@@ -20320,7 +20696,13 @@
         return values;
     }
 
+    /**
+     * the luminance of the hdr reference white, in cd/m²
+     */
     const HDR_REFERENCE_WHITE = 203; // cd/m² (nits)
+    /**
+     * the constants of the pq transfer function (SMPTE ST 2084)
+     */
     const PQ = {
         n: 2610 / (2 ** 14),
         m: 2523 / (2 ** 5),
@@ -20329,6 +20711,9 @@
         c3: 2392 / (2 ** 7),
         ninv: (2 ** 14) / 2610,
     };
+    /**
+     * multiply a matrix by a vector
+     */
     function multiplyMatrix(m, [x, y, z]) {
         return [
             m[0][0] * x + m[0][1] * y + m[0][2] * z,
@@ -20341,12 +20726,18 @@
      */
     const JZAZBZ_PQ_EXPONENT = (1.7 * 2523) / 2 ** 5;
     // Forward PQ (nits ->) with sign preservation. m: the exponent of the curve, see JZAZBZ_PQ_EXPONENT
+    /**
+     * encode a luminance with the pq transfer function
+     */
     function pqEncode(nits, peak = 10000, m = PQ.m) {
         const sign = nits < 0 ? -1 : 1;
         const yn = (Math.abs(nits) / peak) ** PQ.n;
         return sign * (((PQ.c1 + PQ.c2 * yn) / (1 + PQ.c3 * yn)) ** m);
     }
     // Inverse PQ ([0, 1] -> nits) with sign preservation. m: the exponent of the curve, see JZAZBZ_PQ_EXPONENT
+    /**
+     * decode a pq value to a luminance
+     */
     function pqDecode(val, peak = 10000, m = PQ.m) {
         const sign = val < 0 ? -1 : 1;
         const vm = Math.abs(val) ** (1 / m);
@@ -20372,10 +20763,22 @@
         [0.0176398574453108, -0.0427706132578085, 0.9421031212354738],
     ];
     // the hlg constants (itu-r bt.2100)
+    /**
+     * the a constant of the hlg transfer function
+     */
     const HLG_A = 0.17883277;
+    /**
+     * the b constant of the hlg transfer function
+     */
     const HLG_B = 0.28466892; // 1 - 4a
+    /**
+     * the c constant of the hlg transfer function
+     */
     const HLG_C = 0.55991073; // 0.5 - a * ln(4a)
     // anchors 0.75 hlg (diffuse white) to 1.0 linear
+    /**
+     * the scale of the hlg linear light: the hdr reference white is 1
+     */
     const HLG_SCALE = 3.7743;
     /**
      * a rec2100-pq channel to linear light: `1` is the hdr reference white, the sign is kept
@@ -20410,33 +20813,51 @@
         return sign * (v <= 1 / 12 ? Math.sqrt(3 * v) : HLG_A * Math.log(12 * v - HLG_B) + HLG_C);
     }
 
+    /**
+     * the constants of the jzazbz color space
+     */
     const JZ_PARAMS = {
         b: 1.15,
         g: 0.66,
         d: -0.56,
         d0: 1.6295499532821566e-11,
     };
+    /**
+     * xyz-d65 to the lms cone responses of jzazbz
+     */
     const XYZ_TO_LMS_JZ = [
         [0.41478972, 0.579999, 0.0146480],
         [-0.20151, 1.120649, 0.0531008],
         [-0.0166008, 0.264800, 0.6684799],
     ];
+    /**
+     * the lms cone responses of jzazbz to xyz-d65
+     */
     const LMS_TO_XYZ_JZ = [
         [1.9242264357876067, -1.0047923125953657, 0.0376514040306180],
         [0.3503167620949991, 0.7264811939316552, -0.065384422948085],
         [-0.0909828109828475, -0.3127282905230739, 1.5227665613052603],
     ];
+    /**
+     * the pq encoded lms cone responses to izazbz
+     */
     const LMS_PQ_TO_IZAZBZ = [
         [0.500000, 0.500000, 0.000000],
         [3.524000, -4.066708, 0.542708],
         [0.199076, 1.096799, -1.295875],
     ];
+    /**
+     * izazbz to the pq encoded lms cone responses
+     */
     const IZAZBZ_TO_LMS_PQ = [
         [1.0, 0.1386050432715393, 0.0580473161561189],
         [1.0, -0.1386050432715393, -0.0580473161561189],
         [1.0, -0.0960192420263189, -0.811891896056039],
     ];
     // absolute lms (cd/m²) -> jzazbz
+    /**
+     * convert the lms cone responses to jzazbz
+     */
     function lmsToJzazbz(lms) {
         const lmsPQ = lms.map((v) => pqEncode(v, 10000, JZAZBZ_PQ_EXPONENT));
         const [iz, az, bz] = multiplyMatrix(LMS_PQ_TO_IZAZBZ, lmsPQ);
@@ -20444,6 +20865,9 @@
         return [jz, az, bz];
     }
     // jzazbz -> absolute lms (cd/m²)
+    /**
+     * convert jzazbz to the lms cone responses
+     */
     function jzazbzToLms([jz, az, bz]) {
         const jzOffset = jz + JZ_PARAMS.d0;
         const iz = jzOffset / (1 + JZ_PARAMS.d - JZ_PARAMS.d * jzOffset);
@@ -20451,22 +20875,34 @@
         return lmsPQ.map((v) => pqDecode(v, 10000, JZAZBZ_PQ_EXPONENT));
     }
 
+    /**
+     * the pq encoded lms cone responses to ictcp
+     */
     const LMS_PQ_TO_ICTCP = [
         [0.500000000000000, 0.500000000000000, 0.000000000000000],
         [1.613769531250000, -3.323486328125, 1.709716796875000],
         [4.378173828125000, -4.24560546875, -0.132568359375],
     ];
+    /**
+     * ictcp to the pq encoded lms cone responses
+     */
     const ICTCP_TO_LMS_PQ = [
         [1.000000000000000, 0.008609037037933, 0.111029625003026],
         [1.000000000000000, -0.008609037037933, -0.111029625003026],
         [1.000000000000000, 0.560031335710679, -0.320627174987319],
     ];
     // absolute lms (cd/m²) -> ictcp
+    /**
+     * convert the lms cone responses to ictcp
+     */
     function lmsToIctcp(lms) {
         const lmsPQ = lms.map((v) => pqEncode(v, 10000));
         return multiplyMatrix(LMS_PQ_TO_ICTCP, lmsPQ);
     }
     // ictcp -> absolute lms (cd/m²)
+    /**
+     * convert ictcp to the lms cone responses
+     */
     function ictcpToLms(ictcp) {
         const lmsPQ = multiplyMatrix(ICTCP_TO_LMS_PQ, ictcp);
         return lmsPQ.map((v) => pqDecode(v, 10000));
@@ -20523,95 +20959,155 @@
     // the color spaces of a family are converted without their anchor: `hsl` to `hwb` goes through `srgb`, `lch` to `lab`
     // does not go through `xyz-d50`
     // the chroma below which the hue is powerless: css color 4 (lch, oklch) and css color hdr 1 (jzczhz)
+    /**
+     * the lch chroma under which the hue is powerless
+     */
     const LCH_POWERLESS_CHROMA = 0.0015;
+    /**
+     * the oklch chroma under which the hue is powerless
+     */
     const OKLCH_POWERLESS_CHROMA = 0.000004;
+    /**
+     * the jzczhz chroma under which the hue is powerless
+     */
     const JZCZHZ_POWERLESS_CHROMA = 0.0000026;
     // the matrices of the anchors: their values to xyz-d65 and xyz-d65 to their values
     // https://www.w3.org/TR/css-color-4/#color-conversion-code
+    /**
+     * the identity matrix
+     */
     const IDENTITY = [
         [1, 0, 0],
         [0, 1, 0],
         [0, 0, 1],
     ];
+    /**
+     * linear srgb to xyz-d65
+     */
     const LINEAR_SRGB_TO_XYZ = [
         [0.4123907992659595, 0.35758433938387796, 0.1804807884018343],
         [0.21263900587151036, 0.7151686787677559, 0.07219231536073371],
         [0.01933081871559185, 0.11919477979462599, 0.9505321522496606],
     ];
+    /**
+     * xyz-d65 to linear srgb
+     */
     const XYZ_TO_LINEAR_SRGB = [
         [12831 / 3959, -329 / 214, -1974 / 3959],
         [-851781 / 878810, 1648619 / 878810, 36519 / 878810],
         [705 / 12673, -2585 / 12673, 705 / 667],
     ];
+    /**
+     * linear display-p3 to xyz-d65
+     */
     const LINEAR_P3_TO_XYZ = [
         [608311 / 1250200, 189793 / 714400, 198249 / 1000160],
         [35783 / 156275, 247089 / 357200, 198249 / 2500400],
         [0, 32229 / 714400, 5220557 / 5000800],
     ];
+    /**
+     * xyz-d65 to linear display-p3
+     */
     const XYZ_TO_LINEAR_P3 = [
         [446124 / 178915, -333277 / 357830, -72051 / 178915],
         [-14852 / 17905, 63121 / 35810, 423 / 17905],
         [11844 / 330415, -50337 / 660830, 316169 / 330415],
     ];
+    /**
+     * linear a98-rgb to xyz-d65
+     */
     const LINEAR_A98_TO_XYZ = [
         [573536 / 994567, 263643 / 1420810, 187206 / 994567],
         [591459 / 1989134, 6239551 / 9945670, 374412 / 4972835],
         [53769 / 1989134, 351524 / 4972835, 4929758 / 4972835],
     ];
+    /**
+     * xyz-d65 to linear a98-rgb
+     */
     const XYZ_TO_LINEAR_A98 = [
         [1829569 / 896150, -506331 / 896150, -308931 / 896150],
         [-851781 / 878810, 1648619 / 878810, 36519 / 878810],
         [16779 / 1248040, -147721 / 1248040, 1266979 / 1248040],
     ];
     // bradford chromatic adaptation (css color 4). the two matrices are the inverse of each other
+    /**
+     * xyz-d50 to xyz-d65
+     */
     const D50_TO_D65 = [
         [0.955473421488075, -0.02309845494876471, 0.06325924320057072],
         [-0.0283697093338637, 1.0099953980813041, 0.021041441191917323],
         [0.012314014864481998, -0.020507649298898964, 1.330365926242124],
     ];
+    /**
+     * xyz-d65 to xyz-d50
+     */
     const D65_TO_D50 = [
         [1.0479297925449969, 0.022946870601609652, -0.05019226628920524],
         [0.02962780877005599, 0.9904344267538799, -0.017073799063418826],
         [-0.009243040646204504, 0.015055191490298152, 0.7518742814281371],
     ];
     // prophoto-rgb is relative to d50
+    /**
+     * linear prophoto-rgb to xyz-d50
+     */
     const LINEAR_PROPHOTO_TO_XYZ_D50 = [
         [0.7977666449006423, 0.1351812974005331, 0.0313477341283922],
         [0.2880748288194013, 0.7118352342418731, 0.0000899369387256],
         [0, 0, 0.8251046025104602],
     ];
+    /**
+     * xyz-d50 to linear prophoto-rgb
+     */
     const XYZ_D50_TO_LINEAR_PROPHOTO = [
         [1.3457868816471585, -0.2555720873797946, -0.0511018649755453],
         [-0.5446307051249019, 1.5082477428451466, 0.0205274474364214],
         [0, 0, 1.2119675456389452],
     ];
     // oklab: xyz-d65 to lms and lms to xyz-d65 (the anchor), lms (cube root) to oklab and oklab to lms (cube root)
+    /**
+     * the lms cone responses of oklab to xyz-d65
+     */
     const OKLAB_LMS_TO_XYZ = [
         [1.2268798758459243, -0.5578149944602171, 0.2813910456659647],
         [-0.0405757452148008, 1.112286803280317, -0.0717110580655164],
         [-0.0763729366746601, -0.4214933324022432, 1.5869240198367816],
     ];
+    /**
+     * xyz-d65 to the lms cone responses of oklab
+     */
     const XYZ_TO_OKLAB_LMS = [
         [0.819022437996703, 0.3619062600528904, -0.1288737815209879],
         [0.0329836539323885, 0.9292868615863434, 0.0361446663506424],
         [0.0481771893596242, 0.2642395317527308, 0.6335478284694309],
     ];
+    /**
+     * oklab to its non linear lms cone responses
+     */
     const OKLAB_TO_OKLAB_LMS = [
         [1.0, 0.3963377773761749, 0.2158037573099136],
         [1.0, -0.1055613458156586, -0.0638541728258133],
         [1.0, -0.0894841775298119, -1.2914855480194092],
     ];
+    /**
+     * the non linear lms cone responses to oklab
+     */
     const OKLAB_LMS_TO_OKLAB = [
         [0.210454268309314, 0.7936177747023054, -0.0040720430116193],
         [1.9779985324311684, -2.42859224204858, 0.450593709617411],
         [0.0259040424655478, 0.7827717124575296, -0.8086757549230774],
     ];
     // jzazbz: the blue pre-compensation of xyz (linear) and its inverse
+    /**
+     * the precompensation applied to xyz-d65 before the conversion to jzazbz
+     */
     const JZ_PRECOMPENSATION = [
         [JZ_PARAMS.b, 0, 1 - JZ_PARAMS.b],
         [1 - JZ_PARAMS.g, JZ_PARAMS.g, 0],
         [0, 0, 1],
     ];
+    /**
+     * the inverse of {@link JZ_PRECOMPENSATION}
+     */
     const JZ_PRECOMPENSATION_INVERSE = [
         [1 / JZ_PARAMS.b, 0, (JZ_PARAMS.b - 1) / JZ_PARAMS.b],
         [
@@ -20622,12 +21118,27 @@
         [0, 0, 1],
     ];
     // cie lab constants
+    /**
+     * the κ constant of the CIE standard
+     */
     const LAB_K = 24389 / 27; // 29^3/3^3
+    /**
+     * the ε constant of the CIE standard
+     */
     const LAB_E = 216 / 24389; // 6^3/29^3
     // rec2020 transfer function (itu-r bt.2020)
+    /**
+     * the α constant of the rec2020 transfer function
+     */
     const REC2020_ALPHA = 1.09929682680944;
+    /**
+     * the β constant of the rec2020 transfer function
+     */
     const REC2020_BETA = 0.018053968510807;
     // the polar color spaces: degrees to radians
+    /**
+     * the radians of a degree
+     */
     const RADIANS = Math.PI / 180;
     /**
      * the product of two 3×3 matrices
@@ -20658,34 +21169,58 @@
         ];
     }
     // the transfer functions of the rgb color spaces: they keep the sign of the values (the values out of the gamut)
+    /**
+     * a srgb or display-p3 channel to linear light
+     */
     function srgbToLinear(value) {
         const abs = Math.abs(value);
         return abs <= 0.04045 ? value / 12.92 : (Math.sign(value) || 1) * Math.pow((abs + 0.055) / 1.055, 2.4);
     }
+    /**
+     * linear light to a srgb or display-p3 channel
+     */
     function linearToSrgb(value) {
         const abs = Math.abs(value);
         return abs > 0.0031308 ? (Math.sign(value) || 1) * (1.055 * Math.pow(abs, 1 / 2.4) - 0.055) : 12.92 * value;
     }
+    /**
+     * an a98-rgb channel to linear light
+     */
     function a98ToLinear(value) {
         return (value < 0 ? -1 : 1) * Math.pow(Math.abs(value), 563 / 256);
     }
+    /**
+     * linear light to an a98-rgb channel
+     */
     function linearToA98(value) {
         return (value < 0 ? -1 : 1) * Math.pow(Math.abs(value), 256 / 563);
     }
+    /**
+     * a prophoto-rgb channel to linear light
+     */
     function prophotoToLinear(value) {
         const abs = Math.abs(value);
         return abs >= 16 / 512 ? Math.sign(value) * Math.pow(abs, 1.8) : value / 16;
     }
+    /**
+     * linear light to a prophoto-rgb channel
+     */
     function linearToProphoto(value) {
         const abs = Math.abs(value);
         return abs >= 1 / 512 ? Math.sign(value) * Math.pow(abs, 1 / 1.8) : 16 * value;
     }
+    /**
+     * a rec2020 channel to linear light
+     */
     function rec2020ToLinear(value) {
         const abs = Math.abs(value);
         return abs < REC2020_BETA * 4.5
             ? value / 4.5
             : (value < 0 ? -1 : 1) * Math.pow((abs + REC2020_ALPHA - 1) / REC2020_ALPHA, 1 / 0.45);
     }
+    /**
+     * linear light to a rec2020 channel
+     */
     function linearToRec2020(value) {
         const abs = Math.abs(value);
         return abs > REC2020_BETA
@@ -20862,30 +21397,66 @@
         return { name, anchor: anchor.anchor, toAnchor, fromAnchor, family };
     }
     // the anchors
+    /**
+     * the xyz-d65 color space
+     */
     const xyzD65 = anchor("xyz-d65", IDENTITY, IDENTITY);
+    /**
+     * the xyz-d50 color space
+     */
     const xyzD50 = anchor("xyz-d50", D50_TO_D65, D65_TO_D50);
+    /**
+     * the linear srgb color space
+     */
     const srgbLinear = anchor("srgb-linear", LINEAR_SRGB_TO_XYZ, XYZ_TO_LINEAR_SRGB);
+    /**
+     * the linear display-p3 color space
+     */
     const displayP3Linear = anchor("display-p3-linear", LINEAR_P3_TO_XYZ, XYZ_TO_LINEAR_P3);
+    /**
+     * the linear a98-rgb color space
+     */
     const a98Linear = anchor("a98-rgb-linear", LINEAR_A98_TO_XYZ, XYZ_TO_LINEAR_A98);
+    /**
+     * the linear prophoto-rgb color space
+     */
     const prophotoLinear = anchor("prophoto-rgb-linear", multiply(D50_TO_D65, LINEAR_PROPHOTO_TO_XYZ_D50), multiply(XYZ_D50_TO_LINEAR_PROPHOTO, D65_TO_D50));
     // rec2020 and rec2100 share their primaries: `1` is the sdr white of rec2020 and the hdr reference white of rec2100
+    /**
+     * the linear rec2100 and rec2020 color space
+     */
     const rec2100Linear = anchor("rec2100-linear", REC2100_TO_XYZ_D65, XYZ_D65_TO_REC2100);
     // the lms (cone response) color spaces of oklab, jzazbz and ictcp are linear. the lms of jzazbz and ictcp are absolute
     // (cd/m², the hdr reference white is 203): the blue pre-compensation of jzazbz is part of its matrix
+    /**
+     * the lms color space of oklab
+     */
     const oklabLms = anchor("oklab-lms", OKLAB_LMS_TO_XYZ, XYZ_TO_OKLAB_LMS);
+    /**
+     * the lms color space of jzazbz
+     */
     const jzazbzLms = anchor("jzazbz-lms", scale$1(multiply(JZ_PRECOMPENSATION_INVERSE, LMS_TO_XYZ_JZ), 1 / HDR_REFERENCE_WHITE), scale$1(multiply(XYZ_TO_LMS_JZ, JZ_PRECOMPENSATION), HDR_REFERENCE_WHITE));
     // the absolute xyz-d65 (cd/m²) to the lms of ictcp (ITU-R BT.2100, with the crosstalk matrix), see ictp.ts
+    /**
+     * xyz-d65 to the lms cone responses of ictcp
+     */
     const XYZ_TO_LMS_ICTCP = [
         [0.359283259012122, 0.697605114777950, -0.035891593232029],
         [-0.192080846370499, 1.100476797037432, 0.075374865851912],
         [0.007079784460748, 0.074839666218637, 0.843326545389877],
     ];
     // the inverse of XYZ_TO_LMS_ICTCP
+    /**
+     * the lms cone responses of ictcp to xyz-d65
+     */
     const LMS_TO_XYZ_ICTCP = [
         [2.070152218389422, -1.3263473389671558, 0.20665104762940548],
         [0.3647385209748065, 0.6805660249472277, -0.04530454592203482],
         [-0.049747207535812826, -0.049260966696613666, 1.1880659249923036],
     ];
+    /**
+     * the lms color space of ictcp
+     */
     const ictcpLms = anchor("ictcp-lms", scale$1(LMS_TO_XYZ_ICTCP, 1 / HDR_REFERENCE_WHITE), scale$1(XYZ_TO_LMS_ICTCP, HDR_REFERENCE_WHITE));
     // the conversion matrices between the anchors
     for (let from = 0; from < anchorMatrices.length; from++) {
@@ -20901,68 +21472,152 @@
         }
     }
     // the families
+    /**
+     * the color spaces converted through srgb, without the linear light
+     */
     const srgbFamily = (toSrgb, fromSrgb) => ({
         name: "srgb",
         toFamily: toSrgb,
         fromFamily: fromSrgb,
     });
+    /**
+     * the values are not converted
+     */
     const same = (values) => values;
+    /**
+     * convert the rectangular channels (l, a, b) to the polar channels (l, c, h)
+     */
     const toPolar = (powerless) => (values) => {
         const chroma = Math.sqrt(values[1] ** 2 + values[2] ** 2);
         return [values[0], chroma, hue(values[1], values[2], chroma, powerless)];
     };
+    /**
+     * convert the polar channels (l, c, h) to the rectangular channels (l, a, b)
+     */
     const fromPolar = (values) => [
         values[0],
         values[1] * Math.cos(values[2] * RADIANS),
         values[1] * Math.sin(values[2] * RADIANS),
     ];
+    /**
+     * hsl to srgb
+     */
     const hslToSrgb = (values) => hslvalues2srgbvalues(values[0], values[1], values[2]);
+    /**
+     * srgb to hsl
+     */
     const srgbToHsl = (values) => srgb2hslvalues(values[0], values[1], values[2]);
+    /**
+     * hwb to srgb
+     */
     const hwbToSrgb = (values) => hwb2srgb(values[0], values[1], values[2]).slice(0, 3);
+    /**
+     * srgb to hwb
+     */
     const srgbToHwb = (values) => srgb2hwb(values[0], values[1], values[2]);
+    /**
+     * srgb to cmyk
+     */
     const srgbToCmyk = (values) => srgb2cmykvalues(values[0], values[1], values[2]);
+    /**
+     * the srgb channels to linear light
+     */
     const decodeSrgb = channels(srgbToLinear);
+    /**
+     * linear light to the srgb channels
+     */
     const encodeSrgb = channels(linearToSrgb);
     // the rgb color spaces
+    /**
+     * the srgb color space
+     */
     const srgb = space("srgb", srgbLinear, decodeSrgb, encodeSrgb, srgbFamily(same, same));
+    /**
+     * the display-p3 color space
+     */
     const displayP3 = space("display-p3", displayP3Linear, decodeSrgb, encodeSrgb);
+    /**
+     * the a98-rgb color space
+     */
     const a98 = space("a98-rgb", a98Linear, channels(a98ToLinear), channels(linearToA98));
+    /**
+     * the prophoto-rgb color space
+     */
     const prophoto = space("prophoto-rgb", prophotoLinear, channels(prophotoToLinear), channels(linearToProphoto));
+    /**
+     * the rec2020 color space
+     */
     const rec2020 = space("rec2020", rec2100Linear, channels(rec2020ToLinear), channels(linearToRec2020));
+    /**
+     * the rec2100-pq color space
+     */
     const rec2100Pq = space("rec2100-pq", rec2100Linear, channels(pqToLinear), channels(linearToPq));
+    /**
+     * the rec2100-hlg color space
+     */
     const rec2100Hlg = space("rec2100-hlg", rec2100Linear, channels(hlgToLinear), channels(linearToHlg));
     // the color spaces computed from srgb
+    /**
+     * the hsl color space
+     */
     const hsl = space("hsl", srgbLinear, (values) => decodeSrgb(hslToSrgb(values)), (values) => srgbToHsl(encodeSrgb(values)), srgbFamily(hslToSrgb, srgbToHsl));
+    /**
+     * the hwb color space
+     */
     const hwb = space("hwb", srgbLinear, (values) => decodeSrgb(hwbToSrgb(values)), (values) => srgbToHwb(encodeSrgb(values)), srgbFamily(hwbToSrgb, srgbToHwb));
+    /**
+     * the device-cmyk color space
+     */
     const cmyk = space("device-cmyk", srgbLinear, (values) => decodeSrgb(cmykToSrgb(values)), (values) => srgbToCmyk(encodeSrgb(values)), srgbFamily(cmykToSrgb, srgbToCmyk));
     // the lab color spaces
+    /**
+     * the lab color space
+     */
     const lab = space("lab", xyzD50, labToXyzD50(false), xyzD50ToLab(false), {
         name: "lab",
         toFamily: same,
         fromFamily: same,
     });
+    /**
+     * the lch color space
+     */
     const lch = space("lch", xyzD50, labToXyzD50(true), xyzD50ToLab(true), {
         name: "lab",
         toFamily: fromPolar,
         fromFamily: toPolar(LCH_POWERLESS_CHROMA),
     });
+    /**
+     * the oklab color space
+     */
     const oklab = space("oklab", oklabLms, oklabToLms(false), lmsToOklab(false), {
         name: "oklab",
         toFamily: same,
         fromFamily: same,
     });
+    /**
+     * the oklch color space
+     */
     const oklch = space("oklch", oklabLms, oklabToLms(true), lmsToOklab(true), {
         name: "oklab",
         toFamily: fromPolar,
         fromFamily: toPolar(OKLCH_POWERLESS_CHROMA),
     });
     // the hdr color spaces (css-color-hdr-1)
+    /**
+     * the jzazbz color space
+     */
     const jzazbz = space("jzazbz", jzazbzLms, (values) => jzazbzToLms(values), (values) => lmsToJzazbz(values), { name: "jzazbz", toFamily: same, fromFamily: same });
+    /**
+     * the jzczhz color space
+     */
     const jzczhz = space("jzczhz", jzazbzLms, jzczhzToLms, lmsToJzczhz, {
         name: "jzazbz",
         toFamily: fromPolar,
         fromFamily: toPolar(JZCZHZ_POWERLESS_CHROMA),
     });
+    /**
+     * the ictcp color space
+     */
     const ictcp = space("ictcp", ictcpLms, (values) => ictcpToLms(values), (values) => lmsToIctcp(values));
     for (const [types, colorSpace] of [
         [[exports.ColorType.RGB, exports.ColorType.HEX, exports.ColorType.LIT, exports.ColorType.SRGB], srgb],
@@ -21035,6 +21690,9 @@
         return target.fromAnchor(matrix === IDENTITY ? linear : transform$1(matrix, linear));
     }
 
+    /**
+     * adjust two hues for an interpolation method: `shorter`, `longer`, `increasing`, `decreasing`
+     */
     function interpolateHue(interpolationMethod, h1, h2) {
         switch (interpolationMethod) {
             case "longer":
@@ -21400,6 +22058,9 @@
         }
         return null;
     }
+    /**
+     * replace the powerless components of a color with `none`: the hue of a gray
+     */
     function processPowerlessComponents(arena, color) {
         let components;
         let values;
@@ -21451,6 +22112,9 @@
         // console.error({ color: arena.tokens(color) ?? color, values });
         return color;
     }
+    /**
+     * add a flag to a color node
+     */
     function setColorFlag(arena, token, flag) {
         arena.flags[token] |= flag;
     }
@@ -21717,19 +22381,43 @@
      */
     var Field;
     (function (Field) {
+        /**
+         * the name of the node is in the key
+         */
         Field[Field["Name"] = 65536] = "Name";
+        /**
+         * the string value of the node is in the key
+         */
         Field[Field["String"] = 131072] = "String";
+        /**
+         * the unit of the node is in the key
+         */
         Field[Field["Unit"] = 262144] = "Unit";
         // 32 bits integer numeric value, other than 0
+        /**
+         * the numeric value is in the key, as an integer
+         */
         Field[Field["Integer"] = 524288] = "Integer";
         // raw bits of the numeric value (2 values)
+        /**
+         * the numeric value is in the key, as the two halves of a double
+         */
         Field[Field["Number"] = 1048576] = "Number";
         // token list, terminated by an end marker
+        /**
+         * the node has value tokens
+         */
         Field[Field["Tokens"] = 2097152] = "Tokens";
         // children list, terminated by an end marker
+        /**
+         * the node has children
+         */
         Field[Field["Children"] = 4194304] = "Children";
         // a color token that did not pass validation: a color function whose arguments do not match its syntax is
         // rendered as written, a valid one is converted
+        /**
+         * the validation of the node failed
+         */
         Field[Field["ValidationFailed"] = 8388608] = "ValidationFailed";
     })(Field || (Field = {}));
     /**
@@ -21815,6 +22503,9 @@
          */
         used = 0;
         // hash of the key being serialized, see serialize() and lookup()
+        /**
+         * hash of the key being serialized, see {@link serialize} and {@link lookup}
+         */
         hash = 0x811c9dc5;
         /**
          * @param numericEquality compare the numeric values with `==` semantics (`0` and `-0` are equal) and consider
@@ -22036,6 +22727,9 @@
             }
             return slot;
         }
+        /**
+         * double the capacity of the hash table
+         */
         rehash() {
             // the table grows by 4: fewer reallocations
             const table = new Int32Array(this.table.length * 4);
@@ -22096,6 +22790,9 @@
          * options object
          */
         renderOptions = null;
+        /**
+         * the render memo used last
+         */
         lastRender = null;
         /**
          * declaration validations, see {@link ValidationCache}
@@ -22429,6 +23126,9 @@
         MediaFeatureType["StringType"] = "string";
     })(exports.MediaFeatureType || (exports.MediaFeatureType = {}));
 
+    /**
+     * the token type of the symbols of the syntaxes
+     */
     const SymbolsMapTokens = {
         "&&": exports.ValidationTokenEnum.Ampersand,
         "|": exports.ValidationTokenEnum.Pipe,
@@ -22458,6 +23158,9 @@
         // '∞'
         "\u221e": exports.ValidationTokenEnum.InfinityToken,
     };
+    /**
+     * the token type of a group, by combinator: `||` and `&&`
+     */
     const makeBinaryOp = new Map([
         [exports.ValidationTokenEnum.Column, exports.ValidationTokenEnum.ColumnToken],
         [exports.ValidationTokenEnum.Ampersand, exports.ValidationTokenEnum.AmpersandToken],
@@ -22601,6 +23304,9 @@
             [LOC]: loc,
         };
     }
+    /**
+     * remove the leading, trailing and repeated whitespace of a syntax, in place
+     */
     function trimSyntaxArray(tokens) {
         while (tokens[0]?.typ === exports.ValidationTokenEnum.Whitespace) {
             tokens.shift();
@@ -23313,6 +24019,9 @@
      */
     const parsedSyntaxes = new WeakMap();
     Object.freeze(config$3);
+    /**
+     * the css syntaxes (`validation.json`)
+     */
     function getSyntaxConfig() {
         // @ts-ignore
         return config$3;
@@ -23370,6 +24079,9 @@
     function getSyntax(key) {
         return lookupNode(exports.ValidationSyntaxGroupEnum.Syntaxes, key)?.syntax ?? null;
     }
+    /**
+     * find a syntax definition, the vendor prefix of the name is ignored when the prefixed name is not known
+     */
     function findNode(group, key) {
         let obj = lookupNode(group, key);
         if (obj == null) {
@@ -23386,6 +24098,9 @@
         }
         return obj;
     }
+    /**
+     * the parsed syntax of a property, a function, a selector or a type. null when it is not known
+     */
     const getParsedSyntax = memoize((group, key) => {
         // @ts-ignore
         const obj = findNode(group, key);
@@ -23433,6 +24148,9 @@
         }
         return nodeKeys.get(node) ?? null;
     }
+    /**
+     * the syntax of an at-rule, null when it is not known
+     */
     const getSyntaxRule = memoize((group, key) => {
         const node = findNode(group, key);
         if (node == null) {
@@ -23500,7 +24218,53 @@
             getPropertyDescriptors: () => propertyDescriptors,
         };
     });
+    /**
+     * the names of the at-rules that have a syntax, without `@`
+     */
+    const atRuleNames = new Set(Object.keys(getSyntaxConfig().atRules).map((name) => name.slice(1)));
+    /**
+     * the canonical spelling of the name of an at-rule: the name that has a syntax, found ignoring the case. a vendor prefix
+     * is lowercase: `-WEBKIT-Keyframes` is `-webkit-keyframes`. the name of an unknown at-rule is not changed
+     * @param name the name without `@`. the names are cached by the string table, see `AstArena.atRuleNameId()`
+     */
+    function canonicalAtRuleName(name) {
+        if (atRuleNames.has(name)) {
+            return name;
+        }
+        const prefix = name.charCodeAt(0) === 0x2d ? (name.match(/^-[a-zA-Z]+-/)?.[0] ?? "") : "";
+        const unprefixed = name.slice(prefix.length);
+        for (const atRule of atRuleNames) {
+            if (equalsIgnoreCase(atRule, unprefixed)) {
+                return prefix.toLowerCase() + atRule;
+            }
+        }
+        return name;
+    }
+    /**
+     * the arena of the name read by {@link computeAtRuleSyntax}: the function passed to the string table is not a closure
+     */
+    let atRuleArena$1 = null;
+    /**
+     * the syntax of an at-rule of {@link atRuleArena}, see {@link getAtRuleSyntax}
+     * @param id string id of the name, without `@`
+     */
+    function computeAtRuleSyntax(id) {
+        return getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + atRuleArena$1.resolveString(id));
+    }
+    /**
+     * the syntax of an at-rule, null when it is unknown. it is computed once per name: the key `@name` is not created for
+     * each at-rule
+     * @param arena
+     * @param id string id of the name, without `@`
+     */
+    function getAtRuleSyntax(arena, id) {
+        atRuleArena$1 = arena;
+        return arena.stringDerived(id, 7 /* StringDerived.AtRuleSyntax */, computeAtRuleSyntax);
+    }
 
+    /**
+     * the An+B syntax: `even`, `odd`, `3`, `2n + 1`
+     */
     const nthPattern = /^(?:(even|odd)|([+-]?\d+)|([+-]?\d*)n(?:\s*([+-])\s*(\d+))?)$/i;
     /**
      * the pseudo classes whose argument is an an+b expression
@@ -24061,6 +24825,9 @@
          * number of memoized named lookups
          */
         names = 0;
+        /**
+         * @param alternatives the alternatives of the syntax
+         */
         constructor(alternatives) {
             this.sets = alternatives.map((syntaxes) => firstOfSequence(syntaxes));
             this.filtered = this.sets.some((set) => !set.any && !set.nullable);
@@ -24158,7 +24925,7 @@
     /**
      * the compiled definitions, `group/name`, by index
      */
-    const keys = ["declarations/-moz-appearance", "declarations/-moz-background-clip", "declarations/-moz-binding", "declarations/-moz-border-bottom-colors", "declarations/-moz-border-left-colors", "declarations/-moz-border-radius-bottomleft", "declarations/-moz-border-radius-bottomright", "declarations/-moz-border-radius-topleft", "declarations/-moz-border-radius-topright", "declarations/-moz-border-right-colors", "declarations/-moz-border-top-colors", "declarations/-moz-context-properties", "declarations/-moz-control-character-visibility", "declarations/-moz-float-edge", "declarations/-moz-force-broken-image-icon", "declarations/-moz-orient", "declarations/-moz-osx-font-smoothing", "declarations/-moz-outline-radius", "declarations/-moz-outline-radius-bottomleft", "declarations/-moz-outline-radius-bottomright", "declarations/-moz-outline-radius-topleft", "declarations/-moz-outline-radius-topright", "declarations/-moz-padding-start", "declarations/-moz-stack-sizing", "declarations/-moz-text-blink", "declarations/-moz-user-focus", "declarations/-moz-user-input", "declarations/-moz-user-modify", "declarations/-moz-user-select", "declarations/-moz-window-dragging", "declarations/-moz-window-shadow", "declarations/-ms-accelerator", "declarations/-ms-block-progression", "declarations/-ms-content-zoom-chaining", "declarations/-ms-content-zoom-limit", "declarations/-ms-content-zoom-limit-max", "declarations/-ms-content-zoom-limit-min", "declarations/-ms-content-zoom-snap", "declarations/-ms-content-zoom-snap-points", "declarations/-ms-content-zoom-snap-type", "declarations/-ms-content-zooming", "declarations/-ms-filter", "declarations/-ms-flex-align", "declarations/-ms-flex-item-align", "declarations/-ms-flex-line-pack", "declarations/-ms-flex-negative", "declarations/-ms-flex-order", "declarations/-ms-flex-pack", "declarations/-ms-flex-positive", "declarations/-ms-flex-preferred-size", "declarations/-ms-flow-from", "declarations/-ms-flow-into", "declarations/-ms-grid-column-align", "declarations/-ms-grid-columns", "declarations/-ms-grid-row-align", "declarations/-ms-grid-rows", "declarations/-ms-high-contrast-adjust", "declarations/-ms-hyphenate-limit-chars", "declarations/-ms-hyphenate-limit-last", "declarations/-ms-hyphenate-limit-lines", "declarations/-ms-hyphenate-limit-zone", "declarations/-ms-ime-align", "declarations/-ms-interpolation-mode", "declarations/-ms-overflow-style", "declarations/-ms-scroll-chaining", "declarations/-ms-scroll-limit", "declarations/-ms-scroll-limit-x-max", "declarations/-ms-scroll-limit-x-min", "declarations/-ms-scroll-limit-y-max", "declarations/-ms-scroll-limit-y-min", "declarations/-ms-scroll-rails", "declarations/-ms-scroll-snap-points-x", "declarations/-ms-scroll-snap-points-y", "declarations/-ms-scroll-snap-type", "declarations/-ms-scroll-snap-x", "declarations/-ms-scroll-snap-y", "declarations/-ms-scroll-translation", "declarations/-ms-scrollbar-3dlight-color", "declarations/-ms-scrollbar-arrow-color", "declarations/-ms-scrollbar-base-color", "declarations/-ms-scrollbar-darkshadow-color", "declarations/-ms-scrollbar-face-color", "declarations/-ms-scrollbar-highlight-color", "declarations/-ms-scrollbar-shadow-color", "declarations/-ms-scrollbar-track-color", "declarations/-ms-text-autospace", "declarations/-ms-touch-select", "declarations/-ms-user-select", "declarations/-ms-wrap-flow", "declarations/-ms-wrap-margin", "declarations/-ms-wrap-through", "declarations/-webkit-appearance", "declarations/-webkit-background-clip", "declarations/-webkit-border-after", "declarations/-webkit-border-after-color", "declarations/-webkit-border-after-style", "declarations/-webkit-border-after-width", "declarations/-webkit-border-before", "declarations/-webkit-border-before-color", "declarations/-webkit-border-before-style", "declarations/-webkit-border-before-width", "declarations/-webkit-border-end", "declarations/-webkit-border-end-color", "declarations/-webkit-border-end-style", "declarations/-webkit-border-end-width", "declarations/-webkit-border-start", "declarations/-webkit-border-start-color", "declarations/-webkit-border-start-style", "declarations/-webkit-border-start-width", "declarations/-webkit-box-reflect", "declarations/-webkit-column-break-after", "declarations/-webkit-column-break-before", "declarations/-webkit-column-break-inside", "declarations/-webkit-font-smoothing", "declarations/-webkit-line-clamp", "declarations/-webkit-margin-end", "declarations/-webkit-mask", "declarations/-webkit-mask-attachment", "declarations/-webkit-mask-box-image", "declarations/-webkit-mask-clip", "declarations/-webkit-mask-composite", "declarations/-webkit-mask-origin", "declarations/-webkit-mask-position-x", "declarations/-webkit-mask-position-y", "declarations/-webkit-mask-repeat-x", "declarations/-webkit-mask-repeat-y", "declarations/-webkit-overflow-scrolling", "declarations/-webkit-print-color-adjust", "declarations/-webkit-tap-highlight-color", "declarations/-webkit-text-fill-color", "declarations/-webkit-text-security", "declarations/-webkit-text-stroke", "declarations/-webkit-text-stroke-color", "declarations/-webkit-text-stroke-width", "declarations/-webkit-touch-callout", "declarations/-webkit-user-drag", "declarations/-webkit-user-modify", "declarations/-webkit-user-select", "declarations/accent-color", "declarations/align-content", "declarations/align-items", "declarations/align-self", "declarations/align-tracks", "declarations/alignment-baseline", "declarations/all", "declarations/anchor-name", "declarations/anchor-scope", "declarations/animation", "declarations/animation-composition", "declarations/animation-delay", "declarations/animation-delay-end", "declarations/animation-delay-start", "declarations/animation-direction", "declarations/animation-duration", "declarations/animation-fill-mode", "declarations/animation-iteration-count", "declarations/animation-name", "declarations/animation-play-state", "declarations/animation-range", "declarations/animation-range-center", "declarations/animation-range-end", "declarations/animation-range-start", "declarations/animation-timeline", "declarations/animation-timing-function", "declarations/animation-trigger", "declarations/appearance", "declarations/aspect-ratio", "declarations/backdrop-filter", "declarations/backface-visibility", "declarations/background", "declarations/background-attachment", "declarations/background-blend-mode", "declarations/background-clip", "declarations/background-color", "declarations/background-image", "declarations/background-origin", "declarations/background-position", "declarations/background-position-block", "declarations/background-position-inline", "declarations/background-position-x", "declarations/background-position-y", "declarations/background-repeat", "declarations/background-repeat-block", "declarations/background-repeat-inline", "declarations/background-repeat-x", "declarations/background-repeat-y", "declarations/background-size", "declarations/background-tbd", "declarations/baseline-shift", "declarations/baseline-source", "declarations/behavior", "declarations/block-ellipsis", "declarations/block-size", "declarations/block-step", "declarations/block-step-align", "declarations/block-step-insert", "declarations/block-step-round", "declarations/block-step-size", "declarations/bookmark-label", "declarations/bookmark-level", "declarations/bookmark-state", "declarations/border", "declarations/border-block", "declarations/border-block-clip", "declarations/border-block-color", "declarations/border-block-end", "declarations/border-block-end-clip", "declarations/border-block-end-color", "declarations/border-block-end-radius", "declarations/border-block-end-style", "declarations/border-block-end-width", "declarations/border-block-start", "declarations/border-block-start-clip", "declarations/border-block-start-color", "declarations/border-block-start-radius", "declarations/border-block-start-style", "declarations/border-block-start-width", "declarations/border-block-style", "declarations/border-block-width", "declarations/border-bottom", "declarations/border-bottom-clip", "declarations/border-bottom-color", "declarations/border-bottom-left-radius", "declarations/border-bottom-radius", "declarations/border-bottom-right-radius", "declarations/border-bottom-style", "declarations/border-bottom-width", "declarations/border-boundary", "declarations/border-clip", "declarations/border-collapse", "declarations/border-color", "declarations/border-end-end-radius", "declarations/border-end-start-radius", "declarations/border-image", "declarations/border-image-outset", "declarations/border-image-repeat", "declarations/border-image-slice", "declarations/border-image-source", "declarations/border-image-width", "declarations/border-inline", "declarations/border-inline-clip", "declarations/border-inline-color", "declarations/border-inline-end", "declarations/border-inline-end-clip", "declarations/border-inline-end-color", "declarations/border-inline-end-radius", "declarations/border-inline-end-style", "declarations/border-inline-end-width", "declarations/border-inline-start", "declarations/border-inline-start-clip", "declarations/border-inline-start-color", "declarations/border-inline-start-radius", "declarations/border-inline-start-style", "declarations/border-inline-start-width", "declarations/border-inline-style", "declarations/border-inline-width", "declarations/border-left", "declarations/border-left-clip", "declarations/border-left-color", "declarations/border-left-radius", "declarations/border-left-style", "declarations/border-left-width", "declarations/border-limit", "declarations/border-radius", "declarations/border-right", "declarations/border-right-clip", "declarations/border-right-color", "declarations/border-right-radius", "declarations/border-right-style", "declarations/border-right-width", "declarations/border-shape", "declarations/border-spacing", "declarations/border-start-end-radius", "declarations/border-start-start-radius", "declarations/border-style", "declarations/border-top", "declarations/border-top-clip", "declarations/border-top-color", "declarations/border-top-left-radius", "declarations/border-top-radius", "declarations/border-top-right-radius", "declarations/border-top-style", "declarations/border-top-width", "declarations/border-width", "declarations/bottom", "declarations/box-align", "declarations/box-decoration-break", "declarations/box-direction", "declarations/box-flex", "declarations/box-flex-group", "declarations/box-lines", "declarations/box-ordinal-group", "declarations/box-orient", "declarations/box-pack", "declarations/box-shadow", "declarations/box-shadow-blur", "declarations/box-shadow-color", "declarations/box-shadow-offset", "declarations/box-shadow-position", "declarations/box-shadow-spread", "declarations/box-sizing", "declarations/box-snap", "declarations/break-after", "declarations/break-before", "declarations/break-inside", "declarations/caption-side", "declarations/caret", "declarations/caret-animation", "declarations/caret-color", "declarations/caret-shape", "declarations/clear", "declarations/clip", "declarations/clip-path", "declarations/clip-rule", "declarations/color", "declarations/color-adjust", "declarations/color-interpolation", "declarations/color-interpolation-filters", "declarations/color-scheme", "declarations/column-count", "declarations/column-fill", "declarations/column-gap", "declarations/column-height", "declarations/column-rule", "declarations/column-rule-break", "declarations/column-rule-color", "declarations/column-rule-inset", "declarations/column-rule-inset-cap", "declarations/column-rule-inset-cap-end", "declarations/column-rule-inset-cap-start", "declarations/column-rule-inset-end", "declarations/column-rule-inset-junction", "declarations/column-rule-inset-junction-end", "declarations/column-rule-inset-junction-start", "declarations/column-rule-inset-start", "declarations/column-rule-style", "declarations/column-rule-visibility-items", "declarations/column-rule-width", "declarations/column-span", "declarations/column-width", "declarations/column-wrap", "declarations/columns", "declarations/composes", "declarations/contain", "declarations/contain-intrinsic-block-size", "declarations/contain-intrinsic-height", "declarations/contain-intrinsic-inline-size", "declarations/contain-intrinsic-size", "declarations/contain-intrinsic-width", "declarations/container", "declarations/container-name", "declarations/container-type", "declarations/content", "declarations/content-visibility", "declarations/continue", "declarations/copy-into", "declarations/corner", "declarations/corner-block-end", "declarations/corner-block-end-shape", "declarations/corner-block-start", "declarations/corner-block-start-shape", "declarations/corner-bottom", "declarations/corner-bottom-left", "declarations/corner-bottom-left-shape", "declarations/corner-bottom-right", "declarations/corner-bottom-right-shape", "declarations/corner-bottom-shape", "declarations/corner-end-end", "declarations/corner-end-end-shape", "declarations/corner-end-start", "declarations/corner-end-start-shape", "declarations/corner-inline-end", "declarations/corner-inline-end-shape", "declarations/corner-inline-start", "declarations/corner-inline-start-shape", "declarations/corner-left", "declarations/corner-left-shape", "declarations/corner-right", "declarations/corner-right-shape", "declarations/corner-shape", "declarations/corner-start-end", "declarations/corner-start-end-shape", "declarations/corner-start-start", "declarations/corner-start-start-shape", "declarations/corner-top", "declarations/corner-top-left", "declarations/corner-top-left-shape", "declarations/corner-top-right", "declarations/corner-top-right-shape", "declarations/corner-top-shape", "declarations/counter-increment", "declarations/counter-reset", "declarations/counter-set", "declarations/cue", "declarations/cue-after", "declarations/cue-before", "declarations/cursor", "declarations/cx", "declarations/cy", "declarations/d", "declarations/direction", "declarations/display", "declarations/display-visibility", "declarations/dominant-baseline", "declarations/dynamic-range-limit", "declarations/empty-cells", "declarations/environment", "declarations/environment-intensity", "declarations/environment-map", "declarations/environment-rotate", "declarations/event-trigger", "declarations/event-trigger-name", "declarations/event-trigger-source", "declarations/field-sizing", "declarations/fill", "declarations/fill-break", "declarations/fill-color", "declarations/fill-image", "declarations/fill-opacity", "declarations/fill-origin", "declarations/fill-position", "declarations/fill-repeat", "declarations/fill-rule", "declarations/fill-size", "declarations/filter", "declarations/fit-tolerance", "declarations/flex", "declarations/flex-basis", "declarations/flex-direction", "declarations/flex-flow", "declarations/flex-grow", "declarations/flex-line-count", "declarations/flex-shrink", "declarations/flex-wrap", "declarations/float", "declarations/float-defer", "declarations/float-offset", "declarations/float-reference", "declarations/flood-color", "declarations/flood-opacity", "declarations/flow-from", "declarations/flow-into", "declarations/font", "declarations/font-family", "declarations/font-feature-settings", "declarations/font-kerning", "declarations/font-language-override", "declarations/font-optical-sizing", "declarations/font-palette", "declarations/font-size", "declarations/font-size-adjust", "declarations/font-smooth", "declarations/font-style", "declarations/font-synthesis", "declarations/font-synthesis-position", "declarations/font-synthesis-small-caps", "declarations/font-synthesis-style", "declarations/font-synthesis-weight", "declarations/font-variant", "declarations/font-variant-alternates", "declarations/font-variant-caps", "declarations/font-variant-east-asian", "declarations/font-variant-emoji", "declarations/font-variant-ligatures", "declarations/font-variant-numeric", "declarations/font-variant-position", "declarations/font-variation-settings", "declarations/font-weight", "declarations/font-width", "declarations/footnote-display", "declarations/footnote-policy", "declarations/forced-color-adjust", "declarations/frame-sizing", "declarations/front-limit", "declarations/gap", "declarations/glyph-orientation-horizontal", "declarations/glyph-orientation-vertical", "declarations/grid", "declarations/grid-area", "declarations/grid-auto-columns", "declarations/grid-auto-flow", "declarations/grid-auto-rows", "declarations/grid-column", "declarations/grid-column-end", "declarations/grid-column-start", "declarations/grid-row", "declarations/grid-row-end", "declarations/grid-row-start", "declarations/grid-template", "declarations/grid-template-areas", "declarations/grid-template-columns", "declarations/grid-template-rows", "declarations/hanging-punctuation", "declarations/height", "declarations/hyphenate-character", "declarations/hyphenate-limit-chars", "declarations/hyphenate-limit-last", "declarations/hyphenate-limit-lines", "declarations/hyphenate-limit-zone", "declarations/hyphens", "declarations/image-animation", "declarations/image-orientation", "declarations/image-rendering", "declarations/image-resolution", "declarations/ime-mode", "declarations/initial-letter", "declarations/initial-letter-align", "declarations/initial-letter-wrap", "declarations/inline-size", "declarations/inline-sizing", "declarations/input-security", "declarations/inset", "declarations/inset-back", "declarations/inset-block", "declarations/inset-block-end", "declarations/inset-block-start", "declarations/inset-bottom", "declarations/inset-front", "declarations/inset-inline", "declarations/inset-inline-end", "declarations/inset-inline-start", "declarations/inset-left", "declarations/inset-right", "declarations/inset-top", "declarations/interactivity", "declarations/interest-delay", "declarations/interest-delay-end", "declarations/interest-delay-start", "declarations/interpolate-size", "declarations/isolation", "declarations/justify-content", "declarations/justify-items", "declarations/justify-self", "declarations/justify-tracks", "declarations/kerning", "declarations/left", "declarations/letter-spacing", "declarations/lighting-color", "declarations/line-break", "declarations/line-clamp", "declarations/line-fit-edge", "declarations/line-grid", "declarations/line-height", "declarations/line-height-step", "declarations/line-padding", "declarations/line-snap", "declarations/link-parameters", "declarations/list-style", "declarations/list-style-image", "declarations/list-style-position", "declarations/list-style-type", "declarations/margin", "declarations/margin-block", "declarations/margin-block-end", "declarations/margin-block-start", "declarations/margin-bottom", "declarations/margin-break", "declarations/margin-inline", "declarations/margin-inline-end", "declarations/margin-inline-start", "declarations/margin-left", "declarations/margin-right", "declarations/margin-top", "declarations/margin-trim", "declarations/marker", "declarations/marker-end", "declarations/marker-mid", "declarations/marker-side", "declarations/marker-start", "declarations/mask", "declarations/mask-border", "declarations/mask-border-mode", "declarations/mask-border-outset", "declarations/mask-border-repeat", "declarations/mask-border-slice", "declarations/mask-border-source", "declarations/mask-border-width", "declarations/mask-clip", "declarations/mask-composite", "declarations/mask-image", "declarations/mask-mode", "declarations/mask-origin", "declarations/mask-position", "declarations/mask-repeat", "declarations/mask-size", "declarations/mask-type", "declarations/masonry-auto-flow", "declarations/math-depth", "declarations/math-shift", "declarations/math-style", "declarations/max-block-size", "declarations/max-height", "declarations/max-inline-size", "declarations/max-lines", "declarations/max-size", "declarations/max-width", "declarations/min-block-size", "declarations/min-height", "declarations/min-inline-size", "declarations/min-intrinsic-sizing", "declarations/min-size", "declarations/min-width", "declarations/mix-blend-mode", "declarations/nav-down", "declarations/nav-left", "declarations/nav-right", "declarations/nav-up", "declarations/object-fit", "declarations/object-position", "declarations/object-view-box", "declarations/offset", "declarations/offset-anchor", "declarations/offset-distance", "declarations/offset-path", "declarations/offset-position", "declarations/offset-rotate", "declarations/opacity", "declarations/order", "declarations/orphans", "declarations/outline", "declarations/outline-color", "declarations/outline-offset", "declarations/outline-style", "declarations/outline-width", "declarations/overflow", "declarations/overflow-anchor", "declarations/overflow-block", "declarations/overflow-clip-box", "declarations/overflow-clip-margin", "declarations/overflow-clip-margin-block", "declarations/overflow-clip-margin-block-end", "declarations/overflow-clip-margin-block-start", "declarations/overflow-clip-margin-bottom", "declarations/overflow-clip-margin-inline", "declarations/overflow-clip-margin-inline-end", "declarations/overflow-clip-margin-inline-start", "declarations/overflow-clip-margin-left", "declarations/overflow-clip-margin-right", "declarations/overflow-clip-margin-top", "declarations/overflow-inline", "declarations/overflow-wrap", "declarations/overflow-x", "declarations/overflow-y", "declarations/overlay", "declarations/overscroll-behavior", "declarations/overscroll-behavior-block", "declarations/overscroll-behavior-inline", "declarations/overscroll-behavior-x", "declarations/overscroll-behavior-y", "declarations/overscroll-container-type", "declarations/padding", "declarations/padding-block", "declarations/padding-block-end", "declarations/padding-block-start", "declarations/padding-bottom", "declarations/padding-inline", "declarations/padding-inline-end", "declarations/padding-inline-start", "declarations/padding-left", "declarations/padding-right", "declarations/padding-top", "declarations/page", "declarations/page-break-after", "declarations/page-break-before", "declarations/page-break-inside", "declarations/paint-order", "declarations/path-length", "declarations/pause", "declarations/pause-after", "declarations/pause-before", "declarations/perspective", "declarations/perspective-origin", "declarations/place-content", "declarations/place-items", "declarations/place-self", "declarations/pointer-events", "declarations/pointer-timeline", "declarations/pointer-timeline-axis", "declarations/pointer-timeline-name", "declarations/portal-action", "declarations/portal-stage", "declarations/portal-transform", "declarations/position", "declarations/position-anchor", "declarations/position-area", "declarations/position-context", "declarations/position-try", "declarations/position-try-fallbacks", "declarations/position-try-options", "declarations/position-try-order", "declarations/position-visibility", "declarations/print-color-adjust", "declarations/quotes", "declarations/r", "declarations/reading-flow", "declarations/reading-order", "declarations/region-fragment", "declarations/resize", "declarations/rest", "declarations/rest-after", "declarations/rest-before", "declarations/right", "declarations/rotate", "declarations/row-gap", "declarations/row-rule", "declarations/row-rule-break", "declarations/row-rule-color", "declarations/row-rule-inset", "declarations/row-rule-inset-cap", "declarations/row-rule-inset-cap-end", "declarations/row-rule-inset-cap-start", "declarations/row-rule-inset-end", "declarations/row-rule-inset-junction", "declarations/row-rule-inset-junction-end", "declarations/row-rule-inset-junction-start", "declarations/row-rule-inset-start", "declarations/row-rule-style", "declarations/row-rule-visibility-items", "declarations/row-rule-width", "declarations/ruby-align", "declarations/ruby-merge", "declarations/ruby-overhang", "declarations/ruby-position", "declarations/rule", "declarations/rule-break", "declarations/rule-color", "declarations/rule-inset", "declarations/rule-inset-cap", "declarations/rule-inset-end", "declarations/rule-inset-junction", "declarations/rule-inset-start", "declarations/rule-overlap", "declarations/rule-style", "declarations/rule-visibility-items", "declarations/rule-width", "declarations/rx", "declarations/ry", "declarations/scale", "declarations/scroll-axis-lock", "declarations/scroll-behavior", "declarations/scroll-initial-target", "declarations/scroll-margin", "declarations/scroll-margin-block", "declarations/scroll-margin-block-end", "declarations/scroll-margin-block-start", "declarations/scroll-margin-bottom", "declarations/scroll-margin-inline", "declarations/scroll-margin-inline-end", "declarations/scroll-margin-inline-start", "declarations/scroll-margin-left", "declarations/scroll-margin-right", "declarations/scroll-margin-top", "declarations/scroll-marker-group", "declarations/scroll-padding", "declarations/scroll-padding-block", "declarations/scroll-padding-block-end", "declarations/scroll-padding-block-start", "declarations/scroll-padding-bottom", "declarations/scroll-padding-inline", "declarations/scroll-padding-inline-end", "declarations/scroll-padding-inline-start", "declarations/scroll-padding-left", "declarations/scroll-padding-right", "declarations/scroll-padding-top", "declarations/scroll-snap-align", "declarations/scroll-snap-coordinate", "declarations/scroll-snap-destination", "declarations/scroll-snap-points-x", "declarations/scroll-snap-points-y", "declarations/scroll-snap-stop", "declarations/scroll-snap-type", "declarations/scroll-snap-type-x", "declarations/scroll-snap-type-y", "declarations/scroll-target-group", "declarations/scroll-timeline", "declarations/scroll-timeline-axis", "declarations/scroll-timeline-name", "declarations/scrollbar-color", "declarations/scrollbar-gutter", "declarations/scrollbar-width", "declarations/shape-image-threshold", "declarations/shape-inside", "declarations/shape-margin", "declarations/shape-outside", "declarations/shape-padding", "declarations/shape-rendering", "declarations/size", "declarations/slider-orientation", "declarations/spatial", "declarations/spatial-navigation-action", "declarations/spatial-navigation-contain", "declarations/spatial-navigation-function", "declarations/speak", "declarations/speak-as", "declarations/stop-color", "declarations/stop-opacity", "declarations/string-set", "declarations/stroke", "declarations/stroke-align", "declarations/stroke-alignment", "declarations/stroke-break", "declarations/stroke-color", "declarations/stroke-dash-corner", "declarations/stroke-dash-justify", "declarations/stroke-dashadjust", "declarations/stroke-dasharray", "declarations/stroke-dashcorner", "declarations/stroke-dashoffset", "declarations/stroke-image", "declarations/stroke-linecap", "declarations/stroke-linejoin", "declarations/stroke-miterlimit", "declarations/stroke-opacity", "declarations/stroke-origin", "declarations/stroke-position", "declarations/stroke-repeat", "declarations/stroke-size", "declarations/stroke-width", "declarations/tab-size", "declarations/table-layout", "declarations/text-align", "declarations/text-align-all", "declarations/text-align-last", "declarations/text-anchor", "declarations/text-autospace", "declarations/text-autospace-size", "declarations/text-box", "declarations/text-box-edge", "declarations/text-box-trim", "declarations/text-combine-upright", "declarations/text-decoration", "declarations/text-decoration-color", "declarations/text-decoration-inset", "declarations/text-decoration-line", "declarations/text-decoration-skip", "declarations/text-decoration-skip-box", "declarations/text-decoration-skip-ink", "declarations/text-decoration-skip-self", "declarations/text-decoration-skip-spaces", "declarations/text-decoration-style", "declarations/text-decoration-thickness", "declarations/text-emphasis", "declarations/text-emphasis-color", "declarations/text-emphasis-position", "declarations/text-emphasis-skip", "declarations/text-emphasis-style", "declarations/text-fit", "declarations/text-group-align", "declarations/text-indent", "declarations/text-justify", "declarations/text-orientation", "declarations/text-overflow", "declarations/text-rendering", "declarations/text-shadow", "declarations/text-size-adjust", "declarations/text-spacing", "declarations/text-spacing-trim", "declarations/text-transform", "declarations/text-underline-offset", "declarations/text-underline-position", "declarations/text-wrap", "declarations/text-wrap-mode", "declarations/text-wrap-style", "declarations/timeline-scope", "declarations/timeline-trigger", "declarations/timeline-trigger-activation-range", "declarations/timeline-trigger-activation-range-end", "declarations/timeline-trigger-activation-range-start", "declarations/timeline-trigger-active-range", "declarations/timeline-trigger-active-range-end", "declarations/timeline-trigger-active-range-start", "declarations/timeline-trigger-name", "declarations/timeline-trigger-range", "declarations/timeline-trigger-source", "declarations/top", "declarations/touch-action", "declarations/transform", "declarations/transform-box", "declarations/transform-origin", "declarations/transform-style", "declarations/transition", "declarations/transition-behavior", "declarations/transition-delay", "declarations/transition-duration", "declarations/transition-property", "declarations/transition-timing-function", "declarations/translate", "declarations/trigger-scope", "declarations/unicode-bidi", "declarations/user-select", "declarations/vector-effect", "declarations/vertical-align", "declarations/view-timeline", "declarations/view-timeline-axis", "declarations/view-timeline-inset", "declarations/view-timeline-name", "declarations/view-transition-class", "declarations/view-transition-group", "declarations/view-transition-name", "declarations/view-transition-scope", "declarations/visibility", "declarations/voice-balance", "declarations/voice-duration", "declarations/voice-family", "declarations/voice-pitch", "declarations/voice-range", "declarations/voice-rate", "declarations/voice-stress", "declarations/voice-volume", "declarations/white-space", "declarations/white-space-collapse", "declarations/white-space-trim", "declarations/widows", "declarations/width", "declarations/will-change", "declarations/window-drag", "declarations/word-break", "declarations/word-space-transform", "declarations/word-spacing", "declarations/wrap-after", "declarations/wrap-before", "declarations/wrap-flow", "declarations/wrap-inside", "declarations/wrap-through", "declarations/writing-mode", "declarations/x", "declarations/y", "declarations/z-align-items", "declarations/z-align-self", "declarations/z-index", "declarations/zoom", "syntaxes/-legacy-gradient", "syntaxes/-legacy-linear-gradient", "syntaxes/-legacy-linear-gradient-arguments", "syntaxes/-legacy-radial-gradient", "syntaxes/-legacy-radial-gradient-arguments", "syntaxes/-legacy-radial-gradient-shape", "syntaxes/-legacy-radial-gradient-size", "syntaxes/-legacy-repeating-linear-gradient", "syntaxes/-legacy-repeating-radial-gradient", "syntaxes/-ms-filter-function", "syntaxes/-ms-filter-function-legacy", "syntaxes/-ms-filter-function-list", "syntaxes/-ms-filter-function-progid", "syntaxes/-non-standard-color", "syntaxes/-non-standard-display", "syntaxes/-non-standard-font", "syntaxes/-non-standard-generic-family", "syntaxes/-non-standard-image-rendering", "syntaxes/-non-standard-overflow", "syntaxes/-non-standard-size", "syntaxes/-non-standard-text-align", "syntaxes/-webkit-gradient()", "syntaxes/-webkit-gradient-color-stop", "syntaxes/-webkit-gradient-point", "syntaxes/-webkit-gradient-radius", "syntaxes/-webkit-gradient-type", "syntaxes/-webkit-mask-box-repeat", "syntaxes/abs()", "syntaxes/acos()", "syntaxes/age", "syntaxes/alpha()", "syntaxes/anchor()", "syntaxes/anchor-size()", "syntaxes/animation-action", "syntaxes/asin()", "syntaxes/at-rule()", "syntaxes/atan()", "syntaxes/atan2()", "syntaxes/attr()", "syntaxes/attr-fallback", "syntaxes/blur()", "syntaxes/bottom", "syntaxes/brightness()", "syntaxes/calc()", "syntaxes/calc-interpolate()", "syntaxes/calc-mix()", "syntaxes/calc-size()", "syntaxes/change()", "syntaxes/circle()", "syntaxes/clamp()", "syntaxes/click()", "syntaxes/color()", "syntaxes/color-interpolate()", "syntaxes/color-layers()", "syntaxes/color-mix()", "syntaxes/composes-selector", "syntaxes/composite-style", "syntaxes/conic-gradient()", "syntaxes/content()", "syntaxes/contrast()", "syntaxes/contrast-color()", "syntaxes/control-value()", "syntaxes/cos()", "syntaxes/counter()", "syntaxes/counters()", "syntaxes/cross-fade()", "syntaxes/cubic-bezier()", "syntaxes/cycle()", "syntaxes/dblclick()", "syntaxes/declaration", "syntaxes/declaration-list", "syntaxes/device-cmyk()", "syntaxes/drop-shadow()", "syntaxes/dynamic-range-limit-mix()", "syntaxes/element()", "syntaxes/ellipse()", "syntaxes/env()", "syntaxes/exp()", "syntaxes/fade()", "syntaxes/family-name", "syntaxes/filter()", "syntaxes/first-valid()", "syntaxes/fit-content()", "syntaxes/focusin()", "syntaxes/focusout()", "syntaxes/font-feature-custom-ident", "syntaxes/font-feature-custom-ident-character-variant", "syntaxes/font-feature-custom-ident-list", "syntaxes/font-format()", "syntaxes/font-format-values", "syntaxes/font-src-list", "syntaxes/font-tech()", "syntaxes/font-tech-patch-values", "syntaxes/forgiving-relative-selector-list", "syntaxes/forgiving-selector-list", "syntaxes/function-name", "syntaxes/gender", "syntaxes/generic-complete", "syntaxes/generic-family", "syntaxes/generic-incomplete", "syntaxes/generic-script-specific", "syntaxes/grayscale()", "syntaxes/hdr-color()", "syntaxes/hsl()", "syntaxes/hsla()", "syntaxes/hue-rotate()", "syntaxes/hwb()", "syntaxes/hypot()", "syntaxes/ictcp()", "syntaxes/id", "syntaxes/ident()", "syntaxes/if()", "syntaxes/image()", "syntaxes/image-set()", "syntaxes/inherit()", "syntaxes/input()", "syntaxes/inset()", "syntaxes/inset-area", "syntaxes/interpolate()", "syntaxes/intrinsic-size-keyword", "syntaxes/invert()", "syntaxes/jzazbz()", "syntaxes/jzczhz()", "syntaxes/keyframe-selectors", "syntaxes/keypress()", "syntaxes/lab()", "syntaxes/lch()", "syntaxes/leader()", "syntaxes/left", "syntaxes/level", "syntaxes/light-dark()", "syntaxes/linear()", "syntaxes/linear-gradient()", "syntaxes/log()", "syntaxes/matrix()", "syntaxes/matrix3d()", "syntaxes/max()", "syntaxes/media()", "syntaxes/media-query-list", "syntaxes/min()", "syntaxes/minmax()", "syntaxes/mod()", "syntaxes/named-feature()", "syntaxes/number-one-or-greater", "syntaxes/number-zero-one", "syntaxes/oklab()", "syntaxes/oklch()", "syntaxes/opacity()", "syntaxes/outline-radius", "syntaxes/paint()", "syntaxes/palette-mix()", "syntaxes/param()", "syntaxes/path()", "syntaxes/perspective()", "syntaxes/pointer()", "syntaxes/pointerdown()", "syntaxes/pointerenter()", "syntaxes/pointerleave()", "syntaxes/pointerup()", "syntaxes/polygon()", "syntaxes/pow()", "syntaxes/progress()", "syntaxes/radial-gradient()", "syntaxes/random()", "syntaxes/random-item()", "syntaxes/ray()", "syntaxes/rect()", "syntaxes/relative-hsl-component", "syntaxes/relative-hwb-component", "syntaxes/relative-lab-component", "syntaxes/relative-lch-component", "syntaxes/relative-rgb-component", "syntaxes/rem()", "syntaxes/repeating-conic-gradient()", "syntaxes/repeating-linear-gradient()", "syntaxes/repeating-radial-gradient()", "syntaxes/rgb()", "syntaxes/rgba()", "syntaxes/right", "syntaxes/rotate()", "syntaxes/rotate3d()", "syntaxes/rotateX()", "syntaxes/rotateY()", "syntaxes/rotateZ()", "syntaxes/round()", "syntaxes/running()", "syntaxes/saturate()", "syntaxes/scale()", "syntaxes/scale3d()", "syntaxes/scaleX()", "syntaxes/scaleY()", "syntaxes/scaleZ()", "syntaxes/scroll()", "syntaxes/scroll-state()", "syntaxes/scroll-state-feature", "syntaxes/scroll-state-feature-boolean", "syntaxes/scroll-state-feature-plain", "syntaxes/scroll-state-feature-scrollable", "syntaxes/scroll-state-feature-scrolled", "syntaxes/scroll-state-feature-snapped", "syntaxes/scroll-state-feature-stuck", "syntaxes/selector()", "syntaxes/sepia()", "syntaxes/shape()", "syntaxes/sibling-count()", "syntaxes/sibling-index()", "syntaxes/sign()", "syntaxes/sin()", "syntaxes/size-feature", "syntaxes/size-keyword", "syntaxes/skew()", "syntaxes/skewX()", "syntaxes/skewY()", "syntaxes/snap-block()", "syntaxes/snap-inline()", "syntaxes/sqrt()", "syntaxes/src()", "syntaxes/steps()", "syntaxes/string()", "syntaxes/stripes()", "syntaxes/style-condition", "syntaxes/style-feature-name", "syntaxes/superellipse()", "syntaxes/supports()", "syntaxes/supports-condition-name", "syntaxes/svg-length", "syntaxes/svg-writing-mode", "syntaxes/symbols()", "syntaxes/tan()", "syntaxes/target-counter()", "syntaxes/target-counters()", "syntaxes/target-name", "syntaxes/target-text()", "syntaxes/timeline-range-center-subject", "syntaxes/timeline-range-name", "syntaxes/top", "syntaxes/transform-interpolate()", "syntaxes/transform-mix()", "syntaxes/translate()", "syntaxes/translate3d()", "syntaxes/translateX()", "syntaxes/translateY()", "syntaxes/translateZ()", "syntaxes/type()", "syntaxes/url()", "syntaxes/url-modifier", "syntaxes/url-pattern()", "syntaxes/url-set", "syntaxes/var()", "syntaxes/view()", "syntaxes/voice-family-name", "syntaxes/whole-value", "syntaxes/x", "syntaxes/xywh()", "syntaxes/y", "types/a-n-plus-b", "types/absolute-size", "types/alpha-value", "types/alt-text", "types/anchor-name", "types/anchor-side", "types/anchor-size", "types/anchored-in-parens", "types/anchored-query", "types/angle-percentage", "types/angular-color-hint", "types/angular-color-stop", "types/angular-color-stop-list", "types/animateable-feature", "types/arc-command", "types/arc-size", "types/arc-sweep", "types/attachment", "types/attr-args", "types/attr-matcher", "types/attr-modifier", "types/attr-name", "types/attr-type", "types/attr-unit", "types/attribute-selector", "types/auto-line-color-list", "types/auto-line-style-list", "types/auto-line-width-list", "types/auto-repeat", "types/auto-repeat-line-color", "types/auto-repeat-line-style", "types/auto-repeat-line-width", "types/auto-track-list", "types/autospace", "types/axis", "types/base-descriptor", "types/baseline-metric", "types/baseline-position", "types/basic-shape", "types/basic-shape-rect", "types/bg-clip", "types/bg-image", "types/bg-layer", "types/bg-position", "types/bg-size", "types/blend-mode", "types/boolean-expr", "types/border-radius", "types/box-size", "types/calc-keyword", "types/calc-product", "types/calc-size-basis", "types/calc-sum", "types/calc-value", "types/cf-image", "types/class-selector", "types/clip-source", "types/cmyk-component", "types/color", "types/color-base", "types/color-font-tech", "types/color-function", "types/color-interpolation-method", "types/color-space", "types/color-stop", "types/color-stop-angle", "types/color-stop-length", "types/color-stop-list", "types/color-stripe", "types/colorspace-params", "types/combinator", "types/command-end-point", "types/common-lig-values", "types/compat-auto", "types/compat-special", "types/complex-real-selector", "types/complex-real-selector-list", "types/complex-selector", "types/complex-selector-list", "types/complex-selector-unit", "types/composite-mode", "types/compositing-operator", "types/compound-selector", "types/compound-selector-list", "types/conic-gradient-syntax", "types/container-condition", "types/container-name", "types/container-query", "types/container-query-list", "types/content-distribution", "types/content-level", "types/content-list", "types/content-position", "types/content-replacement", "types/contextual-alt-values", "types/control-point", "types/coord-box", "types/coordinate-pair", "types/corner-shape-value", "types/counter", "types/counter-name", "types/counter-style", "types/counter-style-name", "types/cross-origin-modifier", "types/css-type", "types/cubic-bezier-easing-function", "types/cursor-image", "types/cursor-predefined", "types/curve-command", "types/custom-arg", "types/custom-color-space", "types/custom-params", "types/custom-selector", "types/dasharray", "types/dashndashdigit-ident", "types/default-value", "types/deprecated-color", "types/discretionary-lig-values", "types/display-box", "types/display-inside", "types/display-internal", "types/display-legacy", "types/display-listitem", "types/display-outside", "types/easing-function", "types/east-asian-variant-values", "types/east-asian-width-values", "types/env-args", "types/event-function", "types/explicit-track-list", "types/feature-tag-value", "types/filter-function", "types/filter-value-list", "types/final-bg-layer", "types/fixed-breadth", "types/fixed-repeat", "types/fixed-size", "types/font-family-name", "types/font-feature-index", "types/font-feature-value-name", "types/font-features-tech", "types/font-format", "types/font-src", "types/font-tech", "types/font-variant-css2", "types/font-weight-absolute", "types/font-width-css3", "types/form-control-identifier", "types/frequency-percentage", "types/function-parameter", "types/gap-auto-repeat-rule", "types/gap-auto-rule-list", "types/gap-repeat-rule", "types/gap-rule", "types/gap-rule-list", "types/gap-rule-or-repeat", "types/general-enclosed", "types/generic-font-complete", "types/generic-font-family", "types/generic-font-incomplete", "types/generic-font-script-specific", "types/generic-voice", "types/geometry-box", "types/gradient", "types/grid-line", "types/highlight-name-selector", "types/historical-lig-values", "types/horizontal-line-command", "types/hue", "types/hue-interpolation-method", "types/id-selector", "types/ident-arg", "types/ident-args", "types/if-args", "types/if-args-branch", "types/if-branch", "types/if-condition", "types/if-test", "types/image", "types/image-1D", "types/image-set-option", "types/image-src", "types/image-tags", "types/import-conditions", "types/inflexible-breadth", "types/inherit-args", "types/init-descriptor", "types/init-descriptor-name", "types/input-position", "types/inset-value", "types/integer", "types/integrity-modifier", "types/isolation-mode", "types/keyframe-block", "types/keyframe-selector", "types/keyframes-name", "types/layer-name", "types/layout-box", "types/leader-type", "types/legacy-border-radius-syntax", "types/legacy-device-cmyk-syntax", "types/legacy-hsl-syntax", "types/legacy-hsla-syntax", "types/legacy-pseudo-element-selector", "types/legacy-rgb-syntax", "types/legacy-rgba-syntax", "types/length-percentage", "types/light-dark-color", "types/light-dark-image", "types/line-color-list", "types/line-color-or-repeat", "types/line-command", "types/line-name-list", "types/line-names", "types/line-style", "types/line-style-list", "types/line-style-or-repeat", "types/line-width", "types/line-width-list", "types/line-width-or-repeat", "types/linear-color-hint", "types/linear-color-stop", "types/linear-easing-function", "types/linear-gradient-syntax", "types/location-descriptor", "types/location-name", "types/location-rule", "types/marker-ref", "types/mask-layer", "types/mask-reference", "types/mask-source", "types/masking-mode", "types/media-and", "types/media-condition", "types/media-condition-without-or", "types/media-feature", "types/media-import-condition", "types/media-in-parens", "types/media-not", "types/media-or", "types/media-query", "types/media-type", "types/mf-boolean", "types/mf-comparison", "types/mf-eq", "types/mf-gt", "types/mf-lt", "types/mf-name", "types/mf-plain", "types/mf-range", "types/mf-value", "types/modern-device-cmyk-syntax", "types/modern-hsl-syntax", "types/modern-hsla-syntax", "types/modern-rgb-syntax", "types/modern-rgba-syntax", "types/move-command", "types/mq-boolean", "types/n-dimension", "types/name-repeat", "types/named-color", "types/namespace-prefix", "types/navigation-condition", "types/navigation-in-parens", "types/navigation-location", "types/navigation-location-between-test", "types/navigation-location-test", "types/navigation-phase-keyword", "types/navigation-phase-test", "types/navigation-relation", "types/navigation-test", "types/navigation-type-keyword", "types/navigation-type-test", "types/ndash-dimension", "types/ndashdigit-dimension", "types/ndashdigit-ident", "types/ns-prefix", "types/number-optional-number", "types/numeric-figure-values", "types/numeric-fraction-values", "types/numeric-spacing-values", "types/offset-path", "types/opacity-value", "types/opentype-tag", "types/outline-line-style", "types/overflow-position", "types/page-selector", "types/page-selector-list", "types/page-size", "types/paint", "types/paint-box", "types/palette-identifier", "types/param-spec", "types/pattern-descriptor", "types/pointer-axis", "types/pointer-source", "types/points", "types/polar-color-space", "types/position", "types/position-area", "types/position-area-query", "types/position-four", "types/position-one", "types/position-three", "types/position-two", "types/predefined-rgb", "types/predefined-rgb-params", "types/progress-source", "types/pseudo-class-selector", "types/pseudo-compound-selector", "types/pseudo-element-selector", "types/pseudo-page", "types/pt-class-selector", "types/pt-name-and-class-selector", "types/pt-name-selector", "types/query-in-parens", "types/quote", "types/radial-extent", "types/radial-gradient-syntax", "types/radial-shape", "types/radial-size", "types/random-cache-key", "types/random-item-args", "types/random-key", "types/random-ua-ident", "types/ratio", "types/ray-size", "types/rectangular-color-space", "types/referrer-policy-modifier", "types/relative-control-point", "types/relative-real-selector", "types/relative-real-selector-list", "types/relative-selector", "types/relative-selector-list", "types/relative-size", "types/repeat-line-color", "types/repeat-line-style", "types/repeat-line-width", "types/repeat-style", "types/repetition", "types/request-url-modifier", "types/reversed-counter-name", "types/rounding-strategy", "types/scope-boundaries", "types/scope-end", "types/scope-start", "types/scroll-button-direction", "types/scroll-state-in-parens", "types/scroll-state-query", "types/scroller", "types/selector-list", "types/self-position", "types/shadow", "types/shape", "types/shape-box", "types/shape-command", "types/side-or-corner", "types/signed-integer", "types/signless-integer", "types/simple-selector", "types/simple-selector-list", "types/single-animation", "types/single-animation-composition", "types/single-animation-direction", "types/single-animation-fill-mode", "types/single-animation-iteration-count", "types/single-animation-play-state", "types/single-animation-timeline", "types/single-transition", "types/single-transition-property", "types/slash-separated-border-radius-syntax", "types/smooth-command", "types/source-size", "types/source-size-list", "types/source-size-value", "types/spacing-trim", "types/spread-shadow", "types/step-easing-function", "types/step-position", "types/style-feature", "types/style-feature-boolean", "types/style-feature-plain", "types/style-in-parens", "types/style-query", "types/style-range", "types/style-range-value", "types/subclass-selector", "types/supports-at-rule-fn", "types/supports-condition", "types/supports-decl", "types/supports-env-fn", "types/supports-feature", "types/supports-font-format-fn", "types/supports-font-tech-fn", "types/supports-import-condition", "types/supports-in-parens", "types/supports-named-feature-fn", "types/supports-selector-fn", "types/svg-paint", "types/symbol", "types/symbolic-glyph", "types/symbols-type", "types/syntax", "types/syntax-combinator", "types/syntax-component", "types/syntax-multiplier", "types/syntax-single-component", "types/syntax-string", "types/syntax-type-name", "types/system-color", "types/system-font-family-name", "types/target", "types/target-contrast", "types/text-edge", "types/time-percentage", "types/track-breadth", "types/track-list", "types/track-repeat", "types/track-size", "types/transform-function", "types/transform-list", "types/transition-behavior-value", "types/try-size", "types/try-tactic", "types/type", "types/type-selector", "types/url", "types/var-args", "types/vertical-line-command", "types/view-transition-type", "types/visual-box", "types/wcag2", "types/wq-name", "types/xyz-params", "types/xyz-space"];
+    const keys = ["declarations/-moz-appearance", "declarations/-moz-background-clip", "declarations/-moz-binding", "declarations/-moz-border-bottom-colors", "declarations/-moz-border-left-colors", "declarations/-moz-border-radius-bottomleft", "declarations/-moz-border-radius-bottomright", "declarations/-moz-border-radius-topleft", "declarations/-moz-border-radius-topright", "declarations/-moz-border-right-colors", "declarations/-moz-border-top-colors", "declarations/-moz-context-properties", "declarations/-moz-control-character-visibility", "declarations/-moz-float-edge", "declarations/-moz-force-broken-image-icon", "declarations/-moz-orient", "declarations/-moz-osx-font-smoothing", "declarations/-moz-outline-radius", "declarations/-moz-outline-radius-bottomleft", "declarations/-moz-outline-radius-bottomright", "declarations/-moz-outline-radius-topleft", "declarations/-moz-outline-radius-topright", "declarations/-moz-padding-start", "declarations/-moz-stack-sizing", "declarations/-moz-text-blink", "declarations/-moz-user-focus", "declarations/-moz-user-input", "declarations/-moz-user-modify", "declarations/-moz-user-select", "declarations/-moz-window-dragging", "declarations/-moz-window-shadow", "declarations/-ms-accelerator", "declarations/-ms-block-progression", "declarations/-ms-content-zoom-chaining", "declarations/-ms-content-zoom-limit", "declarations/-ms-content-zoom-limit-max", "declarations/-ms-content-zoom-limit-min", "declarations/-ms-content-zoom-snap", "declarations/-ms-content-zoom-snap-points", "declarations/-ms-content-zoom-snap-type", "declarations/-ms-content-zooming", "declarations/-ms-filter", "declarations/-ms-flex-align", "declarations/-ms-flex-item-align", "declarations/-ms-flex-line-pack", "declarations/-ms-flex-negative", "declarations/-ms-flex-order", "declarations/-ms-flex-pack", "declarations/-ms-flex-positive", "declarations/-ms-flex-preferred-size", "declarations/-ms-flow-from", "declarations/-ms-flow-into", "declarations/-ms-grid-column-align", "declarations/-ms-grid-columns", "declarations/-ms-grid-row-align", "declarations/-ms-grid-rows", "declarations/-ms-high-contrast-adjust", "declarations/-ms-hyphenate-limit-chars", "declarations/-ms-hyphenate-limit-last", "declarations/-ms-hyphenate-limit-lines", "declarations/-ms-hyphenate-limit-zone", "declarations/-ms-ime-align", "declarations/-ms-interpolation-mode", "declarations/-ms-overflow-style", "declarations/-ms-scroll-chaining", "declarations/-ms-scroll-limit", "declarations/-ms-scroll-limit-x-max", "declarations/-ms-scroll-limit-x-min", "declarations/-ms-scroll-limit-y-max", "declarations/-ms-scroll-limit-y-min", "declarations/-ms-scroll-rails", "declarations/-ms-scroll-snap-points-x", "declarations/-ms-scroll-snap-points-y", "declarations/-ms-scroll-snap-type", "declarations/-ms-scroll-snap-x", "declarations/-ms-scroll-snap-y", "declarations/-ms-scroll-translation", "declarations/-ms-scrollbar-3dlight-color", "declarations/-ms-scrollbar-arrow-color", "declarations/-ms-scrollbar-base-color", "declarations/-ms-scrollbar-darkshadow-color", "declarations/-ms-scrollbar-face-color", "declarations/-ms-scrollbar-highlight-color", "declarations/-ms-scrollbar-shadow-color", "declarations/-ms-scrollbar-track-color", "declarations/-ms-text-autospace", "declarations/-ms-touch-select", "declarations/-ms-user-select", "declarations/-ms-wrap-flow", "declarations/-ms-wrap-margin", "declarations/-ms-wrap-through", "declarations/-webkit-appearance", "declarations/-webkit-background-clip", "declarations/-webkit-border-after", "declarations/-webkit-border-after-color", "declarations/-webkit-border-after-style", "declarations/-webkit-border-after-width", "declarations/-webkit-border-before", "declarations/-webkit-border-before-color", "declarations/-webkit-border-before-style", "declarations/-webkit-border-before-width", "declarations/-webkit-border-end", "declarations/-webkit-border-end-color", "declarations/-webkit-border-end-style", "declarations/-webkit-border-end-width", "declarations/-webkit-border-start", "declarations/-webkit-border-start-color", "declarations/-webkit-border-start-style", "declarations/-webkit-border-start-width", "declarations/-webkit-box-reflect", "declarations/-webkit-column-break-after", "declarations/-webkit-column-break-before", "declarations/-webkit-column-break-inside", "declarations/-webkit-font-smoothing", "declarations/-webkit-line-clamp", "declarations/-webkit-margin-end", "declarations/-webkit-mask", "declarations/-webkit-mask-attachment", "declarations/-webkit-mask-box-image", "declarations/-webkit-mask-clip", "declarations/-webkit-mask-composite", "declarations/-webkit-mask-origin", "declarations/-webkit-mask-position-x", "declarations/-webkit-mask-position-y", "declarations/-webkit-mask-repeat-x", "declarations/-webkit-mask-repeat-y", "declarations/-webkit-overflow-scrolling", "declarations/-webkit-print-color-adjust", "declarations/-webkit-tap-highlight-color", "declarations/-webkit-text-fill-color", "declarations/-webkit-text-security", "declarations/-webkit-text-stroke", "declarations/-webkit-text-stroke-color", "declarations/-webkit-text-stroke-width", "declarations/-webkit-touch-callout", "declarations/-webkit-user-drag", "declarations/-webkit-user-modify", "declarations/-webkit-user-select", "declarations/accent-color", "declarations/align-content", "declarations/align-items", "declarations/align-self", "declarations/align-tracks", "declarations/alignment-baseline", "declarations/all", "declarations/anchor-name", "declarations/anchor-scope", "declarations/animation", "declarations/animation-composition", "declarations/animation-delay", "declarations/animation-delay-end", "declarations/animation-delay-start", "declarations/animation-direction", "declarations/animation-duration", "declarations/animation-fill-mode", "declarations/animation-iteration-count", "declarations/animation-name", "declarations/animation-play-state", "declarations/animation-range", "declarations/animation-range-center", "declarations/animation-range-end", "declarations/animation-range-start", "declarations/animation-timeline", "declarations/animation-timing-function", "declarations/animation-trigger", "declarations/appearance", "declarations/aspect-ratio", "declarations/backdrop-filter", "declarations/backface-visibility", "declarations/background", "declarations/background-attachment", "declarations/background-blend-mode", "declarations/background-clip", "declarations/background-color", "declarations/background-image", "declarations/background-origin", "declarations/background-position", "declarations/background-position-block", "declarations/background-position-inline", "declarations/background-position-x", "declarations/background-position-y", "declarations/background-repeat", "declarations/background-repeat-block", "declarations/background-repeat-inline", "declarations/background-repeat-x", "declarations/background-repeat-y", "declarations/background-size", "declarations/baseline-shift", "declarations/baseline-source", "declarations/behavior", "declarations/block-ellipsis", "declarations/block-size", "declarations/block-step", "declarations/block-step-align", "declarations/block-step-insert", "declarations/block-step-round", "declarations/block-step-size", "declarations/bookmark-label", "declarations/bookmark-level", "declarations/bookmark-state", "declarations/border", "declarations/border-block", "declarations/border-block-clip", "declarations/border-block-color", "declarations/border-block-end", "declarations/border-block-end-clip", "declarations/border-block-end-color", "declarations/border-block-end-radius", "declarations/border-block-end-style", "declarations/border-block-end-width", "declarations/border-block-start", "declarations/border-block-start-clip", "declarations/border-block-start-color", "declarations/border-block-start-radius", "declarations/border-block-start-style", "declarations/border-block-start-width", "declarations/border-block-style", "declarations/border-block-width", "declarations/border-bottom", "declarations/border-bottom-clip", "declarations/border-bottom-color", "declarations/border-bottom-left-radius", "declarations/border-bottom-radius", "declarations/border-bottom-right-radius", "declarations/border-bottom-style", "declarations/border-bottom-width", "declarations/border-boundary", "declarations/border-clip", "declarations/border-collapse", "declarations/border-color", "declarations/border-end-end-radius", "declarations/border-end-start-radius", "declarations/border-image", "declarations/border-image-outset", "declarations/border-image-repeat", "declarations/border-image-slice", "declarations/border-image-source", "declarations/border-image-width", "declarations/border-inline", "declarations/border-inline-clip", "declarations/border-inline-color", "declarations/border-inline-end", "declarations/border-inline-end-clip", "declarations/border-inline-end-color", "declarations/border-inline-end-radius", "declarations/border-inline-end-style", "declarations/border-inline-end-width", "declarations/border-inline-start", "declarations/border-inline-start-clip", "declarations/border-inline-start-color", "declarations/border-inline-start-radius", "declarations/border-inline-start-style", "declarations/border-inline-start-width", "declarations/border-inline-style", "declarations/border-inline-width", "declarations/border-left", "declarations/border-left-clip", "declarations/border-left-color", "declarations/border-left-radius", "declarations/border-left-style", "declarations/border-left-width", "declarations/border-limit", "declarations/border-radius", "declarations/border-right", "declarations/border-right-clip", "declarations/border-right-color", "declarations/border-right-radius", "declarations/border-right-style", "declarations/border-right-width", "declarations/border-shape", "declarations/border-spacing", "declarations/border-start-end-radius", "declarations/border-start-start-radius", "declarations/border-style", "declarations/border-top", "declarations/border-top-clip", "declarations/border-top-color", "declarations/border-top-left-radius", "declarations/border-top-radius", "declarations/border-top-right-radius", "declarations/border-top-style", "declarations/border-top-width", "declarations/border-width", "declarations/bottom", "declarations/box-align", "declarations/box-decoration-break", "declarations/box-direction", "declarations/box-flex", "declarations/box-flex-group", "declarations/box-lines", "declarations/box-ordinal-group", "declarations/box-orient", "declarations/box-pack", "declarations/box-shadow", "declarations/box-shadow-blur", "declarations/box-shadow-color", "declarations/box-shadow-offset", "declarations/box-shadow-position", "declarations/box-shadow-spread", "declarations/box-sizing", "declarations/box-snap", "declarations/break-after", "declarations/break-before", "declarations/break-inside", "declarations/caption-side", "declarations/caret", "declarations/caret-animation", "declarations/caret-color", "declarations/caret-shape", "declarations/clear", "declarations/clip", "declarations/clip-path", "declarations/clip-rule", "declarations/color", "declarations/color-adjust", "declarations/color-interpolation", "declarations/color-interpolation-filters", "declarations/color-scheme", "declarations/column-count", "declarations/column-fill", "declarations/column-gap", "declarations/column-height", "declarations/column-rule", "declarations/column-rule-break", "declarations/column-rule-color", "declarations/column-rule-inset", "declarations/column-rule-inset-cap", "declarations/column-rule-inset-cap-end", "declarations/column-rule-inset-cap-start", "declarations/column-rule-inset-end", "declarations/column-rule-inset-junction", "declarations/column-rule-inset-junction-end", "declarations/column-rule-inset-junction-start", "declarations/column-rule-inset-start", "declarations/column-rule-style", "declarations/column-rule-visibility-items", "declarations/column-rule-width", "declarations/column-span", "declarations/column-width", "declarations/column-wrap", "declarations/columns", "declarations/composes", "declarations/contain", "declarations/contain-intrinsic-block-size", "declarations/contain-intrinsic-height", "declarations/contain-intrinsic-inline-size", "declarations/contain-intrinsic-size", "declarations/contain-intrinsic-width", "declarations/container", "declarations/container-name", "declarations/container-type", "declarations/content", "declarations/content-visibility", "declarations/continue", "declarations/copy-into", "declarations/corner", "declarations/corner-block-end", "declarations/corner-block-end-shape", "declarations/corner-block-start", "declarations/corner-block-start-shape", "declarations/corner-bottom", "declarations/corner-bottom-left", "declarations/corner-bottom-left-shape", "declarations/corner-bottom-right", "declarations/corner-bottom-right-shape", "declarations/corner-bottom-shape", "declarations/corner-end-end", "declarations/corner-end-end-shape", "declarations/corner-end-start", "declarations/corner-end-start-shape", "declarations/corner-inline-end", "declarations/corner-inline-end-shape", "declarations/corner-inline-start", "declarations/corner-inline-start-shape", "declarations/corner-left", "declarations/corner-left-shape", "declarations/corner-right", "declarations/corner-right-shape", "declarations/corner-shape", "declarations/corner-start-end", "declarations/corner-start-end-shape", "declarations/corner-start-start", "declarations/corner-start-start-shape", "declarations/corner-top", "declarations/corner-top-left", "declarations/corner-top-left-shape", "declarations/corner-top-right", "declarations/corner-top-right-shape", "declarations/corner-top-shape", "declarations/counter-increment", "declarations/counter-reset", "declarations/counter-set", "declarations/cue", "declarations/cue-after", "declarations/cue-before", "declarations/cursor", "declarations/cx", "declarations/cy", "declarations/d", "declarations/direction", "declarations/display", "declarations/display-visibility", "declarations/dominant-baseline", "declarations/dynamic-range-limit", "declarations/empty-cells", "declarations/environment", "declarations/environment-intensity", "declarations/environment-map", "declarations/environment-rotate", "declarations/event-trigger", "declarations/event-trigger-name", "declarations/event-trigger-source", "declarations/field-sizing", "declarations/fill", "declarations/fill-break", "declarations/fill-color", "declarations/fill-image", "declarations/fill-opacity", "declarations/fill-origin", "declarations/fill-position", "declarations/fill-repeat", "declarations/fill-rule", "declarations/fill-size", "declarations/filter", "declarations/fit-tolerance", "declarations/flex", "declarations/flex-basis", "declarations/flex-direction", "declarations/flex-flow", "declarations/flex-grow", "declarations/flex-line-count", "declarations/flex-shrink", "declarations/flex-wrap", "declarations/float", "declarations/float-defer", "declarations/float-offset", "declarations/float-reference", "declarations/flood-color", "declarations/flood-opacity", "declarations/flow-from", "declarations/flow-into", "declarations/font", "declarations/font-family", "declarations/font-feature-settings", "declarations/font-kerning", "declarations/font-language-override", "declarations/font-optical-sizing", "declarations/font-palette", "declarations/font-size", "declarations/font-size-adjust", "declarations/font-smooth", "declarations/font-style", "declarations/font-synthesis", "declarations/font-synthesis-position", "declarations/font-synthesis-small-caps", "declarations/font-synthesis-style", "declarations/font-synthesis-weight", "declarations/font-variant", "declarations/font-variant-alternates", "declarations/font-variant-caps", "declarations/font-variant-east-asian", "declarations/font-variant-emoji", "declarations/font-variant-ligatures", "declarations/font-variant-numeric", "declarations/font-variant-position", "declarations/font-variation-settings", "declarations/font-weight", "declarations/font-width", "declarations/footnote-display", "declarations/footnote-policy", "declarations/forced-color-adjust", "declarations/frame-sizing", "declarations/front-limit", "declarations/gap", "declarations/glyph-orientation-horizontal", "declarations/glyph-orientation-vertical", "declarations/grid", "declarations/grid-area", "declarations/grid-auto-columns", "declarations/grid-auto-flow", "declarations/grid-auto-rows", "declarations/grid-column", "declarations/grid-column-end", "declarations/grid-column-start", "declarations/grid-row", "declarations/grid-row-end", "declarations/grid-row-start", "declarations/grid-template", "declarations/grid-template-areas", "declarations/grid-template-columns", "declarations/grid-template-rows", "declarations/hanging-punctuation", "declarations/height", "declarations/hyphenate-character", "declarations/hyphenate-limit-chars", "declarations/hyphenate-limit-last", "declarations/hyphenate-limit-lines", "declarations/hyphenate-limit-zone", "declarations/hyphens", "declarations/image-animation", "declarations/image-orientation", "declarations/image-rendering", "declarations/image-resolution", "declarations/ime-mode", "declarations/initial-letter", "declarations/initial-letter-align", "declarations/initial-letter-wrap", "declarations/inline-size", "declarations/inline-sizing", "declarations/input-security", "declarations/inset", "declarations/inset-back", "declarations/inset-block", "declarations/inset-block-end", "declarations/inset-block-start", "declarations/inset-bottom", "declarations/inset-front", "declarations/inset-inline", "declarations/inset-inline-end", "declarations/inset-inline-start", "declarations/inset-left", "declarations/inset-right", "declarations/inset-top", "declarations/interactivity", "declarations/interest-delay", "declarations/interest-delay-end", "declarations/interest-delay-start", "declarations/interpolate-size", "declarations/isolation", "declarations/justify-content", "declarations/justify-items", "declarations/justify-self", "declarations/justify-tracks", "declarations/kerning", "declarations/left", "declarations/letter-spacing", "declarations/lighting-color", "declarations/line-break", "declarations/line-clamp", "declarations/line-fit-edge", "declarations/line-grid", "declarations/line-height", "declarations/line-height-step", "declarations/line-padding", "declarations/line-snap", "declarations/link-parameters", "declarations/list-style", "declarations/list-style-image", "declarations/list-style-position", "declarations/list-style-type", "declarations/margin", "declarations/margin-block", "declarations/margin-block-end", "declarations/margin-block-start", "declarations/margin-bottom", "declarations/margin-break", "declarations/margin-inline", "declarations/margin-inline-end", "declarations/margin-inline-start", "declarations/margin-left", "declarations/margin-right", "declarations/margin-top", "declarations/margin-trim", "declarations/marker", "declarations/marker-end", "declarations/marker-mid", "declarations/marker-side", "declarations/marker-start", "declarations/mask", "declarations/mask-border", "declarations/mask-border-mode", "declarations/mask-border-outset", "declarations/mask-border-repeat", "declarations/mask-border-slice", "declarations/mask-border-source", "declarations/mask-border-width", "declarations/mask-clip", "declarations/mask-composite", "declarations/mask-image", "declarations/mask-mode", "declarations/mask-origin", "declarations/mask-position", "declarations/mask-repeat", "declarations/mask-size", "declarations/mask-type", "declarations/masonry-auto-flow", "declarations/math-depth", "declarations/math-shift", "declarations/math-style", "declarations/max-block-size", "declarations/max-height", "declarations/max-inline-size", "declarations/max-lines", "declarations/max-size", "declarations/max-width", "declarations/min-block-size", "declarations/min-height", "declarations/min-inline-size", "declarations/min-intrinsic-sizing", "declarations/min-size", "declarations/min-width", "declarations/mix-blend-mode", "declarations/nav-down", "declarations/nav-left", "declarations/nav-right", "declarations/nav-up", "declarations/object-fit", "declarations/object-position", "declarations/object-view-box", "declarations/offset", "declarations/offset-anchor", "declarations/offset-distance", "declarations/offset-path", "declarations/offset-position", "declarations/offset-rotate", "declarations/opacity", "declarations/order", "declarations/orphans", "declarations/outline", "declarations/outline-color", "declarations/outline-offset", "declarations/outline-style", "declarations/outline-width", "declarations/overflow", "declarations/overflow-anchor", "declarations/overflow-block", "declarations/overflow-clip-box", "declarations/overflow-clip-margin", "declarations/overflow-clip-margin-block", "declarations/overflow-clip-margin-block-end", "declarations/overflow-clip-margin-block-start", "declarations/overflow-clip-margin-bottom", "declarations/overflow-clip-margin-inline", "declarations/overflow-clip-margin-inline-end", "declarations/overflow-clip-margin-inline-start", "declarations/overflow-clip-margin-left", "declarations/overflow-clip-margin-right", "declarations/overflow-clip-margin-top", "declarations/overflow-inline", "declarations/overflow-wrap", "declarations/overflow-x", "declarations/overflow-y", "declarations/overlay", "declarations/overscroll-behavior", "declarations/overscroll-behavior-block", "declarations/overscroll-behavior-inline", "declarations/overscroll-behavior-x", "declarations/overscroll-behavior-y", "declarations/overscroll-container-type", "declarations/padding", "declarations/padding-block", "declarations/padding-block-end", "declarations/padding-block-start", "declarations/padding-bottom", "declarations/padding-inline", "declarations/padding-inline-end", "declarations/padding-inline-start", "declarations/padding-left", "declarations/padding-right", "declarations/padding-top", "declarations/page", "declarations/page-break-after", "declarations/page-break-before", "declarations/page-break-inside", "declarations/paint-order", "declarations/path-length", "declarations/pause", "declarations/pause-after", "declarations/pause-before", "declarations/perspective", "declarations/perspective-origin", "declarations/place-content", "declarations/place-items", "declarations/place-self", "declarations/pointer-events", "declarations/pointer-timeline", "declarations/pointer-timeline-axis", "declarations/pointer-timeline-name", "declarations/portal-action", "declarations/portal-stage", "declarations/portal-transform", "declarations/position", "declarations/position-anchor", "declarations/position-area", "declarations/position-context", "declarations/position-try", "declarations/position-try-fallbacks", "declarations/position-try-options", "declarations/position-try-order", "declarations/position-visibility", "declarations/print-color-adjust", "declarations/quotes", "declarations/r", "declarations/reading-flow", "declarations/reading-order", "declarations/region-fragment", "declarations/resize", "declarations/rest", "declarations/rest-after", "declarations/rest-before", "declarations/right", "declarations/rotate", "declarations/row-gap", "declarations/row-rule", "declarations/row-rule-break", "declarations/row-rule-color", "declarations/row-rule-inset", "declarations/row-rule-inset-cap", "declarations/row-rule-inset-cap-end", "declarations/row-rule-inset-cap-start", "declarations/row-rule-inset-end", "declarations/row-rule-inset-junction", "declarations/row-rule-inset-junction-end", "declarations/row-rule-inset-junction-start", "declarations/row-rule-inset-start", "declarations/row-rule-style", "declarations/row-rule-visibility-items", "declarations/row-rule-width", "declarations/ruby-align", "declarations/ruby-merge", "declarations/ruby-overhang", "declarations/ruby-position", "declarations/rule", "declarations/rule-break", "declarations/rule-color", "declarations/rule-inset", "declarations/rule-inset-cap", "declarations/rule-inset-end", "declarations/rule-inset-junction", "declarations/rule-inset-start", "declarations/rule-overlap", "declarations/rule-style", "declarations/rule-visibility-items", "declarations/rule-width", "declarations/rx", "declarations/ry", "declarations/scale", "declarations/scroll-axis-lock", "declarations/scroll-behavior", "declarations/scroll-initial-target", "declarations/scroll-margin", "declarations/scroll-margin-block", "declarations/scroll-margin-block-end", "declarations/scroll-margin-block-start", "declarations/scroll-margin-bottom", "declarations/scroll-margin-inline", "declarations/scroll-margin-inline-end", "declarations/scroll-margin-inline-start", "declarations/scroll-margin-left", "declarations/scroll-margin-right", "declarations/scroll-margin-top", "declarations/scroll-marker-group", "declarations/scroll-padding", "declarations/scroll-padding-block", "declarations/scroll-padding-block-end", "declarations/scroll-padding-block-start", "declarations/scroll-padding-bottom", "declarations/scroll-padding-inline", "declarations/scroll-padding-inline-end", "declarations/scroll-padding-inline-start", "declarations/scroll-padding-left", "declarations/scroll-padding-right", "declarations/scroll-padding-top", "declarations/scroll-snap-align", "declarations/scroll-snap-coordinate", "declarations/scroll-snap-destination", "declarations/scroll-snap-points-x", "declarations/scroll-snap-points-y", "declarations/scroll-snap-stop", "declarations/scroll-snap-type", "declarations/scroll-snap-type-x", "declarations/scroll-snap-type-y", "declarations/scroll-target-group", "declarations/scroll-timeline", "declarations/scroll-timeline-axis", "declarations/scroll-timeline-name", "declarations/scrollbar-color", "declarations/scrollbar-gutter", "declarations/scrollbar-width", "declarations/shape-image-threshold", "declarations/shape-inside", "declarations/shape-margin", "declarations/shape-outside", "declarations/shape-padding", "declarations/shape-rendering", "declarations/size", "declarations/slider-orientation", "declarations/spatial", "declarations/spatial-navigation-action", "declarations/spatial-navigation-contain", "declarations/spatial-navigation-function", "declarations/speak", "declarations/speak-as", "declarations/stop-color", "declarations/stop-opacity", "declarations/string-set", "declarations/stroke", "declarations/stroke-align", "declarations/stroke-alignment", "declarations/stroke-break", "declarations/stroke-color", "declarations/stroke-dash-corner", "declarations/stroke-dash-justify", "declarations/stroke-dashadjust", "declarations/stroke-dasharray", "declarations/stroke-dashcorner", "declarations/stroke-dashoffset", "declarations/stroke-image", "declarations/stroke-linecap", "declarations/stroke-linejoin", "declarations/stroke-miterlimit", "declarations/stroke-opacity", "declarations/stroke-origin", "declarations/stroke-position", "declarations/stroke-repeat", "declarations/stroke-size", "declarations/stroke-width", "declarations/tab-size", "declarations/table-layout", "declarations/text-align", "declarations/text-align-all", "declarations/text-align-last", "declarations/text-anchor", "declarations/text-autospace", "declarations/text-autospace-size", "declarations/text-box", "declarations/text-box-edge", "declarations/text-box-trim", "declarations/text-combine-upright", "declarations/text-decoration", "declarations/text-decoration-color", "declarations/text-decoration-inset", "declarations/text-decoration-line", "declarations/text-decoration-skip", "declarations/text-decoration-skip-box", "declarations/text-decoration-skip-ink", "declarations/text-decoration-skip-self", "declarations/text-decoration-skip-spaces", "declarations/text-decoration-style", "declarations/text-decoration-thickness", "declarations/text-emphasis", "declarations/text-emphasis-color", "declarations/text-emphasis-position", "declarations/text-emphasis-skip", "declarations/text-emphasis-style", "declarations/text-fit", "declarations/text-group-align", "declarations/text-indent", "declarations/text-justify", "declarations/text-orientation", "declarations/text-overflow", "declarations/text-rendering", "declarations/text-shadow", "declarations/text-size-adjust", "declarations/text-spacing", "declarations/text-spacing-trim", "declarations/text-transform", "declarations/text-underline-offset", "declarations/text-underline-position", "declarations/text-wrap", "declarations/text-wrap-mode", "declarations/text-wrap-style", "declarations/timeline-scope", "declarations/timeline-trigger", "declarations/timeline-trigger-activation-range", "declarations/timeline-trigger-activation-range-end", "declarations/timeline-trigger-activation-range-start", "declarations/timeline-trigger-active-range", "declarations/timeline-trigger-active-range-end", "declarations/timeline-trigger-active-range-start", "declarations/timeline-trigger-name", "declarations/timeline-trigger-range", "declarations/timeline-trigger-source", "declarations/top", "declarations/touch-action", "declarations/transform", "declarations/transform-box", "declarations/transform-origin", "declarations/transform-style", "declarations/transition", "declarations/transition-behavior", "declarations/transition-delay", "declarations/transition-duration", "declarations/transition-property", "declarations/transition-timing-function", "declarations/translate", "declarations/trigger-scope", "declarations/unicode-bidi", "declarations/user-select", "declarations/vector-effect", "declarations/vertical-align", "declarations/view-timeline", "declarations/view-timeline-axis", "declarations/view-timeline-inset", "declarations/view-timeline-name", "declarations/view-transition-class", "declarations/view-transition-group", "declarations/view-transition-name", "declarations/view-transition-scope", "declarations/visibility", "declarations/voice-balance", "declarations/voice-duration", "declarations/voice-family", "declarations/voice-pitch", "declarations/voice-range", "declarations/voice-rate", "declarations/voice-stress", "declarations/voice-volume", "declarations/white-space", "declarations/white-space-collapse", "declarations/white-space-trim", "declarations/widows", "declarations/width", "declarations/will-change", "declarations/window-drag", "declarations/word-break", "declarations/word-space-transform", "declarations/word-spacing", "declarations/wrap-after", "declarations/wrap-before", "declarations/wrap-flow", "declarations/wrap-inside", "declarations/wrap-through", "declarations/writing-mode", "declarations/x", "declarations/y", "declarations/z-align-items", "declarations/z-align-self", "declarations/z-index", "declarations/zoom", "syntaxes/-legacy-gradient", "syntaxes/-legacy-linear-gradient", "syntaxes/-legacy-linear-gradient-arguments", "syntaxes/-legacy-radial-gradient", "syntaxes/-legacy-radial-gradient-arguments", "syntaxes/-legacy-radial-gradient-shape", "syntaxes/-legacy-radial-gradient-size", "syntaxes/-legacy-repeating-linear-gradient", "syntaxes/-legacy-repeating-radial-gradient", "syntaxes/-ms-filter-function", "syntaxes/-ms-filter-function-legacy", "syntaxes/-ms-filter-function-list", "syntaxes/-ms-filter-function-progid", "syntaxes/-non-standard-color", "syntaxes/-non-standard-display", "syntaxes/-non-standard-font", "syntaxes/-non-standard-generic-family", "syntaxes/-non-standard-image-rendering", "syntaxes/-non-standard-overflow", "syntaxes/-non-standard-size", "syntaxes/-non-standard-text-align", "syntaxes/-webkit-gradient()", "syntaxes/-webkit-gradient-color-stop", "syntaxes/-webkit-gradient-point", "syntaxes/-webkit-gradient-radius", "syntaxes/-webkit-gradient-type", "syntaxes/-webkit-mask-box-repeat", "syntaxes/abs()", "syntaxes/acos()", "syntaxes/age", "syntaxes/alpha()", "syntaxes/anchor()", "syntaxes/anchor-size()", "syntaxes/animation-action", "syntaxes/asin()", "syntaxes/at-rule()", "syntaxes/atan()", "syntaxes/atan2()", "syntaxes/attr()", "syntaxes/attr-fallback", "syntaxes/blur()", "syntaxes/bottom", "syntaxes/brightness()", "syntaxes/calc()", "syntaxes/calc-interpolate()", "syntaxes/calc-mix()", "syntaxes/calc-size()", "syntaxes/change()", "syntaxes/circle()", "syntaxes/clamp()", "syntaxes/click()", "syntaxes/color()", "syntaxes/color-interpolate()", "syntaxes/color-layers()", "syntaxes/color-mix()", "syntaxes/composes-selector", "syntaxes/composite-style", "syntaxes/conic-gradient()", "syntaxes/content()", "syntaxes/contrast()", "syntaxes/contrast-color()", "syntaxes/control-value()", "syntaxes/cos()", "syntaxes/counter()", "syntaxes/counters()", "syntaxes/cross-fade()", "syntaxes/cubic-bezier()", "syntaxes/cycle()", "syntaxes/dblclick()", "syntaxes/declaration", "syntaxes/declaration-list", "syntaxes/device-cmyk()", "syntaxes/drop-shadow()", "syntaxes/dynamic-range-limit-mix()", "syntaxes/element()", "syntaxes/ellipse()", "syntaxes/env()", "syntaxes/exp()", "syntaxes/fade()", "syntaxes/family-name", "syntaxes/filter()", "syntaxes/first-valid()", "syntaxes/fit-content()", "syntaxes/focusin()", "syntaxes/focusout()", "syntaxes/font-feature-custom-ident", "syntaxes/font-feature-custom-ident-character-variant", "syntaxes/font-feature-custom-ident-list", "syntaxes/font-format()", "syntaxes/font-format-values", "syntaxes/font-src-list", "syntaxes/font-tech()", "syntaxes/font-tech-patch-values", "syntaxes/forgiving-relative-selector-list", "syntaxes/forgiving-selector-list", "syntaxes/freeform-gradient()", "syntaxes/function-name", "syntaxes/gender", "syntaxes/generic-complete", "syntaxes/generic-family", "syntaxes/generic-incomplete", "syntaxes/generic-script-specific", "syntaxes/grayscale()", "syntaxes/hdr-color()", "syntaxes/hsl()", "syntaxes/hsla()", "syntaxes/hue-rotate()", "syntaxes/hwb()", "syntaxes/hypot()", "syntaxes/ictcp()", "syntaxes/id", "syntaxes/ident()", "syntaxes/if()", "syntaxes/image()", "syntaxes/image-set()", "syntaxes/inherit()", "syntaxes/input()", "syntaxes/inset()", "syntaxes/inset-area", "syntaxes/interpolate()", "syntaxes/intrinsic-size-keyword", "syntaxes/invert()", "syntaxes/jzazbz()", "syntaxes/jzczhz()", "syntaxes/keyframe-selectors", "syntaxes/keypress()", "syntaxes/lab()", "syntaxes/lch()", "syntaxes/leader()", "syntaxes/left", "syntaxes/level", "syntaxes/light-dark()", "syntaxes/linear()", "syntaxes/linear-gradient()", "syntaxes/log()", "syntaxes/matrix()", "syntaxes/matrix3d()", "syntaxes/max()", "syntaxes/media()", "syntaxes/media-query-list", "syntaxes/mesh-gradient()", "syntaxes/min()", "syntaxes/minmax()", "syntaxes/mod()", "syntaxes/named-feature()", "syntaxes/number-one-or-greater", "syntaxes/number-zero-one", "syntaxes/oklab()", "syntaxes/oklch()", "syntaxes/opacity()", "syntaxes/outline-radius", "syntaxes/paint()", "syntaxes/palette-mix()", "syntaxes/param()", "syntaxes/path()", "syntaxes/perspective()", "syntaxes/pointer()", "syntaxes/pointerdown()", "syntaxes/pointerenter()", "syntaxes/pointerleave()", "syntaxes/pointerup()", "syntaxes/polygon()", "syntaxes/pow()", "syntaxes/progress()", "syntaxes/radial-gradient()", "syntaxes/random()", "syntaxes/random-item()", "syntaxes/ray()", "syntaxes/rect()", "syntaxes/relative-hsl-component", "syntaxes/relative-hwb-component", "syntaxes/relative-lab-component", "syntaxes/relative-lch-component", "syntaxes/relative-rgb-component", "syntaxes/rem()", "syntaxes/repeating-conic-gradient()", "syntaxes/repeating-linear-gradient()", "syntaxes/repeating-radial-gradient()", "syntaxes/rgb()", "syntaxes/rgba()", "syntaxes/right", "syntaxes/rotate()", "syntaxes/rotate3d()", "syntaxes/rotateX()", "syntaxes/rotateY()", "syntaxes/rotateZ()", "syntaxes/round()", "syntaxes/running()", "syntaxes/saturate()", "syntaxes/scale()", "syntaxes/scale3d()", "syntaxes/scaleX()", "syntaxes/scaleY()", "syntaxes/scaleZ()", "syntaxes/scroll()", "syntaxes/scroll-state()", "syntaxes/scroll-state-feature", "syntaxes/scroll-state-feature-boolean", "syntaxes/scroll-state-feature-plain", "syntaxes/scroll-state-feature-scrollable", "syntaxes/scroll-state-feature-scrolled", "syntaxes/scroll-state-feature-snapped", "syntaxes/scroll-state-feature-stuck", "syntaxes/selector()", "syntaxes/sepia()", "syntaxes/shape()", "syntaxes/sibling-count()", "syntaxes/sibling-index()", "syntaxes/sign()", "syntaxes/sin()", "syntaxes/size-feature", "syntaxes/size-keyword", "syntaxes/skew()", "syntaxes/skewX()", "syntaxes/skewY()", "syntaxes/snap-block()", "syntaxes/snap-inline()", "syntaxes/sqrt()", "syntaxes/src()", "syntaxes/steps()", "syntaxes/string()", "syntaxes/stripes()", "syntaxes/style-condition", "syntaxes/style-feature-name", "syntaxes/superellipse()", "syntaxes/supports()", "syntaxes/supports-condition-name", "syntaxes/svg-length", "syntaxes/svg-writing-mode", "syntaxes/symbols()", "syntaxes/tan()", "syntaxes/target-counter()", "syntaxes/target-counters()", "syntaxes/target-name", "syntaxes/target-text()", "syntaxes/timeline-range-center-subject", "syntaxes/timeline-range-name", "syntaxes/top", "syntaxes/transform-interpolate()", "syntaxes/transform-mix()", "syntaxes/translate()", "syntaxes/translate3d()", "syntaxes/translateX()", "syntaxes/translateY()", "syntaxes/translateZ()", "syntaxes/type()", "syntaxes/url()", "syntaxes/url-modifier", "syntaxes/url-pattern()", "syntaxes/url-set", "syntaxes/var()", "syntaxes/view()", "syntaxes/voice-family-name", "syntaxes/whole-value", "syntaxes/x", "syntaxes/xywh()", "syntaxes/y", "types/2d-gradient", "types/a-n-plus-b", "types/absolute-size", "types/alpha-value", "types/alt-text", "types/anchor-name", "types/anchor-side", "types/anchor-size", "types/anchored-in-parens", "types/anchored-query", "types/angle-percentage", "types/angular-color-hint", "types/angular-color-stop", "types/angular-color-stop-list", "types/animateable-feature", "types/arc-command", "types/arc-size", "types/arc-sweep", "types/attachment", "types/attr-args", "types/attr-matcher", "types/attr-modifier", "types/attr-name", "types/attr-type", "types/attr-unit", "types/attribute-selector", "types/auto-line-color-list", "types/auto-line-style-list", "types/auto-line-width-list", "types/auto-repeat", "types/auto-repeat-line-color", "types/auto-repeat-line-style", "types/auto-repeat-line-width", "types/auto-track-list", "types/autospace", "types/axis", "types/base-descriptor", "types/baseline-metric", "types/baseline-position", "types/basic-shape", "types/basic-shape-rect", "types/bg-clip", "types/bg-image", "types/bg-layer", "types/bg-position", "types/bg-size", "types/blend-mode", "types/boolean-expr", "types/border-radius", "types/box-size", "types/calc-keyword", "types/calc-product", "types/calc-size-basis", "types/calc-sum", "types/calc-value", "types/cf-image", "types/class-selector", "types/clip-source", "types/cmyk-component", "types/color", "types/color-base", "types/color-font-tech", "types/color-function", "types/color-interpolation-method", "types/color-space", "types/color-stop", "types/color-stop-angle", "types/color-stop-length", "types/color-stop-list", "types/color-stripe", "types/colorspace-params", "types/combinator", "types/command-end-point", "types/common-lig-values", "types/compat-auto", "types/compat-special", "types/complex-real-selector", "types/complex-real-selector-list", "types/complex-selector", "types/complex-selector-list", "types/complex-selector-unit", "types/composite-mode", "types/compositing-operator", "types/compound-selector", "types/compound-selector-list", "types/conic-gradient-syntax", "types/container-condition", "types/container-name", "types/container-query", "types/container-query-list", "types/content-distribution", "types/content-level", "types/content-list", "types/content-position", "types/content-replacement", "types/contextual-alt-values", "types/control-point", "types/coord-box", "types/coordinate-pair", "types/corner-shape-value", "types/counter", "types/counter-name", "types/counter-style", "types/counter-style-name", "types/cross-origin-modifier", "types/css-type", "types/cubic-bezier-easing-function", "types/cursor-image", "types/cursor-predefined", "types/curve-command", "types/custom-arg", "types/custom-color-space", "types/custom-params", "types/custom-selector", "types/dasharray", "types/dashndashdigit-ident", "types/default-value", "types/deprecated-color", "types/discretionary-lig-values", "types/display-box", "types/display-inside", "types/display-internal", "types/display-legacy", "types/display-listitem", "types/display-outside", "types/easing-function", "types/east-asian-variant-values", "types/east-asian-width-values", "types/env-args", "types/event-function", "types/explicit-track-list", "types/feature-tag-value", "types/filter-function", "types/filter-value-list", "types/final-bg-layer", "types/fixed-breadth", "types/fixed-repeat", "types/fixed-size", "types/font-family-name", "types/font-feature-index", "types/font-feature-value-name", "types/font-features-tech", "types/font-format", "types/font-src", "types/font-tech", "types/font-variant-css2", "types/font-weight-absolute", "types/font-width-css3", "types/form-control-identifier", "types/freeform-color-stop", "types/frequency-percentage", "types/function-parameter", "types/gap-auto-repeat-rule", "types/gap-auto-rule-list", "types/gap-repeat-rule", "types/gap-rule", "types/gap-rule-list", "types/gap-rule-or-repeat", "types/general-enclosed", "types/generic-font-complete", "types/generic-font-family", "types/generic-font-incomplete", "types/generic-font-script-specific", "types/generic-voice", "types/geometry-box", "types/gradient", "types/grid-line", "types/highlight-name-selector", "types/historical-lig-values", "types/horizontal-line-command", "types/hue", "types/hue-interpolation-method", "types/id-selector", "types/ident-arg", "types/ident-args", "types/if-args", "types/if-args-branch", "types/if-branch", "types/if-condition", "types/if-test", "types/image", "types/image-1D", "types/image-set-option", "types/image-src", "types/image-tags", "types/import-conditions", "types/inflexible-breadth", "types/inherit-args", "types/init-descriptor", "types/init-descriptor-name", "types/input-position", "types/inset-value", "types/integer", "types/integrity-modifier", "types/isolation-mode", "types/keyframe-block", "types/keyframe-selector", "types/keyframes-name", "types/layer-name", "types/layout-box", "types/leader-type", "types/legacy-border-radius-syntax", "types/legacy-device-cmyk-syntax", "types/legacy-hsl-syntax", "types/legacy-hsla-syntax", "types/legacy-pseudo-element-selector", "types/legacy-rgb-syntax", "types/legacy-rgba-syntax", "types/length-percentage", "types/light-dark-color", "types/light-dark-image", "types/line-color-list", "types/line-color-or-repeat", "types/line-command", "types/line-name-list", "types/line-names", "types/line-style", "types/line-style-list", "types/line-style-or-repeat", "types/line-width", "types/line-width-list", "types/line-width-or-repeat", "types/linear-color-hint", "types/linear-color-stop", "types/linear-easing-function", "types/linear-gradient-syntax", "types/location-descriptor", "types/location-name", "types/location-rule", "types/marker-ref", "types/mask-layer", "types/mask-reference", "types/mask-source", "types/masking-mode", "types/media-and", "types/media-condition", "types/media-condition-without-or", "types/media-feature", "types/media-import-condition", "types/media-in-parens", "types/media-not", "types/media-or", "types/media-query", "types/media-type", "types/mesh-absolute-position", "types/mesh-point", "types/mesh-relative-control-point", "types/mesh-relative-position", "types/mf-boolean", "types/mf-comparison", "types/mf-eq", "types/mf-gt", "types/mf-lt", "types/mf-name", "types/mf-plain", "types/mf-range", "types/mf-value", "types/modern-device-cmyk-syntax", "types/modern-hsl-syntax", "types/modern-hsla-syntax", "types/modern-rgb-syntax", "types/modern-rgba-syntax", "types/move-command", "types/mq-boolean", "types/n-dimension", "types/name-repeat", "types/named-color", "types/namespace-prefix", "types/navigation-condition", "types/navigation-in-parens", "types/navigation-location", "types/navigation-location-between-test", "types/navigation-location-test", "types/navigation-phase-keyword", "types/navigation-phase-test", "types/navigation-relation", "types/navigation-test", "types/navigation-type-keyword", "types/navigation-type-test", "types/ndash-dimension", "types/ndashdigit-dimension", "types/ndashdigit-ident", "types/ns-prefix", "types/number-optional-number", "types/numeric-figure-values", "types/numeric-fraction-values", "types/numeric-spacing-values", "types/offset-path", "types/opacity-value", "types/opentype-tag", "types/outline-line-style", "types/overflow-position", "types/page-selector", "types/page-selector-list", "types/page-size", "types/paint", "types/paint-box", "types/palette-identifier", "types/param-spec", "types/pattern-descriptor", "types/pointer-axis", "types/pointer-source", "types/points", "types/polar-color-space", "types/position", "types/position-area", "types/position-area-query", "types/position-four", "types/position-one", "types/position-three", "types/position-two", "types/predefined-rgb", "types/predefined-rgb-params", "types/progress-source", "types/pseudo-class-selector", "types/pseudo-compound-selector", "types/pseudo-element-selector", "types/pseudo-page", "types/pt-class-selector", "types/pt-name-and-class-selector", "types/pt-name-selector", "types/query-in-parens", "types/quote", "types/radial-extent", "types/radial-gradient-syntax", "types/radial-shape", "types/radial-size", "types/random-cache-key", "types/random-item-args", "types/random-key", "types/random-ua-ident", "types/ratio", "types/ray-size", "types/rectangular-color-space", "types/referrer-policy-modifier", "types/relative-control-point", "types/relative-real-selector", "types/relative-real-selector-list", "types/relative-selector", "types/relative-selector-list", "types/relative-size", "types/repeat-line-color", "types/repeat-line-style", "types/repeat-line-width", "types/repeat-style", "types/repetition", "types/request-url-modifier", "types/reversed-counter-name", "types/rounding-strategy", "types/scope-boundaries", "types/scope-end", "types/scope-start", "types/scroll-button-direction", "types/scroll-state-in-parens", "types/scroll-state-query", "types/scroller", "types/selector-list", "types/self-position", "types/shadow", "types/shape", "types/shape-box", "types/shape-command", "types/side-or-corner", "types/signed-integer", "types/signless-integer", "types/simple-selector", "types/simple-selector-list", "types/single-animation", "types/single-animation-composition", "types/single-animation-direction", "types/single-animation-fill-mode", "types/single-animation-iteration-count", "types/single-animation-play-state", "types/single-animation-timeline", "types/single-transition", "types/single-transition-property", "types/slash-separated-border-radius-syntax", "types/smooth-command", "types/source-size", "types/source-size-list", "types/source-size-value", "types/spacing-trim", "types/spread-shadow", "types/step-easing-function", "types/step-position", "types/style-feature", "types/style-feature-boolean", "types/style-feature-plain", "types/style-in-parens", "types/style-query", "types/style-range", "types/style-range-value", "types/subclass-selector", "types/supports-at-rule-fn", "types/supports-condition", "types/supports-decl", "types/supports-env-fn", "types/supports-feature", "types/supports-font-format-fn", "types/supports-font-tech-fn", "types/supports-import-condition", "types/supports-in-parens", "types/supports-named-feature-fn", "types/supports-selector-fn", "types/svg-paint", "types/symbol", "types/symbolic-glyph", "types/symbols-type", "types/syntax", "types/syntax-combinator", "types/syntax-component", "types/syntax-multiplier", "types/syntax-single-component", "types/syntax-string", "types/syntax-type-name", "types/system-color", "types/system-font-family-name", "types/target", "types/target-contrast", "types/text-edge", "types/time-percentage", "types/track-breadth", "types/track-list", "types/track-repeat", "types/track-size", "types/transform-function", "types/transform-list", "types/transition-behavior-value", "types/try-size", "types/try-tactic", "types/type", "types/type-selector", "types/url", "types/var-args", "types/vertical-line-command", "types/view-transition-type", "types/visual-box", "types/wcag2", "types/wq-name", "types/xyz-params", "types/xyz-space"];
     /**
      * the matchers of the definitions, by index. a matcher is built the first time it is used
      */
@@ -24168,10 +24935,10 @@
         /* 2 declarations/-moz-binding */ () => seq([alt([seq([leaf("url")], [0]), seq([kw("none")], [0])])], [0]),
         /* 3 declarations/-moz-border-bottom-colors */ () => seq([alt([seq([rep(seq([leaf("color")], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
         /* 4 declarations/-moz-border-left-colors */ () => seq([alt([seq([rep(seq([leaf("color")], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
-        /* 5 declarations/-moz-border-radius-bottomleft */ () => seq([ref(222)], [0]),
-        /* 6 declarations/-moz-border-radius-bottomright */ () => seq([ref(224)], [0]),
-        /* 7 declarations/-moz-border-radius-topleft */ () => seq([ref(278)], [0]),
-        /* 8 declarations/-moz-border-radius-topright */ () => seq([ref(224)], [0]),
+        /* 5 declarations/-moz-border-radius-bottomleft */ () => seq([ref(221)], [0]),
+        /* 6 declarations/-moz-border-radius-bottomright */ () => seq([ref(223)], [0]),
+        /* 7 declarations/-moz-border-radius-topleft */ () => seq([ref(277)], [0]),
+        /* 8 declarations/-moz-border-radius-topright */ () => seq([ref(223)], [0]),
         /* 9 declarations/-moz-border-right-colors */ () => seq([alt([seq([rep(seq([leaf("color")], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
         /* 10 declarations/-moz-border-top-colors */ () => seq([alt([seq([rep(seq([leaf("color")], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
         /* 11 declarations/-moz-context-properties */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([kws(["fill", "fill-opacity", "stroke", "stroke-opacity"])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
@@ -24180,12 +24947,12 @@
         /* 14 declarations/-moz-force-broken-image-icon */ () => seq([alt([seq([num$1(0, null, null)], [0]), seq([num$1(1, null, null)], [0])])], [0]),
         /* 15 declarations/-moz-orient */ () => seq([kws(["inline", "block", "horizontal", "vertical"])], [0]),
         /* 16 declarations/-moz-osx-font-smoothing */ () => seq([kws(["auto", "grayscale"])], [0]),
-        /* 17 declarations/-moz-outline-radius */ () => seq([occ(seq([ref(1079)], [0]), 1, 4), opt(seq([slash, occ(seq([ref(1079)], [0]), 1, 4)], [0, 0]))], [0, 1]),
-        /* 18 declarations/-moz-outline-radius-bottomleft */ () => seq([ref(1079)], [0]),
-        /* 19 declarations/-moz-outline-radius-bottomright */ () => seq([ref(1079)], [0]),
-        /* 20 declarations/-moz-outline-radius-topleft */ () => seq([ref(1079)], [0]),
-        /* 21 declarations/-moz-outline-radius-topright */ () => seq([ref(1079)], [0]),
-        /* 22 declarations/-moz-padding-start */ () => seq([ref(660)], [0]),
+        /* 17 declarations/-moz-outline-radius */ () => seq([occ(seq([ref(1080)], [0]), 1, 4), opt(seq([slash, occ(seq([ref(1080)], [0]), 1, 4)], [0, 0]))], [0, 1]),
+        /* 18 declarations/-moz-outline-radius-bottomleft */ () => seq([ref(1080)], [0]),
+        /* 19 declarations/-moz-outline-radius-bottomright */ () => seq([ref(1080)], [0]),
+        /* 20 declarations/-moz-outline-radius-topleft */ () => seq([ref(1080)], [0]),
+        /* 21 declarations/-moz-outline-radius-topright */ () => seq([ref(1080)], [0]),
+        /* 22 declarations/-moz-padding-start */ () => seq([ref(659)], [0]),
         /* 23 declarations/-moz-stack-sizing */ () => seq([kws(["ignore", "stretch-to-fit"])], [0]),
         /* 24 declarations/-moz-text-blink */ () => seq([kws(["none", "blink"])], [0]),
         /* 25 declarations/-moz-user-focus */ () => seq([kws(["ignore", "normal", "select-after", "select-before", "select-menu", "select-same", "select-all", "none"])], [0]),
@@ -24208,17 +24975,17 @@
         /* 42 declarations/-ms-flex-align */ () => seq([kws(["start", "end", "center", "baseline", "stretch"])], [0]),
         /* 43 declarations/-ms-flex-item-align */ () => seq([kws(["auto", "start", "end", "center", "baseline", "stretch"])], [0]),
         /* 44 declarations/-ms-flex-line-pack */ () => seq([kws(["start", "end", "center", "justify", "distribute", "stretch"])], [0]),
-        /* 45 declarations/-ms-flex-negative */ () => seq([ref(432)], [0]),
+        /* 45 declarations/-ms-flex-negative */ () => seq([ref(431)], [0]),
         /* 46 declarations/-ms-flex-order */ () => seq([leaf("integer")], [0]),
         /* 47 declarations/-ms-flex-pack */ () => seq([kws(["start", "end", "center", "justify", "distribute"])], [0]),
-        /* 48 declarations/-ms-flex-positive */ () => seq([ref(430)], [0]),
-        /* 49 declarations/-ms-flex-preferred-size */ () => seq([ref(427)], [0]),
+        /* 48 declarations/-ms-flex-positive */ () => seq([ref(429)], [0]),
+        /* 49 declarations/-ms-flex-preferred-size */ () => seq([ref(426)], [0]),
         /* 50 declarations/-ms-flow-from */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([leaf("custom-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 51 declarations/-ms-flow-into */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([leaf("custom-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 52 declarations/-ms-grid-column-align */ () => seq([kws(["start", "end", "center", "stretch"])], [0]),
-        /* 53 declarations/-ms-grid-columns */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1602)], [0]), seq([ref(1218)], [0])])], [0]),
+        /* 53 declarations/-ms-grid-columns */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1609)], [0]), seq([ref(1220)], [0])])], [0]),
         /* 54 declarations/-ms-grid-row-align */ () => seq([kws(["start", "end", "center", "stretch"])], [0]),
-        /* 55 declarations/-ms-grid-rows */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1602)], [0]), seq([ref(1218)], [0])])], [0]),
+        /* 55 declarations/-ms-grid-rows */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1609)], [0]), seq([ref(1220)], [0])])], [0]),
         /* 56 declarations/-ms-high-contrast-adjust */ () => seq([kws(["auto", "none"])], [0]),
         /* 57 declarations/-ms-hyphenate-limit-chars */ () => seq([alt([seq([kw("auto")], [0]), seq([occ(seq([leaf("integer")], [0]), 1, 3)], [0])])], [0]),
         /* 58 declarations/-ms-hyphenate-limit-last */ () => seq([kws(["none", "always", "column", "page", "spread"])], [0]),
@@ -24255,36 +25022,36 @@
         /* 89 declarations/-ms-wrap-margin */ () => seq([leaf("length")], [0]),
         /* 90 declarations/-ms-wrap-through */ () => seq([kws(["wrap", "none"])], [0]),
         /* 91 declarations/-webkit-appearance */ () => seq([alt([seq([ref(165)], [0]), seq([kw("none")], [0]), seq([kw("button")], [0]), seq([kw("button-bevel")], [0]), seq([kw("caps-lock-indicator")], [0]), seq([kw("caret")], [0]), seq([kw("checkbox")], [0]), seq([kw("default-button")], [0]), seq([kw("inner-spin-button")], [0]), seq([kw("listbox")], [0]), seq([kw("listitem")], [0]), seq([kw("media-controls-background")], [0]), seq([kw("media-controls-fullscreen-background")], [0]), seq([kw("media-current-time-display")], [0]), seq([kw("media-enter-fullscreen-button")], [0]), seq([kw("media-exit-fullscreen-button")], [0]), seq([kw("media-fullscreen-button")], [0]), seq([kw("media-mute-button")], [0]), seq([kw("media-overlay-play-button")], [0]), seq([kw("media-play-button")], [0]), seq([kw("media-seek-back-button")], [0]), seq([kw("media-seek-forward-button")], [0]), seq([kw("media-slider")], [0]), seq([kw("media-sliderthumb")], [0]), seq([kw("media-time-remaining-display")], [0]), seq([kw("media-toggle-closed-captions-button")], [0]), seq([kw("media-volume-slider")], [0]), seq([kw("media-volume-slider-container")], [0]), seq([kw("media-volume-sliderthumb")], [0]), seq([kw("menulist")], [0]), seq([kw("menulist-button")], [0]), seq([kw("menulist-text")], [0]), seq([kw("menulist-textfield")], [0]), seq([kw("meter")], [0]), seq([kw("progress-bar")], [0]), seq([kw("progress-bar-value")], [0]), seq([kw("push-button")], [0]), seq([kw("radio")], [0]), seq([kw("scrollbarbutton-down")], [0]), seq([kw("scrollbarbutton-left")], [0]), seq([kw("scrollbarbutton-right")], [0]), seq([kw("scrollbarbutton-up")], [0]), seq([kw("scrollbargripper-horizontal")], [0]), seq([kw("scrollbargripper-vertical")], [0]), seq([kw("scrollbarthumb-horizontal")], [0]), seq([kw("scrollbarthumb-vertical")], [0]), seq([kw("scrollbartrack-horizontal")], [0]), seq([kw("scrollbartrack-vertical")], [0]), seq([kw("searchfield")], [0]), seq([kw("searchfield-cancel-button")], [0]), seq([kw("searchfield-decoration")], [0]), seq([kw("searchfield-results-button")], [0]), seq([kw("searchfield-results-decoration")], [0]), seq([kw("slider-horizontal")], [0]), seq([kw("slider-vertical")], [0]), seq([kw("sliderthumb-horizontal")], [0]), seq([kw("sliderthumb-vertical")], [0]), seq([kw("square-button")], [0]), seq([kw("textarea")], [0]), seq([kw("textfield")], [0]), seq([kw("-apple-pay-button")], [0])])], [0]),
-        /* 92 declarations/-webkit-background-clip */ () => seq([alt([seq([ref(172)], [0]), seq([list(seq([seq([alt([seq([ref(1226)], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 93 declarations/-webkit-border-after */ () => seq([ref(275)], [0]),
-        /* 94 declarations/-webkit-border-after-color */ () => seq([ref(277)], [0]),
-        /* 95 declarations/-webkit-border-after-style */ () => seq([ref(281)], [0]),
-        /* 96 declarations/-webkit-border-after-width */ () => seq([ref(282)], [0]),
-        /* 97 declarations/-webkit-border-before */ () => seq([ref(275)], [0]),
-        /* 98 declarations/-webkit-border-before-color */ () => seq([ref(277)], [0]),
-        /* 99 declarations/-webkit-border-before-style */ () => seq([ref(281)], [0]),
-        /* 100 declarations/-webkit-border-before-width */ () => seq([ref(282)], [0]),
-        /* 101 declarations/-webkit-border-end */ () => seq([ref(275)], [0]),
-        /* 102 declarations/-webkit-border-end-color */ () => seq([ref(277)], [0]),
-        /* 103 declarations/-webkit-border-end-style */ () => seq([ref(281)], [0]),
-        /* 104 declarations/-webkit-border-end-width */ () => seq([ref(282)], [0]),
-        /* 105 declarations/-webkit-border-start */ () => seq([ref(275)], [0]),
-        /* 106 declarations/-webkit-border-start-color */ () => seq([ref(277)], [0]),
-        /* 107 declarations/-webkit-border-start-style */ () => seq([ref(281)], [0]),
-        /* 108 declarations/-webkit-border-start-width */ () => seq([ref(282)], [0]),
-        /* 109 declarations/-webkit-box-reflect */ () => seq([opt(seq([kws(["above", "below", "right", "left"])], [0])), opt(leaf("length")), opt(ref(1364))], [1, 1, 1]),
+        /* 92 declarations/-webkit-background-clip */ () => seq([alt([seq([ref(172)], [0]), seq([list(seq([seq([alt([seq([ref(1228)], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 93 declarations/-webkit-border-after */ () => seq([ref(274)], [0]),
+        /* 94 declarations/-webkit-border-after-color */ () => seq([ref(276)], [0]),
+        /* 95 declarations/-webkit-border-after-style */ () => seq([ref(280)], [0]),
+        /* 96 declarations/-webkit-border-after-width */ () => seq([ref(281)], [0]),
+        /* 97 declarations/-webkit-border-before */ () => seq([ref(274)], [0]),
+        /* 98 declarations/-webkit-border-before-color */ () => seq([ref(276)], [0]),
+        /* 99 declarations/-webkit-border-before-style */ () => seq([ref(280)], [0]),
+        /* 100 declarations/-webkit-border-before-width */ () => seq([ref(281)], [0]),
+        /* 101 declarations/-webkit-border-end */ () => seq([ref(274)], [0]),
+        /* 102 declarations/-webkit-border-end-color */ () => seq([ref(276)], [0]),
+        /* 103 declarations/-webkit-border-end-style */ () => seq([ref(280)], [0]),
+        /* 104 declarations/-webkit-border-end-width */ () => seq([ref(281)], [0]),
+        /* 105 declarations/-webkit-border-start */ () => seq([ref(274)], [0]),
+        /* 106 declarations/-webkit-border-start-color */ () => seq([ref(276)], [0]),
+        /* 107 declarations/-webkit-border-start-style */ () => seq([ref(280)], [0]),
+        /* 108 declarations/-webkit-border-start-width */ () => seq([ref(281)], [0]),
+        /* 109 declarations/-webkit-box-reflect */ () => seq([opt(seq([kws(["above", "below", "right", "left"])], [0])), opt(leaf("length")), opt(ref(1367))], [1, 1, 1]),
         /* 110 declarations/-webkit-column-break-after */ () => seq([kws(["always", "auto", "avoid"])], [0]),
         /* 111 declarations/-webkit-column-break-before */ () => seq([kws(["always", "auto", "avoid"])], [0]),
         /* 112 declarations/-webkit-column-break-inside */ () => seq([kws(["always", "auto", "avoid"])], [0]),
         /* 113 declarations/-webkit-font-smoothing */ () => seq([kws(["auto", "none", "antialiased", "subpixel-antialiased"])], [0]),
         /* 114 declarations/-webkit-line-clamp */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0])])], [0]),
-        /* 115 declarations/-webkit-margin-end */ () => seq([ref(553)], [0]),
-        /* 116 declarations/-webkit-mask */ () => seq([alt([seq([ref(569)], [0]), seq([list(seq([seq([unordered([seq([ref(1415)], [0]), seq([ref(1484), opt(seq([slash, ref(1230)], [0, 0]))], [0, 1]), seq([ref(1524)], [0]), seq([seq([alt([seq([ref(1348)], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0])])], [0])], [0]), seq([seq([alt([seq([ref(1348)], [0]), seq([kw("no-clip")], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0])])], [0])], [0]), seq([seq([alt([seq([ref(1267)], [0]), seq([ref(987)], [0])])], [0])], [0]), seq([ref(1417)], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 117 declarations/-webkit-mask-attachment */ () => seq([list(seq([ref(1203)], [0]), 0, Infinity, 0)], [0]),
-        /* 118 declarations/-webkit-mask-box-image */ () => seq([alt([seq([ref(570)], [0]), seq([seq([alt([seq([leaf("url")], [0]), seq([ref(1349)], [0]), seq([kw("none")], [0])])], [0]), opt(seq([occ(seq([leaf("length-percentage")], [0]), 4, 4), occ(seq([ref(957)], [0]), 2, 2)], [0, 0]))], [0, 1])])], [0]),
-        /* 119 declarations/-webkit-mask-clip */ () => seq([alt([seq([ref(577)], [0]), seq([list(seq([seq([alt([seq([ref(1282)], [0]), seq([kw("no-clip")], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 120 declarations/-webkit-mask-composite */ () => seq([alt([seq([ref(578)], [0]), seq([list(seq([seq([alt([seq([ref(1267)], [0]), seq([ref(987)], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 121 declarations/-webkit-mask-origin */ () => seq([alt([seq([ref(581)], [0]), seq([list(seq([seq([alt([seq([ref(1282)], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 115 declarations/-webkit-margin-end */ () => seq([ref(552)], [0]),
+        /* 116 declarations/-webkit-mask */ () => seq([alt([seq([ref(568)], [0]), seq([list(seq([seq([unordered([seq([ref(1418)], [0]), seq([ref(1491), opt(seq([slash, ref(1232)], [0, 0]))], [0, 1]), seq([ref(1531)], [0]), seq([seq([alt([seq([ref(1351)], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0])])], [0])], [0]), seq([seq([alt([seq([ref(1351)], [0]), seq([kw("no-clip")], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0])])], [0])], [0]), seq([seq([alt([seq([ref(1269)], [0]), seq([ref(986)], [0])])], [0])], [0]), seq([ref(1420)], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 117 declarations/-webkit-mask-attachment */ () => seq([list(seq([ref(1205)], [0]), 0, Infinity, 0)], [0]),
+        /* 118 declarations/-webkit-mask-box-image */ () => seq([alt([seq([ref(569)], [0]), seq([seq([alt([seq([leaf("url")], [0]), seq([ref(1352)], [0]), seq([kw("none")], [0])])], [0]), opt(seq([occ(seq([leaf("length-percentage")], [0]), 4, 4), occ(seq([ref(956)], [0]), 2, 2)], [0, 0]))], [0, 1])])], [0]),
+        /* 119 declarations/-webkit-mask-clip */ () => seq([alt([seq([ref(576)], [0]), seq([list(seq([seq([alt([seq([ref(1284)], [0]), seq([kw("no-clip")], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 120 declarations/-webkit-mask-composite */ () => seq([alt([seq([ref(577)], [0]), seq([list(seq([seq([alt([seq([ref(1269)], [0]), seq([ref(986)], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 121 declarations/-webkit-mask-origin */ () => seq([alt([seq([ref(580)], [0]), seq([list(seq([seq([alt([seq([ref(1284)], [0]), seq([kw("border")], [0]), seq([kw("padding")], [0]), seq([kw("content")], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
         /* 122 declarations/-webkit-mask-position-x */ () => seq([list(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 123 declarations/-webkit-mask-position-y */ () => seq([list(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 124 declarations/-webkit-mask-repeat-x */ () => seq([kws(["repeat", "no-repeat", "space", "round"])], [0]),
@@ -24294,1496 +25061,1503 @@
         /* 128 declarations/-webkit-tap-highlight-color */ () => seq([leaf("color")], [0]),
         /* 129 declarations/-webkit-text-fill-color */ () => seq([leaf("color")], [0]),
         /* 130 declarations/-webkit-text-security */ () => seq([kws(["none", "circle", "disc", "square"])], [0]),
-        /* 131 declarations/-webkit-text-stroke */ () => seq([unordered([seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0], false)], [0]),
+        /* 131 declarations/-webkit-text-stroke */ () => seq([unordered([seq([ref(1406)], [0]), seq([leaf("color")], [0])], [0, 0], false)], [0]),
         /* 132 declarations/-webkit-text-stroke-color */ () => seq([leaf("color")], [0]),
-        /* 133 declarations/-webkit-text-stroke-width */ () => seq([ref(1403)], [0]),
+        /* 133 declarations/-webkit-text-stroke-width */ () => seq([ref(1406)], [0]),
         /* 134 declarations/-webkit-touch-callout */ () => seq([kws(["default", "none"])], [0]),
         /* 135 declarations/-webkit-user-drag */ () => seq([kws(["none", "element", "auto"])], [0]),
         /* 136 declarations/-webkit-user-modify */ () => seq([kws(["read-only", "read-write", "read-write-plaintext-only"])], [0]),
         /* 137 declarations/-webkit-user-select */ () => seq([kws(["auto", "text", "none", "contain", "all"])], [0]),
         /* 138 declarations/accent-color */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("color")], [0])])], [0]),
-        /* 139 declarations/align-content */ () => seq([alt([seq([kw("normal")], [0]), seq([ref(1223)], [0]), seq([ref(1275)], [0]), seq([opt(ref(1471)), leaf("content-position")], [0, 0])])], [0]),
-        /* 140 declarations/align-items */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("stretch")], [0]), seq([ref(1223)], [0]), seq([opt(ref(1471)), ref(1537)], [0, 0]), seq([kw("anchor-origin")], [0])])], [0]),
-        /* 141 declarations/align-self */ () => seq([alt([seq([kw("auto")], [0]), seq([opt(ref(1471)), seq([alt([seq([kw("normal")], [0]), seq([ref(1537)], [0])])], [0])], [0, 0]), seq([kw("stretch")], [0]), seq([ref(1223)], [0]), seq([kw("anchor-origin")], [0]), seq([kw("anchor-center")], [0])])], [0]),
-        /* 142 declarations/align-tracks */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([ref(1223)], [0]), seq([ref(1275)], [0]), seq([opt(ref(1471)), leaf("content-position")], [0, 0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 143 declarations/alignment-baseline */ () => seq([alt([seq([kw("baseline")], [0]), seq([ref(1222)], [0])])], [0]),
+        /* 139 declarations/align-content */ () => seq([alt([seq([kw("normal")], [0]), seq([ref(1225)], [0]), seq([ref(1277)], [0]), seq([opt(ref(1478)), leaf("content-position")], [0, 0])])], [0]),
+        /* 140 declarations/align-items */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("stretch")], [0]), seq([ref(1225)], [0]), seq([opt(ref(1478)), ref(1544)], [0, 0]), seq([kw("anchor-origin")], [0])])], [0]),
+        /* 141 declarations/align-self */ () => seq([alt([seq([kw("auto")], [0]), seq([opt(ref(1478)), seq([alt([seq([kw("normal")], [0]), seq([ref(1544)], [0])])], [0])], [0, 0]), seq([kw("stretch")], [0]), seq([ref(1225)], [0]), seq([kw("anchor-origin")], [0]), seq([kw("anchor-center")], [0])])], [0]),
+        /* 142 declarations/align-tracks */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([ref(1225)], [0]), seq([ref(1277)], [0]), seq([opt(ref(1478)), leaf("content-position")], [0, 0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 143 declarations/alignment-baseline */ () => seq([alt([seq([kw("baseline")], [0]), seq([ref(1224)], [0])])], [0]),
         /* 144 declarations/all */ () => seq([kws(["initial", "inherit", "unset", "revert", "revert-layer", "revert-rule"])], [0]),
-        /* 145 declarations/anchor-name */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([ref(1190)], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 146 declarations/anchor-scope */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([list(seq([ref(1190)], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 147 declarations/animation */ () => seq([list(seq([ref(1547)], [0]), 0, Infinity, 0)], [0]),
-        /* 148 declarations/animation-composition */ () => seq([list(seq([ref(1548)], [0]), 0, Infinity, 0)], [0]),
+        /* 145 declarations/anchor-name */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([ref(1192)], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 146 declarations/anchor-scope */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([list(seq([ref(1192)], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 147 declarations/animation */ () => seq([list(seq([ref(1554)], [0]), 0, Infinity, 0)], [0]),
+        /* 148 declarations/animation-composition */ () => seq([list(seq([ref(1555)], [0]), 0, Infinity, 0)], [0]),
         /* 149 declarations/animation-delay */ () => seq([list(seq([seq([ref(151), opt(ref(150))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
         /* 150 declarations/animation-delay-end */ () => seq([list(seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), 0, Infinity, 0)], [0]),
         /* 151 declarations/animation-delay-start */ () => seq([list(seq([leaf("time")], [0]), 0, Infinity, 0)], [0]),
-        /* 152 declarations/animation-direction */ () => seq([list(seq([ref(1549)], [0]), 0, Infinity, 0)], [0]),
+        /* 152 declarations/animation-direction */ () => seq([list(seq([ref(1556)], [0]), 0, Infinity, 0)], [0]),
         /* 153 declarations/animation-duration */ () => seq([list(seq([seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 154 declarations/animation-fill-mode */ () => seq([list(seq([ref(1550)], [0]), 0, Infinity, 0)], [0]),
-        /* 155 declarations/animation-iteration-count */ () => seq([list(seq([ref(1551)], [0]), 0, Infinity, 0)], [0]),
-        /* 156 declarations/animation-name */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([ref(1381)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 157 declarations/animation-play-state */ () => seq([list(seq([ref(1552)], [0]), 0, Infinity, 0)], [0]),
+        /* 154 declarations/animation-fill-mode */ () => seq([list(seq([ref(1557)], [0]), 0, Infinity, 0)], [0]),
+        /* 155 declarations/animation-iteration-count */ () => seq([list(seq([ref(1558)], [0]), 0, Infinity, 0)], [0]),
+        /* 156 declarations/animation-name */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([ref(1384)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 157 declarations/animation-play-state */ () => seq([list(seq([ref(1559)], [0]), 0, Infinity, 0)], [0]),
         /* 158 declarations/animation-range */ () => seq([list(seq([seq([ref(161), opt(ref(160))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
-        /* 159 declarations/animation-range-center */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([ref(1164), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 160 declarations/animation-range-end */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1165), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 161 declarations/animation-range-start */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1165), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 162 declarations/animation-timeline */ () => seq([list(seq([ref(1553)], [0]), 0, Infinity, 0)], [0]),
-        /* 163 declarations/animation-timing-function */ () => seq([list(seq([ref(1310)], [0]), 0, Infinity, 0)], [0]),
-        /* 164 declarations/animation-trigger */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([leaf("dashed-ident"), rep(seq([ref(964)], [0]), false)], [0, 0])], [0]), false)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 165 declarations/appearance */ () => seq([alt([seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([kw("base")], [0]), seq([kw("base-select")], [0]), seq([ref(1259)], [0]), seq([ref(1260)], [0])])], [0]),
-        /* 166 declarations/aspect-ratio */ () => seq([unordered([seq([kw("auto")], [0]), seq([ref(1511)], [0])], [0, 0], false)], [0]),
-        /* 167 declarations/backdrop-filter */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1318)], [0])])], [0]),
+        /* 159 declarations/animation-range-center */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([ref(1165), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 160 declarations/animation-range-end */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1166), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 161 declarations/animation-range-start */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1166), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 162 declarations/animation-timeline */ () => seq([list(seq([ref(1560)], [0]), 0, Infinity, 0)], [0]),
+        /* 163 declarations/animation-timing-function */ () => seq([list(seq([ref(1312)], [0]), 0, Infinity, 0)], [0]),
+        /* 164 declarations/animation-trigger */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([leaf("dashed-ident"), rep(seq([ref(963)], [0]), false)], [0, 0])], [0]), false)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 165 declarations/appearance */ () => seq([alt([seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([kw("base")], [0]), seq([kw("base-select")], [0]), seq([ref(1261)], [0]), seq([ref(1262)], [0])])], [0]),
+        /* 166 declarations/aspect-ratio */ () => seq([unordered([seq([kw("auto")], [0]), seq([ref(1518)], [0])], [0, 0], false)], [0]),
+        /* 167 declarations/backdrop-filter */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1320)], [0])])], [0]),
         /* 168 declarations/backface-visibility */ () => seq([kws(["visible", "hidden"])], [0]),
-        /* 169 declarations/background */ () => seq([optList(seq([ref(1228), comma$1], [0, 0])), ref(1319)], [0, 0]),
-        /* 170 declarations/background-attachment */ () => seq([list(seq([ref(1203)], [0]), 0, Infinity, 0)], [0]),
-        /* 171 declarations/background-blend-mode */ () => seq([list(seq([ref(602)], [0]), 0, Infinity, 0)], [0]),
-        /* 172 declarations/background-clip */ () => seq([list(seq([ref(1226)], [0]), 0, Infinity, 0)], [0]),
+        /* 169 declarations/background */ () => seq([optList(seq([ref(1230), comma$1], [0, 0])), ref(1321)], [0, 0]),
+        /* 170 declarations/background-attachment */ () => seq([list(seq([ref(1205)], [0]), 0, Infinity, 0)], [0]),
+        /* 171 declarations/background-blend-mode */ () => seq([list(seq([ref(601)], [0]), 0, Infinity, 0)], [0]),
+        /* 172 declarations/background-clip */ () => seq([list(seq([ref(1228)], [0]), 0, Infinity, 0)], [0]),
         /* 173 declarations/background-color */ () => seq([leaf("color")], [0]),
-        /* 174 declarations/background-image */ () => seq([list(seq([ref(1227)], [0]), 0, Infinity, 0)], [0]),
-        /* 175 declarations/background-origin */ () => seq([list(seq([ref(1616)], [0]), 0, Infinity, 0)], [0]),
-        /* 176 declarations/background-position */ () => seq([list(seq([ref(1229)], [0]), 0, Infinity, 0)], [0]),
+        /* 174 declarations/background-image */ () => seq([list(seq([ref(1229)], [0]), 0, Infinity, 0)], [0]),
+        /* 175 declarations/background-origin */ () => seq([list(seq([ref(1623)], [0]), 0, Infinity, 0)], [0]),
+        /* 176 declarations/background-position */ () => seq([list(seq([ref(1231)], [0]), 0, Infinity, 0)], [0]),
         /* 177 declarations/background-position-block */ () => seq([list(seq([seq([alt([seq([kw("center")], [0]), seq([seq([opt(seq([kws(["start", "end"])], [0])), opt(leaf("length-percentage"))], [1, 1])], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 178 declarations/background-position-inline */ () => seq([list(seq([seq([alt([seq([kw("center")], [0]), seq([seq([opt(seq([kws(["start", "end"])], [0])), opt(leaf("length-percentage"))], [1, 1])], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 179 declarations/background-position-x */ () => seq([list(seq([seq([alt([seq([kw("center")], [0]), seq([seq([opt(seq([kws(["left", "right", "x-start", "x-end"])], [0])), opt(leaf("length-percentage"))], [1, 1])], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 180 declarations/background-position-y */ () => seq([list(seq([seq([alt([seq([kw("center")], [0]), seq([seq([opt(seq([kws(["top", "bottom", "y-start", "y-end"])], [0])), opt(leaf("length-percentage"))], [1, 1])], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 181 declarations/background-repeat */ () => seq([list(seq([ref(1524)], [0]), 0, Infinity, 0)], [0]),
-        /* 182 declarations/background-repeat-block */ () => seq([list(seq([ref(1525)], [0]), 0, Infinity, 0)], [0]),
-        /* 183 declarations/background-repeat-inline */ () => seq([list(seq([ref(1525)], [0]), 0, Infinity, 0)], [0]),
-        /* 184 declarations/background-repeat-x */ () => seq([list(seq([ref(1525)], [0]), 0, Infinity, 0)], [0]),
-        /* 185 declarations/background-repeat-y */ () => seq([list(seq([ref(1525)], [0]), 0, Infinity, 0)], [0]),
-        /* 186 declarations/background-size */ () => seq([list(seq([ref(1230)], [0]), 0, Infinity, 0)], [0]),
-        /* 187 declarations/background-tbd */ () => seq([list(seq([ref(1228)], [0]), 0, Infinity, 0)], [0]),
-        /* 188 declarations/baseline-shift */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("sub")], [0]), seq([kw("super")], [0]), seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0])])], [0]),
-        /* 189 declarations/baseline-source */ () => seq([kws(["auto", "first", "last"])], [0]),
-        /* 190 declarations/behavior */ () => seq([rep(seq([leaf("url")], [0]), false)], [0]),
-        /* 191 declarations/block-ellipsis */ () => seq([alt([seq([kw("no-ellipsis")], [0]), seq([kw("ellipsis")], [0]), seq([leaf("string")], [0])])], [0]),
-        /* 192 declarations/block-size */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 193 declarations/block-step */ () => seq([unordered([seq([ref(197)], [0]), seq([ref(195)], [0]), seq([ref(194)], [0]), seq([ref(196)], [0])], [0, 0, 0, 0], false)], [0]),
-        /* 194 declarations/block-step-align */ () => seq([kws(["auto", "center", "start", "end"])], [0]),
-        /* 195 declarations/block-step-insert */ () => seq([kws(["margin-box", "padding-box", "content-box"])], [0]),
-        /* 196 declarations/block-step-round */ () => seq([kws(["up", "down", "nearest"])], [0]),
-        /* 197 declarations/block-step-size */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 198 declarations/bookmark-label */ () => seq([ref(1277)], [0]),
-        /* 199 declarations/bookmark-level */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0])])], [0]),
-        /* 200 declarations/bookmark-state */ () => seq([kws(["open", "closed"])], [0]),
-        /* 201 declarations/border */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 202 declarations/border-block */ () => seq([ref(211)], [0]),
-        /* 203 declarations/border-block-clip */ () => seq([ref(276)], [0]),
-        /* 204 declarations/border-block-color */ () => seq([occ(seq([ref(277)], [0]), 1, 2)], [0]),
-        /* 205 declarations/border-block-end */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 206 declarations/border-block-end-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
-        /* 207 declarations/border-block-end-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1365)], [0])])], [0]),
-        /* 208 declarations/border-block-end-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
-        /* 209 declarations/border-block-end-style */ () => seq([ref(1400)], [0]),
-        /* 210 declarations/border-block-end-width */ () => seq([ref(1403)], [0]),
-        /* 211 declarations/border-block-start */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 212 declarations/border-block-start-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
-        /* 213 declarations/border-block-start-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1365)], [0])])], [0]),
-        /* 214 declarations/border-block-start-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
-        /* 215 declarations/border-block-start-style */ () => seq([ref(1400)], [0]),
-        /* 216 declarations/border-block-start-width */ () => seq([ref(1403)], [0]),
-        /* 217 declarations/border-block-style */ () => seq([occ(seq([ref(281)], [0]), 1, 2)], [0]),
-        /* 218 declarations/border-block-width */ () => seq([occ(seq([ref(282)], [0]), 1, 2)], [0]),
-        /* 219 declarations/border-bottom */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 220 declarations/border-bottom-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
-        /* 221 declarations/border-bottom-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1365)], [0])])], [0]),
-        /* 222 declarations/border-bottom-left-radius */ () => seq([ref(1233)], [0]),
-        /* 223 declarations/border-bottom-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
-        /* 224 declarations/border-bottom-right-radius */ () => seq([ref(1233)], [0]),
-        /* 225 declarations/border-bottom-style */ () => seq([ref(1400)], [0]),
-        /* 226 declarations/border-bottom-width */ () => seq([ref(1403)], [0]),
-        /* 227 declarations/border-boundary */ () => seq([kws(["none", "parent", "display"])], [0]),
-        /* 228 declarations/border-clip */ () => seq([ref(276)], [0]),
-        /* 229 declarations/border-collapse */ () => seq([kws(["separate", "collapse"])], [0]),
-        /* 230 declarations/border-color */ () => seq([occ(seq([seq([alt([seq([leaf("color")], [0]), seq([ref(1365)], [0])])], [0])], [0]), 1, 4)], [0]),
-        /* 231 declarations/border-end-end-radius */ () => seq([ref(1233)], [0]),
-        /* 232 declarations/border-end-start-radius */ () => seq([ref(1233)], [0]),
-        /* 233 declarations/border-image */ () => seq([unordered([seq([ref(237)], [0]), seq([ref(236), opt(seq([alt([seq([slash, ref(238)], [0, 0]), seq([slash, opt(ref(238)), slash, ref(234)], [0, 0, 0, 0])])], [0]))], [0, 1]), seq([ref(235)], [0])], [0, 0, 0], false)], [0]),
-        /* 234 declarations/border-image-outset */ () => seq([occ(seq([seq([alt([seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 4)], [0]),
-        /* 235 declarations/border-image-repeat */ () => seq([occ(seq([seq([kws(["stretch", "repeat", "round", "space"])], [0])], [0]), 1, 2)], [0]),
-        /* 236 declarations/border-image-slice */ () => seq([unordered([seq([occ(seq([seq([alt([seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 4)], [0]), seq([opt(kw("fill"))], [1])], [0, 1], true)], [0]),
-        /* 237 declarations/border-image-source */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1364)], [0])])], [0]),
-        /* 238 declarations/border-image-width */ () => seq([occ(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])])], [0])], [0]), 1, 4)], [0]),
-        /* 239 declarations/border-inline */ () => seq([ref(211)], [0]),
-        /* 240 declarations/border-inline-clip */ () => seq([ref(276)], [0]),
-        /* 241 declarations/border-inline-color */ () => seq([occ(seq([ref(277)], [0]), 1, 2)], [0]),
-        /* 242 declarations/border-inline-end */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 243 declarations/border-inline-end-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
-        /* 244 declarations/border-inline-end-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1365)], [0])])], [0]),
-        /* 245 declarations/border-inline-end-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
-        /* 246 declarations/border-inline-end-style */ () => seq([ref(1400)], [0]),
-        /* 247 declarations/border-inline-end-width */ () => seq([ref(1403)], [0]),
-        /* 248 declarations/border-inline-start */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 249 declarations/border-inline-start-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
-        /* 250 declarations/border-inline-start-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1365)], [0])])], [0]),
-        /* 251 declarations/border-inline-start-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
-        /* 252 declarations/border-inline-start-style */ () => seq([ref(1400)], [0]),
-        /* 253 declarations/border-inline-start-width */ () => seq([ref(1403)], [0]),
-        /* 254 declarations/border-inline-style */ () => seq([occ(seq([ref(281)], [0]), 1, 2)], [0]),
-        /* 255 declarations/border-inline-width */ () => seq([occ(seq([ref(282)], [0]), 1, 2)], [0]),
-        /* 256 declarations/border-left */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 257 declarations/border-left-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
-        /* 258 declarations/border-left-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1365)], [0])])], [0]),
-        /* 259 declarations/border-left-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
-        /* 260 declarations/border-left-style */ () => seq([ref(1400)], [0]),
-        /* 261 declarations/border-left-width */ () => seq([ref(1403)], [0]),
-        /* 262 declarations/border-limit */ () => seq([alt([seq([kw("all")], [0]), seq([seq([kws(["sides", "corners"])], [0]), rng(leaf("length-percentage"), [0, Infinity, null, true], true)], [0, 1]), seq([seq([kws(["top", "right", "bottom", "left"])], [0]), rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0, 0])])], [0]),
-        /* 263 declarations/border-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 4), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 4)], [0, 0]))], [0, 1]),
-        /* 264 declarations/border-right */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 265 declarations/border-right-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
-        /* 266 declarations/border-right-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1365)], [0])])], [0]),
-        /* 267 declarations/border-right-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
-        /* 268 declarations/border-right-style */ () => seq([ref(1400)], [0]),
-        /* 269 declarations/border-right-width */ () => seq([ref(1403)], [0]),
-        /* 270 declarations/border-shape */ () => seq([alt([seq([kw("none")], [0]), seq([occ(seq([seq([ref(1224), opt(ref(1348))], [0, 1])], [0]), 1, 2)], [0])])], [0]),
-        /* 271 declarations/border-spacing */ () => seq([occ(seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0]),
-        /* 272 declarations/border-start-end-radius */ () => seq([ref(1233)], [0]),
-        /* 273 declarations/border-start-start-radius */ () => seq([ref(1233)], [0]),
-        /* 274 declarations/border-style */ () => seq([occ(seq([ref(281)], [0]), 1, 4)], [0]),
-        /* 275 declarations/border-top */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 276 declarations/border-top-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
-        /* 277 declarations/border-top-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1365)], [0])])], [0]),
-        /* 278 declarations/border-top-left-radius */ () => seq([ref(1233)], [0]),
-        /* 279 declarations/border-top-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
-        /* 280 declarations/border-top-right-radius */ () => seq([ref(1233)], [0]),
-        /* 281 declarations/border-top-style */ () => seq([ref(1400)], [0]),
-        /* 282 declarations/border-top-width */ () => seq([ref(1403)], [0]),
-        /* 283 declarations/border-width */ () => seq([occ(seq([ref(282)], [0]), 1, 4)], [0]),
-        /* 284 declarations/bottom */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0]), seq([fndef("anchor", ref(962))], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 285 declarations/box-align */ () => seq([kws(["start", "center", "end", "baseline", "stretch"])], [0]),
-        /* 286 declarations/box-decoration-break */ () => seq([kws(["slice", "clone"])], [0]),
-        /* 287 declarations/box-direction */ () => seq([kws(["normal", "reverse", "inherit"])], [0]),
-        /* 288 declarations/box-flex */ () => seq([leaf("number")], [0]),
-        /* 289 declarations/box-flex-group */ () => seq([leaf("integer")], [0]),
-        /* 290 declarations/box-lines */ () => seq([kws(["single", "multiple"])], [0]),
-        /* 291 declarations/box-ordinal-group */ () => seq([leaf("integer")], [0]),
-        /* 292 declarations/box-orient */ () => seq([kws(["horizontal", "vertical", "inline-axis", "block-axis", "inherit"])], [0]),
-        /* 293 declarations/box-pack */ () => seq([kws(["start", "center", "end", "justify"])], [0]),
-        /* 294 declarations/box-shadow */ () => seq([list(seq([ref(1562)], [0]), 0, Infinity, 0)], [0]),
-        /* 295 declarations/box-shadow-blur */ () => seq([list(seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), 0, Infinity, 0)], [0]),
-        /* 296 declarations/box-shadow-color */ () => seq([list(seq([leaf("color")], [0]), 0, Infinity, 0)], [0]),
-        /* 297 declarations/box-shadow-offset */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([occ(seq([leaf("length")], [0]), 1, 2)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 298 declarations/box-shadow-position */ () => seq([list(seq([seq([kws(["outset", "inset"])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 299 declarations/box-shadow-spread */ () => seq([list(seq([leaf("length")], [0]), 0, Infinity, 0)], [0]),
-        /* 300 declarations/box-sizing */ () => seq([kws(["content-box", "border-box"])], [0]),
-        /* 301 declarations/box-snap */ () => seq([kws(["none", "block-start", "block-end", "center", "baseline", "last-baseline"])], [0]),
-        /* 302 declarations/break-after */ () => seq([kws(["auto", "avoid", "always", "all", "avoid-page", "page", "left", "right", "recto", "verso", "avoid-column", "column", "avoid-region", "region"])], [0]),
-        /* 303 declarations/break-before */ () => seq([kws(["auto", "avoid", "always", "all", "avoid-page", "page", "left", "right", "recto", "verso", "avoid-column", "column", "avoid-region", "region"])], [0]),
-        /* 304 declarations/break-inside */ () => seq([kws(["auto", "avoid", "avoid-page", "avoid-column", "avoid-region"])], [0]),
-        /* 305 declarations/caption-side */ () => seq([kws(["top", "bottom"])], [0]),
-        /* 306 declarations/caret */ () => seq([unordered([seq([ref(308)], [0]), seq([ref(307)], [0]), seq([ref(309)], [0])], [0, 0, 0], false)], [0]),
-        /* 307 declarations/caret-animation */ () => seq([kws(["auto", "manual"])], [0]),
-        /* 308 declarations/caret-color */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("color"), opt(seq([alt([seq([kw("auto")], [0]), seq([leaf("color")], [0])])], [0]))], [0, 1])])], [0]),
-        /* 309 declarations/caret-shape */ () => seq([kws(["auto", "bar", "block", "underscore"])], [0]),
-        /* 310 declarations/clear */ () => seq([kws(["inline-start", "inline-end", "block-start", "block-end", "left", "right", "top", "bottom", "both-inline", "both-block", "both", "none"])], [0]),
-        /* 311 declarations/clip */ () => seq([alt([seq([fn("rect", seq([ref(1166), comma$1, ref(1109), comma$1, ref(972), comma$1, ref(1059)], [0, 0, 0, 0, 0, 0, 0]))], [0]), seq([kw("auto")], [0]), seq([fn("rect", seq([ref(1166), ref(1109), ref(972), ref(1059)], [0, 0, 0, 0]))], [0])])], [0]),
-        /* 312 declarations/clip-path */ () => seq([alt([seq([ref(1242)], [0]), seq([seq([unordered([seq([ref(1224)], [0]), seq([ref(1348)], [0])], [0, 0], false)], [0])], [0]), seq([kw("none")], [0])])], [0]),
-        /* 313 declarations/clip-rule */ () => seq([kws(["nonzero", "evenodd"])], [0]),
-        /* 314 declarations/color */ () => seq([leaf("color")], [0]),
-        /* 315 declarations/color-adjust */ () => seq([ref(691)], [0]),
-        /* 316 declarations/color-interpolation */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("srgb")], [0]), seq([kw("linearrgb")], [0]), seq([ref(1248)], [0])])], [0]),
-        /* 317 declarations/color-interpolation-filters */ () => seq([kws(["auto", "srgb", "linearrgb"])], [0]),
-        /* 318 declarations/color-scheme */ () => seq([alt([seq([kw("normal")], [0]), seq([unordered([seq([rep(seq([seq([alt([seq([kw("light")], [0]), seq([kw("dark")], [0]), seq([leaf("custom-ident")], [0])])], [0])], [0]), false)], [0]), seq([opt(kw("only"))], [1])], [0, 1], true)], [0])])], [0]),
-        /* 319 declarations/column-count */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0])])], [0]),
-        /* 320 declarations/column-fill */ () => seq([kws(["auto", "balance", "balance-all"])], [0]),
-        /* 321 declarations/column-gap */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1403)], [0])])], [0]),
-        /* 322 declarations/column-height */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 323 declarations/column-rule */ () => seq([alt([seq([ref(1340)], [0]), seq([ref(1337)], [0])])], [0]),
-        /* 324 declarations/column-rule-break */ () => seq([kws(["none", "normal", "intersection"])], [0]),
-        /* 325 declarations/column-rule-color */ () => seq([alt([seq([ref(1395)], [0]), seq([ref(1211)], [0])])], [0]),
-        /* 326 declarations/column-rule-inset */ () => seq([ref(327), opt(seq([slash, ref(331)], [0, 0]))], [0, 1]),
-        /* 327 declarations/column-rule-inset-cap */ () => seq([ref(1375), opt(ref(1375))], [0, 1]),
-        /* 328 declarations/column-rule-inset-cap-end */ () => seq([ref(1375)], [0]),
-        /* 329 declarations/column-rule-inset-cap-start */ () => seq([ref(1375)], [0]),
-        /* 330 declarations/column-rule-inset-end */ () => seq([ref(1375)], [0]),
-        /* 331 declarations/column-rule-inset-junction */ () => seq([ref(1375), opt(ref(1375))], [0, 1]),
-        /* 332 declarations/column-rule-inset-junction-end */ () => seq([ref(1375)], [0]),
-        /* 333 declarations/column-rule-inset-junction-start */ () => seq([ref(1375)], [0]),
-        /* 334 declarations/column-rule-inset-start */ () => seq([ref(1375)], [0]),
-        /* 335 declarations/column-rule-style */ () => seq([alt([seq([ref(1401)], [0]), seq([ref(1212)], [0])])], [0]),
-        /* 336 declarations/column-rule-visibility-items */ () => seq([kws(["all", "around", "between", "normal"])], [0]),
-        /* 337 declarations/column-rule-width */ () => seq([alt([seq([ref(1404)], [0]), seq([ref(1213)], [0])])], [0]),
-        /* 338 declarations/column-span */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("all")], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 339 declarations/column-width */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1234)], [0]), seq([kw("auto")], [0]), seq([ref(1234)], [0])])], [0]),
-        /* 340 declarations/column-wrap */ () => seq([kws(["auto", "nowrap", "wrap"])], [0]),
-        /* 341 declarations/columns */ () => seq([seq([unordered([seq([ref(339)], [0]), seq([ref(319)], [0])], [0, 0], false)], [0]), opt(seq([slash, ref(322)], [0, 0]))], [0, 1]),
-        /* 342 declarations/composes */ () => seq([list(seq([ref(986)], [0]), 0, Infinity, 0)], [0]),
-        /* 343 declarations/contain */ () => seq([alt([seq([kw("none")], [0]), seq([kw("strict")], [0]), seq([kw("content")], [0]), seq([seq([unordered([seq([seq([kws(["size", "inline-size"])], [0])], [0]), seq([kw("layout")], [0]), seq([kw("style")], [0]), seq([kw("paint")], [0])], [0, 0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 344 declarations/contain-intrinsic-block-size */ () => seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0]),
-        /* 345 declarations/contain-intrinsic-height */ () => seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0]),
-        /* 346 declarations/contain-intrinsic-inline-size */ () => seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0]),
-        /* 347 declarations/contain-intrinsic-size */ () => seq([occ(seq([seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0])], [0]), 1, 2)], [0]),
-        /* 348 declarations/contain-intrinsic-width */ () => seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0]),
-        /* 349 declarations/container */ () => seq([ref(350), opt(seq([slash, ref(351)], [0, 0]))], [0, 1]),
-        /* 350 declarations/container-name */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
-        /* 351 declarations/container-type */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([seq([kws(["size", "inline-size"])], [0])], [0]), seq([kw("scroll-state")], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 352 declarations/content */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("none")], [0]), seq([seq([alt([seq([ref(1279)], [0]), seq([ref(1277)], [0])])], [0]), opt(seq([slash, ref(1189)], [0, 0]))], [0, 1]), seq([fndef("element", ref(1005))], [0])])], [0]),
-        /* 353 declarations/content-visibility */ () => seq([kws(["visible", "auto", "hidden"])], [0]),
-        /* 354 declarations/continue */ () => seq([kws(["normal", "discard", "collapse", "-webkit-legacy", "overflow", "paginate", "fragments"])], [0]),
-        /* 355 declarations/copy-into */ () => seq([alt([seq([kw("none")], [0]), seq([opt(seq([seq([leaf("custom-ident"), ref(1276)], [0, 0]), opt(rep(seq([seq([comma$1, leaf("custom-ident"), ref(1276)], [0, 0, 0])], [0]), true))], [0, 1]))], [1])])], [1]),
-        /* 356 declarations/corner */ () => seq([unordered([seq([ref(379)], [0]), seq([ref(263)], [0])], [0, 0], false)], [0]),
-        /* 357 declarations/corner-block-end */ () => seq([unordered([seq([ref(389)], [0]), seq([ref(279)], [0])], [0, 0], false)], [0]),
-        /* 358 declarations/corner-block-end-shape */ () => seq([occ(seq([ref(386)], [0]), 1, 2)], [0]),
-        /* 359 declarations/corner-block-start */ () => seq([unordered([seq([ref(389)], [0]), seq([ref(279)], [0])], [0, 0], false)], [0]),
-        /* 360 declarations/corner-block-start-shape */ () => seq([occ(seq([ref(386)], [0]), 1, 2)], [0]),
-        /* 361 declarations/corner-bottom */ () => seq([unordered([seq([ref(389)], [0]), seq([ref(279)], [0])], [0, 0], false)], [0]),
-        /* 362 declarations/corner-bottom-left */ () => seq([unordered([seq([ref(386)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
-        /* 363 declarations/corner-bottom-left-shape */ () => seq([ref(1284)], [0]),
-        /* 364 declarations/corner-bottom-right */ () => seq([unordered([seq([ref(386)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
-        /* 365 declarations/corner-bottom-right-shape */ () => seq([ref(1284)], [0]),
-        /* 366 declarations/corner-bottom-shape */ () => seq([occ(seq([ref(386)], [0]), 1, 2)], [0]),
-        /* 367 declarations/corner-end-end */ () => seq([unordered([seq([ref(386)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
-        /* 368 declarations/corner-end-end-shape */ () => seq([ref(1284)], [0]),
-        /* 369 declarations/corner-end-start */ () => seq([unordered([seq([ref(386)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
-        /* 370 declarations/corner-end-start-shape */ () => seq([ref(1284)], [0]),
-        /* 371 declarations/corner-inline-end */ () => seq([unordered([seq([ref(389)], [0]), seq([ref(279)], [0])], [0, 0], false)], [0]),
-        /* 372 declarations/corner-inline-end-shape */ () => seq([occ(seq([ref(386)], [0]), 1, 2)], [0]),
-        /* 373 declarations/corner-inline-start */ () => seq([unordered([seq([ref(389)], [0]), seq([ref(279)], [0])], [0, 0], false)], [0]),
-        /* 374 declarations/corner-inline-start-shape */ () => seq([occ(seq([ref(386)], [0]), 1, 2)], [0]),
-        /* 375 declarations/corner-left */ () => seq([unordered([seq([ref(389)], [0]), seq([ref(279)], [0])], [0, 0], false)], [0]),
-        /* 376 declarations/corner-left-shape */ () => seq([occ(seq([ref(386)], [0]), 1, 2)], [0]),
-        /* 377 declarations/corner-right */ () => seq([unordered([seq([ref(389)], [0]), seq([ref(279)], [0])], [0, 0], false)], [0]),
-        /* 378 declarations/corner-right-shape */ () => seq([occ(seq([ref(386)], [0]), 1, 2)], [0]),
-        /* 379 declarations/corner-shape */ () => seq([occ(seq([ref(386)], [0]), 1, 4)], [0]),
-        /* 380 declarations/corner-start-end */ () => seq([unordered([seq([ref(386)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
-        /* 381 declarations/corner-start-end-shape */ () => seq([ref(1284)], [0]),
-        /* 382 declarations/corner-start-start */ () => seq([unordered([seq([ref(386)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
-        /* 383 declarations/corner-start-start-shape */ () => seq([ref(1284)], [0]),
-        /* 384 declarations/corner-top */ () => seq([unordered([seq([ref(389)], [0]), seq([ref(279)], [0])], [0, 0], false)], [0]),
-        /* 385 declarations/corner-top-left */ () => seq([unordered([seq([ref(386)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
-        /* 386 declarations/corner-top-left-shape */ () => seq([ref(1284)], [0]),
-        /* 387 declarations/corner-top-right */ () => seq([unordered([seq([ref(386)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
-        /* 388 declarations/corner-top-right-shape */ () => seq([ref(1284)], [0]),
-        /* 389 declarations/corner-top-shape */ () => seq([occ(seq([ref(386)], [0]), 1, 2)], [0]),
-        /* 390 declarations/counter-increment */ () => seq([alt([seq([rep(seq([seq([leaf("counter-name"), opt(leaf("integer"))], [0, 1])], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
-        /* 391 declarations/counter-reset */ () => seq([alt([seq([rep(seq([seq([alt([seq([leaf("counter-name"), opt(leaf("integer"))], [0, 1]), seq([ref(1527), opt(leaf("integer"))], [0, 1])])], [0])], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
-        /* 392 declarations/counter-set */ () => seq([alt([seq([rep(seq([seq([leaf("counter-name"), opt(leaf("integer"))], [0, 1])], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
-        /* 393 declarations/cue */ () => seq([ref(395), opt(ref(394))], [0, 1]),
-        /* 394 declarations/cue-after */ () => seq([alt([seq([leaf("url"), opt(leaf("decibel"))], [0, 1]), seq([kw("none")], [0])])], [0]),
-        /* 395 declarations/cue-before */ () => seq([alt([seq([leaf("url"), opt(leaf("decibel"))], [0, 1]), seq([kw("none")], [0])])], [0]),
-        /* 396 declarations/cursor */ () => seq([opt(rep(seq([seq([ref(1292), comma$1], [0, 0])], [0]), true)), ref(1293)], [0, 0]),
-        /* 397 declarations/cx */ () => seq([leaf("length-percentage")], [0]),
-        /* 398 declarations/cy */ () => seq([leaf("length-percentage")], [0]),
-        /* 399 declarations/d */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("string")], [0])])], [0]),
-        /* 400 declarations/direction */ () => seq([kws(["ltr", "rtl"])], [0]),
-        /* 401 declarations/display */ () => seq([alt([seq([seq([unordered([seq([leaf("display-outside")], [0]), seq([leaf("display-inside")], [0])], [0, 0], false)], [0])], [0]), seq([ref(1308)], [0]), seq([leaf("display-internal")], [0]), seq([leaf("display-box")], [0]), seq([leaf("display-legacy")], [0]), seq([kw("grid-lanes")], [0]), seq([kw("inline-grid-lanes")], [0]), seq([unordered([seq([leaf("display-outside")], [0]), seq([seq([alt([seq([leaf("display-inside")], [0]), seq([kw("math")], [0])])], [0])], [0])], [0, 0], false)], [0]), seq([ref(945)], [0])])], [0]),
-        /* 402 declarations/display-visibility */ () => seq([kws(["normal", "none"])], [0]),
-        /* 403 declarations/dominant-baseline */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1222)], [0])])], [0]),
-        /* 404 declarations/dynamic-range-limit */ () => seq([alt([seq([kw("standard")], [0]), seq([kw("no-limit")], [0]), seq([kw("constrained")], [0]), seq([fndef("dynamic-range-limit-mix", ref(1004))], [0])])], [0]),
-        /* 405 declarations/empty-cells */ () => seq([kws(["show", "hide"])], [0]),
-        /* 406 declarations/environment */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([list(seq([seq([unordered([seq([leaf("dashed-ident")], [0]), seq([ref(407)], [0]), seq([ref(409)], [0])], [0, 0, 0], false)], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 407 declarations/environment-intensity */ () => seq([list(seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), 0, Infinity, 0)], [0]),
-        /* 408 declarations/environment-map */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 409 declarations/environment-rotate */ () => seq([list(seq([seq([unordered([seq([leaf("angle")], [0]), seq([opt(seq([alt([seq([kw("x")], [0]), seq([kw("y")], [0]), seq([kw("z")], [0]), seq([occ(seq([leaf("number")], [0]), 3, 3)], [0])])], [0]))], [1])], [0, 1], true)], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 410 declarations/event-trigger */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([ref(411), ref(412)], [0, 0])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 411 declarations/event-trigger-name */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 412 declarations/event-trigger-source */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([rep(seq([ref(1314)], [0]), false), opt(seq([slash, rep(seq([ref(1314)], [0]), false)], [0, 0]))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 413 declarations/field-sizing */ () => seq([kws(["fixed", "content"])], [0]),
-        /* 414 declarations/fill */ () => seq([ref(1475)], [0]),
-        /* 415 declarations/fill-break */ () => seq([kws(["bounding-box", "slice", "clone"])], [0]),
-        /* 416 declarations/fill-color */ () => seq([leaf("color")], [0]),
-        /* 417 declarations/fill-image */ () => seq([list(seq([ref(1475)], [0]), 0, Infinity, 0)], [0]),
-        /* 418 declarations/fill-opacity */ () => seq([ref(616)], [0]),
-        /* 419 declarations/fill-origin */ () => seq([kws(["match-parent", "fill-box", "stroke-box", "content-box", "padding-box", "border-box"])], [0]),
-        /* 420 declarations/fill-position */ () => seq([list(seq([ref(1484)], [0]), 0, Infinity, 0)], [0]),
-        /* 421 declarations/fill-repeat */ () => seq([list(seq([ref(1524)], [0]), 0, Infinity, 0)], [0]),
-        /* 422 declarations/fill-rule */ () => seq([kws(["nonzero", "evenodd"])], [0]),
-        /* 423 declarations/fill-size */ () => seq([list(seq([ref(1230)], [0]), 0, Infinity, 0)], [0]),
-        /* 424 declarations/filter */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1318)], [0]), seq([ref(942)], [0])])], [0]),
-        /* 425 declarations/fit-tolerance */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("infinite")], [0])])], [0]),
-        /* 426 declarations/flex */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([ref(430), opt(ref(432))], [0, 1]), seq([ref(427)], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 427 declarations/flex-basis */ () => seq([alt([seq([kw("content")], [0]), seq([ref(913)], [0])])], [0]),
-        /* 428 declarations/flex-direction */ () => seq([kws(["row", "row-reverse", "column", "column-reverse"])], [0]),
-        /* 429 declarations/flex-flow */ () => seq([unordered([seq([ref(428)], [0]), seq([ref(433)], [0])], [0, 0], false)], [0]),
-        /* 430 declarations/flex-grow */ () => seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]),
-        /* 431 declarations/flex-line-count */ () => seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]),
-        /* 432 declarations/flex-shrink */ () => seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]),
-        /* 433 declarations/flex-wrap */ () => seq([alt([seq([kw("nowrap")], [0]), seq([unordered([seq([seq([kws(["wrap", "wrap-reverse"])], [0])], [0]), seq([kw("balance")], [0])], [0, 0], false)], [0])])], [0]),
-        /* 434 declarations/float */ () => seq([alt([seq([kw("block-start")], [0]), seq([kw("block-end")], [0]), seq([kw("inline-start")], [0]), seq([kw("inline-end")], [0]), seq([kw("snap-block")], [0]), seq([fndef("snap-block", ref(1144))], [0]), seq([kw("snap-inline")], [0]), seq([fndef("snap-inline", ref(1145))], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("top")], [0]), seq([kw("bottom")], [0]), seq([kw("none")], [0]), seq([kw("footnote")], [0])])], [0]),
-        /* 435 declarations/float-defer */ () => seq([alt([seq([leaf("integer")], [0]), seq([kw("last")], [0]), seq([kw("none")], [0])])], [0]),
-        /* 436 declarations/float-offset */ () => seq([leaf("length-percentage")], [0]),
-        /* 437 declarations/float-reference */ () => seq([kws(["inline", "column", "region", "page"])], [0]),
-        /* 438 declarations/flood-color */ () => seq([leaf("color")], [0]),
-        /* 439 declarations/flood-opacity */ () => seq([ref(616)], [0]),
-        /* 440 declarations/flow-from */ () => seq([alt([seq([leaf("custom-ident")], [0]), seq([kw("none")], [0])])], [0]),
-        /* 441 declarations/flow-into */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("custom-ident"), opt(seq([kws(["element", "content"])], [0]))], [0, 1])])], [0]),
-        /* 442 declarations/font */ () => seq([alt([seq([seq([opt(seq([unordered([seq([ref(452)], [0]), seq([ref(1330)], [0]), seq([ref(467)], [0]), seq([ref(1332)], [0])], [0, 0, 0, 0], false)], [0])), ref(449), opt(seq([slash, ref(542)], [0, 0])), list(seq([ref(443)], [0]), 0, Infinity, 0)], [0, 0, 0, 0])], [0]), seq([ref(1596)], [0]), seq([seq([ref(449), opt(seq([slash, ref(542)], [0, 0])), list(seq([ref(443)], [0]), 0, Infinity, 0)], [0, 0, 0])], [0])])], [0]),
-        /* 443 declarations/font-family */ () => seq([list(seq([seq([alt([seq([ref(1323)], [0]), seq([ref(1344)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 444 declarations/font-feature-settings */ () => seq([alt([seq([kw("normal")], [0]), seq([list(seq([ref(1316)], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 445 declarations/font-kerning */ () => seq([kws(["auto", "normal", "none"])], [0]),
-        /* 446 declarations/font-language-override */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("string")], [0])])], [0]),
-        /* 447 declarations/font-optical-sizing */ () => seq([kws(["auto", "none"])], [0]),
-        /* 448 declarations/font-palette */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("light")], [0]), seq([kw("dark")], [0]), seq([ref(1477)], [0]), seq([fndef("palette-mix", ref(1081))], [0])])], [0]),
-        /* 449 declarations/font-size */ () => seq([alt([seq([ref(1187)], [0]), seq([ref(1520)], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("math")], [0])])], [0]),
-        /* 450 declarations/font-size-adjust */ () => seq([alt([seq([kw("none")], [0]), seq([opt(seq([kws(["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"])], [0])), seq([alt([seq([kw("from-font")], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0])])], [0]),
-        /* 451 declarations/font-smooth */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("never")], [0]), seq([kw("always")], [0]), seq([ref(1187)], [0]), seq([leaf("length")], [0])])], [0]),
-        /* 452 declarations/font-style */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("italic")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("oblique"), rng(leaf("angle"), [-90, 90, "Angle", true], true)], [0, 1])])], [0]),
-        /* 453 declarations/font-synthesis */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([kw("weight")], [0]), seq([seq([kws(["style", "oblique-only"])], [0])], [0]), seq([kw("small-caps")], [0]), seq([kw("position")], [0])], [0, 0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 454 declarations/font-synthesis-position */ () => seq([kws(["auto", "none"])], [0]),
-        /* 455 declarations/font-synthesis-small-caps */ () => seq([kws(["auto", "none"])], [0]),
-        /* 456 declarations/font-synthesis-style */ () => seq([kws(["auto", "none", "oblique-only"])], [0]),
-        /* 457 declarations/font-synthesis-weight */ () => seq([kws(["auto", "none"])], [0]),
-        /* 458 declarations/font-variant */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("none")], [0]), seq([seq([unordered([seq([seq([unordered([seq([ref(1258)], [0]), seq([ref(1303)], [0]), seq([ref(1352)], [0]), seq([ref(1280)], [0])], [0, 0, 0, 0], false)], [0])], [0]), seq([seq([kws(["small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"])], [0])], [0]), seq([seq([unordered([seq([fn("stylistic", seq([ref(1325)], [0]))], [0]), seq([kw("historical-forms")], [0]), seq([fn("styleset", seq([list(seq([ref(1325)], [0]), 0, Infinity, 0)], [0]))], [0]), seq([fn("character-variant", seq([list(seq([ref(1325)], [0]), 0, Infinity, 0)], [0]))], [0]), seq([fn("swash", seq([ref(1325)], [0]))], [0]), seq([fn("ornaments", seq([ref(1325)], [0]))], [0]), seq([fn("annotation", seq([ref(1325)], [0]))], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0])], [0]), seq([seq([unordered([seq([ref(1464)], [0]), seq([ref(1466)], [0]), seq([ref(1465)], [0]), seq([kw("ordinal")], [0]), seq([kw("slashed-zero")], [0])], [0, 0, 0, 0, 0], false)], [0])], [0]), seq([seq([unordered([seq([ref(1311)], [0]), seq([ref(1312)], [0]), seq([kw("ruby")], [0])], [0, 0, 0], false)], [0])], [0]), seq([seq([kws(["sub", "super"])], [0])], [0]), seq([seq([kws(["text", "emoji", "unicode"])], [0])], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 459 declarations/font-variant-alternates */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([fn("stylistic", seq([ref(1325)], [0]))], [0]), seq([kw("historical-forms")], [0]), seq([fn("styleset", seq([list(seq([ref(1325)], [0]), 0, Infinity, 0)], [0]))], [0]), seq([fn("character-variant", seq([list(seq([ref(1325)], [0]), 0, Infinity, 0)], [0]))], [0]), seq([fn("swash", seq([ref(1325)], [0]))], [0]), seq([fn("ornaments", seq([ref(1325)], [0]))], [0]), seq([fn("annotation", seq([ref(1325)], [0]))], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 460 declarations/font-variant-caps */ () => seq([kws(["normal", "small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"])], [0]),
-        /* 461 declarations/font-variant-east-asian */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([ref(1311)], [0]), seq([ref(1312)], [0]), seq([kw("ruby")], [0])], [0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 462 declarations/font-variant-emoji */ () => seq([kws(["normal", "text", "emoji", "unicode"])], [0]),
-        /* 463 declarations/font-variant-ligatures */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("none")], [0]), seq([seq([unordered([seq([ref(1258)], [0]), seq([ref(1303)], [0]), seq([ref(1352)], [0]), seq([ref(1280)], [0])], [0, 0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 464 declarations/font-variant-numeric */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([ref(1464)], [0]), seq([ref(1466)], [0]), seq([ref(1465)], [0]), seq([kw("ordinal")], [0]), seq([kw("slashed-zero")], [0])], [0, 0, 0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 465 declarations/font-variant-position */ () => seq([kws(["normal", "sub", "super"])], [0]),
-        /* 466 declarations/font-variation-settings */ () => seq([alt([seq([kw("normal")], [0]), seq([list(seq([seq([ref(1469), leaf("number")], [0, 0])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 467 declarations/font-weight */ () => seq([alt([seq([ref(1331)], [0]), seq([kw("bolder")], [0]), seq([kw("lighter")], [0])])], [0]),
-        /* 468 declarations/font-width */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("ultra-condensed")], [0]), seq([kw("extra-condensed")], [0]), seq([kw("condensed")], [0]), seq([kw("semi-condensed")], [0]), seq([kw("semi-expanded")], [0]), seq([kw("expanded")], [0]), seq([kw("extra-expanded")], [0]), seq([kw("ultra-expanded")], [0])])], [0]),
-        /* 469 declarations/footnote-display */ () => seq([kws(["block", "inline", "compact"])], [0]),
-        /* 470 declarations/footnote-policy */ () => seq([kws(["auto", "line", "block"])], [0]),
-        /* 471 declarations/forced-color-adjust */ () => seq([kws(["auto", "none", "preserve-parent-color"])], [0]),
-        /* 472 declarations/frame-sizing */ () => seq([kws(["auto", "content-width", "content-height", "content-block-size", "content-inline-size"])], [0]),
-        /* 473 declarations/front-limit */ () => seq([alt([seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([kw("max")], [0])])], [0]),
-        /* 474 declarations/gap */ () => seq([ref(703), opt(ref(321))], [0, 1]),
-        /* 475 declarations/glyph-orientation-horizontal */ () => seq([leaf("angle")], [0]),
-        /* 476 declarations/glyph-orientation-vertical */ () => seq([alt([seq([kw("auto")], [0]), seq([num$1(0, "Angle", "deg")], [0]), seq([num$1(90, "Angle", "deg")], [0]), seq([num$1(0, null, null)], [0]), seq([num$1(90, null, null)], [0])])], [0]),
-        /* 477 declarations/grid */ () => seq([alt([seq([ref(488)], [0]), seq([ref(491), slash, seq([unordered([seq([kw("auto-flow")], [0]), seq([opt(kw("dense"))], [1])], [0, 1], true)], [0]), opt(ref(479))], [0, 0, 0, 1]), seq([seq([unordered([seq([kw("auto-flow")], [0]), seq([opt(kw("dense"))], [1])], [0, 1], true)], [0]), opt(ref(481)), slash, ref(490)], [0, 0, 0, 0])])], [0]),
-        /* 478 declarations/grid-area */ () => seq([ref(1350), occ(seq([seq([slash, ref(1350)], [0, 0])], [0]), 0, 3)], [0, 1]),
-        /* 479 declarations/grid-auto-columns */ () => seq([rep(seq([ref(1604)], [0]), false)], [0]),
-        /* 480 declarations/grid-auto-flow */ () => seq([unordered([seq([seq([kws(["row", "column"])], [0])], [0]), seq([kw("dense")], [0])], [0, 0], false)], [0]),
-        /* 481 declarations/grid-auto-rows */ () => seq([rep(seq([ref(1604)], [0]), false)], [0]),
-        /* 482 declarations/grid-column */ () => seq([ref(1350), opt(seq([slash, ref(1350)], [0, 0]))], [0, 1]),
-        /* 483 declarations/grid-column-end */ () => seq([ref(1350)], [0]),
-        /* 484 declarations/grid-column-start */ () => seq([ref(1350)], [0]),
-        /* 485 declarations/grid-row */ () => seq([ref(1350), opt(seq([slash, ref(1350)], [0, 0]))], [0, 1]),
-        /* 486 declarations/grid-row-end */ () => seq([ref(1350)], [0]),
-        /* 487 declarations/grid-row-start */ () => seq([ref(1350)], [0]),
-        /* 488 declarations/grid-template */ () => seq([alt([seq([kw("none")], [0]), seq([seq([ref(491), slash, ref(490)], [0, 0, 0])], [0]), seq([rep(seq([seq([opt(leaf("line-names")), leaf("string"), opt(ref(1604)), opt(leaf("line-names"))], [0, 0, 1, 1])], [0]), false), opt(seq([slash, ref(1315)], [0, 0]))], [0, 1])])], [0]),
-        /* 489 declarations/grid-template-areas */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([leaf("string")], [0]), false)], [0])])], [0]),
-        /* 490 declarations/grid-template-columns */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1602)], [0]), seq([ref(1218)], [0]), seq([kw("subgrid"), opt(ref(1398))], [0, 1])])], [0]),
-        /* 491 declarations/grid-template-rows */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1602)], [0]), seq([ref(1218)], [0]), seq([kw("subgrid"), opt(ref(1398))], [0, 1])])], [0]),
-        /* 492 declarations/hanging-punctuation */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([kw("first")], [0]), seq([seq([kws(["force-end", "allow-end"])], [0])], [0]), seq([kw("last")], [0])], [0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 493 declarations/height */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0]), seq([kw("stretch")], [0]), seq([ref(950)], [0])])], [0]),
-        /* 494 declarations/hyphenate-character */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("string")], [0])])], [0]),
-        /* 495 declarations/hyphenate-limit-chars */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 3)], [0]),
-        /* 496 declarations/hyphenate-limit-last */ () => seq([kws(["none", "always", "column", "page", "spread"])], [0]),
-        /* 497 declarations/hyphenate-limit-lines */ () => seq([alt([seq([kw("no-limit")], [0]), seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 498 declarations/hyphenate-limit-zone */ () => seq([leaf("length-percentage")], [0]),
-        /* 499 declarations/hyphens */ () => seq([kws(["none", "manual", "auto"])], [0]),
-        /* 500 declarations/image-animation */ () => seq([kws(["normal", "paused", "stopped", "running"])], [0]),
-        /* 501 declarations/image-orientation */ () => seq([alt([seq([kw("from-image")], [0]), seq([kw("none")], [0]), seq([seq([unordered([seq([leaf("angle")], [0]), seq([kw("flip")], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 502 declarations/image-rendering */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("smooth")], [0]), seq([kw("high-quality")], [0]), seq([kw("pixelated")], [0]), seq([kw("crisp-edges")], [0]), seq([kw("optimizespeed")], [0]), seq([kw("optimizequality")], [0]), seq([ref(948)], [0])])], [0]),
-        /* 503 declarations/image-resolution */ () => seq([unordered([seq([seq([unordered([seq([kw("from-image")], [0]), seq([leaf("resolution")], [0])], [0, 0], false)], [0])], [0]), seq([opt(kw("snap"))], [1])], [0, 1], true)], [0]),
-        /* 504 declarations/ime-mode */ () => seq([kws(["auto", "normal", "active", "inactive", "disabled"])], [0]),
-        /* 505 declarations/initial-letter */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("number"), [1, Infinity, null, true], false), rng(leaf("integer"), [1, Infinity, null, true], false)], [0, 0]), seq([unordered([seq([rng(leaf("number"), [1, Infinity, null, true], false)], [0]), seq([opt(seq([kws(["drop", "raise"])], [0]))], [1])], [0, 1], true)], [0])])], [0]),
-        /* 506 declarations/initial-letter-align */ () => seq([seq([opt(kw("border-box")), opt(seq([kws(["alphabetic", "ideographic", "hanging", "leading"])], [0]))], [1, 1])], [0]),
-        /* 507 declarations/initial-letter-wrap */ () => seq([alt([seq([kw("none")], [0]), seq([kw("first")], [0]), seq([kw("all")], [0]), seq([kw("grid")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
-        /* 508 declarations/inline-size */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 509 declarations/inline-sizing */ () => seq([kws(["normal", "stretch"])], [0]),
-        /* 510 declarations/input-security */ () => seq([kws(["auto", "none"])], [0]),
-        /* 511 declarations/inset */ () => seq([alt([seq([occ(seq([ref(874)], [0]), 1, 4)], [0]), seq([occ(seq([ref(874)], [0]), 1, 4), slash, ref(512), opt(ref(517))], [0, 0, 0, 1])])], [0]),
-        /* 512 declarations/inset-back */ () => seq([ref(874)], [0]),
-        /* 513 declarations/inset-block */ () => seq([occ(seq([ref(874)], [0]), 1, 2)], [0]),
-        /* 514 declarations/inset-block-end */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
-        /* 515 declarations/inset-block-start */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
-        /* 516 declarations/inset-bottom */ () => seq([ref(874)], [0]),
-        /* 517 declarations/inset-front */ () => seq([ref(874)], [0]),
-        /* 518 declarations/inset-inline */ () => seq([occ(seq([ref(874)], [0]), 1, 2)], [0]),
-        /* 519 declarations/inset-inline-end */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
-        /* 520 declarations/inset-inline-start */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
-        /* 521 declarations/inset-left */ () => seq([ref(874)], [0]),
-        /* 522 declarations/inset-right */ () => seq([ref(874)], [0]),
-        /* 523 declarations/inset-top */ () => seq([ref(874)], [0]),
-        /* 524 declarations/interactivity */ () => seq([kws(["auto", "inert"])], [0]),
-        /* 525 declarations/interest-delay */ () => seq([occ(seq([ref(527)], [0]), 1, 2)], [0]),
-        /* 526 declarations/interest-delay-end */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("time")], [0])])], [0]),
-        /* 527 declarations/interest-delay-start */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("time")], [0])])], [0]),
-        /* 528 declarations/interpolate-size */ () => seq([kws(["numeric-only", "allow-keywords"])], [0]),
-        /* 529 declarations/isolation */ () => seq([ref(1378)], [0]),
-        /* 530 declarations/justify-content */ () => seq([alt([seq([kw("normal")], [0]), seq([ref(1275)], [0]), seq([opt(ref(1471)), seq([alt([seq([leaf("content-position")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0])])], [0])], [0, 0])])], [0]),
-        /* 531 declarations/justify-items */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("stretch")], [0]), seq([ref(1223)], [0]), seq([opt(ref(1471)), seq([alt([seq([ref(1537)], [0]), seq([kw("left")], [0]), seq([kw("right")], [0])])], [0])], [0, 0]), seq([kw("legacy")], [0]), seq([unordered([seq([kw("legacy")], [0]), seq([seq([kws(["left", "right", "center"])], [0])], [0])], [0, 0], true)], [0]), seq([kw("anchor-origin")], [0])])], [0]),
-        /* 532 declarations/justify-self */ () => seq([alt([seq([kw("auto")], [0]), seq([opt(ref(1471)), seq([alt([seq([kw("normal")], [0]), seq([ref(1537)], [0]), seq([kw("left")], [0]), seq([kw("right")], [0])])], [0])], [0, 0]), seq([kw("stretch")], [0]), seq([ref(1223)], [0]), seq([kw("anchor-origin")], [0]), seq([kw("anchor-center")], [0])])], [0]),
-        /* 533 declarations/justify-tracks */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([ref(1275)], [0]), seq([opt(ref(1471)), seq([alt([seq([leaf("content-position")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0])])], [0])], [0, 0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 534 declarations/kerning */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1156)], [0])])], [0]),
-        /* 535 declarations/left */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0]), seq([fndef("anchor", ref(962))], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 536 declarations/letter-spacing */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
-        /* 537 declarations/lighting-color */ () => seq([leaf("color")], [0]),
-        /* 538 declarations/line-break */ () => seq([kws(["auto", "loose", "normal", "strict", "anywhere"])], [0]),
-        /* 539 declarations/line-clamp */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("auto")], [0]), seq([ref(191)], [0])], [0, 0, 0], false)], [0]), opt(kw("-webkit-legacy"))], [0, 1])])], [0]),
-        /* 540 declarations/line-fit-edge */ () => seq([alt([seq([kw("leading")], [0]), seq([ref(1599)], [0])])], [0]),
-        /* 541 declarations/line-grid */ () => seq([kws(["match-parent", "create"])], [0]),
-        /* 542 declarations/line-height */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 543 declarations/line-height-step */ () => seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]),
-        /* 544 declarations/line-padding */ () => seq([leaf("length")], [0]),
-        /* 545 declarations/line-snap */ () => seq([kws(["none", "baseline", "contain"])], [0]),
-        /* 546 declarations/link-parameters */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([fndef("param", ref(1082))], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 547 declarations/list-style */ () => seq([unordered([seq([ref(549)], [0]), seq([ref(548)], [0]), seq([ref(550)], [0])], [0, 0, 0], false)], [0]),
-        /* 548 declarations/list-style-image */ () => seq([alt([seq([ref(1364)], [0]), seq([kw("none")], [0])])], [0]),
-        /* 549 declarations/list-style-position */ () => seq([kws(["inside", "outside"])], [0]),
-        /* 550 declarations/list-style-type */ () => seq([alt([seq([ref(1287)], [0]), seq([leaf("string")], [0]), seq([kw("none")], [0])])], [0]),
-        /* 551 declarations/margin */ () => seq([occ(seq([ref(562)], [0]), 1, 4)], [0]),
-        /* 552 declarations/margin-block */ () => seq([occ(seq([ref(562)], [0]), 1, 2)], [0]),
-        /* 553 declarations/margin-block-end */ () => seq([ref(562)], [0]),
-        /* 554 declarations/margin-block-start */ () => seq([ref(562)], [0]),
-        /* 555 declarations/margin-bottom */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 556 declarations/margin-break */ () => seq([kws(["auto", "keep", "discard"])], [0]),
-        /* 557 declarations/margin-inline */ () => seq([occ(seq([ref(562)], [0]), 1, 2)], [0]),
-        /* 558 declarations/margin-inline-end */ () => seq([ref(562)], [0]),
-        /* 559 declarations/margin-inline-start */ () => seq([ref(562)], [0]),
-        /* 560 declarations/margin-left */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 561 declarations/margin-right */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 562 declarations/margin-top */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 563 declarations/margin-trim */ () => seq([alt([seq([kw("none")], [0]), seq([kw("block")], [0]), seq([seq([unordered([seq([kw("block-start")], [0]), seq([kw("block-end")], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 564 declarations/marker */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1413)], [0])])], [0]),
-        /* 565 declarations/marker-end */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1413)], [0])])], [0]),
-        /* 566 declarations/marker-mid */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1413)], [0])])], [0]),
-        /* 567 declarations/marker-side */ () => seq([kws(["match-self", "match-parent"])], [0]),
-        /* 568 declarations/marker-start */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1413)], [0])])], [0]),
-        /* 569 declarations/mask */ () => seq([list(seq([ref(1414)], [0]), 0, Infinity, 0)], [0]),
-        /* 570 declarations/mask-border */ () => seq([unordered([seq([ref(575)], [0]), seq([ref(574), opt(seq([slash, opt(ref(576)), opt(seq([slash, ref(572)], [0, 0]))], [0, 1, 1]))], [0, 1]), seq([ref(573)], [0]), seq([ref(571)], [0])], [0, 0, 0, 0], false)], [0]),
-        /* 571 declarations/mask-border-mode */ () => seq([kws(["luminance", "alpha"])], [0]),
-        /* 572 declarations/mask-border-outset */ () => seq([ref(234)], [0]),
-        /* 573 declarations/mask-border-repeat */ () => seq([ref(235)], [0]),
-        /* 574 declarations/mask-border-slice */ () => seq([ref(236)], [0]),
-        /* 575 declarations/mask-border-source */ () => seq([ref(237)], [0]),
-        /* 576 declarations/mask-border-width */ () => seq([ref(238)], [0]),
-        /* 577 declarations/mask-clip */ () => seq([list(seq([seq([alt([seq([ref(1282)], [0]), seq([kw("no-clip")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 578 declarations/mask-composite */ () => seq([list(seq([ref(1267)], [0]), 0, Infinity, 0)], [0]),
-        /* 579 declarations/mask-image */ () => seq([list(seq([ref(1415)], [0]), 0, Infinity, 0)], [0]),
-        /* 580 declarations/mask-mode */ () => seq([list(seq([ref(1417)], [0]), 0, Infinity, 0)], [0]),
-        /* 581 declarations/mask-origin */ () => seq([list(seq([ref(1282)], [0]), 0, Infinity, 0)], [0]),
-        /* 582 declarations/mask-position */ () => seq([list(seq([ref(1484)], [0]), 0, Infinity, 0)], [0]),
-        /* 583 declarations/mask-repeat */ () => seq([list(seq([ref(1524)], [0]), 0, Infinity, 0)], [0]),
-        /* 584 declarations/mask-size */ () => seq([list(seq([ref(1230)], [0]), 0, Infinity, 0)], [0]),
-        /* 585 declarations/mask-type */ () => seq([kws(["luminance", "alpha"])], [0]),
-        /* 586 declarations/masonry-auto-flow */ () => seq([unordered([seq([seq([kws(["pack", "next"])], [0])], [0]), seq([seq([kws(["definite-first", "ordered"])], [0])], [0])], [0, 0], false)], [0]),
-        /* 587 declarations/math-depth */ () => seq([alt([seq([kw("auto-add")], [0]), seq([fn("add", seq([leaf("integer")], [0]))], [0]), seq([leaf("integer")], [0])])], [0]),
-        /* 588 declarations/math-shift */ () => seq([kws(["normal", "compact"])], [0]),
-        /* 589 declarations/math-style */ () => seq([kws(["normal", "compact"])], [0]),
-        /* 590 declarations/max-block-size */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 591 declarations/max-height */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0]), seq([kw("stretch")], [0]), seq([ref(950)], [0])])], [0]),
-        /* 592 declarations/max-inline-size */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 593 declarations/max-lines */ () => seq([unordered([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])], [0, 0], false)], [0]),
-        /* 594 declarations/max-size */ () => seq([ref(595), opt(ref(591))], [0, 1]),
-        /* 595 declarations/max-width */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0]), seq([kw("stretch")], [0]), seq([ref(950)], [0])])], [0]),
-        /* 596 declarations/min-block-size */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 597 declarations/min-height */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0]), seq([kw("stretch")], [0]), seq([ref(950)], [0])])], [0]),
-        /* 598 declarations/min-inline-size */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 599 declarations/min-intrinsic-sizing */ () => seq([alt([seq([kw("legacy")], [0]), seq([unordered([seq([kw("zero-if-scroll")], [0]), seq([kw("zero-if-extrinsic")], [0])], [0, 0], false)], [0])])], [0]),
-        /* 600 declarations/min-size */ () => seq([ref(601), opt(ref(597))], [0, 1]),
-        /* 601 declarations/min-width */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0]), seq([kw("stretch")], [0]), seq([ref(950)], [0])])], [0]),
-        /* 602 declarations/mix-blend-mode */ () => seq([alt([seq([ref(1231)], [0]), seq([kw("plus-lighter")], [0])])], [0]),
-        /* 603 declarations/nav-down */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1040), opt(seq([alt([seq([kw("current")], [0]), seq([kw("root")], [0]), seq([ref(1162)], [0])])], [0]))], [0, 1])])], [0]),
-        /* 604 declarations/nav-left */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1040), opt(seq([alt([seq([kw("current")], [0]), seq([kw("root")], [0]), seq([ref(1162)], [0])])], [0]))], [0, 1])])], [0]),
-        /* 605 declarations/nav-right */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1040), opt(seq([alt([seq([kw("current")], [0]), seq([kw("root")], [0]), seq([ref(1162)], [0])])], [0]))], [0, 1])])], [0]),
-        /* 606 declarations/nav-up */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1040), opt(seq([alt([seq([kw("current")], [0]), seq([kw("root")], [0]), seq([ref(1162)], [0])])], [0]))], [0, 1])])], [0]),
-        /* 607 declarations/object-fit */ () => seq([alt([seq([kw("fill")], [0]), seq([kw("none")], [0]), seq([unordered([seq([seq([kws(["contain", "cover"])], [0])], [0]), seq([kw("scale-down")], [0])], [0, 0], false)], [0])])], [0]),
-        /* 608 declarations/object-position */ () => seq([ref(1484)], [0]),
-        /* 609 declarations/object-view-box */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1225)], [0])])], [0]),
-        /* 610 declarations/offset */ () => seq([seq([opt(ref(614)), opt(seq([ref(613), opt(seq([unordered([seq([ref(612)], [0]), seq([ref(615)], [0])], [0, 0], false)], [0]))], [0, 1]))], [1, 1]), opt(seq([slash, ref(611)], [0, 0]))], [0, 1]),
-        /* 611 declarations/offset-anchor */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1484)], [0])])], [0]),
-        /* 612 declarations/offset-distance */ () => seq([leaf("length-percentage")], [0]),
-        /* 613 declarations/offset-path */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([ref(1467)], [0]), seq([ref(1282)], [0])], [0, 0], false)], [0])])], [0]),
-        /* 614 declarations/offset-position */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("auto")], [0]), seq([ref(1484)], [0])])], [0]),
-        /* 615 declarations/offset-rotate */ () => seq([unordered([seq([seq([kws(["auto", "reverse"])], [0])], [0]), seq([leaf("angle")], [0])], [0, 0], false)], [0]),
-        /* 616 declarations/opacity */ () => seq([ref(1468)], [0]),
-        /* 617 declarations/order */ () => seq([leaf("integer")], [0]),
-        /* 618 declarations/orphans */ () => seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]),
-        /* 619 declarations/outline */ () => seq([unordered([seq([ref(623)], [0]), seq([ref(622)], [0]), seq([ref(620)], [0])], [0, 0, 0], false)], [0]),
-        /* 620 declarations/outline-color */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(277)], [0])])], [0]),
-        /* 621 declarations/outline-offset */ () => seq([alt([seq([leaf("length")], [0]), seq([kw("inset")], [0])])], [0]),
-        /* 622 declarations/outline-style */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1470)], [0])])], [0]),
-        /* 623 declarations/outline-width */ () => seq([ref(1403)], [0]),
-        /* 624 declarations/overflow */ () => seq([alt([seq([occ(seq([ref(626)], [0]), 1, 2)], [0]), seq([ref(949)], [0])])], [0]),
-        /* 625 declarations/overflow-anchor */ () => seq([kws(["auto", "none"])], [0]),
-        /* 626 declarations/overflow-block */ () => seq([alt([seq([kw("visible")], [0]), seq([kw("hidden")], [0]), seq([kw("clip")], [0]), seq([kw("scroll")], [0]), seq([kw("auto")], [0]), seq([ref(949)], [0])])], [0]),
-        /* 627 declarations/overflow-clip-box */ () => seq([kws(["padding-box", "content-box"])], [0]),
-        /* 628 declarations/overflow-clip-margin */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 629 declarations/overflow-clip-margin-block */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 630 declarations/overflow-clip-margin-block-end */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 631 declarations/overflow-clip-margin-block-start */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 632 declarations/overflow-clip-margin-bottom */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 633 declarations/overflow-clip-margin-inline */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 634 declarations/overflow-clip-margin-inline-end */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 635 declarations/overflow-clip-margin-inline-start */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 636 declarations/overflow-clip-margin-left */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 637 declarations/overflow-clip-margin-right */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 638 declarations/overflow-clip-margin-top */ () => seq([unordered([seq([ref(1616)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
-        /* 639 declarations/overflow-inline */ () => seq([alt([seq([kw("visible")], [0]), seq([kw("hidden")], [0]), seq([kw("clip")], [0]), seq([kw("scroll")], [0]), seq([kw("auto")], [0]), seq([ref(949)], [0])])], [0]),
-        /* 640 declarations/overflow-wrap */ () => seq([kws(["normal", "break-word", "anywhere"])], [0]),
-        /* 641 declarations/overflow-x */ () => seq([alt([seq([kw("visible")], [0]), seq([kw("hidden")], [0]), seq([kw("clip")], [0]), seq([kw("scroll")], [0]), seq([kw("auto")], [0]), seq([ref(949)], [0])])], [0]),
-        /* 642 declarations/overflow-y */ () => seq([alt([seq([kw("visible")], [0]), seq([kw("hidden")], [0]), seq([kw("clip")], [0]), seq([kw("scroll")], [0]), seq([kw("auto")], [0]), seq([ref(949)], [0])])], [0]),
-        /* 643 declarations/overlay */ () => seq([kws(["none", "auto"])], [0]),
-        /* 644 declarations/overscroll-behavior */ () => seq([occ(seq([seq([kws(["contain", "none", "auto", "chain"])], [0])], [0]), 1, 2)], [0]),
-        /* 645 declarations/overscroll-behavior-block */ () => seq([kws(["contain", "none", "auto", "chain"])], [0]),
-        /* 646 declarations/overscroll-behavior-inline */ () => seq([kws(["contain", "none", "auto", "chain"])], [0]),
-        /* 647 declarations/overscroll-behavior-x */ () => seq([kws(["contain", "none", "auto", "chain"])], [0]),
-        /* 648 declarations/overscroll-behavior-y */ () => seq([kws(["contain", "none", "auto", "chain"])], [0]),
-        /* 649 declarations/overscroll-container-type */ () => seq([kws(["auto", "push", "overlay", "none"])], [0]),
-        /* 650 declarations/padding */ () => seq([occ(seq([ref(660)], [0]), 1, 4)], [0]),
-        /* 651 declarations/padding-block */ () => seq([occ(seq([ref(660)], [0]), 1, 2)], [0]),
-        /* 652 declarations/padding-block-end */ () => seq([ref(660)], [0]),
-        /* 653 declarations/padding-block-start */ () => seq([ref(660)], [0]),
-        /* 654 declarations/padding-bottom */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 655 declarations/padding-inline */ () => seq([occ(seq([ref(660)], [0]), 1, 2)], [0]),
-        /* 656 declarations/padding-inline-end */ () => seq([ref(660)], [0]),
-        /* 657 declarations/padding-inline-start */ () => seq([ref(660)], [0]),
-        /* 658 declarations/padding-left */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 659 declarations/padding-right */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 660 declarations/padding-top */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 661 declarations/page */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
-        /* 662 declarations/page-break-after */ () => seq([kws(["auto", "always", "avoid", "left", "right", "inherit"])], [0]),
-        /* 663 declarations/page-break-before */ () => seq([kws(["auto", "always", "avoid", "left", "right", "inherit"])], [0]),
-        /* 664 declarations/page-break-inside */ () => seq([kws(["avoid", "auto", "inherit"])], [0]),
-        /* 665 declarations/paint-order */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([kw("fill")], [0]), seq([kw("stroke")], [0]), seq([kw("markers")], [0])], [0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 666 declarations/path-length */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 667 declarations/pause */ () => seq([ref(669), opt(ref(668))], [0, 1]),
-        /* 668 declarations/pause-after */ () => seq([alt([seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), seq([kw("none")], [0]), seq([kw("x-weak")], [0]), seq([kw("weak")], [0]), seq([kw("medium")], [0]), seq([kw("strong")], [0]), seq([kw("x-strong")], [0])])], [0]),
-        /* 669 declarations/pause-before */ () => seq([alt([seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), seq([kw("none")], [0]), seq([kw("x-weak")], [0]), seq([kw("weak")], [0]), seq([kw("medium")], [0]), seq([kw("strong")], [0]), seq([kw("x-strong")], [0])])], [0]),
-        /* 670 declarations/perspective */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 671 declarations/perspective-origin */ () => seq([ref(1484)], [0]),
-        /* 672 declarations/place-content */ () => seq([ref(139), opt(ref(530))], [0, 1]),
-        /* 673 declarations/place-items */ () => seq([alt([seq([ref(140), opt(ref(531))], [0, 1]), seq([ref(140), opt(ref(531)), slash, ref(927)], [0, 0, 0, 0])])], [0]),
-        /* 674 declarations/place-self */ () => seq([alt([seq([ref(141), opt(ref(532))], [0, 1]), seq([ref(141), opt(ref(532)), slash, ref(928)], [0, 0, 0, 0])])], [0]),
-        /* 675 declarations/pointer-events */ () => seq([kws(["auto", "bounding-box", "visiblepainted", "visiblefill", "visiblestroke", "visible", "painted", "fill", "stroke", "all", "none"])], [0]),
-        /* 676 declarations/pointer-timeline */ () => seq([list(seq([seq([ref(678), opt(ref(677))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
-        /* 677 declarations/pointer-timeline-axis */ () => seq([list(seq([seq([kws(["block", "inline", "x", "y"])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 678 declarations/pointer-timeline-name */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 679 declarations/portal-action */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([kw("orbit")], [0]), seq([kw("resize")], [0]), seq([seq([alt([seq([kw("pan")], [0]), seq([unordered([seq([kw("pan-inline")], [0]), seq([kw("pan-block")], [0]), seq([kw("pan-x")], [0]), seq([kw("pan-y")], [0]), seq([kw("pan-z")], [0])], [0, 0, 0, 0, 0], false)], [0])])], [0])], [0])], [0, 0, 0], false)], [0])])], [0]),
-        /* 680 declarations/portal-stage */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([leaf("length")], [0])])], [0])], [0]), 1, 4), opt(seq([slash, occ(seq([seq([alt([seq([kw("auto")], [0]), seq([leaf("length")], [0])])], [0])], [0]), 1, 2)], [0, 0]))], [0, 1]),
-        /* 681 declarations/portal-transform */ () => seq([alt([seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([opt(kw("auto")), ref(1606)], [0, 0]), seq([ref(1606), kw("auto"), opt(ref(1606))], [0, 0, 1])])], [0]),
-        /* 682 declarations/position */ () => seq([alt([seq([kw("static")], [0]), seq([kw("relative")], [0]), seq([kw("absolute")], [0]), seq([kw("sticky")], [0]), seq([kw("fixed")], [0]), seq([kw("spatial-absolute")], [0]), seq([fndef("running", ref(1116))], [0]), seq([kw("-webkit-sticky")], [0])])], [0]),
-        /* 683 declarations/position-anchor */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([ref(1190)], [0]), seq([kw("match-parent")], [0])])], [0]),
-        /* 684 declarations/position-area */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1485)], [0]), seq([opt(seq([kws(["front", "center", "back", "span-front", "span-back", "span-all"])], [0]))], [1]), seq([kw("origin")], [0])])], [1]),
-        /* 685 declarations/position-context */ () => seq([kws(["container", "anchor"])], [0]),
-        /* 686 declarations/position-try */ () => seq([opt(ref(689)), ref(687)], [0, 0]),
-        /* 687 declarations/position-try-fallbacks */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([alt([seq([seq([unordered([seq([leaf("dashed-ident")], [0]), seq([ref(1609)], [0])], [0, 0], false)], [0])], [0]), seq([ref(1485)], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 688 declarations/position-try-options */ () => seq([ref(687)], [0]),
-        /* 689 declarations/position-try-order */ () => seq([alt([seq([kw("normal")], [0]), seq([ref(1608)], [0])])], [0]),
-        /* 690 declarations/position-visibility */ () => seq([alt([seq([kw("always")], [0]), seq([seq([unordered([seq([kw("anchor-valid")], [0]), seq([kw("anchor-visible")], [0]), seq([kw("no-overflow")], [0])], [0, 0, 0], false)], [0])], [0])])], [0]),
-        /* 691 declarations/print-color-adjust */ () => seq([kws(["economy", "exact"])], [0]),
-        /* 692 declarations/quotes */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([rep(seq([seq([leaf("string"), leaf("string")], [0, 0])], [0]), false)], [0])])], [0]),
-        /* 693 declarations/r */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 694 declarations/reading-flow */ () => seq([kws(["normal", "source-order", "flex-visual", "flex-flow", "grid-rows", "grid-columns", "grid-order"])], [0]),
-        /* 695 declarations/reading-order */ () => seq([leaf("integer")], [0]),
-        /* 696 declarations/region-fragment */ () => seq([kws(["auto", "break"])], [0]),
-        /* 697 declarations/resize */ () => seq([kws(["none", "both", "horizontal", "vertical", "block", "inline"])], [0]),
-        /* 698 declarations/rest */ () => seq([ref(700), opt(ref(699))], [0, 1]),
-        /* 699 declarations/rest-after */ () => seq([alt([seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), seq([kw("none")], [0]), seq([kw("x-weak")], [0]), seq([kw("weak")], [0]), seq([kw("medium")], [0]), seq([kw("strong")], [0]), seq([kw("x-strong")], [0])])], [0]),
-        /* 700 declarations/rest-before */ () => seq([alt([seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), seq([kw("none")], [0]), seq([kw("x-weak")], [0]), seq([kw("weak")], [0]), seq([kw("medium")], [0]), seq([kw("strong")], [0]), seq([kw("x-strong")], [0])])], [0]),
-        /* 701 declarations/right */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0]), seq([fndef("anchor", ref(962))], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 702 declarations/rotate */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("angle")], [0]), seq([unordered([seq([seq([alt([seq([kw("x")], [0]), seq([kw("y")], [0]), seq([kw("z")], [0]), seq([occ(seq([leaf("number")], [0]), 3, 3)], [0])])], [0])], [0]), seq([leaf("angle")], [0])], [0, 0], true)], [0])])], [0]),
-        /* 703 declarations/row-gap */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1403)], [0])])], [0]),
-        /* 704 declarations/row-rule */ () => seq([alt([seq([ref(1340)], [0]), seq([ref(1337)], [0])])], [0]),
-        /* 705 declarations/row-rule-break */ () => seq([kws(["none", "normal", "intersection"])], [0]),
-        /* 706 declarations/row-rule-color */ () => seq([alt([seq([ref(1395)], [0]), seq([ref(1211)], [0])])], [0]),
-        /* 707 declarations/row-rule-inset */ () => seq([ref(327), opt(seq([slash, ref(331)], [0, 0]))], [0, 1]),
-        /* 708 declarations/row-rule-inset-cap */ () => seq([ref(1375), opt(ref(1375))], [0, 1]),
-        /* 709 declarations/row-rule-inset-cap-end */ () => seq([ref(1375)], [0]),
-        /* 710 declarations/row-rule-inset-cap-start */ () => seq([ref(1375)], [0]),
-        /* 711 declarations/row-rule-inset-end */ () => seq([ref(1375)], [0]),
-        /* 712 declarations/row-rule-inset-junction */ () => seq([ref(1375), opt(ref(1375))], [0, 1]),
-        /* 713 declarations/row-rule-inset-junction-end */ () => seq([ref(1375)], [0]),
-        /* 714 declarations/row-rule-inset-junction-start */ () => seq([ref(1375)], [0]),
-        /* 715 declarations/row-rule-inset-start */ () => seq([ref(1375)], [0]),
-        /* 716 declarations/row-rule-style */ () => seq([alt([seq([ref(1401)], [0]), seq([ref(1212)], [0])])], [0]),
-        /* 717 declarations/row-rule-visibility-items */ () => seq([kws(["all", "around", "between", "normal"])], [0]),
-        /* 718 declarations/row-rule-width */ () => seq([alt([seq([ref(1404)], [0]), seq([ref(1213)], [0])])], [0]),
-        /* 719 declarations/ruby-align */ () => seq([kws(["start", "center", "space-between", "space-around"])], [0]),
-        /* 720 declarations/ruby-merge */ () => seq([kws(["separate", "merge", "auto"])], [0]),
-        /* 721 declarations/ruby-overhang */ () => seq([kws(["auto", "spaces"])], [0]),
-        /* 722 declarations/ruby-position */ () => seq([alt([seq([seq([unordered([seq([kw("alternate")], [0]), seq([seq([kws(["over", "under"])], [0])], [0])], [0, 0], false)], [0])], [0]), seq([kw("inter-character")], [0])])], [0]),
-        /* 723 declarations/rule */ () => seq([ref(323)], [0]),
-        /* 724 declarations/rule-break */ () => seq([ref(324)], [0]),
-        /* 725 declarations/rule-color */ () => seq([ref(325)], [0]),
-        /* 726 declarations/rule-inset */ () => seq([ref(326)], [0]),
-        /* 727 declarations/rule-inset-cap */ () => seq([ref(327)], [0]),
-        /* 728 declarations/rule-inset-end */ () => seq([ref(330)], [0]),
-        /* 729 declarations/rule-inset-junction */ () => seq([ref(331)], [0]),
-        /* 730 declarations/rule-inset-start */ () => seq([ref(334)], [0]),
-        /* 731 declarations/rule-overlap */ () => seq([kws(["row-over-column", "column-over-row"])], [0]),
-        /* 732 declarations/rule-style */ () => seq([ref(335)], [0]),
-        /* 733 declarations/rule-visibility-items */ () => seq([ref(336)], [0]),
-        /* 734 declarations/rule-width */ () => seq([ref(337)], [0]),
-        /* 735 declarations/rx */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 736 declarations/ry */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 737 declarations/scale */ () => seq([alt([seq([kw("none")], [0]), seq([occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 1, 3)], [0])])], [0]),
-        /* 738 declarations/scroll-axis-lock */ () => seq([kws(["auto", "none"])], [0]),
-        /* 739 declarations/scroll-behavior */ () => seq([kws(["auto", "smooth"])], [0]),
-        /* 740 declarations/scroll-initial-target */ () => seq([kws(["none", "nearest"])], [0]),
-        /* 741 declarations/scroll-margin */ () => seq([occ(seq([leaf("length")], [0]), 1, 4)], [0]),
-        /* 742 declarations/scroll-margin-block */ () => seq([occ(seq([leaf("length")], [0]), 1, 2)], [0]),
-        /* 743 declarations/scroll-margin-block-end */ () => seq([leaf("length")], [0]),
-        /* 744 declarations/scroll-margin-block-start */ () => seq([leaf("length")], [0]),
-        /* 745 declarations/scroll-margin-bottom */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 746 declarations/scroll-margin-inline */ () => seq([occ(seq([leaf("length")], [0]), 1, 2)], [0]),
-        /* 747 declarations/scroll-margin-inline-end */ () => seq([leaf("length")], [0]),
-        /* 748 declarations/scroll-margin-inline-start */ () => seq([leaf("length")], [0]),
-        /* 749 declarations/scroll-margin-left */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 750 declarations/scroll-margin-right */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 751 declarations/scroll-margin-top */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 752 declarations/scroll-marker-group */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([seq([kws(["before", "after"])], [0])], [0]), seq([seq([kws(["links", "tabs"])], [0])], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 753 declarations/scroll-padding */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 4)], [0]),
-        /* 754 declarations/scroll-padding-block */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 2)], [0]),
-        /* 755 declarations/scroll-padding-block-end */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 756 declarations/scroll-padding-block-start */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 757 declarations/scroll-padding-bottom */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 758 declarations/scroll-padding-inline */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 2)], [0]),
-        /* 759 declarations/scroll-padding-inline-end */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 760 declarations/scroll-padding-inline-start */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 761 declarations/scroll-padding-left */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 762 declarations/scroll-padding-right */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 763 declarations/scroll-padding-top */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 764 declarations/scroll-snap-align */ () => seq([occ(seq([seq([kws(["none", "start", "end", "center"])], [0])], [0]), 1, 2)], [0]),
-        /* 765 declarations/scroll-snap-coordinate */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([ref(1484)], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 766 declarations/scroll-snap-destination */ () => seq([ref(1484)], [0]),
-        /* 767 declarations/scroll-snap-points-x */ () => seq([alt([seq([kw("none")], [0]), seq([fn("repeat", seq([leaf("length-percentage")], [0]))], [0])])], [0]),
-        /* 768 declarations/scroll-snap-points-y */ () => seq([alt([seq([kw("none")], [0]), seq([fn("repeat", seq([leaf("length-percentage")], [0]))], [0])])], [0]),
-        /* 769 declarations/scroll-snap-stop */ () => seq([kws(["normal", "always"])], [0]),
-        /* 770 declarations/scroll-snap-type */ () => seq([alt([seq([kw("none")], [0]), seq([seq([kws(["x", "y", "block", "inline", "both", "pair"])], [0]), opt(seq([kws(["mandatory", "proximity"])], [0]))], [0, 1])])], [0]),
-        /* 771 declarations/scroll-snap-type-x */ () => seq([kws(["none", "mandatory", "proximity"])], [0]),
-        /* 772 declarations/scroll-snap-type-y */ () => seq([kws(["none", "mandatory", "proximity"])], [0]),
-        /* 773 declarations/scroll-target-group */ () => seq([kws(["none", "auto"])], [0]),
-        /* 774 declarations/scroll-timeline */ () => seq([list(seq([seq([ref(776), opt(ref(775))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
-        /* 775 declarations/scroll-timeline-axis */ () => seq([list(seq([seq([kws(["block", "inline", "x", "y"])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 776 declarations/scroll-timeline-name */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 777 declarations/scrollbar-color */ () => seq([alt([seq([kw("auto")], [0]), seq([occ(seq([leaf("color")], [0]), 2, 2)], [0])])], [0]),
-        /* 778 declarations/scrollbar-gutter */ () => seq([alt([seq([kw("auto")], [0]), seq([unordered([seq([kw("stable")], [0]), seq([opt(kw("both-edges"))], [1])], [0, 1], true)], [0])])], [0]),
-        /* 779 declarations/scrollbar-width */ () => seq([kws(["auto", "thin", "none"])], [0]),
-        /* 780 declarations/shape-image-threshold */ () => seq([ref(1468)], [0]),
-        /* 781 declarations/shape-inside */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("outside-shape")], [0]), seq([seq([unordered([seq([ref(1224)], [0]), seq([kw("shape-box")], [0])], [0, 0], false)], [0])], [0]), seq([ref(1364)], [0]), seq([kw("display")], [0])])], [0]),
-        /* 782 declarations/shape-margin */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 783 declarations/shape-outside */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([ref(1224)], [0]), seq([ref(1540)], [0])], [0, 0], false)], [0])], [0]), seq([ref(1364)], [0])])], [0]),
-        /* 784 declarations/shape-padding */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 785 declarations/shape-rendering */ () => seq([kws(["auto", "optimizespeed", "crispedges", "geometricprecision"])], [0]),
-        /* 786 declarations/size */ () => seq([ref(913), opt(ref(493))], [0, 1]),
-        /* 787 declarations/slider-orientation */ () => seq([kws(["auto", "left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top"])], [0]),
-        /* 788 declarations/spatial */ () => seq([kws(["none", "page", "portal"])], [0]),
-        /* 789 declarations/spatial-navigation-action */ () => seq([kws(["auto", "focus", "scroll"])], [0]),
-        /* 790 declarations/spatial-navigation-contain */ () => seq([kws(["auto", "contain"])], [0]),
-        /* 791 declarations/spatial-navigation-function */ () => seq([kws(["normal", "grid"])], [0]),
-        /* 792 declarations/speak */ () => seq([kws(["auto", "never", "always"])], [0]),
-        /* 793 declarations/speak-as */ () => seq([alt([seq([kw("normal")], [0]), seq([unordered([seq([kw("spell-out")], [0]), seq([kw("digits")], [0]), seq([seq([kws(["literal-punctuation", "no-punctuation"])], [0])], [0])], [0, 0, 0], false)], [0])])], [0]),
-        /* 794 declarations/stop-color */ () => seq([ref(314)], [0]),
-        /* 795 declarations/stop-opacity */ () => seq([ref(616)], [0]),
-        /* 796 declarations/string-set */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([leaf("custom-ident"), rep(seq([leaf("string")], [0]), false)], [0, 0])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 797 declarations/stroke */ () => seq([ref(1475)], [0]),
-        /* 798 declarations/stroke-align */ () => seq([kws(["center", "inset", "outset"])], [0]),
-        /* 799 declarations/stroke-alignment */ () => seq([kws(["center", "inner", "outer"])], [0]),
-        /* 800 declarations/stroke-break */ () => seq([kws(["bounding-box", "slice", "clone"])], [0]),
-        /* 801 declarations/stroke-color */ () => seq([list(seq([leaf("color")], [0]), 0, Infinity, 0)], [0]),
-        /* 802 declarations/stroke-dash-corner */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("length")], [0])])], [0]),
-        /* 803 declarations/stroke-dash-justify */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([seq([kws(["stretch", "compress"])], [0])], [0]), seq([seq([unordered([seq([kw("dashes")], [0]), seq([kw("gaps")], [0])], [0, 0], false)], [0])], [0])], [0, 0], false)], [0])])], [0]),
-        /* 804 declarations/stroke-dashadjust */ () => seq([alt([seq([kw("none")], [0]), seq([seq([kws(["stretch", "compress"])], [0]), opt(seq([kws(["dashes", "gaps"])], [0]))], [0, 1])])], [0]),
-        /* 805 declarations/stroke-dasharray */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([list(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([leaf("number")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]), false)], [0])])], [0]),
-        /* 806 declarations/stroke-dashcorner */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("length")], [0])])], [0]),
-        /* 807 declarations/stroke-dashoffset */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([leaf("number")], [0])])], [0]),
-        /* 808 declarations/stroke-image */ () => seq([list(seq([ref(1475)], [0]), 0, Infinity, 0)], [0]),
-        /* 809 declarations/stroke-linecap */ () => seq([kws(["butt", "round", "square"])], [0]),
-        /* 810 declarations/stroke-linejoin */ () => seq([alt([seq([unordered([seq([seq([kws(["crop", "arcs", "miter"])], [0])], [0]), seq([seq([kws(["bevel", "round", "fallback"])], [0])], [0])], [0, 0], false)], [0]), seq([kw("arcs")], [0]), seq([kw("crop")], [0]), seq([kw("fallback")], [0]), seq([kw("miter-clip")], [0])])], [0]),
-        /* 811 declarations/stroke-miterlimit */ () => seq([leaf("number")], [0]),
-        /* 812 declarations/stroke-opacity */ () => seq([ref(616)], [0]),
-        /* 813 declarations/stroke-origin */ () => seq([kws(["match-parent", "fill-box", "stroke-box", "content-box", "padding-box", "border-box"])], [0]),
-        /* 814 declarations/stroke-position */ () => seq([list(seq([ref(1484)], [0]), 0, Infinity, 0)], [0]),
-        /* 815 declarations/stroke-repeat */ () => seq([list(seq([ref(1524)], [0]), 0, Infinity, 0)], [0]),
-        /* 816 declarations/stroke-size */ () => seq([list(seq([ref(1230)], [0]), 0, Infinity, 0)], [0]),
-        /* 817 declarations/stroke-width */ () => seq([list(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([ref(1403)], [0]), seq([leaf("number")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 818 declarations/tab-size */ () => seq([alt([seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 819 declarations/table-layout */ () => seq([kws(["auto", "fixed"])], [0]),
-        /* 820 declarations/text-align */ () => seq([alt([seq([kw("start")], [0]), seq([kw("end")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("center")], [0]), seq([leaf("string")], [0]), seq([kw("justify")], [0]), seq([kw("match-parent")], [0]), seq([kw("justify-all")], [0]), seq([ref(951)], [0])])], [0]),
-        /* 821 declarations/text-align-all */ () => seq([alt([seq([kw("start")], [0]), seq([kw("end")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("center")], [0]), seq([leaf("string")], [0]), seq([kw("justify")], [0]), seq([kw("match-parent")], [0])])], [0]),
-        /* 822 declarations/text-align-last */ () => seq([kws(["auto", "start", "end", "left", "right", "center", "justify", "match-parent"])], [0]),
-        /* 823 declarations/text-anchor */ () => seq([kws(["start", "middle", "end"])], [0]),
-        /* 824 declarations/text-autospace */ () => seq([alt([seq([kw("normal")], [0]), seq([ref(1219)], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 825 declarations/text-autospace-size */ () => seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]),
-        /* 826 declarations/text-box */ () => seq([alt([seq([kw("normal")], [0]), seq([unordered([seq([ref(828)], [0]), seq([ref(827)], [0])], [0, 0], false)], [0])])], [0]),
-        /* 827 declarations/text-box-edge */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1599)], [0])])], [0]),
-        /* 828 declarations/text-box-trim */ () => seq([kws(["none", "trim-start", "trim-end", "trim-both"])], [0]),
-        /* 829 declarations/text-combine-upright */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([seq([kw("digits"), rng(leaf("integer"), [2, 4, null, true], true)], [0, 1])], [0])])], [0]),
-        /* 830 declarations/text-decoration */ () => seq([unordered([seq([ref(833)], [0]), seq([ref(840)], [0]), seq([ref(839)], [0]), seq([ref(831)], [0])], [0, 0, 0, 0], false)], [0]),
-        /* 831 declarations/text-decoration-color */ () => seq([leaf("color")], [0]),
-        /* 832 declarations/text-decoration-inset */ () => seq([alt([seq([occ(seq([leaf("length-percentage")], [0]), 1, 2)], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 833 declarations/text-decoration-line */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([kw("underline")], [0]), seq([kw("overline")], [0]), seq([kw("line-through")], [0]), seq([kw("blink")], [0])], [0, 0, 0, 0], false)], [0])], [0]), seq([kw("spelling-error")], [0]), seq([kw("grammar-error")], [0])])], [0]),
-        /* 834 declarations/text-decoration-skip */ () => seq([kws(["none", "auto"])], [0]),
-        /* 835 declarations/text-decoration-skip-box */ () => seq([kws(["none", "all"])], [0]),
-        /* 836 declarations/text-decoration-skip-ink */ () => seq([kws(["auto", "none", "all"])], [0]),
-        /* 837 declarations/text-decoration-skip-self */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("skip-all")], [0]), seq([seq([unordered([seq([kw("skip-underline")], [0]), seq([kw("skip-overline")], [0]), seq([kw("skip-line-through")], [0])], [0, 0, 0], false)], [0])], [0]), seq([kw("no-skip")], [0])])], [0]),
-        /* 838 declarations/text-decoration-skip-spaces */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([seq([unordered([seq([kw("start")], [0]), seq([kw("end")], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 839 declarations/text-decoration-style */ () => seq([kws(["solid", "double", "dotted", "dashed", "wavy"])], [0]),
-        /* 840 declarations/text-decoration-thickness */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("from-font")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1403)], [0])])], [0]),
-        /* 841 declarations/text-emphasis */ () => seq([unordered([seq([ref(845)], [0]), seq([ref(842)], [0])], [0, 0], false)], [0]),
-        /* 842 declarations/text-emphasis-color */ () => seq([leaf("color")], [0]),
-        /* 843 declarations/text-emphasis-position */ () => seq([unordered([seq([seq([kws(["over", "under"])], [0])], [0]), seq([opt(seq([kws(["right", "left"])], [0]))], [1])], [0, 1], true)], [0]),
-        /* 844 declarations/text-emphasis-skip */ () => seq([unordered([seq([kw("spaces")], [0]), seq([kw("punctuation")], [0]), seq([kw("symbols")], [0]), seq([kw("narrow")], [0])], [0, 0, 0, 0], false)], [0]),
-        /* 845 declarations/text-emphasis-style */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([seq([kws(["filled", "open"])], [0])], [0]), seq([seq([kws(["dot", "circle", "double-circle", "triangle", "sesame"])], [0])], [0])], [0, 0], false)], [0])], [0]), seq([leaf("string")], [0])])], [0]),
-        /* 846 declarations/text-fit */ () => seq([seq([kws(["none", "grow", "shrink"])], [0]), opt(seq([kws(["consistent", "per-line", "per-line-all"])], [0])), opt(leaf("percentage"))], [0, 1, 1]),
-        /* 847 declarations/text-group-align */ () => seq([kws(["none", "start", "end", "left", "right", "center"])], [0]),
-        /* 848 declarations/text-indent */ () => seq([unordered([seq([seq([leaf("length-percentage")], [0])], [0]), seq([opt(kw("hanging"))], [1]), seq([opt(kw("each-line"))], [1])], [0, 1, 1], true)], [0]),
-        /* 849 declarations/text-justify */ () => seq([unordered([seq([seq([kws(["auto", "none", "inter-word", "inter-character", "ruby"])], [0])], [0]), seq([kw("no-compress")], [0])], [0, 0], false)], [0]),
-        /* 850 declarations/text-orientation */ () => seq([kws(["mixed", "upright", "sideways"])], [0]),
-        /* 851 declarations/text-overflow */ () => seq([occ(seq([seq([alt([seq([kw("clip")], [0]), seq([kw("ellipsis")], [0]), seq([leaf("string")], [0]), seq([kw("fade")], [0]), seq([fndef("fade", ref(1009))], [0])])], [0])], [0]), 1, 2)], [0]),
-        /* 852 declarations/text-rendering */ () => seq([kws(["auto", "optimizespeed", "optimizelegibility", "geometricprecision"])], [0]),
-        /* 853 declarations/text-shadow */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([ref(1538)], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 854 declarations/text-size-adjust */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 855 declarations/text-spacing */ () => seq([alt([seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([unordered([seq([ref(1561)], [0]), seq([ref(1219)], [0])], [0, 0], false)], [0])])], [0]),
-        /* 856 declarations/text-spacing-trim */ () => seq([alt([seq([ref(1561)], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 857 declarations/text-transform */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([seq([kws(["capitalize", "uppercase", "lowercase"])], [0])], [0]), seq([kw("full-width")], [0]), seq([kw("full-size-kana")], [0])], [0, 0, 0], false)], [0]), seq([kw("math-auto")], [0])])], [0]),
-        /* 858 declarations/text-underline-offset */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
-        /* 859 declarations/text-underline-position */ () => seq([alt([seq([kw("auto")], [0]), seq([unordered([seq([seq([kws(["from-font", "under"])], [0])], [0]), seq([seq([kws(["left", "right"])], [0])], [0])], [0, 0], false)], [0])])], [0]),
-        /* 860 declarations/text-wrap */ () => seq([unordered([seq([ref(861)], [0]), seq([ref(862)], [0])], [0, 0], false)], [0]),
-        /* 861 declarations/text-wrap-mode */ () => seq([kws(["wrap", "nowrap"])], [0]),
-        /* 862 declarations/text-wrap-style */ () => seq([kws(["auto", "balance", "stable", "pretty", "avoid-short-last-line"])], [0]),
-        /* 863 declarations/timeline-scope */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 864 declarations/timeline-trigger */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([ref(871), ref(873), opt(seq([ref(872)], [0]))], [0, 0, 1])], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 865 declarations/timeline-trigger-activation-range */ () => seq([list(seq([seq([ref(867), opt(ref(866))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
-        /* 866 declarations/timeline-trigger-activation-range-end */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1165), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 867 declarations/timeline-trigger-activation-range-start */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1165), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 868 declarations/timeline-trigger-active-range */ () => seq([list(seq([seq([ref(870), opt(ref(869))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
-        /* 869 declarations/timeline-trigger-active-range-end */ () => seq([list(seq([seq([alt([seq([kw("auto")], [0]), seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1165), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 870 declarations/timeline-trigger-active-range-start */ () => seq([list(seq([seq([alt([seq([kw("auto")], [0]), seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1165), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 871 declarations/timeline-trigger-name */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 872 declarations/timeline-trigger-range */ () => seq([list(seq([seq([ref(865), opt(seq([slash, ref(868)], [0, 0]))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
-        /* 873 declarations/timeline-trigger-source */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([rep(seq([seq([alt([seq([leaf("dashed-ident")], [0]), seq([fndef("scroll", ref(1123))], [0]), seq([fndef("view", ref(1180))], [0])])], [0])], [0]), false)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 874 declarations/top */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0]), seq([fndef("anchor", ref(962))], [0]), seq([fndef("anchor-size", ref(963))], [0])])], [0]),
-        /* 875 declarations/touch-action */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([seq([unordered([seq([seq([kws(["pan-x", "pan-left", "pan-right"])], [0])], [0]), seq([seq([kws(["pan-y", "pan-up", "pan-down"])], [0])], [0]), seq([kw("pinch-zoom")], [0])], [0, 0, 0], false)], [0])], [0]), seq([kw("manipulation")], [0])])], [0]),
-        /* 876 declarations/transform */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1606)], [0])])], [0]),
-        /* 877 declarations/transform-box */ () => seq([kws(["content-box", "border-box", "fill-box", "stroke-box", "view-box"])], [0]),
-        /* 878 declarations/transform-origin */ () => seq([alt([seq([seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("top")], [0]), seq([kw("bottom")], [0]), seq([leaf("length-percentage")], [0])])], [0])], [0]), seq([seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([leaf("length-percentage")], [0])])], [0]), seq([alt([seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0]), seq([leaf("length-percentage")], [0])])], [0]), opt(leaf("length"))], [0, 0, 1]), seq([seq([unordered([seq([seq([kws(["center", "left", "right"])], [0])], [0]), seq([seq([kws(["center", "top", "bottom"])], [0])], [0])], [0, 0], true)], [0]), opt(leaf("length"))], [0, 1])])], [0]),
-        /* 879 declarations/transform-style */ () => seq([kws(["flat", "preserve-3d"])], [0]),
-        /* 880 declarations/transition */ () => seq([list(seq([ref(1554)], [0]), 0, Infinity, 0)], [0]),
-        /* 881 declarations/transition-behavior */ () => seq([list(seq([ref(1607)], [0]), 0, Infinity, 0)], [0]),
-        /* 882 declarations/transition-delay */ () => seq([list(seq([leaf("time")], [0]), 0, Infinity, 0)], [0]),
-        /* 883 declarations/transition-duration */ () => seq([list(seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), 0, Infinity, 0)], [0]),
-        /* 884 declarations/transition-property */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([ref(1555)], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 885 declarations/transition-timing-function */ () => seq([list(seq([ref(1310)], [0]), 0, Infinity, 0)], [0]),
-        /* 886 declarations/translate */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("length-percentage"), opt(seq([leaf("length-percentage"), opt(leaf("length"))], [0, 1]))], [0, 1])])], [0]),
-        /* 887 declarations/trigger-scope */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 888 declarations/unicode-bidi */ () => seq([kws(["normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext", "-moz-isolate", "-moz-isolate-override", "-moz-plaintext", "-webkit-isolate", "-webkit-isolate-override", "-webkit-plaintext"])], [0]),
-        /* 889 declarations/user-select */ () => seq([kws(["auto", "text", "none", "contain", "all"])], [0]),
-        /* 890 declarations/vector-effect */ () => seq([kws(["none", "non-scaling-stroke", "non-scaling-size", "non-rotation", "fixed-position"])], [0]),
-        /* 891 declarations/vertical-align */ () => seq([unordered([seq([seq([kws(["first", "last"])], [0])], [0]), seq([ref(143)], [0]), seq([ref(188)], [0])], [0, 0, 0], false)], [0]),
-        /* 892 declarations/view-timeline */ () => seq([list(seq([seq([ref(895), opt(seq([unordered([seq([ref(893)], [0]), seq([ref(894)], [0])], [0, 0], false)], [0]))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
-        /* 893 declarations/view-timeline-axis */ () => seq([list(seq([seq([kws(["block", "inline", "x", "y"])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 894 declarations/view-timeline-inset */ () => seq([list(seq([seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0])], [0]), 1, 2)], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 895 declarations/view-timeline-name */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 896 declarations/view-transition-class */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
-        /* 897 declarations/view-transition-group */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("contain")], [0]), seq([kw("nearest")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
-        /* 898 declarations/view-transition-name */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
-        /* 899 declarations/view-transition-scope */ () => seq([kws(["none", "all"])], [0]),
-        /* 900 declarations/visibility */ () => seq([kws(["visible", "hidden", "force-hidden", "collapse"])], [0]),
-        /* 901 declarations/voice-balance */ () => seq([alt([seq([leaf("number")], [0]), seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("leftwards")], [0]), seq([kw("rightwards")], [0])])], [0]),
-        /* 902 declarations/voice-duration */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0])])], [0]),
-        /* 903 declarations/voice-family */ () => seq([alt([seq([list(seq([seq([alt([seq([ref(1181)], [0]), seq([ref(1347)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]), seq([kw("preserve")], [0])])], [0]),
-        /* 904 declarations/voice-pitch */ () => seq([alt([seq([unordered([seq([rng(leaf("frequency"), [0, Infinity, "Frequency", true], false)], [0]), seq([kw("absolute")], [0])], [0, 0], true)], [0]), seq([seq([unordered([seq([seq([kws(["x-low", "low", "medium", "high", "x-high"])], [0])], [0]), seq([seq([alt([seq([rng(leaf("frequency"), [0, Infinity, "Frequency", true], false)], [0]), seq([leaf("semitones")], [0]), seq([leaf("percentage")], [0])])], [0])], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 905 declarations/voice-range */ () => seq([alt([seq([unordered([seq([rng(leaf("frequency"), [0, Infinity, "Frequency", true], false)], [0]), seq([kw("absolute")], [0])], [0, 0], true)], [0]), seq([seq([unordered([seq([seq([kws(["x-low", "low", "medium", "high", "x-high"])], [0])], [0]), seq([seq([alt([seq([rng(leaf("frequency"), [0, Infinity, "Frequency", true], false)], [0]), seq([leaf("semitones")], [0]), seq([leaf("percentage")], [0])])], [0])], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 906 declarations/voice-rate */ () => seq([unordered([seq([seq([kws(["normal", "x-slow", "slow", "medium", "fast", "x-fast"])], [0])], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])], [0, 0], false)], [0]),
-        /* 907 declarations/voice-stress */ () => seq([kws(["normal", "strong", "moderate", "none", "reduced"])], [0]),
-        /* 908 declarations/voice-volume */ () => seq([alt([seq([kw("silent")], [0]), seq([seq([unordered([seq([seq([kws(["x-soft", "soft", "medium", "loud", "x-loud"])], [0])], [0]), seq([leaf("decibel")], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 909 declarations/white-space */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("pre")], [0]), seq([kw("pre-wrap")], [0]), seq([kw("pre-line")], [0]), seq([unordered([seq([ref(910)], [0]), seq([ref(861)], [0]), seq([ref(911)], [0])], [0, 0, 0], false)], [0])])], [0]),
-        /* 910 declarations/white-space-collapse */ () => seq([kws(["collapse", "discard", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"])], [0]),
-        /* 911 declarations/white-space-trim */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([kw("discard-before")], [0]), seq([kw("discard-after")], [0]), seq([kw("discard-inner")], [0])], [0, 0, 0], false)], [0])])], [0]),
-        /* 912 declarations/widows */ () => seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]),
-        /* 913 declarations/width */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1234)], [0]), seq([fndef("anchor-size", ref(963))], [0]), seq([kw("stretch")], [0]), seq([ref(950)], [0])])], [0]),
-        /* 914 declarations/will-change */ () => seq([alt([seq([kw("auto")], [0]), seq([list(seq([ref(1199)], [0]), 0, Infinity, 0)], [0])])], [0]),
-        /* 915 declarations/window-drag */ () => seq([kws(["none", "move"])], [0]),
-        /* 916 declarations/word-break */ () => seq([kws(["normal", "break-all", "keep-all", "manual", "auto-phrase", "break-word"])], [0]),
-        /* 917 declarations/word-space-transform */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([seq([kws(["space", "ideographic-space"])], [0])], [0]), seq([opt(kw("auto-phrase"))], [1])], [0, 1], true)], [0])])], [0]),
-        /* 918 declarations/word-spacing */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
-        /* 919 declarations/wrap-after */ () => seq([kws(["auto", "avoid", "avoid-line", "avoid-flex", "line", "flex"])], [0]),
-        /* 920 declarations/wrap-before */ () => seq([kws(["auto", "avoid", "avoid-line", "avoid-flex", "line", "flex"])], [0]),
-        /* 921 declarations/wrap-flow */ () => seq([kws(["auto", "both", "start", "end", "minimum", "maximum", "clear"])], [0]),
-        /* 922 declarations/wrap-inside */ () => seq([kws(["auto", "avoid"])], [0]),
-        /* 923 declarations/wrap-through */ () => seq([kws(["wrap", "none"])], [0]),
-        /* 924 declarations/writing-mode */ () => seq([alt([seq([kw("horizontal-tb")], [0]), seq([kw("vertical-rl")], [0]), seq([kw("vertical-lr")], [0]), seq([kw("sideways-rl")], [0]), seq([kw("sideways-lr")], [0]), seq([ref(1157)], [0])])], [0]),
-        /* 925 declarations/x */ () => seq([leaf("length-percentage")], [0]),
-        /* 926 declarations/y */ () => seq([leaf("length-percentage")], [0]),
-        /* 927 declarations/z-align-items */ () => seq([alt([seq([opt(ref(1471)), seq([kws(["normal", "front", "center", "back"])], [0])], [0, 0]), seq([kw("anchor-origin")], [0])])], [0]),
-        /* 928 declarations/z-align-self */ () => seq([alt([seq([kw("auto")], [0]), seq([opt(ref(1471)), seq([kws(["normal", "front", "center", "back"])], [0])], [0, 0]), seq([kw("anchor-origin")], [0])])], [0]),
-        /* 929 declarations/z-index */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("integer")], [0]), seq([kw("inherit")], [0])])], [0]),
-        /* 930 declarations/zoom */ () => seq([alt([seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 931 syntaxes/-legacy-gradient */ () => seq([alt([seq([fndef("-webkit-gradient", ref(952))], [0]), seq([ref(932)], [0]), seq([ref(938)], [0]), seq([ref(934)], [0]), seq([ref(939)], [0])])], [0]),
-        /* 932 syntaxes/-legacy-linear-gradient */ () => seq([alt([seq([fn("-moz-linear-gradient", seq([ref(933)], [0]))], [0]), seq([fn("-webkit-linear-gradient", seq([ref(933)], [0]))], [0]), seq([fn("-o-linear-gradient", seq([ref(933)], [0]))], [0])])], [0]),
-        /* 933 syntaxes/-legacy-linear-gradient-arguments */ () => seq([optGroup(seq([seq([alt([seq([leaf("angle")], [0]), seq([ref(1542)], [0])])], [0]), comma$1], [0, 0])), ref(1253)], [0, 0]),
-        /* 934 syntaxes/-legacy-radial-gradient */ () => seq([alt([seq([fn("-moz-radial-gradient", seq([ref(935)], [0]))], [0]), seq([fn("-webkit-radial-gradient", seq([ref(935)], [0]))], [0]), seq([fn("-o-radial-gradient", seq([ref(935)], [0]))], [0])])], [0]),
-        /* 935 syntaxes/-legacy-radial-gradient-arguments */ () => seq([optGroup(seq([ref(1484), comma$1], [0, 0])), optGroup(seq([seq([alt([seq([seq([unordered([seq([ref(936)], [0]), seq([ref(937)], [0])], [0, 0], false)], [0])], [0]), seq([occ(seq([seq([alt([seq([leaf("length")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 2, 2)], [0])])], [0]), comma$1], [0, 0])), ref(1253)], [0, 0, 0]),
-        /* 936 syntaxes/-legacy-radial-gradient-shape */ () => seq([kws(["circle", "ellipse"])], [0]),
-        /* 937 syntaxes/-legacy-radial-gradient-size */ () => seq([kws(["closest-side", "closest-corner", "farthest-side", "farthest-corner", "contain", "cover"])], [0]),
-        /* 938 syntaxes/-legacy-repeating-linear-gradient */ () => seq([alt([seq([fn("-moz-repeating-linear-gradient", seq([ref(933)], [0]))], [0]), seq([fn("-webkit-repeating-linear-gradient", seq([ref(933)], [0]))], [0]), seq([fn("-o-repeating-linear-gradient", seq([ref(933)], [0]))], [0])])], [0]),
-        /* 939 syntaxes/-legacy-repeating-radial-gradient */ () => seq([alt([seq([fn("-moz-repeating-radial-gradient", seq([ref(935)], [0]))], [0]), seq([fn("-webkit-repeating-radial-gradient", seq([ref(935)], [0]))], [0]), seq([fn("-o-repeating-radial-gradient", seq([ref(935)], [0]))], [0])])], [0]),
-        /* 940 syntaxes/-ms-filter-function */ () => seq([alt([seq([ref(943)], [0]), seq([ref(941)], [0])])], [0]),
-        /* 941 syntaxes/-ms-filter-function-legacy */ () => seq([alt([seq([leaf("ident-token")], [0]), seq([leaf("function-token"), opt(leaf("any-value")), closeParens], [0, 0, 0])])], [0]),
-        /* 942 syntaxes/-ms-filter-function-list */ () => seq([rep(seq([ref(940)], [0]), false)], [0]),
-        /* 943 syntaxes/-ms-filter-function-progid */ () => seq([str("progid:"), opt(rep(seq([seq([leaf("ident-token"), str(".")], [0, 0])], [0]), true)), seq([alt([seq([leaf("ident-token")], [0]), seq([leaf("function-token"), opt(leaf("any-value")), closeParens], [0, 0, 0])])], [0])], [0, 0, 0]),
-        /* 944 syntaxes/-non-standard-color */ () => seq([kws(["-moz-buttondefault", "-moz-buttonhoverface", "-moz-buttonhovertext", "-moz-cellhighlight", "-moz-cellhighlighttext", "-moz-combobox", "-moz-comboboxtext", "-moz-dialog", "-moz-dialogtext", "-moz-dragtargetzone", "-moz-eventreerow", "-moz-field", "-moz-fieldtext", "-moz-html-cellhighlight", "-moz-html-cellhighlighttext", "-moz-mac-accentdarkestshadow", "-moz-mac-accentdarkshadow", "-moz-mac-accentface", "-moz-mac-accentlightesthighlight", "-moz-mac-accentlightshadow", "-moz-mac-accentregularhighlight", "-moz-mac-accentregularshadow", "-moz-mac-chrome-active", "-moz-mac-chrome-inactive", "-moz-mac-focusring", "-moz-mac-menuselect", "-moz-mac-menushadow", "-moz-mac-menutextselect", "-moz-menuhover", "-moz-menuhovertext", "-moz-menubartext", "-moz-menubarhovertext", "-moz-nativehyperlinktext", "-moz-oddtreerow", "-moz-win-communicationstext", "-moz-win-mediatext", "-moz-activehyperlinktext", "-moz-default-background-color", "-moz-default-color", "-moz-hyperlinktext", "-moz-visitedhyperlinktext", "-webkit-activelink", "-webkit-focus-ring-color", "-webkit-link", "-webkit-text"])], [0]),
-        /* 945 syntaxes/-non-standard-display */ () => seq([kws(["-ms-inline-flexbox", "-ms-grid", "-ms-inline-grid", "-webkit-flex", "-webkit-inline-flex", "-webkit-box", "-webkit-inline-box", "-moz-inline-stack", "-moz-box", "-moz-inline-box", "-ms-flexbox"])], [0]),
-        /* 946 syntaxes/-non-standard-font */ () => seq([kws(["-apple-system-body", "-apple-system-headline", "-apple-system-subheadline", "-apple-system-caption1", "-apple-system-caption2", "-apple-system-footnote", "-apple-system-short-body", "-apple-system-short-headline", "-apple-system-short-subheadline", "-apple-system-short-caption1", "-apple-system-short-footnote", "-apple-system-tall-body"])], [0]),
-        /* 947 syntaxes/-non-standard-generic-family */ () => seq([kws(["-apple-system", "blinkmacsystemfont"])], [0]),
-        /* 948 syntaxes/-non-standard-image-rendering */ () => seq([kws(["optimize-contrast", "-moz-crisp-edges", "-o-crisp-edges", "-webkit-optimize-contrast"])], [0]),
-        /* 949 syntaxes/-non-standard-overflow */ () => seq([kws(["overlay", "-moz-scrollbars-none", "-moz-scrollbars-horizontal", "-moz-scrollbars-vertical", "-moz-hidden-unscrollable"])], [0]),
-        /* 950 syntaxes/-non-standard-size */ () => seq([kws(["intrinsic", "min-intrinsic", "-webkit-fill-available", "-webkit-fit-content", "-webkit-min-content", "-webkit-max-content", "-moz-available", "-moz-fit-content", "-moz-min-content", "-moz-max-content"])], [0]),
-        /* 951 syntaxes/-non-standard-text-align */ () => seq([alt([empty$1, seq([kw("-moz-center")], [0]), seq([kw("-webkit-center")], [0]), seq([kw("-webkit-match-parent")], [0])])], [1]),
-        /* 952 syntaxes/-webkit-gradient() */ () => seq([fn("-webkit-gradient", seq([ref(956), comma$1, ref(954), seq([alt([seq([comma$1, ref(954)], [0, 0]), seq([comma$1, ref(955), comma$1, ref(954)], [0, 0, 0, 0])])], [0]), opt(seq([comma$1, ref(955)], [0, 0])), opt(rep(seq([seq([comma$1, ref(953)], [0, 0])], [0]), true))], [0, 0, 0, 0, 1, 1]))], [0]),
-        /* 953 syntaxes/-webkit-gradient-color-stop */ () => seq([alt([seq([fn("from", seq([leaf("color")], [0]))], [0]), seq([fn("color-stop", seq([seq([alt([seq([ref(1075)], [0]), seq([leaf("percentage")], [0])])], [0]), comma$1, leaf("color")], [0, 0, 0]))], [0]), seq([fn("to", seq([leaf("color")], [0]))], [0])])], [0]),
-        /* 954 syntaxes/-webkit-gradient-point */ () => seq([seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([leaf("length-percentage")], [0])])], [0]), seq([alt([seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0]), seq([leaf("length-percentage")], [0])])], [0])], [0, 0]),
-        /* 955 syntaxes/-webkit-gradient-radius */ () => seq([alt([seq([leaf("length")], [0]), seq([leaf("percentage")], [0])])], [0]),
-        /* 956 syntaxes/-webkit-gradient-type */ () => seq([kws(["linear", "radial"])], [0]),
-        /* 957 syntaxes/-webkit-mask-box-repeat */ () => seq([kws(["repeat", "stretch", "round"])], [0]),
-        /* 958 syntaxes/abs() */ () => seq([fn("abs", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 959 syntaxes/acos() */ () => seq([fn("acos", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 960 syntaxes/age */ () => seq([kws(["child", "young", "old"])], [0]),
-        /* 961 syntaxes/alpha() */ () => seq([fn("alpha", seq([seq([kw("from"), leaf("color")], [0, 0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 1]))], [0]),
-        /* 962 syntaxes/anchor() */ () => seq([fn("anchor", seq([unordered([seq([opt(ref(1190))], [1]), seq([ref(1191), optGroup(seq([comma$1, leaf("length-percentage")], [0, 0]))], [0, 1])], [1, 0], true)], [0]))], [0]),
-        /* 963 syntaxes/anchor-size() */ () => seq([fn("anchor-size", seq([optGroup(seq([seq([unordered([seq([ref(1190)], [0]), seq([ref(1192)], [0])], [0, 0], false)], [0]), comma$1], [0, 0])), opt(leaf("length-percentage"))], [1, 1]))], [0]),
-        /* 964 syntaxes/animation-action */ () => seq([kws(["none", "play", "play-once", "play-forwards", "play-backwards", "pause", "reset", "replay"])], [0]),
-        /* 965 syntaxes/asin() */ () => seq([fn("asin", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 966 syntaxes/at-rule() */ () => interpreted,
-        /* 967 syntaxes/atan() */ () => seq([fn("atan", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 968 syntaxes/atan2() */ () => seq([fn("atan2", seq([leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
-        /* 969 syntaxes/attr() */ () => seq([fn("attr", seq([ref(1207), optGroup(seq([ref(1208), comma$1], [0, 0])), opt(leaf("declaration-value"))], [0, 1, 1]))], [0]),
-        /* 970 syntaxes/attr-fallback */ () => seq([leaf("any-value")], [0]),
-        /* 971 syntaxes/blur() */ () => seq([fn("blur", seq([opt(leaf("length"))], [1]))], [0]),
-        /* 972 syntaxes/bottom */ () => seq([alt([seq([leaf("length")], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 973 syntaxes/brightness() */ () => seq([fn("brightness", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
-        /* 974 syntaxes/calc() */ () => seq([fn("calc", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 975 syntaxes/calc-interpolate() */ () => seq([fn("calc-interpolate", seq([seq([unordered([seq([ref(1493)], [0]), seq([opt(seq([kw("by"), ref(1310)], [0, 0]))], [1]), seq([opt(ref(1310))], [1])], [0, 1, 1], true)], [0]), comma$1, occ(seq([ref(1374)], [0]), 1, 2), colon, leaf("calc-sum"), optGroup(seq([comma$1, list(seq([seq([optGroup(seq([ref(1310), comma$1], [0, 0])), occ(seq([ref(1374)], [0]), 1, 2), colon, leaf("calc-sum")], [0, 0, 0, 0])], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
-        /* 976 syntaxes/calc-mix() */ () => seq([fn("calc-mix", seq([list(seq([seq([leaf("calc-sum"), rng(leaf("percentage"), [0, 100, null, true], true)], [0, 1])], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 977 syntaxes/calc-size() */ () => seq([fn("calc-size", seq([ref(1237), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
-        /* 978 syntaxes/change() */ () => seq([fn("change", empty$1)], [0]),
-        /* 979 syntaxes/circle() */ () => seq([fn("circle", seq([opt(seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1503)], [0])])], [0])), opt(seq([kw("at"), ref(1484)], [0, 0]))], [1, 1]))], [0]),
-        /* 980 syntaxes/clamp() */ () => seq([fn("clamp", seq([seq([alt([seq([leaf("calc-sum")], [0]), seq([kw("none")], [0])])], [0]), comma$1, leaf("calc-sum"), comma$1, seq([alt([seq([leaf("calc-sum")], [0]), seq([kw("none")], [0])])], [0])], [0, 0, 0, 0, 0]))], [0]),
-        /* 981 syntaxes/click() */ () => seq([fn("click", empty$1)], [0]),
-        /* 982 syntaxes/color() */ () => seq([fn("color", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), ref(1255), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 1]))], [0]),
-        /* 983 syntaxes/color-interpolate() */ () => seq([fn("color-interpolate", seq([seq([unordered([seq([ref(1493)], [0]), seq([opt(seq([kw("by"), ref(1310)], [0, 0]))], [1]), seq([opt(ref(1310))], [1]), seq([opt(ref(1248))], [1])], [0, 1, 1, 1], true)], [0]), comma$1, occ(seq([ref(1374)], [0]), 1, 2), colon, leaf("color"), optGroup(seq([comma$1, list(seq([seq([opt(seq([unordered([seq([ref(1310)], [0]), seq([ref(1248)], [0])], [0, 0], false)], [0])), comma$1, occ(seq([ref(1374)], [0]), 1, 2), colon, leaf("color")], [0, 0, 0, 0, 0])], [0]), 0, Infinity, 1)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
-        /* 984 syntaxes/color-layers() */ () => seq([fn("color-layers", seq([opt(seq([ref(1231), comma$1], [0, 0])), list(seq([leaf("color")], [0]), 0, Infinity, 0)], [0, 0]))], [0]),
-        /* 985 syntaxes/color-mix() */ () => seq([fn("color-mix", seq([ref(1248), comma$1, list(seq([seq([unordered([seq([leaf("color")], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], true)], [1])], [0, 1], true)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 986 syntaxes/composes-selector */ () => seq([rep(seq([leaf("ident")], [0]), false), opt(seq([kw("from"), seq([alt([seq([kw("global")], [0]), seq([leaf("string")], [0])])], [0])], [0, 0]))], [0, 1]),
-        /* 987 syntaxes/composite-style */ () => seq([kws(["clear", "copy", "source-over", "source-in", "source-out", "source-atop", "destination-over", "destination-in", "destination-out", "destination-atop", "xor"])], [0]),
-        /* 988 syntaxes/conic-gradient() */ () => seq([fn("conic-gradient", seq([seq([ref(1270)], [0])], [0]))], [0]),
-        /* 989 syntaxes/content() */ () => seq([fn("content", seq([opt(seq([kws(["text", "before", "after", "first-letter", "marker"])], [0]))], [1]))], [0]),
-        /* 990 syntaxes/contrast() */ () => seq([fn("contrast", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
-        /* 991 syntaxes/contrast-color() */ () => seq([fn("contrast-color", seq([seq([alt([seq([seq([unordered([seq([leaf("color")], [0]), seq([seq([kws(["tbd-fg", "tbd-bg"])], [0])], [0]), seq([opt(ref(1598))], [1])], [0, 0, 1], true)], [0])], [0]), seq([seq([unordered([seq([leaf("color")], [0]), seq([seq([kws(["tbd-fg", "tbd-bg"])], [0])], [0]), seq([ref(1598), comma$1, list(seq([leaf("color")], [0]), 0, Infinity, 0)], [0, 0, 0])], [0, 0, 0], true)], [0])], [0])])], [0])], [0]))], [0]),
-        /* 992 syntaxes/control-value() */ () => seq([fn("control-value", seq([opt(ref(1610))], [1]))], [0]),
-        /* 993 syntaxes/cos() */ () => seq([fn("cos", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 994 syntaxes/counter() */ () => seq([fn("counter", seq([leaf("counter-name"), optGroup(seq([comma$1, ref(1287)], [0, 0]))], [0, 1]))], [0]),
-        /* 995 syntaxes/counters() */ () => seq([fn("counters", seq([leaf("counter-name"), comma$1, leaf("string"), optGroup(seq([comma$1, ref(1287)], [0, 0]))], [0, 0, 0, 1]))], [0]),
-        /* 996 syntaxes/cross-fade() */ () => seq([fn("cross-fade", seq([list(seq([ref(1240)], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 997 syntaxes/cubic-bezier() */ () => seq([fn("cubic-bezier", seq([list(seq([seq([rng(leaf("number"), [0, 1, null, true], false), comma$1, leaf("number")], [0, 0, 0])], [0]), 2, 2, 1)], [0]))], [0]),
-        /* 998 syntaxes/cycle() */ () => seq([fn("cycle", seq([list(seq([ref(1182)], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 999 syntaxes/dblclick() */ () => seq([fn("dblclick", empty$1)], [0]),
-        /* 1000 syntaxes/declaration */ () => seq([leaf("ident-token"), colon, opt(leaf("declaration-value")), opt(seq([str("!"), kw("important")], [0, 0]))], [0, 0, 1, 1]),
-        /* 1001 syntaxes/declaration-list */ () => seq([opt(rep(seq([seq([opt(ref(1000)), str(";")], [0, 0])], [0]), true)), opt(ref(1000))], [1, 1]),
-        /* 1002 syntaxes/device-cmyk() */ () => seq([alt([seq([ref(1386)], [0]), seq([ref(1437)], [0])])], [0]),
-        /* 1003 syntaxes/drop-shadow() */ () => seq([fn("drop-shadow", seq([seq([unordered([seq([opt(leaf("color"))], [1]), seq([occ(seq([leaf("length")], [0]), 2, 3)], [0])], [1, 0], true)], [0])], [0]))], [0]),
-        /* 1004 syntaxes/dynamic-range-limit-mix() */ () => seq([fn("dynamic-range-limit-mix", seq([list(seq([seq([unordered([seq([ref(404)], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], false)], [0])], [0, 0], true)], [0])], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 1005 syntaxes/element() */ () => seq([fn("element", seq([ref(1356)], [0]))], [0]),
-        /* 1006 syntaxes/ellipse() */ () => seq([fn("ellipse", seq([opt(seq([alt([seq([ref(1503)], [0]), seq([occ(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1503)], [0])])], [0])], [0]), 2, 2)], [0])])], [0])), opt(seq([kw("at"), ref(1484)], [0, 0]))], [1, 1]))], [0]),
-        /* 1007 syntaxes/env() */ () => seq([fn("env", seq([leaf("custom-ident"), opt(rep(seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0]), true)), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1, 1]))], [0]),
-        /* 1008 syntaxes/exp() */ () => seq([fn("exp", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 1009 syntaxes/fade() */ () => seq([fn("fade", seq([seq([leaf("length-percentage")], [0])], [0]))], [0]),
-        /* 1010 syntaxes/family-name */ () => seq([alt([seq([leaf("string")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
-        /* 1011 syntaxes/filter() */ () => seq([fn("filter", seq([seq([alt([seq([ref(1364)], [0]), seq([leaf("string")], [0])])], [0]), comma$1, ref(1318)], [0, 0, 0]))], [0]),
-        /* 1012 syntaxes/first-valid() */ () => seq([fn("first-valid", seq([list(seq([leaf("declaration-value")], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 1013 syntaxes/fit-content() */ () => seq([fn("fit-content", seq([leaf("length-percentage")], [0]))], [0]),
-        /* 1014 syntaxes/focusin() */ () => seq([fn("focusin", empty$1)], [0]),
-        /* 1015 syntaxes/focusout() */ () => seq([fn("focusout", empty$1)], [0]),
-        /* 1016 syntaxes/font-feature-custom-ident */ () => seq([leaf("integer")], [0]),
-        /* 1017 syntaxes/font-feature-custom-ident-character-variant */ () => seq([leaf("integer"), opt(leaf("integer"))], [0, 1]),
-        /* 1018 syntaxes/font-feature-custom-ident-list */ () => seq([rep(seq([leaf("integer")], [0]), false)], [0]),
-        /* 1019 syntaxes/font-format() */ () => seq([fn("font-format", seq([ref(1020)], [0]))], [0]),
-        /* 1020 syntaxes/font-format-values */ () => seq([kws(["collection", "embedded-opentype", "opentype", "truetype", "svg", "woff", "woff2"])], [0]),
-        /* 1021 syntaxes/font-src-list */ () => seq([list(seq([ref(1328)], [0]), 0, Infinity, 0)], [0]),
-        /* 1022 syntaxes/font-tech() */ () => seq([fn("font-tech", seq([alt([seq([ref(1246)], [0]), seq([ref(1326)], [0]), seq([ref(1023)], [0])])], [0]))], [0]),
-        /* 1023 syntaxes/font-tech-patch-values */ () => seq([kws(["incremental-patch", "incremental-range", "incremental-auto", "variations", "palettes"])], [0]),
-        /* 1024 syntaxes/forgiving-relative-selector-list */ () => seq([ref(1517)], [0]),
-        /* 1025 syntaxes/forgiving-selector-list */ () => seq([ref(1262)], [0]),
+        /* 181 declarations/background-repeat */ () => seq([list(seq([ref(1531)], [0]), 0, Infinity, 0)], [0]),
+        /* 182 declarations/background-repeat-block */ () => seq([list(seq([ref(1532)], [0]), 0, Infinity, 0)], [0]),
+        /* 183 declarations/background-repeat-inline */ () => seq([list(seq([ref(1532)], [0]), 0, Infinity, 0)], [0]),
+        /* 184 declarations/background-repeat-x */ () => seq([list(seq([ref(1532)], [0]), 0, Infinity, 0)], [0]),
+        /* 185 declarations/background-repeat-y */ () => seq([list(seq([ref(1532)], [0]), 0, Infinity, 0)], [0]),
+        /* 186 declarations/background-size */ () => seq([list(seq([ref(1232)], [0]), 0, Infinity, 0)], [0]),
+        /* 187 declarations/baseline-shift */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("sub")], [0]), seq([kw("super")], [0]), seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0])])], [0]),
+        /* 188 declarations/baseline-source */ () => seq([kws(["auto", "first", "last"])], [0]),
+        /* 189 declarations/behavior */ () => seq([rep(seq([leaf("url")], [0]), false)], [0]),
+        /* 190 declarations/block-ellipsis */ () => seq([alt([seq([kw("no-ellipsis")], [0]), seq([kw("ellipsis")], [0]), seq([leaf("string")], [0])])], [0]),
+        /* 191 declarations/block-size */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 192 declarations/block-step */ () => seq([unordered([seq([ref(196)], [0]), seq([ref(194)], [0]), seq([ref(193)], [0]), seq([ref(195)], [0])], [0, 0, 0, 0], false)], [0]),
+        /* 193 declarations/block-step-align */ () => seq([kws(["auto", "center", "start", "end"])], [0]),
+        /* 194 declarations/block-step-insert */ () => seq([kws(["margin-box", "padding-box", "content-box"])], [0]),
+        /* 195 declarations/block-step-round */ () => seq([kws(["up", "down", "nearest"])], [0]),
+        /* 196 declarations/block-step-size */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 197 declarations/bookmark-label */ () => seq([ref(1279)], [0]),
+        /* 198 declarations/bookmark-level */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0])])], [0]),
+        /* 199 declarations/bookmark-state */ () => seq([kws(["open", "closed"])], [0]),
+        /* 200 declarations/border */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 201 declarations/border-block */ () => seq([ref(210)], [0]),
+        /* 202 declarations/border-block-clip */ () => seq([ref(275)], [0]),
+        /* 203 declarations/border-block-color */ () => seq([occ(seq([ref(276)], [0]), 1, 2)], [0]),
+        /* 204 declarations/border-block-end */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 205 declarations/border-block-end-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
+        /* 206 declarations/border-block-end-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1368)], [0])])], [0]),
+        /* 207 declarations/border-block-end-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
+        /* 208 declarations/border-block-end-style */ () => seq([ref(1403)], [0]),
+        /* 209 declarations/border-block-end-width */ () => seq([ref(1406)], [0]),
+        /* 210 declarations/border-block-start */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 211 declarations/border-block-start-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
+        /* 212 declarations/border-block-start-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1368)], [0])])], [0]),
+        /* 213 declarations/border-block-start-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
+        /* 214 declarations/border-block-start-style */ () => seq([ref(1403)], [0]),
+        /* 215 declarations/border-block-start-width */ () => seq([ref(1406)], [0]),
+        /* 216 declarations/border-block-style */ () => seq([occ(seq([ref(280)], [0]), 1, 2)], [0]),
+        /* 217 declarations/border-block-width */ () => seq([occ(seq([ref(281)], [0]), 1, 2)], [0]),
+        /* 218 declarations/border-bottom */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 219 declarations/border-bottom-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
+        /* 220 declarations/border-bottom-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1368)], [0])])], [0]),
+        /* 221 declarations/border-bottom-left-radius */ () => seq([ref(1235)], [0]),
+        /* 222 declarations/border-bottom-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
+        /* 223 declarations/border-bottom-right-radius */ () => seq([ref(1235)], [0]),
+        /* 224 declarations/border-bottom-style */ () => seq([ref(1403)], [0]),
+        /* 225 declarations/border-bottom-width */ () => seq([ref(1406)], [0]),
+        /* 226 declarations/border-boundary */ () => seq([kws(["none", "parent", "display"])], [0]),
+        /* 227 declarations/border-clip */ () => seq([ref(275)], [0]),
+        /* 228 declarations/border-collapse */ () => seq([kws(["separate", "collapse"])], [0]),
+        /* 229 declarations/border-color */ () => seq([occ(seq([seq([alt([seq([leaf("color")], [0]), seq([ref(1368)], [0])])], [0])], [0]), 1, 4)], [0]),
+        /* 230 declarations/border-end-end-radius */ () => seq([ref(1235)], [0]),
+        /* 231 declarations/border-end-start-radius */ () => seq([ref(1235)], [0]),
+        /* 232 declarations/border-image */ () => seq([unordered([seq([ref(236)], [0]), seq([ref(235), opt(seq([alt([seq([slash, ref(237)], [0, 0]), seq([slash, opt(ref(237)), slash, ref(233)], [0, 0, 0, 0])])], [0]))], [0, 1]), seq([ref(234)], [0])], [0, 0, 0], false)], [0]),
+        /* 233 declarations/border-image-outset */ () => seq([occ(seq([seq([alt([seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 4)], [0]),
+        /* 234 declarations/border-image-repeat */ () => seq([occ(seq([seq([kws(["stretch", "repeat", "round", "space"])], [0])], [0]), 1, 2)], [0]),
+        /* 235 declarations/border-image-slice */ () => seq([unordered([seq([occ(seq([seq([alt([seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 4)], [0]), seq([opt(kw("fill"))], [1])], [0, 1], true)], [0]),
+        /* 236 declarations/border-image-source */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1367)], [0])])], [0]),
+        /* 237 declarations/border-image-width */ () => seq([occ(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])])], [0])], [0]), 1, 4)], [0]),
+        /* 238 declarations/border-inline */ () => seq([ref(210)], [0]),
+        /* 239 declarations/border-inline-clip */ () => seq([ref(275)], [0]),
+        /* 240 declarations/border-inline-color */ () => seq([occ(seq([ref(276)], [0]), 1, 2)], [0]),
+        /* 241 declarations/border-inline-end */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 242 declarations/border-inline-end-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
+        /* 243 declarations/border-inline-end-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1368)], [0])])], [0]),
+        /* 244 declarations/border-inline-end-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
+        /* 245 declarations/border-inline-end-style */ () => seq([ref(1403)], [0]),
+        /* 246 declarations/border-inline-end-width */ () => seq([ref(1406)], [0]),
+        /* 247 declarations/border-inline-start */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 248 declarations/border-inline-start-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
+        /* 249 declarations/border-inline-start-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1368)], [0])])], [0]),
+        /* 250 declarations/border-inline-start-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
+        /* 251 declarations/border-inline-start-style */ () => seq([ref(1403)], [0]),
+        /* 252 declarations/border-inline-start-width */ () => seq([ref(1406)], [0]),
+        /* 253 declarations/border-inline-style */ () => seq([occ(seq([ref(280)], [0]), 1, 2)], [0]),
+        /* 254 declarations/border-inline-width */ () => seq([occ(seq([ref(281)], [0]), 1, 2)], [0]),
+        /* 255 declarations/border-left */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 256 declarations/border-left-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
+        /* 257 declarations/border-left-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1368)], [0])])], [0]),
+        /* 258 declarations/border-left-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
+        /* 259 declarations/border-left-style */ () => seq([ref(1403)], [0]),
+        /* 260 declarations/border-left-width */ () => seq([ref(1406)], [0]),
+        /* 261 declarations/border-limit */ () => seq([alt([seq([kw("all")], [0]), seq([seq([kws(["sides", "corners"])], [0]), rng(leaf("length-percentage"), [0, Infinity, null, true], true)], [0, 1]), seq([seq([kws(["top", "right", "bottom", "left"])], [0]), rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0, 0])])], [0]),
+        /* 262 declarations/border-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 4), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 4)], [0, 0]))], [0, 1]),
+        /* 263 declarations/border-right */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 264 declarations/border-right-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
+        /* 265 declarations/border-right-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1368)], [0])])], [0]),
+        /* 266 declarations/border-right-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
+        /* 267 declarations/border-right-style */ () => seq([ref(1403)], [0]),
+        /* 268 declarations/border-right-width */ () => seq([ref(1406)], [0]),
+        /* 269 declarations/border-shape */ () => seq([alt([seq([kw("none")], [0]), seq([occ(seq([seq([ref(1226), opt(ref(1351))], [0, 1])], [0]), 1, 2)], [0])])], [0]),
+        /* 270 declarations/border-spacing */ () => seq([occ(seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0]),
+        /* 271 declarations/border-start-end-radius */ () => seq([ref(1235)], [0]),
+        /* 272 declarations/border-start-start-radius */ () => seq([ref(1235)], [0]),
+        /* 273 declarations/border-style */ () => seq([occ(seq([ref(280)], [0]), 1, 4)], [0]),
+        /* 274 declarations/border-top */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 275 declarations/border-top-clip */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([leaf("flex")], [0])])], [0])], [0]), false)], [0])])], [0]),
+        /* 276 declarations/border-top-color */ () => seq([alt([seq([leaf("color")], [0]), seq([ref(1368)], [0])])], [0]),
+        /* 277 declarations/border-top-left-radius */ () => seq([ref(1235)], [0]),
+        /* 278 declarations/border-top-radius */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2), opt(seq([slash, occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0, 0]))], [0, 1]),
+        /* 279 declarations/border-top-right-radius */ () => seq([ref(1235)], [0]),
+        /* 280 declarations/border-top-style */ () => seq([ref(1403)], [0]),
+        /* 281 declarations/border-top-width */ () => seq([ref(1406)], [0]),
+        /* 282 declarations/border-width */ () => seq([occ(seq([ref(281)], [0]), 1, 4)], [0]),
+        /* 283 declarations/bottom */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0]), seq([fndef("anchor", ref(961))], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 284 declarations/box-align */ () => seq([kws(["start", "center", "end", "baseline", "stretch"])], [0]),
+        /* 285 declarations/box-decoration-break */ () => seq([kws(["slice", "clone"])], [0]),
+        /* 286 declarations/box-direction */ () => seq([kws(["normal", "reverse", "inherit"])], [0]),
+        /* 287 declarations/box-flex */ () => seq([leaf("number")], [0]),
+        /* 288 declarations/box-flex-group */ () => seq([leaf("integer")], [0]),
+        /* 289 declarations/box-lines */ () => seq([kws(["single", "multiple"])], [0]),
+        /* 290 declarations/box-ordinal-group */ () => seq([leaf("integer")], [0]),
+        /* 291 declarations/box-orient */ () => seq([kws(["horizontal", "vertical", "inline-axis", "block-axis", "inherit"])], [0]),
+        /* 292 declarations/box-pack */ () => seq([kws(["start", "center", "end", "justify"])], [0]),
+        /* 293 declarations/box-shadow */ () => seq([list(seq([ref(1569)], [0]), 0, Infinity, 0)], [0]),
+        /* 294 declarations/box-shadow-blur */ () => seq([list(seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), 0, Infinity, 0)], [0]),
+        /* 295 declarations/box-shadow-color */ () => seq([list(seq([leaf("color")], [0]), 0, Infinity, 0)], [0]),
+        /* 296 declarations/box-shadow-offset */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([occ(seq([leaf("length")], [0]), 1, 2)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 297 declarations/box-shadow-position */ () => seq([list(seq([seq([kws(["outset", "inset"])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 298 declarations/box-shadow-spread */ () => seq([list(seq([leaf("length")], [0]), 0, Infinity, 0)], [0]),
+        /* 299 declarations/box-sizing */ () => seq([kws(["content-box", "border-box"])], [0]),
+        /* 300 declarations/box-snap */ () => seq([kws(["none", "block-start", "block-end", "center", "baseline", "last-baseline"])], [0]),
+        /* 301 declarations/break-after */ () => seq([kws(["auto", "avoid", "always", "all", "avoid-page", "page", "left", "right", "recto", "verso", "avoid-column", "column", "avoid-region", "region"])], [0]),
+        /* 302 declarations/break-before */ () => seq([kws(["auto", "avoid", "always", "all", "avoid-page", "page", "left", "right", "recto", "verso", "avoid-column", "column", "avoid-region", "region"])], [0]),
+        /* 303 declarations/break-inside */ () => seq([kws(["auto", "avoid", "avoid-page", "avoid-column", "avoid-region"])], [0]),
+        /* 304 declarations/caption-side */ () => seq([kws(["top", "bottom"])], [0]),
+        /* 305 declarations/caret */ () => seq([unordered([seq([ref(307)], [0]), seq([ref(306)], [0]), seq([ref(308)], [0])], [0, 0, 0], false)], [0]),
+        /* 306 declarations/caret-animation */ () => seq([kws(["auto", "manual"])], [0]),
+        /* 307 declarations/caret-color */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("color"), opt(seq([alt([seq([kw("auto")], [0]), seq([leaf("color")], [0])])], [0]))], [0, 1])])], [0]),
+        /* 308 declarations/caret-shape */ () => seq([kws(["auto", "bar", "block", "underscore"])], [0]),
+        /* 309 declarations/clear */ () => seq([kws(["inline-start", "inline-end", "block-start", "block-end", "left", "right", "top", "bottom", "both-inline", "both-block", "both", "none"])], [0]),
+        /* 310 declarations/clip */ () => seq([alt([seq([fn("rect", seq([ref(1167), comma$1, ref(1110), comma$1, ref(971), comma$1, ref(1059)], [0, 0, 0, 0, 0, 0, 0]))], [0]), seq([kw("auto")], [0]), seq([fn("rect", seq([ref(1167), ref(1110), ref(971), ref(1059)], [0, 0, 0, 0]))], [0])])], [0]),
+        /* 311 declarations/clip-path */ () => seq([alt([seq([ref(1244)], [0]), seq([seq([unordered([seq([ref(1226)], [0]), seq([ref(1351)], [0])], [0, 0], false)], [0])], [0]), seq([kw("none")], [0])])], [0]),
+        /* 312 declarations/clip-rule */ () => seq([kws(["nonzero", "evenodd"])], [0]),
+        /* 313 declarations/color */ () => seq([leaf("color")], [0]),
+        /* 314 declarations/color-adjust */ () => seq([ref(690)], [0]),
+        /* 315 declarations/color-interpolation */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("srgb")], [0]), seq([kw("linearrgb")], [0]), seq([ref(1250)], [0])])], [0]),
+        /* 316 declarations/color-interpolation-filters */ () => seq([kws(["auto", "srgb", "linearrgb"])], [0]),
+        /* 317 declarations/color-scheme */ () => seq([alt([seq([kw("normal")], [0]), seq([unordered([seq([rep(seq([seq([alt([seq([kw("light")], [0]), seq([kw("dark")], [0]), seq([leaf("custom-ident")], [0])])], [0])], [0]), false)], [0]), seq([opt(kw("only"))], [1])], [0, 1], true)], [0])])], [0]),
+        /* 318 declarations/column-count */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0])])], [0]),
+        /* 319 declarations/column-fill */ () => seq([kws(["auto", "balance", "balance-all"])], [0]),
+        /* 320 declarations/column-gap */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1406)], [0])])], [0]),
+        /* 321 declarations/column-height */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 322 declarations/column-rule */ () => seq([alt([seq([ref(1343)], [0]), seq([ref(1340)], [0])])], [0]),
+        /* 323 declarations/column-rule-break */ () => seq([kws(["none", "normal", "intersection"])], [0]),
+        /* 324 declarations/column-rule-color */ () => seq([alt([seq([ref(1398)], [0]), seq([ref(1213)], [0])])], [0]),
+        /* 325 declarations/column-rule-inset */ () => seq([ref(326), opt(seq([slash, ref(330)], [0, 0]))], [0, 1]),
+        /* 326 declarations/column-rule-inset-cap */ () => seq([ref(1378), opt(ref(1378))], [0, 1]),
+        /* 327 declarations/column-rule-inset-cap-end */ () => seq([ref(1378)], [0]),
+        /* 328 declarations/column-rule-inset-cap-start */ () => seq([ref(1378)], [0]),
+        /* 329 declarations/column-rule-inset-end */ () => seq([ref(1378)], [0]),
+        /* 330 declarations/column-rule-inset-junction */ () => seq([ref(1378), opt(ref(1378))], [0, 1]),
+        /* 331 declarations/column-rule-inset-junction-end */ () => seq([ref(1378)], [0]),
+        /* 332 declarations/column-rule-inset-junction-start */ () => seq([ref(1378)], [0]),
+        /* 333 declarations/column-rule-inset-start */ () => seq([ref(1378)], [0]),
+        /* 334 declarations/column-rule-style */ () => seq([alt([seq([ref(1404)], [0]), seq([ref(1214)], [0])])], [0]),
+        /* 335 declarations/column-rule-visibility-items */ () => seq([kws(["all", "around", "between", "normal"])], [0]),
+        /* 336 declarations/column-rule-width */ () => seq([alt([seq([ref(1407)], [0]), seq([ref(1215)], [0])])], [0]),
+        /* 337 declarations/column-span */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("all")], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 338 declarations/column-width */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1236)], [0]), seq([kw("auto")], [0]), seq([ref(1236)], [0])])], [0]),
+        /* 339 declarations/column-wrap */ () => seq([kws(["auto", "nowrap", "wrap"])], [0]),
+        /* 340 declarations/columns */ () => seq([seq([unordered([seq([ref(338)], [0]), seq([ref(318)], [0])], [0, 0], false)], [0]), opt(seq([slash, ref(321)], [0, 0]))], [0, 1]),
+        /* 341 declarations/composes */ () => seq([list(seq([ref(985)], [0]), 0, Infinity, 0)], [0]),
+        /* 342 declarations/contain */ () => seq([alt([seq([kw("none")], [0]), seq([kw("strict")], [0]), seq([kw("content")], [0]), seq([seq([unordered([seq([seq([kws(["size", "inline-size"])], [0])], [0]), seq([kw("layout")], [0]), seq([kw("style")], [0]), seq([kw("paint")], [0])], [0, 0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 343 declarations/contain-intrinsic-block-size */ () => seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0]),
+        /* 344 declarations/contain-intrinsic-height */ () => seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0]),
+        /* 345 declarations/contain-intrinsic-inline-size */ () => seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0]),
+        /* 346 declarations/contain-intrinsic-size */ () => seq([occ(seq([seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0])], [0]), 1, 2)], [0]),
+        /* 347 declarations/contain-intrinsic-width */ () => seq([opt(kw("auto")), seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0]),
+        /* 348 declarations/container */ () => seq([ref(349), opt(seq([slash, ref(350)], [0, 0]))], [0, 1]),
+        /* 349 declarations/container-name */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
+        /* 350 declarations/container-type */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([seq([kws(["size", "inline-size"])], [0])], [0]), seq([kw("scroll-state")], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 351 declarations/content */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("none")], [0]), seq([seq([alt([seq([ref(1281)], [0]), seq([ref(1279)], [0])])], [0]), opt(seq([slash, ref(1191)], [0, 0]))], [0, 1]), seq([fndef("element", ref(1004))], [0])])], [0]),
+        /* 352 declarations/content-visibility */ () => seq([kws(["visible", "auto", "hidden"])], [0]),
+        /* 353 declarations/continue */ () => seq([kws(["normal", "discard", "collapse", "-webkit-legacy", "overflow", "paginate", "fragments"])], [0]),
+        /* 354 declarations/copy-into */ () => seq([alt([seq([kw("none")], [0]), seq([opt(seq([seq([leaf("custom-ident"), ref(1278)], [0, 0]), opt(rep(seq([seq([comma$1, leaf("custom-ident"), ref(1278)], [0, 0, 0])], [0]), true))], [0, 1]))], [1])])], [1]),
+        /* 355 declarations/corner */ () => seq([unordered([seq([ref(378)], [0]), seq([ref(262)], [0])], [0, 0], false)], [0]),
+        /* 356 declarations/corner-block-end */ () => seq([unordered([seq([ref(388)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
+        /* 357 declarations/corner-block-end-shape */ () => seq([occ(seq([ref(385)], [0]), 1, 2)], [0]),
+        /* 358 declarations/corner-block-start */ () => seq([unordered([seq([ref(388)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
+        /* 359 declarations/corner-block-start-shape */ () => seq([occ(seq([ref(385)], [0]), 1, 2)], [0]),
+        /* 360 declarations/corner-bottom */ () => seq([unordered([seq([ref(388)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
+        /* 361 declarations/corner-bottom-left */ () => seq([unordered([seq([ref(385)], [0]), seq([ref(277)], [0])], [0, 0], false)], [0]),
+        /* 362 declarations/corner-bottom-left-shape */ () => seq([ref(1286)], [0]),
+        /* 363 declarations/corner-bottom-right */ () => seq([unordered([seq([ref(385)], [0]), seq([ref(277)], [0])], [0, 0], false)], [0]),
+        /* 364 declarations/corner-bottom-right-shape */ () => seq([ref(1286)], [0]),
+        /* 365 declarations/corner-bottom-shape */ () => seq([occ(seq([ref(385)], [0]), 1, 2)], [0]),
+        /* 366 declarations/corner-end-end */ () => seq([unordered([seq([ref(385)], [0]), seq([ref(277)], [0])], [0, 0], false)], [0]),
+        /* 367 declarations/corner-end-end-shape */ () => seq([ref(1286)], [0]),
+        /* 368 declarations/corner-end-start */ () => seq([unordered([seq([ref(385)], [0]), seq([ref(277)], [0])], [0, 0], false)], [0]),
+        /* 369 declarations/corner-end-start-shape */ () => seq([ref(1286)], [0]),
+        /* 370 declarations/corner-inline-end */ () => seq([unordered([seq([ref(388)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
+        /* 371 declarations/corner-inline-end-shape */ () => seq([occ(seq([ref(385)], [0]), 1, 2)], [0]),
+        /* 372 declarations/corner-inline-start */ () => seq([unordered([seq([ref(388)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
+        /* 373 declarations/corner-inline-start-shape */ () => seq([occ(seq([ref(385)], [0]), 1, 2)], [0]),
+        /* 374 declarations/corner-left */ () => seq([unordered([seq([ref(388)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
+        /* 375 declarations/corner-left-shape */ () => seq([occ(seq([ref(385)], [0]), 1, 2)], [0]),
+        /* 376 declarations/corner-right */ () => seq([unordered([seq([ref(388)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
+        /* 377 declarations/corner-right-shape */ () => seq([occ(seq([ref(385)], [0]), 1, 2)], [0]),
+        /* 378 declarations/corner-shape */ () => seq([occ(seq([ref(385)], [0]), 1, 4)], [0]),
+        /* 379 declarations/corner-start-end */ () => seq([unordered([seq([ref(385)], [0]), seq([ref(277)], [0])], [0, 0], false)], [0]),
+        /* 380 declarations/corner-start-end-shape */ () => seq([ref(1286)], [0]),
+        /* 381 declarations/corner-start-start */ () => seq([unordered([seq([ref(385)], [0]), seq([ref(277)], [0])], [0, 0], false)], [0]),
+        /* 382 declarations/corner-start-start-shape */ () => seq([ref(1286)], [0]),
+        /* 383 declarations/corner-top */ () => seq([unordered([seq([ref(388)], [0]), seq([ref(278)], [0])], [0, 0], false)], [0]),
+        /* 384 declarations/corner-top-left */ () => seq([unordered([seq([ref(385)], [0]), seq([ref(277)], [0])], [0, 0], false)], [0]),
+        /* 385 declarations/corner-top-left-shape */ () => seq([ref(1286)], [0]),
+        /* 386 declarations/corner-top-right */ () => seq([unordered([seq([ref(385)], [0]), seq([ref(277)], [0])], [0, 0], false)], [0]),
+        /* 387 declarations/corner-top-right-shape */ () => seq([ref(1286)], [0]),
+        /* 388 declarations/corner-top-shape */ () => seq([occ(seq([ref(385)], [0]), 1, 2)], [0]),
+        /* 389 declarations/counter-increment */ () => seq([alt([seq([rep(seq([seq([leaf("counter-name"), opt(leaf("integer"))], [0, 1])], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
+        /* 390 declarations/counter-reset */ () => seq([alt([seq([rep(seq([seq([alt([seq([leaf("counter-name"), opt(leaf("integer"))], [0, 1]), seq([ref(1534), opt(leaf("integer"))], [0, 1])])], [0])], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
+        /* 391 declarations/counter-set */ () => seq([alt([seq([rep(seq([seq([leaf("counter-name"), opt(leaf("integer"))], [0, 1])], [0]), false)], [0]), seq([kw("none")], [0])])], [0]),
+        /* 392 declarations/cue */ () => seq([ref(394), opt(ref(393))], [0, 1]),
+        /* 393 declarations/cue-after */ () => seq([alt([seq([leaf("url"), opt(leaf("decibel"))], [0, 1]), seq([kw("none")], [0])])], [0]),
+        /* 394 declarations/cue-before */ () => seq([alt([seq([leaf("url"), opt(leaf("decibel"))], [0, 1]), seq([kw("none")], [0])])], [0]),
+        /* 395 declarations/cursor */ () => seq([opt(rep(seq([seq([ref(1294), comma$1], [0, 0])], [0]), true)), ref(1295)], [0, 0]),
+        /* 396 declarations/cx */ () => seq([leaf("length-percentage")], [0]),
+        /* 397 declarations/cy */ () => seq([leaf("length-percentage")], [0]),
+        /* 398 declarations/d */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("string")], [0])])], [0]),
+        /* 399 declarations/direction */ () => seq([kws(["ltr", "rtl"])], [0]),
+        /* 400 declarations/display */ () => seq([alt([seq([seq([unordered([seq([leaf("display-outside")], [0]), seq([leaf("display-inside")], [0])], [0, 0], false)], [0])], [0]), seq([ref(1310)], [0]), seq([leaf("display-internal")], [0]), seq([leaf("display-box")], [0]), seq([leaf("display-legacy")], [0]), seq([kw("grid-lanes")], [0]), seq([kw("inline-grid-lanes")], [0]), seq([unordered([seq([leaf("display-outside")], [0]), seq([seq([alt([seq([leaf("display-inside")], [0]), seq([kw("math")], [0])])], [0])], [0])], [0, 0], false)], [0]), seq([ref(944)], [0])])], [0]),
+        /* 401 declarations/display-visibility */ () => seq([kws(["normal", "none"])], [0]),
+        /* 402 declarations/dominant-baseline */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1224)], [0])])], [0]),
+        /* 403 declarations/dynamic-range-limit */ () => seq([alt([seq([kw("standard")], [0]), seq([kw("no-limit")], [0]), seq([kw("constrained")], [0]), seq([fndef("dynamic-range-limit-mix", ref(1003))], [0])])], [0]),
+        /* 404 declarations/empty-cells */ () => seq([kws(["show", "hide"])], [0]),
+        /* 405 declarations/environment */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([list(seq([seq([unordered([seq([leaf("dashed-ident")], [0]), seq([ref(406)], [0]), seq([ref(408)], [0])], [0, 0, 0], false)], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 406 declarations/environment-intensity */ () => seq([list(seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), 0, Infinity, 0)], [0]),
+        /* 407 declarations/environment-map */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 408 declarations/environment-rotate */ () => seq([list(seq([seq([unordered([seq([leaf("angle")], [0]), seq([opt(seq([alt([seq([kw("x")], [0]), seq([kw("y")], [0]), seq([kw("z")], [0]), seq([occ(seq([leaf("number")], [0]), 3, 3)], [0])])], [0]))], [1])], [0, 1], true)], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 409 declarations/event-trigger */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([ref(410), ref(411)], [0, 0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 410 declarations/event-trigger-name */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 411 declarations/event-trigger-source */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([rep(seq([ref(1316)], [0]), false), opt(seq([slash, rep(seq([ref(1316)], [0]), false)], [0, 0]))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 412 declarations/field-sizing */ () => seq([kws(["fixed", "content"])], [0]),
+        /* 413 declarations/fill */ () => seq([ref(1482)], [0]),
+        /* 414 declarations/fill-break */ () => seq([kws(["bounding-box", "slice", "clone"])], [0]),
+        /* 415 declarations/fill-color */ () => seq([leaf("color")], [0]),
+        /* 416 declarations/fill-image */ () => seq([list(seq([ref(1482)], [0]), 0, Infinity, 0)], [0]),
+        /* 417 declarations/fill-opacity */ () => seq([ref(615)], [0]),
+        /* 418 declarations/fill-origin */ () => seq([kws(["match-parent", "fill-box", "stroke-box", "content-box", "padding-box", "border-box"])], [0]),
+        /* 419 declarations/fill-position */ () => seq([list(seq([ref(1491)], [0]), 0, Infinity, 0)], [0]),
+        /* 420 declarations/fill-repeat */ () => seq([list(seq([ref(1531)], [0]), 0, Infinity, 0)], [0]),
+        /* 421 declarations/fill-rule */ () => seq([kws(["nonzero", "evenodd"])], [0]),
+        /* 422 declarations/fill-size */ () => seq([list(seq([ref(1232)], [0]), 0, Infinity, 0)], [0]),
+        /* 423 declarations/filter */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1320)], [0]), seq([ref(941)], [0])])], [0]),
+        /* 424 declarations/fit-tolerance */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("infinite")], [0])])], [0]),
+        /* 425 declarations/flex */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([ref(429), opt(ref(431))], [0, 1]), seq([ref(426)], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 426 declarations/flex-basis */ () => seq([alt([seq([kw("content")], [0]), seq([ref(912)], [0])])], [0]),
+        /* 427 declarations/flex-direction */ () => seq([kws(["row", "row-reverse", "column", "column-reverse"])], [0]),
+        /* 428 declarations/flex-flow */ () => seq([unordered([seq([ref(427)], [0]), seq([ref(432)], [0])], [0, 0], false)], [0]),
+        /* 429 declarations/flex-grow */ () => seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]),
+        /* 430 declarations/flex-line-count */ () => seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]),
+        /* 431 declarations/flex-shrink */ () => seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]),
+        /* 432 declarations/flex-wrap */ () => seq([alt([seq([kw("nowrap")], [0]), seq([unordered([seq([seq([kws(["wrap", "wrap-reverse"])], [0])], [0]), seq([kw("balance")], [0])], [0, 0], false)], [0])])], [0]),
+        /* 433 declarations/float */ () => seq([alt([seq([kw("block-start")], [0]), seq([kw("block-end")], [0]), seq([kw("inline-start")], [0]), seq([kw("inline-end")], [0]), seq([kw("snap-block")], [0]), seq([fndef("snap-block", ref(1145))], [0]), seq([kw("snap-inline")], [0]), seq([fndef("snap-inline", ref(1146))], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("top")], [0]), seq([kw("bottom")], [0]), seq([kw("none")], [0]), seq([kw("footnote")], [0])])], [0]),
+        /* 434 declarations/float-defer */ () => seq([alt([seq([leaf("integer")], [0]), seq([kw("last")], [0]), seq([kw("none")], [0])])], [0]),
+        /* 435 declarations/float-offset */ () => seq([leaf("length-percentage")], [0]),
+        /* 436 declarations/float-reference */ () => seq([kws(["inline", "column", "region", "page"])], [0]),
+        /* 437 declarations/flood-color */ () => seq([leaf("color")], [0]),
+        /* 438 declarations/flood-opacity */ () => seq([ref(615)], [0]),
+        /* 439 declarations/flow-from */ () => seq([alt([seq([leaf("custom-ident")], [0]), seq([kw("none")], [0])])], [0]),
+        /* 440 declarations/flow-into */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("custom-ident"), opt(seq([kws(["element", "content"])], [0]))], [0, 1])])], [0]),
+        /* 441 declarations/font */ () => seq([alt([seq([seq([opt(seq([unordered([seq([ref(451)], [0]), seq([ref(1332)], [0]), seq([ref(466)], [0]), seq([ref(1334)], [0])], [0, 0, 0, 0], false)], [0])), ref(448), opt(seq([slash, ref(541)], [0, 0])), list(seq([ref(442)], [0]), 0, Infinity, 0)], [0, 0, 0, 0])], [0]), seq([ref(1603)], [0]), seq([seq([ref(448), opt(seq([slash, ref(541)], [0, 0])), list(seq([ref(442)], [0]), 0, Infinity, 0)], [0, 0, 0])], [0])])], [0]),
+        /* 442 declarations/font-family */ () => seq([list(seq([seq([alt([seq([ref(1325)], [0]), seq([ref(1347)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 443 declarations/font-feature-settings */ () => seq([alt([seq([kw("normal")], [0]), seq([list(seq([ref(1318)], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 444 declarations/font-kerning */ () => seq([kws(["auto", "normal", "none"])], [0]),
+        /* 445 declarations/font-language-override */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("string")], [0])])], [0]),
+        /* 446 declarations/font-optical-sizing */ () => seq([kws(["auto", "none"])], [0]),
+        /* 447 declarations/font-palette */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("light")], [0]), seq([kw("dark")], [0]), seq([ref(1484)], [0]), seq([fndef("palette-mix", ref(1082))], [0])])], [0]),
+        /* 448 declarations/font-size */ () => seq([alt([seq([ref(1189)], [0]), seq([ref(1527)], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("math")], [0])])], [0]),
+        /* 449 declarations/font-size-adjust */ () => seq([alt([seq([kw("none")], [0]), seq([opt(seq([kws(["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"])], [0])), seq([alt([seq([kw("from-font")], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0])])], [0])], [0, 0])])], [0]),
+        /* 450 declarations/font-smooth */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("never")], [0]), seq([kw("always")], [0]), seq([ref(1189)], [0]), seq([leaf("length")], [0])])], [0]),
+        /* 451 declarations/font-style */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("italic")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("oblique"), rng(leaf("angle"), [-90, 90, "Angle", true], true)], [0, 1])])], [0]),
+        /* 452 declarations/font-synthesis */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([kw("weight")], [0]), seq([seq([kws(["style", "oblique-only"])], [0])], [0]), seq([kw("small-caps")], [0]), seq([kw("position")], [0])], [0, 0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 453 declarations/font-synthesis-position */ () => seq([kws(["auto", "none"])], [0]),
+        /* 454 declarations/font-synthesis-small-caps */ () => seq([kws(["auto", "none"])], [0]),
+        /* 455 declarations/font-synthesis-style */ () => seq([kws(["auto", "none", "oblique-only"])], [0]),
+        /* 456 declarations/font-synthesis-weight */ () => seq([kws(["auto", "none"])], [0]),
+        /* 457 declarations/font-variant */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("none")], [0]), seq([seq([unordered([seq([seq([unordered([seq([ref(1260)], [0]), seq([ref(1305)], [0]), seq([ref(1355)], [0]), seq([ref(1282)], [0])], [0, 0, 0, 0], false)], [0])], [0]), seq([seq([kws(["small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"])], [0])], [0]), seq([seq([unordered([seq([fn("stylistic", seq([ref(1327)], [0]))], [0]), seq([kw("historical-forms")], [0]), seq([fn("styleset", seq([list(seq([ref(1327)], [0]), 0, Infinity, 0)], [0]))], [0]), seq([fn("character-variant", seq([list(seq([ref(1327)], [0]), 0, Infinity, 0)], [0]))], [0]), seq([fn("swash", seq([ref(1327)], [0]))], [0]), seq([fn("ornaments", seq([ref(1327)], [0]))], [0]), seq([fn("annotation", seq([ref(1327)], [0]))], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0])], [0]), seq([seq([unordered([seq([ref(1471)], [0]), seq([ref(1473)], [0]), seq([ref(1472)], [0]), seq([kw("ordinal")], [0]), seq([kw("slashed-zero")], [0])], [0, 0, 0, 0, 0], false)], [0])], [0]), seq([seq([unordered([seq([ref(1313)], [0]), seq([ref(1314)], [0]), seq([kw("ruby")], [0])], [0, 0, 0], false)], [0])], [0]), seq([seq([kws(["sub", "super"])], [0])], [0]), seq([seq([kws(["text", "emoji", "unicode"])], [0])], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 458 declarations/font-variant-alternates */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([fn("stylistic", seq([ref(1327)], [0]))], [0]), seq([kw("historical-forms")], [0]), seq([fn("styleset", seq([list(seq([ref(1327)], [0]), 0, Infinity, 0)], [0]))], [0]), seq([fn("character-variant", seq([list(seq([ref(1327)], [0]), 0, Infinity, 0)], [0]))], [0]), seq([fn("swash", seq([ref(1327)], [0]))], [0]), seq([fn("ornaments", seq([ref(1327)], [0]))], [0]), seq([fn("annotation", seq([ref(1327)], [0]))], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 459 declarations/font-variant-caps */ () => seq([kws(["normal", "small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"])], [0]),
+        /* 460 declarations/font-variant-east-asian */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([ref(1313)], [0]), seq([ref(1314)], [0]), seq([kw("ruby")], [0])], [0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 461 declarations/font-variant-emoji */ () => seq([kws(["normal", "text", "emoji", "unicode"])], [0]),
+        /* 462 declarations/font-variant-ligatures */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("none")], [0]), seq([seq([unordered([seq([ref(1260)], [0]), seq([ref(1305)], [0]), seq([ref(1355)], [0]), seq([ref(1282)], [0])], [0, 0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 463 declarations/font-variant-numeric */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([ref(1471)], [0]), seq([ref(1473)], [0]), seq([ref(1472)], [0]), seq([kw("ordinal")], [0]), seq([kw("slashed-zero")], [0])], [0, 0, 0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 464 declarations/font-variant-position */ () => seq([kws(["normal", "sub", "super"])], [0]),
+        /* 465 declarations/font-variation-settings */ () => seq([alt([seq([kw("normal")], [0]), seq([list(seq([seq([ref(1476), leaf("number")], [0, 0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 466 declarations/font-weight */ () => seq([alt([seq([ref(1333)], [0]), seq([kw("bolder")], [0]), seq([kw("lighter")], [0])])], [0]),
+        /* 467 declarations/font-width */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("ultra-condensed")], [0]), seq([kw("extra-condensed")], [0]), seq([kw("condensed")], [0]), seq([kw("semi-condensed")], [0]), seq([kw("semi-expanded")], [0]), seq([kw("expanded")], [0]), seq([kw("extra-expanded")], [0]), seq([kw("ultra-expanded")], [0])])], [0]),
+        /* 468 declarations/footnote-display */ () => seq([kws(["block", "inline", "compact"])], [0]),
+        /* 469 declarations/footnote-policy */ () => seq([kws(["auto", "line", "block"])], [0]),
+        /* 470 declarations/forced-color-adjust */ () => seq([kws(["auto", "none", "preserve-parent-color"])], [0]),
+        /* 471 declarations/frame-sizing */ () => seq([kws(["auto", "content-width", "content-height", "content-block-size", "content-inline-size"])], [0]),
+        /* 472 declarations/front-limit */ () => seq([alt([seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([kw("max")], [0])])], [0]),
+        /* 473 declarations/gap */ () => seq([ref(702), opt(ref(320))], [0, 1]),
+        /* 474 declarations/glyph-orientation-horizontal */ () => seq([leaf("angle")], [0]),
+        /* 475 declarations/glyph-orientation-vertical */ () => seq([alt([seq([kw("auto")], [0]), seq([num$1(0, "Angle", "deg")], [0]), seq([num$1(90, "Angle", "deg")], [0]), seq([num$1(0, null, null)], [0]), seq([num$1(90, null, null)], [0])])], [0]),
+        /* 476 declarations/grid */ () => seq([alt([seq([ref(487)], [0]), seq([ref(490), slash, seq([unordered([seq([kw("auto-flow")], [0]), seq([opt(kw("dense"))], [1])], [0, 1], true)], [0]), opt(ref(478))], [0, 0, 0, 1]), seq([seq([unordered([seq([kw("auto-flow")], [0]), seq([opt(kw("dense"))], [1])], [0, 1], true)], [0]), opt(ref(480)), slash, ref(489)], [0, 0, 0, 0])])], [0]),
+        /* 477 declarations/grid-area */ () => seq([ref(1353), occ(seq([seq([slash, ref(1353)], [0, 0])], [0]), 0, 3)], [0, 1]),
+        /* 478 declarations/grid-auto-columns */ () => seq([rep(seq([ref(1611)], [0]), false)], [0]),
+        /* 479 declarations/grid-auto-flow */ () => seq([unordered([seq([seq([kws(["row", "column"])], [0])], [0]), seq([kw("dense")], [0])], [0, 0], false)], [0]),
+        /* 480 declarations/grid-auto-rows */ () => seq([rep(seq([ref(1611)], [0]), false)], [0]),
+        /* 481 declarations/grid-column */ () => seq([ref(1353), opt(seq([slash, ref(1353)], [0, 0]))], [0, 1]),
+        /* 482 declarations/grid-column-end */ () => seq([ref(1353)], [0]),
+        /* 483 declarations/grid-column-start */ () => seq([ref(1353)], [0]),
+        /* 484 declarations/grid-row */ () => seq([ref(1353), opt(seq([slash, ref(1353)], [0, 0]))], [0, 1]),
+        /* 485 declarations/grid-row-end */ () => seq([ref(1353)], [0]),
+        /* 486 declarations/grid-row-start */ () => seq([ref(1353)], [0]),
+        /* 487 declarations/grid-template */ () => seq([alt([seq([kw("none")], [0]), seq([seq([ref(490), slash, ref(489)], [0, 0, 0])], [0]), seq([rep(seq([seq([opt(leaf("line-names")), leaf("string"), opt(ref(1611)), opt(leaf("line-names"))], [0, 0, 1, 1])], [0]), false), opt(seq([slash, ref(1317)], [0, 0]))], [0, 1])])], [0]),
+        /* 488 declarations/grid-template-areas */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([leaf("string")], [0]), false)], [0])])], [0]),
+        /* 489 declarations/grid-template-columns */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1609)], [0]), seq([ref(1220)], [0]), seq([kw("subgrid"), opt(ref(1401))], [0, 1])])], [0]),
+        /* 490 declarations/grid-template-rows */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1609)], [0]), seq([ref(1220)], [0]), seq([kw("subgrid"), opt(ref(1401))], [0, 1])])], [0]),
+        /* 491 declarations/hanging-punctuation */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([kw("first")], [0]), seq([seq([kws(["force-end", "allow-end"])], [0])], [0]), seq([kw("last")], [0])], [0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 492 declarations/height */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0]), seq([kw("stretch")], [0]), seq([ref(949)], [0])])], [0]),
+        /* 493 declarations/hyphenate-character */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("string")], [0])])], [0]),
+        /* 494 declarations/hyphenate-limit-chars */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 3)], [0]),
+        /* 495 declarations/hyphenate-limit-last */ () => seq([kws(["none", "always", "column", "page", "spread"])], [0]),
+        /* 496 declarations/hyphenate-limit-lines */ () => seq([alt([seq([kw("no-limit")], [0]), seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 497 declarations/hyphenate-limit-zone */ () => seq([leaf("length-percentage")], [0]),
+        /* 498 declarations/hyphens */ () => seq([kws(["none", "manual", "auto"])], [0]),
+        /* 499 declarations/image-animation */ () => seq([kws(["normal", "paused", "stopped", "running"])], [0]),
+        /* 500 declarations/image-orientation */ () => seq([alt([seq([kw("from-image")], [0]), seq([kw("none")], [0]), seq([seq([unordered([seq([leaf("angle")], [0]), seq([kw("flip")], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 501 declarations/image-rendering */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("smooth")], [0]), seq([kw("high-quality")], [0]), seq([kw("pixelated")], [0]), seq([kw("crisp-edges")], [0]), seq([kw("optimizespeed")], [0]), seq([kw("optimizequality")], [0]), seq([ref(947)], [0])])], [0]),
+        /* 502 declarations/image-resolution */ () => seq([unordered([seq([seq([unordered([seq([kw("from-image")], [0]), seq([leaf("resolution")], [0])], [0, 0], false)], [0])], [0]), seq([opt(kw("snap"))], [1])], [0, 1], true)], [0]),
+        /* 503 declarations/ime-mode */ () => seq([kws(["auto", "normal", "active", "inactive", "disabled"])], [0]),
+        /* 504 declarations/initial-letter */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("number"), [1, Infinity, null, true], false), rng(leaf("integer"), [1, Infinity, null, true], false)], [0, 0]), seq([unordered([seq([rng(leaf("number"), [1, Infinity, null, true], false)], [0]), seq([opt(seq([kws(["drop", "raise"])], [0]))], [1])], [0, 1], true)], [0])])], [0]),
+        /* 505 declarations/initial-letter-align */ () => seq([seq([opt(kw("border-box")), opt(seq([kws(["alphabetic", "ideographic", "hanging", "leading"])], [0]))], [1, 1])], [0]),
+        /* 506 declarations/initial-letter-wrap */ () => seq([alt([seq([kw("none")], [0]), seq([kw("first")], [0]), seq([kw("all")], [0]), seq([kw("grid")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
+        /* 507 declarations/inline-size */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 508 declarations/inline-sizing */ () => seq([kws(["normal", "stretch"])], [0]),
+        /* 509 declarations/input-security */ () => seq([kws(["auto", "none"])], [0]),
+        /* 510 declarations/inset */ () => seq([alt([seq([occ(seq([ref(873)], [0]), 1, 4)], [0]), seq([occ(seq([ref(873)], [0]), 1, 4), slash, ref(511), opt(ref(516))], [0, 0, 0, 1])])], [0]),
+        /* 511 declarations/inset-back */ () => seq([ref(873)], [0]),
+        /* 512 declarations/inset-block */ () => seq([occ(seq([ref(873)], [0]), 1, 2)], [0]),
+        /* 513 declarations/inset-block-end */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
+        /* 514 declarations/inset-block-start */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
+        /* 515 declarations/inset-bottom */ () => seq([ref(873)], [0]),
+        /* 516 declarations/inset-front */ () => seq([ref(873)], [0]),
+        /* 517 declarations/inset-inline */ () => seq([occ(seq([ref(873)], [0]), 1, 2)], [0]),
+        /* 518 declarations/inset-inline-end */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
+        /* 519 declarations/inset-inline-start */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
+        /* 520 declarations/inset-left */ () => seq([ref(873)], [0]),
+        /* 521 declarations/inset-right */ () => seq([ref(873)], [0]),
+        /* 522 declarations/inset-top */ () => seq([ref(873)], [0]),
+        /* 523 declarations/interactivity */ () => seq([kws(["auto", "inert"])], [0]),
+        /* 524 declarations/interest-delay */ () => seq([occ(seq([ref(526)], [0]), 1, 2)], [0]),
+        /* 525 declarations/interest-delay-end */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("time")], [0])])], [0]),
+        /* 526 declarations/interest-delay-start */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("time")], [0])])], [0]),
+        /* 527 declarations/interpolate-size */ () => seq([kws(["numeric-only", "allow-keywords"])], [0]),
+        /* 528 declarations/isolation */ () => seq([ref(1381)], [0]),
+        /* 529 declarations/justify-content */ () => seq([alt([seq([kw("normal")], [0]), seq([ref(1277)], [0]), seq([opt(ref(1478)), seq([alt([seq([leaf("content-position")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0])])], [0])], [0, 0])])], [0]),
+        /* 530 declarations/justify-items */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("stretch")], [0]), seq([ref(1225)], [0]), seq([opt(ref(1478)), seq([alt([seq([ref(1544)], [0]), seq([kw("left")], [0]), seq([kw("right")], [0])])], [0])], [0, 0]), seq([kw("legacy")], [0]), seq([unordered([seq([kw("legacy")], [0]), seq([seq([kws(["left", "right", "center"])], [0])], [0])], [0, 0], true)], [0]), seq([kw("anchor-origin")], [0])])], [0]),
+        /* 531 declarations/justify-self */ () => seq([alt([seq([kw("auto")], [0]), seq([opt(ref(1478)), seq([alt([seq([kw("normal")], [0]), seq([ref(1544)], [0]), seq([kw("left")], [0]), seq([kw("right")], [0])])], [0])], [0, 0]), seq([kw("stretch")], [0]), seq([ref(1225)], [0]), seq([kw("anchor-origin")], [0]), seq([kw("anchor-center")], [0])])], [0]),
+        /* 532 declarations/justify-tracks */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([ref(1277)], [0]), seq([opt(ref(1478)), seq([alt([seq([leaf("content-position")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0])])], [0])], [0, 0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 533 declarations/kerning */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1157)], [0])])], [0]),
+        /* 534 declarations/left */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0]), seq([fndef("anchor", ref(961))], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 535 declarations/letter-spacing */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
+        /* 536 declarations/lighting-color */ () => seq([leaf("color")], [0]),
+        /* 537 declarations/line-break */ () => seq([kws(["auto", "loose", "normal", "strict", "anywhere"])], [0]),
+        /* 538 declarations/line-clamp */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("auto")], [0]), seq([ref(190)], [0])], [0, 0, 0], false)], [0]), opt(kw("-webkit-legacy"))], [0, 1])])], [0]),
+        /* 539 declarations/line-fit-edge */ () => seq([alt([seq([kw("leading")], [0]), seq([ref(1606)], [0])])], [0]),
+        /* 540 declarations/line-grid */ () => seq([kws(["match-parent", "create"])], [0]),
+        /* 541 declarations/line-height */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 542 declarations/line-height-step */ () => seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]),
+        /* 543 declarations/line-padding */ () => seq([leaf("length")], [0]),
+        /* 544 declarations/line-snap */ () => seq([kws(["none", "baseline", "contain"])], [0]),
+        /* 545 declarations/link-parameters */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([fndef("param", ref(1083))], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 546 declarations/list-style */ () => seq([unordered([seq([ref(548)], [0]), seq([ref(547)], [0]), seq([ref(549)], [0])], [0, 0, 0], false)], [0]),
+        /* 547 declarations/list-style-image */ () => seq([alt([seq([ref(1367)], [0]), seq([kw("none")], [0])])], [0]),
+        /* 548 declarations/list-style-position */ () => seq([kws(["inside", "outside"])], [0]),
+        /* 549 declarations/list-style-type */ () => seq([alt([seq([ref(1289)], [0]), seq([leaf("string")], [0]), seq([kw("none")], [0])])], [0]),
+        /* 550 declarations/margin */ () => seq([occ(seq([ref(561)], [0]), 1, 4)], [0]),
+        /* 551 declarations/margin-block */ () => seq([occ(seq([ref(561)], [0]), 1, 2)], [0]),
+        /* 552 declarations/margin-block-end */ () => seq([ref(561)], [0]),
+        /* 553 declarations/margin-block-start */ () => seq([ref(561)], [0]),
+        /* 554 declarations/margin-bottom */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 555 declarations/margin-break */ () => seq([kws(["auto", "keep", "discard"])], [0]),
+        /* 556 declarations/margin-inline */ () => seq([occ(seq([ref(561)], [0]), 1, 2)], [0]),
+        /* 557 declarations/margin-inline-end */ () => seq([ref(561)], [0]),
+        /* 558 declarations/margin-inline-start */ () => seq([ref(561)], [0]),
+        /* 559 declarations/margin-left */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 560 declarations/margin-right */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 561 declarations/margin-top */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 562 declarations/margin-trim */ () => seq([alt([seq([kw("none")], [0]), seq([kw("block")], [0]), seq([seq([unordered([seq([kw("block-start")], [0]), seq([kw("block-end")], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 563 declarations/marker */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1416)], [0])])], [0]),
+        /* 564 declarations/marker-end */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1416)], [0])])], [0]),
+        /* 565 declarations/marker-mid */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1416)], [0])])], [0]),
+        /* 566 declarations/marker-side */ () => seq([kws(["match-self", "match-parent"])], [0]),
+        /* 567 declarations/marker-start */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1416)], [0])])], [0]),
+        /* 568 declarations/mask */ () => seq([list(seq([ref(1417)], [0]), 0, Infinity, 0)], [0]),
+        /* 569 declarations/mask-border */ () => seq([unordered([seq([ref(574)], [0]), seq([ref(573), opt(seq([slash, opt(ref(575)), opt(seq([slash, ref(571)], [0, 0]))], [0, 1, 1]))], [0, 1]), seq([ref(572)], [0]), seq([ref(570)], [0])], [0, 0, 0, 0], false)], [0]),
+        /* 570 declarations/mask-border-mode */ () => seq([kws(["luminance", "alpha"])], [0]),
+        /* 571 declarations/mask-border-outset */ () => seq([ref(233)], [0]),
+        /* 572 declarations/mask-border-repeat */ () => seq([ref(234)], [0]),
+        /* 573 declarations/mask-border-slice */ () => seq([ref(235)], [0]),
+        /* 574 declarations/mask-border-source */ () => seq([ref(236)], [0]),
+        /* 575 declarations/mask-border-width */ () => seq([ref(237)], [0]),
+        /* 576 declarations/mask-clip */ () => seq([list(seq([seq([alt([seq([ref(1284)], [0]), seq([kw("no-clip")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 577 declarations/mask-composite */ () => seq([list(seq([ref(1269)], [0]), 0, Infinity, 0)], [0]),
+        /* 578 declarations/mask-image */ () => seq([list(seq([ref(1418)], [0]), 0, Infinity, 0)], [0]),
+        /* 579 declarations/mask-mode */ () => seq([list(seq([ref(1420)], [0]), 0, Infinity, 0)], [0]),
+        /* 580 declarations/mask-origin */ () => seq([list(seq([ref(1284)], [0]), 0, Infinity, 0)], [0]),
+        /* 581 declarations/mask-position */ () => seq([list(seq([ref(1491)], [0]), 0, Infinity, 0)], [0]),
+        /* 582 declarations/mask-repeat */ () => seq([list(seq([ref(1531)], [0]), 0, Infinity, 0)], [0]),
+        /* 583 declarations/mask-size */ () => seq([list(seq([ref(1232)], [0]), 0, Infinity, 0)], [0]),
+        /* 584 declarations/mask-type */ () => seq([kws(["luminance", "alpha"])], [0]),
+        /* 585 declarations/masonry-auto-flow */ () => seq([unordered([seq([seq([kws(["pack", "next"])], [0])], [0]), seq([seq([kws(["definite-first", "ordered"])], [0])], [0])], [0, 0], false)], [0]),
+        /* 586 declarations/math-depth */ () => seq([alt([seq([kw("auto-add")], [0]), seq([fn("add", seq([leaf("integer")], [0]))], [0]), seq([leaf("integer")], [0])])], [0]),
+        /* 587 declarations/math-shift */ () => seq([kws(["normal", "compact"])], [0]),
+        /* 588 declarations/math-style */ () => seq([kws(["normal", "compact"])], [0]),
+        /* 589 declarations/max-block-size */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 590 declarations/max-height */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0]), seq([kw("stretch")], [0]), seq([ref(949)], [0])])], [0]),
+        /* 591 declarations/max-inline-size */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 592 declarations/max-lines */ () => seq([unordered([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])], [0, 0], false)], [0]),
+        /* 593 declarations/max-size */ () => seq([ref(594), opt(ref(590))], [0, 1]),
+        /* 594 declarations/max-width */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0]), seq([kw("stretch")], [0]), seq([ref(949)], [0])])], [0]),
+        /* 595 declarations/min-block-size */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 596 declarations/min-height */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0]), seq([kw("stretch")], [0]), seq([ref(949)], [0])])], [0]),
+        /* 597 declarations/min-inline-size */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 598 declarations/min-intrinsic-sizing */ () => seq([alt([seq([kw("legacy")], [0]), seq([unordered([seq([kw("zero-if-scroll")], [0]), seq([kw("zero-if-extrinsic")], [0])], [0, 0], false)], [0])])], [0]),
+        /* 599 declarations/min-size */ () => seq([ref(600), opt(ref(596))], [0, 1]),
+        /* 600 declarations/min-width */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0]), seq([kw("stretch")], [0]), seq([ref(949)], [0])])], [0]),
+        /* 601 declarations/mix-blend-mode */ () => seq([alt([seq([ref(1233)], [0]), seq([kw("plus-lighter")], [0])])], [0]),
+        /* 602 declarations/nav-down */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1040), opt(seq([alt([seq([kw("current")], [0]), seq([kw("root")], [0]), seq([ref(1163)], [0])])], [0]))], [0, 1])])], [0]),
+        /* 603 declarations/nav-left */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1040), opt(seq([alt([seq([kw("current")], [0]), seq([kw("root")], [0]), seq([ref(1163)], [0])])], [0]))], [0, 1])])], [0]),
+        /* 604 declarations/nav-right */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1040), opt(seq([alt([seq([kw("current")], [0]), seq([kw("root")], [0]), seq([ref(1163)], [0])])], [0]))], [0, 1])])], [0]),
+        /* 605 declarations/nav-up */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1040), opt(seq([alt([seq([kw("current")], [0]), seq([kw("root")], [0]), seq([ref(1163)], [0])])], [0]))], [0, 1])])], [0]),
+        /* 606 declarations/object-fit */ () => seq([alt([seq([kw("fill")], [0]), seq([kw("none")], [0]), seq([unordered([seq([seq([kws(["contain", "cover"])], [0])], [0]), seq([kw("scale-down")], [0])], [0, 0], false)], [0])])], [0]),
+        /* 607 declarations/object-position */ () => seq([ref(1491)], [0]),
+        /* 608 declarations/object-view-box */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1227)], [0])])], [0]),
+        /* 609 declarations/offset */ () => seq([seq([opt(ref(613)), opt(seq([ref(612), opt(seq([unordered([seq([ref(611)], [0]), seq([ref(614)], [0])], [0, 0], false)], [0]))], [0, 1]))], [1, 1]), opt(seq([slash, ref(610)], [0, 0]))], [0, 1]),
+        /* 610 declarations/offset-anchor */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1491)], [0])])], [0]),
+        /* 611 declarations/offset-distance */ () => seq([leaf("length-percentage")], [0]),
+        /* 612 declarations/offset-path */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([ref(1474)], [0]), seq([ref(1284)], [0])], [0, 0], false)], [0])])], [0]),
+        /* 613 declarations/offset-position */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("auto")], [0]), seq([ref(1491)], [0])])], [0]),
+        /* 614 declarations/offset-rotate */ () => seq([unordered([seq([seq([kws(["auto", "reverse"])], [0])], [0]), seq([leaf("angle")], [0])], [0, 0], false)], [0]),
+        /* 615 declarations/opacity */ () => seq([ref(1475)], [0]),
+        /* 616 declarations/order */ () => seq([leaf("integer")], [0]),
+        /* 617 declarations/orphans */ () => seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]),
+        /* 618 declarations/outline */ () => seq([unordered([seq([ref(622)], [0]), seq([ref(621)], [0]), seq([ref(619)], [0])], [0, 0, 0], false)], [0]),
+        /* 619 declarations/outline-color */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(276)], [0])])], [0]),
+        /* 620 declarations/outline-offset */ () => seq([alt([seq([leaf("length")], [0]), seq([kw("inset")], [0])])], [0]),
+        /* 621 declarations/outline-style */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1477)], [0])])], [0]),
+        /* 622 declarations/outline-width */ () => seq([ref(1406)], [0]),
+        /* 623 declarations/overflow */ () => seq([alt([seq([occ(seq([ref(625)], [0]), 1, 2)], [0]), seq([ref(948)], [0])])], [0]),
+        /* 624 declarations/overflow-anchor */ () => seq([kws(["auto", "none"])], [0]),
+        /* 625 declarations/overflow-block */ () => seq([alt([seq([kw("visible")], [0]), seq([kw("hidden")], [0]), seq([kw("clip")], [0]), seq([kw("scroll")], [0]), seq([kw("auto")], [0]), seq([ref(948)], [0])])], [0]),
+        /* 626 declarations/overflow-clip-box */ () => seq([kws(["padding-box", "content-box"])], [0]),
+        /* 627 declarations/overflow-clip-margin */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 628 declarations/overflow-clip-margin-block */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 629 declarations/overflow-clip-margin-block-end */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 630 declarations/overflow-clip-margin-block-start */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 631 declarations/overflow-clip-margin-bottom */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 632 declarations/overflow-clip-margin-inline */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 633 declarations/overflow-clip-margin-inline-end */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 634 declarations/overflow-clip-margin-inline-start */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 635 declarations/overflow-clip-margin-left */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 636 declarations/overflow-clip-margin-right */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 637 declarations/overflow-clip-margin-top */ () => seq([unordered([seq([ref(1623)], [0]), seq([leaf("length")], [0])], [0, 0], false)], [0]),
+        /* 638 declarations/overflow-inline */ () => seq([alt([seq([kw("visible")], [0]), seq([kw("hidden")], [0]), seq([kw("clip")], [0]), seq([kw("scroll")], [0]), seq([kw("auto")], [0]), seq([ref(948)], [0])])], [0]),
+        /* 639 declarations/overflow-wrap */ () => seq([kws(["normal", "break-word", "anywhere"])], [0]),
+        /* 640 declarations/overflow-x */ () => seq([alt([seq([kw("visible")], [0]), seq([kw("hidden")], [0]), seq([kw("clip")], [0]), seq([kw("scroll")], [0]), seq([kw("auto")], [0]), seq([ref(948)], [0])])], [0]),
+        /* 641 declarations/overflow-y */ () => seq([alt([seq([kw("visible")], [0]), seq([kw("hidden")], [0]), seq([kw("clip")], [0]), seq([kw("scroll")], [0]), seq([kw("auto")], [0]), seq([ref(948)], [0])])], [0]),
+        /* 642 declarations/overlay */ () => seq([kws(["none", "auto"])], [0]),
+        /* 643 declarations/overscroll-behavior */ () => seq([occ(seq([seq([kws(["contain", "none", "auto", "chain"])], [0])], [0]), 1, 2)], [0]),
+        /* 644 declarations/overscroll-behavior-block */ () => seq([kws(["contain", "none", "auto", "chain"])], [0]),
+        /* 645 declarations/overscroll-behavior-inline */ () => seq([kws(["contain", "none", "auto", "chain"])], [0]),
+        /* 646 declarations/overscroll-behavior-x */ () => seq([kws(["contain", "none", "auto", "chain"])], [0]),
+        /* 647 declarations/overscroll-behavior-y */ () => seq([kws(["contain", "none", "auto", "chain"])], [0]),
+        /* 648 declarations/overscroll-container-type */ () => seq([kws(["auto", "push", "overlay", "none"])], [0]),
+        /* 649 declarations/padding */ () => seq([occ(seq([ref(659)], [0]), 1, 4)], [0]),
+        /* 650 declarations/padding-block */ () => seq([occ(seq([ref(659)], [0]), 1, 2)], [0]),
+        /* 651 declarations/padding-block-end */ () => seq([ref(659)], [0]),
+        /* 652 declarations/padding-block-start */ () => seq([ref(659)], [0]),
+        /* 653 declarations/padding-bottom */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
+        /* 654 declarations/padding-inline */ () => seq([occ(seq([ref(659)], [0]), 1, 2)], [0]),
+        /* 655 declarations/padding-inline-end */ () => seq([ref(659)], [0]),
+        /* 656 declarations/padding-inline-start */ () => seq([ref(659)], [0]),
+        /* 657 declarations/padding-left */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
+        /* 658 declarations/padding-right */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
+        /* 659 declarations/padding-top */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
+        /* 660 declarations/page */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
+        /* 661 declarations/page-break-after */ () => seq([kws(["auto", "always", "avoid", "left", "right", "inherit"])], [0]),
+        /* 662 declarations/page-break-before */ () => seq([kws(["auto", "always", "avoid", "left", "right", "inherit"])], [0]),
+        /* 663 declarations/page-break-inside */ () => seq([kws(["avoid", "auto", "inherit"])], [0]),
+        /* 664 declarations/paint-order */ () => seq([alt([seq([kw("normal")], [0]), seq([seq([unordered([seq([kw("fill")], [0]), seq([kw("stroke")], [0]), seq([kw("markers")], [0])], [0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 665 declarations/path-length */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 666 declarations/pause */ () => seq([ref(668), opt(ref(667))], [0, 1]),
+        /* 667 declarations/pause-after */ () => seq([alt([seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), seq([kw("none")], [0]), seq([kw("x-weak")], [0]), seq([kw("weak")], [0]), seq([kw("medium")], [0]), seq([kw("strong")], [0]), seq([kw("x-strong")], [0])])], [0]),
+        /* 668 declarations/pause-before */ () => seq([alt([seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), seq([kw("none")], [0]), seq([kw("x-weak")], [0]), seq([kw("weak")], [0]), seq([kw("medium")], [0]), seq([kw("strong")], [0]), seq([kw("x-strong")], [0])])], [0]),
+        /* 669 declarations/perspective */ () => seq([alt([seq([kw("none")], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 670 declarations/perspective-origin */ () => seq([ref(1491)], [0]),
+        /* 671 declarations/place-content */ () => seq([ref(139), opt(ref(529))], [0, 1]),
+        /* 672 declarations/place-items */ () => seq([alt([seq([ref(140), opt(ref(530))], [0, 1]), seq([ref(140), opt(ref(530)), slash, ref(926)], [0, 0, 0, 0])])], [0]),
+        /* 673 declarations/place-self */ () => seq([alt([seq([ref(141), opt(ref(531))], [0, 1]), seq([ref(141), opt(ref(531)), slash, ref(927)], [0, 0, 0, 0])])], [0]),
+        /* 674 declarations/pointer-events */ () => seq([kws(["auto", "bounding-box", "visiblepainted", "visiblefill", "visiblestroke", "visible", "painted", "fill", "stroke", "all", "none"])], [0]),
+        /* 675 declarations/pointer-timeline */ () => seq([list(seq([seq([ref(677), opt(ref(676))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
+        /* 676 declarations/pointer-timeline-axis */ () => seq([list(seq([seq([kws(["block", "inline", "x", "y"])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 677 declarations/pointer-timeline-name */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 678 declarations/portal-action */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([kw("orbit")], [0]), seq([kw("resize")], [0]), seq([seq([alt([seq([kw("pan")], [0]), seq([unordered([seq([kw("pan-inline")], [0]), seq([kw("pan-block")], [0]), seq([kw("pan-x")], [0]), seq([kw("pan-y")], [0]), seq([kw("pan-z")], [0])], [0, 0, 0, 0, 0], false)], [0])])], [0])], [0])], [0, 0, 0], false)], [0])])], [0]),
+        /* 679 declarations/portal-stage */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([leaf("length")], [0])])], [0])], [0]), 1, 4), opt(seq([slash, occ(seq([seq([alt([seq([kw("auto")], [0]), seq([leaf("length")], [0])])], [0])], [0]), 1, 2)], [0, 0]))], [0, 1]),
+        /* 680 declarations/portal-transform */ () => seq([alt([seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([opt(kw("auto")), ref(1613)], [0, 0]), seq([ref(1613), kw("auto"), opt(ref(1613))], [0, 0, 1])])], [0]),
+        /* 681 declarations/position */ () => seq([alt([seq([kw("static")], [0]), seq([kw("relative")], [0]), seq([kw("absolute")], [0]), seq([kw("sticky")], [0]), seq([kw("fixed")], [0]), seq([kw("spatial-absolute")], [0]), seq([fndef("running", ref(1117))], [0]), seq([kw("-webkit-sticky")], [0])])], [0]),
+        /* 682 declarations/position-anchor */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([ref(1192)], [0]), seq([kw("match-parent")], [0])])], [0]),
+        /* 683 declarations/position-area */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1492)], [0]), seq([opt(seq([kws(["front", "center", "back", "span-front", "span-back", "span-all"])], [0]))], [1]), seq([kw("origin")], [0])])], [1]),
+        /* 684 declarations/position-context */ () => seq([kws(["container", "anchor"])], [0]),
+        /* 685 declarations/position-try */ () => seq([opt(ref(688)), ref(686)], [0, 0]),
+        /* 686 declarations/position-try-fallbacks */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([alt([seq([seq([unordered([seq([leaf("dashed-ident")], [0]), seq([ref(1616)], [0])], [0, 0], false)], [0])], [0]), seq([ref(1492)], [0])])], [0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 687 declarations/position-try-options */ () => seq([ref(686)], [0]),
+        /* 688 declarations/position-try-order */ () => seq([alt([seq([kw("normal")], [0]), seq([ref(1615)], [0])])], [0]),
+        /* 689 declarations/position-visibility */ () => seq([alt([seq([kw("always")], [0]), seq([seq([unordered([seq([kw("anchor-valid")], [0]), seq([kw("anchor-visible")], [0]), seq([kw("no-overflow")], [0])], [0, 0, 0], false)], [0])], [0])])], [0]),
+        /* 690 declarations/print-color-adjust */ () => seq([kws(["economy", "exact"])], [0]),
+        /* 691 declarations/quotes */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([rep(seq([seq([leaf("string"), leaf("string")], [0, 0])], [0]), false)], [0])])], [0]),
+        /* 692 declarations/r */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
+        /* 693 declarations/reading-flow */ () => seq([kws(["normal", "source-order", "flex-visual", "flex-flow", "grid-rows", "grid-columns", "grid-order", "grid-lanes-flow", "grid-lanes-track", "grid-lanes-order"])], [0]),
+        /* 694 declarations/reading-order */ () => seq([leaf("integer")], [0]),
+        /* 695 declarations/region-fragment */ () => seq([kws(["auto", "break"])], [0]),
+        /* 696 declarations/resize */ () => seq([kws(["none", "both", "horizontal", "vertical", "block", "inline"])], [0]),
+        /* 697 declarations/rest */ () => seq([ref(699), opt(ref(698))], [0, 1]),
+        /* 698 declarations/rest-after */ () => seq([alt([seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), seq([kw("none")], [0]), seq([kw("x-weak")], [0]), seq([kw("weak")], [0]), seq([kw("medium")], [0]), seq([kw("strong")], [0]), seq([kw("x-strong")], [0])])], [0]),
+        /* 699 declarations/rest-before */ () => seq([alt([seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), seq([kw("none")], [0]), seq([kw("x-weak")], [0]), seq([kw("weak")], [0]), seq([kw("medium")], [0]), seq([kw("strong")], [0]), seq([kw("x-strong")], [0])])], [0]),
+        /* 700 declarations/right */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0]), seq([fndef("anchor", ref(961))], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 701 declarations/rotate */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("angle")], [0]), seq([unordered([seq([seq([alt([seq([kw("x")], [0]), seq([kw("y")], [0]), seq([kw("z")], [0]), seq([occ(seq([leaf("number")], [0]), 3, 3)], [0])])], [0])], [0]), seq([leaf("angle")], [0])], [0, 0], true)], [0])])], [0]),
+        /* 702 declarations/row-gap */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1406)], [0])])], [0]),
+        /* 703 declarations/row-rule */ () => seq([alt([seq([ref(1343)], [0]), seq([ref(1340)], [0])])], [0]),
+        /* 704 declarations/row-rule-break */ () => seq([kws(["none", "normal", "intersection"])], [0]),
+        /* 705 declarations/row-rule-color */ () => seq([alt([seq([ref(1398)], [0]), seq([ref(1213)], [0])])], [0]),
+        /* 706 declarations/row-rule-inset */ () => seq([ref(326), opt(seq([slash, ref(330)], [0, 0]))], [0, 1]),
+        /* 707 declarations/row-rule-inset-cap */ () => seq([ref(1378), opt(ref(1378))], [0, 1]),
+        /* 708 declarations/row-rule-inset-cap-end */ () => seq([ref(1378)], [0]),
+        /* 709 declarations/row-rule-inset-cap-start */ () => seq([ref(1378)], [0]),
+        /* 710 declarations/row-rule-inset-end */ () => seq([ref(1378)], [0]),
+        /* 711 declarations/row-rule-inset-junction */ () => seq([ref(1378), opt(ref(1378))], [0, 1]),
+        /* 712 declarations/row-rule-inset-junction-end */ () => seq([ref(1378)], [0]),
+        /* 713 declarations/row-rule-inset-junction-start */ () => seq([ref(1378)], [0]),
+        /* 714 declarations/row-rule-inset-start */ () => seq([ref(1378)], [0]),
+        /* 715 declarations/row-rule-style */ () => seq([alt([seq([ref(1404)], [0]), seq([ref(1214)], [0])])], [0]),
+        /* 716 declarations/row-rule-visibility-items */ () => seq([kws(["all", "around", "between", "normal"])], [0]),
+        /* 717 declarations/row-rule-width */ () => seq([alt([seq([ref(1407)], [0]), seq([ref(1215)], [0])])], [0]),
+        /* 718 declarations/ruby-align */ () => seq([kws(["start", "center", "space-between", "space-around"])], [0]),
+        /* 719 declarations/ruby-merge */ () => seq([kws(["separate", "merge", "auto"])], [0]),
+        /* 720 declarations/ruby-overhang */ () => seq([kws(["auto", "spaces"])], [0]),
+        /* 721 declarations/ruby-position */ () => seq([alt([seq([seq([unordered([seq([kw("alternate")], [0]), seq([seq([kws(["over", "under"])], [0])], [0])], [0, 0], false)], [0])], [0]), seq([kw("inter-character")], [0])])], [0]),
+        /* 722 declarations/rule */ () => seq([ref(322)], [0]),
+        /* 723 declarations/rule-break */ () => seq([ref(323)], [0]),
+        /* 724 declarations/rule-color */ () => seq([ref(324)], [0]),
+        /* 725 declarations/rule-inset */ () => seq([ref(325)], [0]),
+        /* 726 declarations/rule-inset-cap */ () => seq([ref(326)], [0]),
+        /* 727 declarations/rule-inset-end */ () => seq([ref(329)], [0]),
+        /* 728 declarations/rule-inset-junction */ () => seq([ref(330)], [0]),
+        /* 729 declarations/rule-inset-start */ () => seq([ref(333)], [0]),
+        /* 730 declarations/rule-overlap */ () => seq([kws(["row-over-column", "column-over-row"])], [0]),
+        /* 731 declarations/rule-style */ () => seq([ref(334)], [0]),
+        /* 732 declarations/rule-visibility-items */ () => seq([ref(335)], [0]),
+        /* 733 declarations/rule-width */ () => seq([ref(336)], [0]),
+        /* 734 declarations/rx */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 735 declarations/ry */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 736 declarations/scale */ () => seq([alt([seq([kw("none")], [0]), seq([occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 1, 3)], [0])])], [0]),
+        /* 737 declarations/scroll-axis-lock */ () => seq([kws(["auto", "none"])], [0]),
+        /* 738 declarations/scroll-behavior */ () => seq([kws(["auto", "smooth"])], [0]),
+        /* 739 declarations/scroll-initial-target */ () => seq([kws(["none", "nearest"])], [0]),
+        /* 740 declarations/scroll-margin */ () => seq([occ(seq([leaf("length")], [0]), 1, 4)], [0]),
+        /* 741 declarations/scroll-margin-block */ () => seq([occ(seq([leaf("length")], [0]), 1, 2)], [0]),
+        /* 742 declarations/scroll-margin-block-end */ () => seq([leaf("length")], [0]),
+        /* 743 declarations/scroll-margin-block-start */ () => seq([leaf("length")], [0]),
+        /* 744 declarations/scroll-margin-bottom */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 745 declarations/scroll-margin-inline */ () => seq([occ(seq([leaf("length")], [0]), 1, 2)], [0]),
+        /* 746 declarations/scroll-margin-inline-end */ () => seq([leaf("length")], [0]),
+        /* 747 declarations/scroll-margin-inline-start */ () => seq([leaf("length")], [0]),
+        /* 748 declarations/scroll-margin-left */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 749 declarations/scroll-margin-right */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 750 declarations/scroll-margin-top */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 751 declarations/scroll-marker-group */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([seq([kws(["before", "after"])], [0])], [0]), seq([seq([kws(["links", "tabs"])], [0])], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 752 declarations/scroll-padding */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 4)], [0]),
+        /* 753 declarations/scroll-padding-block */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 754 declarations/scroll-padding-block-end */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 755 declarations/scroll-padding-block-start */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 756 declarations/scroll-padding-bottom */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 757 declarations/scroll-padding-inline */ () => seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 758 declarations/scroll-padding-inline-end */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 759 declarations/scroll-padding-inline-start */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 760 declarations/scroll-padding-left */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 761 declarations/scroll-padding-right */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 762 declarations/scroll-padding-top */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 763 declarations/scroll-snap-align */ () => seq([occ(seq([seq([kws(["none", "start", "end", "center"])], [0])], [0]), 1, 2)], [0]),
+        /* 764 declarations/scroll-snap-coordinate */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([ref(1491)], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 765 declarations/scroll-snap-destination */ () => seq([ref(1491)], [0]),
+        /* 766 declarations/scroll-snap-points-x */ () => seq([alt([seq([kw("none")], [0]), seq([fn("repeat", seq([leaf("length-percentage")], [0]))], [0])])], [0]),
+        /* 767 declarations/scroll-snap-points-y */ () => seq([alt([seq([kw("none")], [0]), seq([fn("repeat", seq([leaf("length-percentage")], [0]))], [0])])], [0]),
+        /* 768 declarations/scroll-snap-stop */ () => seq([kws(["normal", "always"])], [0]),
+        /* 769 declarations/scroll-snap-type */ () => seq([alt([seq([kw("none")], [0]), seq([seq([kws(["x", "y", "block", "inline", "both", "pair"])], [0]), opt(seq([kws(["mandatory", "proximity"])], [0]))], [0, 1])])], [0]),
+        /* 770 declarations/scroll-snap-type-x */ () => seq([kws(["none", "mandatory", "proximity"])], [0]),
+        /* 771 declarations/scroll-snap-type-y */ () => seq([kws(["none", "mandatory", "proximity"])], [0]),
+        /* 772 declarations/scroll-target-group */ () => seq([kws(["none", "auto"])], [0]),
+        /* 773 declarations/scroll-timeline */ () => seq([list(seq([seq([ref(775), opt(ref(774))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
+        /* 774 declarations/scroll-timeline-axis */ () => seq([list(seq([seq([kws(["block", "inline", "x", "y"])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 775 declarations/scroll-timeline-name */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 776 declarations/scrollbar-color */ () => seq([alt([seq([kw("auto")], [0]), seq([occ(seq([leaf("color")], [0]), 2, 2)], [0])])], [0]),
+        /* 777 declarations/scrollbar-gutter */ () => seq([alt([seq([kw("auto")], [0]), seq([unordered([seq([kw("stable")], [0]), seq([opt(kw("both-edges"))], [1])], [0, 1], true)], [0])])], [0]),
+        /* 778 declarations/scrollbar-width */ () => seq([kws(["auto", "thin", "none"])], [0]),
+        /* 779 declarations/shape-image-threshold */ () => seq([ref(1475)], [0]),
+        /* 780 declarations/shape-inside */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("outside-shape")], [0]), seq([seq([unordered([seq([ref(1226)], [0]), seq([kw("shape-box")], [0])], [0, 0], false)], [0])], [0]), seq([ref(1367)], [0]), seq([kw("display")], [0])])], [0]),
+        /* 781 declarations/shape-margin */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
+        /* 782 declarations/shape-outside */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([ref(1226)], [0]), seq([ref(1547)], [0])], [0, 0], false)], [0])], [0]), seq([ref(1367)], [0])])], [0]),
+        /* 783 declarations/shape-padding */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
+        /* 784 declarations/shape-rendering */ () => seq([kws(["auto", "optimizespeed", "crispedges", "geometricprecision"])], [0]),
+        /* 785 declarations/size */ () => seq([ref(912), opt(ref(492))], [0, 1]),
+        /* 786 declarations/slider-orientation */ () => seq([kws(["auto", "left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top"])], [0]),
+        /* 787 declarations/spatial */ () => seq([kws(["none", "page", "portal"])], [0]),
+        /* 788 declarations/spatial-navigation-action */ () => seq([kws(["auto", "focus", "scroll"])], [0]),
+        /* 789 declarations/spatial-navigation-contain */ () => seq([kws(["auto", "contain"])], [0]),
+        /* 790 declarations/spatial-navigation-function */ () => seq([kws(["normal", "grid"])], [0]),
+        /* 791 declarations/speak */ () => seq([kws(["auto", "never", "always"])], [0]),
+        /* 792 declarations/speak-as */ () => seq([alt([seq([kw("normal")], [0]), seq([unordered([seq([kw("spell-out")], [0]), seq([kw("digits")], [0]), seq([seq([kws(["literal-punctuation", "no-punctuation"])], [0])], [0])], [0, 0, 0], false)], [0])])], [0]),
+        /* 793 declarations/stop-color */ () => seq([ref(313)], [0]),
+        /* 794 declarations/stop-opacity */ () => seq([ref(615)], [0]),
+        /* 795 declarations/string-set */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([leaf("custom-ident"), rep(seq([leaf("string")], [0]), false)], [0, 0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 796 declarations/stroke */ () => seq([ref(1482)], [0]),
+        /* 797 declarations/stroke-align */ () => seq([kws(["center", "inset", "outset"])], [0]),
+        /* 798 declarations/stroke-alignment */ () => seq([kws(["center", "inner", "outer"])], [0]),
+        /* 799 declarations/stroke-break */ () => seq([kws(["bounding-box", "slice", "clone"])], [0]),
+        /* 800 declarations/stroke-color */ () => seq([list(seq([leaf("color")], [0]), 0, Infinity, 0)], [0]),
+        /* 801 declarations/stroke-dash-corner */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("length")], [0])])], [0]),
+        /* 802 declarations/stroke-dash-justify */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([seq([kws(["stretch", "compress"])], [0])], [0]), seq([seq([unordered([seq([kw("dashes")], [0]), seq([kw("gaps")], [0])], [0, 0], false)], [0])], [0])], [0, 0], false)], [0])])], [0]),
+        /* 803 declarations/stroke-dashadjust */ () => seq([alt([seq([kw("none")], [0]), seq([seq([kws(["stretch", "compress"])], [0]), opt(seq([kws(["dashes", "gaps"])], [0]))], [0, 1])])], [0]),
+        /* 804 declarations/stroke-dasharray */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([list(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([leaf("number")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]), false)], [0])])], [0]),
+        /* 805 declarations/stroke-dashcorner */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("length")], [0])])], [0]),
+        /* 806 declarations/stroke-dashoffset */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([leaf("number")], [0])])], [0]),
+        /* 807 declarations/stroke-image */ () => seq([list(seq([ref(1482)], [0]), 0, Infinity, 0)], [0]),
+        /* 808 declarations/stroke-linecap */ () => seq([kws(["butt", "round", "square"])], [0]),
+        /* 809 declarations/stroke-linejoin */ () => seq([alt([seq([unordered([seq([seq([kws(["crop", "arcs", "miter"])], [0])], [0]), seq([seq([kws(["bevel", "round", "fallback"])], [0])], [0])], [0, 0], false)], [0]), seq([kw("arcs")], [0]), seq([kw("crop")], [0]), seq([kw("fallback")], [0]), seq([kw("miter-clip")], [0])])], [0]),
+        /* 810 declarations/stroke-miterlimit */ () => seq([leaf("number")], [0]),
+        /* 811 declarations/stroke-opacity */ () => seq([ref(615)], [0]),
+        /* 812 declarations/stroke-origin */ () => seq([kws(["match-parent", "fill-box", "stroke-box", "content-box", "padding-box", "border-box"])], [0]),
+        /* 813 declarations/stroke-position */ () => seq([list(seq([ref(1491)], [0]), 0, Infinity, 0)], [0]),
+        /* 814 declarations/stroke-repeat */ () => seq([list(seq([ref(1531)], [0]), 0, Infinity, 0)], [0]),
+        /* 815 declarations/stroke-size */ () => seq([list(seq([ref(1232)], [0]), 0, Infinity, 0)], [0]),
+        /* 816 declarations/stroke-width */ () => seq([list(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([ref(1406)], [0]), seq([leaf("number")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 817 declarations/tab-size */ () => seq([alt([seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 818 declarations/table-layout */ () => seq([kws(["auto", "fixed"])], [0]),
+        /* 819 declarations/text-align */ () => seq([alt([seq([kw("start")], [0]), seq([kw("end")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("center")], [0]), seq([leaf("string")], [0]), seq([kw("justify")], [0]), seq([kw("match-parent")], [0]), seq([kw("justify-all")], [0]), seq([ref(950)], [0])])], [0]),
+        /* 820 declarations/text-align-all */ () => seq([alt([seq([kw("start")], [0]), seq([kw("end")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("center")], [0]), seq([leaf("string")], [0]), seq([kw("justify")], [0]), seq([kw("match-parent")], [0])])], [0]),
+        /* 821 declarations/text-align-last */ () => seq([kws(["auto", "start", "end", "left", "right", "center", "justify", "match-parent"])], [0]),
+        /* 822 declarations/text-anchor */ () => seq([kws(["start", "middle", "end"])], [0]),
+        /* 823 declarations/text-autospace */ () => seq([alt([seq([kw("normal")], [0]), seq([ref(1221)], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 824 declarations/text-autospace-size */ () => seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]),
+        /* 825 declarations/text-box */ () => seq([alt([seq([kw("normal")], [0]), seq([unordered([seq([ref(827)], [0]), seq([ref(826)], [0])], [0, 0], false)], [0])])], [0]),
+        /* 826 declarations/text-box-edge */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1606)], [0])])], [0]),
+        /* 827 declarations/text-box-trim */ () => seq([kws(["none", "trim-start", "trim-end", "trim-both"])], [0]),
+        /* 828 declarations/text-combine-upright */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([seq([kw("digits"), rng(leaf("integer"), [2, 4, null, true], true)], [0, 1])], [0])])], [0]),
+        /* 829 declarations/text-decoration */ () => seq([unordered([seq([ref(832)], [0]), seq([ref(839)], [0]), seq([ref(838)], [0]), seq([ref(830)], [0])], [0, 0, 0, 0], false)], [0]),
+        /* 830 declarations/text-decoration-color */ () => seq([leaf("color")], [0]),
+        /* 831 declarations/text-decoration-inset */ () => seq([alt([seq([occ(seq([leaf("length-percentage")], [0]), 1, 2)], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 832 declarations/text-decoration-line */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([kw("underline")], [0]), seq([kw("overline")], [0]), seq([kw("line-through")], [0]), seq([kw("blink")], [0])], [0, 0, 0, 0], false)], [0])], [0]), seq([kw("spelling-error")], [0]), seq([kw("grammar-error")], [0])])], [0]),
+        /* 833 declarations/text-decoration-skip */ () => seq([kws(["none", "auto"])], [0]),
+        /* 834 declarations/text-decoration-skip-box */ () => seq([kws(["none", "all"])], [0]),
+        /* 835 declarations/text-decoration-skip-ink */ () => seq([kws(["auto", "none", "all"])], [0]),
+        /* 836 declarations/text-decoration-skip-self */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("skip-all")], [0]), seq([seq([unordered([seq([kw("skip-underline")], [0]), seq([kw("skip-overline")], [0]), seq([kw("skip-line-through")], [0])], [0, 0, 0], false)], [0])], [0]), seq([kw("no-skip")], [0])])], [0]),
+        /* 837 declarations/text-decoration-skip-spaces */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([seq([unordered([seq([kw("start")], [0]), seq([kw("end")], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 838 declarations/text-decoration-style */ () => seq([kws(["solid", "double", "dotted", "dashed", "wavy"])], [0]),
+        /* 839 declarations/text-decoration-thickness */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("from-font")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1406)], [0])])], [0]),
+        /* 840 declarations/text-emphasis */ () => seq([unordered([seq([ref(844)], [0]), seq([ref(841)], [0])], [0, 0], false)], [0]),
+        /* 841 declarations/text-emphasis-color */ () => seq([leaf("color")], [0]),
+        /* 842 declarations/text-emphasis-position */ () => seq([unordered([seq([seq([kws(["over", "under"])], [0])], [0]), seq([opt(seq([kws(["right", "left"])], [0]))], [1])], [0, 1], true)], [0]),
+        /* 843 declarations/text-emphasis-skip */ () => seq([unordered([seq([kw("spaces")], [0]), seq([kw("punctuation")], [0]), seq([kw("symbols")], [0]), seq([kw("narrow")], [0])], [0, 0, 0, 0], false)], [0]),
+        /* 844 declarations/text-emphasis-style */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([seq([kws(["filled", "open"])], [0])], [0]), seq([seq([kws(["dot", "circle", "double-circle", "triangle", "sesame"])], [0])], [0])], [0, 0], false)], [0])], [0]), seq([leaf("string")], [0])])], [0]),
+        /* 845 declarations/text-fit */ () => seq([seq([kws(["none", "grow", "shrink"])], [0]), opt(seq([kws(["consistent", "per-line", "per-line-all"])], [0])), opt(leaf("percentage"))], [0, 1, 1]),
+        /* 846 declarations/text-group-align */ () => seq([kws(["none", "start", "end", "left", "right", "center"])], [0]),
+        /* 847 declarations/text-indent */ () => seq([unordered([seq([seq([leaf("length-percentage")], [0])], [0]), seq([opt(kw("hanging"))], [1]), seq([opt(kw("each-line"))], [1])], [0, 1, 1], true)], [0]),
+        /* 848 declarations/text-justify */ () => seq([unordered([seq([seq([kws(["auto", "none", "inter-word", "inter-character", "ruby"])], [0])], [0]), seq([kw("no-compress")], [0])], [0, 0], false)], [0]),
+        /* 849 declarations/text-orientation */ () => seq([kws(["mixed", "upright", "sideways"])], [0]),
+        /* 850 declarations/text-overflow */ () => seq([occ(seq([seq([alt([seq([kw("clip")], [0]), seq([kw("ellipsis")], [0]), seq([leaf("string")], [0]), seq([kw("fade")], [0]), seq([fndef("fade", ref(1008))], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 851 declarations/text-rendering */ () => seq([kws(["auto", "optimizespeed", "optimizelegibility", "geometricprecision"])], [0]),
+        /* 852 declarations/text-shadow */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([ref(1545)], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 853 declarations/text-size-adjust */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 854 declarations/text-spacing */ () => seq([alt([seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([unordered([seq([ref(1568)], [0]), seq([ref(1221)], [0])], [0, 0], false)], [0])])], [0]),
+        /* 855 declarations/text-spacing-trim */ () => seq([alt([seq([ref(1568)], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 856 declarations/text-transform */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([seq([kws(["capitalize", "uppercase", "lowercase"])], [0])], [0]), seq([kw("full-width")], [0]), seq([kw("full-size-kana")], [0])], [0, 0, 0], false)], [0]), seq([kw("math-auto")], [0])])], [0]),
+        /* 857 declarations/text-underline-offset */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
+        /* 858 declarations/text-underline-position */ () => seq([alt([seq([kw("auto")], [0]), seq([unordered([seq([seq([kws(["from-font", "under"])], [0])], [0]), seq([seq([kws(["left", "right"])], [0])], [0])], [0, 0], false)], [0])])], [0]),
+        /* 859 declarations/text-wrap */ () => seq([unordered([seq([ref(860)], [0]), seq([ref(861)], [0])], [0, 0], false)], [0]),
+        /* 860 declarations/text-wrap-mode */ () => seq([kws(["wrap", "nowrap"])], [0]),
+        /* 861 declarations/text-wrap-style */ () => seq([kws(["auto", "balance", "stable", "pretty", "avoid-short-last-line"])], [0]),
+        /* 862 declarations/timeline-scope */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 863 declarations/timeline-trigger */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([seq([ref(870), ref(872), opt(seq([ref(871)], [0]))], [0, 0, 1])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 864 declarations/timeline-trigger-activation-range */ () => seq([list(seq([seq([ref(866), opt(ref(865))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
+        /* 865 declarations/timeline-trigger-activation-range-end */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1166), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 866 declarations/timeline-trigger-activation-range-start */ () => seq([list(seq([seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1166), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 867 declarations/timeline-trigger-active-range */ () => seq([list(seq([seq([ref(869), opt(ref(868))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
+        /* 868 declarations/timeline-trigger-active-range-end */ () => seq([list(seq([seq([alt([seq([kw("auto")], [0]), seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1166), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 869 declarations/timeline-trigger-active-range-start */ () => seq([list(seq([seq([alt([seq([kw("auto")], [0]), seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0]), seq([ref(1166), opt(leaf("length-percentage"))], [0, 1])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 870 declarations/timeline-trigger-name */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 871 declarations/timeline-trigger-range */ () => seq([list(seq([seq([ref(864), opt(seq([slash, ref(867)], [0, 0]))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
+        /* 872 declarations/timeline-trigger-source */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([rep(seq([seq([alt([seq([leaf("dashed-ident")], [0]), seq([fndef("scroll", ref(1124))], [0]), seq([fndef("view", ref(1181))], [0])])], [0])], [0]), false)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 873 declarations/top */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0]), seq([fndef("anchor", ref(961))], [0]), seq([fndef("anchor-size", ref(962))], [0])])], [0]),
+        /* 874 declarations/touch-action */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([seq([unordered([seq([seq([kws(["pan-x", "pan-left", "pan-right"])], [0])], [0]), seq([seq([kws(["pan-y", "pan-up", "pan-down"])], [0])], [0]), seq([kw("pinch-zoom")], [0])], [0, 0, 0], false)], [0])], [0]), seq([kw("manipulation")], [0])])], [0]),
+        /* 875 declarations/transform */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1613)], [0])])], [0]),
+        /* 876 declarations/transform-box */ () => seq([kws(["content-box", "border-box", "fill-box", "stroke-box", "view-box"])], [0]),
+        /* 877 declarations/transform-origin */ () => seq([alt([seq([seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("top")], [0]), seq([kw("bottom")], [0]), seq([leaf("length-percentage")], [0])])], [0])], [0]), seq([seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([leaf("length-percentage")], [0])])], [0]), seq([alt([seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0]), seq([leaf("length-percentage")], [0])])], [0]), opt(leaf("length"))], [0, 0, 1]), seq([seq([unordered([seq([seq([kws(["center", "left", "right"])], [0])], [0]), seq([seq([kws(["center", "top", "bottom"])], [0])], [0])], [0, 0], true)], [0]), opt(leaf("length"))], [0, 1])])], [0]),
+        /* 878 declarations/transform-style */ () => seq([kws(["flat", "preserve-3d"])], [0]),
+        /* 879 declarations/transition */ () => seq([list(seq([ref(1561)], [0]), 0, Infinity, 0)], [0]),
+        /* 880 declarations/transition-behavior */ () => seq([list(seq([ref(1614)], [0]), 0, Infinity, 0)], [0]),
+        /* 881 declarations/transition-delay */ () => seq([list(seq([leaf("time")], [0]), 0, Infinity, 0)], [0]),
+        /* 882 declarations/transition-duration */ () => seq([list(seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0]), 0, Infinity, 0)], [0]),
+        /* 883 declarations/transition-property */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([ref(1562)], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 884 declarations/transition-timing-function */ () => seq([list(seq([ref(1312)], [0]), 0, Infinity, 0)], [0]),
+        /* 885 declarations/translate */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("length-percentage"), opt(seq([leaf("length-percentage"), opt(leaf("length"))], [0, 1]))], [0, 1])])], [0]),
+        /* 886 declarations/trigger-scope */ () => seq([alt([seq([kw("none")], [0]), seq([kw("all")], [0]), seq([list(seq([leaf("dashed-ident")], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 887 declarations/unicode-bidi */ () => seq([kws(["normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext", "-moz-isolate", "-moz-isolate-override", "-moz-plaintext", "-webkit-isolate", "-webkit-isolate-override", "-webkit-plaintext"])], [0]),
+        /* 888 declarations/user-select */ () => seq([kws(["auto", "text", "none", "contain", "all"])], [0]),
+        /* 889 declarations/vector-effect */ () => seq([kws(["none", "non-scaling-stroke", "non-scaling-size", "non-rotation", "fixed-position"])], [0]),
+        /* 890 declarations/vertical-align */ () => seq([unordered([seq([seq([kws(["first", "last"])], [0])], [0]), seq([ref(143)], [0]), seq([ref(187)], [0])], [0, 0, 0], false)], [0]),
+        /* 891 declarations/view-timeline */ () => seq([list(seq([seq([ref(894), opt(seq([unordered([seq([ref(892)], [0]), seq([ref(893)], [0])], [0, 0], false)], [0]))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
+        /* 892 declarations/view-timeline-axis */ () => seq([list(seq([seq([kws(["block", "inline", "x", "y"])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 893 declarations/view-timeline-inset */ () => seq([list(seq([seq([occ(seq([seq([alt([seq([kw("auto")], [0]), seq([leaf("length-percentage")], [0])])], [0])], [0]), 1, 2)], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 894 declarations/view-timeline-name */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 895 declarations/view-transition-class */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
+        /* 896 declarations/view-transition-group */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("contain")], [0]), seq([kw("nearest")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
+        /* 897 declarations/view-transition-name */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
+        /* 898 declarations/view-transition-scope */ () => seq([kws(["none", "all"])], [0]),
+        /* 899 declarations/visibility */ () => seq([kws(["visible", "hidden", "force-hidden", "collapse"])], [0]),
+        /* 900 declarations/voice-balance */ () => seq([alt([seq([leaf("number")], [0]), seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("leftwards")], [0]), seq([kw("rightwards")], [0])])], [0]),
+        /* 901 declarations/voice-duration */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("time"), [0, Infinity, "Time", true], false)], [0])])], [0]),
+        /* 902 declarations/voice-family */ () => seq([alt([seq([list(seq([seq([alt([seq([ref(1182)], [0]), seq([ref(1350)], [0])])], [0])], [0]), 0, Infinity, 0)], [0]), seq([kw("preserve")], [0])])], [0]),
+        /* 903 declarations/voice-pitch */ () => seq([alt([seq([unordered([seq([rng(leaf("frequency"), [0, Infinity, "Frequency", true], false)], [0]), seq([kw("absolute")], [0])], [0, 0], true)], [0]), seq([seq([unordered([seq([seq([kws(["x-low", "low", "medium", "high", "x-high"])], [0])], [0]), seq([seq([alt([seq([rng(leaf("frequency"), [0, Infinity, "Frequency", true], false)], [0]), seq([leaf("semitones")], [0]), seq([leaf("percentage")], [0])])], [0])], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 904 declarations/voice-range */ () => seq([alt([seq([unordered([seq([rng(leaf("frequency"), [0, Infinity, "Frequency", true], false)], [0]), seq([kw("absolute")], [0])], [0, 0], true)], [0]), seq([seq([unordered([seq([seq([kws(["x-low", "low", "medium", "high", "x-high"])], [0])], [0]), seq([seq([alt([seq([rng(leaf("frequency"), [0, Infinity, "Frequency", true], false)], [0]), seq([leaf("semitones")], [0]), seq([leaf("percentage")], [0])])], [0])], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 905 declarations/voice-rate */ () => seq([unordered([seq([seq([kws(["normal", "x-slow", "slow", "medium", "fast", "x-fast"])], [0])], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])], [0, 0], false)], [0]),
+        /* 906 declarations/voice-stress */ () => seq([kws(["normal", "strong", "moderate", "none", "reduced"])], [0]),
+        /* 907 declarations/voice-volume */ () => seq([alt([seq([kw("silent")], [0]), seq([seq([unordered([seq([seq([kws(["x-soft", "soft", "medium", "loud", "x-loud"])], [0])], [0]), seq([leaf("decibel")], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 908 declarations/white-space */ () => seq([alt([seq([kw("normal")], [0]), seq([kw("pre")], [0]), seq([kw("pre-wrap")], [0]), seq([kw("pre-line")], [0]), seq([unordered([seq([ref(909)], [0]), seq([ref(860)], [0]), seq([ref(910)], [0])], [0, 0, 0], false)], [0])])], [0]),
+        /* 909 declarations/white-space-collapse */ () => seq([kws(["collapse", "discard", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"])], [0]),
+        /* 910 declarations/white-space-trim */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([kw("discard-before")], [0]), seq([kw("discard-after")], [0]), seq([kw("discard-inner")], [0])], [0, 0, 0], false)], [0])])], [0]),
+        /* 911 declarations/widows */ () => seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]),
+        /* 912 declarations/width */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1236)], [0]), seq([fndef("anchor-size", ref(962))], [0]), seq([kw("stretch")], [0]), seq([ref(949)], [0])])], [0]),
+        /* 913 declarations/will-change */ () => seq([alt([seq([kw("auto")], [0]), seq([list(seq([ref(1201)], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 914 declarations/window-drag */ () => seq([kws(["none", "move"])], [0]),
+        /* 915 declarations/word-break */ () => seq([kws(["normal", "break-all", "keep-all", "keep-hangul", "manual", "auto-phrase", "break-word"])], [0]),
+        /* 916 declarations/word-space-transform */ () => seq([alt([seq([kw("none")], [0]), seq([unordered([seq([seq([kws(["space", "ideographic-space"])], [0])], [0]), seq([opt(kw("auto-phrase"))], [1])], [0, 1], true)], [0])])], [0]),
+        /* 917 declarations/word-spacing */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
+        /* 918 declarations/wrap-after */ () => seq([kws(["auto", "avoid", "avoid-line", "avoid-flex", "line", "flex"])], [0]),
+        /* 919 declarations/wrap-before */ () => seq([kws(["auto", "avoid", "avoid-line", "avoid-flex", "line", "flex"])], [0]),
+        /* 920 declarations/wrap-flow */ () => seq([kws(["auto", "both", "start", "end", "minimum", "maximum", "clear"])], [0]),
+        /* 921 declarations/wrap-inside */ () => seq([kws(["auto", "avoid"])], [0]),
+        /* 922 declarations/wrap-through */ () => seq([kws(["wrap", "none"])], [0]),
+        /* 923 declarations/writing-mode */ () => seq([alt([seq([kw("horizontal-tb")], [0]), seq([kw("vertical-rl")], [0]), seq([kw("vertical-lr")], [0]), seq([kw("sideways-rl")], [0]), seq([kw("sideways-lr")], [0]), seq([ref(1158)], [0])])], [0]),
+        /* 924 declarations/x */ () => seq([leaf("length-percentage")], [0]),
+        /* 925 declarations/y */ () => seq([leaf("length-percentage")], [0]),
+        /* 926 declarations/z-align-items */ () => seq([alt([seq([opt(ref(1478)), seq([kws(["normal", "front", "center", "back"])], [0])], [0, 0]), seq([kw("anchor-origin")], [0])])], [0]),
+        /* 927 declarations/z-align-self */ () => seq([alt([seq([kw("auto")], [0]), seq([opt(ref(1478)), seq([kws(["normal", "front", "center", "back"])], [0])], [0, 0]), seq([kw("anchor-origin")], [0])])], [0]),
+        /* 928 declarations/z-index */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("integer")], [0]), seq([kw("inherit")], [0])])], [0]),
+        /* 929 declarations/zoom */ () => seq([alt([seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 930 syntaxes/-legacy-gradient */ () => seq([alt([seq([fndef("-webkit-gradient", ref(951))], [0]), seq([ref(931)], [0]), seq([ref(937)], [0]), seq([ref(933)], [0]), seq([ref(938)], [0])])], [0]),
+        /* 931 syntaxes/-legacy-linear-gradient */ () => seq([alt([seq([fn("-moz-linear-gradient", seq([ref(932)], [0]))], [0]), seq([fn("-webkit-linear-gradient", seq([ref(932)], [0]))], [0]), seq([fn("-o-linear-gradient", seq([ref(932)], [0]))], [0])])], [0]),
+        /* 932 syntaxes/-legacy-linear-gradient-arguments */ () => seq([optGroup(seq([seq([alt([seq([leaf("angle")], [0]), seq([ref(1549)], [0])])], [0]), comma$1], [0, 0])), ref(1255)], [0, 0]),
+        /* 933 syntaxes/-legacy-radial-gradient */ () => seq([alt([seq([fn("-moz-radial-gradient", seq([ref(934)], [0]))], [0]), seq([fn("-webkit-radial-gradient", seq([ref(934)], [0]))], [0]), seq([fn("-o-radial-gradient", seq([ref(934)], [0]))], [0])])], [0]),
+        /* 934 syntaxes/-legacy-radial-gradient-arguments */ () => seq([optGroup(seq([ref(1491), comma$1], [0, 0])), optGroup(seq([seq([alt([seq([seq([unordered([seq([ref(935)], [0]), seq([ref(936)], [0])], [0, 0], false)], [0])], [0]), seq([occ(seq([seq([alt([seq([leaf("length")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 2, 2)], [0])])], [0]), comma$1], [0, 0])), ref(1255)], [0, 0, 0]),
+        /* 935 syntaxes/-legacy-radial-gradient-shape */ () => seq([kws(["circle", "ellipse"])], [0]),
+        /* 936 syntaxes/-legacy-radial-gradient-size */ () => seq([kws(["closest-side", "closest-corner", "farthest-side", "farthest-corner", "contain", "cover"])], [0]),
+        /* 937 syntaxes/-legacy-repeating-linear-gradient */ () => seq([alt([seq([fn("-moz-repeating-linear-gradient", seq([ref(932)], [0]))], [0]), seq([fn("-webkit-repeating-linear-gradient", seq([ref(932)], [0]))], [0]), seq([fn("-o-repeating-linear-gradient", seq([ref(932)], [0]))], [0])])], [0]),
+        /* 938 syntaxes/-legacy-repeating-radial-gradient */ () => seq([alt([seq([fn("-moz-repeating-radial-gradient", seq([ref(934)], [0]))], [0]), seq([fn("-webkit-repeating-radial-gradient", seq([ref(934)], [0]))], [0]), seq([fn("-o-repeating-radial-gradient", seq([ref(934)], [0]))], [0])])], [0]),
+        /* 939 syntaxes/-ms-filter-function */ () => seq([alt([seq([ref(942)], [0]), seq([ref(940)], [0])])], [0]),
+        /* 940 syntaxes/-ms-filter-function-legacy */ () => seq([alt([seq([leaf("ident-token")], [0]), seq([leaf("function-token"), opt(leaf("any-value")), closeParens], [0, 0, 0])])], [0]),
+        /* 941 syntaxes/-ms-filter-function-list */ () => seq([rep(seq([ref(939)], [0]), false)], [0]),
+        /* 942 syntaxes/-ms-filter-function-progid */ () => seq([str("progid:"), opt(rep(seq([seq([leaf("ident-token"), str(".")], [0, 0])], [0]), true)), seq([alt([seq([leaf("ident-token")], [0]), seq([leaf("function-token"), opt(leaf("any-value")), closeParens], [0, 0, 0])])], [0])], [0, 0, 0]),
+        /* 943 syntaxes/-non-standard-color */ () => seq([kws(["-moz-buttondefault", "-moz-buttonhoverface", "-moz-buttonhovertext", "-moz-cellhighlight", "-moz-cellhighlighttext", "-moz-combobox", "-moz-comboboxtext", "-moz-dialog", "-moz-dialogtext", "-moz-dragtargetzone", "-moz-eventreerow", "-moz-field", "-moz-fieldtext", "-moz-html-cellhighlight", "-moz-html-cellhighlighttext", "-moz-mac-accentdarkestshadow", "-moz-mac-accentdarkshadow", "-moz-mac-accentface", "-moz-mac-accentlightesthighlight", "-moz-mac-accentlightshadow", "-moz-mac-accentregularhighlight", "-moz-mac-accentregularshadow", "-moz-mac-chrome-active", "-moz-mac-chrome-inactive", "-moz-mac-focusring", "-moz-mac-menuselect", "-moz-mac-menushadow", "-moz-mac-menutextselect", "-moz-menuhover", "-moz-menuhovertext", "-moz-menubartext", "-moz-menubarhovertext", "-moz-nativehyperlinktext", "-moz-oddtreerow", "-moz-win-communicationstext", "-moz-win-mediatext", "-moz-activehyperlinktext", "-moz-default-background-color", "-moz-default-color", "-moz-hyperlinktext", "-moz-visitedhyperlinktext", "-webkit-activelink", "-webkit-focus-ring-color", "-webkit-link", "-webkit-text"])], [0]),
+        /* 944 syntaxes/-non-standard-display */ () => seq([kws(["-ms-inline-flexbox", "-ms-grid", "-ms-inline-grid", "-webkit-flex", "-webkit-inline-flex", "-webkit-box", "-webkit-inline-box", "-moz-inline-stack", "-moz-box", "-moz-inline-box", "-ms-flexbox"])], [0]),
+        /* 945 syntaxes/-non-standard-font */ () => seq([kws(["-apple-system-body", "-apple-system-headline", "-apple-system-subheadline", "-apple-system-caption1", "-apple-system-caption2", "-apple-system-footnote", "-apple-system-short-body", "-apple-system-short-headline", "-apple-system-short-subheadline", "-apple-system-short-caption1", "-apple-system-short-footnote", "-apple-system-tall-body"])], [0]),
+        /* 946 syntaxes/-non-standard-generic-family */ () => seq([kws(["-apple-system", "blinkmacsystemfont"])], [0]),
+        /* 947 syntaxes/-non-standard-image-rendering */ () => seq([kws(["optimize-contrast", "-moz-crisp-edges", "-o-crisp-edges", "-webkit-optimize-contrast"])], [0]),
+        /* 948 syntaxes/-non-standard-overflow */ () => seq([kws(["overlay", "-moz-scrollbars-none", "-moz-scrollbars-horizontal", "-moz-scrollbars-vertical", "-moz-hidden-unscrollable"])], [0]),
+        /* 949 syntaxes/-non-standard-size */ () => seq([kws(["intrinsic", "min-intrinsic", "-webkit-fill-available", "-webkit-fit-content", "-webkit-min-content", "-webkit-max-content", "-moz-available", "-moz-fit-content", "-moz-min-content", "-moz-max-content"])], [0]),
+        /* 950 syntaxes/-non-standard-text-align */ () => seq([alt([empty$1, seq([kw("-moz-center")], [0]), seq([kw("-webkit-center")], [0]), seq([kw("-webkit-match-parent")], [0])])], [1]),
+        /* 951 syntaxes/-webkit-gradient() */ () => seq([fn("-webkit-gradient", seq([ref(955), comma$1, ref(953), seq([alt([seq([comma$1, ref(953)], [0, 0]), seq([comma$1, ref(954), comma$1, ref(953)], [0, 0, 0, 0])])], [0]), opt(seq([comma$1, ref(954)], [0, 0])), opt(rep(seq([seq([comma$1, ref(952)], [0, 0])], [0]), true))], [0, 0, 0, 0, 1, 1]))], [0]),
+        /* 952 syntaxes/-webkit-gradient-color-stop */ () => seq([alt([seq([fn("from", seq([leaf("color")], [0]))], [0]), seq([fn("color-stop", seq([seq([alt([seq([ref(1076)], [0]), seq([leaf("percentage")], [0])])], [0]), comma$1, leaf("color")], [0, 0, 0]))], [0]), seq([fn("to", seq([leaf("color")], [0]))], [0])])], [0]),
+        /* 953 syntaxes/-webkit-gradient-point */ () => seq([seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([leaf("length-percentage")], [0])])], [0]), seq([alt([seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0]), seq([leaf("length-percentage")], [0])])], [0])], [0, 0]),
+        /* 954 syntaxes/-webkit-gradient-radius */ () => seq([alt([seq([leaf("length")], [0]), seq([leaf("percentage")], [0])])], [0]),
+        /* 955 syntaxes/-webkit-gradient-type */ () => seq([kws(["linear", "radial"])], [0]),
+        /* 956 syntaxes/-webkit-mask-box-repeat */ () => seq([kws(["repeat", "stretch", "round"])], [0]),
+        /* 957 syntaxes/abs() */ () => seq([fn("abs", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 958 syntaxes/acos() */ () => seq([fn("acos", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 959 syntaxes/age */ () => seq([kws(["child", "young", "old"])], [0]),
+        /* 960 syntaxes/alpha() */ () => seq([fn("alpha", seq([seq([kw("from"), leaf("color")], [0, 0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 1]))], [0]),
+        /* 961 syntaxes/anchor() */ () => seq([fn("anchor", seq([unordered([seq([opt(ref(1192))], [1]), seq([ref(1193), optGroup(seq([comma$1, leaf("length-percentage")], [0, 0]))], [0, 1])], [1, 0], true)], [0]))], [0]),
+        /* 962 syntaxes/anchor-size() */ () => seq([fn("anchor-size", seq([optGroup(seq([seq([unordered([seq([ref(1192)], [0]), seq([ref(1194)], [0])], [0, 0], false)], [0]), comma$1], [0, 0])), opt(leaf("length-percentage"))], [1, 1]))], [0]),
+        /* 963 syntaxes/animation-action */ () => seq([kws(["none", "play", "play-once", "play-forwards", "play-backwards", "pause", "reset", "replay"])], [0]),
+        /* 964 syntaxes/asin() */ () => seq([fn("asin", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 965 syntaxes/at-rule() */ () => interpreted,
+        /* 966 syntaxes/atan() */ () => seq([fn("atan", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 967 syntaxes/atan2() */ () => seq([fn("atan2", seq([leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
+        /* 968 syntaxes/attr() */ () => seq([fn("attr", seq([ref(1209), optGroup(seq([ref(1210), comma$1], [0, 0])), opt(leaf("declaration-value"))], [0, 1, 1]))], [0]),
+        /* 969 syntaxes/attr-fallback */ () => seq([leaf("any-value")], [0]),
+        /* 970 syntaxes/blur() */ () => seq([fn("blur", seq([opt(leaf("length"))], [1]))], [0]),
+        /* 971 syntaxes/bottom */ () => seq([alt([seq([leaf("length")], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 972 syntaxes/brightness() */ () => seq([fn("brightness", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
+        /* 973 syntaxes/calc() */ () => seq([fn("calc", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 974 syntaxes/calc-interpolate() */ () => seq([fn("calc-interpolate", seq([seq([unordered([seq([ref(1500)], [0]), seq([opt(seq([kw("by"), ref(1312)], [0, 0]))], [1]), seq([opt(ref(1312))], [1])], [0, 1, 1], true)], [0]), comma$1, occ(seq([ref(1377)], [0]), 1, 2), colon, leaf("calc-sum"), optGroup(seq([comma$1, list(seq([seq([optGroup(seq([ref(1312), comma$1], [0, 0])), occ(seq([ref(1377)], [0]), 1, 2), colon, leaf("calc-sum")], [0, 0, 0, 0])], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
+        /* 975 syntaxes/calc-mix() */ () => seq([fn("calc-mix", seq([list(seq([seq([leaf("calc-sum"), rng(leaf("percentage"), [0, 100, null, true], true)], [0, 1])], [0]), 0, Infinity, 0)], [0]))], [0]),
+        /* 976 syntaxes/calc-size() */ () => seq([fn("calc-size", seq([ref(1239), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
+        /* 977 syntaxes/change() */ () => seq([fn("change", empty$1)], [0]),
+        /* 978 syntaxes/circle() */ () => seq([fn("circle", seq([opt(seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1510)], [0])])], [0])), opt(seq([kw("at"), ref(1491)], [0, 0]))], [1, 1]))], [0]),
+        /* 979 syntaxes/clamp() */ () => seq([fn("clamp", seq([seq([alt([seq([leaf("calc-sum")], [0]), seq([kw("none")], [0])])], [0]), comma$1, leaf("calc-sum"), comma$1, seq([alt([seq([leaf("calc-sum")], [0]), seq([kw("none")], [0])])], [0])], [0, 0, 0, 0, 0]))], [0]),
+        /* 980 syntaxes/click() */ () => seq([fn("click", empty$1)], [0]),
+        /* 981 syntaxes/color() */ () => seq([fn("color", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), ref(1257), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 1]))], [0]),
+        /* 982 syntaxes/color-interpolate() */ () => seq([fn("color-interpolate", seq([seq([unordered([seq([ref(1500)], [0]), seq([opt(seq([kw("by"), ref(1312)], [0, 0]))], [1]), seq([opt(ref(1312))], [1]), seq([opt(ref(1250))], [1])], [0, 1, 1, 1], true)], [0]), comma$1, occ(seq([ref(1377)], [0]), 1, 2), colon, leaf("color"), optGroup(seq([comma$1, list(seq([seq([opt(seq([unordered([seq([ref(1312)], [0]), seq([ref(1250)], [0])], [0, 0], false)], [0])), comma$1, occ(seq([ref(1377)], [0]), 1, 2), colon, leaf("color")], [0, 0, 0, 0, 0])], [0]), 0, Infinity, 1)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
+        /* 983 syntaxes/color-layers() */ () => seq([fn("color-layers", seq([opt(seq([ref(1233), comma$1], [0, 0])), list(seq([leaf("color")], [0]), 0, Infinity, 0)], [0, 0]))], [0]),
+        /* 984 syntaxes/color-mix() */ () => seq([fn("color-mix", seq([ref(1250), comma$1, list(seq([seq([unordered([seq([leaf("color")], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], true)], [1])], [0, 1], true)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 985 syntaxes/composes-selector */ () => seq([rep(seq([leaf("ident")], [0]), false), opt(seq([kw("from"), seq([alt([seq([kw("global")], [0]), seq([leaf("string")], [0])])], [0])], [0, 0]))], [0, 1]),
+        /* 986 syntaxes/composite-style */ () => seq([kws(["clear", "copy", "source-over", "source-in", "source-out", "source-atop", "destination-over", "destination-in", "destination-out", "destination-atop", "xor"])], [0]),
+        /* 987 syntaxes/conic-gradient() */ () => seq([fn("conic-gradient", seq([seq([ref(1272)], [0])], [0]))], [0]),
+        /* 988 syntaxes/content() */ () => seq([fn("content", seq([opt(seq([kws(["text", "before", "after", "first-letter", "marker"])], [0]))], [1]))], [0]),
+        /* 989 syntaxes/contrast() */ () => seq([fn("contrast", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
+        /* 990 syntaxes/contrast-color() */ () => seq([fn("contrast-color", seq([seq([alt([seq([seq([unordered([seq([leaf("color")], [0]), seq([seq([kws(["tbd-fg", "tbd-bg"])], [0])], [0]), seq([opt(ref(1605))], [1])], [0, 0, 1], true)], [0])], [0]), seq([seq([unordered([seq([leaf("color")], [0]), seq([seq([kws(["tbd-fg", "tbd-bg"])], [0])], [0]), seq([ref(1605), comma$1, list(seq([leaf("color")], [0]), 0, Infinity, 0)], [0, 0, 0])], [0, 0, 0], true)], [0])], [0])])], [0])], [0]))], [0]),
+        /* 991 syntaxes/control-value() */ () => seq([fn("control-value", seq([opt(ref(1617))], [1]))], [0]),
+        /* 992 syntaxes/cos() */ () => seq([fn("cos", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 993 syntaxes/counter() */ () => seq([fn("counter", seq([leaf("counter-name"), optGroup(seq([comma$1, ref(1289)], [0, 0]))], [0, 1]))], [0]),
+        /* 994 syntaxes/counters() */ () => seq([fn("counters", seq([leaf("counter-name"), comma$1, leaf("string"), optGroup(seq([comma$1, ref(1289)], [0, 0]))], [0, 0, 0, 1]))], [0]),
+        /* 995 syntaxes/cross-fade() */ () => seq([fn("cross-fade", seq([list(seq([ref(1242)], [0]), 0, Infinity, 0)], [0]))], [0]),
+        /* 996 syntaxes/cubic-bezier() */ () => seq([fn("cubic-bezier", seq([list(seq([seq([rng(leaf("number"), [0, 1, null, true], false), comma$1, leaf("number")], [0, 0, 0])], [0]), 2, 2, 1)], [0]))], [0]),
+        /* 997 syntaxes/cycle() */ () => seq([fn("cycle", seq([list(seq([ref(1183)], [0]), 0, Infinity, 0)], [0]))], [0]),
+        /* 998 syntaxes/dblclick() */ () => seq([fn("dblclick", empty$1)], [0]),
+        /* 999 syntaxes/declaration */ () => seq([leaf("ident-token"), colon, opt(leaf("declaration-value")), opt(seq([str("!"), kw("important")], [0, 0]))], [0, 0, 1, 1]),
+        /* 1000 syntaxes/declaration-list */ () => seq([opt(rep(seq([seq([opt(ref(999)), str(";")], [0, 0])], [0]), true)), opt(ref(999))], [1, 1]),
+        /* 1001 syntaxes/device-cmyk() */ () => seq([alt([seq([ref(1389)], [0]), seq([ref(1444)], [0])])], [0]),
+        /* 1002 syntaxes/drop-shadow() */ () => seq([fn("drop-shadow", seq([seq([unordered([seq([opt(leaf("color"))], [1]), seq([occ(seq([leaf("length")], [0]), 2, 3)], [0])], [1, 0], true)], [0])], [0]))], [0]),
+        /* 1003 syntaxes/dynamic-range-limit-mix() */ () => seq([fn("dynamic-range-limit-mix", seq([list(seq([seq([unordered([seq([ref(403)], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], false)], [0])], [0, 0], true)], [0])], [0]), 0, Infinity, 0)], [0]))], [0]),
+        /* 1004 syntaxes/element() */ () => seq([fn("element", seq([ref(1359)], [0]))], [0]),
+        /* 1005 syntaxes/ellipse() */ () => seq([fn("ellipse", seq([opt(seq([alt([seq([ref(1510)], [0]), seq([occ(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([ref(1510)], [0])])], [0])], [0]), 2, 2)], [0])])], [0])), opt(seq([kw("at"), ref(1491)], [0, 0]))], [1, 1]))], [0]),
+        /* 1006 syntaxes/env() */ () => seq([fn("env", seq([leaf("custom-ident"), opt(rep(seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0]), true)), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1, 1]))], [0]),
+        /* 1007 syntaxes/exp() */ () => seq([fn("exp", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 1008 syntaxes/fade() */ () => seq([fn("fade", seq([seq([leaf("length-percentage")], [0])], [0]))], [0]),
+        /* 1009 syntaxes/family-name */ () => seq([alt([seq([leaf("string")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
+        /* 1010 syntaxes/filter() */ () => seq([fn("filter", seq([ref(1367), comma$1, ref(1320)], [0, 0, 0]))], [0]),
+        /* 1011 syntaxes/first-valid() */ () => seq([fn("first-valid", seq([list(seq([leaf("declaration-value")], [0]), 0, Infinity, 0)], [0]))], [0]),
+        /* 1012 syntaxes/fit-content() */ () => seq([fn("fit-content", seq([leaf("length-percentage")], [0]))], [0]),
+        /* 1013 syntaxes/focusin() */ () => seq([fn("focusin", empty$1)], [0]),
+        /* 1014 syntaxes/focusout() */ () => seq([fn("focusout", empty$1)], [0]),
+        /* 1015 syntaxes/font-feature-custom-ident */ () => seq([leaf("integer")], [0]),
+        /* 1016 syntaxes/font-feature-custom-ident-character-variant */ () => seq([leaf("integer"), opt(leaf("integer"))], [0, 1]),
+        /* 1017 syntaxes/font-feature-custom-ident-list */ () => seq([rep(seq([leaf("integer")], [0]), false)], [0]),
+        /* 1018 syntaxes/font-format() */ () => seq([fn("font-format", seq([ref(1019)], [0]))], [0]),
+        /* 1019 syntaxes/font-format-values */ () => seq([kws(["collection", "embedded-opentype", "opentype", "truetype", "svg", "woff", "woff2"])], [0]),
+        /* 1020 syntaxes/font-src-list */ () => seq([list(seq([ref(1330)], [0]), 0, Infinity, 0)], [0]),
+        /* 1021 syntaxes/font-tech() */ () => seq([fn("font-tech", seq([alt([seq([ref(1248)], [0]), seq([ref(1328)], [0]), seq([ref(1022)], [0])])], [0]))], [0]),
+        /* 1022 syntaxes/font-tech-patch-values */ () => seq([kws(["incremental-patch", "incremental-range", "incremental-auto", "variations", "palettes"])], [0]),
+        /* 1023 syntaxes/forgiving-relative-selector-list */ () => seq([ref(1524)], [0]),
+        /* 1024 syntaxes/forgiving-selector-list */ () => seq([ref(1264)], [0]),
+        /* 1025 syntaxes/freeform-gradient() */ () => seq([fn("freeform-gradient", seq([optGroup(seq([ref(1250), comma$1], [0, 0])), list(seq([ref(1336)], [0]), 0, Infinity, 0)], [0, 0]))], [0]),
         /* 1026 syntaxes/function-name */ () => seq([leaf("dashed-ident"), openParens], [0, 0]),
         /* 1027 syntaxes/gender */ () => seq([kws(["male", "female", "neutral"])], [0]),
         /* 1028 syntaxes/generic-complete */ () => seq([kws(["serif", "sans-serif", "system-ui", "cursive", "fantasy", "math", "monospace"])], [0]),
-        /* 1029 syntaxes/generic-family */ () => seq([alt([seq([ref(1031)], [0]), seq([ref(1028)], [0]), seq([ref(1030)], [0]), seq([ref(947)], [0])])], [0]),
+        /* 1029 syntaxes/generic-family */ () => seq([alt([seq([ref(1031)], [0]), seq([ref(1028)], [0]), seq([ref(1030)], [0]), seq([ref(946)], [0])])], [0]),
         /* 1030 syntaxes/generic-incomplete */ () => seq([kws(["ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded"])], [0]),
         /* 1031 syntaxes/generic-script-specific */ () => seq([alt([seq([fn("generic", seq([kw("kai")], [0]))], [0]), seq([fn("generic", seq([kw("fangsong")], [0]))], [0]), seq([fn("generic", seq([kw("nastaliq")], [0]))], [0])])], [0]),
         /* 1032 syntaxes/grayscale() */ () => seq([fn("grayscale", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
         /* 1033 syntaxes/hdr-color() */ () => seq([fn("color-hdr", seq([list(seq([seq([unordered([seq([leaf("color")], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], true)], [1])], [0, 1], true)], [0])], [0]), 2, 2, 0)], [0]))], [0]),
-        /* 1034 syntaxes/hsl() */ () => seq([alt([seq([seq([alt([seq([ref(1387)], [0]), seq([ref(1438)], [0])])], [0])], [0]), seq([fn("hsl", seq([kw("from"), leaf("color"), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0]), seq([kw("h")], [0]), seq([kw("s")], [0]), seq([kw("l")], [0])])], [0]), occ(seq([ref(1098)], [0]), 2, 2), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0])])], [0]),
+        /* 1034 syntaxes/hsl() */ () => seq([alt([seq([seq([alt([seq([ref(1390)], [0]), seq([ref(1445)], [0])])], [0])], [0]), seq([fn("hsl", seq([kw("from"), leaf("color"), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0]), seq([kw("h")], [0]), seq([kw("s")], [0]), seq([kw("l")], [0])])], [0]), occ(seq([ref(1099)], [0]), 2, 2), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0])])], [0]),
         /* 1035 syntaxes/hsla() */ () => interpreted,
         /* 1036 syntaxes/hue-rotate() */ () => seq([fn("hue-rotate", seq([opt(seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0]))], [1]))], [0]),
-        /* 1037 syntaxes/hwb() */ () => seq([alt([seq([fn("hwb", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("hwb", seq([kw("from"), leaf("color"), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0]), seq([kw("h")], [0]), seq([kw("w")], [0]), seq([kw("b")], [0])])], [0]), occ(seq([ref(1099)], [0]), 2, 2), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0])])], [0]),
+        /* 1037 syntaxes/hwb() */ () => seq([alt([seq([fn("hwb", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("hwb", seq([kw("from"), leaf("color"), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0]), seq([kw("h")], [0]), seq([kw("w")], [0]), seq([kw("b")], [0])])], [0]), occ(seq([ref(1100)], [0]), 2, 2), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0])])], [0]),
         /* 1038 syntaxes/hypot() */ () => seq([fn("hypot", seq([list(seq([leaf("calc-sum")], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 1039 syntaxes/ictcp() */ () => seq([fn("ictcp", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
-        /* 1040 syntaxes/id */ () => seq([ref(1356)], [0]),
-        /* 1041 syntaxes/ident() */ () => seq([fn("ident", seq([rep(seq([ref(1357)], [0]), false)], [0]))], [0]),
+        /* 1039 syntaxes/ictcp() */ () => seq([fn("ictcp", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
+        /* 1040 syntaxes/id */ () => seq([ref(1359)], [0]),
+        /* 1041 syntaxes/ident() */ () => seq([fn("ident", seq([rep(seq([ref(1360)], [0]), false)], [0]))], [0]),
         /* 1042 syntaxes/if() */ () => interpreted,
-        /* 1043 syntaxes/image() */ () => seq([fn("image", seq([opt(ref(1368)), seq([optGroup(seq([ref(1367), comma$1], [0, 0])), opt(leaf("color"))], [1, 1])], [0, 0]))], [0]),
-        /* 1044 syntaxes/image-set() */ () => seq([fn("image-set", seq([list(seq([ref(1366)], [0]), 0, Infinity, 0)], [0]))], [0]),
+        /* 1043 syntaxes/image() */ () => seq([fn("image", seq([opt(ref(1371)), seq([optGroup(seq([ref(1370), comma$1], [0, 0])), opt(leaf("color"))], [1, 1])], [0, 0]))], [0]),
+        /* 1044 syntaxes/image-set() */ () => seq([fn("image-set", seq([list(seq([ref(1369)], [0]), 0, Infinity, 0)], [0]))], [0]),
         /* 1045 syntaxes/inherit() */ () => seq([fn("inherit", seq([leaf("custom-property-name"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
         /* 1046 syntaxes/input() */ () => seq([fn("input", empty$1)], [0]),
-        /* 1047 syntaxes/inset() */ () => seq([fn("inset", seq([occ(seq([leaf("length-percentage")], [0]), 1, 4), opt(seq([kw("round"), ref(263)], [0, 0]))], [0, 1]))], [0]),
+        /* 1047 syntaxes/inset() */ () => seq([fn("inset", seq([occ(seq([leaf("length-percentage")], [0]), 1, 4), opt(seq([kw("round"), ref(262)], [0, 0]))], [0, 1]))], [0]),
         /* 1048 syntaxes/inset-area */ () => seq([seq([alt([seq([unordered([seq([seq([kws(["left", "center", "right", "span-left", "span-right", "x-start", "x-end", "span-x-start", "span-x-end", "x-self-start", "x-self-end", "span-x-self-start", "span-x-self-end", "span-all"])], [0])], [0]), seq([seq([kws(["top", "center", "bottom", "span-top", "span-bottom", "y-start", "y-end", "span-y-start", "span-y-end", "y-self-start", "y-self-end", "span-y-self-start", "span-y-self-end", "span-all"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["block-start", "center", "block-end", "span-block-start", "span-block-end", "span-all"])], [0])], [0]), seq([seq([kws(["inline-start", "center", "inline-end", "span-inline-start", "span-inline-end", "span-all"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["self-block-start", "self-block-end", "span-self-block-start", "span-self-block-end", "span-all"])], [0])], [0]), seq([seq([kws(["self-inline-start", "self-inline-end", "span-self-inline-start", "span-self-inline-end", "span-all"])], [0])], [0])], [0, 0], false)], [0]), seq([occ(seq([seq([kws(["start", "center", "end", "span-start", "span-end", "span-all"])], [0])], [0]), 1, 2)], [0]), seq([occ(seq([seq([kws(["self-start", "center", "self-end", "span-self-start", "span-self-end", "span-all"])], [0])], [0]), 1, 2)], [0])])], [0])], [0]),
-        /* 1049 syntaxes/interpolate() */ () => seq([alt([seq([fn("interpolate", seq([seq([unordered([seq([ref(1493)], [0]), seq([opt(seq([kw("by"), ref(1310)], [0, 0]))], [1]), seq([opt(ref(1310))], [1])], [0, 1, 1], true)], [0]), comma$1, occ(seq([ref(1374)], [0]), 1, 2), colon, ref(1182), optGroup(seq([comma$1, list(seq([seq([opt(ref(1310)), comma$1, occ(seq([ref(1374)], [0]), 1, 2), colon, ref(1182)], [0, 0, 0, 0, 0])], [0]), 0, Infinity, 1)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]), seq([fn("interpolate", seq([unordered([seq([ref(1493)], [0]), seq([opt(seq([kw("by"), ref(1310)], [0, 0]))], [1]), seq([opt(ref(1310)), kw("of"), ref(1381)], [0, 0, 0])], [0, 1, 0], true)], [0]))], [0])])], [0]),
+        /* 1049 syntaxes/interpolate() */ () => seq([alt([seq([fn("interpolate", seq([seq([unordered([seq([ref(1500)], [0]), seq([opt(seq([kw("by"), ref(1312)], [0, 0]))], [1]), seq([opt(ref(1312))], [1])], [0, 1, 1], true)], [0]), comma$1, occ(seq([ref(1377)], [0]), 1, 2), colon, ref(1183), optGroup(seq([comma$1, list(seq([seq([opt(ref(1312)), comma$1, occ(seq([ref(1377)], [0]), 1, 2), colon, ref(1183)], [0, 0, 0, 0, 0])], [0]), 0, Infinity, 1)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]), seq([fn("interpolate", seq([unordered([seq([ref(1500)], [0]), seq([opt(seq([kw("by"), ref(1312)], [0, 0]))], [1]), seq([opt(ref(1312)), kw("of"), ref(1384)], [0, 0, 0])], [0, 1, 0], true)], [0]))], [0])])], [0]),
         /* 1050 syntaxes/intrinsic-size-keyword */ () => seq([kws(["min-content", "max-content", "fit-content"])], [0]),
         /* 1051 syntaxes/invert() */ () => seq([fn("invert", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
-        /* 1052 syntaxes/jzazbz() */ () => seq([fn("jzazbz", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
-        /* 1053 syntaxes/jzczhz() */ () => seq([fn("jzczhz", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
-        /* 1054 syntaxes/keyframe-selectors */ () => seq([list(seq([ref(1380)], [0]), 0, Infinity, 0)], [0]),
+        /* 1052 syntaxes/jzazbz() */ () => seq([fn("jzazbz", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
+        /* 1053 syntaxes/jzczhz() */ () => seq([fn("jzczhz", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
+        /* 1054 syntaxes/keyframe-selectors */ () => seq([list(seq([ref(1383)], [0]), 0, Infinity, 0)], [0]),
         /* 1055 syntaxes/keypress() */ () => seq([fn("keypress", seq([opt(leaf("string"))], [1]))], [0]),
-        /* 1056 syntaxes/lab() */ () => seq([alt([seq([fn("lab", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("lab", seq([kw("from"), leaf("color"), occ(seq([ref(1100)], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 1]))], [0])])], [0]),
-        /* 1057 syntaxes/lch() */ () => seq([alt([seq([fn("lch", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("lch", seq([kw("from"), leaf("color"), occ(seq([ref(1101)], [0]), 2, 2), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0]), seq([kw("l")], [0]), seq([kw("c")], [0]), seq([kw("h")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0])])], [0]),
-        /* 1058 syntaxes/leader() */ () => seq([fn("leader", seq([ref(1384)], [0]))], [0]),
+        /* 1056 syntaxes/lab() */ () => seq([alt([seq([fn("lab", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("lab", seq([kw("from"), leaf("color"), occ(seq([ref(1101)], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 1]))], [0])])], [0]),
+        /* 1057 syntaxes/lch() */ () => seq([alt([seq([fn("lch", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("lch", seq([kw("from"), leaf("color"), occ(seq([ref(1102)], [0]), 2, 2), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0]), seq([kw("l")], [0]), seq([kw("c")], [0]), seq([kw("h")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0])])], [0]),
+        /* 1058 syntaxes/leader() */ () => seq([fn("leader", seq([ref(1387)], [0]))], [0]),
         /* 1059 syntaxes/left */ () => seq([alt([seq([leaf("length")], [0]), seq([kw("auto")], [0])])], [0]),
         /* 1060 syntaxes/level */ () => seq([leaf("integer")], [0]),
-        /* 1061 syntaxes/light-dark() */ () => seq([alt([seq([ref(1393)], [0]), seq([ref(1394)], [0])])], [0]),
+        /* 1061 syntaxes/light-dark() */ () => seq([alt([seq([ref(1396)], [0]), seq([ref(1397)], [0])])], [0]),
         /* 1062 syntaxes/linear() */ () => seq([fn("linear", seq([list(seq([seq([unordered([seq([leaf("number")], [0]), seq([occ(seq([leaf("percentage")], [0]), 0, 2)], [1])], [0, 1], true)], [0])], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 1063 syntaxes/linear-gradient() */ () => seq([fn("linear-gradient", seq([seq([ref(1409)], [0])], [0]))], [0]),
+        /* 1063 syntaxes/linear-gradient() */ () => seq([fn("linear-gradient", seq([seq([ref(1412)], [0])], [0]))], [0]),
         /* 1064 syntaxes/log() */ () => seq([fn("log", seq([leaf("calc-sum"), optGroup(seq([comma$1, leaf("calc-sum")], [0, 0]))], [0, 1]))], [0]),
         /* 1065 syntaxes/matrix() */ () => seq([fn("matrix", seq([list(seq([leaf("number")], [0]), 6, 6, 0)], [0]))], [0]),
         /* 1066 syntaxes/matrix3d() */ () => seq([fn("matrix3d", seq([list(seq([leaf("number")], [0]), 16, 16, 0)], [0]))], [0]),
         /* 1067 syntaxes/max() */ () => seq([fn("max", seq([list(seq([leaf("calc-sum")], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 1068 syntaxes/media() */ () => seq([fn("media", seq([seq([alt([seq([ref(1434)], [0]), seq([ref(1428)], [0]), seq([ref(1435)], [0])])], [0])], [0]))], [0]),
-        /* 1069 syntaxes/media-query-list */ () => seq([list(seq([ref(1426)], [0]), 0, Infinity, 0)], [0]),
-        /* 1070 syntaxes/min() */ () => seq([fn("min", seq([list(seq([leaf("calc-sum")], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 1071 syntaxes/minmax() */ () => seq([fn("minmax", seq([kw("min"), comma$1, kw("max")], [0, 0, 0]))], [0]),
-        /* 1072 syntaxes/mod() */ () => seq([fn("mod", seq([leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
-        /* 1073 syntaxes/named-feature() */ () => seq([fn("named-feature", seq([leaf("ident")], [0]))], [0]),
-        /* 1074 syntaxes/number-one-or-greater */ () => seq([rng(leaf("number"), [1, Infinity, null, true], false)], [0]),
-        /* 1075 syntaxes/number-zero-one */ () => seq([rng(leaf("number"), [0, 1, null, true], false)], [0]),
-        /* 1076 syntaxes/oklab() */ () => seq([alt([seq([fn("oklab", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("oklab", seq([kw("from"), leaf("color"), occ(seq([ref(1100)], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 1]))], [0])])], [0]),
-        /* 1077 syntaxes/oklch() */ () => seq([alt([seq([fn("oklch", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("oklch", seq([kw("from"), leaf("color"), occ(seq([ref(1101)], [0]), 2, 2), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0]), seq([kw("l")], [0]), seq([kw("c")], [0]), seq([kw("h")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0])])], [0]),
-        /* 1078 syntaxes/opacity() */ () => seq([fn("opacity", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
-        /* 1079 syntaxes/outline-radius */ () => seq([alt([seq([leaf("length")], [0]), seq([leaf("percentage")], [0])])], [0]),
-        /* 1080 syntaxes/paint() */ () => seq([fn("paint", seq([leaf("ident"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
-        /* 1081 syntaxes/palette-mix() */ () => seq([fn("palette-mix", seq([optGroup(seq([ref(1248), comma$1], [0, 0])), list(seq([seq([unordered([seq([ref(448)], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], true)], [1])], [0, 1], true)], [0])], [0]), 0, Infinity, 0)], [0, 0]))], [0]),
-        /* 1082 syntaxes/param() */ () => seq([fn("param", seq([ref(1478), opt(seq([str(":"), opt(leaf("declaration-value"))], [0, 1]))], [0, 1]))], [0]),
-        /* 1083 syntaxes/path() */ () => seq([fn("path", seq([optGroup(seq([ref(422), comma$1], [0, 0])), leaf("string")], [0, 0]))], [0]),
-        /* 1084 syntaxes/perspective() */ () => seq([fn("perspective", seq([seq([alt([seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([kw("none")], [0])])], [0])], [0]))], [0]),
-        /* 1085 syntaxes/pointer() */ () => seq([fn("pointer", seq([opt(seq([unordered([seq([ref(1481)], [0]), seq([ref(1480)], [0])], [0, 0], false)], [0]))], [1]))], [0]),
-        /* 1086 syntaxes/pointerdown() */ () => seq([fn("pointerdown", empty$1)], [0]),
-        /* 1087 syntaxes/pointerenter() */ () => seq([fn("pointerenter", empty$1)], [0]),
-        /* 1088 syntaxes/pointerleave() */ () => seq([fn("pointerleave", empty$1)], [0]),
-        /* 1089 syntaxes/pointerup() */ () => seq([fn("pointerup", empty$1)], [0]),
-        /* 1090 syntaxes/polygon() */ () => seq([fn("polygon", seq([opt(ref(422)), optGroup(seq([seq([kw("round"), leaf("length")], [0, 0]), comma$1], [0, 0])), list(seq([seq([leaf("length-percentage"), leaf("length-percentage")], [0, 0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1091 syntaxes/pow() */ () => seq([fn("pow", seq([leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
-        /* 1092 syntaxes/progress() */ () => seq([fn("progress", seq([opt(kw("no-clamp")), leaf("calc-sum"), comma$1, leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0, 0, 0, 0]))], [0]),
-        /* 1093 syntaxes/radial-gradient() */ () => seq([fn("radial-gradient", seq([seq([ref(1504)], [0])], [0]))], [0]),
-        /* 1094 syntaxes/random() */ () => seq([fn("random", seq([optGroup(seq([ref(1509), comma$1], [0, 0])), leaf("calc-sum"), comma$1, leaf("calc-sum"), optGroup(seq([comma$1, leaf("calc-sum")], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
-        /* 1095 syntaxes/random-item() */ () => seq([fn("random-item", seq([ref(1509), comma$1, list(seq([seq([opt(leaf("declaration-value"))], [1])], [1]), 0, Infinity, 0)], [0, 0, 1]))], [0]),
-        /* 1096 syntaxes/ray() */ () => seq([fn("ray", seq([unordered([seq([leaf("angle")], [0]), seq([opt(ref(1512))], [1]), seq([opt(kw("contain"))], [1]), seq([opt(seq([kw("at"), ref(1484)], [0, 0]))], [1])], [0, 1, 1, 1], true)], [0]))], [0]),
-        /* 1097 syntaxes/rect() */ () => seq([fn("rect", seq([occ(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0])])], [0])], [0]), 4, 4), opt(seq([kw("round"), ref(263)], [0, 0]))], [0, 1]))], [0]),
-        /* 1098 syntaxes/relative-hsl-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("h")], [0]), seq([kw("s")], [0]), seq([kw("l")], [0]), seq([kw("alpha")], [0])])], [0]),
-        /* 1099 syntaxes/relative-hwb-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("h")], [0]), seq([kw("w")], [0]), seq([kw("b")], [0]), seq([kw("alpha")], [0])])], [0]),
-        /* 1100 syntaxes/relative-lab-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("l")], [0]), seq([kw("a")], [0]), seq([kw("b")], [0]), seq([kw("alpha")], [0])])], [0]),
-        /* 1101 syntaxes/relative-lch-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("l")], [0]), seq([kw("c")], [0]), seq([kw("h")], [0]), seq([kw("alpha")], [0])])], [0]),
-        /* 1102 syntaxes/relative-rgb-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("r")], [0]), seq([kw("g")], [0]), seq([kw("b")], [0]), seq([kw("alpha")], [0])])], [0]),
-        /* 1103 syntaxes/rem() */ () => seq([fn("rem", seq([leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
-        /* 1104 syntaxes/repeating-conic-gradient() */ () => seq([fn("repeating-conic-gradient", seq([seq([ref(1270)], [0])], [0]))], [0]),
-        /* 1105 syntaxes/repeating-linear-gradient() */ () => seq([fn("repeating-linear-gradient", seq([seq([ref(1409)], [0])], [0]))], [0]),
-        /* 1106 syntaxes/repeating-radial-gradient() */ () => seq([fn("repeating-radial-gradient", seq([seq([ref(1504)], [0])], [0]))], [0]),
-        /* 1107 syntaxes/rgb() */ () => seq([alt([seq([seq([alt([seq([ref(1390)], [0]), seq([ref(1440)], [0])])], [0])], [0]), seq([fn("rgb", seq([kw("from"), leaf("color"), occ(seq([ref(1102)], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 1]))], [0])])], [0]),
-        /* 1108 syntaxes/rgba() */ () => seq([alt([seq([seq([alt([seq([ref(1391)], [0]), seq([ref(1441)], [0])])], [0])], [0]), seq([fn("rgba", seq([kw("from"), leaf("color"), occ(seq([ref(1102)], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 1]))], [0])])], [0]),
-        /* 1109 syntaxes/right */ () => seq([alt([seq([leaf("length")], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 1110 syntaxes/rotate() */ () => seq([fn("rotate", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
-        /* 1111 syntaxes/rotate3d() */ () => seq([fn("rotate3d", seq([leaf("number"), comma$1, leaf("number"), comma$1, leaf("number"), comma$1, seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0, 0, 0, 0, 0, 0, 0]))], [0]),
-        /* 1112 syntaxes/rotateX() */ () => seq([fn("rotatex", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
-        /* 1113 syntaxes/rotateY() */ () => seq([fn("rotatey", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
-        /* 1114 syntaxes/rotateZ() */ () => seq([fn("rotatez", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
-        /* 1115 syntaxes/round() */ () => seq([fn("round", seq([opt(ref(1528)), comma$1, leaf("calc-sum"), optGroup(seq([comma$1, leaf("calc-sum")], [0, 0]))], [0, 0, 0, 1]))], [0]),
-        /* 1116 syntaxes/running() */ () => seq([fn("running", seq([leaf("custom-ident")], [0]))], [0]),
-        /* 1117 syntaxes/saturate() */ () => seq([fn("saturate", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
-        /* 1118 syntaxes/scale() */ () => seq([fn("scale", seq([list(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 1, 2, 0)], [0]))], [0]),
-        /* 1119 syntaxes/scale3d() */ () => seq([fn("scale3d", seq([list(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 3, 3, 0)], [0]))], [0]),
-        /* 1120 syntaxes/scaleX() */ () => seq([fn("scalex", seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]))], [0]),
-        /* 1121 syntaxes/scaleY() */ () => seq([fn("scaley", seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]))], [0]),
-        /* 1122 syntaxes/scaleZ() */ () => seq([fn("scalez", seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]))], [0]),
-        /* 1123 syntaxes/scroll() */ () => seq([fn("scroll", seq([opt(seq([unordered([seq([ref(1535)], [0]), seq([ref(1220)], [0])], [0, 0], false)], [0]))], [1]))], [0]),
-        /* 1124 syntaxes/scroll-state() */ () => seq([fn("scroll-state", seq([ref(1534)], [0]))], [0]),
-        /* 1125 syntaxes/scroll-state-feature */ () => seq([alt([seq([ref(1127)], [0]), seq([ref(1126)], [0])])], [0]),
-        /* 1126 syntaxes/scroll-state-feature-boolean */ () => seq([kws(["stuck", "snapped", "scrollable", "scrolled"])], [0]),
-        /* 1127 syntaxes/scroll-state-feature-plain */ () => seq([alt([seq([ref(1131)], [0]), seq([ref(1130)], [0]), seq([ref(1128)], [0]), seq([ref(1129)], [0])])], [0]),
-        /* 1128 syntaxes/scroll-state-feature-scrollable */ () => seq([kw("scrollable"), colon, seq([kws(["none", "top", "right", "bottom", "left", "block-start", "inline-start", "block-end", "inline-end", "x", "y", "block", "inline"])], [0])], [0, 0, 0]),
-        /* 1129 syntaxes/scroll-state-feature-scrolled */ () => seq([kw("scrolled"), colon, seq([kws(["none", "top", "right", "bottom", "left", "block-start", "inline-start", "block-end", "inline-end", "x", "y", "block", "inline"])], [0])], [0, 0, 0]),
-        /* 1130 syntaxes/scroll-state-feature-snapped */ () => seq([kw("snapped"), colon, seq([kws(["none", "x", "y", "block", "inline", "both"])], [0])], [0, 0, 0]),
-        /* 1131 syntaxes/scroll-state-feature-stuck */ () => seq([kw("stuck"), colon, seq([kws(["none", "top", "right", "bottom", "left", "block-start", "inline-start", "block-end", "inline-end"])], [0])], [0, 0, 0]),
-        /* 1132 syntaxes/selector() */ () => seq([fn("selector", seq([leaf("complex-selector")], [0]))], [0]),
-        /* 1133 syntaxes/sepia() */ () => seq([fn("sepia", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
-        /* 1134 syntaxes/shape() */ () => seq([fn("shape", seq([opt(ref(422)), kw("from"), ref(1484), comma$1, list(seq([ref(1541)], [0]), 0, Infinity, 0)], [0, 0, 0, 0, 0]))], [0]),
-        /* 1135 syntaxes/sibling-count() */ () => seq([fn("sibling-count", empty$1)], [0]),
-        /* 1136 syntaxes/sibling-index() */ () => seq([fn("sibling-index", empty$1)], [0]),
-        /* 1137 syntaxes/sign() */ () => seq([fn("sign", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 1138 syntaxes/sin() */ () => seq([fn("sin", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 1139 syntaxes/size-feature */ () => seq([alt([seq([ref(1434)], [0]), seq([ref(1428)], [0]), seq([ref(1435)], [0])])], [0]),
-        /* 1140 syntaxes/size-keyword */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1050)], [0]), seq([kw("stretch")], [0])])], [0]),
-        /* 1141 syntaxes/skew() */ () => seq([fn("skew", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0]), optGroup(seq([comma$1, seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0, 0]))], [0, 1]))], [0]),
-        /* 1142 syntaxes/skewX() */ () => seq([fn("skewx", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
-        /* 1143 syntaxes/skewY() */ () => seq([fn("skewy", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
-        /* 1144 syntaxes/snap-block() */ () => seq([fn("snap-block", seq([leaf("length"), optGroup(seq([comma$1, seq([kws(["start", "end", "near"])], [0])], [0, 0]))], [0, 1]))], [0]),
-        /* 1145 syntaxes/snap-inline() */ () => seq([fn("snap-inline", seq([leaf("length"), optGroup(seq([comma$1, seq([kws(["left", "right", "near"])], [0])], [0, 0]))], [0, 1]))], [0]),
-        /* 1146 syntaxes/sqrt() */ () => seq([fn("sqrt", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 1147 syntaxes/src() */ () => seq([fn("src", seq([leaf("string"), opt(rep(seq([ref(1176)], [0]), true))], [0, 1]))], [0]),
-        /* 1148 syntaxes/steps() */ () => seq([fn("steps", seq([leaf("integer"), optGroup(seq([comma$1, ref(1564)], [0, 0]))], [0, 1]))], [0]),
-        /* 1149 syntaxes/string() */ () => seq([fn("string", seq([leaf("custom-ident"), optGroup(seq([comma$1, seq([kws(["first", "start", "last", "first-except"])], [0])], [0, 0]))], [0, 1]))], [0]),
-        /* 1150 syntaxes/stripes() */ () => seq([fn("stripes", seq([list(seq([ref(1254)], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 1151 syntaxes/style-condition */ () => seq([alt([seq([kw("not"), ref(1568)], [0, 0]), seq([ref(1568), seq([alt([seq([opt(rep(seq([seq([kw("and"), ref(1568)], [0, 0])], [0]), true))], [1]), seq([opt(rep(seq([seq([kw("or"), ref(1568)], [0, 0])], [0]), true))], [1])])], [1])], [0, 1])])], [0]),
-        /* 1152 syntaxes/style-feature-name */ () => seq([alt([seq([leaf("ident")], [0]), seq([leaf("custom-property-name")], [0])])], [0]),
-        /* 1153 syntaxes/superellipse() */ () => seq([fn("superellipse", seq([alt([seq([leaf("number")], [0]), seq([kw("infinity")], [0]), seq([kw("-infinity")], [0])])], [0]))], [0]),
-        /* 1154 syntaxes/supports() */ () => seq([fn("supports", seq([ref(1000)], [0]))], [0]),
-        /* 1155 syntaxes/supports-condition-name */ () => seq([leaf("extension-name")], [0]),
-        /* 1156 syntaxes/svg-length */ () => seq([alt([seq([leaf("percentage")], [0]), seq([leaf("length")], [0]), seq([leaf("number")], [0])])], [0]),
-        /* 1157 syntaxes/svg-writing-mode */ () => seq([kws(["lr-tb", "rl-tb", "tb-rl", "lr", "rl", "tb"])], [0]),
-        /* 1158 syntaxes/symbols() */ () => seq([fn("symbols", seq([opt(ref(1587)), rep(seq([seq([alt([seq([leaf("string")], [0]), seq([ref(1364)], [0])])], [0])], [0]), false)], [0, 0]))], [0]),
-        /* 1159 syntaxes/tan() */ () => seq([fn("tan", seq([leaf("calc-sum")], [0]))], [0]),
-        /* 1160 syntaxes/target-counter() */ () => seq([fn("target-counter", seq([seq([alt([seq([leaf("string")], [0]), seq([leaf("url")], [0])])], [0]), comma$1, leaf("custom-ident"), optGroup(seq([comma$1, ref(1287)], [0, 0]))], [0, 0, 0, 1]))], [0]),
-        /* 1161 syntaxes/target-counters() */ () => seq([fn("target-counters", seq([seq([alt([seq([leaf("string")], [0]), seq([leaf("url")], [0])])], [0]), comma$1, leaf("custom-ident"), comma$1, leaf("string"), optGroup(seq([comma$1, ref(1287)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
-        /* 1162 syntaxes/target-name */ () => seq([leaf("string")], [0]),
-        /* 1163 syntaxes/target-text() */ () => seq([fn("target-text", seq([seq([alt([seq([leaf("string")], [0]), seq([leaf("url")], [0])])], [0]), optGroup(seq([comma$1, seq([kws(["content", "before", "after", "first-letter"])], [0])], [0, 0]))], [0, 1]))], [0]),
-        /* 1164 syntaxes/timeline-range-center-subject */ () => seq([kws(["source", "target"])], [0]),
-        /* 1165 syntaxes/timeline-range-name */ () => seq([kws(["cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing"])], [0]),
-        /* 1166 syntaxes/top */ () => seq([alt([seq([leaf("length")], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 1167 syntaxes/transform-interpolate() */ () => seq([fn("transform-interpolate", seq([seq([unordered([seq([ref(1493)], [0]), seq([opt(seq([kw("by"), ref(1310)], [0, 0]))], [1]), seq([opt(ref(1310))], [1])], [0, 1, 1], true)], [0]), comma$1, occ(seq([ref(1374)], [0]), 1, 2), colon, ref(1606), optGroup(seq([comma$1, list(seq([seq([opt(ref(1310)), comma$1, occ(seq([ref(1374)], [0]), 1, 2), colon, ref(1606)], [0, 0, 0, 0, 0])], [0]), 0, Infinity, 1)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
-        /* 1168 syntaxes/transform-mix() */ () => seq([fn("transform-mix", seq([list(seq([seq([unordered([seq([ref(1606)], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], false)], [0])], [0, 0], true)], [0])], [0]), 0, Infinity, 0)], [0]))], [0]),
-        /* 1169 syntaxes/translate() */ () => seq([fn("translate", seq([leaf("length-percentage"), optGroup(seq([comma$1, leaf("length-percentage")], [0, 0]))], [0, 1]))], [0]),
-        /* 1170 syntaxes/translate3d() */ () => seq([fn("translate3d", seq([leaf("length-percentage"), comma$1, leaf("length-percentage"), comma$1, leaf("length")], [0, 0, 0, 0, 0]))], [0]),
-        /* 1171 syntaxes/translateX() */ () => seq([fn("translatex", seq([leaf("length-percentage")], [0]))], [0]),
-        /* 1172 syntaxes/translateY() */ () => seq([fn("translatey", seq([leaf("length-percentage")], [0]))], [0]),
-        /* 1173 syntaxes/translateZ() */ () => seq([fn("translatez", seq([leaf("length")], [0]))], [0]),
-        /* 1174 syntaxes/type() */ () => seq([fn("type", seq([ref(1588)], [0]))], [0]),
-        /* 1175 syntaxes/url() */ () => interpreted,
-        /* 1176 syntaxes/url-modifier */ () => seq([alt([seq([leaf("ident")], [0]), seq([leaf("function-token"), leaf("any-value"), closeParens], [0, 0, 0])])], [0]),
-        /* 1177 syntaxes/url-pattern() */ () => seq([fn("url-pattern", seq([leaf("string")], [0]))], [0]),
-        /* 1178 syntaxes/url-set */ () => seq([fndef("image-set", ref(1044))], [0]),
-        /* 1179 syntaxes/var() */ () => seq([fn("var", seq([leaf("custom-property-name"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
-        /* 1180 syntaxes/view() */ () => seq([fn("view", seq([opt(seq([unordered([seq([ref(1220)], [0]), seq([ref(894)], [0])], [0, 0], false)], [0]))], [1]))], [0]),
-        /* 1181 syntaxes/voice-family-name */ () => seq([alt([seq([leaf("string")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
-        /* 1182 syntaxes/whole-value */ () => seq([leaf("declaration-value")], [0]),
-        /* 1183 syntaxes/x */ () => seq([leaf("number")], [0]),
-        /* 1184 syntaxes/xywh() */ () => seq([fn("xywh", seq([occ(seq([leaf("length-percentage")], [0]), 2, 2), occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 2, 2), opt(seq([kw("round"), ref(263)], [0, 0]))], [0, 0, 1]))], [0]),
-        /* 1185 syntaxes/y */ () => seq([leaf("number")], [0]),
-        /* 1186 types/a-n-plus-b */ () => seq([alt([seq([kw("odd")], [0]), seq([kw("even")], [0]), seq([leaf("integer")], [0]), seq([ref(1444)], [0]), seq([opt(str("+")), kw("n")], [0, 0]), seq([kw("-n")], [0]), seq([ref(1460)], [0]), seq([opt(str("+")), ref(1461)], [0, 0]), seq([ref(1300)], [0]), seq([ref(1444), ref(1543)], [0, 0]), seq([opt(str("+")), kw("n"), ref(1543)], [0, 0, 0]), seq([kw("-n"), ref(1543)], [0, 0]), seq([ref(1459), ref(1544)], [0, 0]), seq([opt(str("+")), kw("n-"), ref(1544)], [0, 0, 0]), seq([kw("-n-"), ref(1544)], [0, 0]), seq([ref(1444), seq([alt([seq([str("+")], [0]), seq([str("-")], [0])])], [0]), ref(1544)], [0, 0, 0]), seq([opt(str("+")), kw("n"), seq([alt([seq([str("+")], [0]), seq([str("-")], [0])])], [0]), ref(1544)], [0, 0, 0, 0]), seq([kw("-n"), seq([alt([seq([str("+")], [0]), seq([str("-")], [0])])], [0]), ref(1544)], [0, 0, 0])])], [0]),
-        /* 1187 types/absolute-size */ () => seq([seq([kws(["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large"])], [0])], [0]),
-        /* 1188 types/alpha-value */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0]),
-        /* 1189 types/alt-text */ () => seq([rep(seq([seq([alt([seq([leaf("string")], [0]), seq([ref(1285)], [0]), seq([fndef("attr", ref(969))], [0])])], [0])], [0]), false)], [0]),
-        /* 1190 types/anchor-name */ () => seq([leaf("dashed-ident")], [0]),
-        /* 1191 types/anchor-side */ () => seq([alt([seq([kw("inside")], [0]), seq([kw("outside")], [0]), seq([kw("top")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("bottom")], [0]), seq([kw("start")], [0]), seq([kw("end")], [0]), seq([kw("self-start")], [0]), seq([kw("self-end")], [0]), seq([leaf("percentage")], [0]), seq([kw("center")], [0])])], [0]),
-        /* 1192 types/anchor-size */ () => seq([kws(["width", "height", "block", "inline", "self-block", "self-inline"])], [0]),
-        /* 1193 types/anchored-in-parens */ () => interpreted,
-        /* 1194 types/anchored-query */ () => interpreted,
-        /* 1195 types/angle-percentage */ () => seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]),
-        /* 1196 types/angular-color-hint */ () => seq([alt([seq([leaf("angle-percentage")], [0]), seq([leaf("zero")], [0])])], [0]),
-        /* 1197 types/angular-color-stop */ () => seq([leaf("color"), opt(ref(1251))], [0, 1]),
-        /* 1198 types/angular-color-stop-list */ () => seq([ref(1197), optGroup(seq([comma$1, list(seq([seq([optGroup(seq([ref(1196), comma$1], [0, 0])), ref(1197)], [0, 0])], [0]), 0, Infinity, 0)], [0, 0]))], [0, 1]),
-        /* 1199 types/animateable-feature */ () => seq([alt([seq([kw("scroll-position")], [0]), seq([kw("contents")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
-        /* 1200 types/arc-command */ () => seq([kw("arc"), ref(1257), seq([unordered([seq([seq([kw("of"), occ(seq([leaf("length-percentage")], [0]), 1, 2)], [0, 0])], [0]), seq([opt(ref(1202))], [1]), seq([opt(ref(1201))], [1]), seq([opt(seq([kw("rotate"), leaf("angle")], [0, 0]))], [1])], [0, 1, 1, 1], true)], [0])], [0, 0, 0]),
-        /* 1201 types/arc-size */ () => seq([kws(["large", "small"])], [0]),
-        /* 1202 types/arc-sweep */ () => seq([kws(["cw", "ccw"])], [0]),
-        /* 1203 types/attachment */ () => seq([kws(["scroll", "fixed", "local"])], [0]),
-        /* 1204 types/attr-args */ () => seq([fn("attr", seq([leaf("declaration-value"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
-        /* 1205 types/attr-matcher */ () => seq([opt(seq([alt([seq([str("~")], [0]), seq([str("|")], [0]), seq([str("^")], [0]), seq([str("$")], [0]), seq([str("*")], [0])])], [0])), str("=")], [0, 0]),
-        /* 1206 types/attr-modifier */ () => seq([kws(["i", "s"])], [0]),
-        /* 1207 types/attr-name */ () => seq([opt(seq([opt(leaf("ident-token")), str("|")], [0, 0])), leaf("ident-token")], [0, 0]),
-        /* 1208 types/attr-type */ () => seq([alt([seq([fn("type", seq([ref(1588)], [0]))], [0]), seq([kw("raw-string")], [0]), seq([kw("number")], [0]), seq([ref(1209)], [0])])], [0]),
-        /* 1209 types/attr-unit */ () => seq([leaf("custom-ident")], [0]),
-        /* 1210 types/attribute-selector */ () => interpreted,
-        /* 1211 types/auto-line-color-list */ () => seq([optList(seq([ref(1396), comma$1], [0, 0])), ref(1215), optGroup(seq([comma$1, list(seq([ref(1396)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
-        /* 1212 types/auto-line-style-list */ () => seq([optList(seq([ref(1402), comma$1], [0, 0])), ref(1216), optGroup(seq([comma$1, list(seq([ref(1402)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
-        /* 1213 types/auto-line-width-list */ () => seq([optList(seq([ref(1405), comma$1], [0, 0])), ref(1217), optGroup(seq([comma$1, list(seq([ref(1405)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
-        /* 1214 types/auto-repeat */ () => seq([fn("repeat", seq([seq([kws(["auto-fill", "auto-fit"])], [0]), comma$1, rep(seq([seq([opt(leaf("line-names")), ref(1604)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 0, 0, 1]))], [0]),
-        /* 1215 types/auto-repeat-line-color */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([seq([leaf("color")], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1216 types/auto-repeat-line-style */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([seq([ref(1400)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1217 types/auto-repeat-line-width */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([seq([ref(1403)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1218 types/auto-track-list */ () => seq([opt(rep(seq([seq([opt(leaf("line-names")), seq([alt([seq([ref(1322)], [0]), seq([ref(1321)], [0])])], [0])], [0, 0])], [0]), true)), opt(leaf("line-names")), ref(1214), opt(rep(seq([seq([opt(leaf("line-names")), seq([alt([seq([ref(1322)], [0]), seq([ref(1321)], [0])])], [0])], [0, 0])], [0]), true)), opt(leaf("line-names"))], [0, 0, 0, 1, 1]),
-        /* 1219 types/autospace */ () => seq([alt([seq([kw("no-autospace")], [0]), seq([unordered([seq([seq([unordered([seq([kw("ideograph-alpha")], [0]), seq([kw("ideograph-numeric")], [0]), seq([kw("punctuation")], [0])], [0, 0, 0], false)], [0])], [0]), seq([seq([kws(["insert", "replace"])], [0])], [0])], [0, 0], false)], [0])])], [0]),
-        /* 1220 types/axis */ () => seq([kws(["block", "inline", "x", "y"])], [0]),
-        /* 1221 types/base-descriptor */ () => seq([alt([seq([kw("base-url"), colon, kw("stylesheet")], [0, 0, 0]), seq([kw("document")], [0]), seq([leaf("url")], [0])])], [0]),
-        /* 1222 types/baseline-metric */ () => seq([kws(["text-bottom", "alphabetic", "ideographic", "middle", "central", "mathematical", "hanging", "text-top"])], [0]),
-        /* 1223 types/baseline-position */ () => seq([unordered([seq([opt(seq([kws(["first", "last"])], [0]))], [1]), seq([kw("baseline")], [0])], [1, 0], true)], [0]),
-        /* 1224 types/basic-shape */ () => seq([alt([seq([ref(1225)], [0]), seq([fndef("circle", ref(979))], [0]), seq([fndef("ellipse", ref(1006))], [0]), seq([fndef("polygon", ref(1090))], [0]), seq([fndef("path", ref(1083))], [0]), seq([fndef("shape", ref(1134))], [0])])], [0]),
-        /* 1225 types/basic-shape-rect */ () => seq([alt([seq([fndef("inset", ref(1047))], [0]), seq([fndef("rect", ref(1097))], [0]), seq([fndef("xywh", ref(1184))], [0])])], [0]),
-        /* 1226 types/bg-clip */ () => seq([alt([seq([ref(1616)], [0]), seq([seq([unordered([seq([kw("border-area")], [0]), seq([kw("text")], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 1227 types/bg-image */ () => seq([alt([seq([ref(1364)], [0]), seq([kw("none")], [0])])], [0]),
-        /* 1228 types/bg-layer */ () => seq([unordered([seq([ref(1227)], [0]), seq([ref(1229), opt(seq([slash, ref(1230)], [0, 0]))], [0, 1]), seq([ref(1524)], [0]), seq([ref(1203)], [0]), seq([ref(1616)], [0]), seq([ref(1226)], [0])], [0, 0, 0, 0, 0, 0], false)], [0]),
-        /* 1229 types/bg-position */ () => seq([alt([seq([ref(1484)], [0]), seq([ref(1489)], [0])])], [0]),
-        /* 1230 types/bg-size */ () => seq([alt([seq([occ(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])])], [0])], [0]), 1, 2)], [0]), seq([kw("cover")], [0]), seq([kw("contain")], [0])])], [0]),
-        /* 1231 types/blend-mode */ () => seq([kws(["normal", "darken", "multiply", "color-burn", "lighten", "screen", "color-dodge", "overlay", "soft-light", "hard-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"])], [0]),
-        /* 1232 types/boolean-expr */ () => interpreted,
-        /* 1233 types/border-radius */ () => seq([alt([seq([ref(1556)], [0]), seq([ref(1385)], [0])])], [0]),
-        /* 1234 types/box-size */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("stretch")], [0]), seq([kw("contain")], [0]), seq([kw("min-content")], [0]), seq([kw("max-content")], [0]), seq([kw("fit-content")], [0]), seq([fn("stretch", seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]))], [0]), seq([fn("fit-content", seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]))], [0]), seq([fndef("calc-size", ref(977))], [0])])], [0]),
-        /* 1235 types/calc-keyword */ () => seq([kws(["e", "pi", "infinity", "-infinity", "nan"])], [0]),
-        /* 1236 types/calc-product */ () => seq([ref(1239), opt(rep(seq([seq([seq([alt([seq([str("*")], [0]), seq([slash], [0])])], [0]), ref(1239)], [0, 0])], [0]), true))], [0, 1]),
-        /* 1237 types/calc-size-basis */ () => seq([seq([alt([seq([ref(1140)], [0]), seq([leaf("calc-sum")], [0]), seq([fndef("calc-size", ref(977))], [0]), seq([kw("any")], [0])])], [0])], [0]),
-        /* 1238 types/calc-sum */ () => seq([leaf("calc-product"), opt(rep(seq([seq([seq([alt([seq([str("+")], [0]), seq([str("-")], [0])])], [0]), leaf("calc-product")], [0, 0])], [0]), true))], [0, 1]),
-        /* 1239 types/calc-value */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("dimension")], [0]), seq([leaf("percentage")], [0]), seq([ref(1235)], [0]), seq([openParens, leaf("calc-sum"), closeParens], [0, 0, 0])])], [0]),
-        /* 1240 types/cf-image */ () => seq([unordered([seq([seq([alt([seq([ref(1364)], [0]), seq([leaf("color")], [0])])], [0])], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], true)], [1])], [0, 1], true)], [0]),
-        /* 1241 types/class-selector */ () => seq([str("."), leaf("ident-token"), opt(str("*"))], [0, 0, 1]),
-        /* 1242 types/clip-source */ () => seq([leaf("url")], [0]),
-        /* 1243 types/cmyk-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0]),
-        /* 1244 types/color */ () => seq([alt([seq([ref(1245)], [0]), seq([kw("currentcolor")], [0]), seq([ref(1595)], [0]), seq([fndef("contrast-color", ref(991))], [0]), seq([fndef("device-cmyk", ref(1002))], [0]), seq([ref(1393)], [0])])], [0]),
-        /* 1245 types/color-base */ () => interpreted,
-        /* 1246 types/color-font-tech */ () => seq([kws(["color-colrv0", "color-colrv1", "color-svg", "color-sbix", "color-cbdt"])], [0]),
-        /* 1247 types/color-function */ () => seq([alt([seq([fndef("rgb", ref(1107))], [0]), seq([fndef("rgba", ref(1108))], [0]), seq([fndef("hsl", ref(1034))], [0]), seq([fndef("hsla", ref(1035))], [0]), seq([fndef("hwb", ref(1037))], [0]), seq([fndef("lab", ref(1056))], [0]), seq([fndef("lch", ref(1057))], [0]), seq([fndef("oklab", ref(1076))], [0]), seq([fndef("oklch", ref(1077))], [0]), seq([fndef("ictcp", ref(1039))], [0]), seq([fndef("jzazbz", ref(1052))], [0]), seq([fndef("jzczhz", ref(1053))], [0]), seq([fndef("alpha", ref(961))], [0]), seq([fndef("color", ref(982))], [0]), seq([fndef("hdr-color", ref(1033))], [0])])], [0]),
-        /* 1248 types/color-interpolation-method */ () => seq([kw("in"), seq([alt([seq([ref(1513)], [0]), seq([ref(1483), opt(ref(1355))], [0, 1]), seq([ref(1296)], [0])])], [0])], [0, 0]),
-        /* 1249 types/color-space */ () => seq([alt([seq([ref(1513)], [0]), seq([ref(1483)], [0]), seq([ref(1296)], [0])])], [0]),
-        /* 1250 types/color-stop */ () => seq([alt([seq([ref(1252)], [0]), seq([ref(1251)], [0])])], [0]),
-        /* 1251 types/color-stop-angle */ () => seq([occ(seq([seq([alt([seq([leaf("angle-percentage")], [0]), seq([leaf("zero")], [0])])], [0])], [0]), 1, 2)], [0]),
-        /* 1252 types/color-stop-length */ () => seq([occ(seq([leaf("length-percentage")], [0]), 1, 2)], [0]),
-        /* 1253 types/color-stop-list */ () => seq([ref(1407), optGroup(seq([comma$1, list(seq([seq([optGroup(seq([ref(1406), comma$1], [0, 0])), ref(1407)], [0, 0])], [0]), 0, Infinity, 0)], [0, 0]))], [0, 1]),
-        /* 1254 types/color-stripe */ () => seq([unordered([seq([leaf("color")], [0]), seq([opt(seq([alt([seq([leaf("length-percentage")], [0]), seq([leaf("flex")], [0])])], [0]))], [1])], [0, 1], true)], [0]),
-        /* 1255 types/colorspace-params */ () => seq([seq([alt([seq([ref(1297)], [0]), seq([ref(1492)], [0]), seq([ref(1619)], [0])])], [0])], [0]),
-        /* 1256 types/combinator */ () => seq([alt([seq([str(">")], [0]), seq([str("+")], [0]), seq([str("~")], [0]), seq([seq([str("|"), str("|")], [0, 0])], [0]), seq([seq([slash, leaf("wq-name"), slash], [0, 0, 0])], [0])])], [0]),
-        /* 1257 types/command-end-point */ () => seq([seq([alt([seq([kw("to"), ref(1484)], [0, 0]), seq([kw("by"), ref(1283)], [0, 0])])], [0])], [0]),
-        /* 1258 types/common-lig-values */ () => seq([seq([kws(["common-ligatures", "no-common-ligatures"])], [0])], [0]),
-        /* 1259 types/compat-auto */ () => seq([kws(["searchfield", "textarea", "checkbox", "radio", "menulist", "listbox", "meter", "progress-bar", "button"])], [0]),
-        /* 1260 types/compat-special */ () => seq([kws(["textfield", "menulist-button"])], [0]),
-        /* 1261 types/complex-real-selector */ () => seq([leaf("compound-selector"), opt(rep(seq([seq([opt(ref(1256)), leaf("compound-selector")], [0, 0])], [0]), true))], [0, 1]),
-        /* 1262 types/complex-real-selector-list */ () => seq([list(seq([ref(1261)], [0]), 0, Infinity, 0)], [0]),
-        /* 1263 types/complex-selector */ () => seq([leaf("complex-selector-unit"), opt(rep(seq([seq([opt(ref(1256)), leaf("complex-selector-unit")], [0, 0])], [0]), true))], [0, 1]),
-        /* 1264 types/complex-selector-list */ () => seq([list(seq([leaf("complex-selector")], [0]), 0, Infinity, 0)], [0]),
-        /* 1265 types/complex-selector-unit */ () => seq([seq([opt(leaf("compound-selector")), opt(rep(seq([leaf("pseudo-compound-selector")], [0]), true))], [1, 1])], [0]),
-        /* 1266 types/composite-mode */ () => seq([kws(["clear", "copy", "source-over", "destination-over", "source-in", "destination-in", "source-out", "destination-out", "source-atop", "destination-atop", "xor", "lighter", "plus-darker", "plus-lighter"])], [0]),
-        /* 1267 types/compositing-operator */ () => seq([kws(["add", "subtract", "intersect", "exclude"])], [0]),
-        /* 1268 types/compound-selector */ () => seq([seq([opt(leaf("type-selector")), opt(rep(seq([leaf("subclass-selector")], [0]), true))], [1, 1])], [0]),
-        /* 1269 types/compound-selector-list */ () => seq([list(seq([leaf("compound-selector")], [0]), 0, Infinity, 0)], [0]),
-        /* 1270 types/conic-gradient-syntax */ () => seq([optGroup(seq([seq([unordered([seq([seq([opt(seq([kw("from"), seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0, 0])), opt(seq([kw("at"), ref(1484)], [0, 0]))], [1, 1])], [1]), seq([ref(1248)], [0])], [1, 0], false)], [0]), comma$1], [0, 0])), ref(1198)], [0, 0]),
-        /* 1271 types/container-condition */ () => seq([seq([opt(ref(1272)), opt(ref(1273))], [1, 1])], [0]),
-        /* 1272 types/container-name */ () => seq([leaf("custom-ident")], [0]),
-        /* 1273 types/container-query */ () => seq([alt([seq([kw("not"), ref(1501)], [0, 0]), seq([ref(1501), seq([alt([seq([opt(rep(seq([seq([kw("and"), ref(1501)], [0, 0])], [0]), true))], [1]), seq([opt(rep(seq([seq([kw("or"), ref(1501)], [0, 0])], [0]), true))], [1])])], [1])], [0, 1])])], [0]),
-        /* 1274 types/container-query-list */ () => seq([list(seq([ref(1271)], [0]), 0, Infinity, 0)], [0]),
-        /* 1275 types/content-distribution */ () => seq([kws(["space-between", "space-around", "space-evenly", "stretch"])], [0]),
-        /* 1276 types/content-level */ () => seq([alt([seq([kw("element")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0]), seq([fndef("attr", ref(969))], [0]), seq([ref(1285)], [0])])], [0]),
-        /* 1277 types/content-list */ () => seq([rep(seq([seq([alt([seq([leaf("string")], [0]), seq([ref(1364)], [0]), seq([fndef("attr", ref(969))], [0]), seq([kw("contents")], [0]), seq([leaf("quote")], [0]), seq([fndef("leader", ref(1058))], [0]), seq([ref(1597)], [0]), seq([fndef("string", ref(1149))], [0]), seq([fndef("content", ref(989))], [0]), seq([ref(1285)], [0]), seq([ref(1586)], [0])])], [0])], [0]), false)], [0]),
-        /* 1278 types/content-position */ () => seq([kws(["center", "start", "end", "flow-start", "flow-end", "flex-start", "flex-end"])], [0]),
-        /* 1279 types/content-replacement */ () => seq([ref(1364)], [0]),
-        /* 1280 types/contextual-alt-values */ () => seq([seq([kws(["contextual", "no-contextual"])], [0])], [0]),
-        /* 1281 types/control-point */ () => seq([seq([alt([seq([ref(1484)], [0]), seq([ref(1515)], [0])])], [0])], [0]),
-        /* 1282 types/coord-box */ () => seq([alt([seq([ref(1476)], [0]), seq([kw("view-box")], [0])])], [0]),
-        /* 1283 types/coordinate-pair */ () => seq([occ(seq([leaf("length-percentage")], [0]), 2, 2)], [0]),
-        /* 1284 types/corner-shape-value */ () => seq([alt([seq([kw("round")], [0]), seq([kw("scoop")], [0]), seq([kw("bevel")], [0]), seq([kw("notch")], [0]), seq([kw("square")], [0]), seq([kw("squircle")], [0]), seq([fndef("superellipse", ref(1153))], [0])])], [0]),
-        /* 1285 types/counter */ () => seq([alt([seq([fndef("counter", ref(994))], [0]), seq([fndef("counters", ref(995))], [0])])], [0]),
-        /* 1286 types/counter-name */ () => seq([leaf("custom-ident")], [0]),
-        /* 1287 types/counter-style */ () => seq([alt([seq([leaf("counter-style-name")], [0]), seq([fndef("symbols", ref(1158))], [0])])], [0]),
-        /* 1288 types/counter-style-name */ () => seq([leaf("custom-ident")], [0]),
-        /* 1289 types/cross-origin-modifier */ () => seq([fn("cross-origin", seq([kws(["anonymous", "use-credentials"])], [0]))], [0]),
-        /* 1290 types/css-type */ () => seq([alt([seq([ref(1590)], [0]), seq([fndef("type", ref(1174))], [0])])], [0]),
-        /* 1291 types/cubic-bezier-easing-function */ () => seq([alt([seq([kw("ease")], [0]), seq([kw("ease-in")], [0]), seq([kw("ease-out")], [0]), seq([kw("ease-in-out")], [0]), seq([fndef("cubic-bezier", ref(997))], [0])])], [0]),
-        /* 1292 types/cursor-image */ () => seq([seq([alt([seq([leaf("url")], [0]), seq([ref(1178)], [0])])], [0]), opt(occ(seq([opt(leaf("number"))], [1]), 2, 2))], [0, 1]),
-        /* 1293 types/cursor-predefined */ () => seq([kws(["auto", "default", "none", "context-menu", "help", "pointer", "progress", "wait", "cell", "crosshair", "text", "vertical-text", "alias", "copy", "move", "no-drop", "not-allowed", "grab", "grabbing", "e-resize", "n-resize", "ne-resize", "nw-resize", "s-resize", "se-resize", "sw-resize", "w-resize", "ew-resize", "ns-resize", "nesw-resize", "nwse-resize", "col-resize", "row-resize", "all-scroll", "zoom-in", "zoom-out", "hand", "-webkit-grab", "-webkit-grabbing", "-webkit-zoom-in", "-webkit-zoom-out", "-moz-grab", "-moz-grabbing", "-moz-zoom-in", "-moz-zoom-out"])], [0]),
-        /* 1294 types/curve-command */ () => seq([kw("curve"), seq([alt([seq([seq([kw("to"), ref(1484), kw("with"), ref(1281), opt(seq([slash, ref(1281)], [0, 0]))], [0, 0, 0, 0, 1])], [0]), seq([seq([kw("by"), ref(1283), kw("with"), ref(1515), opt(seq([slash, ref(1515)], [0, 0]))], [0, 0, 0, 0, 1])], [0])])], [0])], [0, 0]),
-        /* 1295 types/custom-arg */ () => seq([str("$"), leaf("ident-token")], [0, 0]),
-        /* 1296 types/custom-color-space */ () => seq([leaf("dashed-ident")], [0]),
-        /* 1297 types/custom-params */ () => seq([leaf("dashed-ident"), rep(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), false)], [0, 0]),
-        /* 1298 types/custom-selector */ () => seq([opt(ref(1295)), colon, leaf("extension-name"), opt(seq([openParens, opt(rep(seq([list(seq([ref(1295)], [0]), 0, Infinity, 0)], [0]), false)), closeParens], [0, 0, 0]))], [0, 0, 0, 1]),
-        /* 1299 types/dasharray */ () => seq([list(seq([seq([rep(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([leaf("number")], [0])])], [0])], [0]), false)], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 1300 types/dashndashdigit-ident */ () => seq([leaf("ident-token")], [0]),
-        /* 1301 types/default-value */ () => seq([opt(leaf("declaration-value"))], [1]),
-        /* 1302 types/deprecated-color */ () => seq([kws(["activeborder", "activecaption", "appworkspace", "background", "buttonhighlight", "buttonshadow", "captiontext", "inactiveborder", "inactivecaption", "inactivecaptiontext", "infobackground", "infotext", "menu", "menutext", "scrollbar", "threeddarkshadow", "threedface", "threedhighlight", "threedlightshadow", "threedshadow", "window", "windowframe", "windowtext"])], [0]),
-        /* 1303 types/discretionary-lig-values */ () => seq([seq([kws(["discretionary-ligatures", "no-discretionary-ligatures"])], [0])], [0]),
-        /* 1304 types/display-box */ () => seq([kws(["contents", "none"])], [0]),
-        /* 1305 types/display-inside */ () => seq([kws(["flow", "flow-root", "table", "flex", "grid", "ruby"])], [0]),
-        /* 1306 types/display-internal */ () => seq([kws(["table-row-group", "table-header-group", "table-footer-group", "table-row", "table-cell", "table-column-group", "table-column", "table-caption", "ruby-base", "ruby-text", "ruby-base-container", "ruby-text-container"])], [0]),
-        /* 1307 types/display-legacy */ () => seq([kws(["inline-block", "inline-table", "inline-flex", "inline-grid"])], [0]),
-        /* 1308 types/display-listitem */ () => seq([unordered([seq([opt(leaf("display-outside"))], [1]), seq([opt(seq([kws(["flow", "flow-root"])], [0]))], [1]), seq([kw("list-item")], [0])], [1, 1, 0], true)], [0]),
-        /* 1309 types/display-outside */ () => seq([kws(["block", "inline", "run-in"])], [0]),
-        /* 1310 types/easing-function */ () => seq([alt([seq([ref(1408)], [0]), seq([ref(1291)], [0]), seq([ref(1563)], [0])])], [0]),
-        /* 1311 types/east-asian-variant-values */ () => seq([seq([kws(["jis78", "jis83", "jis90", "jis04", "simplified", "traditional"])], [0])], [0]),
-        /* 1312 types/east-asian-width-values */ () => seq([seq([kws(["full-width", "proportional-width"])], [0])], [0]),
-        /* 1313 types/env-args */ () => seq([fn("env", seq([leaf("declaration-value"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
-        /* 1314 types/event-function */ () => seq([alt([seq([fndef("click", ref(981))], [0]), seq([fndef("dblclick", ref(999))], [0]), seq([fndef("pointerenter", ref(1087))], [0]), seq([fndef("pointerleave", ref(1088))], [0]), seq([fndef("pointerup", ref(1089))], [0]), seq([fndef("pointerdown", ref(1086))], [0]), seq([fndef("keypress", ref(1055))], [0]), seq([fndef("focusin", ref(1014))], [0]), seq([fndef("focusout", ref(1015))], [0]), seq([fndef("input", ref(1046))], [0]), seq([fndef("change", ref(978))], [0])])], [0]),
-        /* 1315 types/explicit-track-list */ () => seq([rep(seq([seq([opt(leaf("line-names")), ref(1604)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 1]),
-        /* 1316 types/feature-tag-value */ () => seq([ref(1469), opt(seq([alt([seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0]), seq([kw("on")], [0]), seq([kw("off")], [0])])], [0]))], [0, 1]),
-        /* 1317 types/filter-function */ () => seq([alt([seq([fndef("blur", ref(971))], [0]), seq([fndef("brightness", ref(973))], [0]), seq([fndef("contrast", ref(990))], [0]), seq([fndef("drop-shadow", ref(1003))], [0]), seq([fndef("grayscale", ref(1032))], [0]), seq([fndef("hue-rotate", ref(1036))], [0]), seq([fndef("invert", ref(1051))], [0]), seq([fndef("opacity", ref(1078))], [0]), seq([fndef("sepia", ref(1133))], [0]), seq([fndef("saturate", ref(1117))], [0])])], [0]),
-        /* 1318 types/filter-value-list */ () => seq([rep(seq([seq([alt([seq([ref(1317)], [0]), seq([leaf("url")], [0])])], [0])], [0]), false)], [0]),
-        /* 1319 types/final-bg-layer */ () => seq([unordered([seq([ref(1227)], [0]), seq([ref(1229), opt(seq([slash, ref(1230)], [0, 0]))], [0, 1]), seq([ref(1524)], [0]), seq([ref(1203)], [0]), seq([ref(1616)], [0]), seq([ref(1226)], [0]), seq([ref(173)], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0]),
-        /* 1320 types/fixed-breadth */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 1321 types/fixed-repeat */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, rep(seq([seq([opt(leaf("line-names")), ref(1322)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 0, 0, 1]))], [0]),
-        /* 1322 types/fixed-size */ () => seq([alt([seq([ref(1320)], [0]), seq([fn("minmax", seq([ref(1320), comma$1, ref(1601)], [0, 0, 0]))], [0]), seq([fn("minmax", seq([ref(1370), comma$1, ref(1320)], [0, 0, 0]))], [0])])], [0]),
-        /* 1323 types/font-family-name */ () => seq([alt([seq([leaf("string")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
-        /* 1324 types/font-feature-index */ () => seq([leaf("integer")], [0]),
-        /* 1325 types/font-feature-value-name */ () => seq([leaf("ident")], [0]),
-        /* 1326 types/font-features-tech */ () => seq([kws(["features-opentype", "features-aat", "features-graphite"])], [0]),
-        /* 1327 types/font-format */ () => seq([seq([alt([seq([leaf("string")], [0]), seq([kw("collection")], [0]), seq([kw("embedded-opentype")], [0]), seq([kw("opentype")], [0]), seq([kw("svg")], [0]), seq([kw("truetype")], [0]), seq([kw("woff")], [0]), seq([kw("woff2")], [0])])], [0])], [0]),
-        /* 1328 types/font-src */ () => seq([alt([seq([leaf("url"), opt(seq([fn("format", seq([ref(1327)], [0]))], [0])), opt(seq([fn("tech", seq([list(seq([ref(1329)], [0]), 0, Infinity, 0)], [0]))], [0]))], [0, 1, 1]), seq([fn("local", seq([ref(1323)], [0]))], [0])])], [0]),
-        /* 1329 types/font-tech */ () => seq([seq([alt([seq([ref(1326)], [0]), seq([ref(1246)], [0]), seq([kw("variations")], [0]), seq([kw("palettes")], [0]), seq([kw("incremental")], [0])])], [0])], [0]),
-        /* 1330 types/font-variant-css2 */ () => seq([kws(["normal", "small-caps"])], [0]),
-        /* 1331 types/font-weight-absolute */ () => seq([seq([alt([seq([kw("normal")], [0]), seq([kw("bold")], [0]), seq([rng(leaf("number"), [1, 1000, null, true], false)], [0])])], [0])], [0]),
-        /* 1332 types/font-width-css3 */ () => seq([kws(["normal", "ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"])], [0]),
-        /* 1333 types/form-control-identifier */ () => seq([kw("select")], [0]),
-        /* 1334 types/frequency-percentage */ () => seq([seq([alt([seq([leaf("frequency")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]),
-        /* 1335 types/function-parameter */ () => seq([leaf("dashed-ident"), opt(leaf("css-type")), opt(seq([colon, ref(1301)], [0, 0]))], [0, 1, 1]),
-        /* 1336 types/gap-auto-repeat-rule */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([ref(1339)], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1337 types/gap-auto-rule-list */ () => seq([optList(seq([ref(1341), comma$1], [0, 0])), ref(1336), optGroup(seq([comma$1, list(seq([ref(1341)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
-        /* 1338 types/gap-repeat-rule */ () => seq([fn("repeat", seq([rng(leaf("integer"), [1, Infinity, null, true], false), comma$1, list(seq([ref(1339)], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1339 types/gap-rule */ () => seq([unordered([seq([ref(1403)], [0]), seq([ref(1400)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
-        /* 1340 types/gap-rule-list */ () => seq([list(seq([ref(1341)], [0]), 0, Infinity, 0)], [0]),
-        /* 1341 types/gap-rule-or-repeat */ () => seq([alt([seq([ref(1339)], [0]), seq([ref(1338)], [0])])], [0]),
-        /* 1342 types/general-enclosed */ () => seq([alt([seq([seq([leaf("function-token"), opt(leaf("any-value")), closeParens], [0, 0, 0])], [0]), seq([seq([openParens, opt(leaf("any-value")), closeParens], [0, 0, 0])], [0])])], [0]),
-        /* 1343 types/generic-font-complete */ () => seq([kws(["serif", "sans-serif", "system-ui", "cursive", "fantasy", "math", "monospace"])], [0]),
-        /* 1344 types/generic-font-family */ () => seq([alt([seq([ref(1346)], [0]), seq([ref(1343)], [0]), seq([ref(1345)], [0])])], [0]),
-        /* 1345 types/generic-font-incomplete */ () => seq([kws(["ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded"])], [0]),
-        /* 1346 types/generic-font-script-specific */ () => seq([alt([seq([fn("generic", seq([kw("fangsong")], [0]))], [0]), seq([fn("generic", seq([kw("kai")], [0]))], [0]), seq([fn("generic", seq([kw("khmer-mul")], [0]))], [0]), seq([fn("generic", seq([kw("nastaliq")], [0]))], [0])])], [0]),
-        /* 1347 types/generic-voice */ () => seq([opt(ref(960)), ref(1027), rng(leaf("integer"), [1, Infinity, null, true], true)], [0, 0, 1]),
-        /* 1348 types/geometry-box */ () => seq([alt([seq([ref(1540)], [0]), seq([kw("fill-box")], [0]), seq([kw("stroke-box")], [0]), seq([kw("view-box")], [0])])], [0]),
-        /* 1349 types/gradient */ () => seq([alt([seq([seq([alt([seq([fndef("linear-gradient", ref(1063))], [0]), seq([fndef("repeating-linear-gradient", ref(1105))], [0]), seq([fndef("radial-gradient", ref(1093))], [0]), seq([fndef("repeating-radial-gradient", ref(1106))], [0]), seq([fndef("conic-gradient", ref(988))], [0]), seq([fndef("repeating-conic-gradient", ref(1104))], [0])])], [0])], [0]), seq([ref(931)], [0])])], [0]),
-        /* 1350 types/grid-line */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("custom-ident")], [0]), seq([seq([unordered([seq([seq([alt([seq([rng(leaf("integer"), [-Infinity, -1, null, false], false)], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0])])], [0])], [0]), seq([opt(leaf("custom-ident"))], [1])], [0, 1], true)], [0])], [0]), seq([seq([unordered([seq([kw("span")], [0]), seq([seq([unordered([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([leaf("custom-ident")], [0])], [0, 0], false)], [0])], [0])], [0, 0], true)], [0])], [0])])], [0]),
-        /* 1351 types/highlight-name-selector */ () => seq([alt([seq([str("*")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
-        /* 1352 types/historical-lig-values */ () => seq([seq([kws(["historical-ligatures", "no-historical-ligatures"])], [0])], [0]),
-        /* 1353 types/horizontal-line-command */ () => seq([kw("hline"), seq([alt([seq([kw("to"), seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("x-start")], [0]), seq([kw("x-end")], [0])])], [0])], [0, 0]), seq([kw("by"), leaf("length-percentage")], [0, 0])])], [0])], [0, 0]),
-        /* 1354 types/hue */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("angle")], [0])])], [0]),
-        /* 1355 types/hue-interpolation-method */ () => seq([seq([kws(["shorter", "longer", "increasing", "decreasing"])], [0]), kw("hue")], [0, 0]),
-        /* 1356 types/id-selector */ () => seq([leaf("hash-token")], [0]),
-        /* 1357 types/ident-arg */ () => seq([alt([seq([leaf("string")], [0]), seq([leaf("integer")], [0]), seq([leaf("ident")], [0])])], [0]),
-        /* 1358 types/ident-args */ () => seq([fn("ident", seq([leaf("declaration-value")], [0]))], [0]),
-        /* 1359 types/if-args */ () => interpreted,
-        /* 1360 types/if-args-branch */ () => seq([leaf("declaration-value"), colon, opt(leaf("declaration-value"))], [0, 0, 1]),
-        /* 1361 types/if-branch */ () => seq([ref(1362), colon, opt(leaf("declaration-value"))], [0, 0, 1]),
-        /* 1362 types/if-condition */ () => seq([alt([seq([ref(1363)], [0]), seq([kw("else")], [0])])], [0]),
-        /* 1363 types/if-test */ () => seq([alt([seq([fn("supports", seq([alt([seq([seq([leaf("ident"), colon, leaf("declaration-value")], [0, 0, 0])], [0]), seq([ref(1574)], [0])])], [0]))], [0]), seq([fn("media", seq([alt([seq([ref(1421)], [0]), seq([ref(1419)], [0])])], [0]))], [0]), seq([fn("style", seq([ref(1569)], [0]))], [0])])], [0]),
-        /* 1364 types/image */ () => seq([alt([seq([leaf("url")], [0]), seq([fndef("image", ref(1043))], [0]), seq([fndef("image-set", ref(1044))], [0]), seq([fndef("cross-fade", ref(996))], [0]), seq([fndef("element", ref(1005))], [0]), seq([ref(1349)], [0]), seq([fndef("light-dark", ref(1061))], [0])])], [0]),
-        /* 1365 types/image-1D */ () => seq([fndef("stripes", ref(1150))], [0]),
-        /* 1366 types/image-set-option */ () => seq([seq([alt([seq([ref(1364)], [0]), seq([leaf("string")], [0])])], [0]), opt(seq([unordered([seq([leaf("resolution")], [0]), seq([fn("type", seq([leaf("string")], [0]))], [0])], [0, 0], false)], [0]))], [0, 1]),
-        /* 1367 types/image-src */ () => seq([seq([alt([seq([leaf("url")], [0]), seq([leaf("string")], [0])])], [0])], [0]),
-        /* 1368 types/image-tags */ () => seq([seq([kws(["ltr", "rtl"])], [0])], [0]),
-        /* 1369 types/import-conditions */ () => seq([opt(seq([fn("supports", seq([seq([alt([seq([ref(1574)], [0]), seq([ref(1000)], [0])])], [0])], [0]))], [0])), opt(ref(1069))], [1, 1]),
-        /* 1370 types/inflexible-breadth */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("min-content")], [0]), seq([kw("max-content")], [0]), seq([kw("auto")], [0])])], [0]),
-        /* 1371 types/inherit-args */ () => seq([fn("inherit", seq([leaf("declaration-value"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
-        /* 1372 types/init-descriptor */ () => seq([ref(1373), colon, leaf("string")], [0, 0, 0]),
-        /* 1373 types/init-descriptor-name */ () => seq([kws(["protocol", "hostname", "port", "pathname", "search", "hash"])], [0]),
-        /* 1374 types/input-position */ () => seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([leaf("dimension")], [0])])], [0]),
-        /* 1375 types/inset-value */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("overlap-join")], [0])])], [0]),
-        /* 1376 types/integer */ () => interpreted,
-        /* 1377 types/integrity-modifier */ () => seq([fn("integrity", seq([leaf("string")], [0]))], [0]),
-        /* 1378 types/isolation-mode */ () => seq([kws(["auto", "isolate"])], [0]),
-        /* 1379 types/keyframe-block */ () => interpreted,
-        /* 1380 types/keyframe-selector */ () => seq([alt([seq([kw("from")], [0]), seq([kw("to")], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], false)], [0]), seq([ref(1165), leaf("percentage")], [0, 0])])], [0]),
-        /* 1381 types/keyframes-name */ () => seq([alt([seq([leaf("custom-ident")], [0]), seq([leaf("string")], [0])])], [0]),
-        /* 1382 types/layer-name */ () => seq([leaf("ident"), opt(rep(seq([seq([str("."), leaf("ident")], [0, 0])], [0]), true))], [0, 1]),
-        /* 1383 types/layout-box */ () => seq([alt([seq([ref(1616)], [0]), seq([kw("margin-box")], [0])])], [0]),
-        /* 1384 types/leader-type */ () => seq([alt([seq([kw("dotted")], [0]), seq([kw("solid")], [0]), seq([kw("space")], [0]), seq([leaf("string")], [0])])], [0]),
-        /* 1385 types/legacy-border-radius-syntax */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0]),
-        /* 1386 types/legacy-device-cmyk-syntax */ () => seq([fn("device-cmyk", seq([list(seq([leaf("number")], [0]), 4, 4, 0)], [0]))], [0]),
-        /* 1387 types/legacy-hsl-syntax */ () => seq([fn("hsl", seq([ref(1354), comma$1, leaf("percentage"), comma$1, leaf("percentage"), optGroup(seq([comma$1, ref(1188)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
-        /* 1388 types/legacy-hsla-syntax */ () => seq([fn("hsla", seq([ref(1354), comma$1, leaf("percentage"), comma$1, leaf("percentage"), optGroup(seq([comma$1, ref(1188)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
-        /* 1389 types/legacy-pseudo-element-selector */ () => seq([colon, seq([kws(["before", "after", "first-line", "first-letter"])], [0])], [0, 0]),
-        /* 1390 types/legacy-rgb-syntax */ () => seq([alt([seq([fn("rgb", seq([list(seq([leaf("percentage")], [0]), 3, 3, 0), optGroup(seq([comma$1, ref(1188)], [0, 0]))], [0, 1]))], [0]), seq([fn("rgb", seq([list(seq([leaf("number")], [0]), 3, 3, 0), optGroup(seq([comma$1, ref(1188)], [0, 0]))], [0, 1]))], [0])])], [0]),
-        /* 1391 types/legacy-rgba-syntax */ () => seq([alt([seq([fn("rgba", seq([list(seq([leaf("percentage")], [0]), 3, 3, 0), optGroup(seq([comma$1, ref(1188)], [0, 0]))], [0, 1]))], [0]), seq([fn("rgba", seq([list(seq([leaf("number")], [0]), 3, 3, 0), optGroup(seq([comma$1, ref(1188)], [0, 0]))], [0, 1]))], [0])])], [0]),
-        /* 1392 types/length-percentage */ () => seq([seq([alt([seq([leaf("length")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]),
-        /* 1393 types/light-dark-color */ () => seq([fn("light-dark", seq([leaf("color"), comma$1, leaf("color")], [0, 0, 0]))], [0]),
-        /* 1394 types/light-dark-image */ () => seq([fn("light-dark", seq([seq([alt([seq([ref(1364)], [0]), seq([kw("none")], [0])])], [0]), comma$1, seq([alt([seq([ref(1364)], [0]), seq([kw("none")], [0])])], [0])], [0, 0, 0]))], [0]),
-        /* 1395 types/line-color-list */ () => seq([list(seq([ref(1396)], [0]), 0, Infinity, 0)], [0]),
-        /* 1396 types/line-color-or-repeat */ () => seq([seq([alt([seq([leaf("color")], [0]), seq([ref(1521)], [0])])], [0])], [0]),
-        /* 1397 types/line-command */ () => seq([kw("line"), ref(1257)], [0, 0]),
-        /* 1398 types/line-name-list */ () => seq([rep(seq([seq([alt([seq([leaf("line-names")], [0]), seq([ref(1445)], [0])])], [0])], [0]), false)], [0]),
-        /* 1399 types/line-names */ () => seq([str("["), opt(rep(seq([leaf("custom-ident")], [0]), true)), str("]")], [0, 0, 0]),
-        /* 1400 types/line-style */ () => seq([kws(["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"])], [0]),
-        /* 1401 types/line-style-list */ () => seq([list(seq([ref(1402)], [0]), 0, Infinity, 0)], [0]),
-        /* 1402 types/line-style-or-repeat */ () => seq([seq([alt([seq([ref(1400)], [0]), seq([ref(1522)], [0])])], [0])], [0]),
-        /* 1403 types/line-width */ () => seq([alt([seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([kw("hairline")], [0]), seq([kw("thin")], [0]), seq([kw("medium")], [0]), seq([kw("thick")], [0])])], [0]),
-        /* 1404 types/line-width-list */ () => seq([list(seq([ref(1405)], [0]), 0, Infinity, 0)], [0]),
-        /* 1405 types/line-width-or-repeat */ () => seq([seq([alt([seq([ref(1403)], [0]), seq([ref(1523)], [0])])], [0])], [0]),
-        /* 1406 types/linear-color-hint */ () => seq([leaf("length-percentage")], [0]),
-        /* 1407 types/linear-color-stop */ () => seq([leaf("color"), opt(ref(1252))], [0, 1]),
-        /* 1408 types/linear-easing-function */ () => seq([alt([seq([kw("linear")], [0]), seq([fndef("linear", ref(1062))], [0])])], [0]),
-        /* 1409 types/linear-gradient-syntax */ () => seq([optGroup(seq([seq([unordered([seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0]), seq([kw("to"), ref(1542)], [0, 0])])], [0])], [0]), seq([ref(1248)], [0])], [0, 0], false)], [0]), comma$1], [0, 0])), ref(1253)], [0, 0]),
-        /* 1410 types/location-descriptor */ () => seq([alt([seq([ref(1479)], [0]), seq([ref(1372)], [0]), seq([ref(1221)], [0])])], [0]),
-        /* 1411 types/location-name */ () => seq([leaf("dashed-ident")], [0]),
-        /* 1412 types/location-rule */ () => interpreted,
-        /* 1413 types/marker-ref */ () => seq([leaf("url")], [0]),
-        /* 1414 types/mask-layer */ () => seq([unordered([seq([ref(1415)], [0]), seq([ref(1484), opt(seq([slash, ref(1230)], [0, 0]))], [0, 1]), seq([ref(1524)], [0]), seq([ref(1348)], [0]), seq([seq([alt([seq([ref(1348)], [0]), seq([kw("no-clip")], [0])])], [0])], [0]), seq([ref(1267)], [0]), seq([ref(1417)], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0]),
-        /* 1415 types/mask-reference */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1364)], [0]), seq([ref(1416)], [0])])], [0]),
-        /* 1416 types/mask-source */ () => seq([leaf("url")], [0]),
-        /* 1417 types/masking-mode */ () => seq([kws(["alpha", "luminance", "match-source"])], [0]),
-        /* 1418 types/media-and */ () => seq([kw("and"), ref(1423)], [0, 0]),
-        /* 1419 types/media-condition */ () => seq([alt([seq([ref(1424)], [0]), seq([ref(1423), seq([alt([seq([opt(rep(seq([ref(1418)], [0]), true))], [1]), seq([opt(rep(seq([ref(1425)], [0]), true))], [1])])], [1])], [0, 1])])], [0]),
-        /* 1420 types/media-condition-without-or */ () => seq([alt([seq([ref(1424)], [0]), seq([ref(1423), opt(rep(seq([ref(1418)], [0]), true))], [0, 1])])], [0]),
-        /* 1421 types/media-feature */ () => seq([seq([alt([seq([ref(1434)], [0]), seq([ref(1428)], [0]), seq([ref(1435)], [0])])], [0])], [0]),
-        /* 1422 types/media-import-condition */ () => seq([ref(1069)], [0]),
-        /* 1423 types/media-in-parens */ () => seq([alt([seq([openParens, ref(1419), closeParens], [0, 0, 0]), seq([openParens, ref(1421), closeParens], [0, 0, 0]), seq([ref(1342)], [0])])], [0]),
-        /* 1424 types/media-not */ () => seq([kw("not"), ref(1423)], [0, 0]),
-        /* 1425 types/media-or */ () => seq([kw("or"), ref(1423)], [0, 0]),
-        /* 1426 types/media-query */ () => seq([alt([seq([ref(1419)], [0]), seq([opt(seq([kws(["not", "only"])], [0])), ref(1427), opt(seq([kw("and"), ref(1420)], [0, 0]))], [0, 0, 1])])], [0]),
-        /* 1427 types/media-type */ () => seq([leaf("ident")], [0]),
-        /* 1428 types/mf-boolean */ () => seq([leaf("mf-name")], [0]),
-        /* 1429 types/mf-comparison */ () => seq([alt([seq([ref(1432)], [0]), seq([ref(1431)], [0]), seq([ref(1430)], [0])])], [0]),
-        /* 1430 types/mf-eq */ () => seq([str("=")], [0]),
-        /* 1431 types/mf-gt */ () => seq([str(">"), opt(str("="))], [0, 1]),
-        /* 1432 types/mf-lt */ () => seq([str("<"), opt(str("="))], [0, 1]),
-        /* 1433 types/mf-name */ () => seq([leaf("ident")], [0]),
-        /* 1434 types/mf-plain */ () => seq([leaf("mf-name"), colon, ref(1436)], [0, 0, 0]),
-        /* 1435 types/mf-range */ () => seq([alt([seq([leaf("mf-name"), ref(1429), ref(1436)], [0, 0, 0]), seq([ref(1436), ref(1429), leaf("mf-name")], [0, 0, 0]), seq([ref(1436), ref(1432), leaf("mf-name"), ref(1432), ref(1436)], [0, 0, 0, 0, 0]), seq([ref(1436), ref(1431), leaf("mf-name"), ref(1431), ref(1436)], [0, 0, 0, 0, 0])])], [0]),
-        /* 1436 types/mf-value */ () => seq([alt([seq([ref(1511)], [0]), seq([leaf("number")], [0]), seq([leaf("dimension")], [0]), seq([leaf("ident")], [0])])], [0]),
-        /* 1437 types/modern-device-cmyk-syntax */ () => seq([fn("device-cmyk", seq([occ(seq([ref(1243)], [0]), 4, 4), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 1]))], [0]),
-        /* 1438 types/modern-hsl-syntax */ () => seq([fn("hsl", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
-        /* 1439 types/modern-hsla-syntax */ () => seq([fn("hsla", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([ref(1354)], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
-        /* 1440 types/modern-rgb-syntax */ () => seq([fn("rgb", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 1]))], [0]),
-        /* 1441 types/modern-rgba-syntax */ () => seq([fn("rgba", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1188)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 1]))], [0]),
-        /* 1442 types/move-command */ () => seq([kw("move"), ref(1257)], [0, 0]),
-        /* 1443 types/mq-boolean */ () => seq([rng(leaf("integer"), [0, 1, null, true], false)], [0]),
-        /* 1444 types/n-dimension */ () => interpreted,
-        /* 1445 types/name-repeat */ () => seq([fn("repeat", seq([seq([alt([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("auto-fill")], [0])])], [0]), comma$1, rep(seq([leaf("line-names")], [0]), false)], [0, 0, 0]))], [0]),
-        /* 1446 types/named-color */ () => seq([kws(["aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond", "blue", "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue", "cornsilk", "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki", "darkmagenta", "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen", "darkslateblue", "darkslategray", "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite", "forestgreen", "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow", "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender", "lavenderblush", "lawngreen", "lemonchiffon", "lightblue", "lightcoral", "lightcyan", "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey", "lightpink", "lightsalmon", "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue", "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine", "mediumblue", "mediumorchid", "mediumpurple", "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue", "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange", "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred", "papayawhip", "peachpuff", "peru", "pink", "plum", "powderblue", "purple", "rebeccapurple", "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown", "seagreen", "seashell", "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen", "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet", "wheat", "white", "whitesmoke", "yellow", "yellowgreen", "transparent"])], [0]),
-        /* 1447 types/namespace-prefix */ () => seq([leaf("ident")], [0]),
-        /* 1448 types/navigation-condition */ () => seq([alt([seq([kw("not"), ref(1449)], [0, 0]), seq([ref(1449), opt(rep(seq([seq([kw("and"), ref(1449)], [0, 0])], [0]), true))], [0, 1]), seq([ref(1449), opt(rep(seq([seq([kw("or"), ref(1449)], [0, 0])], [0]), true))], [0, 1])])], [0]),
-        /* 1449 types/navigation-in-parens */ () => seq([alt([seq([openParens, ref(1448), closeParens], [0, 0, 0]), seq([openParens, ref(1456), closeParens], [0, 0, 0]), seq([ref(1342)], [0])])], [0]),
-        /* 1450 types/navigation-location */ () => seq([alt([seq([leaf("url")], [0]), seq([seq([alt([seq([ref(1411)], [0]), seq([fndef("url-pattern", ref(1177))], [0])])], [0])], [0])])], [0]),
-        /* 1451 types/navigation-location-between-test */ () => seq([kw("between"), colon, ref(1450), kw("and"), ref(1450)], [0, 0, 0, 0, 0]),
-        /* 1452 types/navigation-location-test */ () => seq([ref(1455), colon, ref(1450)], [0, 0, 0]),
-        /* 1453 types/navigation-phase-keyword */ () => seq([kws(["loading", "ready", "committed"])], [0]),
-        /* 1454 types/navigation-phase-test */ () => seq([kw("phase"), colon, ref(1453)], [0, 0, 0]),
-        /* 1455 types/navigation-relation */ () => seq([kws(["at", "from", "to"])], [0]),
-        /* 1456 types/navigation-test */ () => seq([alt([seq([ref(1452)], [0]), seq([ref(1451)], [0]), seq([ref(1458)], [0]), seq([ref(1454)], [0])])], [0]),
-        /* 1457 types/navigation-type-keyword */ () => seq([kws(["traverse", "back", "forward", "reload"])], [0]),
-        /* 1458 types/navigation-type-test */ () => seq([kw("history"), colon, ref(1457)], [0, 0, 0]),
-        /* 1459 types/ndash-dimension */ () => interpreted,
-        /* 1460 types/ndashdigit-dimension */ () => interpreted,
-        /* 1461 types/ndashdigit-ident */ () => seq([leaf("ident-token")], [0]),
-        /* 1462 types/ns-prefix */ () => seq([opt(seq([alt([seq([leaf("ident-token")], [0]), seq([str("*")], [0])])], [0])), str("|")], [0, 0]),
-        /* 1463 types/number-optional-number */ () => seq([leaf("number"), opt(leaf("number"))], [0, 1]),
-        /* 1464 types/numeric-figure-values */ () => seq([seq([kws(["lining-nums", "oldstyle-nums"])], [0])], [0]),
-        /* 1465 types/numeric-fraction-values */ () => seq([seq([kws(["diagonal-fractions", "stacked-fractions"])], [0])], [0]),
-        /* 1466 types/numeric-spacing-values */ () => seq([seq([kws(["proportional-nums", "tabular-nums"])], [0])], [0]),
-        /* 1467 types/offset-path */ () => seq([alt([seq([fndef("ray", ref(1096))], [0]), seq([leaf("url")], [0]), seq([ref(1224)], [0])])], [0]),
-        /* 1468 types/opacity-value */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]),
-        /* 1469 types/opentype-tag */ () => seq([leaf("string")], [0]),
-        /* 1470 types/outline-line-style */ () => seq([kws(["none", "auto", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"])], [0]),
-        /* 1471 types/overflow-position */ () => seq([kws(["unsafe", "safe"])], [0]),
-        /* 1472 types/page-selector */ () => seq([seq([opt(leaf("ident-token")), opt(rep(seq([ref(1497)], [0]), true))], [1, 1])], [0]),
-        /* 1473 types/page-selector-list */ () => seq([list(seq([ref(1472)], [0]), 0, Infinity, 0)], [0]),
-        /* 1474 types/page-size */ () => seq([kws(["a5", "a4", "a3", "b5", "b4", "jis-b5", "jis-b4", "letter", "legal", "ledger"])], [0]),
-        /* 1475 types/paint */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("color")], [0]), seq([leaf("url"), opt(seq([alt([seq([kw("none")], [0]), seq([leaf("color")], [0])])], [0]))], [0, 1]), seq([kw("context-fill")], [0]), seq([kw("context-stroke")], [0])])], [0]),
-        /* 1476 types/paint-box */ () => seq([alt([seq([ref(1616)], [0]), seq([kw("fill-box")], [0]), seq([kw("stroke-box")], [0])])], [0]),
-        /* 1477 types/palette-identifier */ () => seq([leaf("dashed-ident")], [0]),
-        /* 1478 types/param-spec */ () => seq([alt([seq([kw("color")], [0]), seq([kw("accent-color")], [0]), seq([seq([leaf("dashed-ident"), opt(leaf("css-type"))], [0, 1])], [0])])], [0]),
-        /* 1479 types/pattern-descriptor */ () => seq([kw("pattern"), colon, fndef("url-pattern", ref(1177))], [0, 0, 0]),
-        /* 1480 types/pointer-axis */ () => seq([kws(["block", "inline", "x", "y"])], [0]),
-        /* 1481 types/pointer-source */ () => seq([kws(["root", "nearest", "self"])], [0]),
-        /* 1482 types/points */ () => seq([list(seq([seq([rep(seq([leaf("number")], [0]), false)], [0])], [0]), 0, Infinity, 0)], [0]),
-        /* 1483 types/polar-color-space */ () => seq([kws(["hsl", "hwb", "lch", "oklch"])], [0]),
-        /* 1484 types/position */ () => seq([alt([seq([ref(1488)], [0]), seq([ref(1490)], [0]), seq([ref(1487)], [0])])], [0]),
-        /* 1485 types/position-area */ () => seq([seq([alt([seq([unordered([seq([seq([kws(["left", "center", "right", "span-left", "span-right", "x-start", "x-end", "span-x-start", "span-x-end", "self-x-start", "self-x-end", "span-self-x-start", "span-self-x-end", "span-all"])], [0])], [0]), seq([seq([kws(["top", "center", "bottom", "span-top", "span-bottom", "y-start", "y-end", "span-y-start", "span-y-end", "self-y-start", "self-y-end", "span-self-y-start", "span-self-y-end", "span-all"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["block-start", "center", "block-end", "span-block-start", "span-block-end", "span-all"])], [0])], [0]), seq([seq([kws(["inline-start", "center", "inline-end", "span-inline-start", "span-inline-end", "span-all"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["self-block-start", "center", "self-block-end", "span-self-block-start", "span-self-block-end", "span-all"])], [0])], [0]), seq([seq([kws(["self-inline-start", "center", "self-inline-end", "span-self-inline-start", "span-self-inline-end", "span-all"])], [0])], [0])], [0, 0], false)], [0]), seq([occ(seq([seq([kws(["start", "center", "end", "span-start", "span-end", "span-all"])], [0])], [0]), 1, 2)], [0]), seq([occ(seq([seq([kws(["self-start", "center", "self-end", "span-self-start", "span-self-end", "span-all"])], [0])], [0]), 1, 2)], [0])])], [0])], [0]),
-        /* 1486 types/position-area-query */ () => seq([seq([alt([seq([unordered([seq([seq([kws(["left", "center", "right", "span-left", "span-right", "x-start", "x-end", "span-x-start", "span-x-end", "self-x-start", "self-x-end", "span-self-x-start", "span-self-x-end", "span-all", "any"])], [0])], [0]), seq([seq([kws(["top", "center", "bottom", "span-top", "span-bottom", "y-start", "y-end", "span-y-start", "span-y-end", "self-y-start", "self-y-end", "span-self-y-start", "span-self-y-end", "span-all", "any"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["block-start", "center", "block-end", "span-block-start", "span-block-end", "span-all", "any"])], [0])], [0]), seq([seq([kws(["inline-start", "center", "inline-end", "span-inline-start", "span-inline-end", "span-all", "any"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["self-block-start", "center", "self-block-end", "span-self-block-start", "span-self-block-end", "span-all", "any"])], [0])], [0]), seq([seq([kws(["self-inline-start", "center", "self-inline-end", "span-self-inline-start", "span-self-inline-end", "span-all", "any"])], [0])], [0])], [0, 0], false)], [0]), seq([occ(seq([seq([kws(["start", "center", "end", "span-start", "span-end", "span-all", "any"])], [0])], [0]), 1, 2)], [0]), seq([occ(seq([seq([kws(["self-start", "center", "self-end", "span-self-start", "span-self-end", "span-all", "any"])], [0])], [0]), 1, 2)], [0])])], [0])], [0]),
-        /* 1487 types/position-four */ () => seq([alt([seq([unordered([seq([seq([seq([kws(["left", "right", "x-start", "x-end"])], [0]), leaf("length-percentage")], [0, 0])], [0]), seq([seq([seq([kws(["top", "bottom", "y-start", "y-end"])], [0]), leaf("length-percentage")], [0, 0])], [0])], [0, 0], true)], [0]), seq([unordered([seq([seq([seq([kws(["block-start", "block-end"])], [0]), leaf("length-percentage")], [0, 0])], [0]), seq([seq([seq([kws(["inline-start", "inline-end"])], [0]), leaf("length-percentage")], [0, 0])], [0])], [0, 0], true)], [0]), seq([occ(seq([seq([seq([kws(["start", "end"])], [0]), leaf("length-percentage")], [0, 0])], [0]), 2, 2)], [0])])], [0]),
-        /* 1488 types/position-one */ () => seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("top")], [0]), seq([kw("bottom")], [0]), seq([kw("x-start")], [0]), seq([kw("x-end")], [0]), seq([kw("y-start")], [0]), seq([kw("y-end")], [0]), seq([kw("block-start")], [0]), seq([kw("block-end")], [0]), seq([kw("inline-start")], [0]), seq([kw("inline-end")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
-        /* 1489 types/position-three */ () => seq([alt([seq([unordered([seq([seq([kws(["left", "center", "right"])], [0])], [0]), seq([seq([seq([kws(["top", "bottom"])], [0]), leaf("length-percentage")], [0, 0])], [0])], [0, 0], true)], [0]), seq([unordered([seq([seq([seq([kws(["left", "right"])], [0]), leaf("length-percentage")], [0, 0])], [0]), seq([seq([kws(["top", "center", "bottom"])], [0])], [0])], [0, 0], true)], [0])])], [0]),
-        /* 1490 types/position-two */ () => seq([alt([seq([unordered([seq([seq([kws(["left", "center", "right", "x-start", "x-end"])], [0])], [0]), seq([seq([kws(["top", "center", "bottom", "y-start", "y-end"])], [0])], [0])], [0, 0], true)], [0]), seq([seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("x-start")], [0]), seq([kw("x-end")], [0]), seq([leaf("length-percentage")], [0])])], [0]), seq([alt([seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0]), seq([kw("y-start")], [0]), seq([kw("y-end")], [0]), seq([leaf("length-percentage")], [0])])], [0])], [0, 0]), seq([unordered([seq([seq([kws(["block-start", "center", "block-end"])], [0])], [0]), seq([seq([kws(["inline-start", "center", "inline-end"])], [0])], [0])], [0, 0], true)], [0]), seq([occ(seq([seq([kws(["start", "center", "end"])], [0])], [0]), 2, 2)], [0])])], [0]),
-        /* 1491 types/predefined-rgb */ () => seq([kws(["srgb", "srgb-linear", "display-p3", "display-p3-linear", "a98-rgb", "prophoto-rgb", "rec2020", "rec2100-pq", "rec2100-hlg", "rec2100-linear"])], [0]),
-        /* 1492 types/predefined-rgb-params */ () => seq([ref(1491), occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), 3, 3)], [0, 0]),
-        /* 1493 types/progress-source */ () => seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([leaf("dimension")], [0]), seq([ref(162)], [0])])], [0]),
-        /* 1494 types/pseudo-class-selector */ () => seq([alt([seq([colon, leaf("ident-token")], [0, 0]), seq([colon, leaf("function-token"), leaf("any-value"), closeParens], [0, 0, 0, 0])])], [0]),
-        /* 1495 types/pseudo-compound-selector */ () => seq([ref(1496), opt(rep(seq([ref(1494)], [0]), true))], [0, 1]),
-        /* 1496 types/pseudo-element-selector */ () => seq([alt([seq([colon, ref(1494)], [0, 0]), seq([ref(1389)], [0])])], [0]),
-        /* 1497 types/pseudo-page */ () => seq([colon, seq([kws(["left", "right", "first", "blank"])], [0])], [0, 0]),
-        /* 1498 types/pt-class-selector */ () => seq([rep(seq([seq([str("."), leaf("custom-ident")], [0, 0])], [0]), false)], [0]),
-        /* 1499 types/pt-name-and-class-selector */ () => seq([alt([seq([ref(1500), opt(ref(1498))], [0, 1]), seq([ref(1498)], [0])])], [0]),
-        /* 1500 types/pt-name-selector */ () => seq([alt([seq([str("*")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
-        /* 1501 types/query-in-parens */ () => seq([alt([seq([openParens, ref(1273), closeParens], [0, 0, 0]), seq([openParens, leaf("size-feature"), closeParens], [0, 0, 0]), seq([fn("style", seq([ref(1569)], [0]))], [0]), seq([fn("scroll-state", seq([ref(1534)], [0]))], [0]), seq([ref(1342)], [0])])], [0]),
-        /* 1502 types/quote */ () => seq([kws(["open-quote", "close-quote", "no-open-quote", "no-close-quote"])], [0]),
-        /* 1503 types/radial-extent */ () => seq([kws(["closest-corner", "closest-side", "farthest-corner", "farthest-side"])], [0]),
-        /* 1504 types/radial-gradient-syntax */ () => seq([optGroup(seq([seq([unordered([seq([seq([opt(seq([unordered([seq([ref(1505)], [0]), seq([ref(1506)], [0])], [0, 0], false)], [0])), opt(seq([kw("at"), ref(1484)], [0, 0]))], [1, 1])], [1]), seq([ref(1248)], [0])], [1, 0], false)], [0]), comma$1], [0, 0])), ref(1253)], [0, 0]),
-        /* 1505 types/radial-shape */ () => seq([kws(["circle", "ellipse"])], [0]),
-        /* 1506 types/radial-size */ () => seq([alt([seq([ref(1503)], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 2, 2)], [0])])], [0]),
-        /* 1507 types/random-cache-key */ () => seq([unordered([seq([leaf("dashed-ident")], [0]), seq([kw("element-scoped")], [0]), seq([seq([alt([seq([kw("property-scoped")], [0]), seq([kw("property-index-scoped")], [0]), seq([ref(1510)], [0])])], [0])], [0])], [0, 0, 0], false)], [0]),
-        /* 1508 types/random-item-args */ () => seq([fn("random-item", seq([leaf("declaration-value"), comma$1, list(seq([seq([opt(leaf("declaration-value"))], [1])], [1]), 0, Infinity, 0)], [0, 0, 1]))], [0]),
-        /* 1509 types/random-key */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1507)], [0]), seq([kw("fixed"), rng(leaf("number"), [0, 1, null, true], false)], [0, 0])])], [0]),
-        /* 1510 types/random-ua-ident */ () => seq([leaf("custom-ident")], [0]),
-        /* 1511 types/ratio */ () => seq([rng(leaf("number"), [0, Infinity, null, true], false), opt(seq([slash, rng(leaf("number"), [0, Infinity, null, true], false)], [0, 0]))], [0, 1]),
-        /* 1512 types/ray-size */ () => seq([alt([seq([ref(1503)], [0]), seq([kw("sides")], [0])])], [0]),
-        /* 1513 types/rectangular-color-space */ () => seq([alt([seq([kw("srgb")], [0]), seq([kw("srgb-linear")], [0]), seq([kw("display-p3")], [0]), seq([kw("display-p3-linear")], [0]), seq([kw("a98-rgb")], [0]), seq([kw("prophoto-rgb")], [0]), seq([kw("rec2020")], [0]), seq([kw("lab")], [0]), seq([kw("oklab")], [0]), seq([ref(1620)], [0])])], [0]),
-        /* 1514 types/referrer-policy-modifier */ () => seq([fn("referrer-policy", seq([kws(["no-referrer", "no-referrer-when-downgrade", "same-origin", "origin", "strict-origin", "origin-when-cross-origin", "strict-origin-when-cross-origin", "unsafe-url"])], [0]))], [0]),
-        /* 1515 types/relative-control-point */ () => seq([ref(1283), opt(seq([kw("from"), seq([kws(["start", "end", "origin"])], [0])], [0, 0]))], [0, 1]),
-        /* 1516 types/relative-real-selector */ () => seq([opt(ref(1256)), ref(1261)], [0, 0]),
-        /* 1517 types/relative-real-selector-list */ () => seq([list(seq([ref(1516)], [0]), 0, Infinity, 0)], [0]),
-        /* 1518 types/relative-selector */ () => seq([opt(ref(1256)), leaf("complex-selector")], [0, 0]),
-        /* 1519 types/relative-selector-list */ () => seq([list(seq([ref(1518)], [0]), 0, Infinity, 0)], [0]),
-        /* 1520 types/relative-size */ () => seq([seq([kws(["larger", "smaller"])], [0])], [0]),
-        /* 1521 types/repeat-line-color */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, list(seq([seq([leaf("color")], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1522 types/repeat-line-style */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, list(seq([seq([ref(1400)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1523 types/repeat-line-width */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, list(seq([seq([ref(1403)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
-        /* 1524 types/repeat-style */ () => seq([alt([seq([kw("repeat-x")], [0]), seq([kw("repeat-y")], [0]), seq([kw("repeat-block")], [0]), seq([kw("repeat-inline")], [0]), seq([occ(seq([ref(1525)], [0]), 1, 2)], [0])])], [0]),
-        /* 1525 types/repetition */ () => seq([kws(["repeat", "space", "round", "no-repeat"])], [0]),
-        /* 1526 types/request-url-modifier */ () => seq([alt([seq([ref(1289)], [0]), seq([ref(1377)], [0]), seq([ref(1514)], [0])])], [0]),
-        /* 1527 types/reversed-counter-name */ () => seq([fn("reversed", seq([leaf("counter-name")], [0]))], [0]),
-        /* 1528 types/rounding-strategy */ () => seq([kws(["nearest", "up", "down", "to-zero", "line-width"])], [0]),
-        /* 1529 types/scope-boundaries */ () => seq([seq([opt(seq([openParens, ref(1531), closeParens], [0, 0, 0])), opt(seq([kw("to"), openParens, ref(1530), closeParens], [0, 0, 0, 0]))], [1, 1])], [0]),
-        /* 1530 types/scope-end */ () => seq([ref(1536)], [0]),
-        /* 1531 types/scope-start */ () => seq([ref(1536)], [0]),
-        /* 1532 types/scroll-button-direction */ () => seq([kws(["up", "down", "left", "right", "block-start", "block-end", "inline-start", "inline-end", "prev", "next"])], [0]),
-        /* 1533 types/scroll-state-in-parens */ () => seq([alt([seq([openParens, ref(1534), closeParens], [0, 0, 0]), seq([openParens, ref(1125), closeParens], [0, 0, 0]), seq([ref(1342)], [0])])], [0]),
-        /* 1534 types/scroll-state-query */ () => seq([alt([seq([kw("not"), ref(1533)], [0, 0]), seq([ref(1533), seq([alt([seq([opt(rep(seq([seq([kw("and"), ref(1533)], [0, 0])], [0]), true))], [1]), seq([opt(rep(seq([seq([kw("or"), ref(1533)], [0, 0])], [0]), true))], [1])])], [1])], [0, 1]), seq([ref(1125)], [0])])], [0]),
-        /* 1535 types/scroller */ () => seq([kws(["root", "nearest", "self"])], [0]),
-        /* 1536 types/selector-list */ () => seq([leaf("complex-selector-list")], [0]),
-        /* 1537 types/self-position */ () => seq([kws(["center", "start", "end", "self-start", "self-end", "flow-start", "flow-end", "flex-start", "flex-end"])], [0]),
-        /* 1538 types/shadow */ () => seq([unordered([seq([opt(leaf("color"))], [1]), seq([seq([occ(seq([leaf("length")], [0]), 2, 2), opt(seq([rng(leaf("length"), [0, Infinity, null, true], false), opt(leaf("length"))], [0, 1]))], [0, 1])], [0]), seq([opt(kw("inset"))], [1])], [1, 0, 1], true)], [0]),
-        /* 1539 types/shape */ () => seq([fn("rect", seq([ref(1166), comma$1, ref(1109), comma$1, ref(972), comma$1, ref(1059)], [0, 0, 0, 0, 0, 0, 0]))], [0]),
-        /* 1540 types/shape-box */ () => seq([alt([seq([ref(1616)], [0]), seq([kw("margin-box")], [0]), seq([kw("half-border-box")], [0])])], [0]),
-        /* 1541 types/shape-command */ () => seq([alt([seq([ref(1442)], [0]), seq([ref(1397)], [0]), seq([kw("close")], [0]), seq([ref(1353)], [0]), seq([ref(1614)], [0]), seq([ref(1294)], [0]), seq([ref(1557)], [0]), seq([ref(1200)], [0])])], [0]),
-        /* 1542 types/side-or-corner */ () => seq([unordered([seq([seq([kws(["left", "right"])], [0])], [0]), seq([seq([kws(["top", "bottom"])], [0])], [0])], [0, 0], false)], [0]),
-        /* 1543 types/signed-integer */ () => interpreted,
-        /* 1544 types/signless-integer */ () => interpreted,
-        /* 1545 types/simple-selector */ () => seq([alt([seq([leaf("type-selector")], [0]), seq([leaf("subclass-selector")], [0])])], [0]),
-        /* 1546 types/simple-selector-list */ () => seq([list(seq([ref(1545)], [0]), 0, Infinity, 0)], [0]),
-        /* 1547 types/single-animation */ () => seq([unordered([seq([ref(153)], [0]), seq([ref(1310)], [0]), seq([ref(151)], [0]), seq([ref(1551)], [0]), seq([ref(1549)], [0]), seq([ref(1550)], [0]), seq([ref(1552)], [0]), seq([seq([alt([seq([kw("none")], [0]), seq([ref(1381)], [0])])], [0])], [0]), seq([ref(1553)], [0])], [0, 0, 0, 0, 0, 0, 0, 0, 0], false)], [0]),
-        /* 1548 types/single-animation-composition */ () => seq([kws(["replace", "add", "accumulate"])], [0]),
-        /* 1549 types/single-animation-direction */ () => seq([kws(["normal", "reverse", "alternate", "alternate-reverse"])], [0]),
-        /* 1550 types/single-animation-fill-mode */ () => seq([kws(["none", "forwards", "backwards", "both"])], [0]),
-        /* 1551 types/single-animation-iteration-count */ () => seq([alt([seq([kw("infinite")], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0])])], [0]),
-        /* 1552 types/single-animation-play-state */ () => seq([kws(["running", "paused"])], [0]),
-        /* 1553 types/single-animation-timeline */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0]), seq([fndef("scroll", ref(1123))], [0]), seq([fndef("view", ref(1180))], [0])])], [0]),
-        /* 1554 types/single-transition */ () => seq([unordered([seq([seq([alt([seq([kw("none")], [0]), seq([ref(1555)], [0])])], [0])], [0]), seq([leaf("time")], [0]), seq([ref(1310)], [0]), seq([leaf("time")], [0]), seq([ref(1607)], [0])], [0, 0, 0, 0, 0], false)], [0]),
-        /* 1555 types/single-transition-property */ () => seq([alt([seq([kw("all")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
-        /* 1556 types/slash-separated-border-radius-syntax */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false), opt(seq([slash, rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0, 0]))], [0, 1]),
-        /* 1557 types/smooth-command */ () => seq([kw("smooth"), seq([alt([seq([seq([kw("to"), ref(1484), opt(seq([kw("with"), ref(1281)], [0, 0]))], [0, 0, 1])], [0]), seq([seq([kw("by"), ref(1283), opt(seq([kw("with"), ref(1515)], [0, 0]))], [0, 0, 1])], [0])])], [0])], [0, 0]),
-        /* 1558 types/source-size */ () => seq([ref(1419), ref(1560)], [0, 0]),
-        /* 1559 types/source-size-list */ () => seq([alt([seq([kw("auto")], [0]), seq([opt(seq([kw("auto"), comma$1], [0, 0])), opt(seq([list(seq([ref(1558)], [0]), 0, Infinity, 0), comma$1], [0, 0])), ref(1560)], [0, 0, 0])])], [0]),
-        /* 1560 types/source-size-value */ () => seq([leaf("length")], [0]),
-        /* 1561 types/spacing-trim */ () => seq([alt([seq([unordered([seq([seq([kws(["trim-start", "space-start", "space-first"])], [0])], [0]), seq([seq([kws(["trim-adjacent", "space-adjacent"])], [0])], [0]), seq([seq([kws(["trim-end", "space-end", "allow-end"])], [0])], [0])], [0, 0, 0], false)], [0]), seq([kw("trim-both")], [0]), seq([kw("space-all")], [0]), seq([kw("trim-all")], [0])])], [0]),
-        /* 1562 types/spread-shadow */ () => seq([unordered([seq([opt(ref(296))], [1]), seq([seq([seq([alt([seq([kw("none")], [0]), seq([occ(seq([leaf("length")], [0]), 2, 2)], [0])])], [0]), opt(seq([ref(295), opt(ref(299))], [0, 1]))], [0, 1])], [0]), seq([opt(ref(298))], [1])], [1, 0, 1], true)], [0]),
-        /* 1563 types/step-easing-function */ () => seq([alt([seq([kw("step-start")], [0]), seq([kw("step-end")], [0]), seq([fndef("steps", ref(1148))], [0])])], [0]),
-        /* 1564 types/step-position */ () => seq([kws(["jump-start", "jump-end", "jump-none", "jump-both", "start", "end"])], [0]),
-        /* 1565 types/style-feature */ () => seq([alt([seq([ref(1567)], [0]), seq([ref(1566)], [0]), seq([ref(1570)], [0])])], [0]),
-        /* 1566 types/style-feature-boolean */ () => seq([ref(1152)], [0]),
-        /* 1567 types/style-feature-plain */ () => interpreted,
-        /* 1568 types/style-in-parens */ () => seq([alt([seq([openParens, ref(1569), closeParens], [0, 0, 0]), seq([openParens, leaf("style-feature"), closeParens], [0, 0, 0]), seq([ref(1342)], [0])])], [0]),
-        /* 1569 types/style-query */ () => seq([alt([seq([kw("not"), ref(1568)], [0, 0]), seq([ref(1568), seq([alt([seq([opt(rep(seq([seq([kw("and"), ref(1568)], [0, 0])], [0]), true))], [1]), seq([opt(rep(seq([seq([kw("or"), ref(1568)], [0, 0])], [0]), true))], [1])])], [1])], [0, 1]), seq([leaf("style-feature")], [0])])], [0]),
-        /* 1570 types/style-range */ () => seq([alt([seq([ref(1571), ref(1429), ref(1571)], [0, 0, 0]), seq([ref(1571), ref(1432), ref(1571), ref(1432), ref(1571)], [0, 0, 0, 0, 0]), seq([ref(1571), ref(1431), ref(1571), ref(1431), ref(1571)], [0, 0, 0, 0, 0])])], [0]),
-        /* 1571 types/style-range-value */ () => interpreted,
-        /* 1572 types/subclass-selector */ () => seq([alt([seq([ref(1356)], [0]), seq([ref(1241)], [0]), seq([leaf("attribute-selector")], [0]), seq([ref(1494)], [0])])], [0]),
-        /* 1573 types/supports-at-rule-fn */ () => interpreted,
-        /* 1574 types/supports-condition */ () => seq([alt([seq([kw("not"), ref(1581)], [0, 0]), seq([ref(1581), opt(rep(seq([seq([kw("and"), ref(1581)], [0, 0])], [0]), true))], [0, 1]), seq([ref(1581), opt(rep(seq([seq([kw("or"), ref(1581)], [0, 0])], [0]), true))], [0, 1])])], [0]),
-        /* 1575 types/supports-decl */ () => seq([openParens, seq([alt([seq([ref(1000)], [0]), seq([ref(1155)], [0])])], [0]), closeParens], [0, 0, 0]),
-        /* 1576 types/supports-env-fn */ () => seq([fn("env", seq([leaf("ident")], [0]))], [0]),
-        /* 1577 types/supports-feature */ () => seq([alt([seq([ref(1583)], [0]), seq([ref(1579)], [0]), seq([ref(1578)], [0]), seq([ref(1573)], [0]), seq([ref(1582)], [0]), seq([ref(1576)], [0]), seq([ref(1575)], [0])])], [0]),
-        /* 1578 types/supports-font-format-fn */ () => seq([fn("font-format", seq([ref(1327)], [0]))], [0]),
-        /* 1579 types/supports-font-tech-fn */ () => seq([fn("font-tech", seq([ref(1329)], [0]))], [0]),
-        /* 1580 types/supports-import-condition */ () => seq([fn("supports", seq([seq([alt([seq([ref(1574)], [0]), seq([ref(1000)], [0])])], [0])], [0]))], [0]),
-        /* 1581 types/supports-in-parens */ () => seq([alt([seq([openParens, ref(1574), closeParens], [0, 0, 0]), seq([ref(1577)], [0]), seq([ref(1342)], [0])])], [0]),
-        /* 1582 types/supports-named-feature-fn */ () => seq([fn("named-feature", seq([leaf("ident")], [0]))], [0]),
-        /* 1583 types/supports-selector-fn */ () => seq([fn("selector", seq([leaf("complex-selector")], [0]))], [0]),
-        /* 1584 types/svg-paint */ () => seq([alt([seq([kw("child")], [0]), seq([fn("child", seq([leaf("integer")], [0]))], [0])])], [0]),
-        /* 1585 types/symbol */ () => seq([alt([seq([leaf("string")], [0]), seq([ref(1364)], [0]), seq([leaf("custom-ident")], [0])])], [0]),
-        /* 1586 types/symbolic-glyph */ () => seq([kws(["disc", "circle", "square", "disclosure-open", "disclosure-closed"])], [0]),
-        /* 1587 types/symbols-type */ () => seq([kws(["cyclic", "numeric", "alphabetic", "symbolic", "fixed"])], [0]),
-        /* 1588 types/syntax */ () => seq([alt([seq([str("*")], [0]), seq([ref(1590), opt(rep(seq([seq([ref(1589), ref(1590)], [0, 0])], [0]), true))], [0, 1]), seq([ref(1593)], [0])])], [0]),
-        /* 1589 types/syntax-combinator */ () => seq([str("|")], [0]),
-        /* 1590 types/syntax-component */ () => seq([alt([seq([ref(1592), opt(ref(1591))], [0, 1]), seq([str("<"), kw("transform-list"), str(">")], [0, 0, 0])])], [0]),
-        /* 1591 types/syntax-multiplier */ () => seq([seq([alt([seq([str("#")], [0]), seq([str("+")], [0])])], [0])], [0]),
-        /* 1592 types/syntax-single-component */ () => seq([alt([seq([str("<"), ref(1594), str(">")], [0, 0, 0]), seq([leaf("ident")], [0])])], [0]),
-        /* 1593 types/syntax-string */ () => seq([leaf("string")], [0]),
-        /* 1594 types/syntax-type-name */ () => seq([kws(["angle", "color", "custom-ident", "image", "integer", "length", "length-percentage", "number", "percentage", "resolution", "string", "time", "url", "transform-function"])], [0]),
-        /* 1595 types/system-color */ () => seq([alt([seq([kw("accentcolor")], [0]), seq([kw("accentcolortext")], [0]), seq([kw("activetext")], [0]), seq([kw("buttonborder")], [0]), seq([kw("buttonface")], [0]), seq([kw("buttontext")], [0]), seq([kw("canvas")], [0]), seq([kw("canvastext")], [0]), seq([kw("field")], [0]), seq([kw("fieldtext")], [0]), seq([kw("graytext")], [0]), seq([kw("highlight")], [0]), seq([kw("highlighttext")], [0]), seq([kw("linktext")], [0]), seq([kw("mark")], [0]), seq([kw("marktext")], [0]), seq([kw("selecteditem")], [0]), seq([kw("selecteditemtext")], [0]), seq([kw("visitedtext")], [0]), seq([ref(1302)], [0])])], [0]),
-        /* 1596 types/system-font-family-name */ () => seq([kws(["caption", "icon", "menu", "message-box", "small-caption", "status-bar"])], [0]),
-        /* 1597 types/target */ () => seq([alt([seq([fndef("target-counter", ref(1160))], [0]), seq([fndef("target-counters", ref(1161))], [0]), seq([fndef("target-text", ref(1163))], [0])])], [0]),
-        /* 1598 types/target-contrast */ () => seq([ref(1617)], [0]),
-        /* 1599 types/text-edge */ () => seq([alt([seq([seq([kws(["text", "ideographic", "ideographic-ink"])], [0])], [0]), seq([seq([kws(["text", "ideographic", "ideographic-ink", "cap", "ex"])], [0]), seq([kws(["text", "ideographic", "ideographic-ink", "alphabetic"])], [0])], [0, 0])])], [0]),
-        /* 1600 types/time-percentage */ () => seq([seq([alt([seq([leaf("time")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]),
-        /* 1601 types/track-breadth */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("flex"), [0, Infinity, null, true], false)], [0]), seq([kw("min-content")], [0]), seq([kw("max-content")], [0]), seq([kw("auto")], [0]), seq([ref(950)], [0])])], [0]),
-        /* 1602 types/track-list */ () => seq([rep(seq([seq([opt(leaf("line-names")), seq([alt([seq([ref(1604)], [0]), seq([ref(1603)], [0])])], [0])], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 1]),
-        /* 1603 types/track-repeat */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, rep(seq([seq([opt(leaf("line-names")), ref(1604)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 0, 0, 1]))], [0]),
-        /* 1604 types/track-size */ () => seq([alt([seq([ref(1601)], [0]), seq([fn("minmax", seq([ref(1370), comma$1, ref(1601)], [0, 0, 0]))], [0]), seq([fn("fit-content", seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]))], [0])])], [0]),
-        /* 1605 types/transform-function */ () => seq([alt([seq([fndef("scale3d", ref(1119))], [0]), seq([fndef("scale", ref(1118))], [0]), seq([fndef("scalex", ref(1120))], [0]), seq([fndef("scaley", ref(1121))], [0]), seq([fndef("scalez", ref(1122))], [0]), seq([fndef("translate3d", ref(1170))], [0]), seq([fndef("translate", ref(1169))], [0]), seq([fndef("translatex", ref(1171))], [0]), seq([fndef("translatey", ref(1172))], [0]), seq([fndef("translatez", ref(1173))], [0]), seq([fndef("rotate3d", ref(1111))], [0]), seq([fndef("rotate", ref(1110))], [0]), seq([fndef("rotatex", ref(1112))], [0]), seq([fndef("rotatey", ref(1113))], [0]), seq([fndef("rotatez", ref(1114))], [0]), seq([fndef("skew", ref(1141))], [0]), seq([fndef("skewx", ref(1142))], [0]), seq([fndef("skewy", ref(1143))], [0]), seq([fndef("matrix3d", ref(1066))], [0]), seq([fndef("matrix", ref(1065))], [0]), seq([fndef("perspective", ref(1084))], [0])])], [0]),
-        /* 1606 types/transform-list */ () => seq([rep(seq([ref(1605)], [0]), false)], [0]),
-        /* 1607 types/transition-behavior-value */ () => seq([kws(["normal", "allow-discrete"])], [0]),
-        /* 1608 types/try-size */ () => seq([kws(["most-width", "most-height", "most-block-size", "most-inline-size"])], [0]),
-        /* 1609 types/try-tactic */ () => seq([unordered([seq([kw("flip-block")], [0]), seq([kw("flip-inline")], [0]), seq([kw("flip-start")], [0]), seq([kw("flip-x")], [0]), seq([kw("flip-y")], [0])], [0, 0, 0, 0, 0], false)], [0]),
-        /* 1610 types/type */ () => seq([str("<"), seq([kws(["number", "string"])], [0]), str(">")], [0, 0, 0]),
-        /* 1611 types/type-selector */ () => seq([alt([seq([leaf("wq-name")], [0]), seq([opt(ref(1462)), str("*")], [0, 0])])], [0]),
-        /* 1612 types/url */ () => seq([alt([seq([fndef("url", ref(1175))], [0]), seq([fndef("src", ref(1147))], [0])])], [0]),
-        /* 1613 types/var-args */ () => seq([fn("var", seq([leaf("declaration-value"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
-        /* 1614 types/vertical-line-command */ () => seq([kw("vline"), seq([alt([seq([kw("to"), seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0]), seq([kw("y-start")], [0]), seq([kw("y-end")], [0])])], [0])], [0, 0]), seq([kw("by"), leaf("length-percentage")], [0, 0])])], [0])], [0, 0]),
-        /* 1615 types/view-transition-type */ () => seq([leaf("custom-ident")], [0]),
-        /* 1616 types/visual-box */ () => seq([kws(["content-box", "padding-box", "border-box"])], [0]),
-        /* 1617 types/wcag2 */ () => seq([alt([seq([kw("wcag2")], [0]), seq([fn("wcag2", seq([seq([alt([seq([leaf("number")], [0]), seq([unordered([seq([seq([kws(["aa", "aaa"])], [0])], [0]), seq([opt(kw("large"))], [1])], [0, 1], true)], [0])])], [0])], [0]))], [0])])], [0]),
-        /* 1618 types/wq-name */ () => seq([opt(ref(1462)), leaf("ident-token")], [0, 0]),
-        /* 1619 types/xyz-params */ () => seq([ref(1620), occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), 3, 3)], [0, 0]),
-        /* 1620 types/xyz-space */ () => seq([kws(["xyz", "xyz-d50", "xyz-d65"])], [0]),
+        /* 1068 syntaxes/media() */ () => seq([fn("media", seq([seq([alt([seq([ref(1441)], [0]), seq([ref(1435)], [0]), seq([ref(1442)], [0])])], [0])], [0]))], [0]),
+        /* 1069 syntaxes/media-query-list */ () => seq([list(seq([ref(1429)], [0]), 0, Infinity, 0)], [0]),
+        /* 1070 syntaxes/mesh-gradient() */ () => interpreted,
+        /* 1071 syntaxes/min() */ () => seq([fn("min", seq([list(seq([leaf("calc-sum")], [0]), 0, Infinity, 0)], [0]))], [0]),
+        /* 1072 syntaxes/minmax() */ () => seq([fn("minmax", seq([kw("min"), comma$1, kw("max")], [0, 0, 0]))], [0]),
+        /* 1073 syntaxes/mod() */ () => seq([fn("mod", seq([leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
+        /* 1074 syntaxes/named-feature() */ () => seq([fn("named-feature", seq([leaf("ident")], [0]))], [0]),
+        /* 1075 syntaxes/number-one-or-greater */ () => seq([rng(leaf("number"), [1, Infinity, null, true], false)], [0]),
+        /* 1076 syntaxes/number-zero-one */ () => seq([rng(leaf("number"), [0, 1, null, true], false)], [0]),
+        /* 1077 syntaxes/oklab() */ () => seq([alt([seq([fn("oklab", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("oklab", seq([kw("from"), leaf("color"), occ(seq([ref(1101)], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 1]))], [0])])], [0]),
+        /* 1078 syntaxes/oklch() */ () => seq([alt([seq([fn("oklch", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]), seq([fn("oklch", seq([kw("from"), leaf("color"), occ(seq([ref(1102)], [0]), 2, 2), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0]), seq([kw("l")], [0]), seq([kw("c")], [0]), seq([kw("h")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0])])], [0]),
+        /* 1079 syntaxes/opacity() */ () => seq([fn("opacity", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
+        /* 1080 syntaxes/outline-radius */ () => seq([alt([seq([leaf("length")], [0]), seq([leaf("percentage")], [0])])], [0]),
+        /* 1081 syntaxes/paint() */ () => seq([fn("paint", seq([leaf("ident"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
+        /* 1082 syntaxes/palette-mix() */ () => seq([fn("palette-mix", seq([optGroup(seq([ref(1250), comma$1], [0, 0])), list(seq([seq([unordered([seq([ref(447)], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], true)], [1])], [0, 1], true)], [0])], [0]), 0, Infinity, 0)], [0, 0]))], [0]),
+        /* 1083 syntaxes/param() */ () => seq([fn("param", seq([ref(1485), opt(seq([str(":"), opt(leaf("declaration-value"))], [0, 1]))], [0, 1]))], [0]),
+        /* 1084 syntaxes/path() */ () => seq([fn("path", seq([optGroup(seq([ref(421), comma$1], [0, 0])), leaf("string")], [0, 0]))], [0]),
+        /* 1085 syntaxes/perspective() */ () => seq([fn("perspective", seq([seq([alt([seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([kw("none")], [0])])], [0])], [0]))], [0]),
+        /* 1086 syntaxes/pointer() */ () => seq([fn("pointer", seq([opt(seq([unordered([seq([ref(1488)], [0]), seq([ref(1487)], [0])], [0, 0], false)], [0]))], [1]))], [0]),
+        /* 1087 syntaxes/pointerdown() */ () => seq([fn("pointerdown", empty$1)], [0]),
+        /* 1088 syntaxes/pointerenter() */ () => seq([fn("pointerenter", empty$1)], [0]),
+        /* 1089 syntaxes/pointerleave() */ () => seq([fn("pointerleave", empty$1)], [0]),
+        /* 1090 syntaxes/pointerup() */ () => seq([fn("pointerup", empty$1)], [0]),
+        /* 1091 syntaxes/polygon() */ () => seq([fn("polygon", seq([opt(ref(421)), optGroup(seq([seq([kw("round"), leaf("length")], [0, 0]), comma$1], [0, 0])), list(seq([seq([leaf("length-percentage"), leaf("length-percentage")], [0, 0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 1092 syntaxes/pow() */ () => seq([fn("pow", seq([leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
+        /* 1093 syntaxes/progress() */ () => seq([fn("progress", seq([opt(kw("no-clamp")), leaf("calc-sum"), comma$1, leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0, 0, 0, 0]))], [0]),
+        /* 1094 syntaxes/radial-gradient() */ () => seq([fn("radial-gradient", seq([seq([ref(1511)], [0])], [0]))], [0]),
+        /* 1095 syntaxes/random() */ () => seq([fn("random", seq([optGroup(seq([ref(1516), comma$1], [0, 0])), leaf("calc-sum"), comma$1, leaf("calc-sum"), optGroup(seq([comma$1, leaf("calc-sum")], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
+        /* 1096 syntaxes/random-item() */ () => seq([fn("random-item", seq([ref(1516), comma$1, list(seq([seq([opt(leaf("declaration-value"))], [1])], [1]), 0, Infinity, 0)], [0, 0, 1]))], [0]),
+        /* 1097 syntaxes/ray() */ () => seq([fn("ray", seq([unordered([seq([leaf("angle")], [0]), seq([opt(ref(1519))], [1]), seq([opt(kw("contain"))], [1]), seq([opt(seq([kw("at"), ref(1491)], [0, 0]))], [1])], [0, 1, 1, 1], true)], [0]))], [0]),
+        /* 1098 syntaxes/rect() */ () => seq([fn("rect", seq([occ(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("auto")], [0])])], [0])], [0]), 4, 4), opt(seq([kw("round"), ref(262)], [0, 0]))], [0, 1]))], [0]),
+        /* 1099 syntaxes/relative-hsl-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("h")], [0]), seq([kw("s")], [0]), seq([kw("l")], [0]), seq([kw("alpha")], [0])])], [0]),
+        /* 1100 syntaxes/relative-hwb-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("h")], [0]), seq([kw("w")], [0]), seq([kw("b")], [0]), seq([kw("alpha")], [0])])], [0]),
+        /* 1101 syntaxes/relative-lab-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("l")], [0]), seq([kw("a")], [0]), seq([kw("b")], [0]), seq([kw("alpha")], [0])])], [0]),
+        /* 1102 syntaxes/relative-lch-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("l")], [0]), seq([kw("c")], [0]), seq([kw("h")], [0]), seq([kw("alpha")], [0])])], [0]),
+        /* 1103 syntaxes/relative-rgb-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0]), seq([kw("r")], [0]), seq([kw("g")], [0]), seq([kw("b")], [0]), seq([kw("alpha")], [0])])], [0]),
+        /* 1104 syntaxes/rem() */ () => seq([fn("rem", seq([leaf("calc-sum"), comma$1, leaf("calc-sum")], [0, 0, 0]))], [0]),
+        /* 1105 syntaxes/repeating-conic-gradient() */ () => seq([fn("repeating-conic-gradient", seq([seq([ref(1272)], [0])], [0]))], [0]),
+        /* 1106 syntaxes/repeating-linear-gradient() */ () => seq([fn("repeating-linear-gradient", seq([seq([ref(1412)], [0])], [0]))], [0]),
+        /* 1107 syntaxes/repeating-radial-gradient() */ () => seq([fn("repeating-radial-gradient", seq([seq([ref(1511)], [0])], [0]))], [0]),
+        /* 1108 syntaxes/rgb() */ () => seq([alt([seq([seq([alt([seq([ref(1393)], [0]), seq([ref(1447)], [0])])], [0])], [0]), seq([fn("rgb", seq([kw("from"), leaf("color"), occ(seq([ref(1103)], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 1]))], [0])])], [0]),
+        /* 1109 syntaxes/rgba() */ () => seq([alt([seq([seq([alt([seq([ref(1394)], [0]), seq([ref(1448)], [0])])], [0])], [0]), seq([fn("rgba", seq([kw("from"), leaf("color"), occ(seq([ref(1103)], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 1]))], [0])])], [0]),
+        /* 1110 syntaxes/right */ () => seq([alt([seq([leaf("length")], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 1111 syntaxes/rotate() */ () => seq([fn("rotate", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
+        /* 1112 syntaxes/rotate3d() */ () => seq([fn("rotate3d", seq([leaf("number"), comma$1, leaf("number"), comma$1, leaf("number"), comma$1, seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0, 0, 0, 0, 0, 0, 0]))], [0]),
+        /* 1113 syntaxes/rotateX() */ () => seq([fn("rotatex", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
+        /* 1114 syntaxes/rotateY() */ () => seq([fn("rotatey", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
+        /* 1115 syntaxes/rotateZ() */ () => seq([fn("rotatez", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
+        /* 1116 syntaxes/round() */ () => seq([fn("round", seq([opt(ref(1535)), comma$1, leaf("calc-sum"), optGroup(seq([comma$1, leaf("calc-sum")], [0, 0]))], [0, 0, 0, 1]))], [0]),
+        /* 1117 syntaxes/running() */ () => seq([fn("running", seq([leaf("custom-ident")], [0]))], [0]),
+        /* 1118 syntaxes/saturate() */ () => seq([fn("saturate", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
+        /* 1119 syntaxes/scale() */ () => seq([fn("scale", seq([list(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 1, 2, 0)], [0]))], [0]),
+        /* 1120 syntaxes/scale3d() */ () => seq([fn("scale3d", seq([list(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 3, 3, 0)], [0]))], [0]),
+        /* 1121 syntaxes/scaleX() */ () => seq([fn("scalex", seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]))], [0]),
+        /* 1122 syntaxes/scaleY() */ () => seq([fn("scaley", seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]))], [0]),
+        /* 1123 syntaxes/scaleZ() */ () => seq([fn("scalez", seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]))], [0]),
+        /* 1124 syntaxes/scroll() */ () => seq([fn("scroll", seq([opt(seq([unordered([seq([ref(1542)], [0]), seq([ref(1222)], [0])], [0, 0], false)], [0]))], [1]))], [0]),
+        /* 1125 syntaxes/scroll-state() */ () => seq([fn("scroll-state", seq([ref(1541)], [0]))], [0]),
+        /* 1126 syntaxes/scroll-state-feature */ () => seq([alt([seq([ref(1128)], [0]), seq([ref(1127)], [0])])], [0]),
+        /* 1127 syntaxes/scroll-state-feature-boolean */ () => seq([kws(["stuck", "snapped", "scrollable", "scrolled"])], [0]),
+        /* 1128 syntaxes/scroll-state-feature-plain */ () => seq([alt([seq([ref(1132)], [0]), seq([ref(1131)], [0]), seq([ref(1129)], [0]), seq([ref(1130)], [0])])], [0]),
+        /* 1129 syntaxes/scroll-state-feature-scrollable */ () => seq([kw("scrollable"), colon, seq([kws(["none", "top", "right", "bottom", "left", "block-start", "inline-start", "block-end", "inline-end", "x", "y", "block", "inline"])], [0])], [0, 0, 0]),
+        /* 1130 syntaxes/scroll-state-feature-scrolled */ () => seq([kw("scrolled"), colon, seq([kws(["none", "top", "right", "bottom", "left", "block-start", "inline-start", "block-end", "inline-end", "x", "y", "block", "inline"])], [0])], [0, 0, 0]),
+        /* 1131 syntaxes/scroll-state-feature-snapped */ () => seq([kw("snapped"), colon, seq([kws(["none", "x", "y", "block", "inline", "both"])], [0])], [0, 0, 0]),
+        /* 1132 syntaxes/scroll-state-feature-stuck */ () => seq([kw("stuck"), colon, seq([kws(["none", "top", "right", "bottom", "left", "block-start", "inline-start", "block-end", "inline-end"])], [0])], [0, 0, 0]),
+        /* 1133 syntaxes/selector() */ () => seq([fn("selector", seq([leaf("complex-selector")], [0]))], [0]),
+        /* 1134 syntaxes/sepia() */ () => seq([fn("sepia", seq([opt(seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]))], [1]))], [0]),
+        /* 1135 syntaxes/shape() */ () => seq([fn("shape", seq([opt(ref(421)), kw("from"), ref(1491), comma$1, list(seq([ref(1548)], [0]), 0, Infinity, 0)], [0, 0, 0, 0, 0]))], [0]),
+        /* 1136 syntaxes/sibling-count() */ () => seq([fn("sibling-count", empty$1)], [0]),
+        /* 1137 syntaxes/sibling-index() */ () => seq([fn("sibling-index", empty$1)], [0]),
+        /* 1138 syntaxes/sign() */ () => seq([fn("sign", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 1139 syntaxes/sin() */ () => seq([fn("sin", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 1140 syntaxes/size-feature */ () => seq([alt([seq([ref(1441)], [0]), seq([ref(1435)], [0]), seq([ref(1442)], [0])])], [0]),
+        /* 1141 syntaxes/size-keyword */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1050)], [0]), seq([kw("stretch")], [0])])], [0]),
+        /* 1142 syntaxes/skew() */ () => seq([fn("skew", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0]), optGroup(seq([comma$1, seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0, 0]))], [0, 1]))], [0]),
+        /* 1143 syntaxes/skewX() */ () => seq([fn("skewx", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
+        /* 1144 syntaxes/skewY() */ () => seq([fn("skewy", seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0]))], [0]),
+        /* 1145 syntaxes/snap-block() */ () => seq([fn("snap-block", seq([leaf("length"), optGroup(seq([comma$1, seq([kws(["start", "end", "near"])], [0])], [0, 0]))], [0, 1]))], [0]),
+        /* 1146 syntaxes/snap-inline() */ () => seq([fn("snap-inline", seq([leaf("length"), optGroup(seq([comma$1, seq([kws(["left", "right", "near"])], [0])], [0, 0]))], [0, 1]))], [0]),
+        /* 1147 syntaxes/sqrt() */ () => seq([fn("sqrt", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 1148 syntaxes/src() */ () => seq([fn("src", seq([leaf("string"), opt(rep(seq([ref(1177)], [0]), true))], [0, 1]))], [0]),
+        /* 1149 syntaxes/steps() */ () => seq([fn("steps", seq([leaf("integer"), optGroup(seq([comma$1, ref(1571)], [0, 0]))], [0, 1]))], [0]),
+        /* 1150 syntaxes/string() */ () => seq([fn("string", seq([leaf("custom-ident"), optGroup(seq([comma$1, seq([kws(["first", "start", "last", "first-except"])], [0])], [0, 0]))], [0, 1]))], [0]),
+        /* 1151 syntaxes/stripes() */ () => seq([fn("stripes", seq([list(seq([ref(1256)], [0]), 0, Infinity, 0)], [0]))], [0]),
+        /* 1152 syntaxes/style-condition */ () => seq([alt([seq([kw("not"), ref(1575)], [0, 0]), seq([ref(1575), seq([alt([seq([opt(rep(seq([seq([kw("and"), ref(1575)], [0, 0])], [0]), true))], [1]), seq([opt(rep(seq([seq([kw("or"), ref(1575)], [0, 0])], [0]), true))], [1])])], [1])], [0, 1])])], [0]),
+        /* 1153 syntaxes/style-feature-name */ () => seq([alt([seq([leaf("ident")], [0]), seq([leaf("custom-property-name")], [0])])], [0]),
+        /* 1154 syntaxes/superellipse() */ () => seq([fn("superellipse", seq([alt([seq([leaf("number")], [0]), seq([kw("infinity")], [0]), seq([kw("-infinity")], [0])])], [0]))], [0]),
+        /* 1155 syntaxes/supports() */ () => seq([fn("supports", seq([ref(999)], [0]))], [0]),
+        /* 1156 syntaxes/supports-condition-name */ () => seq([leaf("extension-name")], [0]),
+        /* 1157 syntaxes/svg-length */ () => seq([alt([seq([leaf("percentage")], [0]), seq([leaf("length")], [0]), seq([leaf("number")], [0])])], [0]),
+        /* 1158 syntaxes/svg-writing-mode */ () => seq([kws(["lr-tb", "rl-tb", "tb-rl", "lr", "rl", "tb"])], [0]),
+        /* 1159 syntaxes/symbols() */ () => seq([fn("symbols", seq([opt(ref(1594)), rep(seq([seq([alt([seq([leaf("string")], [0]), seq([ref(1367)], [0])])], [0])], [0]), false)], [0, 0]))], [0]),
+        /* 1160 syntaxes/tan() */ () => seq([fn("tan", seq([leaf("calc-sum")], [0]))], [0]),
+        /* 1161 syntaxes/target-counter() */ () => seq([fn("target-counter", seq([seq([alt([seq([leaf("string")], [0]), seq([leaf("url")], [0])])], [0]), comma$1, leaf("custom-ident"), optGroup(seq([comma$1, ref(1289)], [0, 0]))], [0, 0, 0, 1]))], [0]),
+        /* 1162 syntaxes/target-counters() */ () => seq([fn("target-counters", seq([seq([alt([seq([leaf("string")], [0]), seq([leaf("url")], [0])])], [0]), comma$1, leaf("custom-ident"), comma$1, leaf("string"), optGroup(seq([comma$1, ref(1289)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
+        /* 1163 syntaxes/target-name */ () => seq([leaf("string")], [0]),
+        /* 1164 syntaxes/target-text() */ () => seq([fn("target-text", seq([seq([alt([seq([leaf("string")], [0]), seq([leaf("url")], [0])])], [0]), optGroup(seq([comma$1, seq([kws(["content", "before", "after", "first-letter"])], [0])], [0, 0]))], [0, 1]))], [0]),
+        /* 1165 syntaxes/timeline-range-center-subject */ () => seq([kws(["source", "target"])], [0]),
+        /* 1166 syntaxes/timeline-range-name */ () => seq([kws(["cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing"])], [0]),
+        /* 1167 syntaxes/top */ () => seq([alt([seq([leaf("length")], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 1168 syntaxes/transform-interpolate() */ () => seq([fn("transform-interpolate", seq([seq([unordered([seq([ref(1500)], [0]), seq([opt(seq([kw("by"), ref(1312)], [0, 0]))], [1]), seq([opt(ref(1312))], [1])], [0, 1, 1], true)], [0]), comma$1, occ(seq([ref(1377)], [0]), 1, 2), colon, ref(1613), optGroup(seq([comma$1, list(seq([seq([opt(ref(1312)), comma$1, occ(seq([ref(1377)], [0]), 1, 2), colon, ref(1613)], [0, 0, 0, 0, 0])], [0]), 0, Infinity, 1)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
+        /* 1169 syntaxes/transform-mix() */ () => seq([fn("transform-mix", seq([list(seq([seq([unordered([seq([ref(1613)], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], false)], [0])], [0, 0], true)], [0])], [0]), 0, Infinity, 0)], [0]))], [0]),
+        /* 1170 syntaxes/translate() */ () => seq([fn("translate", seq([leaf("length-percentage"), optGroup(seq([comma$1, leaf("length-percentage")], [0, 0]))], [0, 1]))], [0]),
+        /* 1171 syntaxes/translate3d() */ () => seq([fn("translate3d", seq([leaf("length-percentage"), comma$1, leaf("length-percentage"), comma$1, leaf("length")], [0, 0, 0, 0, 0]))], [0]),
+        /* 1172 syntaxes/translateX() */ () => seq([fn("translatex", seq([leaf("length-percentage")], [0]))], [0]),
+        /* 1173 syntaxes/translateY() */ () => seq([fn("translatey", seq([leaf("length-percentage")], [0]))], [0]),
+        /* 1174 syntaxes/translateZ() */ () => seq([fn("translatez", seq([leaf("length")], [0]))], [0]),
+        /* 1175 syntaxes/type() */ () => seq([fn("type", seq([ref(1595)], [0]))], [0]),
+        /* 1176 syntaxes/url() */ () => interpreted,
+        /* 1177 syntaxes/url-modifier */ () => seq([alt([seq([leaf("ident")], [0]), seq([leaf("function-token"), leaf("any-value"), closeParens], [0, 0, 0])])], [0]),
+        /* 1178 syntaxes/url-pattern() */ () => seq([fn("url-pattern", seq([leaf("string")], [0]))], [0]),
+        /* 1179 syntaxes/url-set */ () => seq([fndef("image-set", ref(1044))], [0]),
+        /* 1180 syntaxes/var() */ () => seq([fn("var", seq([leaf("custom-property-name"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
+        /* 1181 syntaxes/view() */ () => seq([fn("view", seq([opt(seq([unordered([seq([ref(1222)], [0]), seq([ref(893)], [0])], [0, 0], false)], [0]))], [1]))], [0]),
+        /* 1182 syntaxes/voice-family-name */ () => seq([alt([seq([leaf("string")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
+        /* 1183 syntaxes/whole-value */ () => seq([leaf("declaration-value")], [0]),
+        /* 1184 syntaxes/x */ () => seq([leaf("number")], [0]),
+        /* 1185 syntaxes/xywh() */ () => seq([fn("xywh", seq([occ(seq([leaf("length-percentage")], [0]), 2, 2), occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 2, 2), opt(seq([kw("round"), ref(262)], [0, 0]))], [0, 0, 1]))], [0]),
+        /* 1186 syntaxes/y */ () => seq([leaf("number")], [0]),
+        /* 1187 types/2d-gradient */ () => seq([seq([alt([seq([fndef("mesh-gradient", ref(1070))], [0]), seq([fndef("freeform-gradient", ref(1025))], [0])])], [0])], [0]),
+        /* 1188 types/a-n-plus-b */ () => seq([alt([seq([kw("odd")], [0]), seq([kw("even")], [0]), seq([leaf("integer")], [0]), seq([ref(1451)], [0]), seq([opt(str("+")), kw("n")], [0, 0]), seq([kw("-n")], [0]), seq([ref(1467)], [0]), seq([opt(str("+")), ref(1468)], [0, 0]), seq([ref(1302)], [0]), seq([ref(1451), ref(1550)], [0, 0]), seq([opt(str("+")), kw("n"), ref(1550)], [0, 0, 0]), seq([kw("-n"), ref(1550)], [0, 0]), seq([ref(1466), ref(1551)], [0, 0]), seq([opt(str("+")), kw("n-"), ref(1551)], [0, 0, 0]), seq([kw("-n-"), ref(1551)], [0, 0]), seq([ref(1451), seq([alt([seq([str("+")], [0]), seq([str("-")], [0])])], [0]), ref(1551)], [0, 0, 0]), seq([opt(str("+")), kw("n"), seq([alt([seq([str("+")], [0]), seq([str("-")], [0])])], [0]), ref(1551)], [0, 0, 0, 0]), seq([kw("-n"), seq([alt([seq([str("+")], [0]), seq([str("-")], [0])])], [0]), ref(1551)], [0, 0, 0])])], [0]),
+        /* 1189 types/absolute-size */ () => seq([seq([kws(["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large"])], [0])], [0]),
+        /* 1190 types/alpha-value */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0]),
+        /* 1191 types/alt-text */ () => seq([rep(seq([seq([alt([seq([leaf("string")], [0]), seq([ref(1287)], [0]), seq([fndef("attr", ref(968))], [0])])], [0])], [0]), false)], [0]),
+        /* 1192 types/anchor-name */ () => seq([leaf("dashed-ident")], [0]),
+        /* 1193 types/anchor-side */ () => seq([alt([seq([kw("inside")], [0]), seq([kw("outside")], [0]), seq([kw("top")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("bottom")], [0]), seq([kw("start")], [0]), seq([kw("end")], [0]), seq([kw("self-start")], [0]), seq([kw("self-end")], [0]), seq([leaf("percentage")], [0]), seq([kw("center")], [0])])], [0]),
+        /* 1194 types/anchor-size */ () => seq([kws(["width", "height", "block", "inline", "self-block", "self-inline"])], [0]),
+        /* 1195 types/anchored-in-parens */ () => interpreted,
+        /* 1196 types/anchored-query */ () => interpreted,
+        /* 1197 types/angle-percentage */ () => seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]),
+        /* 1198 types/angular-color-hint */ () => seq([alt([seq([leaf("angle-percentage")], [0]), seq([leaf("zero")], [0])])], [0]),
+        /* 1199 types/angular-color-stop */ () => seq([leaf("color"), opt(ref(1253))], [0, 1]),
+        /* 1200 types/angular-color-stop-list */ () => seq([ref(1199), optGroup(seq([comma$1, list(seq([seq([optGroup(seq([ref(1198), comma$1], [0, 0])), ref(1199)], [0, 0])], [0]), 0, Infinity, 0)], [0, 0]))], [0, 1]),
+        /* 1201 types/animateable-feature */ () => seq([alt([seq([kw("scroll-position")], [0]), seq([kw("contents")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
+        /* 1202 types/arc-command */ () => seq([kw("arc"), ref(1259), seq([unordered([seq([seq([kw("of"), occ(seq([leaf("length-percentage")], [0]), 1, 2)], [0, 0])], [0]), seq([opt(ref(1204))], [1]), seq([opt(ref(1203))], [1]), seq([opt(seq([kw("rotate"), leaf("angle")], [0, 0]))], [1])], [0, 1, 1, 1], true)], [0])], [0, 0, 0]),
+        /* 1203 types/arc-size */ () => seq([kws(["large", "small"])], [0]),
+        /* 1204 types/arc-sweep */ () => seq([kws(["cw", "ccw"])], [0]),
+        /* 1205 types/attachment */ () => seq([kws(["scroll", "fixed", "local"])], [0]),
+        /* 1206 types/attr-args */ () => seq([fn("attr", seq([leaf("declaration-value"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
+        /* 1207 types/attr-matcher */ () => seq([opt(seq([alt([seq([str("~")], [0]), seq([str("|")], [0]), seq([str("^")], [0]), seq([str("$")], [0]), seq([str("*")], [0])])], [0])), str("=")], [0, 0]),
+        /* 1208 types/attr-modifier */ () => seq([kws(["i", "s"])], [0]),
+        /* 1209 types/attr-name */ () => seq([opt(seq([opt(leaf("ident-token")), str("|")], [0, 0])), leaf("ident-token")], [0, 0]),
+        /* 1210 types/attr-type */ () => seq([alt([seq([fn("type", seq([ref(1595)], [0]))], [0]), seq([kw("raw-string")], [0]), seq([kw("number")], [0]), seq([ref(1211)], [0])])], [0]),
+        /* 1211 types/attr-unit */ () => seq([leaf("custom-ident")], [0]),
+        /* 1212 types/attribute-selector */ () => interpreted,
+        /* 1213 types/auto-line-color-list */ () => seq([optList(seq([ref(1399), comma$1], [0, 0])), ref(1217), optGroup(seq([comma$1, list(seq([ref(1399)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
+        /* 1214 types/auto-line-style-list */ () => seq([optList(seq([ref(1405), comma$1], [0, 0])), ref(1218), optGroup(seq([comma$1, list(seq([ref(1405)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
+        /* 1215 types/auto-line-width-list */ () => seq([optList(seq([ref(1408), comma$1], [0, 0])), ref(1219), optGroup(seq([comma$1, list(seq([ref(1408)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
+        /* 1216 types/auto-repeat */ () => seq([fn("repeat", seq([seq([kws(["auto-fill", "auto-fit"])], [0]), comma$1, rep(seq([seq([opt(leaf("line-names")), ref(1611)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 0, 0, 1]))], [0]),
+        /* 1217 types/auto-repeat-line-color */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([seq([leaf("color")], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 1218 types/auto-repeat-line-style */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([seq([ref(1403)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 1219 types/auto-repeat-line-width */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([seq([ref(1406)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 1220 types/auto-track-list */ () => seq([opt(rep(seq([seq([opt(leaf("line-names")), seq([alt([seq([ref(1324)], [0]), seq([ref(1323)], [0])])], [0])], [0, 0])], [0]), true)), opt(leaf("line-names")), ref(1216), opt(rep(seq([seq([opt(leaf("line-names")), seq([alt([seq([ref(1324)], [0]), seq([ref(1323)], [0])])], [0])], [0, 0])], [0]), true)), opt(leaf("line-names"))], [0, 0, 0, 1, 1]),
+        /* 1221 types/autospace */ () => seq([alt([seq([kw("no-autospace")], [0]), seq([unordered([seq([seq([unordered([seq([kw("ideograph-alpha")], [0]), seq([kw("ideograph-numeric")], [0]), seq([kw("punctuation")], [0])], [0, 0, 0], false)], [0])], [0]), seq([seq([kws(["insert", "replace"])], [0])], [0])], [0, 0], false)], [0])])], [0]),
+        /* 1222 types/axis */ () => seq([kws(["block", "inline", "x", "y"])], [0]),
+        /* 1223 types/base-descriptor */ () => seq([alt([seq([kw("base-url"), colon, kw("stylesheet")], [0, 0, 0]), seq([kw("document")], [0]), seq([leaf("url")], [0])])], [0]),
+        /* 1224 types/baseline-metric */ () => seq([kws(["text-bottom", "alphabetic", "ideographic", "middle", "central", "mathematical", "hanging", "text-top"])], [0]),
+        /* 1225 types/baseline-position */ () => seq([unordered([seq([opt(seq([kws(["first", "last"])], [0]))], [1]), seq([kw("baseline")], [0])], [1, 0], true)], [0]),
+        /* 1226 types/basic-shape */ () => seq([alt([seq([ref(1227)], [0]), seq([fndef("circle", ref(978))], [0]), seq([fndef("ellipse", ref(1005))], [0]), seq([fndef("polygon", ref(1091))], [0]), seq([fndef("path", ref(1084))], [0]), seq([fndef("shape", ref(1135))], [0])])], [0]),
+        /* 1227 types/basic-shape-rect */ () => seq([alt([seq([fndef("inset", ref(1047))], [0]), seq([fndef("rect", ref(1098))], [0]), seq([fndef("xywh", ref(1185))], [0])])], [0]),
+        /* 1228 types/bg-clip */ () => seq([alt([seq([ref(1623)], [0]), seq([seq([unordered([seq([kw("border-area")], [0]), seq([kw("text")], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 1229 types/bg-image */ () => seq([alt([seq([ref(1367)], [0]), seq([kw("none")], [0])])], [0]),
+        /* 1230 types/bg-layer */ () => seq([unordered([seq([ref(1229)], [0]), seq([ref(1231), opt(seq([slash, ref(1232)], [0, 0]))], [0, 1]), seq([ref(1531)], [0]), seq([ref(1205)], [0]), seq([ref(1623)], [0]), seq([ref(1228)], [0])], [0, 0, 0, 0, 0, 0], false)], [0]),
+        /* 1231 types/bg-position */ () => seq([alt([seq([ref(1491)], [0]), seq([ref(1496)], [0])])], [0]),
+        /* 1232 types/bg-size */ () => seq([alt([seq([occ(seq([seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("auto")], [0])])], [0])], [0]), 1, 2)], [0]), seq([kw("cover")], [0]), seq([kw("contain")], [0])])], [0]),
+        /* 1233 types/blend-mode */ () => seq([kws(["normal", "darken", "multiply", "color-burn", "lighten", "screen", "color-dodge", "overlay", "soft-light", "hard-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"])], [0]),
+        /* 1234 types/boolean-expr */ () => interpreted,
+        /* 1235 types/border-radius */ () => seq([alt([seq([ref(1563)], [0]), seq([ref(1388)], [0])])], [0]),
+        /* 1236 types/box-size */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("stretch")], [0]), seq([kw("contain")], [0]), seq([kw("min-content")], [0]), seq([kw("max-content")], [0]), seq([kw("fit-content")], [0]), seq([fn("stretch", seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]))], [0]), seq([fn("fit-content", seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]))], [0]), seq([fndef("calc-size", ref(976))], [0])])], [0]),
+        /* 1237 types/calc-keyword */ () => seq([kws(["e", "pi", "infinity", "-infinity", "nan"])], [0]),
+        /* 1238 types/calc-product */ () => seq([ref(1241), opt(rep(seq([seq([seq([alt([seq([str("*")], [0]), seq([slash], [0])])], [0]), ref(1241)], [0, 0])], [0]), true))], [0, 1]),
+        /* 1239 types/calc-size-basis */ () => seq([seq([alt([seq([ref(1141)], [0]), seq([leaf("calc-sum")], [0]), seq([fndef("calc-size", ref(976))], [0]), seq([kw("any")], [0])])], [0])], [0]),
+        /* 1240 types/calc-sum */ () => seq([leaf("calc-product"), opt(rep(seq([seq([seq([alt([seq([str("+")], [0]), seq([str("-")], [0])])], [0]), leaf("calc-product")], [0, 0])], [0]), true))], [0, 1]),
+        /* 1241 types/calc-value */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("dimension")], [0]), seq([leaf("percentage")], [0]), seq([ref(1237)], [0]), seq([openParens, leaf("calc-sum"), closeParens], [0, 0, 0])])], [0]),
+        /* 1242 types/cf-image */ () => seq([unordered([seq([seq([alt([seq([ref(1367)], [0]), seq([leaf("color")], [0])])], [0])], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], true)], [1])], [0, 1], true)], [0]),
+        /* 1243 types/class-selector */ () => seq([str("."), leaf("ident-token"), opt(str("*"))], [0, 0, 1]),
+        /* 1244 types/clip-source */ () => seq([leaf("url")], [0]),
+        /* 1245 types/cmyk-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0]),
+        /* 1246 types/color */ () => seq([alt([seq([ref(1247)], [0]), seq([kw("currentcolor")], [0]), seq([ref(1602)], [0]), seq([fndef("contrast-color", ref(990))], [0]), seq([fndef("device-cmyk", ref(1001))], [0]), seq([ref(1396)], [0])])], [0]),
+        /* 1247 types/color-base */ () => interpreted,
+        /* 1248 types/color-font-tech */ () => seq([kws(["color-colrv0", "color-colrv1", "color-svg", "color-sbix", "color-cbdt"])], [0]),
+        /* 1249 types/color-function */ () => seq([alt([seq([fndef("rgb", ref(1108))], [0]), seq([fndef("rgba", ref(1109))], [0]), seq([fndef("hsl", ref(1034))], [0]), seq([fndef("hsla", ref(1035))], [0]), seq([fndef("hwb", ref(1037))], [0]), seq([fndef("lab", ref(1056))], [0]), seq([fndef("lch", ref(1057))], [0]), seq([fndef("oklab", ref(1077))], [0]), seq([fndef("oklch", ref(1078))], [0]), seq([fndef("ictcp", ref(1039))], [0]), seq([fndef("jzazbz", ref(1052))], [0]), seq([fndef("jzczhz", ref(1053))], [0]), seq([fndef("alpha", ref(960))], [0]), seq([fndef("color", ref(981))], [0]), seq([fndef("hdr-color", ref(1033))], [0])])], [0]),
+        /* 1250 types/color-interpolation-method */ () => seq([kw("in"), seq([alt([seq([ref(1520)], [0]), seq([ref(1490), opt(ref(1358))], [0, 1]), seq([ref(1298)], [0])])], [0])], [0, 0]),
+        /* 1251 types/color-space */ () => seq([alt([seq([ref(1520)], [0]), seq([ref(1490)], [0]), seq([ref(1298)], [0])])], [0]),
+        /* 1252 types/color-stop */ () => seq([alt([seq([ref(1254)], [0]), seq([ref(1253)], [0])])], [0]),
+        /* 1253 types/color-stop-angle */ () => seq([occ(seq([seq([alt([seq([leaf("angle-percentage")], [0]), seq([leaf("zero")], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 1254 types/color-stop-length */ () => seq([occ(seq([leaf("length-percentage")], [0]), 1, 2)], [0]),
+        /* 1255 types/color-stop-list */ () => seq([ref(1410), optGroup(seq([comma$1, list(seq([seq([optGroup(seq([ref(1409), comma$1], [0, 0])), ref(1410)], [0, 0])], [0]), 0, Infinity, 0)], [0, 0]))], [0, 1]),
+        /* 1256 types/color-stripe */ () => seq([unordered([seq([leaf("color")], [0]), seq([opt(seq([alt([seq([leaf("length-percentage")], [0]), seq([leaf("flex")], [0])])], [0]))], [1])], [0, 1], true)], [0]),
+        /* 1257 types/colorspace-params */ () => seq([seq([alt([seq([ref(1299)], [0]), seq([ref(1499)], [0]), seq([ref(1626)], [0])])], [0])], [0]),
+        /* 1258 types/combinator */ () => seq([alt([seq([str(">")], [0]), seq([str("+")], [0]), seq([str("~")], [0]), seq([seq([str("|"), str("|")], [0, 0])], [0]), seq([seq([slash, leaf("wq-name"), slash], [0, 0, 0])], [0])])], [0]),
+        /* 1259 types/command-end-point */ () => seq([seq([alt([seq([kw("to"), ref(1491)], [0, 0]), seq([kw("by"), ref(1285)], [0, 0])])], [0])], [0]),
+        /* 1260 types/common-lig-values */ () => seq([seq([kws(["common-ligatures", "no-common-ligatures"])], [0])], [0]),
+        /* 1261 types/compat-auto */ () => seq([kws(["searchfield", "textarea", "checkbox", "radio", "menulist", "listbox", "meter", "progress-bar", "button"])], [0]),
+        /* 1262 types/compat-special */ () => seq([kws(["textfield", "menulist-button"])], [0]),
+        /* 1263 types/complex-real-selector */ () => seq([leaf("compound-selector"), opt(rep(seq([seq([opt(ref(1258)), leaf("compound-selector")], [0, 0])], [0]), true))], [0, 1]),
+        /* 1264 types/complex-real-selector-list */ () => seq([list(seq([ref(1263)], [0]), 0, Infinity, 0)], [0]),
+        /* 1265 types/complex-selector */ () => seq([leaf("complex-selector-unit"), opt(rep(seq([seq([opt(ref(1258)), leaf("complex-selector-unit")], [0, 0])], [0]), true))], [0, 1]),
+        /* 1266 types/complex-selector-list */ () => seq([list(seq([leaf("complex-selector")], [0]), 0, Infinity, 0)], [0]),
+        /* 1267 types/complex-selector-unit */ () => seq([seq([opt(leaf("compound-selector")), opt(rep(seq([leaf("pseudo-compound-selector")], [0]), true))], [1, 1])], [0]),
+        /* 1268 types/composite-mode */ () => seq([kws(["clear", "copy", "source-over", "destination-over", "source-in", "destination-in", "source-out", "destination-out", "source-atop", "destination-atop", "xor", "lighter", "plus-darker", "plus-lighter"])], [0]),
+        /* 1269 types/compositing-operator */ () => seq([kws(["add", "subtract", "intersect", "exclude"])], [0]),
+        /* 1270 types/compound-selector */ () => seq([seq([opt(leaf("type-selector")), opt(rep(seq([leaf("subclass-selector")], [0]), true))], [1, 1])], [0]),
+        /* 1271 types/compound-selector-list */ () => seq([list(seq([leaf("compound-selector")], [0]), 0, Infinity, 0)], [0]),
+        /* 1272 types/conic-gradient-syntax */ () => seq([optGroup(seq([seq([unordered([seq([seq([opt(seq([kw("from"), seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0])])], [0])], [0, 0])), opt(seq([kw("at"), ref(1491)], [0, 0]))], [1, 1])], [1]), seq([ref(1250)], [0])], [1, 0], false)], [0]), comma$1], [0, 0])), ref(1200)], [0, 0]),
+        /* 1273 types/container-condition */ () => seq([seq([opt(ref(1274)), opt(ref(1275))], [1, 1])], [0]),
+        /* 1274 types/container-name */ () => seq([leaf("custom-ident")], [0]),
+        /* 1275 types/container-query */ () => seq([alt([seq([kw("not"), ref(1508)], [0, 0]), seq([ref(1508), seq([alt([seq([opt(rep(seq([seq([kw("and"), ref(1508)], [0, 0])], [0]), true))], [1]), seq([opt(rep(seq([seq([kw("or"), ref(1508)], [0, 0])], [0]), true))], [1])])], [1])], [0, 1])])], [0]),
+        /* 1276 types/container-query-list */ () => seq([list(seq([ref(1273)], [0]), 0, Infinity, 0)], [0]),
+        /* 1277 types/content-distribution */ () => seq([kws(["space-between", "space-around", "space-evenly", "stretch"])], [0]),
+        /* 1278 types/content-level */ () => seq([alt([seq([kw("element")], [0]), seq([kw("content")], [0]), seq([kw("text")], [0]), seq([fndef("attr", ref(968))], [0]), seq([ref(1287)], [0])])], [0]),
+        /* 1279 types/content-list */ () => seq([rep(seq([seq([alt([seq([leaf("string")], [0]), seq([ref(1367)], [0]), seq([fndef("attr", ref(968))], [0]), seq([kw("contents")], [0]), seq([leaf("quote")], [0]), seq([fndef("leader", ref(1058))], [0]), seq([ref(1604)], [0]), seq([fndef("string", ref(1150))], [0]), seq([fndef("content", ref(988))], [0]), seq([ref(1287)], [0]), seq([ref(1593)], [0])])], [0])], [0]), false)], [0]),
+        /* 1280 types/content-position */ () => seq([kws(["center", "start", "end", "flow-start", "flow-end", "flex-start", "flex-end"])], [0]),
+        /* 1281 types/content-replacement */ () => seq([ref(1367)], [0]),
+        /* 1282 types/contextual-alt-values */ () => seq([seq([kws(["contextual", "no-contextual"])], [0])], [0]),
+        /* 1283 types/control-point */ () => seq([seq([alt([seq([ref(1491)], [0]), seq([ref(1522)], [0])])], [0])], [0]),
+        /* 1284 types/coord-box */ () => seq([alt([seq([ref(1483)], [0]), seq([kw("view-box")], [0])])], [0]),
+        /* 1285 types/coordinate-pair */ () => seq([occ(seq([leaf("length-percentage")], [0]), 2, 2)], [0]),
+        /* 1286 types/corner-shape-value */ () => seq([alt([seq([kw("round")], [0]), seq([kw("scoop")], [0]), seq([kw("bevel")], [0]), seq([kw("notch")], [0]), seq([kw("square")], [0]), seq([kw("squircle")], [0]), seq([fndef("superellipse", ref(1154))], [0])])], [0]),
+        /* 1287 types/counter */ () => seq([alt([seq([fndef("counter", ref(993))], [0]), seq([fndef("counters", ref(994))], [0])])], [0]),
+        /* 1288 types/counter-name */ () => seq([leaf("custom-ident")], [0]),
+        /* 1289 types/counter-style */ () => seq([alt([seq([leaf("counter-style-name")], [0]), seq([fndef("symbols", ref(1159))], [0])])], [0]),
+        /* 1290 types/counter-style-name */ () => seq([leaf("custom-ident")], [0]),
+        /* 1291 types/cross-origin-modifier */ () => seq([fn("cross-origin", seq([kws(["anonymous", "use-credentials"])], [0]))], [0]),
+        /* 1292 types/css-type */ () => seq([alt([seq([ref(1597)], [0]), seq([fndef("type", ref(1175))], [0])])], [0]),
+        /* 1293 types/cubic-bezier-easing-function */ () => seq([alt([seq([kw("ease")], [0]), seq([kw("ease-in")], [0]), seq([kw("ease-out")], [0]), seq([kw("ease-in-out")], [0]), seq([fndef("cubic-bezier", ref(996))], [0])])], [0]),
+        /* 1294 types/cursor-image */ () => seq([seq([alt([seq([leaf("url")], [0]), seq([ref(1179)], [0])])], [0]), opt(occ(seq([opt(leaf("number"))], [1]), 2, 2))], [0, 1]),
+        /* 1295 types/cursor-predefined */ () => seq([kws(["auto", "default", "none", "context-menu", "help", "pointer", "progress", "wait", "cell", "crosshair", "text", "vertical-text", "alias", "copy", "move", "no-drop", "not-allowed", "grab", "grabbing", "e-resize", "n-resize", "ne-resize", "nw-resize", "s-resize", "se-resize", "sw-resize", "w-resize", "ew-resize", "ns-resize", "nesw-resize", "nwse-resize", "col-resize", "row-resize", "all-scroll", "zoom-in", "zoom-out", "hand", "-webkit-grab", "-webkit-grabbing", "-webkit-zoom-in", "-webkit-zoom-out", "-moz-grab", "-moz-grabbing", "-moz-zoom-in", "-moz-zoom-out"])], [0]),
+        /* 1296 types/curve-command */ () => seq([kw("curve"), seq([alt([seq([seq([kw("to"), ref(1491), kw("with"), ref(1283), opt(seq([slash, ref(1283)], [0, 0]))], [0, 0, 0, 0, 1])], [0]), seq([seq([kw("by"), ref(1285), kw("with"), ref(1522), opt(seq([slash, ref(1522)], [0, 0]))], [0, 0, 0, 0, 1])], [0])])], [0])], [0, 0]),
+        /* 1297 types/custom-arg */ () => seq([str("$"), leaf("ident-token")], [0, 0]),
+        /* 1298 types/custom-color-space */ () => seq([leaf("dashed-ident")], [0]),
+        /* 1299 types/custom-params */ () => seq([leaf("dashed-ident"), rep(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), false)], [0, 0]),
+        /* 1300 types/custom-selector */ () => seq([opt(ref(1297)), colon, leaf("extension-name"), opt(seq([openParens, opt(rep(seq([list(seq([ref(1297)], [0]), 0, Infinity, 0)], [0]), false)), closeParens], [0, 0, 0]))], [0, 0, 0, 1]),
+        /* 1301 types/dasharray */ () => seq([list(seq([seq([rep(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([leaf("number")], [0])])], [0])], [0]), false)], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 1302 types/dashndashdigit-ident */ () => seq([leaf("ident-token")], [0]),
+        /* 1303 types/default-value */ () => seq([opt(leaf("declaration-value"))], [1]),
+        /* 1304 types/deprecated-color */ () => seq([kws(["activeborder", "activecaption", "appworkspace", "background", "buttonhighlight", "buttonshadow", "captiontext", "inactiveborder", "inactivecaption", "inactivecaptiontext", "infobackground", "infotext", "menu", "menutext", "scrollbar", "threeddarkshadow", "threedface", "threedhighlight", "threedlightshadow", "threedshadow", "window", "windowframe", "windowtext"])], [0]),
+        /* 1305 types/discretionary-lig-values */ () => seq([seq([kws(["discretionary-ligatures", "no-discretionary-ligatures"])], [0])], [0]),
+        /* 1306 types/display-box */ () => seq([kws(["contents", "none"])], [0]),
+        /* 1307 types/display-inside */ () => seq([kws(["flow", "flow-root", "table", "flex", "grid", "ruby"])], [0]),
+        /* 1308 types/display-internal */ () => seq([kws(["table-row-group", "table-header-group", "table-footer-group", "table-row", "table-cell", "table-column-group", "table-column", "table-caption", "ruby-base", "ruby-text", "ruby-base-container", "ruby-text-container"])], [0]),
+        /* 1309 types/display-legacy */ () => seq([kws(["inline-block", "inline-table", "inline-flex", "inline-grid"])], [0]),
+        /* 1310 types/display-listitem */ () => seq([unordered([seq([opt(leaf("display-outside"))], [1]), seq([opt(seq([kws(["flow", "flow-root"])], [0]))], [1]), seq([kw("list-item")], [0])], [1, 1, 0], true)], [0]),
+        /* 1311 types/display-outside */ () => seq([kws(["block", "inline", "run-in"])], [0]),
+        /* 1312 types/easing-function */ () => seq([alt([seq([ref(1411)], [0]), seq([ref(1293)], [0]), seq([ref(1570)], [0])])], [0]),
+        /* 1313 types/east-asian-variant-values */ () => seq([seq([kws(["jis78", "jis83", "jis90", "jis04", "simplified", "traditional"])], [0])], [0]),
+        /* 1314 types/east-asian-width-values */ () => seq([seq([kws(["full-width", "proportional-width"])], [0])], [0]),
+        /* 1315 types/env-args */ () => seq([fn("env", seq([leaf("declaration-value"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
+        /* 1316 types/event-function */ () => seq([alt([seq([fndef("click", ref(980))], [0]), seq([fndef("dblclick", ref(998))], [0]), seq([fndef("pointerenter", ref(1088))], [0]), seq([fndef("pointerleave", ref(1089))], [0]), seq([fndef("pointerup", ref(1090))], [0]), seq([fndef("pointerdown", ref(1087))], [0]), seq([fndef("keypress", ref(1055))], [0]), seq([fndef("focusin", ref(1013))], [0]), seq([fndef("focusout", ref(1014))], [0]), seq([fndef("input", ref(1046))], [0]), seq([fndef("change", ref(977))], [0])])], [0]),
+        /* 1317 types/explicit-track-list */ () => seq([rep(seq([seq([opt(leaf("line-names")), ref(1611)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 1]),
+        /* 1318 types/feature-tag-value */ () => seq([ref(1476), opt(seq([alt([seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0]), seq([kw("on")], [0]), seq([kw("off")], [0])])], [0]))], [0, 1]),
+        /* 1319 types/filter-function */ () => seq([alt([seq([fndef("blur", ref(970))], [0]), seq([fndef("brightness", ref(972))], [0]), seq([fndef("contrast", ref(989))], [0]), seq([fndef("drop-shadow", ref(1002))], [0]), seq([fndef("grayscale", ref(1032))], [0]), seq([fndef("hue-rotate", ref(1036))], [0]), seq([fndef("invert", ref(1051))], [0]), seq([fndef("opacity", ref(1079))], [0]), seq([fndef("sepia", ref(1134))], [0]), seq([fndef("saturate", ref(1118))], [0])])], [0]),
+        /* 1320 types/filter-value-list */ () => seq([rep(seq([seq([alt([seq([ref(1319)], [0]), seq([leaf("url")], [0])])], [0])], [0]), false)], [0]),
+        /* 1321 types/final-bg-layer */ () => seq([unordered([seq([ref(1229)], [0]), seq([ref(1231), opt(seq([slash, ref(1232)], [0, 0]))], [0, 1]), seq([ref(1531)], [0]), seq([ref(1205)], [0]), seq([ref(1623)], [0]), seq([ref(1228)], [0]), seq([ref(173)], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0]),
+        /* 1322 types/fixed-breadth */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
+        /* 1323 types/fixed-repeat */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, rep(seq([seq([opt(leaf("line-names")), ref(1324)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 0, 0, 1]))], [0]),
+        /* 1324 types/fixed-size */ () => seq([alt([seq([ref(1322)], [0]), seq([fn("minmax", seq([ref(1322), comma$1, ref(1608)], [0, 0, 0]))], [0]), seq([fn("minmax", seq([ref(1373), comma$1, ref(1322)], [0, 0, 0]))], [0])])], [0]),
+        /* 1325 types/font-family-name */ () => seq([alt([seq([leaf("string")], [0]), seq([rep(seq([leaf("custom-ident")], [0]), false)], [0])])], [0]),
+        /* 1326 types/font-feature-index */ () => seq([leaf("integer")], [0]),
+        /* 1327 types/font-feature-value-name */ () => seq([leaf("ident")], [0]),
+        /* 1328 types/font-features-tech */ () => seq([kws(["features-opentype", "features-aat", "features-graphite"])], [0]),
+        /* 1329 types/font-format */ () => seq([seq([alt([seq([leaf("string")], [0]), seq([kw("collection")], [0]), seq([kw("embedded-opentype")], [0]), seq([kw("opentype")], [0]), seq([kw("svg")], [0]), seq([kw("truetype")], [0]), seq([kw("woff")], [0]), seq([kw("woff2")], [0])])], [0])], [0]),
+        /* 1330 types/font-src */ () => seq([alt([seq([leaf("url"), opt(seq([fn("format", seq([ref(1329)], [0]))], [0])), opt(seq([fn("tech", seq([list(seq([ref(1331)], [0]), 0, Infinity, 0)], [0]))], [0]))], [0, 1, 1]), seq([fn("local", seq([ref(1325)], [0]))], [0])])], [0]),
+        /* 1331 types/font-tech */ () => seq([seq([alt([seq([ref(1328)], [0]), seq([ref(1248)], [0]), seq([kw("variations")], [0]), seq([kw("palettes")], [0]), seq([kw("incremental")], [0])])], [0])], [0]),
+        /* 1332 types/font-variant-css2 */ () => seq([kws(["normal", "small-caps"])], [0]),
+        /* 1333 types/font-weight-absolute */ () => seq([seq([alt([seq([kw("normal")], [0]), seq([kw("bold")], [0]), seq([rng(leaf("number"), [1, 1000, null, true], false)], [0])])], [0])], [0]),
+        /* 1334 types/font-width-css3 */ () => seq([kws(["normal", "ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"])], [0]),
+        /* 1335 types/form-control-identifier */ () => seq([kw("select")], [0]),
+        /* 1336 types/freeform-color-stop */ () => seq([leaf("color"), ref(1491), opt(seq([slash, rng(leaf("number"), [-Infinity, Infinity, null, false], false)], [0, 0]))], [0, 0, 1]),
+        /* 1337 types/frequency-percentage */ () => seq([seq([alt([seq([leaf("frequency")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]),
+        /* 1338 types/function-parameter */ () => seq([leaf("dashed-ident"), opt(leaf("css-type")), opt(seq([colon, ref(1303)], [0, 0]))], [0, 1, 1]),
+        /* 1339 types/gap-auto-repeat-rule */ () => seq([fn("repeat", seq([kw("auto"), comma$1, list(seq([ref(1342)], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 1340 types/gap-auto-rule-list */ () => seq([optList(seq([ref(1344), comma$1], [0, 0])), ref(1339), optGroup(seq([comma$1, list(seq([ref(1344)], [0]), 0, Infinity, 0)], [0, 0]))], [0, 0, 1]),
+        /* 1341 types/gap-repeat-rule */ () => seq([fn("repeat", seq([rng(leaf("integer"), [1, Infinity, null, true], false), comma$1, list(seq([ref(1342)], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 1342 types/gap-rule */ () => seq([unordered([seq([ref(1406)], [0]), seq([ref(1403)], [0]), seq([leaf("color")], [0])], [0, 0, 0], false)], [0]),
+        /* 1343 types/gap-rule-list */ () => seq([list(seq([ref(1344)], [0]), 0, Infinity, 0)], [0]),
+        /* 1344 types/gap-rule-or-repeat */ () => seq([alt([seq([ref(1342)], [0]), seq([ref(1341)], [0])])], [0]),
+        /* 1345 types/general-enclosed */ () => seq([alt([seq([seq([leaf("function-token"), opt(leaf("any-value")), closeParens], [0, 0, 0])], [0]), seq([seq([openParens, opt(leaf("any-value")), closeParens], [0, 0, 0])], [0])])], [0]),
+        /* 1346 types/generic-font-complete */ () => seq([kws(["serif", "sans-serif", "system-ui", "cursive", "fantasy", "math", "monospace"])], [0]),
+        /* 1347 types/generic-font-family */ () => seq([alt([seq([ref(1349)], [0]), seq([ref(1346)], [0]), seq([ref(1348)], [0])])], [0]),
+        /* 1348 types/generic-font-incomplete */ () => seq([kws(["ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded"])], [0]),
+        /* 1349 types/generic-font-script-specific */ () => seq([alt([seq([fn("generic", seq([kw("fangsong")], [0]))], [0]), seq([fn("generic", seq([kw("kai")], [0]))], [0]), seq([fn("generic", seq([kw("khmer-mul")], [0]))], [0]), seq([fn("generic", seq([kw("nastaliq")], [0]))], [0])])], [0]),
+        /* 1350 types/generic-voice */ () => seq([opt(ref(959)), ref(1027), rng(leaf("integer"), [1, Infinity, null, true], true)], [0, 0, 1]),
+        /* 1351 types/geometry-box */ () => seq([alt([seq([ref(1547)], [0]), seq([kw("fill-box")], [0]), seq([kw("stroke-box")], [0]), seq([kw("view-box")], [0])])], [0]),
+        /* 1352 types/gradient */ () => seq([alt([seq([seq([alt([seq([fndef("linear-gradient", ref(1063))], [0]), seq([fndef("repeating-linear-gradient", ref(1106))], [0]), seq([fndef("radial-gradient", ref(1094))], [0]), seq([fndef("repeating-radial-gradient", ref(1107))], [0]), seq([fndef("conic-gradient", ref(987))], [0]), seq([fndef("repeating-conic-gradient", ref(1105))], [0]), seq([ref(1187)], [0])])], [0])], [0]), seq([ref(930)], [0])])], [0]),
+        /* 1353 types/grid-line */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("custom-ident")], [0]), seq([seq([unordered([seq([seq([alt([seq([rng(leaf("integer"), [-Infinity, -1, null, false], false)], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0])])], [0])], [0]), seq([opt(leaf("custom-ident"))], [1])], [0, 1], true)], [0])], [0]), seq([seq([unordered([seq([kw("span")], [0]), seq([seq([unordered([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([leaf("custom-ident")], [0])], [0, 0], false)], [0])], [0])], [0, 0], true)], [0])], [0])])], [0]),
+        /* 1354 types/highlight-name-selector */ () => seq([alt([seq([str("*")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
+        /* 1355 types/historical-lig-values */ () => seq([seq([kws(["historical-ligatures", "no-historical-ligatures"])], [0])], [0]),
+        /* 1356 types/horizontal-line-command */ () => seq([kw("hline"), seq([alt([seq([kw("to"), seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("x-start")], [0]), seq([kw("x-end")], [0])])], [0])], [0, 0]), seq([kw("by"), leaf("length-percentage")], [0, 0])])], [0])], [0, 0]),
+        /* 1357 types/hue */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("angle")], [0])])], [0]),
+        /* 1358 types/hue-interpolation-method */ () => seq([seq([kws(["shorter", "longer", "increasing", "decreasing"])], [0]), kw("hue")], [0, 0]),
+        /* 1359 types/id-selector */ () => seq([leaf("hash-token")], [0]),
+        /* 1360 types/ident-arg */ () => seq([alt([seq([leaf("string")], [0]), seq([leaf("integer")], [0]), seq([leaf("ident")], [0])])], [0]),
+        /* 1361 types/ident-args */ () => seq([fn("ident", seq([leaf("declaration-value")], [0]))], [0]),
+        /* 1362 types/if-args */ () => interpreted,
+        /* 1363 types/if-args-branch */ () => seq([leaf("declaration-value"), colon, opt(leaf("declaration-value"))], [0, 0, 1]),
+        /* 1364 types/if-branch */ () => seq([ref(1365), colon, opt(leaf("declaration-value"))], [0, 0, 1]),
+        /* 1365 types/if-condition */ () => seq([alt([seq([ref(1366)], [0]), seq([kw("else")], [0])])], [0]),
+        /* 1366 types/if-test */ () => seq([alt([seq([fn("supports", seq([alt([seq([seq([leaf("ident"), colon, leaf("declaration-value")], [0, 0, 0])], [0]), seq([ref(1581)], [0])])], [0]))], [0]), seq([fn("media", seq([alt([seq([ref(1424)], [0]), seq([ref(1422)], [0])])], [0]))], [0]), seq([fn("style", seq([ref(1576)], [0]))], [0])])], [0]),
+        /* 1367 types/image */ () => seq([alt([seq([leaf("url")], [0]), seq([fndef("image", ref(1043))], [0]), seq([fndef("image-set", ref(1044))], [0]), seq([fndef("cross-fade", ref(995))], [0]), seq([fndef("element", ref(1004))], [0]), seq([ref(1352)], [0]), seq([fndef("light-dark", ref(1061))], [0])])], [0]),
+        /* 1368 types/image-1D */ () => seq([fndef("stripes", ref(1151))], [0]),
+        /* 1369 types/image-set-option */ () => seq([seq([alt([seq([ref(1367)], [0]), seq([leaf("string")], [0])])], [0]), opt(seq([unordered([seq([leaf("resolution")], [0]), seq([fn("type", seq([leaf("string")], [0]))], [0])], [0, 0], false)], [0]))], [0, 1]),
+        /* 1370 types/image-src */ () => seq([seq([alt([seq([leaf("url")], [0]), seq([leaf("string")], [0])])], [0])], [0]),
+        /* 1371 types/image-tags */ () => seq([seq([kws(["ltr", "rtl"])], [0])], [0]),
+        /* 1372 types/import-conditions */ () => seq([opt(seq([fn("supports", seq([seq([alt([seq([ref(1581)], [0]), seq([ref(999)], [0])])], [0])], [0]))], [0])), opt(ref(1069))], [1, 1]),
+        /* 1373 types/inflexible-breadth */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("min-content")], [0]), seq([kw("max-content")], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 1374 types/inherit-args */ () => seq([fn("inherit", seq([leaf("declaration-value"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
+        /* 1375 types/init-descriptor */ () => seq([ref(1376), colon, leaf("string")], [0, 0, 0]),
+        /* 1376 types/init-descriptor-name */ () => seq([kws(["protocol", "hostname", "port", "pathname", "search", "hash"])], [0]),
+        /* 1377 types/input-position */ () => seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([leaf("dimension")], [0])])], [0]),
+        /* 1378 types/inset-value */ () => seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("overlap-join")], [0])])], [0]),
+        /* 1379 types/integer */ () => interpreted,
+        /* 1380 types/integrity-modifier */ () => seq([fn("integrity", seq([leaf("string")], [0]))], [0]),
+        /* 1381 types/isolation-mode */ () => seq([kws(["auto", "isolate"])], [0]),
+        /* 1382 types/keyframe-block */ () => interpreted,
+        /* 1383 types/keyframe-selector */ () => seq([alt([seq([kw("from")], [0]), seq([kw("to")], [0]), seq([rng(leaf("percentage"), [0, 100, null, true], false)], [0]), seq([ref(1166), leaf("percentage")], [0, 0])])], [0]),
+        /* 1384 types/keyframes-name */ () => seq([alt([seq([leaf("custom-ident")], [0]), seq([leaf("string")], [0])])], [0]),
+        /* 1385 types/layer-name */ () => seq([leaf("ident"), opt(rep(seq([seq([str("."), leaf("ident")], [0, 0])], [0]), true))], [0, 1]),
+        /* 1386 types/layout-box */ () => seq([alt([seq([ref(1623)], [0]), seq([kw("margin-box")], [0])])], [0]),
+        /* 1387 types/leader-type */ () => seq([alt([seq([kw("dotted")], [0]), seq([kw("solid")], [0]), seq([kw("space")], [0]), seq([leaf("string")], [0])])], [0]),
+        /* 1388 types/legacy-border-radius-syntax */ () => seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0]),
+        /* 1389 types/legacy-device-cmyk-syntax */ () => seq([fn("device-cmyk", seq([list(seq([leaf("number")], [0]), 4, 4, 0)], [0]))], [0]),
+        /* 1390 types/legacy-hsl-syntax */ () => seq([fn("hsl", seq([ref(1357), comma$1, leaf("percentage"), comma$1, leaf("percentage"), optGroup(seq([comma$1, ref(1190)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
+        /* 1391 types/legacy-hsla-syntax */ () => seq([fn("hsla", seq([ref(1357), comma$1, leaf("percentage"), comma$1, leaf("percentage"), optGroup(seq([comma$1, ref(1190)], [0, 0]))], [0, 0, 0, 0, 0, 1]))], [0]),
+        /* 1392 types/legacy-pseudo-element-selector */ () => seq([colon, seq([kws(["before", "after", "first-line", "first-letter"])], [0])], [0, 0]),
+        /* 1393 types/legacy-rgb-syntax */ () => seq([alt([seq([fn("rgb", seq([list(seq([leaf("percentage")], [0]), 3, 3, 0), optGroup(seq([comma$1, ref(1190)], [0, 0]))], [0, 1]))], [0]), seq([fn("rgb", seq([list(seq([leaf("number")], [0]), 3, 3, 0), optGroup(seq([comma$1, ref(1190)], [0, 0]))], [0, 1]))], [0])])], [0]),
+        /* 1394 types/legacy-rgba-syntax */ () => seq([alt([seq([fn("rgba", seq([list(seq([leaf("percentage")], [0]), 3, 3, 0), optGroup(seq([comma$1, ref(1190)], [0, 0]))], [0, 1]))], [0]), seq([fn("rgba", seq([list(seq([leaf("number")], [0]), 3, 3, 0), optGroup(seq([comma$1, ref(1190)], [0, 0]))], [0, 1]))], [0])])], [0]),
+        /* 1395 types/length-percentage */ () => seq([seq([alt([seq([leaf("length")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]),
+        /* 1396 types/light-dark-color */ () => seq([fn("light-dark", seq([leaf("color"), comma$1, leaf("color")], [0, 0, 0]))], [0]),
+        /* 1397 types/light-dark-image */ () => seq([fn("light-dark", seq([seq([alt([seq([ref(1367)], [0]), seq([kw("none")], [0])])], [0]), comma$1, seq([alt([seq([ref(1367)], [0]), seq([kw("none")], [0])])], [0])], [0, 0, 0]))], [0]),
+        /* 1398 types/line-color-list */ () => seq([list(seq([ref(1399)], [0]), 0, Infinity, 0)], [0]),
+        /* 1399 types/line-color-or-repeat */ () => seq([seq([alt([seq([leaf("color")], [0]), seq([ref(1528)], [0])])], [0])], [0]),
+        /* 1400 types/line-command */ () => seq([kw("line"), ref(1259)], [0, 0]),
+        /* 1401 types/line-name-list */ () => seq([rep(seq([seq([alt([seq([leaf("line-names")], [0]), seq([ref(1452)], [0])])], [0])], [0]), false)], [0]),
+        /* 1402 types/line-names */ () => seq([str("["), opt(rep(seq([leaf("custom-ident")], [0]), true)), str("]")], [0, 0, 0]),
+        /* 1403 types/line-style */ () => seq([kws(["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"])], [0]),
+        /* 1404 types/line-style-list */ () => seq([list(seq([ref(1405)], [0]), 0, Infinity, 0)], [0]),
+        /* 1405 types/line-style-or-repeat */ () => seq([seq([alt([seq([ref(1403)], [0]), seq([ref(1529)], [0])])], [0])], [0]),
+        /* 1406 types/line-width */ () => seq([alt([seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([kw("hairline")], [0]), seq([kw("thin")], [0]), seq([kw("medium")], [0]), seq([kw("thick")], [0])])], [0]),
+        /* 1407 types/line-width-list */ () => seq([list(seq([ref(1408)], [0]), 0, Infinity, 0)], [0]),
+        /* 1408 types/line-width-or-repeat */ () => seq([seq([alt([seq([ref(1406)], [0]), seq([ref(1530)], [0])])], [0])], [0]),
+        /* 1409 types/linear-color-hint */ () => seq([leaf("length-percentage")], [0]),
+        /* 1410 types/linear-color-stop */ () => seq([leaf("color"), opt(ref(1254))], [0, 1]),
+        /* 1411 types/linear-easing-function */ () => seq([alt([seq([kw("linear")], [0]), seq([fndef("linear", ref(1062))], [0])])], [0]),
+        /* 1412 types/linear-gradient-syntax */ () => seq([optGroup(seq([seq([unordered([seq([seq([alt([seq([leaf("angle")], [0]), seq([leaf("zero")], [0]), seq([kw("to"), ref(1549)], [0, 0])])], [0])], [0]), seq([ref(1250)], [0])], [0, 0], false)], [0]), comma$1], [0, 0])), ref(1255)], [0, 0]),
+        /* 1413 types/location-descriptor */ () => seq([alt([seq([ref(1486)], [0]), seq([ref(1375)], [0]), seq([ref(1223)], [0])])], [0]),
+        /* 1414 types/location-name */ () => seq([leaf("dashed-ident")], [0]),
+        /* 1415 types/location-rule */ () => interpreted,
+        /* 1416 types/marker-ref */ () => seq([leaf("url")], [0]),
+        /* 1417 types/mask-layer */ () => seq([unordered([seq([ref(1418)], [0]), seq([ref(1491), opt(seq([slash, ref(1232)], [0, 0]))], [0, 1]), seq([ref(1531)], [0]), seq([ref(1351)], [0]), seq([seq([alt([seq([ref(1351)], [0]), seq([kw("no-clip")], [0])])], [0])], [0]), seq([ref(1269)], [0]), seq([ref(1420)], [0])], [0, 0, 0, 0, 0, 0, 0], false)], [0]),
+        /* 1418 types/mask-reference */ () => seq([alt([seq([kw("none")], [0]), seq([ref(1367)], [0]), seq([ref(1419)], [0])])], [0]),
+        /* 1419 types/mask-source */ () => seq([leaf("url")], [0]),
+        /* 1420 types/masking-mode */ () => seq([kws(["alpha", "luminance", "match-source"])], [0]),
+        /* 1421 types/media-and */ () => seq([kw("and"), ref(1426)], [0, 0]),
+        /* 1422 types/media-condition */ () => seq([alt([seq([ref(1427)], [0]), seq([ref(1426), seq([alt([seq([opt(rep(seq([ref(1421)], [0]), true))], [1]), seq([opt(rep(seq([ref(1428)], [0]), true))], [1])])], [1])], [0, 1])])], [0]),
+        /* 1423 types/media-condition-without-or */ () => seq([alt([seq([ref(1427)], [0]), seq([ref(1426), opt(rep(seq([ref(1421)], [0]), true))], [0, 1])])], [0]),
+        /* 1424 types/media-feature */ () => seq([seq([alt([seq([ref(1441)], [0]), seq([ref(1435)], [0]), seq([ref(1442)], [0])])], [0])], [0]),
+        /* 1425 types/media-import-condition */ () => seq([ref(1069)], [0]),
+        /* 1426 types/media-in-parens */ () => seq([alt([seq([openParens, ref(1422), closeParens], [0, 0, 0]), seq([openParens, ref(1424), closeParens], [0, 0, 0]), seq([ref(1345)], [0])])], [0]),
+        /* 1427 types/media-not */ () => seq([kw("not"), ref(1426)], [0, 0]),
+        /* 1428 types/media-or */ () => seq([kw("or"), ref(1426)], [0, 0]),
+        /* 1429 types/media-query */ () => seq([alt([seq([ref(1422)], [0]), seq([opt(seq([kws(["not", "only"])], [0])), ref(1430), opt(seq([kw("and"), ref(1423)], [0, 0]))], [0, 0, 1])])], [0]),
+        /* 1430 types/media-type */ () => seq([leaf("ident")], [0]),
+        /* 1431 types/mesh-absolute-position */ () => seq([ref(1491), opt(seq([kw("with"), ref(1491), occ(seq([seq([slash, ref(1491)], [0, 0])], [0]), 0, 3)], [0, 0, 1]))], [0, 1]),
+        /* 1432 types/mesh-point */ () => seq([leaf("color"), opt(seq([alt([seq([ref(1431)], [0]), seq([ref(1434)], [0])])], [0]))], [0, 1]),
+        /* 1433 types/mesh-relative-control-point */ () => seq([ref(1285), opt(seq([kw("from"), kw("origin")], [0, 0]))], [0, 1]),
+        /* 1434 types/mesh-relative-position */ () => seq([kw("by"), ref(1285), opt(seq([kw("with"), ref(1433), occ(seq([seq([slash, ref(1433)], [0, 0])], [0]), 0, 3)], [0, 0, 1]))], [0, 0, 1]),
+        /* 1435 types/mf-boolean */ () => seq([leaf("mf-name")], [0]),
+        /* 1436 types/mf-comparison */ () => seq([alt([seq([ref(1439)], [0]), seq([ref(1438)], [0]), seq([ref(1437)], [0])])], [0]),
+        /* 1437 types/mf-eq */ () => seq([str("=")], [0]),
+        /* 1438 types/mf-gt */ () => seq([str(">"), opt(str("="))], [0, 1]),
+        /* 1439 types/mf-lt */ () => seq([str("<"), opt(str("="))], [0, 1]),
+        /* 1440 types/mf-name */ () => seq([leaf("ident")], [0]),
+        /* 1441 types/mf-plain */ () => seq([leaf("mf-name"), colon, ref(1443)], [0, 0, 0]),
+        /* 1442 types/mf-range */ () => seq([alt([seq([leaf("mf-name"), ref(1436), ref(1443)], [0, 0, 0]), seq([ref(1443), ref(1436), leaf("mf-name")], [0, 0, 0]), seq([ref(1443), ref(1439), leaf("mf-name"), ref(1439), ref(1443)], [0, 0, 0, 0, 0]), seq([ref(1443), ref(1438), leaf("mf-name"), ref(1438), ref(1443)], [0, 0, 0, 0, 0])])], [0]),
+        /* 1443 types/mf-value */ () => seq([alt([seq([ref(1518)], [0]), seq([leaf("number")], [0]), seq([leaf("dimension")], [0]), seq([leaf("ident")], [0])])], [0]),
+        /* 1444 types/modern-device-cmyk-syntax */ () => seq([fn("device-cmyk", seq([occ(seq([ref(1245)], [0]), 4, 4), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 1]))], [0]),
+        /* 1445 types/modern-hsl-syntax */ () => seq([fn("hsl", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
+        /* 1446 types/modern-hsla-syntax */ () => seq([fn("hsla", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), seq([alt([seq([ref(1357)], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([kw("none")], [0])])], [0]), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 0, 0, 1]))], [0]),
+        /* 1447 types/modern-rgb-syntax */ () => seq([fn("rgb", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 1]))], [0]),
+        /* 1448 types/modern-rgba-syntax */ () => seq([fn("rgba", seq([opt(seq([kw("from"), leaf("color")], [0, 0])), occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), 3, 3), opt(seq([slash, seq([alt([seq([ref(1190)], [0]), seq([kw("none")], [0])])], [0])], [0, 0]))], [0, 0, 1]))], [0]),
+        /* 1449 types/move-command */ () => seq([kw("move"), ref(1259)], [0, 0]),
+        /* 1450 types/mq-boolean */ () => seq([rng(leaf("integer"), [0, 1, null, true], false)], [0]),
+        /* 1451 types/n-dimension */ () => interpreted,
+        /* 1452 types/name-repeat */ () => seq([fn("repeat", seq([seq([alt([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), seq([kw("auto-fill")], [0])])], [0]), comma$1, rep(seq([leaf("line-names")], [0]), false)], [0, 0, 0]))], [0]),
+        /* 1453 types/named-color */ () => seq([kws(["aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond", "blue", "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue", "cornsilk", "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki", "darkmagenta", "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen", "darkslateblue", "darkslategray", "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite", "forestgreen", "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow", "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender", "lavenderblush", "lawngreen", "lemonchiffon", "lightblue", "lightcoral", "lightcyan", "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey", "lightpink", "lightsalmon", "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue", "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine", "mediumblue", "mediumorchid", "mediumpurple", "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue", "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange", "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred", "papayawhip", "peachpuff", "peru", "pink", "plum", "powderblue", "purple", "rebeccapurple", "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown", "seagreen", "seashell", "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen", "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet", "wheat", "white", "whitesmoke", "yellow", "yellowgreen", "transparent"])], [0]),
+        /* 1454 types/namespace-prefix */ () => seq([leaf("ident")], [0]),
+        /* 1455 types/navigation-condition */ () => seq([alt([seq([kw("not"), ref(1456)], [0, 0]), seq([ref(1456), opt(rep(seq([seq([kw("and"), ref(1456)], [0, 0])], [0]), true))], [0, 1]), seq([ref(1456), opt(rep(seq([seq([kw("or"), ref(1456)], [0, 0])], [0]), true))], [0, 1])])], [0]),
+        /* 1456 types/navigation-in-parens */ () => seq([alt([seq([openParens, ref(1455), closeParens], [0, 0, 0]), seq([openParens, ref(1463), closeParens], [0, 0, 0]), seq([ref(1345)], [0])])], [0]),
+        /* 1457 types/navigation-location */ () => seq([alt([seq([leaf("url")], [0]), seq([seq([alt([seq([ref(1414)], [0]), seq([fndef("url-pattern", ref(1178))], [0])])], [0])], [0])])], [0]),
+        /* 1458 types/navigation-location-between-test */ () => seq([kw("between"), colon, ref(1457), kw("and"), ref(1457)], [0, 0, 0, 0, 0]),
+        /* 1459 types/navigation-location-test */ () => seq([ref(1462), colon, ref(1457)], [0, 0, 0]),
+        /* 1460 types/navigation-phase-keyword */ () => seq([kws(["loading", "ready", "committed"])], [0]),
+        /* 1461 types/navigation-phase-test */ () => seq([kw("phase"), colon, ref(1460)], [0, 0, 0]),
+        /* 1462 types/navigation-relation */ () => seq([kws(["at", "from", "to"])], [0]),
+        /* 1463 types/navigation-test */ () => seq([alt([seq([ref(1459)], [0]), seq([ref(1458)], [0]), seq([ref(1465)], [0]), seq([ref(1461)], [0])])], [0]),
+        /* 1464 types/navigation-type-keyword */ () => seq([kws(["traverse", "back", "forward", "reload"])], [0]),
+        /* 1465 types/navigation-type-test */ () => seq([kw("history"), colon, ref(1464)], [0, 0, 0]),
+        /* 1466 types/ndash-dimension */ () => interpreted,
+        /* 1467 types/ndashdigit-dimension */ () => interpreted,
+        /* 1468 types/ndashdigit-ident */ () => seq([leaf("ident-token")], [0]),
+        /* 1469 types/ns-prefix */ () => seq([opt(seq([alt([seq([leaf("ident-token")], [0]), seq([str("*")], [0])])], [0])), str("|")], [0, 0]),
+        /* 1470 types/number-optional-number */ () => seq([leaf("number"), opt(leaf("number"))], [0, 1]),
+        /* 1471 types/numeric-figure-values */ () => seq([seq([kws(["lining-nums", "oldstyle-nums"])], [0])], [0]),
+        /* 1472 types/numeric-fraction-values */ () => seq([seq([kws(["diagonal-fractions", "stacked-fractions"])], [0])], [0]),
+        /* 1473 types/numeric-spacing-values */ () => seq([seq([kws(["proportional-nums", "tabular-nums"])], [0])], [0]),
+        /* 1474 types/offset-path */ () => seq([alt([seq([fndef("ray", ref(1097))], [0]), seq([leaf("url")], [0]), seq([ref(1226)], [0])])], [0]),
+        /* 1475 types/opacity-value */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0])])], [0]),
+        /* 1476 types/opentype-tag */ () => seq([leaf("string")], [0]),
+        /* 1477 types/outline-line-style */ () => seq([kws(["none", "auto", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"])], [0]),
+        /* 1478 types/overflow-position */ () => seq([kws(["unsafe", "safe"])], [0]),
+        /* 1479 types/page-selector */ () => seq([seq([opt(leaf("ident-token")), opt(rep(seq([ref(1504)], [0]), true))], [1, 1])], [0]),
+        /* 1480 types/page-selector-list */ () => seq([list(seq([ref(1479)], [0]), 0, Infinity, 0)], [0]),
+        /* 1481 types/page-size */ () => seq([kws(["a5", "a4", "a3", "b5", "b4", "jis-b5", "jis-b4", "letter", "legal", "ledger"])], [0]),
+        /* 1482 types/paint */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("color")], [0]), seq([leaf("url"), opt(seq([alt([seq([kw("none")], [0]), seq([leaf("color")], [0])])], [0]))], [0, 1]), seq([kw("context-fill")], [0]), seq([kw("context-stroke")], [0])])], [0]),
+        /* 1483 types/paint-box */ () => seq([alt([seq([ref(1623)], [0]), seq([kw("fill-box")], [0]), seq([kw("stroke-box")], [0])])], [0]),
+        /* 1484 types/palette-identifier */ () => seq([leaf("dashed-ident")], [0]),
+        /* 1485 types/param-spec */ () => seq([alt([seq([kw("color")], [0]), seq([kw("accent-color")], [0]), seq([seq([leaf("dashed-ident"), opt(leaf("css-type"))], [0, 1])], [0])])], [0]),
+        /* 1486 types/pattern-descriptor */ () => seq([kw("pattern"), colon, fndef("url-pattern", ref(1178))], [0, 0, 0]),
+        /* 1487 types/pointer-axis */ () => seq([kws(["block", "inline", "x", "y"])], [0]),
+        /* 1488 types/pointer-source */ () => seq([kws(["root", "nearest", "self"])], [0]),
+        /* 1489 types/points */ () => seq([list(seq([seq([rep(seq([leaf("number")], [0]), false)], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 1490 types/polar-color-space */ () => seq([kws(["hsl", "hwb", "lch", "oklch"])], [0]),
+        /* 1491 types/position */ () => seq([alt([seq([ref(1495)], [0]), seq([ref(1497)], [0]), seq([ref(1494)], [0])])], [0]),
+        /* 1492 types/position-area */ () => seq([seq([alt([seq([unordered([seq([seq([kws(["left", "center", "right", "span-left", "span-right", "x-start", "x-end", "span-x-start", "span-x-end", "self-x-start", "self-x-end", "span-self-x-start", "span-self-x-end", "span-all"])], [0])], [0]), seq([seq([kws(["top", "center", "bottom", "span-top", "span-bottom", "y-start", "y-end", "span-y-start", "span-y-end", "self-y-start", "self-y-end", "span-self-y-start", "span-self-y-end", "span-all"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["block-start", "center", "block-end", "span-block-start", "span-block-end", "span-all"])], [0])], [0]), seq([seq([kws(["inline-start", "center", "inline-end", "span-inline-start", "span-inline-end", "span-all"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["self-block-start", "center", "self-block-end", "span-self-block-start", "span-self-block-end", "span-all"])], [0])], [0]), seq([seq([kws(["self-inline-start", "center", "self-inline-end", "span-self-inline-start", "span-self-inline-end", "span-all"])], [0])], [0])], [0, 0], false)], [0]), seq([occ(seq([seq([kws(["start", "center", "end", "span-start", "span-end", "span-all"])], [0])], [0]), 1, 2)], [0]), seq([occ(seq([seq([kws(["self-start", "center", "self-end", "span-self-start", "span-self-end", "span-all"])], [0])], [0]), 1, 2)], [0])])], [0])], [0]),
+        /* 1493 types/position-area-query */ () => seq([seq([alt([seq([unordered([seq([seq([kws(["left", "center", "right", "span-left", "span-right", "x-start", "x-end", "span-x-start", "span-x-end", "self-x-start", "self-x-end", "span-self-x-start", "span-self-x-end", "span-all", "any"])], [0])], [0]), seq([seq([kws(["top", "center", "bottom", "span-top", "span-bottom", "y-start", "y-end", "span-y-start", "span-y-end", "self-y-start", "self-y-end", "span-self-y-start", "span-self-y-end", "span-all", "any"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["block-start", "center", "block-end", "span-block-start", "span-block-end", "span-all", "any"])], [0])], [0]), seq([seq([kws(["inline-start", "center", "inline-end", "span-inline-start", "span-inline-end", "span-all", "any"])], [0])], [0])], [0, 0], false)], [0]), seq([unordered([seq([seq([kws(["self-block-start", "center", "self-block-end", "span-self-block-start", "span-self-block-end", "span-all", "any"])], [0])], [0]), seq([seq([kws(["self-inline-start", "center", "self-inline-end", "span-self-inline-start", "span-self-inline-end", "span-all", "any"])], [0])], [0])], [0, 0], false)], [0]), seq([occ(seq([seq([kws(["start", "center", "end", "span-start", "span-end", "span-all", "any"])], [0])], [0]), 1, 2)], [0]), seq([occ(seq([seq([kws(["self-start", "center", "self-end", "span-self-start", "span-self-end", "span-all", "any"])], [0])], [0]), 1, 2)], [0])])], [0])], [0]),
+        /* 1494 types/position-four */ () => seq([alt([seq([unordered([seq([seq([seq([kws(["left", "right", "x-start", "x-end"])], [0]), leaf("length-percentage")], [0, 0])], [0]), seq([seq([seq([kws(["top", "bottom", "y-start", "y-end"])], [0]), leaf("length-percentage")], [0, 0])], [0])], [0, 0], true)], [0]), seq([unordered([seq([seq([seq([kws(["block-start", "block-end"])], [0]), leaf("length-percentage")], [0, 0])], [0]), seq([seq([seq([kws(["inline-start", "inline-end"])], [0]), leaf("length-percentage")], [0, 0])], [0])], [0, 0], true)], [0]), seq([occ(seq([seq([seq([kws(["start", "end"])], [0]), leaf("length-percentage")], [0, 0])], [0]), 2, 2)], [0])])], [0]),
+        /* 1495 types/position-one */ () => seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("top")], [0]), seq([kw("bottom")], [0]), seq([kw("x-start")], [0]), seq([kw("x-end")], [0]), seq([kw("y-start")], [0]), seq([kw("y-end")], [0]), seq([kw("block-start")], [0]), seq([kw("block-end")], [0]), seq([kw("inline-start")], [0]), seq([kw("inline-end")], [0]), seq([leaf("length-percentage")], [0])])], [0]),
+        /* 1496 types/position-three */ () => seq([alt([seq([unordered([seq([seq([kws(["left", "center", "right"])], [0])], [0]), seq([seq([seq([kws(["top", "bottom"])], [0]), leaf("length-percentage")], [0, 0])], [0])], [0, 0], true)], [0]), seq([unordered([seq([seq([seq([kws(["left", "right"])], [0]), leaf("length-percentage")], [0, 0])], [0]), seq([seq([kws(["top", "center", "bottom"])], [0])], [0])], [0, 0], true)], [0])])], [0]),
+        /* 1497 types/position-two */ () => seq([alt([seq([unordered([seq([seq([kws(["left", "center", "right", "x-start", "x-end"])], [0])], [0]), seq([seq([kws(["top", "center", "bottom", "y-start", "y-end"])], [0])], [0])], [0, 0], true)], [0]), seq([seq([alt([seq([kw("left")], [0]), seq([kw("center")], [0]), seq([kw("right")], [0]), seq([kw("x-start")], [0]), seq([kw("x-end")], [0]), seq([leaf("length-percentage")], [0])])], [0]), seq([alt([seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0]), seq([kw("y-start")], [0]), seq([kw("y-end")], [0]), seq([leaf("length-percentage")], [0])])], [0])], [0, 0]), seq([unordered([seq([seq([kws(["block-start", "center", "block-end"])], [0])], [0]), seq([seq([kws(["inline-start", "center", "inline-end"])], [0])], [0])], [0, 0], true)], [0]), seq([occ(seq([seq([kws(["start", "center", "end"])], [0])], [0]), 2, 2)], [0])])], [0]),
+        /* 1498 types/predefined-rgb */ () => seq([kws(["srgb", "srgb-linear", "display-p3", "display-p3-linear", "a98-rgb", "prophoto-rgb", "rec2020", "rec2100-pq", "rec2100-hlg", "rec2100-linear"])], [0]),
+        /* 1499 types/predefined-rgb-params */ () => seq([ref(1498), occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), 3, 3)], [0, 0]),
+        /* 1500 types/progress-source */ () => seq([alt([seq([leaf("percentage")], [0]), seq([leaf("number")], [0]), seq([leaf("dimension")], [0]), seq([ref(162)], [0])])], [0]),
+        /* 1501 types/pseudo-class-selector */ () => seq([alt([seq([colon, leaf("ident-token")], [0, 0]), seq([colon, leaf("function-token"), leaf("any-value"), closeParens], [0, 0, 0, 0])])], [0]),
+        /* 1502 types/pseudo-compound-selector */ () => seq([ref(1503), opt(rep(seq([ref(1501)], [0]), true))], [0, 1]),
+        /* 1503 types/pseudo-element-selector */ () => seq([alt([seq([colon, ref(1501)], [0, 0]), seq([ref(1392)], [0])])], [0]),
+        /* 1504 types/pseudo-page */ () => seq([colon, seq([kws(["left", "right", "first", "blank"])], [0])], [0, 0]),
+        /* 1505 types/pt-class-selector */ () => seq([rep(seq([seq([str("."), leaf("custom-ident")], [0, 0])], [0]), false)], [0]),
+        /* 1506 types/pt-name-and-class-selector */ () => seq([alt([seq([ref(1507), opt(ref(1505))], [0, 1]), seq([ref(1505)], [0])])], [0]),
+        /* 1507 types/pt-name-selector */ () => seq([alt([seq([str("*")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
+        /* 1508 types/query-in-parens */ () => seq([alt([seq([openParens, ref(1275), closeParens], [0, 0, 0]), seq([openParens, leaf("size-feature"), closeParens], [0, 0, 0]), seq([fn("style", seq([ref(1576)], [0]))], [0]), seq([fn("scroll-state", seq([ref(1541)], [0]))], [0]), seq([ref(1345)], [0])])], [0]),
+        /* 1509 types/quote */ () => seq([kws(["open-quote", "close-quote", "no-open-quote", "no-close-quote"])], [0]),
+        /* 1510 types/radial-extent */ () => seq([kws(["closest-corner", "closest-side", "farthest-corner", "farthest-side"])], [0]),
+        /* 1511 types/radial-gradient-syntax */ () => seq([optGroup(seq([seq([unordered([seq([seq([opt(seq([unordered([seq([ref(1512)], [0]), seq([ref(1513)], [0])], [0, 0], false)], [0])), opt(seq([kw("at"), ref(1491)], [0, 0]))], [1, 1])], [1]), seq([ref(1250)], [0])], [1, 0], false)], [0]), comma$1], [0, 0])), ref(1255)], [0, 0]),
+        /* 1512 types/radial-shape */ () => seq([kws(["circle", "ellipse"])], [0]),
+        /* 1513 types/radial-size */ () => seq([alt([seq([ref(1510)], [0]), seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), seq([occ(seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), 2, 2)], [0])])], [0]),
+        /* 1514 types/random-cache-key */ () => seq([unordered([seq([leaf("dashed-ident")], [0]), seq([kw("element-scoped")], [0]), seq([seq([alt([seq([kw("property-scoped")], [0]), seq([kw("property-index-scoped")], [0]), seq([ref(1517)], [0])])], [0])], [0])], [0, 0, 0], false)], [0]),
+        /* 1515 types/random-item-args */ () => seq([fn("random-item", seq([leaf("declaration-value"), comma$1, list(seq([seq([opt(leaf("declaration-value"))], [1])], [1]), 0, Infinity, 0)], [0, 0, 1]))], [0]),
+        /* 1516 types/random-key */ () => seq([alt([seq([kw("auto")], [0]), seq([ref(1514)], [0]), seq([kw("fixed"), rng(leaf("number"), [0, 1, null, true], false)], [0, 0])])], [0]),
+        /* 1517 types/random-ua-ident */ () => seq([leaf("custom-ident")], [0]),
+        /* 1518 types/ratio */ () => seq([rng(leaf("number"), [0, Infinity, null, true], false), opt(seq([slash, rng(leaf("number"), [0, Infinity, null, true], false)], [0, 0]))], [0, 1]),
+        /* 1519 types/ray-size */ () => seq([alt([seq([ref(1510)], [0]), seq([kw("sides")], [0])])], [0]),
+        /* 1520 types/rectangular-color-space */ () => seq([alt([seq([kw("srgb")], [0]), seq([kw("srgb-linear")], [0]), seq([kw("display-p3")], [0]), seq([kw("display-p3-linear")], [0]), seq([kw("a98-rgb")], [0]), seq([kw("prophoto-rgb")], [0]), seq([kw("rec2020")], [0]), seq([kw("lab")], [0]), seq([kw("oklab")], [0]), seq([ref(1627)], [0])])], [0]),
+        /* 1521 types/referrer-policy-modifier */ () => seq([fn("referrer-policy", seq([kws(["no-referrer", "no-referrer-when-downgrade", "same-origin", "origin", "strict-origin", "origin-when-cross-origin", "strict-origin-when-cross-origin", "unsafe-url"])], [0]))], [0]),
+        /* 1522 types/relative-control-point */ () => seq([ref(1285), opt(seq([kw("from"), seq([kws(["start", "end", "origin"])], [0])], [0, 0]))], [0, 1]),
+        /* 1523 types/relative-real-selector */ () => seq([opt(ref(1258)), ref(1263)], [0, 0]),
+        /* 1524 types/relative-real-selector-list */ () => seq([list(seq([ref(1523)], [0]), 0, Infinity, 0)], [0]),
+        /* 1525 types/relative-selector */ () => seq([opt(ref(1258)), leaf("complex-selector")], [0, 0]),
+        /* 1526 types/relative-selector-list */ () => seq([list(seq([ref(1525)], [0]), 0, Infinity, 0)], [0]),
+        /* 1527 types/relative-size */ () => seq([seq([kws(["larger", "smaller"])], [0])], [0]),
+        /* 1528 types/repeat-line-color */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, list(seq([seq([leaf("color")], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 1529 types/repeat-line-style */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, list(seq([seq([ref(1403)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 1530 types/repeat-line-width */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, list(seq([seq([ref(1406)], [0])], [0]), 0, Infinity, 0)], [0, 0, 0]))], [0]),
+        /* 1531 types/repeat-style */ () => seq([alt([seq([kw("repeat-x")], [0]), seq([kw("repeat-y")], [0]), seq([kw("repeat-block")], [0]), seq([kw("repeat-inline")], [0]), seq([occ(seq([ref(1532)], [0]), 1, 2)], [0])])], [0]),
+        /* 1532 types/repetition */ () => seq([kws(["repeat", "space", "round", "no-repeat"])], [0]),
+        /* 1533 types/request-url-modifier */ () => seq([alt([seq([ref(1291)], [0]), seq([ref(1380)], [0]), seq([ref(1521)], [0])])], [0]),
+        /* 1534 types/reversed-counter-name */ () => seq([fn("reversed", seq([leaf("counter-name")], [0]))], [0]),
+        /* 1535 types/rounding-strategy */ () => seq([kws(["nearest", "up", "down", "to-zero", "line-width"])], [0]),
+        /* 1536 types/scope-boundaries */ () => seq([seq([opt(seq([openParens, ref(1538), closeParens], [0, 0, 0])), opt(seq([kw("to"), openParens, ref(1537), closeParens], [0, 0, 0, 0]))], [1, 1])], [0]),
+        /* 1537 types/scope-end */ () => seq([ref(1543)], [0]),
+        /* 1538 types/scope-start */ () => seq([ref(1543)], [0]),
+        /* 1539 types/scroll-button-direction */ () => seq([kws(["up", "down", "left", "right", "block-start", "block-end", "inline-start", "inline-end", "prev", "next"])], [0]),
+        /* 1540 types/scroll-state-in-parens */ () => seq([alt([seq([openParens, ref(1541), closeParens], [0, 0, 0]), seq([openParens, ref(1126), closeParens], [0, 0, 0]), seq([ref(1345)], [0])])], [0]),
+        /* 1541 types/scroll-state-query */ () => seq([alt([seq([kw("not"), ref(1540)], [0, 0]), seq([ref(1540), seq([alt([seq([opt(rep(seq([seq([kw("and"), ref(1540)], [0, 0])], [0]), true))], [1]), seq([opt(rep(seq([seq([kw("or"), ref(1540)], [0, 0])], [0]), true))], [1])])], [1])], [0, 1]), seq([ref(1126)], [0])])], [0]),
+        /* 1542 types/scroller */ () => seq([kws(["root", "nearest", "self"])], [0]),
+        /* 1543 types/selector-list */ () => seq([leaf("complex-selector-list")], [0]),
+        /* 1544 types/self-position */ () => seq([kws(["center", "start", "end", "self-start", "self-end", "flow-start", "flow-end", "flex-start", "flex-end"])], [0]),
+        /* 1545 types/shadow */ () => seq([unordered([seq([opt(leaf("color"))], [1]), seq([seq([occ(seq([leaf("length")], [0]), 2, 2), opt(seq([rng(leaf("length"), [0, Infinity, null, true], false), opt(leaf("length"))], [0, 1]))], [0, 1])], [0]), seq([opt(kw("inset"))], [1])], [1, 0, 1], true)], [0]),
+        /* 1546 types/shape */ () => seq([fn("rect", seq([ref(1167), comma$1, ref(1110), comma$1, ref(971), comma$1, ref(1059)], [0, 0, 0, 0, 0, 0, 0]))], [0]),
+        /* 1547 types/shape-box */ () => seq([alt([seq([ref(1623)], [0]), seq([kw("margin-box")], [0]), seq([kw("half-border-box")], [0])])], [0]),
+        /* 1548 types/shape-command */ () => seq([alt([seq([ref(1449)], [0]), seq([ref(1400)], [0]), seq([kw("close")], [0]), seq([ref(1356)], [0]), seq([ref(1621)], [0]), seq([ref(1296)], [0]), seq([ref(1564)], [0]), seq([ref(1202)], [0])])], [0]),
+        /* 1549 types/side-or-corner */ () => seq([unordered([seq([seq([kws(["left", "right"])], [0])], [0]), seq([seq([kws(["top", "bottom"])], [0])], [0])], [0, 0], false)], [0]),
+        /* 1550 types/signed-integer */ () => interpreted,
+        /* 1551 types/signless-integer */ () => interpreted,
+        /* 1552 types/simple-selector */ () => seq([alt([seq([leaf("type-selector")], [0]), seq([leaf("subclass-selector")], [0])])], [0]),
+        /* 1553 types/simple-selector-list */ () => seq([list(seq([ref(1552)], [0]), 0, Infinity, 0)], [0]),
+        /* 1554 types/single-animation */ () => seq([unordered([seq([ref(153)], [0]), seq([ref(1312)], [0]), seq([ref(151)], [0]), seq([ref(1558)], [0]), seq([ref(1556)], [0]), seq([ref(1557)], [0]), seq([ref(1559)], [0]), seq([seq([alt([seq([kw("none")], [0]), seq([ref(1384)], [0])])], [0])], [0]), seq([ref(1560)], [0])], [0, 0, 0, 0, 0, 0, 0, 0, 0], false)], [0]),
+        /* 1555 types/single-animation-composition */ () => seq([kws(["replace", "add", "accumulate"])], [0]),
+        /* 1556 types/single-animation-direction */ () => seq([kws(["normal", "reverse", "alternate", "alternate-reverse"])], [0]),
+        /* 1557 types/single-animation-fill-mode */ () => seq([kws(["none", "forwards", "backwards", "both"])], [0]),
+        /* 1558 types/single-animation-iteration-count */ () => seq([alt([seq([kw("infinite")], [0]), seq([rng(leaf("number"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 1559 types/single-animation-play-state */ () => seq([kws(["running", "paused"])], [0]),
+        /* 1560 types/single-animation-timeline */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0]), seq([fndef("scroll", ref(1124))], [0]), seq([fndef("view", ref(1181))], [0])])], [0]),
+        /* 1561 types/single-transition */ () => seq([unordered([seq([seq([alt([seq([kw("none")], [0]), seq([ref(1562)], [0])])], [0])], [0]), seq([leaf("time")], [0]), seq([ref(1312)], [0]), seq([leaf("time")], [0]), seq([ref(1614)], [0])], [0, 0, 0, 0, 0], false)], [0]),
+        /* 1562 types/single-transition-property */ () => seq([alt([seq([kw("all")], [0]), seq([leaf("custom-ident")], [0])])], [0]),
+        /* 1563 types/slash-separated-border-radius-syntax */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false), opt(seq([slash, rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0, 0]))], [0, 1]),
+        /* 1564 types/smooth-command */ () => seq([kw("smooth"), seq([alt([seq([seq([kw("to"), ref(1491), opt(seq([kw("with"), ref(1283)], [0, 0]))], [0, 0, 1])], [0]), seq([seq([kw("by"), ref(1285), opt(seq([kw("with"), ref(1522)], [0, 0]))], [0, 0, 1])], [0])])], [0])], [0, 0]),
+        /* 1565 types/source-size */ () => seq([ref(1422), ref(1567)], [0, 0]),
+        /* 1566 types/source-size-list */ () => seq([alt([seq([kw("auto")], [0]), seq([opt(seq([kw("auto"), comma$1], [0, 0])), opt(seq([list(seq([ref(1565)], [0]), 0, Infinity, 0), comma$1], [0, 0])), ref(1567)], [0, 0, 0])])], [0]),
+        /* 1567 types/source-size-value */ () => seq([leaf("length")], [0]),
+        /* 1568 types/spacing-trim */ () => seq([alt([seq([unordered([seq([seq([kws(["trim-start", "space-start", "space-first"])], [0])], [0]), seq([seq([kws(["trim-adjacent", "space-adjacent"])], [0])], [0]), seq([seq([kws(["trim-end", "space-end", "allow-end"])], [0])], [0])], [0, 0, 0], false)], [0]), seq([kw("normal")], [0]), seq([kw("trim-both")], [0]), seq([kw("space-all")], [0]), seq([kw("trim-all")], [0])])], [0]),
+        /* 1569 types/spread-shadow */ () => seq([unordered([seq([opt(ref(295))], [1]), seq([seq([seq([alt([seq([kw("none")], [0]), seq([occ(seq([leaf("length")], [0]), 2, 2)], [0])])], [0]), opt(seq([ref(294), opt(ref(298))], [0, 1]))], [0, 1])], [0]), seq([opt(ref(297))], [1])], [1, 0, 1], true)], [0]),
+        /* 1570 types/step-easing-function */ () => seq([alt([seq([kw("step-start")], [0]), seq([kw("step-end")], [0]), seq([fndef("steps", ref(1149))], [0])])], [0]),
+        /* 1571 types/step-position */ () => seq([kws(["jump-start", "jump-end", "jump-none", "jump-both", "start", "end"])], [0]),
+        /* 1572 types/style-feature */ () => seq([alt([seq([ref(1574)], [0]), seq([ref(1573)], [0]), seq([ref(1577)], [0])])], [0]),
+        /* 1573 types/style-feature-boolean */ () => seq([ref(1153)], [0]),
+        /* 1574 types/style-feature-plain */ () => interpreted,
+        /* 1575 types/style-in-parens */ () => seq([alt([seq([openParens, ref(1576), closeParens], [0, 0, 0]), seq([openParens, leaf("style-feature"), closeParens], [0, 0, 0]), seq([ref(1345)], [0])])], [0]),
+        /* 1576 types/style-query */ () => seq([alt([seq([kw("not"), ref(1575)], [0, 0]), seq([ref(1575), seq([alt([seq([opt(rep(seq([seq([kw("and"), ref(1575)], [0, 0])], [0]), true))], [1]), seq([opt(rep(seq([seq([kw("or"), ref(1575)], [0, 0])], [0]), true))], [1])])], [1])], [0, 1]), seq([leaf("style-feature")], [0])])], [0]),
+        /* 1577 types/style-range */ () => seq([alt([seq([ref(1578), ref(1436), ref(1578)], [0, 0, 0]), seq([ref(1578), ref(1439), ref(1578), ref(1439), ref(1578)], [0, 0, 0, 0, 0]), seq([ref(1578), ref(1438), ref(1578), ref(1438), ref(1578)], [0, 0, 0, 0, 0])])], [0]),
+        /* 1578 types/style-range-value */ () => interpreted,
+        /* 1579 types/subclass-selector */ () => seq([alt([seq([ref(1359)], [0]), seq([ref(1243)], [0]), seq([leaf("attribute-selector")], [0]), seq([ref(1501)], [0])])], [0]),
+        /* 1580 types/supports-at-rule-fn */ () => interpreted,
+        /* 1581 types/supports-condition */ () => seq([alt([seq([kw("not"), ref(1588)], [0, 0]), seq([ref(1588), opt(rep(seq([seq([kw("and"), ref(1588)], [0, 0])], [0]), true))], [0, 1]), seq([ref(1588), opt(rep(seq([seq([kw("or"), ref(1588)], [0, 0])], [0]), true))], [0, 1])])], [0]),
+        /* 1582 types/supports-decl */ () => seq([openParens, seq([alt([seq([ref(999)], [0]), seq([ref(1156)], [0])])], [0]), closeParens], [0, 0, 0]),
+        /* 1583 types/supports-env-fn */ () => seq([fn("env", seq([leaf("ident")], [0]))], [0]),
+        /* 1584 types/supports-feature */ () => seq([alt([seq([ref(1590)], [0]), seq([ref(1586)], [0]), seq([ref(1585)], [0]), seq([ref(1580)], [0]), seq([ref(1589)], [0]), seq([ref(1583)], [0]), seq([ref(1582)], [0])])], [0]),
+        /* 1585 types/supports-font-format-fn */ () => seq([fn("font-format", seq([ref(1329)], [0]))], [0]),
+        /* 1586 types/supports-font-tech-fn */ () => seq([fn("font-tech", seq([ref(1331)], [0]))], [0]),
+        /* 1587 types/supports-import-condition */ () => seq([fn("supports", seq([seq([alt([seq([ref(1581)], [0]), seq([ref(999)], [0])])], [0])], [0]))], [0]),
+        /* 1588 types/supports-in-parens */ () => seq([alt([seq([openParens, ref(1581), closeParens], [0, 0, 0]), seq([ref(1584)], [0]), seq([ref(1345)], [0])])], [0]),
+        /* 1589 types/supports-named-feature-fn */ () => seq([fn("named-feature", seq([leaf("ident")], [0]))], [0]),
+        /* 1590 types/supports-selector-fn */ () => seq([fn("selector", seq([leaf("complex-selector")], [0]))], [0]),
+        /* 1591 types/svg-paint */ () => seq([alt([seq([kw("child")], [0]), seq([fn("child", seq([leaf("integer")], [0]))], [0])])], [0]),
+        /* 1592 types/symbol */ () => seq([alt([seq([leaf("string")], [0]), seq([ref(1367)], [0]), seq([leaf("custom-ident")], [0])])], [0]),
+        /* 1593 types/symbolic-glyph */ () => seq([kws(["disc", "circle", "square", "disclosure-open", "disclosure-closed"])], [0]),
+        /* 1594 types/symbols-type */ () => seq([kws(["cyclic", "numeric", "alphabetic", "symbolic", "fixed"])], [0]),
+        /* 1595 types/syntax */ () => seq([alt([seq([str("*")], [0]), seq([ref(1597), opt(rep(seq([seq([ref(1596), ref(1597)], [0, 0])], [0]), true))], [0, 1]), seq([ref(1600)], [0])])], [0]),
+        /* 1596 types/syntax-combinator */ () => seq([str("|")], [0]),
+        /* 1597 types/syntax-component */ () => seq([alt([seq([ref(1599), opt(ref(1598))], [0, 1]), seq([str("<"), kw("transform-list"), str(">")], [0, 0, 0])])], [0]),
+        /* 1598 types/syntax-multiplier */ () => seq([seq([alt([seq([str("#")], [0]), seq([str("+")], [0])])], [0])], [0]),
+        /* 1599 types/syntax-single-component */ () => seq([alt([seq([str("<"), ref(1601), str(">")], [0, 0, 0]), seq([leaf("ident")], [0])])], [0]),
+        /* 1600 types/syntax-string */ () => seq([leaf("string")], [0]),
+        /* 1601 types/syntax-type-name */ () => seq([kws(["angle", "color", "custom-ident", "image", "integer", "length", "length-percentage", "number", "percentage", "resolution", "string", "time", "url", "transform-function"])], [0]),
+        /* 1602 types/system-color */ () => seq([alt([seq([kw("accentcolor")], [0]), seq([kw("accentcolortext")], [0]), seq([kw("activetext")], [0]), seq([kw("buttonborder")], [0]), seq([kw("buttonface")], [0]), seq([kw("buttontext")], [0]), seq([kw("canvas")], [0]), seq([kw("canvastext")], [0]), seq([kw("field")], [0]), seq([kw("fieldtext")], [0]), seq([kw("graytext")], [0]), seq([kw("highlight")], [0]), seq([kw("highlighttext")], [0]), seq([kw("linktext")], [0]), seq([kw("mark")], [0]), seq([kw("marktext")], [0]), seq([kw("selecteditem")], [0]), seq([kw("selecteditemtext")], [0]), seq([kw("visitedtext")], [0]), seq([ref(1304)], [0])])], [0]),
+        /* 1603 types/system-font-family-name */ () => seq([kws(["caption", "icon", "menu", "message-box", "small-caption", "status-bar"])], [0]),
+        /* 1604 types/target */ () => seq([alt([seq([fndef("target-counter", ref(1161))], [0]), seq([fndef("target-counters", ref(1162))], [0]), seq([fndef("target-text", ref(1164))], [0])])], [0]),
+        /* 1605 types/target-contrast */ () => seq([ref(1624)], [0]),
+        /* 1606 types/text-edge */ () => seq([alt([seq([seq([kws(["text", "ideographic", "ideographic-ink"])], [0])], [0]), seq([seq([kws(["text", "ideographic", "ideographic-ink", "cap", "ex"])], [0]), seq([kws(["text", "ideographic", "ideographic-ink", "alphabetic"])], [0])], [0, 0])])], [0]),
+        /* 1607 types/time-percentage */ () => seq([seq([alt([seq([leaf("time")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]),
+        /* 1608 types/track-breadth */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([rng(leaf("flex"), [0, Infinity, null, true], false)], [0]), seq([kw("min-content")], [0]), seq([kw("max-content")], [0]), seq([kw("auto")], [0]), seq([ref(949)], [0])])], [0]),
+        /* 1609 types/track-list */ () => seq([rep(seq([seq([opt(leaf("line-names")), seq([alt([seq([ref(1611)], [0]), seq([ref(1610)], [0])])], [0])], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 1]),
+        /* 1610 types/track-repeat */ () => seq([fn("repeat", seq([seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0]), comma$1, rep(seq([seq([opt(leaf("line-names")), ref(1611)], [0, 0])], [0]), false), opt(leaf("line-names"))], [0, 0, 0, 1]))], [0]),
+        /* 1611 types/track-size */ () => seq([alt([seq([ref(1608)], [0]), seq([fn("minmax", seq([ref(1373), comma$1, ref(1608)], [0, 0, 0]))], [0]), seq([fn("fit-content", seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]))], [0])])], [0]),
+        /* 1612 types/transform-function */ () => seq([alt([seq([fndef("scale3d", ref(1120))], [0]), seq([fndef("scale", ref(1119))], [0]), seq([fndef("scalex", ref(1121))], [0]), seq([fndef("scaley", ref(1122))], [0]), seq([fndef("scalez", ref(1123))], [0]), seq([fndef("translate3d", ref(1171))], [0]), seq([fndef("translate", ref(1170))], [0]), seq([fndef("translatex", ref(1172))], [0]), seq([fndef("translatey", ref(1173))], [0]), seq([fndef("translatez", ref(1174))], [0]), seq([fndef("rotate3d", ref(1112))], [0]), seq([fndef("rotate", ref(1111))], [0]), seq([fndef("rotatex", ref(1113))], [0]), seq([fndef("rotatey", ref(1114))], [0]), seq([fndef("rotatez", ref(1115))], [0]), seq([fndef("skew", ref(1142))], [0]), seq([fndef("skewx", ref(1143))], [0]), seq([fndef("skewy", ref(1144))], [0]), seq([fndef("matrix3d", ref(1066))], [0]), seq([fndef("matrix", ref(1065))], [0]), seq([fndef("perspective", ref(1085))], [0])])], [0]),
+        /* 1613 types/transform-list */ () => seq([rep(seq([ref(1612)], [0]), false)], [0]),
+        /* 1614 types/transition-behavior-value */ () => seq([kws(["normal", "allow-discrete"])], [0]),
+        /* 1615 types/try-size */ () => seq([kws(["most-width", "most-height", "most-block-size", "most-inline-size"])], [0]),
+        /* 1616 types/try-tactic */ () => seq([unordered([seq([kw("flip-block")], [0]), seq([kw("flip-inline")], [0]), seq([kw("flip-start")], [0]), seq([kw("flip-x")], [0]), seq([kw("flip-y")], [0])], [0, 0, 0, 0, 0], false)], [0]),
+        /* 1617 types/type */ () => seq([str("<"), seq([kws(["number", "string"])], [0]), str(">")], [0, 0, 0]),
+        /* 1618 types/type-selector */ () => seq([alt([seq([leaf("wq-name")], [0]), seq([opt(ref(1469)), str("*")], [0, 0])])], [0]),
+        /* 1619 types/url */ () => seq([alt([seq([fndef("url", ref(1176))], [0]), seq([fndef("src", ref(1148))], [0])])], [0]),
+        /* 1620 types/var-args */ () => seq([fn("var", seq([leaf("declaration-value"), optGroup(seq([comma$1, leaf("declaration-value")], [0, 0]))], [0, 1]))], [0]),
+        /* 1621 types/vertical-line-command */ () => seq([kw("vline"), seq([alt([seq([kw("to"), seq([alt([seq([leaf("length-percentage")], [0]), seq([kw("top")], [0]), seq([kw("center")], [0]), seq([kw("bottom")], [0]), seq([kw("y-start")], [0]), seq([kw("y-end")], [0])])], [0])], [0, 0]), seq([kw("by"), leaf("length-percentage")], [0, 0])])], [0])], [0, 0]),
+        /* 1622 types/view-transition-type */ () => seq([leaf("custom-ident")], [0]),
+        /* 1623 types/visual-box */ () => seq([kws(["content-box", "padding-box", "border-box"])], [0]),
+        /* 1624 types/wcag2 */ () => seq([alt([seq([kw("wcag2")], [0]), seq([fn("wcag2", seq([seq([alt([seq([leaf("number")], [0]), seq([unordered([seq([seq([kws(["aa", "aaa"])], [0])], [0]), seq([opt(kw("large"))], [1])], [0, 1], true)], [0])])], [0])], [0]))], [0])])], [0]),
+        /* 1625 types/wq-name */ () => seq([opt(ref(1469)), leaf("ident-token")], [0, 0]),
+        /* 1626 types/xyz-params */ () => seq([ref(1627), occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), 3, 3)], [0, 0]),
+        /* 1627 types/xyz-space */ () => seq([kws(["xyz", "xyz-d50", "xyz-d65"])], [0]),
     ];
 
     /**
@@ -25916,7 +26690,17 @@
      * @param value the lowercase keyword
      */
     function kw(value) {
-        return (c, p) => (identValue(c, c.toks[p]) === value ? p + 1 : FAIL);
+        return (c, p) => {
+            if (identValue(c, c.toks[p]) === value) {
+                const canonical = c.arena.internString(value);
+                // enforce case
+                if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                    c.arena.stringValue[c.toks[p]] = canonical;
+                }
+                return p + 1;
+            }
+            return FAIL;
+        };
     }
     /**
      * alternative keywords, ignoring the case
@@ -25926,7 +26710,15 @@
         const set = new Set(values);
         return (c, p) => {
             const value = identValue(c, c.toks[p]);
-            return value !== null && set.has(value) ? p + 1 : FAIL;
+            if (value !== null && set.has(value)) {
+                const canonical = c.arena.internString(value);
+                // enforce case
+                if (canonical !== c.arena.stringValue[c.toks[p]]) {
+                    c.arena.stringValue[c.toks[p]] = canonical;
+                }
+                return p + 1;
+            }
+            return FAIL;
         };
     }
     /**
@@ -26352,7 +27144,8 @@
      */
     const slash = (c, p) => {
         const token = c.toks[p];
-        return c.arena.dataTypes[token] === exports.EnumToken.LiteralTokenType && c.arena.resolveString(c.arena.stringValue[token]) === "/"
+        return c.arena.dataTypes[token] === exports.EnumToken.LiteralTokenType &&
+            c.arena.resolveString(c.arena.stringValue[token]) === "/"
             ? p + 1
             : FAIL;
     };
@@ -26503,7 +27296,13 @@
         }
     }
 
+    /**
+     * the css syntaxes
+     */
     const config$2 = getSyntaxConfig();
+    /**
+     * the css wide keywords: the values of `all`
+     */
     // @ts-expect-error
     const allValues = config$2.declarations.all.syntax.split(/[\s|]+/g);
     /**
@@ -26518,6 +27317,9 @@
         }
         return false;
     }
+    /**
+     * the tokens whose surrounding whitespace is not significant in a selector
+     */
     const selectorNodeTypes = [
         exports.EnumToken.CommaTokenType,
         exports.EnumToken.ColumnCombinatorTokenType,
@@ -26525,12 +27327,24 @@
         exports.EnumToken.NextSiblingCombinatorTokenType,
         exports.EnumToken.SubsequentSiblingCombinatorTokenType,
     ];
+    /**
+     * the tokens whose preceding whitespace is not significant in a selector
+     */
     const trimWhitespaceBefore = selectorNodeTypes.concat(exports.EnumToken.DelimTokenType, exports.EnumToken.DashMatchTokenType, exports.EnumToken.IncludeMatchTokenType, exports.EnumToken.ContainMatchTokenType, exports.EnumToken.StartMatchTokenType, exports.EnumToken.EndMatchTokenType, exports.EnumToken.AttrEndTokenType);
+    /**
+     * the tokens whose following whitespace is not significant in a selector
+     */
     const trimWhitespaceAfter = selectorNodeTypes.concat(exports.EnumToken.DelimTokenType, exports.EnumToken.DashMatchTokenType, exports.EnumToken.IncludeMatchTokenType, exports.EnumToken.ContainMatchTokenType, exports.EnumToken.StartMatchTokenType, exports.EnumToken.EndMatchTokenType, exports.EnumToken.AttrStartTokenType);
+    /**
+     * the combinators of the tokens `~` and `>`
+     */
     const selectorEnumMap = new Map([
         [exports.EnumToken.Tilda, exports.EnumToken.SubsequentSiblingCombinatorTokenType],
         [exports.EnumToken.GtTokenType, exports.EnumToken.ChildCombinatorTokenType],
     ]);
+    /**
+     * the keywords of the properties, by property name
+     */
     const propertyKeywordValues = new Map();
     /**
      * empty error list shared by the results
@@ -26679,6 +27493,7 @@
         return true;
     }
     /**
+     * the definition of a media feature
      *
      * @param featureName
      * @returns
@@ -26787,10 +27602,16 @@
                         (arena.numericValue[tokens[0]] === 0 || arena.numericValue[tokens[0]] === 1);
                 break;
             case exports.MediaFeatureType.KeywordType:
-                success =
-                    tokens.length === 1 &&
-                        arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType &&
-                        mediaFeature.values.includes(arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[0]])));
+                {
+                    const canonical = arena.lowerStringId(arena.stringValue[tokens[0]]);
+                    success =
+                        tokens.length === 1 &&
+                            arena.dataTypes[tokens[0]] === exports.EnumToken.IdenTokenType &&
+                            mediaFeature.values.includes(arena.resolveString(canonical));
+                    if (success && arena.stringValue[tokens[0]] !== canonical) {
+                        arena.stringValue[tokens[0]] = canonical;
+                    }
+                }
                 break;
             case exports.MediaFeatureType.LengthType:
                 success =
@@ -26848,20 +27669,38 @@
      * validation context: a cursor over the tokens being validated. the methods are shared by all the contexts
      */
     class ValidationTokenContext {
+        /**
+         * the arena of the tokens
+         */
         arena;
+        /**
+         * the tokens to match
+         */
         tokens;
+        /**
+         * the position of the current token
+         */
         index;
+        /**
+         * @param tokens the tokens to match
+         */
         constructor(arena, tokens, index) {
             this.arena = arena;
             this.tokens = tokens;
             this.index = index;
         }
+        /**
+         * the current token
+         */
         current() {
             if (this.index < 0) {
                 return null;
             }
             return this.tokens[this.index];
         }
+        /**
+         * the token that follows the current one, the whitespace is skipped
+         */
         peek(offset = 0) {
             let index = this.index;
             let token = this.tokens[++index];
@@ -26880,6 +27719,7 @@
             return token;
         }
         /**
+         * the tokens up to the matching closing token
          *
          * @returns
          * @param close
@@ -26926,13 +27766,22 @@
             }
             return tokens;
         }
+        /**
+         * the tokens that are not matched
+         */
         getRemainingTokens() {
             return this.tokens.slice(this.index + 1);
         }
+        /**
+         * move after the last token
+         */
         end() {
             this.index = this.tokens.length + 1;
             return this;
         }
+        /**
+         * move to the next token and return it
+         */
         next() {
             let token = this.tokens[++this.index];
             while (this.arena.dataTypes[token] === exports.EnumToken.WhitespaceTokenType ||
@@ -26945,9 +27794,15 @@
             }
             return token;
         }
+        /**
+         * a context of the tokens that are not matched
+         */
         slice() {
             return new ValidationTokenContext(this.arena, this.index === -1 ? this.tokens.slice() : this.tokens.slice(this.index), this.index === -1 ? -1 : 0);
         }
+        /**
+         * move to a token
+         */
         update(token) {
             const index = token == null ? -1 : this.tokens.indexOf(token);
             if (index !== -1) {
@@ -26955,6 +27810,9 @@
             }
             return this;
         }
+        /**
+         * true if every token is matched
+         */
         done() {
             if (this.index + 1 < this.tokens.length) {
                 let index = this.index + 1;
@@ -27102,7 +27960,8 @@
                 case exports.EnumToken.PseudoClassFuncTokenType:
                     // the arguments of a pseudo function that has no syntax are not validated
                     if (selectorFunctionSyntax(arena, token) != null) {
-                        const result = matchAllSyntaxes(arena, selectorFunctionSyntax(arena, token)?.[0]?.chi ?? [], createValidationContext(arena, arena.tokens(token)), options);
+                        const result = matchAllSyntaxes(arena, selectorFunctionSyntax(arena, token)?.[0]
+                            ?.chi ?? [], createValidationContext(arena, arena.tokens(token)), options);
                         if (!result.success) {
                             success = false;
                             if (result.errors.length > 0) {
@@ -27455,7 +28314,13 @@
      * children between markers -3 / -4. the buffer is reused: no allocation unless a new valid value is cached
      */
     let encoding = new Float64Array(512);
+    /**
+     * the length of the encoding of the value being matched
+     */
     let encodingLength = 0;
+    /**
+     * the hash of the encoding of the value being matched
+     */
     let encodingHash = 0;
     /**
      * true if the encoded value contains a token the compiled matchers do not handle (var(), a custom function call, ...): the interpreter validates the value, see {@link compiledVerdict}
@@ -28439,8 +29304,8 @@
                     case exports.ValidationTokenEnum.Keyword:
                         // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
                         if ((arena.dataTypes[token] === exports.EnumToken.IdenTokenType || isImageConstant(arena, token)) &&
-                            arena.resolveString(arena.lowerStringId(arena.stringValue[token])) ===
-                                lowercase(syntaxes[i].val)) {
+                            arena.equalsIgnoreCase(token, "val", syntaxes[i].val)) {
+                            arena.stringValue[token] = arena.internString(syntaxes[i].val);
                             success = true;
                             visitedSyntaxes[visit] = null;
                             context.next();
@@ -29156,19 +30021,27 @@
                     values = new Set((getSyntax(property.val) ?? "").split(/[\s|]+/));
                     propertyKeywordValues.set(property.val, values);
                 }
+                const canonical = arena.lowerStringId(arena.stringValue[token]);
                 // inlined: arena.typeOf(token)
                 success =
                     arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                        values.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token])));
+                        values.has(arena.resolveString(canonical));
+                if (success && canonical !== arena.stringValue[token]) {
+                    arena.stringValue[token] = canonical;
+                }
                 break;
             }
             case "mf-name":
                 {
                     const token = context.peek();
+                    const canonical = arena.lowerStringId(arena.stringValue[token]);
                     success =
                         // inlined: arena.typeOf(token)
                         arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                            arena.resolveString(arena.lowerStringId(arena.stringValue[token])) in config$2.mediaFeatures;
+                            arena.resolveString(canonical) in config$2.mediaFeatures;
+                    if (success && arena.stringValue[token] !== canonical) {
+                        arena.stringValue[token] = canonical;
+                    }
                 }
                 break;
             case "line-names":
@@ -30049,6 +30922,9 @@
             ? null
             : valuesToken(arena, to, values, color.alpha, hdrColorTypes.has(color.type) || hdrColorTypes.has(to));
     }
+    /**
+     * clamp a value between two bounds
+     */
     function minmax(value, min, max) {
         return value < min ? min : value > max ? max : value;
     }
@@ -30349,9 +31225,21 @@
          */
         ColorStatus[ColorStatus["Convertible"] = 3] = "Convertible";
     })(ColorStatus || (ColorStatus = {}));
+    /**
+     * the arguments of `rgb()` and `rgba()`
+     */
     const rgbSyntax = { channels: 3, hue: -1, keywords: ["r", "g", "b"] };
+    /**
+     * the arguments of `hsl()` and `hsla()`
+     */
     const hslSyntax = { channels: 3, hue: 0, keywords: ["h", "s", "l"] };
+    /**
+     * the arguments of `lab()` and `oklab()`
+     */
     const labSyntax = { channels: 3, hue: -1, keywords: ["l", "a", "b"] };
+    /**
+     * the arguments of `lch()` and `oklch()`
+     */
     const lchSyntax = { channels: 3, hue: 2, keywords: ["l", "c", "h"] };
     /**
      * the syntax of the color functions whose arguments are checked by {@link checkColorArguments}, by function name.
@@ -31137,6 +32025,7 @@
     }
 
     /**
+     * encode a string to base64
      *
      * @param value
      * @returns
@@ -31151,8 +32040,17 @@
 
     // from https://github.com/Rich-Harris/vlq/tree/master
     // credit: Rich Harris
+    /**
+     * the base64 characters, by value
+     */
     const integer_to_char = {};
+    /**
+     * the values of the base64 characters
+     */
     const char_to_integer = {};
+    /**
+     * the value of the next base64 character
+     */
     let i = 0;
     for (const char of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") {
         char_to_integer[char] = i;
@@ -31190,6 +32088,7 @@
         return result;
     }
     /**
+     * encode integers to base64 VLQ, the encoding of the source map mappings
      *
      * @param value
      * @returns
@@ -31205,6 +32104,7 @@
         return result;
     }
     /**
+     * encode an integer to base64 VLQ
      *
      * @param num
      * @returns
@@ -31262,6 +32162,7 @@
      */
     class SourceMap {
         /**
+         * the mappings already added
          *
          * @private
          */
@@ -31493,6 +32394,9 @@
      * match url
      */
     const matchUrl = /^(https?:)?\/\//;
+    /**
+     * a path that starts with a drive: `C:/a.css`, `/C:/a.css`
+     */
     const windowsPathnameRegexp = /^\/?[a-zA-Z]:/;
     /**
      * the origin (scheme and authority) and the path of a url
@@ -31698,6 +32602,7 @@
         };
     }
     /**
+     * join paths into an absolute path, `.` and `..` are resolved
      *
      * @param parts
      * @returns
@@ -31830,6 +32735,7 @@
         return result;
     }
     /**
+     * throw an error when an option of a synchronous function is a promise or an asynchronous function
      *
      * @param options
      * @param prefix
@@ -31967,6 +32873,9 @@
          * css (a {@link Utf8Text}), the offsets are byte offsets
          */
         text;
+        /**
+         * the source map of the file, null when there is none
+         */
         inputSourceMap = null;
         /**
          * Constructor
@@ -31996,6 +32905,9 @@
             // the sources of an input source map without content (`sourcesContent` null) have no text
             return typeof this.text === "string" || this.text == null ? this.text : this.text.content;
         }
+        /**
+         * replace the text: a chunk of the stream was appended
+         */
         set content(content) {
             this.setText(content);
         }
@@ -32287,11 +33199,12 @@
          */
         static shape = new RenderResult(new Uint8Array(0), [], { total: "0ms" });
         /**
-         * Rendered CSS, encoded as UTF-8: the output of the render, no conversion. Use it to write the css to a file or to
+         * Rendered CSS, encoded as UTF-8, for use in I/O without utf-8 decoding overhead: Use it to write the css to a file or to
          * the network, or to send it to another thread without a copy:
          *
          * ```ts
          * self.postMessage(result.write, [result.write.buffer]);
+         * // new Response(result.write)
          * ```
          *
          * It is a view of the first bytes of a larger buffer (`write.buffer`): without a transfer, `postMessage()` copies
@@ -32499,6 +33412,9 @@
          * the input source map of the source file
          */
         inputSourceId = -1;
+        /**
+         * the input source map of the current file
+         */
         inputSourceMap = null;
         /**
          * @param memo rendered values
@@ -32677,6 +33593,9 @@
      */
     const checkSize = globalThis.process?.env?.CSS_PARSER_CHECK_SIZE !=
         null;
+    /**
+     * renders the nodes of a stylesheet into a writer
+     */
     class NodeRenderer {
         /**
          * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
@@ -33427,6 +34346,9 @@
                 return writer.lastByte() === 0x3b;
         }
     }
+    /**
+     * render a list of tokens, a space is added between the tokens that would be merged
+     */
     function renderTokenList(arena, tokens, reducer) {
         let result = "";
         // the tokens may not be siblings: the arguments of a gradient are moved when they are minified
@@ -33522,6 +34444,9 @@
         return (arena.dataTypes[parent] === exports.EnumToken.DeclarationNodeType &&
             keepsZeroUnit(arena.resolveString(arena.lowerStringId(arena.name[parent])), arena.dataTypes[token]));
     }
+    /**
+     * true if the token is the basis of a `flex` declaration: the unit of a zero basis is kept
+     */
     function isFlexBasis(arena, token, percentage) {
         const parent = arena.getParent(token);
         if (arena.dataTypes[parent] !== exports.EnumToken.DeclarationNodeType ||
@@ -33747,6 +34672,9 @@
         memo.values[slot] = value;
         return value;
     }
+    /**
+     * write the value of a declaration, the rendered values are memoized
+     */
     function writeDeclaration(arena, node, options, cache, reducer, writer) {
         const memo = getRenderMemo(arena, cache, options);
         // the name is part of the key
@@ -34045,6 +34973,9 @@
      * a source map is generated, with the cache of {@link doRender}
      */
     const defaultRenderOptions = {};
+    /**
+     * the cache of the calls that do not provide one
+     */
     const defaultCache = Object.create(null);
     /**
      * reducer of the rendered tokens: comments are removed according to the options
@@ -35524,7 +36455,13 @@
         return result;
     }
 
+    /**
+     * the syntaxes used to validate the unprefixed selectors
+     */
     const config$1 = getSyntaxConfig();
+    /**
+     * replace the vendor prefixed pseudo classes and pseudo elements of a selector with their standard name
+     */
     function replacePseudo(tokens) {
         return tokens.map((raw) => raw.map((r) => {
             if (r.includes("(")) {
@@ -35540,6 +36477,9 @@
                 : r;
         }));
     }
+    /**
+     * replace the vendor prefixed names of the values with their standard name. returns true when a token is modified
+     */
     function replaceAstNodes(arena, tokens) {
         let result = false;
         // inlined: arena.walkValues(tokens)
@@ -35679,17 +36619,29 @@
         }
         return false;
     }
+    /**
+     * remove the vendor prefixes, see {@link Features.REMOVE_PREFIXES}
+     */
     class ComputePrefixFeature {
         /**
          * the declarations that keep their vendor prefix, see {@link legacyFlexbox}
          */
         kept = new Set();
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 0;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Pre;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             // the deprecated option is read when the ast is minified directly
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.REMOVE_PREFIXES) {
@@ -35698,6 +36650,7 @@
             }
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param node
@@ -35783,7 +36736,7 @@
                             const val = arena.resolveString(arena.stringValue[value]);
                             const match = val.match(vendorPrefix);
                             if (match != null) {
-                                const name = pseudoAliasMap[val.toLowerCase() + (isFunction ? "()" : "")] ?? match[1];
+                                const name = pseudoAliasMap[val + (isFunction ? "()" : "")] ?? match[1];
                                 changes.push([value, arena.stringValue[value], arena.dataTypes[value]]);
                                 // `-webkit-calc()` is tokenized as an unknown function
                                 if (isFunction && equalsIgnoreCase(name, "calc")) {
@@ -36605,11 +37558,23 @@
         }
         return invalid;
     }
+    /**
+     * replace `var()` with the value of the custom properties, see {@link Features.INLINE_CSS_VARIABLES}
+     */
     class InlineCssVariablesFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([exports.EnumToken.RuleNodeType, exports.EnumToken.AtRuleNodeType]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 2;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Post;
         }
@@ -36617,9 +37582,15 @@
          * the enabled features: {@link Features.INLINE_CSS_VARIABLES} and {@link Features.INLINE_CUSTOM_MEDIA}
          */
         features;
+        /**
+         * @param features the features to apply
+         */
         constructor(features = exports.Features.INLINE_CSS_VARIABLES) {
             this.features = features;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             const features = (options.features ?? exports.Features.DEFAULT) & (exports.Features.INLINE_CSS_VARIABLES | exports.Features.INLINE_CUSTOM_MEDIA);
             if (features !== 0) {
@@ -36688,7 +37659,7 @@
                 if (typ !== exports.EnumToken.AtRuleNodeType) {
                     continue;
                 }
-                const name = arena.resolveString(arena.name[node]).toLowerCase();
+                const name = arena.resolveString(arena.name[node]);
                 if (name === "custom-media") {
                     const definition = InlineCssVariablesFeature.createCustomMedia(arena, node);
                     if (definition == null) {
@@ -36734,7 +37705,8 @@
             if (match == null || match[2] === "") {
                 return null;
             }
-            const value = match[2].trim().toLowerCase();
+            // custom property names are case sensitive
+            const value = match[2]; //.trim(); 
             return {
                 node: node,
                 name: match[1],
@@ -36835,6 +37807,7 @@
             arena.release(node, true);
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param ast
@@ -36845,7 +37818,7 @@
         run(arena, ast, _options = {}, parent, context) {
             if (this.features & exports.Features.INLINE_CUSTOM_MEDIA &&
                 arena.dataTypes[ast] === exports.EnumToken.AtRuleNodeType &&
-                arena.resolveString(arena.name[ast]).toLowerCase() === "media") {
+                arena.resolveString(arena.name[ast]) === "media") {
                 InlineCssVariablesFeature.inlineCustomMedia(arena, ast, _options, context);
             }
             // the variables of a mixin or a custom function body are private variables
@@ -36938,6 +37911,8 @@
             return null;
         }
         /**
+         * replace the definitions that are no longer used with a comment: the custom media queries and the custom
+         * properties
          *
          * @param arena
          * @param _ast
@@ -37008,6 +37983,9 @@
         get arguments() {
             return this.dynamic;
         }
+        /**
+         * the value of a custom property declared in the rule or in its ancestors
+         */
         lookup(name) {
             return this.properties.get(name) ?? null;
         }
@@ -37672,6 +38650,9 @@
             this.parent = parent;
             this.functions = functions;
         }
+        /**
+         * the value of a local variable or a parameter of the function
+         */
         lookup(name, descendant) {
             return this.locals.get(name) ?? this.args.get(name) ?? this.parent.lookup(name, descendant);
         }
@@ -37803,6 +38784,10 @@
             this.definitions = definitions;
             this.options = options;
         }
+        /**
+         * evaluate the call of a custom function. undefined when the function is not defined in the stylesheet, null when
+         * the call cannot be evaluated
+         */
         call(arena, token, caller, descendant) {
             const name = arena.resolveString(arena.stringValue[token]);
             const all = this.definitions.get(name);
@@ -38947,13 +39932,25 @@
      * ```
      */
     class EvaluateMixinFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([exports.EnumToken.StyleSheetNodeType]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 0;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Pre;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             // the deprecated option is read when the ast is minified directly
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.MIXINS) {
@@ -38971,6 +39968,7 @@
             evaluate(arena, ast, options);
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param ast
@@ -39206,6 +40204,9 @@
         }
         return index;
     }
+    /**
+     * remove the values that are implied by the previous ones: `1px 2px 1px 2px` is `1px 2px`
+     */
     function dedup(arena, values) {
         for (const value of values) {
             let i = value.length;
@@ -39290,8 +40291,17 @@
      * declarations are arena node ids
      */
     class PropertySet {
+        /**
+         * the configuration of the shorthand
+         */
         config;
+        /**
+         * the arena of the declarations
+         */
         arena;
+        /**
+         * the declarations, by property name
+         */
         declarations;
         /**
          * a declaration that precedes the set sets a property that the shorthand resets without setting it, see
@@ -39303,6 +40313,9 @@
          * token type when they are not longer, see {@link remapUnits}
          */
         minify = false;
+        /**
+         * @param config the configuration of the shorthand
+         */
         constructor(arena, config) {
             this.arena = arena;
             this.config = config;
@@ -39314,6 +40327,9 @@
         isList() {
             return this.config.multiple === true && this.config.separator?.typ === "Comma";
         }
+        /**
+         * add a declaration: a shorthand is split into its longhands
+         */
         add(declaration) {
             const arena = this.arena;
             const nam = arena.resolveString(arena.name[declaration]);
@@ -39473,6 +40489,9 @@
                 this.declarations.set(property, arena.createDeclaration(exports.EnumToken.DeclarationNodeType, property, spaced(arena, values[sideIndex(index, values.length)].map((token) => arena.clone(token, true))), null, null));
             });
         }
+        /**
+         * true if the declarations can be written as the shorthand
+         */
         isShortHand() {
             if (this.declarations.has(this.config.shorthand)) {
                 return this.declarations.size === 1;
@@ -39494,6 +40513,9 @@
         isClosed() {
             return this.closed;
         }
+        /**
+         * iterate over the declarations
+         */
         [Symbol.iterator]() {
             let iterator;
             const arena = this.arena;
@@ -39719,7 +40741,13 @@
         return false;
     }
 
+    /**
+     * the configuration of the shorthands
+     */
     const propertiesConfig = getConfig();
+    /**
+     * the render options used to compare the values
+     */
     const renderOptions$1 = { minify: true };
     /**
      * the helpers of the models
@@ -39733,6 +40761,9 @@
          * the tokens that are not separated from the tokens that surround them: the interleaved values (`'a'10px'b'`)
          */
         tight = new Set();
+        /**
+         * @param arena the arena of the tokens
+         */
         constructor(arena, memo) {
             this.arena = arena;
             this.memo = memo;
@@ -39888,6 +40919,9 @@
          * the definition of the shorthand (`map` in properties.json)
          */
         config;
+        /**
+         * the arena of the declarations
+         */
         arena;
         /**
          * results shared by the lists of a minification: the default values are parsed once
@@ -39907,6 +40941,9 @@
          * the grammar of the shorthand, from its definition
          */
         model;
+        /**
+         * the context of the grammar of the shorthand
+         */
         context;
         /**
          * @param arena
@@ -39977,6 +41014,9 @@
             }
             return this;
         }
+        /**
+         * iterate over the declarations
+         */
         [Symbol.iterator]() {
             // the values of a longhand defined by a set are reduced by the set
             const declarations = [...this.declarations.values()].flatMap((value) => value instanceof PropertySet ? [...value] : [value]);
@@ -40418,12 +41458,21 @@
      *   (the order of the values), `final` (a value of the last item), `box` (the values of the sides)
      */
     class Grammar {
+        /**
+         * the configuration of the shorthand
+         */
         config;
+        /**
+         * the longhands, in the order of their values
+         */
         pattern;
         /**
          * the order of the values when the longhands are merged
          */
         order;
+        /**
+         * the value is a comma separated list
+         */
         list;
         /**
          * the properties that match the values by type only
@@ -40447,6 +41496,9 @@
          * without a flag. the type of a value depends on the value (a zero is a length), it is not indexed
          */
         typedLonghands = [];
+        /**
+         * @param config the configuration of the shorthand
+         */
         constructor(config) {
             this.config = config;
             this.pattern = config.pattern.split(" ");
@@ -40477,9 +41529,15 @@
             const keyword = context.keyword(token);
             return keyword === null ? [] : (this.keywords.get(keyword) ?? []);
         }
+        /**
+         * the configuration of a longhand
+         */
         property(name) {
             return this.config.properties[name];
         }
+        /**
+         * the token that precedes the value of a longhand: the `/` of `line-height`. null when there is none
+         */
         prefix(name) {
             return this.property(name).prefix ?? null;
         }
@@ -40543,6 +41601,9 @@
             }
             return matchType(context.arena, token, typed);
         }
+        /**
+         * true if a token is a value of a longhand
+         */
         accepts(context, name, token) {
             return this.keyword(context, name, token) || this.type(context, name, token);
         }
@@ -41250,6 +42311,9 @@
         return model;
     }
 
+    /**
+     * the configuration of the shorthands
+     */
     const config = getConfig();
     /**
      * the groups of declarations closed by a property, by property name: the property sets or resets a longhand of the
@@ -41510,6 +42574,9 @@
      * the generation of the current call of {@link PropertyList.removeOverridden}
      */
     let overriddenGeneration = 0;
+    /**
+     * the declarations of a rule: the duplicates are removed, the longhands are merged into shorthands
+     */
     class PropertyList {
         /**
          * options
@@ -42308,18 +43375,33 @@
         "when",
         "else",
     ]);
+    /**
+     * merge the longhand declarations into shorthands, see {@link Features.COMPUTE_SHORTHAND}
+     */
     class ComputeShorthandFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([
             exports.EnumToken.RuleNodeType,
             exports.EnumToken.AtRuleNodeType,
             exports.EnumToken.KeyframesRuleNodeType,
         ]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 5;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Post;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.COMPUTE_SHORTHAND) {
                 // @ts-ignore
@@ -42443,6 +43525,9 @@
     }
 
     // the computed value is compared with the original one in its minified form
+    /**
+     * the render options used to compare the length of the values
+     */
     const renderOptions = { minify: true };
     /**
      * minified length of a token
@@ -42453,14 +43538,29 @@
         // a fresh cache: the render memo would return a stale string once the token is updated
         return renderValue(arena, token, renderOptions, Object.create(null)).length;
     }
+    /**
+     * compute `calc()` and the other math functions, see {@link Features.COMPUTE_CALC_EXPRESSION}
+     */
     class ComputeCalcExpressionFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([exports.EnumToken.RuleNodeType, exports.EnumToken.AtRuleNodeType]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 3;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Post;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.COMPUTE_CALC_EXPRESSION) {
                 // @ts-ignore
@@ -42468,6 +43568,7 @@
             }
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param ast
@@ -43002,6 +44103,9 @@
         return matrix;
     }
     // https://drafts.csswg.org/css-transforms-1/#2d-matrix
+    /**
+     * true if the matrix is a 2d transform: it can be written with `matrix()`
+     */
     function is2DMatrix(matrix) {
         // m13,m14,  m23, m24, m31, m32, m34, m43 are all 0
         return (matrix[2] === 0 &&
@@ -43020,16 +44124,25 @@
      * the translation matrix. the functions multiply the matrix they receive in place: `from = from × translation`
      */
     const matrix$4 = new Float64Array(16);
+    /**
+     * multiply a matrix by `translateX()`
+     */
     function translateX(x, from) {
         setIdentity(matrix$4);
         matrix$4[3 * 4] = x;
         return multiplyInto(from, matrix$4, from);
     }
+    /**
+     * multiply a matrix by `translateY()`
+     */
     function translateY(y, from) {
         setIdentity(matrix$4);
         matrix$4[3 * 4 + 1] = y;
         return multiplyInto(from, matrix$4, from);
     }
+    /**
+     * multiply a matrix by `translateZ()`
+     */
     function translateZ(z, from) {
         setIdentity(matrix$4);
         matrix$4[3 * 4 + 2] = z;
@@ -43112,27 +44225,42 @@
      * the scale matrix. the functions multiply the matrix they receive in place: `from = from × scale`
      */
     const matrix$2 = new Float64Array(16);
+    /**
+     * multiply a matrix by `scaleX()`
+     */
     function scaleX(x, from) {
         setIdentity(matrix$2);
         matrix$2[0] = x;
         return multiplyInto(from, matrix$2, from);
     }
+    /**
+     * multiply a matrix by `scaleY()`
+     */
     function scaleY(y, from) {
         setIdentity(matrix$2);
         matrix$2[4 + 1] = y;
         return multiplyInto(from, matrix$2, from);
     }
+    /**
+     * multiply a matrix by `scaleZ()`
+     */
     function scaleZ(z, from) {
         setIdentity(matrix$2);
         matrix$2[2 * 4 + 2] = z;
         return multiplyInto(from, matrix$2, from);
     }
+    /**
+     * multiply a matrix by `scale()`
+     */
     function scale(x, y, from) {
         setIdentity(matrix$2);
         matrix$2[0] = x;
         matrix$2[4 + 1] = y;
         return multiplyInto(from, matrix$2, from);
     }
+    /**
+     * multiply a matrix by `scale3d()`
+     */
     function scale3d(x, y, z, from) {
         setIdentity(matrix$2);
         matrix$2[0] = x;
@@ -43457,6 +44585,9 @@
      * the skew matrix. the functions multiply the matrix they receive in place: `from = from × skew`. angles in radian
      */
     const matrix$1 = new Float64Array(16);
+    /**
+     * multiply a matrix by `skewY()`
+     */
     function skewY(y, from) {
         setIdentity(matrix$1);
         matrix$1[1] = Math.tan(y);
@@ -43551,27 +44682,93 @@
      */
     var TransformKind;
     (function (TransformKind) {
+        /**
+         * not a transform function
+         */
         TransformKind[TransformKind["None"] = 0] = "None";
+        /**
+         * `translate()`
+         */
         TransformKind[TransformKind["Translate"] = 1] = "Translate";
+        /**
+         * `translateX()`
+         */
         TransformKind[TransformKind["TranslateX"] = 2] = "TranslateX";
+        /**
+         * `translateY()`
+         */
         TransformKind[TransformKind["TranslateY"] = 3] = "TranslateY";
+        /**
+         * `translateZ()`
+         */
         TransformKind[TransformKind["TranslateZ"] = 4] = "TranslateZ";
+        /**
+         * `translate3d()`
+         */
         TransformKind[TransformKind["Translate3d"] = 5] = "Translate3d";
+        /**
+         * `rotate()`
+         */
         TransformKind[TransformKind["Rotate"] = 6] = "Rotate";
+        /**
+         * `rotateX()`
+         */
         TransformKind[TransformKind["RotateX"] = 7] = "RotateX";
+        /**
+         * `rotateY()`
+         */
         TransformKind[TransformKind["RotateY"] = 8] = "RotateY";
+        /**
+         * `rotateZ()`
+         */
         TransformKind[TransformKind["RotateZ"] = 9] = "RotateZ";
+        /**
+         * `rotate3d()`
+         */
         TransformKind[TransformKind["Rotate3d"] = 10] = "Rotate3d";
+        /**
+         * `scale()`
+         */
         TransformKind[TransformKind["Scale"] = 11] = "Scale";
+        /**
+         * `scaleX()`
+         */
         TransformKind[TransformKind["ScaleX"] = 12] = "ScaleX";
+        /**
+         * `scaleY()`
+         */
         TransformKind[TransformKind["ScaleY"] = 13] = "ScaleY";
+        /**
+         * `scaleZ()`
+         */
         TransformKind[TransformKind["ScaleZ"] = 14] = "ScaleZ";
+        /**
+         * `scale3d()`
+         */
         TransformKind[TransformKind["Scale3d"] = 15] = "Scale3d";
+        /**
+         * `skew()`
+         */
         TransformKind[TransformKind["Skew"] = 16] = "Skew";
+        /**
+         * `skewX()`
+         */
         TransformKind[TransformKind["SkewX"] = 17] = "SkewX";
+        /**
+         * `skewY()`
+         */
         TransformKind[TransformKind["SkewY"] = 18] = "SkewY";
+        /**
+         * `perspective()`
+         */
         TransformKind[TransformKind["Perspective"] = 19] = "Perspective";
+        /**
+         * `matrix()`
+         */
         TransformKind[TransformKind["Matrix"] = 20] = "Matrix";
+        /**
+         * `matrix3d()`
+         */
         TransformKind[TransformKind["Matrix3d"] = 21] = "Matrix3d";
         /**
          * the name of the `transform` property or of a prefixed version (`-webkit-transform`)
@@ -44125,18 +45322,33 @@
          */
         values = new StructuralMemo();
     }
+    /**
+     * compute the shortest form of the transform functions, see {@link Features.COMPUTE_TRANSFORM}
+     */
     class TransformCssFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([
             exports.EnumToken.RuleNodeType,
             exports.EnumToken.AtRuleNodeType,
             exports.EnumToken.KeyframesRuleNodeType,
         ]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 4;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Post;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             // @ts-ignore
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.COMPUTE_TRANSFORM) {
@@ -44316,6 +45528,9 @@
         }
         return tokens.map((t) => nodeMap.get(t));
     }
+    /**
+     * replace an `if()` with the value of a branch: the declaration is cloned and wrapped in the condition of the branch
+     */
     function substituteIfElseNode(arena, declaration, node, wrapper, parentWrapper, cache, parent) {
         const result = [];
         const nodeMap = new Map();
@@ -44459,14 +45674,29 @@
         // else remove node?
         return result;
     }
+    /**
+     * lower `if()` into `@media`, `@supports` and `@container` rules, see {@link Features.EXPAND_IF_SYNTAX}
+     */
     class ExpandIfFeature {
+        /**
+         * the node types the feature is applied to
+         */
         accept = new Set([exports.EnumToken.DeclarationNodeType]);
+        /**
+         * the features run in ascending order
+         */
         get ordering() {
             return 1;
         }
+        /**
+         * when the feature runs: before or after the children of the node are minified
+         */
         get processMode() {
             return exports.FeatureWalkMode.Pre;
         }
+        /**
+         * add the feature to the list when it is enabled by the options
+         */
         static register(options) {
             // the deprecated option is read when the ast is minified directly
             if ((options.features ?? exports.Features.DEFAULT) & exports.Features.EXPAND_IF_SYNTAX) {
@@ -44475,6 +45705,7 @@
             }
         }
         /**
+         * apply the feature to a node
          *
          * @param arena
          * @param declaration
@@ -44679,12 +45910,21 @@
         return codes;
     }
 
+    /**
+     * encodes the strings to utf-8
+     */
     const encoder = new TextEncoder();
     /**
      * the code units of a Uint16Array are stored in the platform byte order
      */
     const littleEndian$1 = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+    /**
+     * decodes the utf-8 bytes
+     */
     const decoder = new TextDecoder();
+    /**
+     * the bytes of an empty input
+     */
     const empty = new Uint8Array(0);
     /**
      * true if the input is an ArrayBuffer or a view of an ArrayBuffer
@@ -45081,6 +46321,14 @@
          * the unit of a dimension is known, see `isKnownUnit()`
          */
         StringDerived[StringDerived["KnownUnit"] = 5] = "KnownUnit";
+        /**
+         * the id of the canonical spelling of an at-rule name, see `AstArena.atRuleNameId()`
+         */
+        StringDerived[StringDerived["AtRuleName"] = 6] = "AtRuleName";
+        /**
+         * the syntax of an at-rule, by name without `@`, see `getAtRuleSyntax()`
+         */
+        StringDerived[StringDerived["AtRuleSyntax"] = 7] = "AtRuleSyntax";
     })(StringDerived || (StringDerived = {}));
     /**
      * builds a string from code units, strings and interned strings, then interns it: no string is created
@@ -45231,6 +46479,10 @@
          * id of the lowercase string + 1, by id. 0 when it is not computed (see {@link lower})
          */
         lowers = new Int32Array(0);
+        /**
+         * id + 1 of the normalized name of each string, 0 when it is not computed, see {@link normalizeName}
+         */
+        names = new Int32Array(0);
         /**
          * builder of the lowercase strings
          */
@@ -45664,6 +46916,50 @@
             return result;
         }
         /**
+         * id of a property or at-rule name whose escapes are decoded: the id itself when the name has no escape. it is
+         * computed once per name, see `normalizeName()` in `syntax.ts`
+         * @param id
+         */
+        normalizeName(id) {
+            if (id < this.names.length && this.names[id] !== 0) {
+                return this.names[id] - 1;
+            }
+            const length = this.length(id);
+            let index = 0;
+            while (index < length && this.codeAt(id, index) !== 0x5c) {
+                index++;
+            }
+            // no escape: the id is not stored, a stylesheet without escapes does not allocate the list
+            if (index === length) {
+                return id;
+            }
+            const result = this.intern(normalizeName(this.get(id)));
+            if (id >= this.names.length) {
+                const names = new Int32Array(Math.max(this.count, id + 1) * 2);
+                names.set(this.names);
+                this.names = names;
+            }
+            this.names[id] = result + 1;
+            return result;
+        }
+        /**
+         * id of the canonical spelling of an at-rule name: the escapes are decoded, the name of a known at-rule is matched
+         * ignoring the case. computed once per name
+         * @param id
+         */
+        atRuleName(id) {
+            return this.derived(id, 6 /* StringDerived.AtRuleName */, this.computeAtRuleName);
+        }
+        /**
+         * see {@link atRuleName}
+         */
+        computeAtRuleName = (id) => {
+            const normalized = this.normalizeName(id);
+            const name = this.get(normalized);
+            const canonical = canonicalAtRuleName(name);
+            return canonical === name ? normalized : this.intern(canonical);
+        };
+        /**
          * true if the string of an id starts with a string. the string is not created
          * @param id
          * @param str
@@ -45932,6 +47228,7 @@
             this.cache = [];
             this.epoch = {};
             this.lowers = new Int32Array(0);
+            this.names = new Int32Array(0);
             this.flags = new Uint16Array(0);
             this.derivedValues = [];
             this.hashes = new Int32Array(size);
@@ -45978,7 +47275,13 @@
         }
     }
 
+    /**
+     * a whitespace is not needed after these characters in a selector
+     */
     const notEndingWith = ["(", "["].concat(combinators);
+    /**
+     * the minification features, by order of execution
+     */
     // @ts-ignore
     const features = Object.values(allFeatures).sort((a, b) => a.ordering - b.ordering);
     /**
@@ -46110,6 +47413,9 @@
         // inlined: arena.setValueString(node, name)
         arena.stringValue[node] = arena.internString(name);
     }
+    /**
+     * remove the redundant whitespace of a media query
+     */
     function transformAtRuleMediaPrelude(arena, values) {
         return { hasUpdates: false, values: trimArray(arena, values) };
     }
@@ -46318,9 +47624,21 @@
         }
         return result;
     }
+    /**
+     * the specificity of a type selector or a pseudo element
+     */
     const SPECIFICITY_TYPE = 1;
+    /**
+     * the specificity of a class, an attribute or a pseudo class
+     */
     const SPECIFICITY_CLASS = 0x400;
+    /**
+     * the specificity of an id
+     */
     const SPECIFICITY_ID = 0x100000;
+    /**
+     * the flag of a selector that contains `&`: its specificity depends on the parent rule
+     */
     const SPECIFICITY_NESTING = 0x40000000;
     /**
      * true if the selectors have the same specificity. the specificity of `:is()` is the specificity of its most specific
@@ -46417,6 +47735,9 @@
             mergeOnly: true,
         });
     }
+    /**
+     * minify a node and its children, see {@link minify}
+     */
     function doMinify(arena, ast, options = {}, recursive = false, errors, nestingContent, context = {}) {
         if (!("nodes" in context)) {
             context.nodes = new Set();
@@ -46630,6 +47951,10 @@
                                 match = matchSelectors(rawSelector(arena, previous), rawSelector(arena, node));
                                 if (match != null) {
                                     wrapper = wrapNodes(arena, previous, node, match, reducer);
+                                    // the wrapper can be a node that was minified: it is minified again, its size is
+                                    // computed again
+                                    context.nodes.delete(wrapper);
+                                    options.cache?.delete(wrapper);
                                 }
                             }
                         }
@@ -46650,6 +47975,8 @@
                                     break;
                                 }
                                 wrapper = wrapNodes(arena, wrapper, nextNode, match, reducer);
+                                context.nodes.delete(wrapper);
+                                options.cache?.delete(wrapper);
                                 nextNode = arena.nextSibling[wrapper];
                             }
                             previous = wrapper;
@@ -47560,7 +48887,10 @@
         let pSel = match.selector1.reduce(reducer, []).join(",");
         // @ts-ignore
         let nSel = match.selector2.reduce(reducer, []).join(",");
-        const wrapper = arena.cloneNode(previous);
+        // when the selector of previous is the matched selector and node follows it, previous is the wrapper: its children
+        // are not moved (the following rules that match are added to the same wrapper)
+        const reuse = (pSel === "&" || pSel === "") && arena.nextSibling[previous] === node;
+        const wrapper = reuse ? previous : arena.cloneNode(previous);
         // the selector of the wrapper is the common part of both selectors: it has no unknown pseudo (see diff()) when one
         // of the selectors has none
         if (!(arena.flags[node] & exports.EnumAstNodeStatus.Unknown)) {
@@ -47577,6 +48907,24 @@
         // inlined: arena.setTokens(wrapper)
         arena.setTokenList(wrapper, []);
         const parent = arena.parents[node];
+        if (reuse) {
+            if (nSel === "&" || nSel === "") {
+                arena.moveChildren(node, wrapper);
+                arena.detach(node);
+            }
+            else {
+                arena.appendChild(wrapper, node);
+                // inlined: arena.setSelector(node, nSel)
+                arena.name[node] = arena.internString(nSel);
+                arena.raw.set(node, match.selector2);
+                // inlined: arena.setTokens(node)
+                arena.setTokenList(node, []);
+            }
+            reduceRuleSelector(arena, wrapper);
+            // inlined: arena.setTokens(wrapper)
+            arena.setTokenList(wrapper, []);
+            return wrapper;
+        }
         // the wrapper takes the place of node
         arena.insertBefore(node, wrapper);
         if (pSel === "&" || pSel === "") {
@@ -47740,6 +49088,10 @@
         }
         return true;
     }
+    /**
+     * move the declarations shared by two rules to a new rule when the output is shorter. null when the rules are not
+     * modified
+     */
     function diff(arena, n1, n2, options, context) {
         // the declarations of a rule that applies a mixin are not moved: `@apply` inserts declarations at its position,
         // the declarations that follow it override them
@@ -48183,7 +49535,13 @@
         }
         part.end = start === -1 ? -1 : Math.min(i, length);
     }
+    /**
+     * first part of the first rule, reused by each comparison
+     */
     const firstPart1 = { str: null, start: 0, end: 0 };
+    /**
+     * first part of the second rule, reused by each comparison
+     */
     const firstPart2 = { str: null, start: 0, end: 0 };
     /**
      * the first part of the first selector of a rule. false when the first selector is empty
@@ -48210,11 +49568,28 @@
      * @param node2
      */
     function mayMatchSelectors(arena, node1, node2) {
-        if (!firstPart(arena, node1, firstPart1) || !firstPart(arena, node2, firstPart2)) {
+        if (!firstPart(arena, node1, firstPart1)) {
             return false;
         }
         const id1 = arena.name[node1];
         const id2 = arena.name[node2];
+        // the second selector is only split when it starts with the first part of the first selector
+        if (firstPart1.str === null && arena.raw.get(node2) == null) {
+            const start = firstPart1.start;
+            for (let i = start; i < firstPart1.end; i++) {
+                const code = arena.stringCodeAt(id2, i - start);
+                if (code !== arena.stringCodeAt(id1, i)) {
+                    // the leading whitespace is not a part of the selector
+                    if (i === start && isWhiteSpace(code)) {
+                        break;
+                    }
+                    return false;
+                }
+            }
+        }
+        if (!firstPart(arena, node2, firstPart2)) {
+            return false;
+        }
         const str1 = firstPart1.str;
         const str2 = firstPart2.str;
         const length1 = str1 != null ? str1.length : firstPart1.end - firstPart1.start;
@@ -48566,7 +49941,13 @@
         exports.EnumToken.NameSpaceAttributeTokenType,
     ]);
     // structuredFields() results, by token type
+    /**
+     * the results of {@link structuredFields}, by token type
+     */
     const structuredFieldsCache = [];
+    /**
+     * the fields of the token types that are not structured
+     */
     const noFields = [];
     /**
      * fields of a structured token type: the plain object key (`l`, `r`, `op`, `op1`, `op2`, `val`), the field index and
@@ -48701,6 +50082,9 @@
         };
     }
     // the nesting rules of these nodes are not expanded
+    /**
+     * the states of the nodes whose nesting rules are not expanded
+     */
     const skipStates = exports.EnumAstNodeStatus.Invalid |
         exports.EnumAstNodeStatus.Disallowed |
         exports.EnumAstNodeStatus.Unknown |
@@ -48708,7 +50092,13 @@
         exports.EnumAstNodeStatus.Malformed;
     // stack of visitValues(), shared by the nested calls: each call uses the entries above its base. the entries are
     // written by index and the array never shrinks
+    /**
+     * the stack of {@link AstArena.visitValues}, shared by the nested calls
+     */
     const visitStack = [];
+    /**
+     * the number of entries of {@link visitStack} in use
+     */
     let visitTop = 0;
     /**
      * Arena memory manager.
@@ -48723,6 +50113,11 @@
          * interned strings: ranges of the sources, of the canonical text, of the pool, or strings. see `StringTable`
          */
         stringTable = new StringTable();
+        /**
+         * a hash whose name starts with an escaped digit was parsed: the id `#\\31 23` is the color `#123` in a declaration
+         * @internal
+         */
+        hasEscapedHash = false;
         /**
          * identity of the node ids, see {@link nodeEpoch}
          */
@@ -49074,6 +50469,22 @@
          */
         lowerStringId(id) {
             return this.stringTable.lower(id);
+        }
+        /**
+         * Id of a property or at-rule name whose escape sequences are decoded: `c\\6flor` is `color`. The case is kept. The
+         * id itself when the name has no escape sequence
+         * @param id string id
+         */
+        normalizeNameId(id) {
+            return this.stringTable.normalizeName(id);
+        }
+        /**
+         * Id of the canonical spelling of an at-rule name, without `@`: the escape sequences are decoded, and a known
+         * at-rule is matched ignoring the case: `MEDIA` and `m\\65 dia` are `media`. The case of an unknown at-rule is kept
+         * @param id string id
+         */
+        atRuleNameId(id) {
+            return this.stringTable.atRuleName(id);
         }
         /**
          * copy an interned string to a byte buffer when it is ascii (UTF-8 encoding). the string is not created
@@ -51079,7 +52490,7 @@
             const id = this.allocate();
             this.dataTypes[id] = typ;
             // strings or interned string ids
-            this.name[id] = typeof nam === "number" ? nam : this.internString(nam);
+            this.name[id] = typeof nam === "number" ? nam : this.atRuleNameId(this.internString(nam));
             this.stringValue[id] = typeof val === "number" ? val : this.internString(val);
             this.flags[id] = (block ? exports.EnumAstNodeStatus.HasChildren : 0) | ((state ?? 0) & exports.EnumAstNodeStatus.StateMask);
             if (tokens != null) {
@@ -51102,7 +52513,7 @@
             const id = this.allocate();
             this.dataTypes[id] = typ;
             // a string or an interned string id
-            this.name[id] = typeof nam === "number" ? nam : this.internString(nam);
+            this.name[id] = typeof nam === "number" ? nam : this.normalizeNameId(this.internString(nam));
             this.flags[id] = exports.EnumAstNodeStatus.HasValues | ((state ?? 0) & exports.EnumAstNodeStatus.StateMask);
             if (val != null) {
                 this.appendTokenList(id, val);
@@ -52250,12 +53661,33 @@
     // https://www.w3.org/TR/CSS21/syndata.html#syntax
     // https://www.w3.org/TR/2021/CRD-css-syntax-3-20211224/#typedef-ident-token
     // '\\'
+    /**
+     * the backslash
+     */
     const REVERSE_SOLIDUS = 0x5c;
+    /**
+     * the units of `<flex>`
+     */
     const flexUnits = ["fr"];
+    /**
+     * the units of `<frequency>`
+     */
     const frequencyUnits = ["Hz", "kHz"];
+    /**
+     * the units of `<time>`
+     */
     const timeUnits = ["ms", "s"];
+    /**
+     * the units of `<angle>`
+     */
     const angleUnits = ["rad", "turn", "deg", "grad"];
+    /**
+     * the units of `<resolution>`
+     */
     const resolutionUnits = ["dpi", "dpcm", "dppx", "x"];
+    /**
+     * the units of `<length>`
+     */
     const dimensionUnits = [
         "cap",
         "ch",
@@ -52309,6 +53741,9 @@
     ];
     // renamed standard properties: the legacy name aliases of webref that are not vendor prefixed (see scripts/webref.ts),
     // updated manually. the vendor prefixed aliases are not renamed: they use the syntax of the standard property (alias)
+    /**
+     * the standard name of the legacy properties
+     */
     const renamedStandardProperties = new Map([
         ["color-adjust", "print-color-adjust"],
         ["font-stretch", "font-width"],
@@ -52319,10 +53754,16 @@
     ]);
     // the keywords of the renamed Internet Explorer 10 flexbox properties: `-ms-flex-pack: justify` is
     // `justify-content: space-between`. the other keywords are the same
+    /**
+     * the standard keywords of `-ms-flex-align`
+     */
     const flexAlignValues = new Map([
         ["start", "flex-start"],
         ["end", "flex-end"],
     ]);
+    /**
+     * the standard keywords of `-ms-flex-pack`
+     */
     const flexPackValues = new Map([
         ["start", "flex-start"],
         ["end", "flex-end"],
@@ -52465,10 +53906,25 @@
      * the units of each dimension, lower case: the units are case-insensitive (`Q`, `Hz`, `kHz`)
      */
     const lengthUnitSet = new Set(dimensionUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<resolution>`, in lowercase
+     */
     const resolutionUnitSet = new Set(resolutionUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<angle>`, in lowercase
+     */
     const angleUnitSet = new Set(angleUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<time>`, in lowercase
+     */
     const timeUnitSet = new Set(timeUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<frequency>`, in lowercase
+     */
     const frequencyUnitSet = new Set(frequencyUnits.map((unit) => unit.toLowerCase()));
+    /**
+     * the units of `<flex>`, in lowercase
+     */
     const flexUnitSet = new Set(flexUnits.map((unit) => unit.toLowerCase()));
     /**
      * true if the unit is a length unit
@@ -52512,6 +53968,9 @@
     function isFlexUnit(unit) {
         return flexUnitSet.has(lowercase(unit));
     }
+    /**
+     * true if the unit is a length unit
+     */
     function isLength(arena, dimension) {
         return arena.unit[dimension] !== 0 && isLengthUnit(arena.resolveString(arena.unit[dimension]));
     }
@@ -52756,6 +54215,9 @@
         }
         return children;
     }
+    /**
+     * the keywords of the arguments of the color functions
+     */
     const colorKeywords = ["in", "hue", "from", "alpha", "none", "shorter", "longer", "increasing", "decreasing"];
     /**
      * true if the token is a valid color that can be converted by {@link convertColor}. a color that is valid but cannot be
@@ -53320,22 +54782,37 @@
         }
         return token;
     }
+    /**
+     * true if the code point is an ascii letter
+     */
     function isLetter(codepoint) {
         // lowercase
         return ((codepoint >= 0x61 && codepoint <= 0x7a) ||
             // uppercase
             (codepoint >= 0x41 && codepoint <= 0x5a));
     }
+    /**
+     * true if the code point is not an ascii character
+     */
     function isNonAscii(codepoint) {
         return codepoint >= 0x80;
     }
+    /**
+     * true if the code point can start an identifier
+     */
     function isIdentStart(codepoint) {
         // _
         return codepoint === 0x5f || isLetter(codepoint) || isNonAscii(codepoint) || codepoint === REVERSE_SOLIDUS;
     }
+    /**
+     * true if the code point is an ascii digit
+     */
     function isDigit(codepoint) {
         return codepoint >= 0x30 && codepoint <= 0x39;
     }
+    /**
+     * true if the code point is allowed in an identifier
+     */
     function isIdentCodepoint(codepoint) {
         // -
         return codepoint === 0x2d || isDigit(codepoint) || isIdentStart(codepoint);
@@ -53364,14 +54841,27 @@
         return end;
     }
     /**
-     * {@link escapeEnd} in a list of code units. the tokenizer and the selector scanners call it instead of creating the
-     * function: a function that contains a closure keeps its variables in a context, which is slower even when the closure is
-     * not created
+     * {@link escapeEnd} in a list of code units. the code units are read without a function: the tokenizer and the selector
+     * scanners do not allocate a closure for each escape
      * @param codes
      * @param position the index of the backslash
      */
     function escapeEndInCodes(codes, position) {
-        return escapeEnd((index) => codes[index], position);
+        let end = position + 1;
+        if (!isHexDigit$1(codes[end])) {
+            return end;
+        }
+        while (end - position < 6 && isHexDigit$1(codes[end + 1])) {
+            end++;
+        }
+        if (isWhiteSpace(codes[end + 1])) {
+            end++;
+            // \r\n is a single whitespace
+            if (codes[end] === 0xd && codes[end + 1] === 0xa) {
+                end++;
+            }
+        }
+        return end;
     }
     /**
      * {@link escapeEnd} in a string, see {@link escapeEndInCodes}
@@ -53381,9 +54871,154 @@
     function escapeEndInString(str, position) {
         return escapeEnd((index) => str.charCodeAt(index), position);
     }
+    /**
+     * index of the last code unit of the escape decoded by {@link decodeEscape}
+     */
+    let decodedEnd = 0;
+    /**
+     * the character of an escape: U+FFFD for the surrogates and the values out of range. the end of the escape is
+     * {@link decodedEnd}
+     * @param str
+     * @param position the index of the backslash
+     */
+    function decodeEscape(str, position) {
+        let codepoint = str.codePointAt(position + 1);
+        if (!isHexDigit$1(codepoint)) {
+            decodedEnd = position + (codepoint > 0xffff ? 2 : 1);
+            return codepoint;
+        }
+        let end = position + 1;
+        codepoint = 0;
+        // no string is created
+        for (let code; end < position + 7 && isHexDigit$1((code = str.charCodeAt(end))); end++) {
+            codepoint = codepoint * 16 + (code <= 0x39 ? code - 0x30 : (code | 0x20) - 0x57);
+        }
+        // the whitespace that ends the escape, \r\n is a single whitespace
+        if (isWhiteSpace(str.charCodeAt(end))) {
+            end += str.charCodeAt(end) === 0xd && str.charCodeAt(end + 1) === 0xa ? 2 : 1;
+        }
+        decodedEnd = end - 1;
+        return (codepoint >= 0xd800 && codepoint <= 0xdfff) || codepoint > 0x10ffff ? 0xfffd : codepoint;
+    }
+    /**
+     * true if an escaped character is not decoded: the control characters, the tab and the new lines (U+2028 and U+2029 are
+     * new lines of the tokenizer)
+     * @param codepoint
+     */
+    function isEscapeKept(codepoint) {
+        return (codepoint < 0x20 ||
+            (codepoint >= 0x7f && codepoint <= 0x9f) ||
+            codepoint === 0x2028 ||
+            codepoint === 0x2029);
+    }
+    /**
+     * decode the escapes of a name: `\\63olor` is `color`. the case is kept. the characters that are not printable stay
+     * escaped (see {@link isEscapeKept}), and a delimiter is written with a backslash: the name is valid css, `--a\\3a b` is
+     * `--a\\:b`
+     * @param name a name that contains a backslash. a class or a hash starts with `.` or `#`
+     */
+    function normalizeName(name) {
+        const first = name.charCodeAt(0);
+        // `.`, `#`
+        if (first === 0x2e || first === 0x23) {
+            return name.charAt(0) + normalizeName(name.slice(1));
+        }
+        let result = "";
+        // the result ends with the hexadecimal digits of an escape
+        let hexadecimal = false;
+        for (let i = 0; i < name.length; i++) {
+            let codepoint = name.charCodeAt(i);
+            let escaped = false;
+            if (codepoint === REVERSE_SOLIDUS && i + 1 < name.length) {
+                escaped = true;
+                codepoint = decodeEscape(name, i);
+                i = decodedEnd;
+            }
+            if (
+            // `\\-1` is not the number `-1`
+            (isDigit(codepoint) && (result === "-" || (escaped && result === ""))) ||
+                (escaped && isEscapeKept(codepoint))) {
+                result += "\\" + codepoint.toString(16);
+                hexadecimal = true;
+                continue;
+            }
+            if (escaped &&
+                (codepoint === REVERSE_SOLIDUS ||
+                    !isIdentCodepoint(codepoint) ||
+                    // a hyphen is not an identifier
+                    (codepoint === 0x2d && result === "" && i === name.length - 1))) {
+                result += "\\";
+            }
+            else if (hexadecimal && isHexDigit$1(codepoint)) {
+                // the space ends the escape
+                result += " ";
+            }
+            result += escaped ? String.fromCodePoint(codepoint) : name.charAt(i);
+            hexadecimal = false;
+        }
+        // the whitespace that ends the last escape of the name is kept: what follows the name is not known
+        return hexadecimal && isWhiteSpace(name.charCodeAt(name.length - 1)) ? result + " " : result;
+    }
+    /**
+     * true if a character is always escaped in an unquoted url: the space, the quotes, the parentheses and the backslash
+     * @param codepoint
+     */
+    function isUrlDelimiter(codepoint) {
+        return (codepoint === 0x20 ||
+            codepoint === 0x22 ||
+            codepoint === 0x27 ||
+            codepoint === 0x28 ||
+            codepoint === 0x29 ||
+            codepoint === REVERSE_SOLIDUS);
+    }
+    /**
+     * decode the escapes of an unquoted url: `\\61.png` is `a.png`. a character that is not allowed in an unquoted url stays
+     * escaped: `a\\29 b.png` is `a\\)b.png`
+     * @param url an url that contains a backslash
+     */
+    function normalizeUrl(url) {
+        let result = "";
+        let hexadecimal = false;
+        for (let i = 0; i < url.length; i++) {
+            let next = url.indexOf("\\", i);
+            // a backslash that ends the url is not an escape
+            if (next === -1 || next === url.length - 1) {
+                next = url.length;
+            }
+            // the characters before the next escape: a data url may be long
+            if (next > i) {
+                result += (hexadecimal && isHexDigit$1(url.charCodeAt(i)) ? " " : "") + url.slice(i, next);
+                hexadecimal = false;
+                i = next - 1;
+                continue;
+            }
+            const codepoint = decodeEscape(url, i);
+            i = decodedEnd;
+            if (isEscapeKept(codepoint)) {
+                result += "\\" + codepoint.toString(16);
+                hexadecimal = true;
+                continue;
+            }
+            if (isUrlDelimiter(codepoint)) {
+                result += "\\";
+            }
+            else if (hexadecimal && isHexDigit$1(codepoint)) {
+                result += " ";
+            }
+            result += String.fromCodePoint(codepoint);
+            hexadecimal = false;
+        }
+        return result;
+    }
+    /**
+     * true if the code point is a hexadecimal digit
+     */
     function isHexDigit$1(codepoint) {
         return (isDigit(codepoint) || (codepoint >= 0x41 && codepoint <= 0x46) || (codepoint >= 0x61 && codepoint <= 0x66));
     }
+    /**
+     * true if the name is an identifier
+     */
     const isIdent$1 = memoize(function (name) {
         const j = name.length - 1;
         let i = 0;
@@ -53435,6 +55070,9 @@
         }
         return true;
     });
+    /**
+     * true if the code point is not allowed in an unquoted url
+     */
     function isNonPrintable(codepoint) {
         // null -> backspace
         return ((codepoint >= 0 && codepoint <= 0x8) ||
@@ -53482,11 +55120,17 @@
     //
     //     return i == str.length;
     // }
+    /**
+     * true if the name is a pseudo class or a pseudo element: `:name`, `::name`, `:name(`
+     */
     function isPseudo(name) {
         return (name.charAt(0) === ":" &&
             ((name.endsWith("(") && isIdent$1(name.charAt(1) === ":" ? name.slice(2, -1) : name.slice(1, -1))) ||
                 isIdent$1(name.charAt(1) === ":" ? name.slice(2) : name.slice(1))));
     }
+    /**
+     * true if the name starts like an id selector: `#` and the start of an identifier
+     */
     function isHash(name) {
         return name.charAt(0) === "#" && isIdentStart(name.charCodeAt(1));
     }
@@ -53578,6 +55222,9 @@
     // export function isPercentage(name: string) {
     //     return name.endsWith("%") && isNumber(name.slice(0, -1));
     // }
+    /**
+     * parse a dimension: its type, its value and its unit. null when it is not a dimension
+     */
     function parseDimension(name) {
         let index = name.length;
         while (index--) {
@@ -53620,33 +55267,25 @@
         }
         return dimension;
     }
-    // export function isHexColor(name: string): boolean {
-    //     if (name.charAt(0) != "#" || ![4, 5, 7, 9].includes(name.length)) {
-    //         return false;
-    //     }
-    //
-    //     for (let chr of name.slice(1)) {
-    //         let codepoint: number = chr.charCodeAt(0) as number;
-    //
-    //         if (
-    //             !isDigit(codepoint) &&
-    //             // A-F
-    //             !(codepoint >= 0x41 && codepoint <= 0x46) &&
-    //             // a-f
-    //             !(codepoint >= 0x61 && codepoint <= 0x66)
-    //         ) {
-    //             return false;
-    //         }
-    //     }
-    //
-    //     return true;
-    // }
+    /**
+     * true if the value is a hex color: `#` and 3, 4, 6 or 8 hexadecimal digits
+     * @param value
+     */
+    function isHexColor(value) {
+        return /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(value);
+    }
+    /**
+     * true if the name is the start of a function: `foo(`
+     */
     function isFunction(name) {
         return name.endsWith("(") && isIdent$1(name.slice(0, -1));
     }
     // export function isAtKeyword(name: string): boolean {
     //     return name.charCodeAt(0) == 0x40 && isIdent(name.slice(1));
     // }
+    /**
+     * true if the code point is a new line
+     */
     function isNewLine(codepoint) {
         // \n \r \f \v
         return (codepoint === 0xa ||
@@ -53656,6 +55295,9 @@
             codepoint === 0x2028 ||
             codepoint === 0x2029);
     }
+    /**
+     * true if the code point is a whitespace
+     */
     function isWhiteSpace(codepoint) {
         return (codepoint === 0x9 ||
             codepoint === 0x20 ||
@@ -53807,12 +55449,18 @@
         }
         return val;
     }
+    /**
+     * round a number, a number that is almost zero is zero
+     */
     function toPrecisionValue(value, precision = colorPrecision) {
         const div = precision === colorPrecision ? colorPrecisionFactor : Math.pow(10, precision);
         // @ts-ignore
         value = Math.round(value * div) / div;
         return -epsilon < value && value < epsilon ? 0 : value;
     }
+    /**
+     * round an angle. it is reduced to one turn when `correctValue` is true
+     */
     function toPrecisionAngle(angle, precision = anglePrecision, correctValue = true) {
         angle = toPrecisionValue(angle, precision);
         if (correctValue && Math.abs(angle) >= 360) {
@@ -53829,24 +55477,35 @@
      */
     let decoded = new Uint16Array(256);
     /**
-     * decode the escape sequences of a range of code units into {@link decoded}: a backslash followed by a new line, or by
-     * 1 to 6 hexadecimal digits, and an optional space. a new line is removed, the digits are replaced by the character
-     * (U+FFFD for 0, the surrogates and the values larger than U+10FFFF). the other backslashes are kept.
-     * no string is created
+     * decode the escape sequences of a range of code units into {@link decoded}: a backslash followed by a new line, by 1 to 6
+     * hexadecimal digits and an optional whitespace, or by a character. a new line is removed, the digits are replaced by
+     * the character (U+FFFD for the surrogates and the values larger than U+10FFFF). the value is a string: its quote,
+     * the backslashes and the characters that are not printable stay escaped. no string is created
      * @param codes
      * @param start
      * @param end
      * @returns the number of decoded code units
      */
     function decodeEscapes(codes, start, end, utf8) {
-        // the decoded value is not longer than the value
-        if (decoded.length < end - start) {
-            decoded = new Uint16Array(end - start);
+        // an escaped character may be longer than its source: `\\a` is followed by a space when a digit follows it
+        if (decoded.length < 1.5 * (end - start)) {
+            decoded = new Uint16Array(Math.ceil(1.5 * (end - start)));
         }
         const output = decoded;
+        const quote = codes[start];
         let length = 0;
         let i = start;
+        // the end of the hexadecimal digits of an escape, 0 when the next character is known
+        let hexadecimal = 0;
         while (i < end) {
+            // the space after the digits is required when a digit or a whitespace follows them
+            if (hexadecimal !== 0 && length > hexadecimal) {
+                if (isHexDigit(output[hexadecimal]) || isWhiteSpace(output[hexadecimal])) {
+                    output.copyWithin(hexadecimal + 1, hexadecimal, length++);
+                    output[hexadecimal] = 0x20;
+                }
+                hexadecimal = 0;
+            }
             const code = codes[i];
             if (code >= 0x80 && utf8) {
                 const next = decodeUtf8Char(codes, i, output, length);
@@ -53859,44 +55518,62 @@
                 i++;
                 continue;
             }
-            let next = codes[i + 1];
-            // \n \r \f \v U+2028 U+2029: removed
-            if (next === 0xa || next === 0xb || next === 0xc || next === 0xd || next === 0x2028 || next === 0x2029) {
-                i += 2;
+            let codepoint = codes[i + 1];
+            // \n \r \f \v U+2028 U+2029: removed, with the space that follows
+            if (isNewLine(codepoint)) {
+                i += codepoint === 0xd && codes[i + 2] === 0xa ? 3 : 2;
+                if (i < end && codes[i] === 0x20) {
+                    i++;
+                }
+                continue;
             }
-            else if (isHexDigit(next)) {
-                let codepoint = 0;
-                let k = i + 1;
-                while (k < end && k < i + 7 && isHexDigit((next = codes[k]))) {
-                    codepoint = codepoint * 16 + (next <= 0x39 ? next - 0x30 : (next | 0x20) - 0x57);
-                    k++;
+            if (!isHexDigit(codepoint)) {
+                // an escaped character
+                if (codepoint === quote || codepoint === 0x5c) {
+                    output[length++] = code;
                 }
-                i = k;
-                if (codepoint === 0 ||
-                    // surrogates
-                    (codepoint >= 0xd800 && codepoint <= 0xdfff) ||
-                    codepoint > 0x10ffff) {
-                    output[length++] = 0xfffd;
-                }
-                else if (codepoint > 0xffff) {
-                    // surrogate pair
-                    codepoint -= 0x10000;
-                    output[length++] = 0xd800 + (codepoint >> 10);
-                    output[length++] = 0xdc00 + (codepoint & 0x3ff);
+                if (codepoint >= 0x80 && utf8) {
+                    i = decodeUtf8Char(codes, i + 1, output, length);
+                    length = decodedLength;
                 }
                 else {
                     output[length++] = codepoint;
+                    i += 2;
                 }
-            }
-            else {
-                // not an escape sequence: the backslash is kept, the next character is read again
-                output[length++] = code;
-                i++;
                 continue;
             }
-            // an optional space ends the escape sequence
-            if (i < end && codes[i] === 0x20) {
-                i++;
+            const next = escapeEndInCodes(codes, i) + 1;
+            codepoint = 0;
+            for (let k = i + 1; k < next && isHexDigit(codes[k]); k++) {
+                codepoint = codepoint * 16 + (codes[k] <= 0x39 ? codes[k] - 0x30 : (codes[k] | 0x20) - 0x57);
+            }
+            i = next;
+            if (
+            // surrogates
+            (codepoint >= 0xd800 && codepoint <= 0xdfff) ||
+                codepoint > 0x10ffff) {
+                output[length++] = 0xfffd;
+            }
+            else if (codepoint > 0xffff) {
+                // surrogate pair
+                codepoint -= 0x10000;
+                output[length++] = 0xd800 + (codepoint >> 10);
+                output[length++] = 0xdc00 + (codepoint & 0x3ff);
+            }
+            else if (isEscapeKept(codepoint)) {
+                output[length++] = code;
+                // the hexadecimal digits, without the leading zeros
+                for (let shift = codepoint > 0xff ? 12 : codepoint > 0xf ? 4 : 0; shift >= 0; shift -= 4) {
+                    const digit = (codepoint >> shift) & 0xf;
+                    output[length++] = digit < 10 ? 0x30 + digit : 0x57 + digit;
+                }
+                hexadecimal = length;
+            }
+            else {
+                if (codepoint === quote || codepoint === 0x5c) {
+                    output[length++] = code;
+                }
+                output[length++] = codepoint;
             }
         }
         return length;
@@ -53982,6 +55659,27 @@
             codes[i] = lowerAscii(str.charCodeAt(i));
         }
         return codes;
+    }
+    /**
+     * code units of the last decoded name looked up in the tables, see {@link lookupCodesOf}. the buffer is reused
+     */
+    let lookupCodes = new Uint16Array(64);
+    /**
+     * the lowercase code units of a decoded name, in {@link lookupCodes}
+     * @param name
+     * @param parens append `(`: the key of a function
+     */
+    function lookupCodesOf(name, parens) {
+        if (lookupCodes.length <= name.length) {
+            lookupCodes = new Uint16Array(name.length * 2);
+        }
+        for (let i = 0; i < name.length; i++) {
+            lookupCodes[i] = lowerAscii(name.charCodeAt(i));
+        }
+        if (parens) {
+            lookupCodes[name.length] = 40 /* TokenMap.LEFT_PARENTHESIS */;
+        }
+        return lookupCodes;
     }
     /**
      * hash table of ascii strings keyed by their hash. a range of the code units of the css source is looked up by its
@@ -54224,6 +55922,9 @@
         }
         return value * 2 ** -shift;
     }
+    /**
+     * the powers of 10 that are exact numbers, see {@link parseNumber}
+     */
     const powersOf10 = [
         1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20,
         1e21, 1e22,
@@ -54240,6 +55941,9 @@
      * symbols, units and function names: the definitions of {@link symbolTable}. only used to build the table
      */
     const symbolDefinitions = new Map();
+    /**
+     * register the token type and the canonical spelling of names. the suffix is the `(` of a function
+     */
     function assignTokenMap(entries, tokenType, suffix = "", lowercase = false) {
         for (const entry of entries) {
             const key = (lowercase ? entry.toLowerCase() : entry) + suffix;
@@ -54291,6 +55995,8 @@
     assignTokenMap(angleUnits, exports.EnumToken.AngleTokenType);
     assignTokenMap(timeUnits, exports.EnumToken.TimeTokenType);
     assignTokenMap(frequencyUnits, exports.EnumToken.FrequencyTokenType);
+    // known vendor prefixed pseudo selectors
+    assignTokenMap([...new Set(Object.keys(pseudoAliasMap).concat(...webkitExtensions, ...mozExtensions))], exports.EnumToken.PseudoClassTokenType);
     // the units of the other dimensions are rendered in their canonical spelling: `6DB` is rendered `6dB`
     for (const unit of validationUnits) {
         let items = itemTable.getKey(unit);
@@ -54322,6 +56028,9 @@
     }
     symbolDefinitions.clear();
     // do not capture the value
+    /**
+     * the token types that have no value
+     */
     const hintsEnum = new Set([
         exports.EnumToken.CommaTokenType,
         exports.EnumToken.ImportantTokenType,
@@ -54377,39 +56086,135 @@
          */
         TokenValueKind[TokenValueKind["Escaped"] = 2] = "Escaped";
     })(TokenValueKind || (TokenValueKind = {}));
+    /**
+     * the code units of the delimiters
+     */
     var TokenMap;
     (function (TokenMap) {
+        /**
+         * `!`
+         */
         TokenMap[TokenMap["EXCLAMATION"] = 33] = "EXCLAMATION";
+        /**
+         * `?`
+         */
         TokenMap[TokenMap["QUESTION"] = 63] = "QUESTION";
+        /**
+         * `/`
+         */
         TokenMap[TokenMap["SLASH"] = 47] = "SLASH";
+        /**
+         * `<`
+         */
         TokenMap[TokenMap["LOWERTHAN"] = 60] = "LOWERTHAN";
+        /**
+         * `#`
+         */
         TokenMap[TokenMap["HASH"] = 35] = "HASH";
+        /**
+         * the backslash
+         */
         TokenMap[TokenMap["REVERSE_SOLIDUS"] = 92] = "REVERSE_SOLIDUS";
+        /**
+         * `"`
+         */
         TokenMap[TokenMap["DOUBLE_QUOTE"] = 34] = "DOUBLE_QUOTE";
+        /**
+         * `'`
+         */
         TokenMap[TokenMap["SINGLE_QUOTE"] = 39] = "SINGLE_QUOTE";
+        /**
+         * `.`
+         */
         TokenMap[TokenMap["DOT"] = 46] = "DOT";
+        /**
+         * `@`
+         */
         TokenMap[TokenMap["AT"] = 64] = "AT";
+        /**
+         * `|`
+         */
         TokenMap[TokenMap["PIPE"] = 124] = "PIPE";
+        /**
+         * `=`
+         */
         TokenMap[TokenMap["EQUALS"] = 61] = "EQUALS";
+        /**
+         * `&`
+         */
         TokenMap[TokenMap["AMPERSAND"] = 38] = "AMPERSAND";
+        /**
+         * `*`
+         */
         TokenMap[TokenMap["STAR"] = 42] = "STAR";
+        /**
+         * `~`
+         */
         TokenMap[TokenMap["TILDA"] = 126] = "TILDA";
+        /**
+         * `^`
+         */
         TokenMap[TokenMap["CARET"] = 94] = "CARET";
+        /**
+         * `$`
+         */
         TokenMap[TokenMap["DOLLAR"] = 36] = "DOLLAR";
+        /**
+         * `,`
+         */
         TokenMap[TokenMap["COMMA"] = 44] = "COMMA";
+        /**
+         * `:`
+         */
         TokenMap[TokenMap["COLON"] = 58] = "COLON";
+        /**
+         * `;`
+         */
         TokenMap[TokenMap["SEMICOLON"] = 59] = "SEMICOLON";
+        /**
+         * `(`
+         */
         TokenMap[TokenMap["LEFT_PARENTHESIS"] = 40] = "LEFT_PARENTHESIS";
+        /**
+         * `)`
+         */
         TokenMap[TokenMap["RIGHT_PARENTHESIS"] = 41] = "RIGHT_PARENTHESIS";
+        /**
+         * `[`
+         */
         TokenMap[TokenMap["LEFT_BRACKETS"] = 91] = "LEFT_BRACKETS";
+        /**
+         * `]`
+         */
         TokenMap[TokenMap["RIGHT_BRACKETS"] = 93] = "RIGHT_BRACKETS";
+        /**
+         * `{`
+         */
         TokenMap[TokenMap["LEFT_BRACE"] = 123] = "LEFT_BRACE";
+        /**
+         * `}`
+         */
         TokenMap[TokenMap["RIGHT_BRACE"] = 125] = "RIGHT_BRACE";
+        /**
+         * `+`
+         */
         TokenMap[TokenMap["PLUS"] = 43] = "PLUS";
+        /**
+         * `-`
+         */
         TokenMap[TokenMap["MINUS"] = 45] = "MINUS";
+        /**
+         * `>`
+         */
         TokenMap[TokenMap["GREATERTHAN"] = 62] = "GREATERTHAN";
+        /**
+         * `%`
+         */
         TokenMap[TokenMap["PERCENTAGE"] = 37] = "PERCENTAGE";
     })(TokenMap || (TokenMap = {}));
+    /**
+     * the token type of a symbol, a unit or a function (`(` included), null when it is not known
+     */
     function getSymbolHint(parseInfo, start, end) {
         const codes = parseInfo.codes;
         if (end > parseInfo.length) {
@@ -54444,6 +56249,24 @@
             (codepoint >= 0x41 && codepoint <= 0x46) ||
             (codepoint >= 0x61 && codepoint <= 0x66));
     }
+    /**
+     * true if the escape at the start of a name is a digit in its shortest form: `\\3` and the digit, followed by a space only
+     * when a hexadecimal digit follows it
+     * @param codes
+     * @param position the index of the backslash
+     */
+    function isEscapedDigit(codes, position) {
+        if (codes[position + 1] !== 0x33 || !isDigit(codes[position + 2])) {
+            return false;
+        }
+        const next = codes[position + 3];
+        return next === 0x20 ? isHexDigit(codes[position + 4]) : !isHexDigit(next) && !isWhiteSpace(next);
+    }
+    /**
+     * 1 for the ascii code units of a name that is not escaped: the letters, the digits, `-` and `_`. the names are read with
+     * a single lookup for each code unit
+     */
+    const nameCodes = Uint8Array.from({ length: 0x80 }, (_, code) => code === 45 /* TokenMap.MINUS */ || (code !== 92 /* TokenMap.REVERSE_SOLIDUS */ && isIdentCodepoint(code)) ? 1 : 0);
     /**
      * true if the character may follow a numeric token: the end of the stream, a whitespace, `)`, `;`, `!`
      * (`0!important`), `}`, `/`, `*`, `,`, `+` (`2n+1`), `[` and `]` (`100px[a]`), `<`, `>` and `=` (`400px>width`), and
@@ -54562,10 +56385,20 @@
          */
         identNonAscii = false;
         /**
+         * the name of the current token (an identifier, a function, an at-rule) has escape sequences
+         */
+        escaped = false;
+        /**
          * token hint
          */
         hint = null;
+        /**
+         * the function being read: the content of `url(` is not tokenized as usual
+         */
         state = null;
+        /**
+         * the code units and the position of the tokenizer
+         */
         parseInfo;
         /**
          * true when the whole css is in {@link ParseInfo.codes}: the input is not a stream, or the stream is read to its end
@@ -54657,6 +56490,7 @@
             return this.parseInfo.length;
         }
         /**
+         * read a string. the current position is the position of the opening quote
          *
          * @param parseInfo
          * @returns
@@ -54667,33 +56501,7 @@
             let decodeSegments = false;
             while ((charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) !== undefined) {
                 if (charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
-                    if (charCode === parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1]) {
-                        this.advance(parseInfo, 2);
-                        continue;
-                    }
-                    charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1];
-                    // \n \r \f \v
-                    if (charCode === 0xa ||
-                        charCode === 0xb ||
-                        charCode === 0xc ||
-                        charCode === 0xd ||
-                        charCode === 0x2028 ||
-                        charCode === 0x2029) {
-                        this.advance(parseInfo, 2);
-                        decodeSegments = true;
-                        continue;
-                    }
-                    // the escape sequence: up to 6 hexadecimal digits, followed by an optional space
-                    const escapeLength = this.escapeSequenceLength(parseInfo);
-                    if (escapeLength > 0) {
-                        const length = escapeLength +
-                            1 +
-                            (isWhiteSpace(parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) ? 1 : 0);
-                        decodeSegments = true;
-                        this.advance(parseInfo, length);
-                        continue;
-                    }
-                    this.advance(parseInfo, 2);
+                    decodeSegments = this.consumeStringEscape(parseInfo, quote) || decodeSegments;
                     continue;
                 }
                 if (charCode === quote) {
@@ -54712,6 +56520,22 @@
             // return result;
         }
         /**
+         * consume an escape in a string
+         * @param parseInfo the current position is the position of the backslash
+         * @param quote the quote of the string
+         * @returns true if the escape is decoded: the escaped quote and the escaped backslash stay escaped
+         */
+        consumeStringEscape(parseInfo, quote) {
+            const position = parseInfo.currentPosition - parseInfo.offset;
+            const charCode = parseInfo.codes[position + 1];
+            // \r\n is a single new line
+            this.advance(parseInfo, charCode === 0xd && parseInfo.codes[position + 2] === 0xa
+                ? 3
+                : escapeEndInCodes(parseInfo.codes, position) - position + 1);
+            return charCode !== undefined && charCode !== quote && charCode !== 92 /* TokenMap.REVERSE_SOLIDUS */;
+        }
+        /**
+         * read the string of `url("...")`. it is a bad url when the string is not followed by `)`
          *
          * @param parseInfo
          * @returns
@@ -54722,21 +56546,7 @@
             let decodeSegments = false;
             while ((charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) !== undefined) {
                 if (charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
-                    if (charCode === parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1]) {
-                        this.advance(parseInfo, 2);
-                        continue;
-                    }
-                    // the escape sequence: up to 6 hexadecimal digits, followed by an optional space
-                    const escapeLength = this.escapeSequenceLength(parseInfo);
-                    if (escapeLength > 0) {
-                        const length = escapeLength +
-                            1 +
-                            (isWhiteSpace(parseInfo.codes[parseInfo.currentPosition - parseInfo.offset]) ? 1 : 0);
-                        decodeSegments = true;
-                        this.advance(parseInfo, length);
-                        continue;
-                    }
-                    this.advance(parseInfo, 2);
+                    decodeSegments = this.consumeStringEscape(parseInfo, quote) || decodeSegments;
                     continue;
                 }
                 if (charCode === quote) {
@@ -54908,13 +56718,19 @@
                 return position - offset;
             }
             // dimension: a unit, or a dashed ident (user defined unit)
-            if (isLetter(codepoint) || (codepoint === 45 /* TokenMap.MINUS */ && codes[position + 1] === 45 /* TokenMap.MINUS */)) {
+            if (isLetter(codepoint) ||
+                codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */ ||
+                (codepoint === 45 /* TokenMap.MINUS */ && codes[position + 1] === 45 /* TokenMap.MINUS */)) {
                 const slice = position;
-                while (position < parseInfo.length) {
+                while (position < parseInfo.length && (isLetter(codepoint) || codepoint === 45 /* TokenMap.MINUS */)) {
                     codepoint = codes[++position];
-                    if (!isLetter(codepoint) && codepoint !== 45 /* TokenMap.MINUS */) {
-                        break;
-                    }
+                }
+                // the unit contains an escape: `1p\\78`, see makeEscapedDimension()
+                if (codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */) {
+                    const length = this.consumeName(parseInfo, position, slice);
+                    this.escaped = true;
+                    this.slice = slice;
+                    return length > 0 ? slice + length - offset : 0;
                 }
                 if (!isNumericTokenEnd(codes[position])) {
                     return 0;
@@ -54927,6 +56743,7 @@
             return isNumericTokenEnd(codepoint) ? position - offset : 0;
         }
         /**
+         * the length of the identifier at the current position, 0 if it is not an identifier
          *
          * @param parseInfo
          * @returns
@@ -54969,12 +56786,24 @@
          * @returns the length of the token, 0 if the name is not followed by a delimiter
          */
         consumeName(parseInfo, position, offset) {
+            const codes = parseInfo.codes;
             let codepoint;
-            while ((codepoint = parseInfo.codes[position]) !== undefined) {
+            while ((codepoint = codes[position]) !== undefined) {
+                if (codepoint < 0x80 && nameCodes[codepoint] === 1) {
+                    position++;
+                    continue;
+                }
                 if (codepoint === 92 /* TokenMap.REVERSE_SOLIDUS */) {
                     // eof
                     if ((codepoint = parseInfo.codes[position + 1]) === undefined) {
                         return 0;
+                    }
+                    // an escaped delimiter is already in its decoded form: `sm\\:a`. so is the digit that starts a name:
+                    // `\\32xl`
+                    if (!this.escaped &&
+                        (codepoint === 0x2d || isIdentCodepoint(codepoint)) &&
+                        !(position === offset && isEscapedDigit(parseInfo.codes, position))) {
+                        this.escaped = true;
                     }
                     // \n \r \f \v
                     if (codepoint === 0xa ||
@@ -54995,10 +56824,9 @@
                     position += 2;
                     continue;
                 }
-                if (codepoint === 0x2d || isIdentCodepoint(codepoint)) {
-                    if (codepoint > 0x7f) {
-                        this.identNonAscii = true;
-                    }
+                // a non ascii character
+                if (codepoint > 0x7f) {
+                    this.identNonAscii = true;
                     position++;
                 }
                 else {
@@ -55029,15 +56857,13 @@
                         case 38 /* TokenMap.AMPERSAND */:
                             return position - offset;
                     }
-                    if (codepoint === undefined || isWhiteSpace(codepoint)) {
-                        return position - offset;
-                    }
-                    return 0;
+                    return isWhiteSpace(codepoint) ? position - offset : 0;
                 }
             }
             return position - offset;
         }
         /**
+         * the length of the hex color at the current position, 0 if it is not a color
          *
          * @param parseInfo
          * @returns
@@ -55081,6 +56907,9 @@
             }
             return 0;
         }
+        /**
+         * read the content of `url(`, up to the `)`
+         */
         consumeURLToken(parseInfo, endPosition) {
             let charCode;
             // consume an <url>
@@ -55099,7 +56928,17 @@
                 !isWhiteSpace(charCode) &&
                 parseInfo.currentPosition < endPosition) {
                 // an escaped character: `url(a\\)b.png)`
-                this.advance(parseInfo, charCode === 92 /* TokenMap.REVERSE_SOLIDUS */ ? 2 : 1);
+                if (charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
+                    const position = parseInfo.currentPosition - parseInfo.offset;
+                    // an escaped delimiter is already in its decoded form: `a\\)b.png`
+                    if (!isUrlDelimiter(parseInfo.codes[position + 1])) {
+                        this.escaped = true;
+                    }
+                    this.advance(parseInfo, escapeEndInCodes(parseInfo.codes, position) - position + 1);
+                }
+                else {
+                    this.advance(parseInfo, 1);
+                }
                 // inlined: this.peekCharCode(parseInfo)
                 charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
             }
@@ -55194,10 +57033,16 @@
                 else if (!isHint) {
                     valueStart = slice ?? start;
                     // the canonical spelling of a known unit: `6DB` is rendered `6dB`
+                    // or vendor prefixed pseudo selector
                     canonical =
                         hint === exports.EnumToken.DimensionTokenType
                             ? findItem(exports.EnumToken.DimensionTokenType, parseInfo, valueStart, end)
-                            : -1;
+                            : hint === exports.EnumToken.IdenTokenType &&
+                                end > valueStart &&
+                                parseInfo.codes[valueStart] === 45 /* TokenMap.MINUS */ &&
+                                parseInfo.codes[valueStart + 1] !== 45 /* TokenMap.MINUS */
+                                ? findItem(exports.EnumToken.PseudoClassTokenType, parseInfo, valueStart, end)
+                                : -1;
                     hasValue = true;
                 }
                 typ = hint;
@@ -55263,6 +57108,76 @@
             this.end = parseInfo.currentPosition;
             this.bytesIn = parseInfo.currentPosition;
             parseInfo.position = parseInfo.currentPosition;
+            return this;
+        }
+        /**
+         * the decoded text of a name that has escape sequences, see `normalizeName()` in `syntax.ts`
+         * @param parseInfo
+         * @param start
+         * @param end
+         */
+        decodeName(parseInfo, start, end) {
+            if (parseInfo.utf8 === null) {
+                return normalizeName(fromCodes(parseInfo.codes, start, end));
+            }
+            // the buffer may be reallocated by the decoder: it is read after the decoding
+            const length = decodeUtf8(parseInfo.codes, start, end);
+            return normalizeName(fromCodes(decoded, 0, length));
+        }
+        /**
+         * a dimension whose unit has escape sequences: `1p\\78` is `1px`. the type and the canonical spelling of the unit are
+         * found with the decoded unit. a unit that cannot be written without an escape is not decoded: `1px\\9`, and `1\\65 3`
+         * is not the number `1e3`
+         * @param parseInfo the current position is the end of the unit
+         * @param slice the start of the unit
+         */
+        makeEscapedDimension(parseInfo, slice) {
+            const unit = this.decodeName(parseInfo, slice, parseInfo.currentPosition - parseInfo.offset);
+            if (unit.includes("\\") || /^e[+-]?\d/i.test(unit)) {
+                return this.makeToken(parseInfo, exports.EnumToken.LiteralTokenType);
+            }
+            const codes = lookupCodesOf(unit, false);
+            const hint = symbolTable.get(codes, 0, unit.length) ?? exports.EnumToken.DimensionTokenType;
+            const canonical = itemTable.get(codes, 0, unit.length)?.get(hint);
+            this.makeToken(parseInfo, hint, slice);
+            this.field = 4 /* TokenValueField.Unit */;
+            if (canonical !== undefined) {
+                this.valueKind = 1 /* TokenValueKind.Canonical */;
+                this.valueStart = canonicalStart(canonical);
+                this.valueEnd = canonicalEnd(canonical);
+            }
+            else if (unit.startsWith("--")) {
+                this.typ = exports.EnumToken.UserDefinedDimensionTokenType;
+            }
+            return this;
+        }
+        /**
+         * the start of a function whose name has escape sequences: `u\\72l(` is `url(`. the type and the canonical spelling
+         * of the function are found with the decoded name
+         * @param parseInfo the current position is the position of `(`
+         */
+        makeEscapedFunction(parseInfo) {
+            const start = parseInfo.position - parseInfo.offset;
+            const end = parseInfo.currentPosition - parseInfo.offset;
+            const name = this.decodeName(parseInfo, start, end);
+            const codes = lookupCodesOf(name, true);
+            const hint = name.startsWith("--")
+                ? exports.EnumToken.CustomFunctionTokenDefType
+                : (symbolTable.get(codes, 0, name.length + 1) ?? exports.EnumToken.FunctionTokenDefType);
+            this.makeToken(parseInfo, hint);
+            const canonical = itemTable.get(codes, 0, name.length)?.get(hint);
+            if (canonical !== undefined) {
+                this.field = 3 /* TokenValueField.Value */;
+                this.valueKind = 1 /* TokenValueKind.Canonical */;
+                this.valueStart = canonicalStart(canonical);
+                this.valueEnd = canonicalEnd(canonical);
+            }
+            // consume '('
+            this.skip(parseInfo, 1);
+            parseInfo.position = parseInfo.currentPosition;
+            if (hint === exports.EnumToken.UrlFunctionTokenDefType) {
+                this.state = hint;
+            }
             return this;
         }
         /**
@@ -55348,6 +57263,7 @@
             return true;
         }
         /**
+         * true if the input follows the current position, ignoring the case
          *
          * @param parseInfo
          * @param input
@@ -55362,32 +57278,6 @@
                 }
             }
             return true;
-        }
-        /**
-         * length of the escape sequence that follows the backslash at the current position: the hexadecimal digits (6
-         * characters at most, the space included) followed by an optional space. 0 when there is no hexadecimal digit.
-         * the code units are read: no string is created
-         * @param parseInfo
-         */
-        escapeSequenceLength(parseInfo) {
-            const codes = parseInfo.codes;
-            const position = parseInfo.currentPosition - parseInfo.offset;
-            const limit = parseInfo.length - position < 7 ? parseInfo.length - position : 7;
-            let digits = 0;
-            let length = 0;
-            for (let i = 1; i < limit; i++) {
-                const codepoint = codes[position + i];
-                if (codepoint === 0x20) {
-                    length++;
-                    break;
-                }
-                if (!isHexDigit(codepoint)) {
-                    break;
-                }
-                digits++;
-                length++;
-            }
-            return digits > 0 ? length : 0;
         }
         /**
          * move forward by count characters (at most to the end of the stream) and record the new lines. the code units are
@@ -55468,6 +57358,7 @@
             return codepoint;
         }
         /**
+         * true if the text of the current token is an identifier
          *
          * @param parseInfo
          * @returns
@@ -55529,6 +57420,7 @@
             return true;
         }
         /**
+         * true if the current token starts with the input
          *
          * @param parseInfo
          * @param input
@@ -55547,6 +57439,7 @@
             return true;
         }
         /**
+         * true if the text of the current token is a valid unquoted url
          *
          * @param parseInfo
          * @returns
@@ -55576,6 +57469,8 @@
                     if (c === 0x0a || c === 0x0d || c === 0x0c) {
                         return false;
                     }
+                    // the whitespace that ends the escape is a part of it
+                    i = escapeEndInCodes(parseInfo.codes, i - 1);
                     continue;
                 }
                 // is white space
@@ -55585,6 +57480,9 @@
             }
             return i === end;
         }
+        /**
+         * true if the end of the input is reached
+         */
         done() {
             return this.typ === exports.EnumToken.EOF;
         }
@@ -55622,6 +57520,7 @@
         nextToken() {
             const parseInfo = this.parseInfo;
             this.source = parseInfo.source;
+            this.escaped = false;
             let charCode;
             let nextCharCode;
             // const result: TokenizeResult[] = [];
@@ -55646,15 +57545,25 @@
                     if (charCode === 45 /* TokenMap.MINUS */ ||
                         charCode === 43 /* TokenMap.PLUS */ ||
                         charCode === 46 /* TokenMap.DOT */ ||
-                        isDigit(charCode)) {
+                        // inlined: isDigit(charCode)
+                        (charCode >= 0x30 && charCode <= 0x39)) {
                         tokensCount = this.consumeNumericToken(parseInfo);
                         if (tokensCount > 0) {
                             // the range of an invalid exponent may contain new lines
                             this.advance(parseInfo, tokensCount);
+                            if (this.escaped) {
+                                return this.makeEscapedDimension(parseInfo, this.slice);
+                            }
                             return this.makeToken(parseInfo, this.hint ?? exports.EnumToken.NumberTokenType, this.slice);
                         }
                     }
-                    if (isIdentStart(charCode) || charCode === 45 /* TokenMap.MINUS */) {
+                    // inlined: isIdentStart(charCode)
+                    if ((charCode >= 0x61 && charCode <= 0x7a) ||
+                        charCode === 45 /* TokenMap.MINUS */ ||
+                        (charCode >= 0x41 && charCode <= 0x5a) ||
+                        charCode === 0x5f ||
+                        charCode >= 0x80 ||
+                        charCode === 92 /* TokenMap.REVERSE_SOLIDUS */) {
                         tokensCount = this.consumeIdentToken(parseInfo);
                         if (tokensCount > 0) {
                             this.skipIdent(parseInfo, tokensCount);
@@ -55665,6 +57574,9 @@
                                 return this.makeToken(parseInfo, this.startsWith(parseInfo, "--")
                                     ? exports.EnumToken.DashedIdenTokenType
                                     : exports.EnumToken.IdenTokenType);
+                            }
+                            if (this.escaped) {
+                                return this.makeEscapedFunction(parseInfo);
                             }
                         }
                     }
@@ -55698,6 +57610,10 @@
                             tokensCount = this.consumeHashName(parseInfo);
                         }
                         if (tokensCount > 0) {
+                            // `#\\31 23` may be the color `#123`
+                            if (parseInfo.codes[parseInfo.currentPosition - parseInfo.offset] === 92 /* TokenMap.REVERSE_SOLIDUS */) {
+                                this.escaped = true;
+                            }
                             this.skipIdent(parseInfo, tokensCount);
                             return this.makeToken(parseInfo, exports.EnumToken.HashTokenType);
                         }
@@ -55834,14 +57750,25 @@
                         if (parseInfo.position < parseInfo.currentPosition) {
                             return this.makeToken(parseInfo);
                         }
-                        this.advanceCode(parseInfo);
+                        // a space is not a new line
+                        if (charCode === 0x20) {
+                            parseInfo.currentPosition++;
+                        }
+                        else {
+                            this.advanceCode(parseInfo);
+                        }
                         // inlined: this.peekCharCode(parseInfo)
                         nextCharCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
                         while (nextCharCode === 0x20 ||
                             (nextCharCode >= 0x9 && nextCharCode <= 0xd) ||
                             nextCharCode === 0x2028 ||
                             nextCharCode === 0x2029) {
-                            this.advanceCode(parseInfo);
+                            if (nextCharCode === 0x20) {
+                                parseInfo.currentPosition++;
+                            }
+                            else {
+                                this.advanceCode(parseInfo);
+                            }
                             // inlined: this.peekCharCode(parseInfo)
                             nextCharCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
                         }
@@ -55923,6 +57850,15 @@
                             return this.makeToken(parseInfo, exports.EnumToken.ImportantTokenType);
                         }
                         this.skip(parseInfo, 1);
+                        // `!\\69mportant`
+                        tokensCount = this.consumeIdentToken(parseInfo);
+                        if (tokensCount > 0 && this.escaped) {
+                            const start = parseInfo.currentPosition - parseInfo.offset;
+                            if (this.decodeName(parseInfo, start, start + tokensCount).toLowerCase() === "important") {
+                                this.skipIdent(parseInfo, tokensCount);
+                                return this.makeToken(parseInfo, exports.EnumToken.ImportantTokenType);
+                            }
+                        }
                         break;
                     case 47 /* TokenMap.SLASH */:
                         // if (parseInfo.position < parseInfo.currentPosition) {
@@ -56157,15 +58093,30 @@
     const streamEncoder = new TextEncoder();
 
     // Alphabet: a-z, A-Z, 0-9, _, -
+    /**
+     * the letters of the hash
+     */
     const LOWER = "abcdefghijklmnopqrstuvwxyz";
+    /**
+     * the digits of the hash
+     */
     const DIGITS = "0123456789";
+    /**
+     * the characters of the hash
+     */
     const FULL_ALPHABET = (LOWER + DIGITS).split(""); // 64 chars
+    /**
+     * the first character of the hash: a name does not start with a digit
+     */
     const FIRST_ALPHABET = LOWER.split(""); // 54 chars (no digits)
     /**
      * supported hash algorithms
      */
     const hashAlgorithms = ["hex", "base64", "base64url", "sha1", "sha256", "sha384", "sha512"];
     // simple deterministic hash → number
+    /**
+     * 32 bits hash of a string
+     */
     function hashCode(str) {
         let hash = 0;
         let l = str.length;
@@ -56836,6 +58787,9 @@
         errors: Object.freeze([]),
     });
     // options of the rendering of the selector tokens
+    /**
+     * the render options of the selectors in the errors
+     */
     const selectorRenderOptions = { minify: false };
     /**
      * builder of the pseudo classes and pseudo elements
@@ -56851,7 +58805,7 @@
      * @param id the at-rule name
      */
     function atRuleAcceptsRules(id) {
-        const syntaxRule = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + atRuleArena.resolveString(id));
+        const syntaxRule = getAtRuleSyntax(atRuleArena, id);
         if (syntaxRule?.acceptAnyRule) {
             return true;
         }
@@ -57358,6 +59312,9 @@
         }
         return tokens;
     }
+    /**
+     * parse and validate the prelude of an at-rule that has no parser of its own
+     */
     function matchGenericSyntax(arena, stream, options) {
         const stack = [];
         let i = 0;
@@ -57484,6 +59441,7 @@
     }
 
     /**
+     * collapse the whitespace of a `grid-template-areas` row, and write the empty cells with a single dot
      *
      * @param template
      * @returns
@@ -57738,7 +59696,9 @@
                     break;
                 case exports.EnumToken.ColorTokenType: {
                     // `light-dark()` of images: `light-dark(light-dark(url(a.png), none), url(b.png))`
-                    const kind = arena.colorType[curr] === exports.ColorType.LIGHT_DARK ? lightDarkKind(arena, curr) : 0 /* LightDarkKind.NotImage */;
+                    const kind = arena.colorType[curr] === exports.ColorType.LIGHT_DARK
+                        ? lightDarkKind(arena, curr)
+                        : 0 /* LightDarkKind.NotImage */;
                     if (kind === 0 /* LightDarkKind.NotImage */) {
                         return kind;
                     }
@@ -57762,17 +59722,20 @@
      * @param arena
      * @param token the `light-dark()` token
      * @param nam the name of the declaration
+     * @param parent the node that contains the declaration
      * @param isAtRule the declaration is in the block of an at-rule
      * @param parentNam the name of the at-rule
      *
      * @private
      */
-    function isLightDarkImage(arena, token, nam, isAtRule, parentNam) {
+    function isLightDarkImage(arena, token, nam, parent, isAtRule, parentNam) {
         const kind = lightDarkKind(arena, token);
         if (kind !== 1 /* LightDarkKind.Generic */) {
             return kind === 2 /* LightDarkKind.Image */;
         }
-        const syntax = nam.startsWith("--") ? null : getDeclarationSyntax(nam, isAtRule, parentNam);
+        const syntax = nam.startsWith("--")
+            ? null
+            : getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam);
         return syntax != null && isImageContext(syntax);
     }
     /**
@@ -57842,7 +59805,9 @@
                     }
                 }
                 for (const key in token) {
-                    if (key !== "typ" && key !== "val" && typeof token[key] === "object") {
+                    if (key !== "typ" &&
+                        key !== "val" &&
+                        typeof token[key] === "object") {
                         visit(token[key]);
                     }
                 }
@@ -57902,7 +59867,9 @@
                     }
                 }
                 for (const key in token) {
-                    if (key !== "typ" && key !== "val" && typeof token[key] === "object") {
+                    if (key !== "typ" &&
+                        key !== "val" &&
+                        typeof token[key] === "object") {
                         visit(token[key]);
                     }
                 }
@@ -57913,6 +59880,9 @@
         }
         return result;
     }
+    /**
+     * parse a color: an identifier or a color function
+     */
     function parseColorToken(arena, value) {
         if (arena.dataTypes[value] === exports.EnumToken.IdenTokenType && isColor(arena, value)) {
             parseColor(arena, value);
@@ -57959,33 +59929,35 @@
     /**
      * the syntax of a declaration: the syntax of the property, or of the descriptor of the at-rule that contains it. null
      * when the property or the descriptor is not known
+     * @param arena
      * @param nam the name of the declaration
+     * @param parent the node that contains the declaration
      * @param isAtRule the declaration is in the block of an at-rule
      * @param parentNam the name of the at-rule
      */
-    function getDeclarationSyntax(nam, isAtRule, parentNam) {
+    function getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam) {
         let rules;
         let syntaxRules = null;
         if (isAtRule && parentNam !== "import" && parentNam !== "supports" && parentNam !== "media") {
             // check @at-rule description
             // pick up the syntax or reject immediately
             // else do this
-            rules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + parentNam);
+            rules = getAtRuleSyntax(arena, arena.name[parent]);
             if (rules != null) {
                 const propertyDescriptors = rules.getPropertyDescriptors();
                 if (propertyDescriptors != null) {
-                    syntaxRules = propertyDescriptors[lowercase(nam)];
+                    syntaxRules = propertyDescriptors[nam];
                 }
                 else {
                     syntaxRules =
                         rules.acceptAnyDeclaration && rules.acceptAnyRule
-                            ? getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam))
+                            ? getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, nam)
                             : rules.getBlockRules();
                 }
             }
         }
         else {
-            syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+            syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, nam);
         }
         // <declaration-list>, <declaration-rule-list> or <block-contents>
         // else
@@ -58010,7 +59982,7 @@
                 syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "font-feature-custom-ident-character-variant");
             }
             else {
-                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, lowercase(nam));
+                syntaxRules = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, nam);
             }
         }
         return syntaxRules ?? null;
@@ -58059,6 +60031,26 @@
         tokens.length = i + 1;
     }
     /**
+     * the hash tokens whose name starts with an escaped digit are colors: `#\\31 23` is `#123`
+     * @param arena
+     * @param tokens
+     */
+    function parseEscapedColors(arena, tokens) {
+        for (const token of tokens) {
+            if (arena.dataTypes[token] !== exports.EnumToken.HashTokenType) {
+                continue;
+            }
+            const value = arena
+                .resolveString(arena.stringValue[token])
+                .replace(/\\([\da-f]{1,6})\s?/i, (_, digits) => String.fromCodePoint(parseInt(digits, 16)));
+            if (isHexColor(value)) {
+                arena.dataTypes[token] = exports.EnumToken.ColorTokenType;
+                arena.colorType[token] = exports.ColorType.HEX;
+                arena.stringValue[token] = arena.internString(value);
+            }
+        }
+    }
+    /**
      * true if a value token is vendor prefixed: an identifier or a function whose name starts with a vendor prefix,
      * `-webkit-box`, `-moz-calc()`
      * @param arena
@@ -58072,9 +60064,19 @@
         const value = arena.resolveString(arena.stringValue[token]);
         return value.charCodeAt(0) === 0x2d && value.charCodeAt(1) !== 0x2d && value.indexOf("-", 2) > 1;
     }
+    /**
+     * parse a declaration and validate its value
+     */
     function parseDeclaration(arena, tokens, parent, options, errors) {
         const name = tokens.shift();
         let i;
+        if (arena.dataTypes[name] == exports.EnumToken.IdenTokenType) {
+            // force lower case
+            const loweredId = arena.lowerStringId(arena.stringValue[name]);
+            if (arena.stringValue[name] != loweredId) {
+                arena.stringValue[name] = loweredId;
+            }
+        }
         let nam = arena.resolveString(arena.stringValue[name]);
         // parent at-rule name
         const isAtRule = parent != null && typeof parent === "number" && arena.dataTypes[parent] === exports.EnumToken.AtRuleNodeType;
@@ -58127,15 +60129,20 @@
         }
         tokens = tokens.slice(start, end);
         joinImportant(arena, tokens);
+        if (arena.hasEscapedHash) {
+            parseEscapedColors(arena, tokens);
+        }
         // an Internet Explorer 10 flexbox property is renamed when its value does not contain a vendor prefixed value:
         // `-ms-flex-pack: justify` is `justify-content: space-between`. it precedes the standard property, it is dropped as
         // a duplicate. with the validation, the renamed value matches the syntax of the standard property
         const prefixed = 
         // `-m`: the custom properties are not read
         nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
-            ? renamedPrefixedProperties.get(lowercase(nam))
+            ? renamedPrefixedProperties.get(nam)
             : undefined;
-        if (prefixed !== undefined && tokens.length > 0 && !tokens.some((token) => isVendorPrefixed(arena, token))) {
+        if (prefixed !== undefined &&
+            tokens.length > 0 &&
+            !tokens.some((token) => isVendorPrefixed(arena, token))) {
             const first = tokens[0];
             const value = arena.stringValue[first];
             const renamed = arena.dataTypes[first] === exports.EnumToken.IdenTokenType
@@ -58144,7 +60151,9 @@
             if (renamed !== undefined) {
                 arena.stringValue[first] = arena.internString(renamed);
             }
-            const rules = validate ? getDeclarationSyntax(prefixed[0], isAtRule, parentNam) : null;
+            const rules = validate
+                ? getDeclarationSyntax(arena, prefixed[0], parent, isAtRule, parentNam)
+                : null;
             if (!validate || (rules !== null && matchDeclarationSyntax(arena, rules, tokens, options).success)) {
                 nam = prefixed[0];
                 // inlined: arena.setStr(name, nam)
@@ -58163,7 +60172,7 @@
         // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
         // inlined: arena.typeOf(name)
         if (validate && arena.dataTypes[name] === exports.EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)) {
-            syntaxRules = getDeclarationSyntax(nam, isAtRule, parentNam);
+            syntaxRules = getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam);
         }
         // inlined: arena.typeOf(name)
         if (tokens.length === 0 &&
@@ -58465,7 +60474,7 @@
                             // the arguments are generic values: the syntax of the declaration tells whether it is a color or
                             // an image. `background-image: light-dark(var(--a), var(--b))` is an image
                             else if (arena.colorType[tokens[index]] === exports.ColorType.LIGHT_DARK &&
-                                isLightDarkImage(arena, tokens[index], nam, isAtRule, parentNam)) {
+                                isLightDarkImage(arena, tokens[index], nam, parent, isAtRule, parentNam)) {
                                 arena.colorType[tokens[index]] = exports.ColorType.NONE;
                                 arena.unit[tokens[index]] = unit;
                                 arena.dataTypes[tokens[index]] = exports.EnumToken.ImageFunctionTokenType;
@@ -58630,7 +60639,7 @@
             for (const token of tokens) {
                 if (arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
                     equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "none")) {
-                    syntax ??= getDeclarationSyntax(nam, isAtRule, parentNam);
+                    syntax ??= getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam);
                     if (syntax == null || !isNoneImageContext(syntax)) {
                         break;
                     }
@@ -58670,18 +60679,20 @@
             !equalsIgnoreCase("composes", nam) &&
             (validate
                 ? syntaxRules == null
-                : options.lenient === false && getDeclarationSyntax(nam, isAtRule, parentNam) == null)) {
+                : options.lenient === false && getDeclarationSyntax(arena, nam, parent, isAtRule, parentNam) == null)) {
             if (tokens.length > 0) {
                 arena.spanLocation(name, name, tokens[tokens.length - 1]);
             }
-            if (options.lenient === false && !invalidValue && !malformedValue) {
-                errors.push({
+            let error = null;
+            if (options.lenient === false && (result == null || (!invalidValue && !malformedValue))) {
+                error = {
                     action: "drop",
                     message: "unknown declaration",
                     node: name,
                     // inlined: options.source!.getSourceLocation(arena.getSpanStart(name))
                     location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(name))],
-                });
+                };
+                errors.push(error);
             }
             return createDeclarationNode(arena, name, tokens, (malformedValue
                 ? exports.EnumAstNodeStatus.Malformed
@@ -58689,7 +60700,7 @@
                     ? options.lenient === true
                         ? exports.EnumAstNodeStatus.ValidationFailed
                         : exports.EnumAstNodeStatus.Invalid
-                    : exports.EnumAstNodeStatus.Unknown) | (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? null);
+                    : exports.EnumAstNodeStatus.Unknown) | (hasImportantFlag ? exports.EnumAstNodeStatus.ImportantDeclaration : 0), result?.errors ?? (error ? [error] : null));
         }
         // a dimension whose unit is not known, see above. an invalid or a malformed value is not unknown
         if (unknownUnit !== 0 && !invalidValue && !malformedValue) {
@@ -58887,6 +60898,9 @@
         }
         return result;
     }
+    /**
+     * true if the token is an identifier, ignoring the case
+     */
     function isIdent(arena, token, name) {
         return (arena.dataTypes[token] === exports.EnumToken.IdenTokenType && arena.stringEqualsIgnoreCase(arena.stringValue[token], name));
     }
@@ -58900,6 +60914,9 @@
             (arena.dataTypes[tokens[0]] === exports.EnumToken.NotTokenType || isIdent(arena, tokens[0], "not")) &&
             (arena.dataTypes[tokens[1]] === exports.EnumToken.ParensTokenType || isFunctionType(arena.dataTypes[tokens[1]])));
     }
+    /**
+     * true if the tokens are `not all`
+     */
     function isNotAll(arena, tokens) {
         const list = tokens.length === 3 ? significantTokens(arena, tokens) : null;
         return list?.length === 2 && isIdent(arena, list[0], "not") && isIdent(arena, list[1], "all");
@@ -59108,10 +61125,16 @@
         arena.copyLocation(parens, range);
         return parens;
     }
+    /**
+     * true if the operator of the feature is `>` or `>=`
+     */
     function isLowerBound(arena, feature) {
         const operator = arena.dataTypes[arena.field(feature, exports.TokenField.Op)];
         return operator === exports.EnumToken.GtTokenType || operator === exports.EnumToken.GteTokenType;
     }
+    /**
+     * true if the operator of the feature is `<` or `<=`
+     */
     function isUpperBound(arena, feature) {
         const operator = arena.dataTypes[arena.field(feature, exports.TokenField.Op)];
         return operator === exports.EnumToken.LtTokenType || operator === exports.EnumToken.LteTokenType;
@@ -59289,7 +61312,10 @@
     // 'or' is not allowed outside of parentheses
     // https://drafts.csswg.org/mediaqueries/#error-handling
     // error recovery
-    function parseMediaqueryList(arena, stream, options) {
+    /**
+     * parse and validate a list of media queries
+     */
+    function parseMediaqueryList(arena, stream, options, mixinOrFunctionBody) {
         let matchCount = 0;
         const errors = [];
         let hasErrors = false;
@@ -59308,6 +61334,8 @@
                 matchCount--;
             }
         }
+        // console.error(EnumToken[arena.dataTypes[stream[0] as number]]);
+        // console.error(new Error('foo'));
         {
             for (const stream of parts.slice()) {
                 let success = true;
@@ -59373,9 +61401,13 @@
                 }
                 else if (i < stream.length) {
                     if (arena.dataTypes[stream[i]] === exports.EnumToken.IdenTokenType) {
-                        const val = arena.resolveString(arena.lowerStringId(arena.stringValue[stream[i]]));
+                        const loweredId = arena.lowerStringId(arena.stringValue[stream[i]]);
+                        const val = arena.resolveString(loweredId);
                         if (mediaTypes.includes(val)) {
                             tokens.push(stream[i]);
+                            if (arena.stringValue[stream[i]] != loweredId) {
+                                arena.stringValue[stream[i]] = loweredId;
+                            }
                             i++;
                         }
                         else {
@@ -59423,12 +61455,12 @@
                     // or `)`, like `(` until `)`: one value follows the operator, or the start of the expression.
                     // `calc(1px +)`, `calc( + 1px)`, `calc(1px 2px)` are malformed
                     const expression = stack.length > 0 &&
-                        ((arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
+                        (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Add ||
                             arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Sub ||
                             arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Mul ||
                             arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.Div ||
                             (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.MathFunctionTokenDefType &&
-                                arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc"))) ||
+                                arena.stringEqualsIgnoreCase(arena.stringValue[stack[stack.length - 1]], "calc")) ||
                             (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType &&
                                 stack.length > 1 &&
                                 (arena.dataTypes[stack[stack.length - 2]] === exports.EnumToken.Add ||
@@ -59592,6 +61624,36 @@
                                 }
                                 break;
                             }
+                            if (stack.length > 0 &&
+                                arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType) {
+                                const openIndex = tokens.indexOf(stack[stack.length - 1]);
+                                const featureTokens = trimArray(arena, tokens.slice(openIndex + 1, tokens.length - 1));
+                                if (featureTokens.length === 1 &&
+                                    arena.dataTypes[featureTokens[0]] === exports.EnumToken.IdenTokenType) {
+                                    const name = arena.resolveString(arena.stringValue[featureTokens[0]]);
+                                    if (!mixinOrFunctionBody && !name.startsWith("--")) {
+                                        if (getMFInfo(name) != null) {
+                                            const loweredId = arena.lowerStringId(arena.stringValue[featureTokens[0]]);
+                                            if (loweredId !== arena.stringValue[featureTokens[0]]) {
+                                                arena.stringValue[featureTokens[0]] = loweredId;
+                                            }
+                                        }
+                                        else {
+                                            success = false;
+                                            errors.push({
+                                                action: "drop",
+                                                node: featureTokens[0],
+                                                location: [
+                                                    options.source.file,
+                                                    ...options.source.lineStarts.getOffsets(arena.getSpanStart(featureTokens[0])),
+                                                ],
+                                                message: `invalid <mf-name>: '${arena.resolveString(arena.stringValue[featureTokens[0]])}'`,
+                                            });
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
                             // feature
                             if (stack.length > 0 &&
                                 (mFLT.has(arena.dataTypes[stack[stack.length - 1]]) ||
@@ -59638,7 +61700,8 @@
                                             const filteredValues = val.filter((n) => arena.dataTypes[n] !== exports.EnumToken.WhitespaceTokenType &&
                                                 arena.dataTypes[n] !== exports.EnumToken.CommentTokenType);
                                             if (filteredValues.length === 3) {
-                                                if ((options.features ?? exports.Features.DEFAULT) & exports.Features.COMPUTE_CALC_EXPRESSION) {
+                                                if ((options.features ?? exports.Features.DEFAULT) &
+                                                    exports.Features.COMPUTE_CALC_EXPRESSION) {
                                                     const div = gcd(arena.numericValue[filteredValues[0]], arena.numericValue[filteredValues[2]]);
                                                     if (div > 1) {
                                                         arena.numericValue[filteredValues[0]] =
@@ -59740,9 +61803,10 @@
                                 const isComparison = mFGT.has(arena.dataTypes[stack[stack.length - 1]]) ||
                                     mFLT.has(arena.dataTypes[stack[stack.length - 1]]);
                                 const mfValue = isMFValue(arena, name, values, isComparison || arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.DelimTokenType, !isComparison);
-                                if (!mfValue.success) {
+                                if (!mixinOrFunctionBody && !mfValue.success) {
                                     success = false;
                                     const arr = values;
+                                    const str = arena.resolveString(arena.stringValue[names[0]]);
                                     errors.push({
                                         action: "drop",
                                         node: arr[0],
@@ -59751,15 +61815,16 @@
                                             options.source.file,
                                             ...options.source.lineStarts.getOffsets(arena.getSpanStart(arr[0])),
                                         ],
-                                        message: mfValue.isValueAllowed === false
-                                            ? "invalid <mf-name>"
-                                            : mfValue.range != null
-                                                ? `expected <mf-value> ${mfValue.range.max == null
-                                                ? `>= ${mfValue.range.min}`
-                                                : mfValue.range.min == null
-                                                    ? `<= ${mfValue.range.max}`
-                                                    : `in the range [${mfValue.range.min}, ${mfValue.range.max}]`}`
-                                                : "expected <mf-value>",
+                                        message: mfInfo == null ? `invalid <mf-name> '${str}'` :
+                                            mfValue.isValueAllowed === false
+                                                ? `invalid <mf-name>: '${str}'`
+                                                : mfValue.range != null
+                                                    ? `expected <mf-value>: '${str}' ${mfValue.range.max == null
+                                                    ? `>= ${mfValue.range.min}`
+                                                    : mfValue.range.min == null
+                                                        ? `<= ${mfValue.range.max}`
+                                                        : `in the range [${mfValue.range.min}, ${mfValue.range.max}]`}`
+                                                    : `invalid value <mf-value>: '${str}'. expected value of type ${mfInfo?.type ?? mfInfo?.values ?? JSON.stringify(mfInfo.values ?? mfInfo?.range)}`,
                                     });
                                     break;
                                 }
@@ -59896,6 +61961,9 @@
         };
     }
 
+    /**
+     * parse and validate the condition of `@supports`
+     */
     function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
         const operatorError = matchOperatorFunction(arena, stream, options);
         if (operatorError != null) {
@@ -60111,6 +62179,9 @@
         return { success, errors };
     }
 
+    /**
+     * parse and validate the prelude of `@import`
+     */
     function matchAtRuleImportSyntax(arena, atRule, stream, options) {
         let success = true;
         let index = 0;
@@ -60285,7 +62356,7 @@
             }
         }
         const splice = stream.splice(index, stream.length - index);
-        const sliced = parseMediaqueryList(arena, splice, options);
+        const sliced = parseMediaqueryList(arena, splice, options, false);
         if (sliced.success) {
             minifyConditionList(arena, "media", splice, options);
         }
@@ -60310,6 +62381,9 @@
         };
     }
 
+    /**
+     * parse and validate the condition of `@when` and `@else`
+     */
     function matchAtRuleWhenElseSyntax(arena, stream, context, options = {}) {
         const operatorError = matchOperatorFunction(arena, stream, options);
         if (operatorError != null) {
@@ -60373,7 +62447,16 @@
                         arena.spanLocation(parens, stream[i], stream[j]);
                         const tokenList = [parens].concat(slice.slice(1));
                         if ("media" === funcName) {
-                            const result = parseMediaqueryList(arena, tokenList, options);
+                            let mixinOrFunctionBody = false;
+                            let parent = context;
+                            while (!mixinOrFunctionBody && parent != 0) {
+                                mixinOrFunctionBody =
+                                    arena.equalsIgnoreCase(parent, "nam", "function") ||
+                                        arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                                        arena.equalsIgnoreCase(parent, "nam", "apply");
+                                parent = arena.parents[parent];
+                            }
+                            const result = parseMediaqueryList(arena, tokenList, options, mixinOrFunctionBody);
                             if (!result.success) {
                                 return result;
                             }
@@ -60430,6 +62513,9 @@
         return { success, errors };
     }
 
+    /**
+     * the tokens whose surrounding whitespace is removed
+     */
     const trimTokenSpace = new Set([
         exports.EnumToken.CommaTokenType,
         exports.EnumToken.DelimTokenType,
@@ -60441,6 +62527,9 @@
         exports.EnumToken.PipeTokenType,
         exports.EnumToken.ColonTokenType,
     ]);
+    /**
+     * the tokens whose following whitespace is removed
+     */
     const trimSpaceAfter = new Set([
         ...tokensfuncSet.values(),
         exports.EnumToken.ChildCombinatorTokenType,
@@ -60487,10 +62576,13 @@
         return tokens;
     }
 
+    /**
+     * parse and validate the prelude of `@container`
+     */
     function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
         let matchCount = 0;
         const errors = [];
-        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
+        const syntaxRules = getAtRuleSyntax(arena, arena.name[context]);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         const parts = [[]];
         const commas = [];
@@ -60985,8 +63077,11 @@
         };
     }
 
+    /**
+     * validate the prelude of an at-rule against its syntax
+     */
     function matchAtRuleSyntax(arena, atRule, stream, options) {
-        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[atRule]));
+        const syntaxRules = getAtRuleSyntax(arena, arena.name[atRule]);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         trimArray(arena, stream);
         if (syntax.length === 0) {
@@ -60996,8 +63091,11 @@
         return { success, errors };
     }
 
+    /**
+     * parse and validate the prelude of `@font-feature-values`
+     */
     function parseAtRuleFontFeatureValues(arena, stream, context, options = {}) {
-        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + arena.resolveString(arena.name[context]));
+        const syntaxRules = getAtRuleSyntax(arena, arena.name[context]);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         trimArray(arena, stream);
         const { success, errors /* , ...all */ } = matchAllSyntaxes(arena, syntax, createValidationContext(arena, stream), options);
@@ -61080,6 +63178,9 @@
      * the at-rules whose prelude is a condition
      */
     const conditionalAtRules = new Set(["media", "supports", "container", "layer", "when", "else"]);
+    /**
+     * render a list of tokens
+     */
     function renderTokens(arena, tokens, options) {
         if (tokens == null || tokens.length === 0)
             return "";
@@ -61156,7 +63257,7 @@
                 continue;
             }
             if (typ === exports.EnumToken.AtRuleNodeType) {
-                const name = arena.resolveString(arena.name[node]).toLowerCase();
+                const name = arena.resolveString(arena.name[node]);
                 if (name === "charset" ||
                     name === "import" ||
                     // a @layer statement, not a @layer block
@@ -61202,6 +63303,45 @@
         return length === 0 && tokenizer.isStreaming ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 64);
     }
     /**
+     * decode the escape sequences of the value of a token: an identifier, a function, a class, a hash or an unquoted url.
+     * the hash `#\\66 00` is the color `#f00`
+     * @param arena
+     * @param item
+     */
+    function decodeToken(arena, item) {
+        switch (arena.dataTypes[item]) {
+            case exports.EnumToken.UrlTokenTokenType:
+                arena.stringValue[item] = arena.internString(normalizeUrl(arena.resolveString(arena.stringValue[item])));
+                break;
+            case exports.EnumToken.HashTokenType: {
+                arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                const value = arena.resolveString(arena.stringValue[item]);
+                if (isHexColor(value)) {
+                    arena.dataTypes[item] = exports.EnumToken.ColorTokenType;
+                    arena.colorType[item] = exports.ColorType.HEX;
+                }
+                else if (value.includes("\\")) {
+                    // the id `#\\31 23` is the color `#123` in a declaration
+                    arena.hasEscapedHash = true;
+                }
+                break;
+            }
+            case exports.EnumToken.IdenTokenType:
+                arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                // the hyphens are escaped: `\\--foo` is `--foo`
+                if (arena.stringStartsWith(arena.stringValue[item], "--")) {
+                    arena.dataTypes[item] = exports.EnumToken.DashedIdenTokenType;
+                }
+                break;
+            case exports.EnumToken.DashedIdenTokenType:
+            case exports.EnumToken.FunctionTokenDefType:
+            case exports.EnumToken.CustomFunctionTokenDefType:
+            case exports.EnumToken.ClassSelectorTokenType:
+                arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+                break;
+        }
+    }
+    /**
      * allocate the current tokenizer token in the arena
      * @param arena
      * @param tokenizer
@@ -61216,9 +63356,13 @@
             case 4 /* TokenValueField.Unit */:
                 arena.numericValue[item] = tokenizer.num;
                 arena.unit[item] = tokenizer.internValue(arena, sourceIndex);
+                if (tokenizer.escaped) {
+                    arena.unit[item] = arena.normalizeNameId(arena.unit[item]);
+                }
                 break;
             case 2 /* TokenValueField.Name */:
-                arena.name[item] = tokenizer.internValue(arena, sourceIndex);
+                // the name of an at-rule: `@\\69mport` and `@IMPORT` are `@import`
+                arena.name[item] = arena.atRuleNameId(tokenizer.internValue(arena, sourceIndex));
                 break;
             case 1 /* TokenValueField.Number */:
                 arena.numericValue[item] = tokenizer.num;
@@ -61227,6 +63371,10 @@
                 // whitespace is always rendered as a single space: the text is not kept
                 if (tokenizer.typ !== exports.EnumToken.WhitespaceTokenType) {
                     arena.stringValue[item] = tokenizer.internValue(arena, sourceIndex);
+                    // `r\\65 d` is `red`
+                    if (tokenizer.escaped) {
+                        decodeToken(arena, item);
+                    }
                 }
                 if (tokenizer.kin != null) {
                     // inlined: arena.setColorType(item, tokenizer.kin)
@@ -61324,6 +63472,9 @@
             }
         }
     }
+    /**
+     * the tokens whose surrounding whitespace is not significant in a selector or a prelude
+     */
     const trimWhiteSpace = [
         exports.EnumToken.GtTokenType,
         exports.EnumToken.GteTokenType,
@@ -61363,6 +63514,9 @@
             type === exports.EnumToken.BadStringTokenType);
     }
     // new Map([["keyframes", EnumToken.KeyframesAtRuleNodeType]]);
+    /**
+     * the counter of the generated names
+     */
     let keyNameCounter = 0;
     /**
      * Short-scoped name generator.
@@ -61430,8 +63584,7 @@
      * @param node
      */
     function isScopeAtRule(arena, node) {
-        return (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType &&
-            arena.stringEqualsIgnoreCase(arena.name[node], "scope"));
+        return (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType && arena.stringEqualsIgnoreCase(arena.name[node], "scope"));
     }
     /**
      * parse the prelude of `@scope`: the tokens are parsed from its value because `&` was replaced when the nested rules
@@ -61602,6 +63755,9 @@
         // if leading char is digit, prefix underscore (very rare)
         return (/^[0-9]/.test(result) ? "_" : "") + result;
     });
+    /**
+     * the scoped name of a css module name, see {@link generateScopedName}
+     */
     const generateSyncScopedName = memoize((localName, filePath, pattern, hashLength = 5) => {
         if (localName.startsWith("--")) {
             localName = localName.slice(2);
@@ -61713,6 +63869,7 @@
             isIdentColor(arena, token));
     }
     /**
+     * sort the visitors by node type, token type and event
      *
      * @param visitorsDef
      * @param errors
@@ -61942,6 +64099,9 @@
          * the error code: `ERR_CIRCULAR_IMPORT`
          */
         code = "ERR_CIRCULAR_IMPORT";
+        /**
+         * @param files the files of the import chain
+         */
         constructor(files) {
             super(`circular @import: ${files.join(" -> ")}`);
             this.name = "CircularImportError";
@@ -61963,8 +64123,7 @@
         let next;
         for (let node = arena.firstChild[ast]; node !== 0; node = next) {
             next = arena.nextSibling[node];
-            if (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType &&
-                arena.resolveString(arena.name[node]).toLowerCase() === "import") {
+            if (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType && arena.resolveString(arena.name[node]) === "import") {
                 errors.push({
                     action: "drop",
                     message: "@import is only valid in the first input: set resolveImport: true to resolve it",
@@ -64253,6 +66412,9 @@
         }
         return result;
     }
+    /**
+     * parse the tokens of a statement and append the node to its parent. null when the statement is dropped
+     */
     function parseNode(arena, tokens, context, options, errors, stats, invalidNodes, parensMatch) {
         let i = 0;
         const contextType = arena.dataTypes[context];
@@ -64454,7 +66616,13 @@
      * its generation is the current one: the declarations are forgotten without clearing the arrays
      */
     let fastDeclarationNodes = new Int32Array(1024);
+    /**
+     * the generation of the rule that declared each property, by string id of the property
+     */
     let fastDeclarationGenerations = new Uint32Array(1024);
+    /**
+     * the generation of the rule being parsed: the tracked declarations are forgotten when it is incremented
+     */
     let fastGeneration = 1;
     /**
      * the `-ms-` aliases of the rule being parsed that are not renamed, by lowercase id of the standard property
@@ -64468,6 +66636,9 @@
      * the arena of the rule that has tracked declarations, null when no declaration is tracked
      */
     let fastDeclarationsArena = null;
+    /**
+     * the rule that has tracked declarations, 0 when no declaration is tracked
+     */
     let fastDeclarationsRule = 0;
     /**
      * forget the tracked declarations
@@ -64744,6 +66915,7 @@
         return true;
     }
     /**
+     * parse the tokens of an at-rule and append the node to its parent. null when the at-rule is dropped
      * @param arena
      * @param stream
      * @param context
@@ -64767,7 +66939,7 @@
         if (atRuleName.startsWith("-")) {
             atRuleName = lowercase(atRuleName.replace(/^-[a-z]+-/, ""));
         }
-        const syntaxRules = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + nam);
+        const syntaxRules = getAtRuleSyntax(arena, arena.name[atRule]);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         const blockAllowed = syntaxRules?.getBlockRules() != null;
         if (syntaxRules == null) {
@@ -65213,7 +67385,16 @@
             }
             case "media": {
                 options = { ...options, parseColor: false };
-                const result = parseMediaqueryList(arena, stream, options);
+                let mixinOrFunctionBody = false;
+                let parent = context;
+                while (!mixinOrFunctionBody && parent != 0) {
+                    mixinOrFunctionBody =
+                        arena.equalsIgnoreCase(parent, "nam", "function") ||
+                            arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                            arena.equalsIgnoreCase(parent, "nam", "apply");
+                    parent = arena.parents[parent];
+                }
+                const result = parseMediaqueryList(arena, stream, options, mixinOrFunctionBody);
                 if (result.success) {
                     minifyConditionList(arena, atRuleName, stream, options);
                 }
@@ -65481,20 +67662,6 @@
             default: {
                 options = { ...options, parseColor: false };
                 let result = null;
-                // not reachable: a known at-rule has a syntax, the at-rules that are not known are handled above
-                // if (syntax == null) {
-                //     // check matching '(' and ')'
-                //     // check commas ',' or ',,'
-                //     // check colon ':'
-                //     // check 'or' and 'and'
-                //     result = matchGenericSyntax(arena, stream, options);
-                //
-                //     if (result.errors.length > 0) {
-                //         for (const error of result.errors) {
-                //             errors.push(error);
-                //         }
-                //     }
-                // } else
                 {
                     result = matchAtRuleSyntax(arena, atRule, stream, options);
                     if (result.errors.length > 0) {
@@ -65597,7 +67764,13 @@
             }
         }
     }
+    /**
+     * the deprecation notice of {@link parseDeclarations} is written once
+     */
     let parseDeclarationsWarned = false;
+    /**
+     * implementation of the overloads
+     */
     function parseDeclarations(first, second) {
         // `parseDeclarations(declaration)` and the deprecated `parseDeclarations(declaration, arena)`: the declaration first
         if (typeof first === "string" && arguments.length > 1 && !parseDeclarationsWarned) {
@@ -65692,6 +67865,9 @@
         }
         return parseAtRule(arena, tokens, context, { ...options, source }, errors, true);
     }
+    /**
+     * implementation of the overloads
+     */
     function parseString(...args) {
         // `parseString(src, ...)`: the tokens are allocated in a new arena
         const offset = typeof args[0] === "string" ? 0 : 1;
@@ -65969,7 +68145,7 @@
     /**
      * Version number
      */
-    const version = "2.6.0";
+    const version = "2.7.0";
 
     /**
      * Load file or url

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { isImageConstant, isWildCardType, isGenericLightDark } from '../../syntax/constants.js';
@@ -16,7 +16,13 @@ import { parseString } from '../parse.js';
 import { PropertySet } from './set.js';
 import { remapUnits } from './remap.js';
 
+/**
+ * the configuration of the shorthands
+ */
 const propertiesConfig = getConfig();
+/**
+ * the render options used to compare the values
+ */
 const renderOptions = { minify: true };
 /**
  * the helpers of the models
@@ -30,6 +36,9 @@ class ModelContext {
      * the tokens that are not separated from the tokens that surround them: the interleaved values (`'a'10px'b'`)
      */
     tight = new Set();
+    /**
+     * @param arena the arena of the tokens
+     */
     constructor(arena, memo) {
         this.arena = arena;
         this.memo = memo;
@@ -185,6 +194,9 @@ class PropertyMap {
      * the definition of the shorthand (`map` in properties.json)
      */
     config;
+    /**
+     * the arena of the declarations
+     */
     arena;
     /**
      * results shared by the lists of a minification: the default values are parsed once
@@ -204,6 +216,9 @@ class PropertyMap {
      * the grammar of the shorthand, from its definition
      */
     model;
+    /**
+     * the context of the grammar of the shorthand
+     */
     context;
     /**
      * @param arena
@@ -274,6 +289,9 @@ class PropertyMap {
         }
         return this;
     }
+    /**
+     * iterate over the declarations
+     */
     [Symbol.iterator]() {
         // the values of a longhand defined by a set are reduced by the set
         const declarations = [...this.declarations.values()].flatMap((value) => value instanceof PropertySet ? [...value] : [value]);
@@ -715,12 +733,21 @@ const calcTypes = {
  *   (the order of the values), `final` (a value of the last item), `box` (the values of the sides)
  */
 class Grammar {
+    /**
+     * the configuration of the shorthand
+     */
     config;
+    /**
+     * the longhands, in the order of their values
+     */
     pattern;
     /**
      * the order of the values when the longhands are merged
      */
     order;
+    /**
+     * the value is a comma separated list
+     */
     list;
     /**
      * the properties that match the values by type only
@@ -744,6 +771,9 @@ class Grammar {
      * without a flag. the type of a value depends on the value (a zero is a length), it is not indexed
      */
     typedLonghands = [];
+    /**
+     * @param config the configuration of the shorthand
+     */
     constructor(config) {
         this.config = config;
         this.pattern = config.pattern.split(" ");
@@ -774,9 +804,15 @@ class Grammar {
         const keyword = context.keyword(token);
         return keyword === null ? [] : (this.keywords.get(keyword) ?? []);
     }
+    /**
+     * the configuration of a longhand
+     */
     property(name) {
         return this.config.properties[name];
     }
+    /**
+     * the token that precedes the value of a longhand: the `/` of `line-height`. null when there is none
+     */
     prefix(name) {
         return this.property(name).prefix ?? null;
     }
@@ -840,6 +876,9 @@ class Grammar {
         }
         return matchType(context.arena, token, typed);
     }
+    /**
+     * true if a token is a value of a longhand
+     */
     accepts(context, name, token) {
         return this.keyword(context, name, token) || this.type(context, name, token);
     }

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { memoize } from '../parser/utils/cache.js';
@@ -11,6 +11,9 @@ import { memoize } from '../parser/utils/cache.js';
  * match url
  */
 const matchUrl = /^(https?:)?\/\//;
+/**
+ * a path that starts with a drive: `C:/a.css`, `/C:/a.css`
+ */
 const windowsPathnameRegexp = /^\/?[a-zA-Z]:/;
 /**
  * the origin (scheme and authority) and the path of a url
@@ -216,6 +219,7 @@ function resolveUrl(url, directory) {
     };
 }
 /**
+ * join paths into an absolute path, `.` and `..` are resolved
  *
  * @param parts
  * @returns

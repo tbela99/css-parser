@@ -7,6 +7,9 @@ import { matchOperatorFunction } from "./at-rule-generic.ts";
 import { parseMediaqueryList } from "./at-rule-media.ts";
 import { parseAtRuleSupportSyntax } from "./at-rule-support.ts";
 
+/**
+ * parse and validate the condition of `@when` and `@else`
+ */
 export function matchAtRuleWhenElseSyntax(
     arena: AstArena,
     stream: Token[],
@@ -95,7 +98,19 @@ export function matchAtRuleWhenElseSyntax(
                     const tokenList: Token[] = [parens].concat(slice.slice(1));
 
                     if ("media" === funcName) {
-                        const result = parseMediaqueryList(arena, tokenList, options);
+                        let mixinOrFunctionBody: boolean = false;
+                        let parent = context;
+
+                        while (!mixinOrFunctionBody && parent != 0) {
+                            mixinOrFunctionBody =
+                                arena.equalsIgnoreCase(parent, "nam", "function") ||
+                                arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                                arena.equalsIgnoreCase(parent, "nam", "apply");
+
+                            parent = arena.parents[parent];
+                        }
+
+                        const result = parseMediaqueryList(arena, tokenList, options, mixinOrFunctionBody);
 
                         if (!result.success) {
                             return result;

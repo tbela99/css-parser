@@ -142,6 +142,9 @@ class RenderCache {
      * the input source map of the source file
      */
     inputSourceId: number = -1;
+    /**
+     * the input source map of the current file
+     */
     inputSourceMap: SourceMap | null = null;
 
     /**
@@ -392,6 +395,9 @@ const checkSize: boolean =
     (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CSS_PARSER_CHECK_SIZE !=
     null;
 
+/**
+ * renders the nodes of a stylesheet into a writer
+ */
 export class NodeRenderer {
     /**
      * An instance is kept alive: the hidden class of the instances would otherwise be collected by a full garbage
@@ -1404,6 +1410,9 @@ function endsWithSemicolon(arena: AstArena, node: AstNode, writer: Writer): bool
     }
 }
 
+/**
+ * render a list of tokens, a space is added between the tokens that would be merged
+ */
 function renderTokenList(
     arena: AstArena,
     tokens: Token[],
@@ -1517,6 +1526,9 @@ function keepsZeroUnitOf(arena: AstArena, token: Token): boolean {
     );
 }
 
+/**
+ * true if the token is the basis of a `flex` declaration: the unit of a zero basis is kept
+ */
 function isFlexBasis(arena: AstArena, token: Token, percentage: boolean): boolean {
     const parent: number = arena.getParent(token);
 
@@ -1807,6 +1819,9 @@ function declarationValue(
     return value;
 }
 
+/**
+ * write the value of a declaration, the rendered values are memoized
+ */
 function writeDeclaration(
     arena: AstArena,
     node: AstNode,
@@ -2198,6 +2213,9 @@ function renderDeclarationValue(
  * a source map is generated, with the cache of {@link doRender}
  */
 const defaultRenderOptions: RenderOptions = {};
+/**
+ * the cache of the calls that do not provide one
+ */
 const defaultCache: { [key: string]: any } = Object.create(null);
 
 /**

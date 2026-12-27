@@ -48,8 +48,14 @@ import { compiledMatcher, matchCompiled, type Matcher } from "./compiled/runtime
 import { syntaxKey } from "./config.ts";
 import { renderValue } from "../printer/render.ts";
 
+/**
+ * the css syntaxes
+ */
 const config: ValidationConfiguration = getSyntaxConfig();
 
+/**
+ * the css wide keywords: the values of `all`
+ */
 // @ts-expect-error
 const allValues = config.declarations.all!.syntax.split(/[\s|]+/g) as string[];
 
@@ -67,6 +73,9 @@ export function isCssWideKeyword(value: string): boolean {
     return false;
 }
 
+/**
+ * the tokens whose surrounding whitespace is not significant in a selector
+ */
 const selectorNodeTypes: EnumToken[] = [
     EnumToken.CommaTokenType,
     EnumToken.ColumnCombinatorTokenType,
@@ -74,6 +83,9 @@ const selectorNodeTypes: EnumToken[] = [
     EnumToken.NextSiblingCombinatorTokenType,
     EnumToken.SubsequentSiblingCombinatorTokenType,
 ];
+/**
+ * the tokens whose preceding whitespace is not significant in a selector
+ */
 const trimWhitespaceBefore: EnumToken[] = selectorNodeTypes.concat(
     EnumToken.DelimTokenType,
     EnumToken.DashMatchTokenType,
@@ -83,6 +95,9 @@ const trimWhitespaceBefore: EnumToken[] = selectorNodeTypes.concat(
     EnumToken.EndMatchTokenType,
     EnumToken.AttrEndTokenType,
 );
+/**
+ * the tokens whose following whitespace is not significant in a selector
+ */
 const trimWhitespaceAfter: EnumToken[] = selectorNodeTypes.concat(
     EnumToken.DelimTokenType,
     EnumToken.DashMatchTokenType,
@@ -92,10 +107,16 @@ const trimWhitespaceAfter: EnumToken[] = selectorNodeTypes.concat(
     EnumToken.EndMatchTokenType,
     EnumToken.AttrStartTokenType,
 );
+/**
+ * the combinators of the tokens `~` and `>`
+ */
 const selectorEnumMap: Map<EnumToken, EnumToken> = new Map([
     [EnumToken.Tilda, EnumToken.SubsequentSiblingCombinatorTokenType],
     [EnumToken.GtTokenType, EnumToken.ChildCombinatorTokenType],
 ]);
+/**
+ * the keywords of the properties, by property name
+ */
 const propertyKeywordValues = new Map<string, Set<string>>();
 
 /**
@@ -286,6 +307,7 @@ export function matchSimpleSelector(arena: AstArena, tokens: Token[]): boolean {
 }
 
 /**
+ * the definition of a media feature
  *
  * @param featureName
  * @returns
@@ -428,12 +450,17 @@ export function isMFValue(
             break;
 
         case MediaFeatureType.KeywordType:
-            success =
-                tokens.length === 1 &&
-                arena.dataTypes[tokens[0]] === EnumToken.IdenTokenType &&
-                (mediaFeature.values as string[]).includes(
-                    arena.resolveString(arena.lowerStringId(arena.stringValue[tokens[0]])),
-                );
+            {
+                const canonical = arena.lowerStringId(arena.stringValue[tokens[0]]);
+                success =
+                    tokens.length === 1 &&
+                    arena.dataTypes[tokens[0]] === EnumToken.IdenTokenType &&
+                    (mediaFeature.values as string[]).includes(arena.resolveString(canonical));
+
+                if (success && arena.stringValue[tokens[0]] !== canonical) {
+                    arena.stringValue[tokens[0]] = canonical;
+                }
+            }
             break;
 
         case MediaFeatureType.LengthType:
@@ -504,16 +531,31 @@ export function isMFValue(
  * validation context: a cursor over the tokens being validated. the methods are shared by all the contexts
  */
 export class ValidationTokenContext implements ValidationContext {
+    /**
+     * the arena of the tokens
+     */
     arena: AstArena;
+    /**
+     * the tokens to match
+     */
     tokens: Token[];
+    /**
+     * the position of the current token
+     */
     index: number;
 
+    /**
+     * @param tokens the tokens to match
+     */
     constructor(arena: AstArena, tokens: Token[], index: number) {
         this.arena = arena;
         this.tokens = tokens;
         this.index = index;
     }
 
+    /**
+     * the current token
+     */
     current() {
         if (this.index < 0) {
             return null;
@@ -522,6 +564,9 @@ export class ValidationTokenContext implements ValidationContext {
         return this.tokens[this.index];
     }
 
+    /**
+     * the token that follows the current one, the whitespace is skipped
+     */
     peek(offset: number = 0) {
         let index: number = this.index;
         let token: Token = this.tokens[++index];
@@ -547,6 +592,7 @@ export class ValidationTokenContext implements ValidationContext {
     }
 
     /**
+     * the tokens up to the matching closing token
      *
      * @returns
      * @param close
@@ -602,15 +648,24 @@ export class ValidationTokenContext implements ValidationContext {
         return tokens;
     }
 
+    /**
+     * the tokens that are not matched
+     */
     getRemainingTokens(): Token[] {
         return this.tokens.slice(this.index + 1);
     }
 
+    /**
+     * move after the last token
+     */
     end() {
         this.index = this.tokens.length + 1;
         return this;
     }
 
+    /**
+     * move to the next token and return it
+     */
     next() {
         let token: Token = this.tokens[++this.index];
 
@@ -628,6 +683,9 @@ export class ValidationTokenContext implements ValidationContext {
         return token;
     }
 
+    /**
+     * a context of the tokens that are not matched
+     */
     slice(): ValidationTokenContext {
         return new ValidationTokenContext(
             this.arena,
@@ -636,6 +694,9 @@ export class ValidationTokenContext implements ValidationContext {
         );
     }
 
+    /**
+     * move to a token
+     */
     update(token: Token | null | undefined) {
         const index = token == null ? -1 : this.tokens.indexOf(token);
 
@@ -646,6 +707,9 @@ export class ValidationTokenContext implements ValidationContext {
         return this;
     }
 
+    /**
+     * true if every token is matched
+     */
     done() {
         if (this.index + 1 < this.tokens.length) {
             let index: number = this.index + 1;
@@ -839,9 +903,8 @@ export function matchSelectorSyntax(
                 if (selectorFunctionSyntax(arena, token as Token) != null) {
                     const result = matchAllSyntaxes(
                         arena,
-                        ((
-                            selectorFunctionSyntax(arena, token as Token) as ValidationFunctionToken[]
-                        )?.[0]?.chi as ValidationToken[]) ?? [],
+                        ((selectorFunctionSyntax(arena, token as Token) as ValidationFunctionToken[])?.[0]
+                            ?.chi as ValidationToken[]) ?? [],
                         createValidationContext(arena, arena.tokens(token as Token)),
                         options,
                     );
@@ -1371,7 +1434,13 @@ const cachedValidMatch: ValidationMatch = Object.freeze({
  * children between markers -3 / -4. the buffer is reused: no allocation unless a new valid value is cached
  */
 let encoding: Float64Array = new Float64Array(512);
+/**
+ * the length of the encoding of the value being matched
+ */
 let encodingLength: number = 0;
+/**
+ * the hash of the encoding of the value being matched
+ */
 let encodingHash: number = 0;
 
 /**
@@ -1728,7 +1797,12 @@ const compiledMatchers: WeakMap<ValidationToken[], Matcher | null> = new WeakMap
  * @param tokens
  * @param options
  */
-function compiledVerdict(arena: AstArena, syntaxes: ValidationToken[], tokens: Token[], options: ParserOptions): boolean {
+function compiledVerdict(
+    arena: AstArena,
+    syntaxes: ValidationToken[],
+    tokens: Token[],
+    options: ParserOptions,
+): boolean {
     if (compiledMode === 0) {
         return false;
     }
@@ -2376,7 +2450,10 @@ function computeFunctionSyntax(id: number): ValidationToken[] | null {
  * @param id
  */
 function computeSelectorFunctionSyntax(id: number): ValidationToken[] | null {
-    return getParsedSyntax(ValidationSyntaxGroupEnum.Selectors, lowercase((syntaxArena as AstArena).resolveString(id)) + "()");
+    return getParsedSyntax(
+        ValidationSyntaxGroupEnum.Selectors,
+        lowercase((syntaxArena as AstArena).resolveString(id)) + "()",
+    );
 }
 
 /**
@@ -2611,9 +2688,7 @@ function matchSyntax(
         ) {
             result = matchSyntax(
                 arena,
-                (
-                    functionSyntax(arena, token as Token) as ValidationFunctionToken[]
-                )?.[0]?.chi,
+                (functionSyntax(arena, token as Token) as ValidationFunctionToken[])?.[0]?.chi,
                 createValidationContext(arena, arena.tokens(token as Token)),
                 options,
                 out,
@@ -2676,9 +2751,7 @@ function matchSyntax(
 
             result = matchSyntax(
                 arena,
-                (
-                    functionSyntax(arena, token as Token) as ValidationFunctionToken[]
-                )?.[0]?.chi as ValidationToken[],
+                (functionSyntax(arena, token as Token) as ValidationFunctionToken[])?.[0]?.chi as ValidationToken[],
 
                 createValidationContext(arena, range, 1, range.length - 1),
                 options,
@@ -2816,9 +2889,10 @@ function matchSyntax(
                     // `none` is a constant that matches `<image>`: it is the keyword `none` too (`<image> | none`)
                     if (
                         (arena.dataTypes[token] === EnumToken.IdenTokenType || isImageConstant(arena, token)) &&
-                        arena.resolveString(arena.lowerStringId(arena.stringValue[token])) ===
-                            lowercase((syntaxes[i] as ValidationKeywordToken).val)
+                        arena.equalsIgnoreCase(token, "val", (syntaxes[i] as ValidationKeywordToken).val)
                     ) {
+                        arena.stringValue[token] = arena.internString((syntaxes[i] as ValidationKeywordToken).val);
+
                         success = true;
                         visitedSyntaxes[visit] = null;
                         context.next();
@@ -3162,7 +3236,9 @@ function matchSyntax(
                 case ValidationTokenEnum.Dimension:
                     // a literal number or dimension: `-moz-force-broken-image-icon: 0 | 1`,
                     // `glyph-orientation-vertical: auto | 0deg | 90deg | 0 | 90`
-                    if (isLiteralNumber(arena, token, syntaxes[i] as ValidationNumberToken | ValidationDimensionToken)) {
+                    if (
+                        isLiteralNumber(arena, token, syntaxes[i] as ValidationNumberToken | ValidationDimensionToken)
+                    ) {
                         success = true;
                         visitedSyntaxes[visit] = null;
                         context.next();
@@ -3214,7 +3290,13 @@ function matchSyntax(
                                       )
                                     : // the function is defined by other types: `light-dark() = <light-dark-color> |
                                       // <light-dark-image>`, the function is matched with the definition
-                                      matchSyntax(arena, definition ?? [], createValidationContext(arena, children), options, out);
+                                      matchSyntax(
+                                          arena,
+                                          definition ?? [],
+                                          createValidationContext(arena, children),
+                                          options,
+                                          out,
+                                      );
 
                             if (result.success && result.context.done()) {
                                 success = true;
@@ -3841,20 +3923,32 @@ export function matchProperty(
                 propertyKeywordValues.set(property.val, values);
             }
 
+            const canonical = arena.lowerStringId(arena.stringValue[token as Token]);
+
             // inlined: arena.typeOf(token)
             success =
                 arena.dataTypes[token as number] === EnumToken.IdenTokenType &&
-                values.has(arena.resolveString(arena.lowerStringId(arena.stringValue[token as Token])));
+                values.has(arena.resolveString(canonical));
+
+            if (success && canonical !== arena.stringValue[token as number]) {
+                arena.stringValue[token as number] = canonical;
+            }
             break;
         }
 
         case "mf-name":
             {
                 const token = context.peek();
+                const canonical = arena.lowerStringId(arena.stringValue[token as Token]);
+
                 success =
                     // inlined: arena.typeOf(token)
                     arena.dataTypes[token as number] === EnumToken.IdenTokenType &&
-                    arena.resolveString(arena.lowerStringId(arena.stringValue[token as Token])) in config.mediaFeatures;
+                    arena.resolveString(canonical) in config.mediaFeatures;
+
+                if (success && arena.stringValue[token as number] !== canonical) {
+                    arena.stringValue[token as number] = canonical;
+                }
             }
 
             break;
@@ -4136,7 +4230,10 @@ export function matchProperty(
 
             success =
                 arena.dataTypes[token as number] === EnumToken.DimensionTokenType &&
-                equalsIgnoreCase(arena.resolveString(arena.unit[token as Token]), property.val === "decibel" ? "dB" : "st");
+                equalsIgnoreCase(
+                    arena.resolveString(arena.unit[token as Token]),
+                    property.val === "decibel" ? "dB" : "st",
+                );
             break;
         }
 
@@ -4166,7 +4263,12 @@ export function matchProperty(
 
                     const newRange = range.map((t) => arena.clone(t, true));
 
-                    parseTokens(arena, newRange, { parseColor: true, source: (options as ParserOptions).source ?? undefined }, errors);
+                    parseTokens(
+                        arena,
+                        newRange,
+                        { parseColor: true, source: (options as ParserOptions).source ?? undefined },
+                        errors,
+                    );
 
                     success = newRange.length === 1 && isValidColor(arena, newRange[0], errors);
 

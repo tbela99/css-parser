@@ -29,6 +29,9 @@ export class SourceFile {
      * css (a {@link Utf8Text}), the offsets are byte offsets
      */
     text: SourceText;
+    /**
+     * the source map of the file, null when there is none
+     */
     private inputSourceMap: SourceMap | null = null;
 
     /**
@@ -62,6 +65,9 @@ export class SourceFile {
         return typeof this.text === "string" || this.text == null ? (this.text as string) : this.text.content;
     }
 
+    /**
+     * replace the text: a chunk of the stream was appended
+     */
     set content(content: string) {
         this.setText(content);
     }

@@ -24,6 +24,9 @@ export interface NthExpression {
     length: number;
 }
 
+/**
+ * the An+B syntax: `even`, `odd`, `3`, `2n + 1`
+ */
 const nthPattern: RegExp = /^(?:(even|odd)|([+-]?\d+)|([+-]?\d*)n(?:\s*([+-])\s*(\d+))?)$/i;
 
 /**

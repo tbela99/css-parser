@@ -130,6 +130,9 @@ export function separateOperators(arena: AstArena, tokens: Token[]): Token[] {
     return tokens;
 }
 
+/**
+ * parse and validate the prelude of an at-rule that has no parser of its own
+ */
 export function matchGenericSyntax(
     arena: AstArena,
     stream: Token[],

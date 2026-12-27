@@ -5,12 +5,14 @@ import { EnumToken, Features } from "../../ast/types.ts";
 import { mFGT, mFLT, tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
 
 import { createValidationContext, matchAllSyntaxes, trimArray, withoutCommaWhitespace } from "../../validation/match.ts";
-import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
 import type { ValidationFunctionToken, ValidationToken } from "../../validation/parser/types.d.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
-import { getSyntaxRule } from "../../validation/config.ts";
+import { getAtRuleSyntax } from "../../validation/config.ts";
 import { equalsIgnoreCase } from "./text.ts";
 
+/**
+ * parse and validate the prelude of `@container`
+ */
 export function parseAtRuleContainerQueryList(
     arena: AstArena,
     stream: Token[],
@@ -23,10 +25,7 @@ export function parseAtRuleContainerQueryList(
     let matchCount: number = 0;
     let hasErrors: boolean = false;
     const errors: ErrorDescription[] = [];
-    const syntaxRules = getSyntaxRule(
-        ValidationSyntaxGroupEnum.AtRules,
-        "@" + arena.resolveString(arena.name[context]),
-    );
+    const syntaxRules = getAtRuleSyntax(arena, arena.name[context]);
     const syntax: ValidationToken[] = syntaxRules?.getPreludeRules()?.slice?.(1) as ValidationToken[];
     const parts: Token[][] = [[]];
     const commas: Token[] = [];

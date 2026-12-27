@@ -115,10 +115,10 @@ html[data-theme="dark"] {
 }
 
 #css-parser-architecture ~ .mermaid-block .mermaid {
-    min-height: 1745px;
+    min-height: 85px;
 
     svg {
-        min-height: 1740px;
+        min-height: 80px;
     }
 }
 
@@ -169,5 +169,29 @@ html[data-theme="dark"] {
                 display: flex;
             }
         }
+    }
+}
+
+/* the logo of the header, see scripts/typedoc-logo.js */
+.header-logo {
+    display: inline-flex;
+
+    img {
+        block-size: 2.25rem;
+        inline-size: auto;
+    }
+
+    .logo-dark {
+        display: none;
+    }
+}
+
+html[data-theme="dark"] .header-logo {
+    .logo-light {
+        display: none;
+    }
+
+    .logo-dark {
+        display: block;
     }
 }

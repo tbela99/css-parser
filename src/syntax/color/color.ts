@@ -211,6 +211,9 @@ export function convertColor(arena: AstArena, token: Token, to: ColorType): Toke
         : valuesToken(arena, to, values, color.alpha, hdrColorTypes.has(color.type) || hdrColorTypes.has(to));
 }
 
+/**
+ * clamp a value between two bounds
+ */
 export function minmax(value: number, min: number, max: number): number {
     return value < min ? min : value > max ? max : value;
 }

@@ -4,6 +4,9 @@ import { getColorComponents } from "./utils/components.ts";
 import { getAngle, getNumber } from "./color.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
 
+/**
+ * create a `hwb()` token
+ */
 export function hwbToken(arena: AstArena, values: number[]): Token {
     const chi: Token[] = <Token[]>[
         arena.createToken(EnumToken.NumberTokenType, values[0]),
@@ -21,6 +24,9 @@ export function hwbToken(arena: AstArena, values: number[]): Token {
     return arena.createColor("hwb", ColorType.HWB, chi);
 }
 
+/**
+ * the channels of a `hwb()` token, null when its arguments are not known
+ */
 export function hwbvalues(
     arena: AstArena,
     token: Token,
@@ -66,6 +72,9 @@ export function hwbvalues(
     return a == null ? { h, w, b } : { h, w, b, a };
 }
 
+/**
+ * convert srgb channels to hwb
+ */
 export function srgb2hwb(r: number, g: number, b: number, a: number | null = null): number[] {
     // 1. Clamp inputs to the standard web-safe sRGB gamut [0.0, 1.0]
     const rClamp = Math.min(1, Math.max(0, r));

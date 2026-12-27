@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, ColorType, EnumAstNodeStatus } from '../../ast/types.js';
@@ -18,6 +18,9 @@ import { colorRange, epsilon } from '../constants.js';
 import { colorTypeOf, isHdrColor } from './utils/color-type.js';
 import { convertValues } from './hub.js';
 
+/**
+ * adjust two hues for an interpolation method: `shorter`, `longer`, `increasing`, `decreasing`
+ */
 function interpolateHue(interpolationMethod, h1, h2) {
     switch (interpolationMethod) {
         case "longer":
@@ -383,6 +386,9 @@ function colorMix(arena, ...args) {
     }
     return null;
 }
+/**
+ * replace the powerless components of a color with `none`: the hue of a gray
+ */
 function processPowerlessComponents(arena, color) {
     let components;
     let values;
@@ -434,6 +440,9 @@ function processPowerlessComponents(arena, color) {
     // console.error({ color: arena.tokens(color) ?? color, values });
     return color;
 }
+/**
+ * add a flag to a color node
+ */
 function setColorFlag(arena, token, flag) {
     arena.flags[token] |= flag;
 }

@@ -629,6 +629,9 @@ class AlternativeIndex {
      */
     private names: number = 0;
 
+    /**
+     * @param alternatives the alternatives of the syntax
+     */
     constructor(alternatives: ValidationToken[][]) {
         this.sets = alternatives.map((syntaxes: ValidationToken[]) => firstOfSequence(syntaxes));
         this.filtered = this.sets.some((set: FirstSet) => !set.any && !set.nullable);

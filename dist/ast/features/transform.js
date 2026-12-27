@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, Features, EnumAstNodeStatus } from '../types.js';
@@ -49,18 +49,33 @@ class TransformMemo {
      */
     values = new StructuralMemo();
 }
+/**
+ * compute the shortest form of the transform functions, see {@link Features.COMPUTE_TRANSFORM}
+ */
 class TransformCssFeature {
+    /**
+     * the node types the feature is applied to
+     */
     accept = new Set([
         EnumToken.RuleNodeType,
         EnumToken.AtRuleNodeType,
         EnumToken.KeyframesRuleNodeType,
     ]);
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 4;
     }
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode() {
         return FeatureWalkMode.Post;
     }
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options) {
         // @ts-ignore
         if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_TRANSFORM) {

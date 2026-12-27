@@ -2,13 +2,22 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 // from https://github.com/Rich-Harris/vlq/tree/master
 // credit: Rich Harris
+/**
+ * the base64 characters, by value
+ */
 const integer_to_char = {};
+/**
+ * the values of the base64 characters
+ */
 const char_to_integer = {};
+/**
+ * the value of the next base64 character
+ */
 let i = 0;
 for (const char of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") {
     char_to_integer[char] = i;
@@ -46,6 +55,7 @@ function decode(str) {
     return result;
 }
 /**
+ * encode integers to base64 VLQ, the encoding of the source map mappings
  *
  * @param value
  * @returns
@@ -61,6 +71,7 @@ function encode(value) {
     return result;
 }
 /**
+ * encode an integer to base64 VLQ
  *
  * @param num
  * @returns

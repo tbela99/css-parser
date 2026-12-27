@@ -4,6 +4,8 @@
 //
 // - colorFunctions: the color functions, the functions that the definition of <color> references (`rgb()`,
 //   `color-mix()`, `light-dark()`), and the functions of `colorFunctions` in the local patch (`color-layers()`)
+// - imageFunctions: the image functions, the functions that the definition of <image> references (`linear-gradient()`,
+//   `image-set()`) that are not urls or colors, and the functions of `imageFunctions` in the local patch (`paint()`)
 // - colorSpaces: the color spaces of `color()` (<predefined-rgb> and <xyz-space>) and the rectangular color spaces
 //   (<rectangular-color-space>: `lab`, `oklab`)
 // - rectangularColorSpaces: the color spaces of the interpolation method of `color-mix()` (<rectangular-color-space>)
@@ -43,6 +45,10 @@ export interface ConstantsPatch {
      */
     colorFunctions?: Record<string, { comment?: string }>;
     /**
+     * the image functions that the definition of <image> does not reference: `paint()`, `-webkit-image-set()`
+     */
+    imageFunctions?: Record<string, { comment?: string }>;
+    /**
      * the color spaces of `color()` that the syntaxes do not define
      */
     colorSpaces?: Record<string, { comment?: string }>;
@@ -67,6 +73,7 @@ export interface ConstantsPatch {
  */
 export interface ConstantsFile {
     colorFunctions: string[];
+    imageFunctions: string[];
     colorSpaces: string[];
     rectangularColorSpaces: string[];
     predefinedRgbColorSpaces: string[];
@@ -297,6 +304,30 @@ function isHexColor(value: string): boolean {
 }
 
 /**
+ * add the functions of the local patch to the functions that a type references
+ * @param type the name of the type, without the angle brackets
+ * @param functions the functions that the type references
+ * @param patch the functions of the local patch
+ * @param warn
+ */
+function addFunctions(
+    type: string,
+    functions: string[],
+    patch: Record<string, { comment?: string }> = {},
+    warn: (message: string) => void,
+): void {
+    for (const name of Object.keys(patch)) {
+        const func: string = name.replace(/\(\)$/, "").toLowerCase();
+
+        if (functions.includes(func)) {
+            warn(`>> constants: the ${type} function of the local patch is referenced by <${type}> >> ${name}`);
+        } else {
+            functions.push(func);
+        }
+    }
+}
+
+/**
  * build the constants from the syntax file and from the local patch
  * @param json the syntax file
  * @param patch the constants of the local patch
@@ -311,15 +342,15 @@ export function buildConstants(
 ): ConstantsFile {
     const colorFunctions: string[] = functionsOf(json, "color", warn);
 
-    for (const name of Object.keys(patch.colorFunctions ?? {})) {
-        const func: string = name.replace(/\(\)$/, "").toLowerCase();
+    addFunctions("color", colorFunctions, patch.colorFunctions, warn);
 
-        if (colorFunctions.includes(func)) {
-            warn(`>> constants: the color function of the local patch is referenced by <color> >> ${name}`);
-        } else {
-            colorFunctions.push(func);
-        }
-    }
+    // the urls (`url()`, `src()`) and the colors (`light-dark()`) have their own token type
+    const urlFunctions: string[] = functionsOf(json, "url", warn);
+    const imageFunctions: string[] = functionsOf(json, "image", warn).filter(
+        (func: string): boolean => !urlFunctions.includes(func) && !colorFunctions.includes(func),
+    );
+
+    addFunctions("image", imageFunctions, patch.imageFunctions, warn);
 
     const rectangularColorSpaces: string[] = keywordsOf(json, "rectangular-color-space", warn);
     const predefinedRgbColorSpaces: string[] = keywordsOf(json, "predefined-rgb", warn);
@@ -377,6 +408,7 @@ export function buildConstants(
 
     return {
         colorFunctions,
+        imageFunctions,
         colorSpaces,
         rectangularColorSpaces,
         predefinedRgbColorSpaces,
@@ -428,6 +460,7 @@ export function summarizeConstantsChanges(previous: Partial<ConstantsFile> | nul
     };
 
     compareList("color functions", previous.colorFunctions, current.colorFunctions);
+    compareList("image functions", previous.imageFunctions, current.imageFunctions);
     compareList("color spaces", previous.colorSpaces, current.colorSpaces);
     compareList("rectangular color spaces", previous.rectangularColorSpaces, current.rectangularColorSpaces);
     compareList("rgb color spaces", previous.predefinedRgbColorSpaces, current.predefinedRgbColorSpaces);

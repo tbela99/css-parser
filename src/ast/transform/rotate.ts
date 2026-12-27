@@ -57,4 +57,7 @@ export function rotate(angle: number, from: Matrix): Matrix {
     return multiplyInto(from, matrix, from);
 }
 
+/**
+ * `rotateZ()` is `rotate()`
+ */
 export const rotateZ = rotate;

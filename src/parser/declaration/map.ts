@@ -19,6 +19,9 @@ import type { ComputedDeclarations, DeclarationMemo } from "./list.ts";
 import { PropertySet } from "./set.ts";
 import { remapUnits } from "./remap.ts";
 
+/**
+ * the configuration of the shorthands
+ */
 const propertiesConfig: PropertiesConfig = getConfig();
 
 /**
@@ -145,6 +148,9 @@ export interface ShorthandModel {
     minify?(context: ModelContext, longhand: string, tokens: Token[]): Token[] | null;
 }
 
+/**
+ * the render options used to compare the values
+ */
 const renderOptions = { minify: true };
 
 /**
@@ -158,6 +164,9 @@ export class ModelContext {
      */
     readonly tight: Set<Token> = new Set();
 
+    /**
+     * @param arena the arena of the tokens
+     */
     constructor(
         readonly arena: AstArena,
         readonly memo: DeclarationMemo | null,
@@ -344,6 +353,9 @@ export class PropertyMap {
      */
     protected config: ShorthandMapType;
 
+    /**
+     * the arena of the declarations
+     */
     protected arena: AstArena;
 
     /**
@@ -368,6 +380,9 @@ export class PropertyMap {
      */
     protected model: ShorthandModel;
 
+    /**
+     * the context of the grammar of the shorthand
+     */
     protected context: ModelContext;
 
     /**
@@ -450,6 +465,9 @@ export class PropertyMap {
         return this;
     }
 
+    /**
+     * iterate over the declarations
+     */
     [Symbol.iterator](): IterableIterator<AstDeclaration> {
         // the values of a longhand defined by a set are reduced by the set
         const declarations: AstDeclaration[] = [...this.declarations.values()].flatMap(
@@ -1028,7 +1046,13 @@ const calcTypes: Record<string, string> = {
  * token description from the shorthand configuration
  */
 interface TokenConfig {
+    /**
+     * token type, without the `TokenType` suffix
+     */
     typ: string;
+    /**
+     * token value
+     */
     val?: string;
 }
 
@@ -1055,12 +1079,21 @@ interface TokenConfig {
  *   (the order of the values), `final` (a value of the last item), `box` (the values of the sides)
  */
 class Grammar {
+    /**
+     * the configuration of the shorthand
+     */
     readonly config: ShorthandMapType;
+    /**
+     * the longhands, in the order of their values
+     */
     readonly pattern: string[];
     /**
      * the order of the values when the longhands are merged
      */
     readonly order: string[];
+    /**
+     * the value is a comma separated list
+     */
     readonly list: boolean;
 
     /**
@@ -1090,6 +1123,9 @@ class Grammar {
      */
     private readonly typedLonghands: string[] = [];
 
+    /**
+     * @param config the configuration of the shorthand
+     */
     constructor(config: ShorthandMapType) {
         this.config = config;
         this.pattern = config.pattern.split(" ");
@@ -1130,10 +1166,16 @@ class Grammar {
         return keyword === null ? [] : (this.keywords.get(keyword) ?? []);
     }
 
+    /**
+     * the configuration of a longhand
+     */
     property(name: string): PropertyMapType {
         return this.config.properties[name];
     }
 
+    /**
+     * the token that precedes the value of a longhand: the `/` of `line-height`. null when there is none
+     */
     prefix(name: string): TokenConfig | null {
         return (this.property(name).prefix as TokenConfig | undefined) ?? null;
     }
@@ -1220,6 +1262,9 @@ class Grammar {
         return matchType(context.arena, token, typed);
     }
 
+    /**
+     * true if a token is a value of a longhand
+     */
     accepts(context: ModelContext, name: string, token: Token): boolean {
         return this.keyword(context, name, token) || this.type(context, name, token);
     }

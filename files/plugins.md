@@ -9,7 +9,103 @@ category: Guides
 
 The CSS parser supports plugin-style extensions through its [visitor API](./transform.md). 
 
-### Example
+## Sanitizing user CSS
+
+CSS written by users can load remote resources: `@import` fetches another stylesheet and `url()` fetches an image, a
+font or a cursor, which can track the visitors of the page. The plugin below removes every `@import` rule and every
+declaration that loads a resource.
+
+The url is found wherever it is: `arena.walkValues()` walks the arguments of the functions, so the `url()` inside
+`light-dark()`, `image-set()` or a custom property is found as well. The escaped form `u\72l()` is parsed as a `url()`.
+The gradients are image functions (`EnumToken.ImageFunctionTokenType`): they are removed too, like
+the keyword `none` used as an image (`EnumToken.ImageTokenType`): `background: none`.
+Returning `[]` from a visitor removes the node.
+
+```ts
+import { EnumToken, transform } from "@tbela99/css-parser";
+import type { AstArena } from "@tbela99/css-parser";
+
+/**
+ * a visitor that removes the @import rules and the declarations that load a resource
+ */
+function sanitizePlugin() {
+    // the tokens of the urls and of the images. EnumToken.ImageTokenType is the keyword none used as an image
+    const resources: number[] = [
+        EnumToken.UrlFunctionTokenType,
+        EnumToken.UrlTokenTokenType,
+        EnumToken.BadUrlTokenType,
+        EnumToken.ImageFunctionTokenType,
+        EnumToken.ImageTokenType,
+    ];
+
+    // src("image.png") is not an image function. the escapes of the names are decoded: s\72 c() is src()
+    const loads = (arena: AstArena, token: number): boolean =>
+        resources.includes(arena.getType(token)) ||
+        (arena.getType(token) === EnumToken.FunctionTokenType && arena.equalsIgnoreCase(token, "val", "src"));
+
+    return {
+        // remove the declarations that contain a url, even in a nested function
+        Declaration(arena: AstArena, id: number) {
+            for (const token of arena.walkValues(id)) {
+                if (loads(arena, token)) {
+                    return [];
+                }
+            }
+        },
+        // remove the @import rules: the names are normalized, @IMPORT and @\69mport are import
+        AtRule: {
+            import: () => [],
+        },
+    };
+}
+
+const css = String.raw`
+@import url("https://evil.example/steal.css");
+@import "https://evil.example/other.css" screen;
+@\69mport "https://evil.example/escaped.css";
+
+.profile {
+  color: light-dark(#333, #eee);
+  background: light-dark(url(https://tracker.example/light.gif), url(https://tracker.example/dark.gif)) #fff;
+  --avatar: url(https://tracker.example/avatar.png);
+  background-image: var(--avatar);
+  mask: linear-gradient(#000, transparent), u\72l(https://tracker.example/escaped.svg);
+  border-image: image("frame.png") 30;
+  cursor: image-set("pointer.png" 1x), auto;
+  content: -webkit-image-set("https://tracker.example/prefixed.png" 1x);
+  mask-image: light-dark(none, url(https://tracker.example/mask.svg));
+  list-style: square url("javascript:alert(1)");
+  margin: 0;
+}
+
+@font-face {
+  font-family: Tracker;
+  src: url(https://tracker.example/font.woff2);
+}
+`;
+
+const result = await transform(css, { beautify: true, visitor: sanitizePlugin() });
+
+console.debug(result.code);
+```
+
+result:
+
+```css
+.profile {
+ color: light-dark(#333,#eee);
+ background-image: var(--avatar);
+ margin: 0
+}
+@font-face {
+ font-family: Tracker
+}
+```
+
+The `src` of the `@font-face` rule is removed, a rule left empty is removed as well. Keep `resolveImport` disabled, which
+is the default: the imports are otherwise fetched while the css is parsed, before the visitors run.
+
+## Inlining images
 
 A plugin implemented as visitor function that inlines all images under a specific size.
 
@@ -25,7 +121,7 @@ import type { Token } from "@tbela99/css-parser";
 
 function toBase64(arraybuffer: Uint8Array) {
     // @ts-ignore
-    if (typeof Uint8Array.prototype.toBase64! == "function") {
+    if (typeof Uint8Array.prototype.toBase64 !== "function") {
         // @ts-ignore
         return arraybuffer.toBase64();
     }
@@ -108,7 +204,7 @@ import type { Token } from "@tbela99/css-parser";
 
 function toBase64(arraybuffer: Uint8Array) {
     // @ts-ignore
-    if (typeof Uint8Array.prototype.toBase64! == "function") {
+    if (typeof Uint8Array.prototype.toBase64 !== "function") {
         // @ts-ignore
         return arraybuffer.toBase64();
     }
@@ -181,5 +277,17 @@ console.error(result.code);
 // .goal .bg-indigo{background:url("data:image/jpg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/4QugRXhpZgAA ...")}
 ```
 
+## Using multiple plugins
+
+pass the plugins as an array of visitors.
+
+```ts
+
+const result = await transform(css, {
+    visitor: [sanitizePlugin(), inlineImagesPlugin(maxSize, extensions)]
+});
+
+```
+
 ------
-[← Sourcemap](./sourcemap.md) | [Syntax Lowering →](./syntax-lowering.md) 
+[← Custom Transform](./transform.md) | [Sourcemap →](./sourcemap.md)

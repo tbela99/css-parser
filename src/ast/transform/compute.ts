@@ -28,27 +28,93 @@ import { StringDerived } from "../strings.ts";
  * kind of a transform function name, and family of the name (see {@link transformKind})
  */
 export const enum TransformKind {
+    /**
+     * not a transform function
+     */
     None = 0,
+    /**
+     * `translate()`
+     */
     Translate,
+    /**
+     * `translateX()`
+     */
     TranslateX,
+    /**
+     * `translateY()`
+     */
     TranslateY,
+    /**
+     * `translateZ()`
+     */
     TranslateZ,
+    /**
+     * `translate3d()`
+     */
     Translate3d,
+    /**
+     * `rotate()`
+     */
     Rotate,
+    /**
+     * `rotateX()`
+     */
     RotateX,
+    /**
+     * `rotateY()`
+     */
     RotateY,
+    /**
+     * `rotateZ()`
+     */
     RotateZ,
+    /**
+     * `rotate3d()`
+     */
     Rotate3d,
+    /**
+     * `scale()`
+     */
     Scale,
+    /**
+     * `scaleX()`
+     */
     ScaleX,
+    /**
+     * `scaleY()`
+     */
     ScaleY,
+    /**
+     * `scaleZ()`
+     */
     ScaleZ,
+    /**
+     * `scale3d()`
+     */
     Scale3d,
+    /**
+     * `skew()`
+     */
     Skew,
+    /**
+     * `skewX()`
+     */
     SkewX,
+    /**
+     * `skewY()`
+     */
     SkewY,
+    /**
+     * `perspective()`
+     */
     Perspective,
+    /**
+     * `matrix()`
+     */
     Matrix,
+    /**
+     * `matrix3d()`
+     */
     Matrix3d,
     /**
      * the name of the `transform` property or of a prefixed version (`-webkit-transform`)

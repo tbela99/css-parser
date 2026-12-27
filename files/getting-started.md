@@ -26,12 +26,32 @@ It follows [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/), validates 
 - **Standards-based validation**: the declarations are checked against the W3C definitions
   ([@webref/css](https://github.com/w3c/webref/tree/main/packages/css)), the invalid ones are reported with their
   reason and the exact token and location that failed (`validation: true`), and dropped with `lenient: false`.
-- **Modern CSS for every browser**: nesting, `if()`, mixins and custom functions, vendor prefixes and HDR colors are
+- **Modern CSS for every browser**: nesting, `if()`, mixins and custom functions, vendor prefixes, custom media queries and HDR colors are
   lowered for the browsers that do not support them yet. The transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
   remove them.
 - **Built for tooling**: Zero
   dependencies, ESM, with TypeScript types.
+
+## Large files
+
+The library handles stylesheets of tens of megabytes. On `larger.css.txt` (23.5 MB) and `full.css.txt` (3.2 MB),
+median time of `transformSync()` (Apple M2, Node.js 27):
+
+| Build | larger.css.txt | fastMode | full.css.txt | fastMode |
+|-------|---------------:|---------:|-------------:|---------:|
+| N-API | 1,237 ms | 508 ms | 116 ms | 59 ms |
+| WebAssembly | 1,612 ms | 647 ms | 144 ms | 71 ms |
+| TypeScript | 2,088 ms | 1,149 ms | 262 ms | 135 ms |
+
+The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.0%. `fastMode: true` halves
+the time, with a smaller reduction: 0.8% on `larger.css.txt` and 11.6% on `full.css.txt`.
+
+For large files, prefer the N-API build and pass the CSS as UTF-8 bytes (tokenized without copy or decoding). In the
+N-API and WebAssembly builds, call `result.arena.dispose()` once the result is read: the Rust memory is released at
+once instead of when the garbage collector runs. See
+[Arena memory](https://tbela99.github.io/css-parser/docs/documents/Guide.Arena_Memory.html) and the
+[large files benchmark](https://tbela99.github.io/css-parser/benchmark/results/benchmark.html#large).
 
 ## Features
 
@@ -43,7 +63,7 @@ It follows [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/), validates 
 - **Colors**: `color()`, `lab()`, `lch()`, `oklab()`, `oklch()`, relative colors, `color-mix()`, `light-dark()`, system
   colors and the HDR colors of CSS Color HDR 1, converted between every supported color space, see
   [Colors](./colors.md)
-- **Syntax lowering**: nesting, `if()`, vendor prefixes, HDR color fallbacks, CSS variables inlining, mixins and
+- **Syntax lowering**: nesting, `if()`, vendor prefixes, HDR color fallbacks, CSS variables inlining, mixins, custom media queries and
   custom functions (experimental), see [Syntax Lowering](./syntax-lowering.md)
 - **CSS modules**: scoped names, `composes`, `@value`, ICSS, see [CSS Modules](./css-module.md)
 - **AST tooling**: visitors, plugins, traversal and search, an arena API, see [Custom Transform](./transform.md)

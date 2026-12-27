@@ -2,12 +2,14 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { hashString, fromCodes, hashRange } from '../parser/utils/codes.js';
 import { canonicalText, canonicalCodes } from '../parser/utils/canonical.js';
 import { Utf8Text } from '../parser/input.js';
+import { normalizeName } from '../syntax/syntax.js';
+import { canonicalAtRuleName } from '../validation/config.js';
 
 /**
  * String table of an arena.
@@ -114,6 +116,14 @@ var StringDerived;
      * the unit of a dimension is known, see `isKnownUnit()`
      */
     StringDerived[StringDerived["KnownUnit"] = 5] = "KnownUnit";
+    /**
+     * the id of the canonical spelling of an at-rule name, see `AstArena.atRuleNameId()`
+     */
+    StringDerived[StringDerived["AtRuleName"] = 6] = "AtRuleName";
+    /**
+     * the syntax of an at-rule, by name without `@`, see `getAtRuleSyntax()`
+     */
+    StringDerived[StringDerived["AtRuleSyntax"] = 7] = "AtRuleSyntax";
 })(StringDerived || (StringDerived = {}));
 /**
  * builds a string from code units, strings and interned strings, then interns it: no string is created
@@ -264,6 +274,10 @@ class StringTable {
      * id of the lowercase string + 1, by id. 0 when it is not computed (see {@link lower})
      */
     lowers = new Int32Array(0);
+    /**
+     * id + 1 of the normalized name of each string, 0 when it is not computed, see {@link normalizeName}
+     */
+    names = new Int32Array(0);
     /**
      * builder of the lowercase strings
      */
@@ -697,6 +711,50 @@ class StringTable {
         return result;
     }
     /**
+     * id of a property or at-rule name whose escapes are decoded: the id itself when the name has no escape. it is
+     * computed once per name, see `normalizeName()` in `syntax.ts`
+     * @param id
+     */
+    normalizeName(id) {
+        if (id < this.names.length && this.names[id] !== 0) {
+            return this.names[id] - 1;
+        }
+        const length = this.length(id);
+        let index = 0;
+        while (index < length && this.codeAt(id, index) !== 0x5c) {
+            index++;
+        }
+        // no escape: the id is not stored, a stylesheet without escapes does not allocate the list
+        if (index === length) {
+            return id;
+        }
+        const result = this.intern(normalizeName(this.get(id)));
+        if (id >= this.names.length) {
+            const names = new Int32Array(Math.max(this.count, id + 1) * 2);
+            names.set(this.names);
+            this.names = names;
+        }
+        this.names[id] = result + 1;
+        return result;
+    }
+    /**
+     * id of the canonical spelling of an at-rule name: the escapes are decoded, the name of a known at-rule is matched
+     * ignoring the case. computed once per name
+     * @param id
+     */
+    atRuleName(id) {
+        return this.derived(id, 6 /* StringDerived.AtRuleName */, this.computeAtRuleName);
+    }
+    /**
+     * see {@link atRuleName}
+     */
+    computeAtRuleName = (id) => {
+        const normalized = this.normalizeName(id);
+        const name = this.get(normalized);
+        const canonical = canonicalAtRuleName(name);
+        return canonical === name ? normalized : this.intern(canonical);
+    };
+    /**
      * true if the string of an id starts with a string. the string is not created
      * @param id
      * @param str
@@ -965,6 +1023,7 @@ class StringTable {
         this.cache = [];
         this.epoch = {};
         this.lowers = new Int32Array(0);
+        this.names = new Int32Array(0);
         this.flags = new Uint16Array(0);
         this.derivedValues = [];
         this.hashes = new Int32Array(size);

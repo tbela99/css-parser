@@ -2,37 +2,19 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { builds } from "./builds.js";
+import { measure } from "./measure.js";
 
 const [build, file, duration, ...names] = process.argv.slice(2);
 const api = await import(pathToFileURL(builds[build]).href);
 const css = await readFile(file, "utf8");
-const results = {};
 
-/**
- * run a function repeatedly
- * @param fn returns a number: the builds must return the same number
- * @returns the median time in milliseconds, and the number returned by the function
- */
-function measure(fn) {
-    const times = [];
-    const end = performance.now() + Number(duration);
-    let value;
-
-    // warm up
-    for (let i = 0; i < 3; i++) {
-        value = fn();
-    }
-
-    while (times.length < 5 || performance.now() < end) {
-        const start = performance.now();
-
-        value = fn();
-        times.push(performance.now() - start);
-    }
-
-    times.sort((a, b) => a - b);
-    return { time: times[times.length >> 1], value };
+// the suites release the rust arenas: the memory of the WebAssembly module is full otherwise, and the module aborts
+if (build !== "ts" && typeof api.AstArena?.prototype.dispose !== "function") {
+    console.error(`${build}: ${builds[build]} is outdated, build rust-css-parser again (npm run build)`);
+    process.exit(1);
 }
+
+const results = {};
 
 for (const name of names) {
     const { cases } = await import(`./suites/${name}.js`);
@@ -40,7 +22,7 @@ for (const name of names) {
     results[name] = {};
 
     for (const [title, fn] of Object.entries(cases(api, css))) {
-        results[name][title] = measure(fn);
+        results[name][title] = measure(fn, duration);
     }
 }
 

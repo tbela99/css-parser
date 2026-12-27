@@ -23,6 +23,9 @@ import { ArenaMemos, StructuralMemo } from "../../ast/cache.ts";
 import { StringFlag } from "../../ast/strings.ts";
 import { parseString } from "../parse.ts";
 
+/**
+ * the configuration of the shorthands
+ */
 const config: PropertiesConfig = getConfig();
 
 /**
@@ -354,6 +357,9 @@ let overriddenGenerations: Uint32Array = new Uint32Array(1024);
  */
 let overriddenGeneration: number = 0;
 
+/**
+ * the declarations of a rule: the duplicates are removed, the longhands are merged into shorthands
+ */
 export class PropertyList {
     /**
      * options

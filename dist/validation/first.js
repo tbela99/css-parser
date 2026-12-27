@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken } from '../ast/types.js';
@@ -485,6 +485,9 @@ class AlternativeIndex {
      * number of memoized named lookups
      */
     names = 0;
+    /**
+     * @param alternatives the alternatives of the syntax
+     */
     constructor(alternatives) {
         this.sets = alternatives.map((syntaxes) => firstOfSequence(syntaxes));
         this.filtered = this.sets.some((set) => !set.any && !set.nullable);
