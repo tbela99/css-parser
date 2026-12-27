@@ -88,6 +88,9 @@ export class RuleScope implements VariableScope {
         return this.dynamic;
     }
 
+    /**
+     * the value of a custom property declared in the rule or in its ancestors
+     */
     lookup(name: string): VariableEntry | null {
         return this.properties.get(name) ?? null;
     }
@@ -160,6 +163,9 @@ export interface VariableEntry {
  * mixin or custom function parameter
  */
 export interface Parameter {
+    /**
+     * name of the parameter
+     */
     name: string;
 
     /**

@@ -11,6 +11,9 @@ import { renderValue } from "../../printer/render.ts";
 import { minifyNumber } from "../../syntax/syntax.ts";
 
 // the computed value is compared with the original one in its minified form
+/**
+ * the render options used to compare the length of the values
+ */
 const renderOptions = { minify: true };
 
 /**
@@ -23,17 +26,32 @@ function renderedLength(arena: AstArena, token: Token): number {
     return renderValue(arena, token, renderOptions, Object.create(null)).length;
 }
 
+/**
+ * compute `calc()` and the other math functions, see {@link Features.COMPUTE_CALC_EXPRESSION}
+ */
 export class ComputeCalcExpressionFeature {
+    /**
+     * the node types the feature is applied to
+     */
     public accept: Set<EnumToken> = new Set([EnumToken.RuleNodeType, EnumToken.AtRuleNodeType]);
 
+    /**
+     * the features run in ascending order
+     */
     get ordering(): number {
         return 3;
     }
 
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode(): FeatureWalkMode {
         return FeatureWalkMode.Post;
     }
 
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options: ParserOptions): void {
         if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {
             // @ts-ignore
@@ -42,6 +60,7 @@ export class ComputeCalcExpressionFeature {
     }
 
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param ast

@@ -5,6 +5,9 @@ import { memoize } from "../parser/utils/cache.ts";
  */
 export const matchUrl: RegExp = /^(https?:)?\/\//;
 
+/**
+ * a path that starts with a drive: `C:/a.css`, `/C:/a.css`
+ */
 const windowsPathnameRegexp = /^\/?[a-zA-Z]:/;
 
 /**
@@ -256,6 +259,7 @@ function resolveUrl(url: string, directory: string): { absolute: string; relativ
 }
 
 /**
+ * join paths into an absolute path, `.` and `..` are resolved
  *
  * @param parts
  * @returns

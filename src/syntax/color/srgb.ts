@@ -11,6 +11,9 @@ import { expandHexValue } from "./hex.ts";
 
 import { COLORS_NAMES } from "../constants.ts";
 
+/**
+ * the srgb channels of a `rgb()` token, null when one is not a number
+ */
 export function rgb2srgb(arena: AstArena, token: Token): number[] | null {
     return (
         getColorComponents(arena, token)?.map?.((t: Token, index: number): number =>
@@ -35,6 +38,9 @@ export function rgb2srgb(arena: AstArena, token: Token): number[] | null {
 //     return result;
 // }
 
+/**
+ * the srgb channels of a hex color or a named color
+ */
 export function hex2srgbvalues(arena: AstArena, token: Token): number[] {
     const value: string = expandHexValue(
         arena.colorType[token] === ColorType.LIT
@@ -104,6 +110,9 @@ export function hwb2srgb(
     return srgb as [number, number, number] | [number, number, number, number];
 }
 
+/**
+ * the channels of a `hsl()` token, null when one is not a number
+ */
 export function hslvalues(arena: AstArena, token: Token): { h: number; s: number; l: number; a?: number | null } | null {
     const components: Token[] | null = getColorComponents(arena, token);
 
@@ -146,6 +155,9 @@ export function hslvalues(arena: AstArena, token: Token): { h: number; s: number
     return a == null ? { h, s, l } : { h, s, l, a };
 }
 
+/**
+ * convert hsl channels to srgb
+ */
 export function hslvalues2srgbvalues(h: number, s: number, l: number, a: number | null = null): number[] {
     const sNorm = s / 100;
     const lNorm = l / 100;

@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { numericTokenTypes, TokenField } from '../arena.js';
@@ -13,6 +13,9 @@ import { rem, compute, simplify } from './math.js';
 import { renderValue } from '../../printer/render.js';
 import { canAdd } from '../../validation/calc-type.js';
 
+/**
+ * the functions whose result is a number. the angles of `asin()` and `acos()` are created before the lookup
+ */
 const numbers = new Set(["sin", "cos", "asin", "acos", "sign", "tan"]);
 /**
  * numeric value of a token: a number or a fraction
@@ -277,6 +280,9 @@ function evaluateTokens(arena, tokens) {
     }
     return result;
 }
+/**
+ * group the values whose units can be converted into each other, each group is replaced by its sum
+ */
 function mergeCompatibleValues(arena, values, sumTerms) {
     const groups = [];
     for (const value of values) {
@@ -291,6 +297,7 @@ function mergeCompatibleValues(arena, values, sumTerms) {
     return groups.map((group) => shortestSum(arena, group, sumTerms));
 }
 /**
+ * true if the unit of each value can be converted to the unit of the other
  *
  * @param arena
  * @param a
@@ -309,6 +316,9 @@ function canConvertUnits(arena, a, b) {
         convertUnit(arena, a, b) !== null &&
         convertUnit(arena, b, a) !== null);
 }
+/**
+ * the sum of the values, in the unit that gives the shortest result
+ */
 function shortestSum(arena, values, sumTerms) {
     if (values.length < 2) {
         return values[0];
@@ -533,6 +543,7 @@ function doEvaluate(arena, l, r, op, terms = null) {
     return token;
 }
 /**
+ * the result of an operation that has a `NaN` operand, the default result when it is not known
  *
  * @param arena
  * @param l
@@ -577,6 +588,7 @@ function computeNaN(arena, l, r, defaultReturn) {
     return defaultReturn();
 }
 /**
+ * the result of an operation that has an infinite operand, the default result when it is not known
  *
  * @param arena
  * @param l
@@ -891,6 +903,9 @@ function containsPercentage(arena, tokens) {
 function isDimensionType(type) {
     return type !== EnumToken.NumberTokenType && numericTokenTypes.has(type);
 }
+/**
+ * compute a math function. null when it cannot be computed
+ */
 function evaluateFunc(arena, token) {
     const values = arena.tokens(token);
     const name = arena.resolveString(arena.stringValue[token]);
@@ -1158,6 +1173,9 @@ function collectTerms(arena, token, negative, terms) {
     }
     terms.push([negative, token]);
 }
+/**
+ * true if the token is the number `-1`
+ */
 function isNegativeOne(arena, token) {
     return (arena.dataTypes[token] === EnumToken.NumberTokenType &&
         arena.unit[token] === 0 &&
@@ -1221,12 +1239,18 @@ function evaluateExpression(arena, token, terms = null) {
     }
     return doEvaluate(arena, l, r, op, sum);
 }
+/**
+ * true if the token is a number larger than zero
+ */
 function isPositiveNumber(arena, token) {
     const type = arena.dataTypes[token];
     return (arena.unit[token] === 0 &&
         (type === EnumToken.NumberTokenType || type === EnumToken.FractionTokenType) &&
         getValue(arena, token) > 0);
 }
+/**
+ * divide a value by a number: a sum is divided term by term when each term can be divided
+ */
 function divideByNumber(arena, numerator, divisor) {
     if (arena.dataTypes[numerator] === EnumToken.BinaryExpressionTokenType) {
         const op = arena.numericValue[numerator];
@@ -1292,6 +1316,10 @@ function divideByNumber(arena, numerator, divisor) {
     }
     return doEvaluate(arena, numerator, divisor, EnumToken.Div);
 }
+/**
+ * the arguments of `min()` or `max()` are fractions with the same denominator: the denominator is moved out of the
+ * function. null otherwise
+ */
 function factorCommonFraction(arena, token, args) {
     if (args.length < 2) {
         return null;
@@ -1344,6 +1372,9 @@ function factorCommonFraction(arena, token, args) {
     arena.spanLocation(result, token, denominator);
     return result;
 }
+/**
+ * true if the value, or each term of a sum, can be divided by a number
+ */
 function canDivideByNumber(arena, numerator) {
     if (arena.dataTypes[numerator] === EnumToken.BinaryExpressionTokenType) {
         const op = arena.numericValue[numerator];
@@ -1421,6 +1452,9 @@ function isCalculation(arena, tokens) {
 function isZero(arena, token) {
     return (numericTokenTypes.has(arena.dataTypes[token]) && !arena.hasFraction(token) && arena.numericValue[token] === 0);
 }
+/**
+ * true if a zero can be removed from a sum: the type of the result does not depend on it
+ */
 function canDropZeroTerm(arena, zero, terms) {
     const type = arena.dataTypes[zero];
     if (type === EnumToken.NumberTokenType || type === EnumToken.PercentageTokenType) {
@@ -1453,6 +1487,10 @@ function fitsSum(arena, zero, terms) {
     }
     return true;
 }
+/**
+ * true if the token is an operand of a calculation: a number, a dimension, a percentage, a constant or a math
+ * function
+ */
 function isScalarToken(arena, token) {
     const typ = arena.dataTypes[token];
     return (arena.unit[token] !== 0 ||
@@ -1501,6 +1539,9 @@ function buildExpression(arena, tokens) {
     }
     return factor(arena, factor(arena, operands, ["/", "*"]), ["+", "-"])[0];
 }
+/**
+ * the token type of an operator
+ */
 function getArithmeticOperation(op) {
     if (op === "+") {
         return EnumToken.Add;

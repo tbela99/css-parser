@@ -1,10 +1,22 @@
 import type { AstArena } from "../../ast/arena.ts";
 
 // Alphabet: a-z, A-Z, 0-9, _, -
+/**
+ * the letters of the hash
+ */
 export const LOWER = "abcdefghijklmnopqrstuvwxyz";
+/**
+ * the digits of the hash
+ */
 export const DIGITS = "0123456789";
 
+/**
+ * the characters of the hash
+ */
 export const FULL_ALPHABET: string[] = (LOWER + DIGITS).split(""); // 64 chars
+/**
+ * the first character of the hash: a name does not start with a digit
+ */
 export const FIRST_ALPHABET: string[] = LOWER.split(""); // 54 chars (no digits)
 
 /**
@@ -13,6 +25,9 @@ export const FIRST_ALPHABET: string[] = LOWER.split(""); // 54 chars (no digits)
 export const hashAlgorithms: string[] = ["hex", "base64", "base64url", "sha1", "sha256", "sha384", "sha512"];
 
 // simple deterministic hash → number
+/**
+ * 32 bits hash of a string
+ */
 function hashCode(str: string) {
     let hash: number = 0;
     let l: number = str.length;

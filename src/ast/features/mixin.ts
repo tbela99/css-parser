@@ -134,8 +134,17 @@ interface ScopeLevel {
  * mixin definition
  */
 interface MixinDefinition {
+    /**
+     * the `@mixin` rule
+     */
     node: AstNode;
+    /**
+     * name of the mixin
+     */
     name: string;
+    /**
+     * parameters of the mixin
+     */
     parameters: Parameter[];
 }
 
@@ -183,6 +192,9 @@ interface EvaluationState {
      */
     names: Set<string>;
 
+    /**
+     * the parser options
+     */
     options: ParserOptions;
 }
 
@@ -242,9 +254,21 @@ interface TypedArgument {
  * registered custom property of a typed argument
  */
 interface RegisteredProperty {
+    /**
+     * name of the custom property
+     */
     name: string;
+    /**
+     * the `syntax` descriptor
+     */
     syntax: string;
+    /**
+     * the `initial-value` descriptor
+     */
     initialValue: string;
+    /**
+     * the computed value
+     */
     value: string;
 }
 
@@ -1362,16 +1386,28 @@ function evaluate(arena: AstArena, ast: AstNode, options: ParserOptions): void {
  * ```
  */
 export class EvaluateMixinFeature {
+    /**
+     * the node types the feature is applied to
+     */
     public accept: Set<EnumToken> = new Set([EnumToken.StyleSheetNodeType]);
 
+    /**
+     * the features run in ascending order
+     */
     get ordering(): number {
         return 0;
     }
 
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode(): FeatureWalkMode {
         return FeatureWalkMode.Pre;
     }
 
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options: ParserOptions): void {
         // the deprecated option is read when the ast is minified directly
         if ((options.features ?? Features.DEFAULT) & Features.MIXINS) {
@@ -1391,6 +1427,7 @@ export class EvaluateMixinFeature {
     }
 
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param ast

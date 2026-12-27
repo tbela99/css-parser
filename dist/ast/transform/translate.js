@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { setIdentity, multiplyInto } from './utils.js';
@@ -11,16 +11,25 @@ import { setIdentity, multiplyInto } from './utils.js';
  * the translation matrix. the functions multiply the matrix they receive in place: `from = from × translation`
  */
 const matrix = new Float64Array(16);
+/**
+ * multiply a matrix by `translateX()`
+ */
 function translateX(x, from) {
     setIdentity(matrix);
     matrix[3 * 4] = x;
     return multiplyInto(from, matrix, from);
 }
+/**
+ * multiply a matrix by `translateY()`
+ */
 function translateY(y, from) {
     setIdentity(matrix);
     matrix[3 * 4 + 1] = y;
     return multiplyInto(from, matrix, from);
 }
+/**
+ * multiply a matrix by `translateZ()`
+ */
 function translateZ(z, from) {
     setIdentity(matrix);
     matrix[3 * 4 + 2] = z;

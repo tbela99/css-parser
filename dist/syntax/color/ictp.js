@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { colorValues, convertColor } from './color.js';
@@ -12,22 +12,34 @@ import { COLORS_NAMES } from '../constants.js';
 import { isColor } from '../syntax.js';
 import { pqEncode, multiplyMatrix, pqDecode } from './utils/pq.js';
 
+/**
+ * the pq encoded lms cone responses to ictcp
+ */
 const LMS_PQ_TO_ICTCP = [
     [0.500000000000000, 0.500000000000000, 0.000000000000000],
     [1.613769531250000, -3.323486328125, 1.709716796875000],
     [4.378173828125000, -4.24560546875, -0.132568359375],
 ];
+/**
+ * ictcp to the pq encoded lms cone responses
+ */
 const ICTCP_TO_LMS_PQ = [
     [1.000000000000000, 0.008609037037933, 0.111029625003026],
     [1.000000000000000, -0.008609037037933, -0.111029625003026],
     [1.000000000000000, 0.560031335710679, -0.320627174987319],
 ];
 // absolute lms (cd/m²) -> ictcp
+/**
+ * convert the lms cone responses to ictcp
+ */
 function lmsToIctcp(lms) {
     const lmsPQ = lms.map((v) => pqEncode(v, 10000));
     return multiplyMatrix(LMS_PQ_TO_ICTCP, lmsPQ);
 }
 // ictcp -> absolute lms (cd/m²)
+/**
+ * convert ictcp to the lms cone responses
+ */
 function ictcpToLms(ictcp) {
     const lmsPQ = multiplyMatrix(ICTCP_TO_LMS_PQ, ictcp);
     return lmsPQ.map((v) => pqDecode(v, 10000));

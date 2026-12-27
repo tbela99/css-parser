@@ -2,13 +2,16 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { getColorComponents } from './utils/components.js';
 import { getAngle, getNumber } from './color.js';
 import { EnumToken, ColorType } from '../../ast/types.js';
 
+/**
+ * create a `hwb()` token
+ */
 function hwbToken(arena, values) {
     const chi = [
         arena.createToken(EnumToken.NumberTokenType, values[0]),
@@ -20,6 +23,9 @@ function hwbToken(arena, values) {
     }
     return arena.createColor("hwb", ColorType.HWB, chi);
 }
+/**
+ * the channels of a `hwb()` token, null when its arguments are not known
+ */
 function hwbvalues(arena, token) {
     const components = getColorComponents(arena, token);
     if (components == null) {
@@ -51,6 +57,9 @@ function hwbvalues(arena, token) {
     }
     return a == null ? { h, w, b } : { h, w, b, a };
 }
+/**
+ * convert srgb channels to hwb
+ */
 function srgb2hwb(r, g, b, a = null) {
     // 1. Clamp inputs to the standard web-safe sRGB gamut [0.0, 1.0]
     const rClamp = Math.min(1, Math.max(0, r));

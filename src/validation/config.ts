@@ -4,13 +4,37 @@ import type { ValidationBracketToken, ValidationToken } from "./parser/types.d.t
 import { parseSyntax, trimSyntaxArray } from "./parser/parse.ts";
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "./parser/typedef.ts";
 import { memoize } from "../parser/utils/cache.ts";
+import { equalsIgnoreCase } from "../parser/utils/text.ts";
+import type { AstArena } from "../ast/arena.ts";
+import { StringDerived } from "../ast/strings.ts";
 
+/**
+ * the syntax of an at-rule
+ */
 export interface ValidationSyntaxRule {
+    /**
+     * the block is optional
+     */
     optionalBody: boolean;
+    /**
+     * the block accepts any declaration
+     */
     acceptAnyDeclaration: boolean;
+    /**
+     * the block accepts any rule
+     */
     acceptAnyRule: boolean;
+    /**
+     * the syntax of the block, null when there is none
+     */
     getBlockRules: () => ValidationToken[] | null;
+    /**
+     * the syntax of the prelude, null when there is none
+     */
     getPreludeRules: () => ValidationToken[] | null;
+    /**
+     * the syntaxes of the descriptors, by name. null when there is none
+     */
     getPropertyDescriptors: () => Record<string, ValidationToken[]> | null;
 }
 
@@ -22,6 +46,9 @@ const parsedSyntaxes = new WeakMap<object, ValidationToken[]>();
 
 Object.freeze(config);
 
+/**
+ * the css syntaxes (`validation.json`)
+ */
 export function getSyntaxConfig(): ValidationConfiguration {
 
     // @ts-ignore
@@ -94,6 +121,9 @@ export function getSyntax(key: string): string | null {
     return (lookupNode(ValidationSyntaxGroupEnum.Syntaxes, key)?.syntax as string | undefined) ?? null;
 }
 
+/**
+ * find a syntax definition, the vendor prefix of the name is ignored when the prefixed name is not known
+ */
 function findNode(
     group: ValidationSyntaxGroupEnum,
     key: string,
@@ -119,6 +149,9 @@ function findNode(
     return obj;
 }
 
+/**
+ * the parsed syntax of a property, a function, a selector or a type. null when it is not known
+ */
 export const getParsedSyntax = memoize((group: ValidationSyntaxGroupEnum, key: string): null | ValidationToken[] => {
 
     // @ts-ignore
@@ -182,6 +215,9 @@ export function syntaxKey(syntaxes: ValidationToken[]): string | null {
     return nodeKeys.get(node) ?? null;
 }
 
+/**
+ * the syntax of an at-rule, null when it is not known
+ */
 export const getSyntaxRule = memoize((group: ValidationSyntaxGroupEnum, key: string): ValidationSyntaxRule | null => {
     const node = findNode(group, key);
 
@@ -270,3 +306,56 @@ export const getSyntaxRule = memoize((group: ValidationSyntaxGroupEnum, key: str
         getPropertyDescriptors: () => propertyDescriptors,
     };
 }) as (group: ValidationSyntaxGroupEnum, key: string) => ValidationSyntaxRule | null;
+
+/**
+ * the names of the at-rules that have a syntax, without `@`
+ */
+const atRuleNames: Set<string> = new Set(
+    Object.keys(getSyntaxConfig().atRules).map((name: string): string => name.slice(1)),
+);
+
+/**
+ * the canonical spelling of the name of an at-rule: the name that has a syntax, found ignoring the case. a vendor prefix
+ * is lowercase: `-WEBKIT-Keyframes` is `-webkit-keyframes`. the name of an unknown at-rule is not changed
+ * @param name the name without `@`. the names are cached by the string table, see `AstArena.atRuleNameId()`
+ */
+export function canonicalAtRuleName(name: string): string {
+    if (atRuleNames.has(name)) {
+        return name;
+    }
+
+    const prefix: string = name.charCodeAt(0) === 0x2d ? (name.match(/^-[a-zA-Z]+-/)?.[0] ?? "") : "";
+    const unprefixed: string = name.slice(prefix.length);
+
+    for (const atRule of atRuleNames) {
+        if (equalsIgnoreCase(atRule, unprefixed)) {
+            return prefix.toLowerCase() + atRule;
+        }
+    }
+
+    return name;
+}
+
+/**
+ * the arena of the name read by {@link computeAtRuleSyntax}: the function passed to the string table is not a closure
+ */
+let atRuleArena: AstArena | null = null;
+
+/**
+ * the syntax of an at-rule of {@link atRuleArena}, see {@link getAtRuleSyntax}
+ * @param id string id of the name, without `@`
+ */
+function computeAtRuleSyntax(id: number): ValidationSyntaxRule | null {
+    return getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + atRuleArena!.resolveString(id));
+}
+
+/**
+ * the syntax of an at-rule, null when it is unknown. it is computed once per name: the key `@name` is not created for
+ * each at-rule
+ * @param arena
+ * @param id string id of the name, without `@`
+ */
+export function getAtRuleSyntax(arena: AstArena, id: number): ValidationSyntaxRule | null {
+    atRuleArena = arena;
+    return arena.stringDerived(id, StringDerived.AtRuleSyntax, computeAtRuleSyntax);
+}

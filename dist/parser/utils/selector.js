@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
@@ -10,7 +10,7 @@ import { StringBuilder } from '../../ast/strings.js';
 import { renderValue } from '../../printer/render.js';
 import { pseudoElements, isFunctionDefType, tokensfuncDefMap, combinators, pseudoAliasMap } from '../../syntax/constants.js';
 import { isHash, isIdent } from '../../syntax/syntax.js';
-import { getParsedSyntax, getSyntaxRule, getSyntaxConfig } from '../../validation/config.js';
+import { getParsedSyntax, getAtRuleSyntax, getSyntaxConfig } from '../../validation/config.js';
 import { matchAllSyntaxes, createValidationContext, trimArray, matchSimpleSelector, matchSelectorSyntax, selectorFunctionSyntax } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from '../../validation/parser/typedef.js';
 import { splitTokenList } from '../../validation/utils/list.js';
@@ -587,6 +587,9 @@ const simpleSelectorMatch = Object.freeze({
     errors: Object.freeze([]),
 });
 // options of the rendering of the selector tokens
+/**
+ * the render options of the selectors in the errors
+ */
 const selectorRenderOptions = { minify: false };
 /**
  * builder of the pseudo classes and pseudo elements
@@ -602,7 +605,7 @@ let atRuleArena = null;
  * @param id the at-rule name
  */
 function atRuleAcceptsRules(id) {
-    const syntaxRule = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + atRuleArena.resolveString(id));
+    const syntaxRule = getAtRuleSyntax(atRuleArena, id);
     if (syntaxRule?.acceptAnyRule) {
         return true;
     }

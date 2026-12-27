@@ -36,8 +36,6 @@ The numbers, the dimensions and the units are made shorter:
 }
 ```
 
-The escape sequences are decoded: `content: "\2014 \00A9"` becomes `content: "—©"`.
-
 ### Colors
 
 The colors, the relative colors and `color-mix()` are computed and rendered in their shortest form, see

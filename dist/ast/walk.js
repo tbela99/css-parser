@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { WalkerOptionEnum, EnumAstNodeStatus, WalkerEvent, EnumToken } from './types.js';
@@ -53,17 +53,44 @@ function pushValues(arena, stack, value, reverse) {
  */
 class NodeWalker {
     arena;
+    /**
+     * ids of the nodes to visit, the next one is at the end
+     */
     stack;
+    /**
+     * called for each node, its result controls the walk
+     */
     filter = null;
+    /**
+     * the nodes are visited from the last to the first
+     */
     reverse = false;
+    /**
+     * the children of the nodes are visited
+     */
     children = true;
+    /**
+     * the value tokens of the nodes are visited
+     */
     attributes = false;
     // iteration result, reused
+    /**
+     * the iteration result, reused by each call of {@link next}
+     */
     iteration = { done: false, value: 0 };
     // node returned by the last call of next(): its children are pushed by the next call
+    /**
+     * id of the node visited last
+     */
     current = 0;
     // value returned by the filter for the current node
+    /**
+     * the result of the filter for the current node
+     */
     option = null;
+    /**
+     * see {@link AstArena.walk}
+     */
     constructor(arena, node, filter, reverse) {
         this.arena = arena;
         this.stack = [node];
@@ -78,6 +105,9 @@ class NodeWalker {
             this.reverse = reverse === true;
         }
     }
+    /**
+     * the walker is its own iterator
+     */
     [Symbol.iterator]() {
         return this;
     }
@@ -110,6 +140,9 @@ class NodeWalker {
             }
         }
     }
+    /**
+     * the next node: the children of the current node are added to the stack first
+     */
     next() {
         const stack = this.stack;
         const filter = this.filter;
@@ -151,6 +184,9 @@ class NodeWalker {
         this.current = 0;
         return { done: true, value: value };
     }
+    /**
+     * stop the walk with an error
+     */
     throw(error) {
         this.return();
         throw error;
@@ -162,17 +198,44 @@ class NodeWalker {
  */
 class ValueWalker {
     arena;
+    /**
+     * ids of the tokens to visit, the next one is at the end
+     */
     stack = [];
+    /**
+     * called for each token, its result controls the walk
+     */
     fn = null;
+    /**
+     * the tokens the filter is called for: a type, a list of types or a function. null for every token
+     */
     type = null;
+    /**
+     * when the filter is called: before or after the tokens nested in the token
+     */
     eventType = WalkerEvent.Enter;
+    /**
+     * the tokens are visited from the last to the first
+     */
     reverse;
     // iteration result, reused
+    /**
+     * the iteration result, reused by each call of {@link next}
+     */
     iteration = { done: false, value: 0 };
     // token returned by the last call of next(): its children are visited by the next call
+    /**
+     * id of the token visited last
+     */
     current = 0;
     // value returned by the filter for the current token
+    /**
+     * the result of the filter for the current token
+     */
     option = null;
+    /**
+     * see {@link AstArena.walkValues}
+     */
     constructor(arena, tokens, filter, reverse) {
         this.arena = arena;
         this.reverse = reverse === true;
@@ -200,6 +263,9 @@ class ValueWalker {
             this.eventType = filter.event ?? WalkerEvent.Enter;
         }
     }
+    /**
+     * the walker is its own iterator
+     */
     [Symbol.iterator]() {
         return this;
     }
@@ -246,6 +312,9 @@ class ValueWalker {
             }
         }
     }
+    /**
+     * the next token: the tokens nested in the current token are added to the stack first
+     */
     next() {
         const stack = this.stack;
         if (this.current !== 0) {
@@ -285,6 +354,9 @@ class ValueWalker {
         this.current = 0;
         return { done: true, value: value };
     }
+    /**
+     * stop the walk with an error
+     */
     throw(error) {
         this.return();
         throw error;

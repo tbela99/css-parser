@@ -5,9 +5,18 @@ import { EnumToken } from "../../ast/types.ts";
 import { renderValue } from "../../printer/render.ts";
 import { getConfig } from "../utils/config.ts";
 
+/**
+ * the configuration of the shorthands
+ */
 const propertiesConfig: PropertiesConfig = getConfig();
+/**
+ * the render options used to compare the values
+ */
 const renderOptions = { minify: true };
 
+/**
+ * the configuration of the values converted into other units
+ */
 type RemapUnits = SinglePropertyTypeMapping["remapUnits"];
 
 /**

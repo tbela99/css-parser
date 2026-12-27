@@ -1002,9 +1002,24 @@ export declare interface VisitorSyncNodeMap extends VisitorSyncTokenMap {
                * {@link WalkerEvent.Leave} (after them)
                */
               type: WalkerEvent;
+              /**
+               * the function called with the token
+               */
               handler: GenericVisitorSyncHandler<Token>;
           }
-        | Array<GenericVisitorSyncHandler<Token> | { type: WalkerEvent; handler: GenericVisitorSyncHandler<Token> }>;
+        | Array<
+              | GenericVisitorSyncHandler<Token>
+              | {
+                    /**
+                     * when the handler is called
+                     */
+                    type: WalkerEvent;
+                    /**
+                     * the function called with the token
+                     */
+                    handler: GenericVisitorSyncHandler<Token>;
+                }
+          >;
 
 }
 
@@ -1976,9 +1991,24 @@ export declare interface VisitorNodeMap extends VisitorTokenMap {
                * {@link WalkerEvent.Leave} (after them)
                */
               type: WalkerEvent;
+              /**
+               * the function called with the token
+               */
               handler: GenericVisitorHandler<Token>;
           }
-        | Array<GenericVisitorHandler<Token> | { type: WalkerEvent; handler: GenericVisitorHandler<Token> }>;
+        | Array<
+              | GenericVisitorHandler<Token>
+              | {
+                    /**
+                     * when the handler is called
+                     */
+                    type: WalkerEvent;
+                    /**
+                     * the function called with the token
+                     */
+                    handler: GenericVisitorHandler<Token>;
+                }
+          >;
 
 }
 
@@ -2029,14 +2059,26 @@ export interface ParsedVisitorHandlers {
 // or a key that is not a token type name, is a type error. the declaration files are checked with `skipLibCheck: false`:
 // `tsc --ignoreConfig --noEmit --skipLibCheck false --strict --target esnext --module nodenext --moduleResolution nodenext
 // --allowImportingTsExtensions src/@types/visitor.d.ts`
-/** @hidden */
+/**
+ * a compile time check: a type error when a key is missing or unknown
+ *
+ * @hidden
+ */
 type ExactKeys<T extends never> = T;
-/** @hidden */
+/**
+ * check the keys of {@link VisitorSyncTokenMap}: the names of the token types
+ *
+ * @hidden
+ */
 type CheckVisitorSyncTokenMap = ExactKeys<
     | Exclude<keyof typeof EnumToken, keyof VisitorSyncTokenMap>
     | Exclude<keyof VisitorSyncTokenMap, keyof typeof EnumToken>
 >;
-/** @hidden */
+/**
+ * check the keys of {@link VisitorTokenMap}: the names of the token types
+ *
+ * @hidden
+ */
 type CheckVisitorTokenMap = ExactKeys<
     | Exclude<keyof typeof EnumToken, keyof VisitorTokenMap>
     | Exclude<keyof VisitorTokenMap, keyof typeof EnumToken>

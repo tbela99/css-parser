@@ -6,6 +6,9 @@ import type { Token } from "../../@types/index.d.ts";
 import { getNumber } from "./color.ts";
 import { ColorType, EnumToken } from "../../ast/types.ts";
 
+/**
+ * create a `lab()` token
+ */
 export function labToken(arena: AstArena, values: number[]): Token | null {
     const chi: Token[] = <Token[]>[
         arena.createToken(EnumToken.NumberTokenType, values[0]),
@@ -26,6 +29,9 @@ export function labToken(arena: AstArena, values: number[]): Token | null {
 // L: 0% = 0.0, 100% = 100.0
 // for a and b: -100% = -125, 100% = 125
 
+/**
+ * the channels of a `lab()` token, null when one is not a number
+ */
 export function getLABComponents(arena: AstArena, token: Token): number[] | null {
     const components: Token[] | null = getColorComponents(arena, token);
 

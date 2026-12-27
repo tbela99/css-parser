@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { EnumToken, Features } from '../types.js';
@@ -76,6 +76,9 @@ function conditionValue(arena, condition, nodeMap) {
     }
     return tokens.map((t) => nodeMap.get(t));
 }
+/**
+ * replace an `if()` with the value of a branch: the declaration is cloned and wrapped in the condition of the branch
+ */
 function substituteIfElseNode(arena, declaration, node, wrapper, parentWrapper, cache, parent) {
     const result = [];
     const nodeMap = new Map();
@@ -219,14 +222,29 @@ function processNode(arena, declarationNode, cache, parent = 0) {
     // else remove node?
     return result;
 }
+/**
+ * lower `if()` into `@media`, `@supports` and `@container` rules, see {@link Features.EXPAND_IF_SYNTAX}
+ */
 class ExpandIfFeature {
+    /**
+     * the node types the feature is applied to
+     */
     accept = new Set([EnumToken.DeclarationNodeType]);
+    /**
+     * the features run in ascending order
+     */
     get ordering() {
         return 1;
     }
+    /**
+     * when the feature runs: before or after the children of the node are minified
+     */
     get processMode() {
         return FeatureWalkMode.Pre;
     }
+    /**
+     * add the feature to the list when it is enabled by the options
+     */
     static register(options) {
         // the deprecated option is read when the ast is minified directly
         if ((options.features ?? Features.DEFAULT) & Features.EXPAND_IF_SYNTAX) {
@@ -235,6 +253,7 @@ class ExpandIfFeature {
         }
     }
     /**
+     * apply the feature to a node
      *
      * @param arena
      * @param declaration

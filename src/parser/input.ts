@@ -31,12 +31,21 @@ export interface CssCodeUnits {
  */
 export type SourceText = string | Utf8Text;
 
+/**
+ * encodes the strings to utf-8
+ */
 const encoder: TextEncoder = new TextEncoder();
 /**
  * the code units of a Uint16Array are stored in the platform byte order
  */
 const littleEndian: boolean = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+/**
+ * decodes the utf-8 bytes
+ */
 const decoder: TextDecoder = new TextDecoder();
+/**
+ * the bytes of an empty input
+ */
 const empty: Uint8Array = new Uint8Array(0);
 
 /**

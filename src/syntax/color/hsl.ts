@@ -3,6 +3,9 @@ import type { AstArena } from "../../ast/arena.ts";
 
 import { ColorType, EnumToken } from "../../ast/types.ts";
 
+/**
+ * create a `hsl()` token
+ */
 export function hslToken(arena: AstArena, values: number[]): Token {
     if (values[1] === 0) {
         values[0] = 0;
@@ -29,6 +32,9 @@ export function hslToken(arena: AstArena, values: number[]): Token {
     return arena.createColor("hsl", ColorType.HSL, chi);
 }
 
+/**
+ * convert srgb channels to hsl
+ */
 export function srgb2hslvalues(r: number, g: number, b: number, a: number | null = null): number[] {
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);

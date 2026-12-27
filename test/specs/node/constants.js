@@ -54,6 +54,9 @@ export function run(describe, expect, it, dirname) {
             const json = {
                 types: {
                     color: { syntax: "<color-base> | currentColor | <light-dark-color> | <hex-color>" },
+                    image: { syntax: "<url> | <image-set()> | <gradient> | <light-dark-color>" },
+                    url: { syntax: "<url()>" },
+                    gradient: { syntax: "<linear-gradient()> | -moz-linear-gradient( <color># )" },
                     "color-base": { syntax: "<color-function> | <named-color> | <color-mix()> | transparent" },
                     "color-function": { syntax: "<rgb()> | [ <hsl()> | <hdr-color()> ]" },
                     "light-dark-color": { syntax: "light-dark( <color>, <color> )" },
@@ -68,12 +71,16 @@ export function run(describe, expect, it, dirname) {
                     "modern-rgb-syntax": { syntax: "rgb( <number>{3} )" },
                     "hsl()": { syntax: "hsl( <hue> <percentage> <percentage> )" },
                     "hdr-color()": { syntax: "color-hdr( <color> )" },
+                    "url()": { syntax: "url( <string> )" },
+                    "image-set()": { syntax: "image-set( <image># )" },
+                    "linear-gradient()": { syntax: "linear-gradient( <color># )" },
                     "color-mix()": { syntax: "color-mix( <color-interpolation-method>, <color># )" },
                 },
                 selectors: { ":is()": {}, "::placeholder": {} },
             };
             const patch = {
                 colorFunctions: { "color-layers()": {} },
+                imageFunctions: { "paint()": {}, "image-set()": {} },
                 namedColors: { transparent: { value: "#00000000" }, blue: { value: "#0000ff" } },
                 pseudoAliases: { ":-webkit-any()": ":is", "::-moz-placeholder": "::placeholder", ":-x-foo": ":foo" },
                 vendorExtensions: { webkit: ["::-webkit-scrollbar"] },
@@ -95,6 +102,13 @@ export function run(describe, expect, it, dirname) {
                 "light-dark",
                 "color-layers",
             ]);
+            // the urls and the colors are not image functions
+            expect(constants.imageFunctions).deep.equals([
+                "image-set",
+                "linear-gradient",
+                "-moz-linear-gradient",
+                "paint",
+            ]);
             expect(constants.colorSpaces).deep.equals(["srgb", "rec2100-pq", "xyz", "xyz-d65", "lab"]);
             expect(constants.rectangularColorSpaces).deep.equals(["srgb", "lab", "xyz", "xyz-d65"]);
             expect(constants.predefinedRgbColorSpaces).deep.equals(["srgb", "rec2100-pq"]);
@@ -105,6 +119,7 @@ export function run(describe, expect, it, dirname) {
             expect(constants.vendorExtensions).deep.equals(patch.vendorExtensions);
             expect(warnings).deep.equals([
                 ">> constants: the function token differs from the name of the definition >> hdr-color() >> color-hdr(",
+                ">> constants: the image function of the local patch is referenced by <image> >> image-set()",
                 ">> constants: the value of the named color is not resolved >> unknowncolor",
                 ">> constants: named color of https://cdn.jsdelivr.net/npm/color-name@2.1.1/index.js that is not a <named-color> >> green",
                 ">> constants: the target of the pseudo alias is not a defined selector >> :-x-foo >> :foo",
@@ -114,6 +129,7 @@ export function run(describe, expect, it, dirname) {
         it("the changes of the constants are summarized", function () {
             const previous = {
                 colorFunctions: ["rgb", "color-layers"],
+                imageFunctions: ["image"],
                 colorSpaces: ["srgb"],
                 rectangularColorSpaces: ["srgb"],
                 predefinedRgbColorSpaces: ["srgb"],
@@ -124,6 +140,7 @@ export function run(describe, expect, it, dirname) {
             const current = {
                 ...previous,
                 colorFunctions: ["rgb", "ictcp"],
+                imageFunctions: ["image", "paint"],
                 colorSpaces: ["srgb", "rec2100-pq"],
                 namedColors: { mediumpurple: "#9370db", red: "#ff0000" },
             };
@@ -136,6 +153,7 @@ export function run(describe, expect, it, dirname) {
                 "",
                 "- color functions: added `ictcp`",
                 "- color functions: removed `color-layers`",
+                "- image functions: added `paint`",
                 "- color spaces: added `rec2100-pq`",
                 "- named colors: changed `mediumpurple`: `#9370d8` -> `#9370db`",
             ]);

@@ -1170,7 +1170,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
 
             // the declaration that follows wins
             expect(fast("a{color:red;width:1px;color:blue}")).equals("a{width:1px;color:blue}");
-            expect(fast("a{color:red;COLOR:blue}")).equals("a{COLOR:blue}");
+            expect(fast("a{color:red;COLOR:blue}")).equals("a{color:blue}");
             // a declaration that follows an !important declaration is dropped unless it is !important
             expect(fast("a{color:red!important;color:blue}")).equals("a{color:red!important}");
             expect(fast("a{color:red;color:blue!important;color:green}")).equals("a{color:blue!important}");

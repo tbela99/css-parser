@@ -6,6 +6,9 @@ import type { Matrix } from "./type.d.ts";
  */
 const matrix: Matrix = new Float64Array(16);
 
+/**
+ * multiply a matrix by `skewY()`
+ */
 export function skewY(y: number, from: Matrix): Matrix {
     setIdentity(matrix);
     matrix[1] = Math.tan(y);

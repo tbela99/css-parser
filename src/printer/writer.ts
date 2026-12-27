@@ -14,8 +14,17 @@ const NATIVE_THRESHOLD: number = 24;
  * node.js `Buffer`: a view of the buffer of a writer encodes strings at an offset without allocation
  */
 export interface NativeBufferClass {
+    /**
+     * a buffer that shares the memory of an ArrayBuffer
+     */
     from(arrayBuffer: ArrayBufferLike, byteOffset: number, length: number): NativeBuffer;
+    /**
+     * the number of bytes of an encoded string
+     */
     byteLength(str: string, encoding: "utf8"): number;
+    /**
+     * allocate a buffer that is not cleared, outside of the pool
+     */
     allocUnsafeSlow(size: number): NativeBuffer & Uint8Array;
 }
 
@@ -23,7 +32,13 @@ export interface NativeBufferClass {
  * node.js `Buffer` instance
  */
 export interface NativeBuffer {
+    /**
+     * write an encoded string, returns the number of bytes written
+     */
     write(str: string, offset: number, length?: number, encoding?: "utf8" | "utf16le" | "latin1"): number;
+    /**
+     * decode the bytes
+     */
     toString(encoding: "latin1"): string;
 }
 

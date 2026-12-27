@@ -1,8 +1,18 @@
-import { findUnknownUnit, isIdentColor, isValidColor, parseColor, renamedPrefixedProperties, renamedStandardNames } from "../syntax/syntax.ts";
+import {
+    findUnknownUnit,
+    isHexColor,
+    isIdentColor,
+    isValidColor,
+    normalizeUrl,
+    parseColor,
+    renamedPrefixedProperties,
+    renamedStandardNames,
+} from "../syntax/syntax.ts";
 import { camelize, dasherize, equalsIgnoreCase, lowercase } from "./utils/text.ts";
 import { renderValue } from "../printer/render.ts";
 import { StringFlag } from "../ast/strings.ts";
 import {
+    ColorType,
     EnumAstNodeStatus,
     EnumToken,
     MergeRulesEnum,
@@ -52,9 +62,8 @@ import { aliasColorSpace } from "../syntax/color/utils/color-type.ts";
 import { hash, hashAlgorithms, syncHash } from "../parser/utils/hash.ts";
 import { parseScopeSelector, parseSelector } from "./utils/selector.ts";
 import { checkColor, parseDeclaration } from "./utils/declaration.ts";
-import { getSyntaxRule } from "../validation/config.ts";
+import { getAtRuleSyntax } from "../validation/config.ts";
 import { createValidationContext, matchAllSyntaxes, matchSelectorSyntax, trimArray } from "../validation/match.ts";
-import { ValidationSyntaxGroupEnum } from "../validation/parser/typedef.ts";
 import type { ValidationToken } from "../validation/parser/types.d.ts";
 import { matchAtRuleImportSyntax } from "./utils/at-rule-import.ts";
 import type { ValidationMatch } from "../validation/types.d.ts";
@@ -154,6 +163,9 @@ const animationKeywords: Set<string> = new Set([
  */
 const conditionalAtRules: Set<string> = new Set(["media", "supports", "container", "layer", "when", "else"]);
 
+/**
+ * render a list of tokens
+ */
 function renderTokens(arena: AstArena, tokens: Token[] | null | undefined, options?: any): string {
     if (tokens == null || tokens.length === 0) return "";
 
@@ -166,6 +178,9 @@ function renderTokens(arena: AstArena, tokens: Token[] | null | undefined, optio
     return tokens.map((t) => renderValue(arena, t)).join("");
 }
 
+/**
+ * the nodes passed to the visitors
+ */
 declare type T = AstDeclaration | AstAtRule | AstRule | AstKeyframesRule | AstKeyframesAtRule;
 
 /**
@@ -252,7 +267,7 @@ function isImportPosition(arena: AstArena, context: AstNode, inputStart: AstNode
         }
 
         if (typ === EnumToken.AtRuleNodeType) {
-            const name: string = arena.resolveString(arena.name[node]).toLowerCase();
+            const name: string = arena.resolveString(arena.name[node]);
 
             if (
                 name === "charset" ||
@@ -309,6 +324,53 @@ function arenaCapacity(tokenizer: Tokenizer): number {
 }
 
 /**
+ * decode the escape sequences of the value of a token: an identifier, a function, a class, a hash or an unquoted url.
+ * the hash `#\\66 00` is the color `#f00`
+ * @param arena
+ * @param item
+ */
+function decodeToken(arena: AstArena, item: Token): void {
+    switch (arena.dataTypes[item]) {
+        case EnumToken.UrlTokenTokenType:
+            arena.stringValue[item] = arena.internString(normalizeUrl(arena.resolveString(arena.stringValue[item])));
+            break;
+
+        case EnumToken.HashTokenType: {
+            arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+
+            const value: string = arena.resolveString(arena.stringValue[item]);
+
+            if (isHexColor(value)) {
+                arena.dataTypes[item] = EnumToken.ColorTokenType;
+                arena.colorType[item] = ColorType.HEX;
+            } else if (value.includes("\\")) {
+                // the id `#\\31 23` is the color `#123` in a declaration
+                arena.hasEscapedHash = true;
+            }
+
+            break;
+        }
+
+        case EnumToken.IdenTokenType:
+            arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+
+            // the hyphens are escaped: `\\--foo` is `--foo`
+            if (arena.stringStartsWith(arena.stringValue[item], "--")) {
+                arena.dataTypes[item] = EnumToken.DashedIdenTokenType;
+            }
+
+            break;
+
+        case EnumToken.DashedIdenTokenType:
+        case EnumToken.FunctionTokenDefType:
+        case EnumToken.CustomFunctionTokenDefType:
+        case EnumToken.ClassSelectorTokenType:
+            arena.stringValue[item] = arena.normalizeNameId(arena.stringValue[item]);
+            break;
+    }
+}
+
+/**
  * allocate the current tokenizer token in the arena
  * @param arena
  * @param tokenizer
@@ -325,10 +387,16 @@ function allocateToken(arena: AstArena, tokenizer: Tokenizer, sourceIndex: numbe
         case TokenValueField.Unit:
             arena.numericValue[item] = tokenizer.num;
             arena.unit[item] = tokenizer.internValue(arena, sourceIndex);
+
+            if (tokenizer.escaped) {
+                arena.unit[item] = arena.normalizeNameId(arena.unit[item]);
+            }
+
             break;
 
         case TokenValueField.Name:
-            arena.name[item] = tokenizer.internValue(arena, sourceIndex);
+            // the name of an at-rule: `@\\69mport` and `@IMPORT` are `@import`
+            arena.name[item] = arena.atRuleNameId(tokenizer.internValue(arena, sourceIndex));
             break;
 
         case TokenValueField.Number:
@@ -339,6 +407,11 @@ function allocateToken(arena: AstArena, tokenizer: Tokenizer, sourceIndex: numbe
             // whitespace is always rendered as a single space: the text is not kept
             if (tokenizer.typ !== EnumToken.WhitespaceTokenType) {
                 arena.stringValue[item] = tokenizer.internValue(arena, sourceIndex);
+
+                // `r\\65 d` is `red`
+                if (tokenizer.escaped) {
+                    decodeToken(arena, item);
+                }
             }
 
             if (tokenizer.kin != null) {
@@ -471,6 +544,9 @@ function recycleStatementTokens(
     }
 }
 
+/**
+ * the tokens whose surrounding whitespace is not significant in a selector or a prelude
+ */
 export const trimWhiteSpace: EnumToken[] = [
     EnumToken.GtTokenType,
     EnumToken.GteTokenType,
@@ -519,6 +595,9 @@ function isBadToken(type: EnumToken): boolean {
     );
 }
 // new Map([["keyframes", EnumToken.KeyframesAtRuleNodeType]]);
+/**
+ * the counter of the generated names
+ */
 let keyNameCounter: number = 0;
 
 /**
@@ -595,8 +674,7 @@ function setGlobalTokens(arena: AstArena, tokens: Token[], global: Set<Token>, i
  */
 function isScopeAtRule(arena: AstArena, node: AstNode): boolean {
     return (
-        arena.dataTypes[node] === EnumToken.AtRuleNodeType &&
-        arena.stringEqualsIgnoreCase(arena.name[node], "scope")
+        arena.dataTypes[node] === EnumToken.AtRuleNodeType && arena.stringEqualsIgnoreCase(arena.name[node], "scope")
     );
 }
 
@@ -824,6 +902,9 @@ export const generateScopedName = memoize(
     },
 ) as (localName: string, filePath: string, pattern: string, hashLength?: number) => Promise<string>;
 
+/**
+ * the scoped name of a css module name, see {@link generateScopedName}
+ */
 export const generateSyncScopedName = memoize(
     (localName: string, filePath: string, pattern: string, hashLength = 5): string => {
         if (localName.startsWith("--")) {
@@ -973,6 +1054,7 @@ function composedNames(arena: AstArena, composes: Token): Token[] {
 }
 
 /**
+ * sort the visitors by node type, token type and event
  *
  * @param visitorsDef
  * @param errors
@@ -1289,6 +1371,9 @@ export class CircularImportError extends Error {
      */
     readonly code = "ERR_CIRCULAR_IMPORT";
 
+    /**
+     * @param files the files of the import chain
+     */
     constructor(files: string[]) {
         super(`circular @import: ${files.join(" -> ")}`);
 
@@ -1319,10 +1404,7 @@ export function dropMergedImports(
     for (let node = arena.firstChild[ast]; node !== 0; node = next) {
         next = arena.nextSibling[node];
 
-        if (
-            arena.dataTypes[node] === EnumToken.AtRuleNodeType &&
-            arena.resolveString(arena.name[node]).toLowerCase() === "import"
-        ) {
+        if (arena.dataTypes[node] === EnumToken.AtRuleNodeType && arena.resolveString(arena.name[node]) === "import") {
             errors.push({
                 action: "drop",
                 message: "@import is only valid in the first input: set resolveImport: true to resolve it",
@@ -4354,6 +4436,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     return result;
 }
 
+/**
+ * parse the tokens of a statement and append the node to its parent. null when the statement is dropped
+ */
 function parseNode(
     arena: AstArena,
     tokens: Token[],
@@ -4623,7 +4708,13 @@ function parseNode(
  * its generation is the current one: the declarations are forgotten without clearing the arrays
  */
 let fastDeclarationNodes: Int32Array = new Int32Array(1024);
+/**
+ * the generation of the rule that declared each property, by string id of the property
+ */
 let fastDeclarationGenerations: Uint32Array = new Uint32Array(1024);
+/**
+ * the generation of the rule being parsed: the tracked declarations are forgotten when it is incremented
+ */
 let fastGeneration: number = 1;
 /**
  * the `-ms-` aliases of the rule being parsed that are not renamed, by lowercase id of the standard property
@@ -4637,6 +4728,9 @@ const msStandards: Set<number> = new Set();
  * the arena of the rule that has tracked declarations, null when no declaration is tracked
  */
 let fastDeclarationsArena: AstArena | null = null;
+/**
+ * the rule that has tracked declarations, 0 when no declaration is tracked
+ */
 let fastDeclarationsRule: AstNode = 0;
 
 /**
@@ -4997,6 +5091,7 @@ function isMixinScope(arena: AstArena, node: AstNode): boolean {
 }
 
 /**
+ * parse the tokens of an at-rule and append the node to its parent. null when the at-rule is dropped
  * @param arena
  * @param stream
  * @param context
@@ -5032,7 +5127,7 @@ export function parseAtRule(
         atRuleName = lowercase(atRuleName.replace(/^-[a-z]+-/, ""));
     }
 
-    const syntaxRules = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + nam);
+    const syntaxRules = getAtRuleSyntax(arena, arena.name[atRule]);
     const syntax: ValidationToken[] = syntaxRules?.getPreludeRules()?.slice?.(1) as ValidationToken[];
     const blockAllowed: boolean = syntaxRules?.getBlockRules() != null;
 
@@ -5711,7 +5806,19 @@ export function parseAtRule(
         case "media": {
             options = { ...options, parseColor: false };
 
-            const result = parseMediaqueryList(arena, stream, options);
+            let mixinOrFunctionBody: boolean = false;
+            let parent = context;
+
+            while (!mixinOrFunctionBody && parent != 0) {
+                mixinOrFunctionBody =
+                    arena.equalsIgnoreCase(parent, "nam", "function") ||
+                    arena.equalsIgnoreCase(parent, "nam", "mixin") ||
+                    arena.equalsIgnoreCase(parent, "nam", "apply");
+
+                parent = arena.parents[parent];
+            }
+
+            const result = parseMediaqueryList(arena, stream, options, mixinOrFunctionBody);
 
             if (result.success) {
                 minifyConditionList(arena, atRuleName, stream, options);
@@ -5781,11 +5888,7 @@ export function parseAtRule(
                     const start: number = stream.indexOf(range[0]) + 1;
 
                     // the whitespace after a function is a combinator: `:not(.a) .b`. the range does not contain the comments of the stream
-                    stream.splice(
-                        start,
-                        stream.indexOf(range.at(-1)!) - start,
-                        ...trimArray(arena, srange),
-                    );
+                    stream.splice(start, stream.indexOf(range.at(-1)!) - start, ...trimArray(arena, srange));
                 }
             }
 
@@ -6096,20 +6199,6 @@ export function parseAtRule(
 
             let result = null;
 
-            // not reachable: a known at-rule has a syntax, the at-rules that are not known are handled above
-            // if (syntax == null) {
-            //     // check matching '(' and ')'
-            //     // check commas ',' or ',,'
-            //     // check colon ':'
-            //     // check 'or' and 'and'
-            //     result = matchGenericSyntax(arena, stream, options);
-            //
-            //     if (result.errors.length > 0) {
-            //         for (const error of result.errors) {
-            //             errors.push(error);
-            //         }
-            //     }
-            // } else
             {
                 result = matchAtRuleSyntax(arena, atRule, stream, options);
 
@@ -6265,6 +6354,9 @@ export interface ParsedDeclarations {
     nodes: Array<AstDeclaration | AstComment>;
 }
 
+/**
+ * the deprecation notice of {@link parseDeclarations} is written once
+ */
 let parseDeclarationsWarned: boolean = false;
 
 /**
@@ -6316,6 +6408,9 @@ export function parseDeclarations(declaration: string): ParsedDeclarations;
  */
 export function parseDeclarations(declaration: string, arena: AstArena): ParsedDeclarations;
 
+/**
+ * implementation of the overloads
+ */
 export function parseDeclarations(first: AstArena | string, second?: AstArena | string): ParsedDeclarations {
     // `parseDeclarations(declaration)` and the deprecated `parseDeclarations(declaration, arena)`: the declaration first
     if (typeof first === "string" && arguments.length > 1 && !parseDeclarationsWarned) {
@@ -6526,6 +6621,9 @@ export function parseString(
     errors?: ErrorDescription[],
 ): ParsedString;
 
+/**
+ * implementation of the overloads
+ */
 export function parseString(
     ...args:
         | [string, (ParseStringOptions | null)?, ErrorDescription[]?]

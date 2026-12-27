@@ -2,17 +2,26 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { nativeBufferClass } from '../printer/writer.js';
 
+/**
+ * encodes the strings to utf-8
+ */
 const encoder = new TextEncoder();
 /**
  * the code units of a Uint16Array are stored in the platform byte order
  */
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+/**
+ * decodes the utf-8 bytes
+ */
 const decoder = new TextDecoder();
+/**
+ * the bytes of an empty input
+ */
 const empty = new Uint8Array(0);
 /**
  * true if the input is an ArrayBuffer or a view of an ArrayBuffer

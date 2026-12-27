@@ -2,13 +2,16 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.6.0
+	Version: 2.7.0
 	License: MIT
  */
 import { getColorComponents } from './utils/components.js';
 import { getNumber } from './color.js';
 import { EnumToken, ColorType } from '../../ast/types.js';
 
+/**
+ * create an `oklab()` token
+ */
 function oklabToken(arena, values) {
     const chi = [
         arena.createToken(EnumToken.NumberTokenType, values[0]),
@@ -20,6 +23,9 @@ function oklabToken(arena, values) {
     }
     return arena.createColor("oklab", ColorType.OKLAB, chi);
 }
+/**
+ * the channels of an `oklab()` token, null when one is not a number
+ */
 function getOKLABComponents(arena, token) {
     const components = getColorComponents(arena, token);
     if (components == null || components.length < 3) {

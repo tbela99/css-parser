@@ -18,7 +18,7 @@ import {
     isFunctionDefType,
 } from "../../syntax/constants.ts";
 import { isHash, isIdent } from "../../syntax/syntax.ts";
-import { getParsedSyntax, getSyntaxConfig, getSyntaxRule } from "../../validation/config.ts";
+import { getParsedSyntax, getSyntaxConfig, getAtRuleSyntax } from "../../validation/config.ts";
 import {
     createValidationContext,
     matchSimpleSelector,
@@ -813,6 +813,9 @@ const simpleSelectorMatch: { success: boolean; errors: ErrorDescription[] } = Ob
 });
 
 // options of the rendering of the selector tokens
+/**
+ * the render options of the selectors in the errors
+ */
 const selectorRenderOptions: ParserOptions = { minify: false };
 
 /**
@@ -831,7 +834,7 @@ let atRuleArena: AstArena | null = null;
  * @param id the at-rule name
  */
 function atRuleAcceptsRules(id: number): boolean {
-    const syntaxRule = getSyntaxRule(ValidationSyntaxGroupEnum.AtRules, "@" + (atRuleArena as AstArena).resolveString(id));
+    const syntaxRule = getAtRuleSyntax(atRuleArena as AstArena, id);
 
     if (syntaxRule?.acceptAnyRule) {
         return true;
