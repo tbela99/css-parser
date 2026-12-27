@@ -262,6 +262,19 @@
                                     <input
                                         checked
                                         class="form-check-input"
+                                        id="parseoptionsinlineCustomMedia"
+                                        name="parseoptions[inlineCustomMedia]"
+                                        type="checkbox"
+                                        value=""
+                                    />
+                                    <label class="form-check-label" for="parseoptionsinlineCustomMedia">
+                                        Inline custom media
+                                    </label>
+                                </div>
+                                <div class="form-check">
+                                    <input
+                                        checked
+                                        class="form-check-input"
                                         id="parseoptionsTransform"
                                         name="parseoptions[computeTransform]"
                                         type="checkbox"
@@ -516,6 +529,7 @@
                                                 <option selected value="calc">Calc()</option>
                                                 <option value="if">If()</option>
                                                 <option value="mixins">Mixins</option>
+                                                <option value="custom-media">Custom Media</option>
                                                 <option value="validation">Validation</option>
                                                 <option value="prefix">Remove Prefixes</option>
                                                 <option value="bootstrap">Import Bootstrap</option>
@@ -721,7 +735,7 @@
                 ColorType,
                 Features,
                 version,
-            } from "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.6.0/dist/web.js";
+            } from "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.7.0/dist/web.js";
             import { buildTree } from "./tree.js";
 
             document.title += " v" + version;
@@ -834,6 +848,7 @@
                     setFlag(options, 'computeShorthand', 'COMPUTE_SHORTHAND');
                     setFlag(options, 'computeTransform', 'COMPUTE_TRANSFORM');
                     setFlag(options, 'inlineCssVariables', 'INLINE_CSS_VARIABLES');
+                    setFlag(options, 'inlineCustomMedia', 'INLINE_CUSTOM_MEDIA');
                     setFlag(options, 'nestingRules', 'EXPAND_NESTING_RULES');
                     setFlag(options, 'removeEmpty', 'REMOVE_EMPTY');
                     setFlag(options, 'removeCharset', 'REMOVE_CHARSET');
@@ -1083,6 +1098,41 @@ body {
 
             `;
                     parseoptionsevaluateMixins.checked = true;
+                } else if (event.target.value === "custom-media") {
+                    css.value = `@custom-media --narrow (width < 640px);
+@custom-media --wide (width >= 1024px);
+@custom-media --modern (color), (hover);
+
+.card {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (--narrow) {
+  .card {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (--wide) and (orientation: landscape) {
+  .card {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media not (--narrow) {
+  .menu {
+    display: flex;
+  }
+}
+
+@media (--modern) {
+  a:hover {
+    color: oklch(60% 0.2 250);
+  }
+}
+`;
+                    parseoptionsinlineCustomMedia.checked = true;
                 } else if (event.target.value === "validation") {
                     parseoptionsValidation.checked = true;
                     css.value = `

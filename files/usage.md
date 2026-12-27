@@ -456,7 +456,7 @@ The CSS can be sent to the worker the same way: the functions accept the CSS as 
 
 `worker.js`: the minifier runs in the worker. The example uses a bundler (`new URL('./worker.js', import.meta.url)`,
 package names): without one, import the url of the module, e.g.
-`https://unpkg.com/@tbela99/css-parser@2.6.0/dist/web.js` (a worker does not use the import map of the page).
+`https://unpkg.com/@tbela99/css-parser@2.7.0/dist/web.js` (a worker does not use the import map of the page).
 
 ```javascript
 // the handler is set before the library is loaded: a message received while the library loads is not lost

@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-27T17:25:57.426Z",
+  "node": "v27.0.0-alpha.0.1.0",
+  "platform": "darwin arm64",
+  "duration": 1000,
+  "files": [
+    {
+      "file": "larger.css.txt",
+      "size": 23550944
+    },
+    {
+      "file": "full.css.txt",
+      "size": 3249629
+    }
+  ],
+  "rows": [
+    {
+      "label": "TypeScript",
+      "variant": "default",
+      "results": [
+        {
+          "time": 2080.571416999999,
+          "size": 8925107
+        },
+        {
+          "time": 254.9492499999999,
+          "size": 2793253
+        }
+      ]
+    },
+    {
+      "label": "TypeScript",
+      "variant": "fast mode",
+      "results": [
+        {
+          "time": 1146.3052080000016,
+          "size": 23358905
+        },
+        {
+          "time": 135.66479100000015,
+          "size": 2873578
+        }
+      ]
+    },
+    {
+      "label": "Rust, N-API",
+      "variant": "default",
+      "results": [
+        {
+          "time": 1216.0311250000004,
+          "size": 8925107
+        },
+        {
+          "time": 114.80008299999997,
+          "size": 2793253
+        }
+      ]
+    },
+    {
+      "label": "Rust, N-API",
+      "variant": "fast mode",
+      "results": [
+        {
+          "time": 506.33937499999956,
+          "size": 23358905
+        },
+        {
+          "time": 58.54758400000014,
+          "size": 2873578
+        }
+      ]
+    },
+    {
+      "label": "Rust, WebAssembly",
+      "variant": "default",
+      "results": [
+        {
+          "time": 1617.5411670000003,
+          "size": 8925107
+        },
+        {
+          "time": 143.22350000000006,
+          "size": 2793253
+        }
+      ]
+    },
+    {
+      "label": "Rust, WebAssembly",
+      "variant": "fast mode",
+      "results": [
+        {
+          "time": 648.3062909999971,
+          "size": 23358905
+        },
+        {
+          "time": 71.0487079999998,
+          "size": 2873578
+        }
+      ]
+    }
+  ]
+}

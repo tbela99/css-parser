@@ -108,7 +108,7 @@ As an ES module:
 
 ```html
 <script type="module">
-    import { transformSync } from "https://unpkg.com/@tbela99/css-parser@2.6.0/web";
+    import { transformSync } from "https://unpkg.com/@tbela99/css-parser@2.7.0/web";
 
     console.log(transformSync(".a { color: #ff0000; width: calc(100px + 20px) }").code); // .a{color:red;width:120px}
 </script>
@@ -117,7 +117,7 @@ As an ES module:
 As a UMD script, the library is the global `CSSParser`:
 
 ```html
-<script src="https://unpkg.com/@tbela99/css-parser@2.6.0/dist/index-umd-web.js"></script>
+<script src="https://unpkg.com/@tbela99/css-parser@2.7.0/dist/index-umd-web.js"></script>
 <script>
     console.log(CSSParser.transformSync(".a { color: #ff0000; width: calc(100px + 20px) }").code);
 </script>

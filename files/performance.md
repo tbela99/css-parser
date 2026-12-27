@@ -94,7 +94,7 @@ median times and of the output sizes:
 
 ## Walkers, visitors and object views
 
-`npm run api` in the [benchmark](https://github.com/tbela99/css-parser/tree/v2.6.0/benchmark) folder measures the
+`npm run api` in the [benchmark](https://github.com/tbela99/css-parser/tree/v2.7.0/benchmark) folder measures the
 callbacks of the three builds with tailwind 2.0.4 (3.6 MB, 94,000 nodes). The times are medians.
 
 The walkers of the Rust builds read the columns of the arena in JavaScript: Rust is not called for every node. The
