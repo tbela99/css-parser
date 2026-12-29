@@ -75,8 +75,19 @@ const tests = [
         "a{color:red}",
         { errors: ["CDOCOMM not allowed here", "CDOCOMM not allowed here"] },
     ],
-    ["a{--b:{", "", { errors: ["Unsupported selector token DashedIden"] }],
+    // the end of the input closes the block of the value
+    ["a{--b:{", "a{--b:{}}"],
+    ["a{--b:{", "", { options: { strict: true }, errors: ["unexpected end of input", "unexpected end of input"] }],
+    ["a{color:red", "", { options: { strict: true }, errors: ["unexpected end of input"] }],
+    ["a{--b:c [", "", { options: { strict: true }, errors: ["unexpected end of input", "unexpected end of input"] }],
     ["a{b:(c;", "", { errors: ["unbalanced token"] }],
+    // a '}' ends the statement in which a parenthesis is open, like a ';'
+    ["a{b:(c}", "", { errors: ["unbalanced token"] }],
+    ['@import "a" layer(x}', "", { errors: ["unbalanced token"] }],
+    ['@import "a" layer(x;}', "", { errors: ["unbalanced token"] }],
+    [".a:is(.b} .c{color:red}", ".c{color:red}", { errors: ["unbalanced token"] }],
+    // the '}' closes the rule x
+    ["x{.a:is(.b;} .c{color:red}}", ".c{color:red}", { errors: ["unbalanced token"] }],
     ['@import "a" layer(x', '@import "a" layer(x);'],
     ["@media (min-width:10foo) and {.a{color:red}}", "", { options: { lenient: false }, errors: ["unknown unit"] }],
     ["@layer 10foo{.a{color:red}}", "@layer 10foo{.a{color:red}}"],

@@ -1213,6 +1213,14 @@ declare enum Features {
      */
     INLINE_CUSTOM_MEDIA = 32768,
     /**
+     * trace the validation of the declarations: the syntaxes that matched the tokens of a valid value are stored, read
+     * them with `arena.getTrace(id)`. requires `validation`. a value is traced once: the declarations that have the same
+     * value share its trace, like its validation. a value that an arena cached without the flag is traced the first time
+     * a parse with the flag reads it, and its trace is cached. a visitor that changes a declaration removes its trace, see `validateSyntax()`. it is not set by
+     * {@link DEFAULT} and {@link ALL}
+     */
+    TRACE_VALIDATION = 65536,
+    /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
      * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
      * {@link REMOVE_DUPLICATE_DECLARATIONS}
@@ -1220,10 +1228,726 @@ declare enum Features {
      */
     DEFAULT = 48864,
     /**
-     * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
+     * every feature but {@link KEEP_MIXINS}, {@link LOWER_HDR_COLORS} and {@link TRACE_VALIDATION}: the evaluated mixins are dropped. the hdr colors are
      * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`
      */
     ALL = 49135
+}
+
+/**
+ * type of a validation token: a node of the parsed value definition syntax, see {@link parseSyntax}
+ */
+declare enum ValidationTokenEnum {
+    /**
+     * root of a parsed syntax: its children are the tokens of the definition
+     */
+    Root = 0,
+    /**
+     * keyword, matched literally: `auto` in `auto | <length>`
+     */
+    Keyword = 1,
+    /**
+     * type: `<length>`, `<color>`. a range is stored in `range`: `<length [0,∞]>`
+     */
+    PropertyType = 2,
+    /**
+     * syntax of a property, quoted in the angle brackets: `<'margin-top'>`
+     */
+    DeclarationType = 3,
+    /**
+     * at-rule name: `@media`
+     */
+    AtRule = 4,
+    /**
+     * syntax of a function, in the angle brackets: `<rgb()>`, `<light-dark()>`
+     */
+    FunctionDefinition = 5,
+    /**
+     * `[`, start of a group. replaced by a {@link ValidationTokenEnum.Bracket} token when the group is parsed
+     */
+    OpenBracket = 6,
+    /**
+     * `]`, end of a group
+     */
+    CloseBracket = 7,
+    /**
+     * `(`, start of the arguments of a function or of a parenthesized group
+     */
+    OpenParenthesis = 8,
+    /**
+     * `)`, end of the arguments of a function or of a parenthesized group
+     */
+    CloseParenthesis = 9,
+    /**
+     * `,` separator
+     */
+    Comma = 10,
+    /**
+     * `|` combinator: exactly one of the values. replaced by a {@link ValidationTokenEnum.PipeToken} token when the syntax is parsed
+     */
+    Pipe = 11,
+    /**
+     * `||` combinator: one or more of the values, in any order. replaced by a {@link ValidationTokenEnum.ColumnToken} token when the syntax is parsed
+     */
+    Column = 12,
+    /**
+     * `*` multiplier: zero or more times. sets `isRepeatable` on the previous token
+     */
+    Star = 13,
+    /**
+     * `{`, start of a range multiplier `{1,4}` or of the block of an at-rule
+     */
+    OpenCurlyBrace = 14,
+    /**
+     * `}`, end of a range multiplier `{1,4}` or of the block of an at-rule. the range multiplier is stored in `match` of the previous token
+     */
+    CloseCurlyBrace = 15,
+    /**
+     * `#` multiplier: one or more comma separated times. sets `isList` on the previous token
+     */
+    HashMark = 16,
+    /**
+     * `?` multiplier: optional. sets `isOptional` on the previous token
+     */
+    QuestionMark = 17,
+    /**
+     * function, with its arguments in `chi`: `rgb( <number>{3} )`
+     */
+    Function = 18,
+    /**
+     * number: the bounds of a range multiplier `{1,4}` or of a range `[0,10]`
+     */
+    Number = 19,
+    /**
+     * whitespace: values separated by a whitespace are matched in order
+     */
+    Whitespace = 20,
+    /**
+     * parenthesized group, with its tokens in `chi`
+     */
+    Parenthesis = 21,
+    /**
+     * group, with its tokens in `chi`: `[ <length> | auto ]`
+     */
+    Bracket = 22,
+    /**
+     * block of an at-rule, with its tokens in `chi`: `{ <declaration-list> }`
+     */
+    Block = 23,
+    /**
+     * `+` multiplier: one or more times. sets `isRepeatableAtLeastOnce` on the previous token
+     */
+    Plus = 24,
+    /**
+     * `/` separator: `<'background-position'> / <'background-size'>`
+     */
+    Separator = 25,
+    /**
+     * `!` multiplier: the group must match at least one value. sets `isMandatatoryGroup` on the previous token
+     */
+    Exclamation = 26,
+    /**
+     * `&&` combinator: every value, in any order. replaced by a {@link ValidationTokenEnum.AmpersandToken} token when the syntax is parsed
+     */
+    Ampersand = 27,
+    /**
+     * alternatives of a `|` combinator, in `chi`: exactly one of them matches
+     */
+    PipeToken = 28,
+    /**
+     * alternatives of a `||` combinator, in `chi`: one or more of them match, in any order
+     */
+    ColumnToken = 29,
+    /**
+     * operands of a `&&` combinator, in `l` and `r`: every one of them matches, in any order
+     */
+    AmpersandToken = 30,
+    /**
+     * parenthesized group of the prelude of an at-rule, with its tokens in `chi`: `( <media-feature> )`
+     */
+    Parens = 31,
+    /**
+     * pseudo-class or pseudo-element: `:hover`, `::before`
+     */
+    PseudoClassToken = 32,
+    /**
+     * functional pseudo-class, with its arguments in `chi`: `:not( <complex-selector-list> )`
+     */
+    PseudoClassFunctionToken = 33,
+    /**
+     * quoted string, matched literally: `'+'`
+     */
+    StringToken = 34,
+    /**
+     * definition of an at-rule, with its prelude in `prelude` and its block in `chi`
+     */
+    AtRuleDefinition = 35,
+    /**
+     * declaration name, followed by a colon: `name:`
+     */
+    DeclarationNameToken = 36,
+    /**
+     * declaration of the block of an at-rule: its name in `nam`, its syntax in `val`
+     */
+    DeclarationDefinitionToken = 37,
+    /**
+     * `;`, end of a declaration or of an at-rule without a block
+     */
+    SemiColon = 38,
+    /**
+     * single character, matched literally
+     */
+    Character = 39,
+    /**
+     * `∞`, unbounded maximum of a range multiplier `{1,∞}` or of a range `[0,∞]`
+     */
+    InfinityToken = 40,
+    /**
+     * `<`, start of a type, a property syntax or a function syntax. replaced by a {@link ValidationTokenEnum.PropertyType}, {@link ValidationTokenEnum.DeclarationType} or {@link ValidationTokenEnum.FunctionDefinition} token when the syntax is parsed
+     */
+    LessThan = 41,
+    /**
+     * `>`, end of a type, a property syntax or a function syntax
+     */
+    GreaterThan = 42,
+    /**
+     * end of token stream
+     */
+    EOF = 43,
+    /**
+     * optional group or tokens, used to group validation tokens
+     *
+     * ```ts
+     * // <bg-layer>#? , <final-bg-layer> -> [<bg-layer>#? ,]? <final-bg-layer>
+     * // , <angular-color-stop> ]#? -> [, <angular-color-stop> ]#?]?
+     * ```
+     */
+    OptionalGroupToken = 44,
+    /**
+     * dimension token
+     *
+     * ```ts
+     * // <time [0s,∞]> -> {
+     * //     typ: ValidationTokenEnum.PropertyType
+     * //     val: 'time',
+     * //     range: {
+     * //         min: ValidationNumberToken,
+     * //         max: null | ValidationNumberToken | ValidationInfinityToken
+     * //     }
+     * // }
+     * ```
+     */
+    Dimension = 45,
+    /**
+     * `† `: no whitespace is allowed between the values
+     */
+    DisallowWhitespace = 46,
+    /**
+     * `:` separator: `<ident-token> : <declaration-value>?`
+     */
+    Colon = 47
+}
+/**
+ * Keys of the validation config object
+ */
+declare enum ValidationSyntaxGroupEnum {
+    /**
+     * property syntaxes, keyed by the property name: `margin-top`, referenced as `<'margin-top'>`
+     */
+    Declarations = "declarations",
+    /**
+     * function and type syntaxes, keyed by their name without the angle brackets: `rgb()` for `<rgb()>`
+     */
+    Syntaxes = "syntaxes",
+    /**
+     * value types, keyed by their name without the angle brackets (`color` for `<color>`). referenced as {@link Syntaxes}
+     */
+    Types = "types",
+    /**
+     * pseudo-class and pseudo-element syntaxes, keyed by their name: `:hover`, `::before`, `:not()`
+     */
+    Selectors = "selectors",
+    /**
+     * at-rule syntaxes, keyed by the at-rule name with its `@`: `@media`. the descriptors of an at-rule are stored in
+     * its `descriptors`
+     */
+    AtRules = "atRules",
+    /**
+     * names of the dimension units: `px`, `em`, `Hz`
+     */
+    Units = "units",
+    /**
+     * language codes, used to validate the `<language-code>` type: `en`, `fr-CA`
+     */
+    Languages = "languages",
+    /**
+     * media features, keyed by their name: their value type (see {@link MediaFeatureType}), category and status
+     */
+    mediaFeatures = "mediaFeatures"
+}
+/**
+ * Types of media features
+ */
+declare enum MediaFeatureType {
+    /**
+     * the value is `0` or `1`, or the feature is used without a value: `(grid: 1)`, `(grid)`
+     */
+    BooleanType = "boolean",
+    /**
+     * the value is an integer: `(color: 8)`, `(min-color-index: 256)`
+     */
+    IntergerType = "integer",
+    /**
+     * the value is one of the keywords of the feature: `(orientation: landscape)`, `(any-hover: hover)`
+     */
+    KeywordType = "keyword",
+    /**
+     * the value is a length, or `0`: `(width >= 600px)`, `(height > 0)`
+     */
+    LengthType = "length",
+    /**
+     * the value is a number: `(-webkit-device-pixel-ratio: 2)`
+     */
+    NumberType = "number",
+    /**
+     * the value is a ratio `<number> / <number>`, or a number: `(aspect-ratio: 16/9)`, `(min-aspect-ratio: 1)`
+     */
+    RatioType = "ratio",
+    /**
+     * the value is a resolution: `(min-resolution: 2dppx)`
+     */
+    ResolutionType = "resolution",
+    /**
+     * the value is a string: `(-moz-os-version: "windows-win10")`
+     */
+    StringType = "string"
+}
+
+/**
+ * key of the position of a validation token in the syntax, see {@link ValidationToken}
+ */
+declare const LOC: unique symbol;
+/**
+ * the hdr color types (css-color-hdr-1). their conversion is opt-in: the colors are kept as they are written, see
+ * {@link hdrConversionColorType}
+ */
+declare const hdrColorTypes: ReadonlySet<ColorType>;
+/**
+ * the color type the hdr colors are converted to when their conversion is enabled, unless another one is given:
+ * xyz-d65 is the conversion hub of the color spaces, it keeps the hdr values (no gamut mapping)
+ */
+declare const hdrConversionColorType: ColorType;
+
+/**
+ * position of a validation token in the syntax
+ */
+interface Position {
+    /**
+     * offset
+     */
+    ind: number;
+    /**
+     * line
+     */
+    lin: number;
+    /**
+     * column
+     */
+    col: number;
+}
+
+/**
+ * range of a numeric value: `<number [0,∞]>`
+ */
+interface ValidationValueRangeMatch {
+    /**
+     * lower bound. null: -∞
+     */
+    min: ValidationNumberToken | null;
+    /**
+     * upper bound. null: ∞
+     */
+    max: ValidationNumberToken | null;
+}
+
+/**
+ * range of a dimension: `<length [0,10px]>`
+ */
+interface ValidationDimensionRangeMatch {
+    /**
+     * lower bound. null: -∞
+     */
+    min: ValidationDimensionToken | null;
+    /**
+     * upper bound. null: ∞
+     */
+    max: ValidationDimensionToken | null;
+}
+
+/**
+ * Validation token
+ */
+interface ValidationToken {
+    /**
+     * token type
+     */
+    typ: ValidationTokenEnum;
+    /**
+     * token position
+     */
+    [LOC]: Position;
+    /**
+     * match a comma separated list
+     */
+    isList?: boolean;
+    /**
+     * source text of the token
+     * @private
+     */
+    text?: string;
+    // https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax
+    /**
+     * token matches 0 or more times
+     */
+    isRepeatable?: boolean;
+    // https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax
+    /**
+     * token matches 1 or more times
+     */
+    isRepeatableAtLeastOnce?: boolean;
+    // https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax
+    /**
+     * token is optional
+     */
+    isOptional?: boolean;
+    // https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax
+
+    /**
+     * token is a mandatory group
+     */
+    isMandatatoryGroup?: boolean;
+    /**
+     * token matching rules
+     */
+    match?: {
+        /**
+         * token matches at least the specified number of times
+         */
+        min: ValidationNumberToken;
+        /**
+         * token matches at most the specified number of times.
+         */
+        max: ValidationNumberToken | null;
+    };
+    /**
+     * tokan's value range
+     */
+    range?: ValidationValueRangeMatch | ValidationDimensionRangeMatch;
+}
+
+/**
+ * Number token
+ */
+interface ValidationNumberToken extends ValidationToken {
+    /**
+     * token type
+     */
+    typ: ValidationTokenEnum.Number;
+    /**
+     * token value
+     */
+    val: number;
+}
+
+/**
+ * Dimension token: a bound of a range `[0,10px]`
+ */
+interface ValidationDimensionToken extends ValidationToken {
+    /**
+     * token type
+     */
+    typ: ValidationTokenEnum.Dimension;
+    /**
+     * token value
+     */
+    val: number;
+    /**
+     * unit, as written
+     */
+    unitText: string;
+    /**
+     * unit type
+     */
+    unit: keyof EnumToken;
+}
+
+/**
+ * validation context
+ */
+interface ValidationContext {
+    /**
+     * arena the tokens are allocated in
+     */
+    arena: AstArena;
+    /**
+     * the tokens
+     */
+    tokens: Token[];
+    /**
+     * current index
+     */
+    index: number;
+
+    /**
+     * return the next token without consuming the current one
+     * @param offset
+     */
+    peek(offset?: number): Token | null;
+
+    /**
+     * return a range of tokens.
+     * @param close
+     * @param counter
+     */
+    peekRange(close?: EnumToken, counter?: number): Token[];
+
+    /**
+     * return the current token that is not consumed yet
+     */
+    current(): Token | null;
+
+    /**
+     * consume the current token and move to the next
+     */
+    next(): Token | null;
+
+    /**
+     * return tokens that are not consumed
+     */
+    getRemainingTokens(): Token[];
+    /**
+     *
+     */
+    // last(): Token | null;
+
+    /**
+     * clone the validation context
+     */
+    slice(): ValidationContext;
+
+    /**
+     * consume all tokens up to the specified token
+     * @param token
+     */
+    update(token: Token | null | undefined): ValidationContext;
+
+    /**
+     * returns true if all tokens are consumed. returns false otherwise
+     */
+    done(): boolean;
+
+    /**
+     * consume all remaining tokens
+     */
+    end(): ValidationContext;
+}
+
+/**
+ * Validation syntax
+ * @internal
+ */
+export declare interface ValidationSyntaxNode {
+    /**
+     * webref syntax
+     */
+    syntax: string;
+    /**
+     * name of the standard property whose syntax is used: the vendor prefixed legacy name aliases of webref
+     * (`-webkit-align-content` is an alias of `align-content`). an alias has no other key
+     */
+    alias?: string;
+    /**
+     * validation tokens
+     */
+    ast?: ValidationToken[];
+    /**
+     * descriptors
+     */
+    descriptors?: Record<string, string>;
+}
+
+/**
+ * Validation selector options
+ * @internal
+ */
+interface ValidationSelectorOptions extends ValidationOptions {
+    /**
+     * nested selector
+     */
+    nestedSelector?: boolean;
+}
+
+/**
+ * Validation media feature
+ * @internal
+ */
+export declare interface ValidationMediaFeature {
+    /**
+     * media feature type
+     */
+    type: MediaFeatureType;
+    /**
+     * media feature status
+     */
+    status?: string;
+    /**
+     * media feature category
+     */
+    category: string;
+    /**
+     * media feature values
+     */
+    values?: Array<string> | Array<number>;
+    /**
+     * the range of the value of a numeric media feature, the bounds are included. `max` is optional: there is no upper
+     * bound. the bounds of a length are in `px`, the bounds of a resolution are in `dppx`.
+     *
+     * the range applies to a value the feature is equal to: `(horizontal-viewport-segments: 0)` is invalid with
+     * `{"min": 1}`. the value a feature is compared to is not restricted: `(horizontal-viewport-segments > 0)` is valid
+     */
+    range?: MediaFeatureRange;
+}
+
+/**
+ * the range of the value of a numeric media feature, see {@link ValidationMediaFeature.range}
+ * @internal
+ */
+export declare interface MediaFeatureRange {
+    /**
+     * the minimum value, included
+     */
+    min: number;
+    /**
+     * the maximum value, included
+     */
+    max?: number;
+}
+
+/**
+ * Validation configuration
+ * @internal
+ */
+export declare type ValidationConfiguration = Record<
+    ValidationSyntaxGroupEnum,
+    ValidationSyntaxNode | Record<string, string[]> | Record<string, ValidationMediaFeature>
+>;
+
+/**
+ * an entry of the trace of a validation, see `Features.TRACE_VALIDATION` and `arena.getTrace()`: a syntax that matched
+ * tokens of a declaration value
+ */
+interface ValidationTraceEntry {
+    /**
+     * the syntax: `<'border'>` for a property, `<color>` or `<line-width>` for a type, `<rgb()>` for a function
+     */
+    syntax: string;
+    /**
+     * the depth of the syntax: 0 for the syntax of the declaration, 1 for the syntaxes it contains, ...
+     */
+    depth: number;
+    /**
+     * the first token matched by the syntax
+     */
+    start: Token;
+    /**
+     * the last token matched by the syntax: the arguments of a function token are matched with it
+     */
+    end: Token;
+}
+
+/**
+ * Validation result
+ * @internal
+ */
+interface ValidationResult {
+    /**
+     * validation result
+     */
+    valid: boolean;
+    /**
+     * node
+     */
+    node: AstNode | Token | null;
+    /**
+     * syntax
+     */
+    syntax: ValidationToken | string | null;
+    /**
+     * error
+     */
+    error: string;
+    /**
+     * cycle
+     */
+    cycle?: boolean;
+}
+
+/**
+ * Validation syntax result
+ * @internal
+ */
+interface ValidationSyntaxResult extends ValidationResult {
+    /**
+     * syntax
+     */
+    syntax: ValidationToken | string | null;
+    /**
+     * context
+     */
+    context: ValidationContext | Token[];
+}
+
+/**
+ * the trace of the validation of a value (see `Features.TRACE_VALIDATION`): the syntaxes that matched its tokens. the
+ * tokens are referenced by position, not by id: a trace is shared by the values that have the same validation (the
+ * validation cache, see `matchDeclarationSyntax()`), and the trace of a declaration is resolved with its tokens when it
+ * is read (see {@link resolveTrace}).
+ *
+ * the positions are the positions of the significant tokens of the value when it is validated: the arguments of a
+ * function follow it, then the parenthesis that closes it. the parser nests the arguments in the function token after
+ * the validation, and may change them (the arguments of `calc()` are parsed as an expression): the arguments of a
+ * function that no entry references are not positions, the function and its closing parenthesis are (see
+ * {@link buildTrace})
+ */
+interface ValidationTrace {
+    /**
+     * the entries, 4 numbers each: the index of the name of the syntax (see {@link traceName}), its depth (0: the syntax
+     * of the value), the position of the first and of the last token it matched. a syntax precedes the syntaxes it
+     * contains
+     */
+    entries: number[];
+    /**
+     * the kind of the token at each position, see {@link tokenKind}: the tokens of a value that is resolved must have
+     * the same kinds, the trace is not valid otherwise (the tokens changed after the validation). the kind of a
+     * function whose arguments are not positions is negative
+     */
+    kinds: Int32Array;
+}
+/**
+ * the fingerprints of the declarations of a stylesheet before the visitors run, see {@link snapshotDeclarations}
+ *
+ * @internal
+ */
+interface DeclarationSnapshot {
+    /**
+     * the fingerprint of each declaration, by id. a declaration that is recycled is removed: the node that reuses its
+     * id is a new node, created or parsed, whose state is set by its creator
+     */
+    fingerprints: Map<number, number>;
+    /**
+     * the snapshot of a parse that runs the visitors in the same arena, when this parse is run by one of its visitors
+     */
+    previous: DeclarationSnapshot | null;
 }
 
 /**
@@ -1582,6 +2306,11 @@ declare class Utf8Text {
      */
     utf16(offset: number): number;
 }
+/**
+ * the user agent of the requests of the loader of node (`load()`): the user agent of the latest release of Firefox. the
+ * `userAgent` parser option replaces it
+ */
+declare const DEFAULT_USER_AGENT: string;
 
 /**
  * Generate and parse source map
@@ -2034,6 +2763,10 @@ declare class StringTable {
      */
     private derivedValues;
     /**
+     * the {@link derivedGeneration} of {@link derivedValues}
+     */
+    private derivedAt;
+    /**
      * properties of the strings, by id (see {@link flag})
      */
     private flags;
@@ -2343,6 +3076,10 @@ interface ArenaProperties {
      */
     errors: Array<[number, ErrorDescription[]]>;
     /**
+     * validation traces by declaration id, see {@link AstArena.getTrace}
+     */
+    traces?: Array<[number, ValidationTrace]>;
+    /**
      * source ids ({@link AstArena})
      */
     sources?: number[];
@@ -2501,6 +3238,12 @@ declare class Arena {
      */
     errors: Map<number, ErrorDescription[]>;
     /**
+     * the validation traces of the declarations, null when no declaration was traced (see `Features.TRACE_VALIDATION`).
+     * the declarations that have the same value share their trace: its tokens are referenced by position, see
+     * {@link getTrace}
+     */
+    protected traces: Map<number, ValidationTrace> | null;
+    /**
      * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
      * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
      * removed from the map again when it is recycled
@@ -2510,6 +3253,13 @@ declare class Arena {
      * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
      */
     protected freeList: number;
+    /**
+     * the fingerprints of the declarations while the visitors of a parse run, see `snapshotDeclarations()`: a
+     * declaration that is recycled is removed from them
+     *
+     * @internal
+     */
+    declarationSnapshot: DeclarationSnapshot | null;
     /**
      * number of nodes the columns can hold: the length of the columns. the length of a typed array is a getter,
      * allocate() reads the capacity of the arena for each node
@@ -3477,6 +4227,57 @@ declare class Arena {
      * @param id
      */
     getErrors(id: number): ErrorDescription[] | null;
+    /**
+     * Set the validation trace of a declaration, see {@link getTrace}. null removes it
+     *
+     * @param id the declaration
+     * @param trace the syntaxes that matched the tokens of its value, shared with the declarations that have the same
+     * value
+     *
+     * @internal
+     */
+    setTrace(id: number, trace: ValidationTrace | null): void;
+    /**
+     * The validation trace of a declaration or of a token of a declaration value: the syntaxes that matched its tokens,
+     * from the syntax of the declaration to the innermost syntax, in the order they were matched.
+     *
+     * the trace is captured when the css is parsed with `validation` and `Features.TRACE_VALIDATION`. a substitution
+     * function (`var()`, `env()`, `attr()`, `--name()`) is an entry: `<var()>`, under the syntax it stands for when it
+     * stands for one value (`border: 1px solid var(--c)`: `<color>`), under the syntax of the declaration otherwise. the
+     * arguments of a function that no syntax matched (`calc()`, ...) are not traced: a token of the arguments has the
+     * entries of the function.
+     *
+     * it is null when the css was parsed without the trace, for a node that is not a declaration or a token of a
+     * declaration value, for a custom property, for a declaration whose value is invalid, and when the tokens of the
+     * value were changed after the parse. a visitor that changes a declaration removes its trace: `validateSyntax()`
+     * validates it and traces it again
+     *
+     * ```ts
+     * import {parse, Features} from '@tbela99/css-parser';
+     *
+     * const css = `
+     * .a {
+     *     border: 1px solid red;
+     * }`;
+     *
+     * const {arena, ast} = await parse(css, {
+     *     validation: true,
+     *     minify: false,
+     *     features: Features.DEFAULT | Features.TRACE_VALIDATION,
+     * });
+     * const declaration = arena.firstChild[arena.firstChild[ast]];
+     *
+     * // every syntax: [{syntax: "<'border'>", depth: 0, ...}, {syntax: '<line-width>', depth: 1, ...}, ...]
+     * console.log(arena.getTrace(declaration));
+     *
+     * // the syntaxes that matched `red`: <'border'>, <color>
+     * const red = arena.lastToken[declaration];
+     * console.log(arena.getTrace(red)?.map((entry) => entry.syntax));
+     * ```
+     *
+     * @param id a declaration, or a token of its value
+     */
+    getTrace(id: number): ValidationTraceEntry[] | null;
     /**
      * number of children
      * @param id
@@ -8124,453 +8925,6 @@ declare enum FeatureWalkMode {
 }
 
 /**
- * key of the position of a validation token in the syntax, see {@link ValidationToken}
- */
-declare const LOC: unique symbol;
-/**
- * the hdr color types (css-color-hdr-1). their conversion is opt-in: the colors are kept as they are written, see
- * {@link hdrConversionColorType}
- */
-declare const hdrColorTypes: ReadonlySet<ColorType>;
-/**
- * the color type the hdr colors are converted to when their conversion is enabled, unless another one is given:
- * xyz-d65 is the conversion hub of the color spaces, it keeps the hdr values (no gamut mapping)
- */
-declare const hdrConversionColorType: ColorType;
-
-/**
- * type of a validation token: a node of the parsed value definition syntax, see {@link parseSyntax}
- */
-declare enum ValidationTokenEnum {
-    /**
-     * root of a parsed syntax: its children are the tokens of the definition
-     */
-    Root = 0,
-    /**
-     * keyword, matched literally: `auto` in `auto | <length>`
-     */
-    Keyword = 1,
-    /**
-     * type: `<length>`, `<color>`. a range is stored in `range`: `<length [0,∞]>`
-     */
-    PropertyType = 2,
-    /**
-     * syntax of a property, quoted in the angle brackets: `<'margin-top'>`
-     */
-    DeclarationType = 3,
-    /**
-     * at-rule name: `@media`
-     */
-    AtRule = 4,
-    /**
-     * syntax of a function, in the angle brackets: `<rgb()>`, `<light-dark()>`
-     */
-    FunctionDefinition = 5,
-    /**
-     * `[`, start of a group. replaced by a {@link ValidationTokenEnum.Bracket} token when the group is parsed
-     */
-    OpenBracket = 6,
-    /**
-     * `]`, end of a group
-     */
-    CloseBracket = 7,
-    /**
-     * `(`, start of the arguments of a function or of a parenthesized group
-     */
-    OpenParenthesis = 8,
-    /**
-     * `)`, end of the arguments of a function or of a parenthesized group
-     */
-    CloseParenthesis = 9,
-    /**
-     * `,` separator
-     */
-    Comma = 10,
-    /**
-     * `|` combinator: exactly one of the values. replaced by a {@link ValidationTokenEnum.PipeToken} token when the syntax is parsed
-     */
-    Pipe = 11,
-    /**
-     * `||` combinator: one or more of the values, in any order. replaced by a {@link ValidationTokenEnum.ColumnToken} token when the syntax is parsed
-     */
-    Column = 12,
-    /**
-     * `*` multiplier: zero or more times. sets `isRepeatable` on the previous token
-     */
-    Star = 13,
-    /**
-     * `{`, start of a range multiplier `{1,4}` or of the block of an at-rule
-     */
-    OpenCurlyBrace = 14,
-    /**
-     * `}`, end of a range multiplier `{1,4}` or of the block of an at-rule. the range multiplier is stored in `match` of the previous token
-     */
-    CloseCurlyBrace = 15,
-    /**
-     * `#` multiplier: one or more comma separated times. sets `isList` on the previous token
-     */
-    HashMark = 16,
-    /**
-     * `?` multiplier: optional. sets `isOptional` on the previous token
-     */
-    QuestionMark = 17,
-    /**
-     * function, with its arguments in `chi`: `rgb( <number>{3} )`
-     */
-    Function = 18,
-    /**
-     * number: the bounds of a range multiplier `{1,4}` or of a range `[0,10]`
-     */
-    Number = 19,
-    /**
-     * whitespace: values separated by a whitespace are matched in order
-     */
-    Whitespace = 20,
-    /**
-     * parenthesized group, with its tokens in `chi`
-     */
-    Parenthesis = 21,
-    /**
-     * group, with its tokens in `chi`: `[ <length> | auto ]`
-     */
-    Bracket = 22,
-    /**
-     * block of an at-rule, with its tokens in `chi`: `{ <declaration-list> }`
-     */
-    Block = 23,
-    /**
-     * `+` multiplier: one or more times. sets `isRepeatableAtLeastOnce` on the previous token
-     */
-    Plus = 24,
-    /**
-     * `/` separator: `<'background-position'> / <'background-size'>`
-     */
-    Separator = 25,
-    /**
-     * `!` multiplier: the group must match at least one value. sets `isMandatatoryGroup` on the previous token
-     */
-    Exclamation = 26,
-    /**
-     * `&&` combinator: every value, in any order. replaced by a {@link ValidationTokenEnum.AmpersandToken} token when the syntax is parsed
-     */
-    Ampersand = 27,
-    /**
-     * alternatives of a `|` combinator, in `chi`: exactly one of them matches
-     */
-    PipeToken = 28,
-    /**
-     * alternatives of a `||` combinator, in `chi`: one or more of them match, in any order
-     */
-    ColumnToken = 29,
-    /**
-     * operands of a `&&` combinator, in `l` and `r`: every one of them matches, in any order
-     */
-    AmpersandToken = 30,
-    /**
-     * parenthesized group of the prelude of an at-rule, with its tokens in `chi`: `( <media-feature> )`
-     */
-    Parens = 31,
-    /**
-     * pseudo-class or pseudo-element: `:hover`, `::before`
-     */
-    PseudoClassToken = 32,
-    /**
-     * functional pseudo-class, with its arguments in `chi`: `:not( <complex-selector-list> )`
-     */
-    PseudoClassFunctionToken = 33,
-    /**
-     * quoted string, matched literally: `'+'`
-     */
-    StringToken = 34,
-    /**
-     * definition of an at-rule, with its prelude in `prelude` and its block in `chi`
-     */
-    AtRuleDefinition = 35,
-    /**
-     * declaration name, followed by a colon: `name:`
-     */
-    DeclarationNameToken = 36,
-    /**
-     * declaration of the block of an at-rule: its name in `nam`, its syntax in `val`
-     */
-    DeclarationDefinitionToken = 37,
-    /**
-     * `;`, end of a declaration or of an at-rule without a block
-     */
-    SemiColon = 38,
-    /**
-     * single character, matched literally
-     */
-    Character = 39,
-    /**
-     * `∞`, unbounded maximum of a range multiplier `{1,∞}` or of a range `[0,∞]`
-     */
-    InfinityToken = 40,
-    /**
-     * `<`, start of a type, a property syntax or a function syntax. replaced by a {@link ValidationTokenEnum.PropertyType}, {@link ValidationTokenEnum.DeclarationType} or {@link ValidationTokenEnum.FunctionDefinition} token when the syntax is parsed
-     */
-    LessThan = 41,
-    /**
-     * `>`, end of a type, a property syntax or a function syntax
-     */
-    GreaterThan = 42,
-    /**
-     * end of token stream
-     */
-    EOF = 43,
-    /**
-     * optional group or tokens, used to group validation tokens
-     *
-     * ```ts
-     * // <bg-layer>#? , <final-bg-layer> -> [<bg-layer>#? ,]? <final-bg-layer>
-     * // , <angular-color-stop> ]#? -> [, <angular-color-stop> ]#?]?
-     * ```
-     */
-    OptionalGroupToken = 44,
-    /**
-     * dimension token
-     *
-     * ```ts
-     * // <time [0s,∞]> -> {
-     * //     typ: ValidationTokenEnum.PropertyType
-     * //     val: 'time',
-     * //     range: {
-     * //         min: ValidationNumberToken,
-     * //         max: null | ValidationNumberToken | ValidationInfinityToken
-     * //     }
-     * // }
-     * ```
-     */
-    Dimension = 45,
-    /**
-     * `† `: no whitespace is allowed between the values
-     */
-    DisallowWhitespace = 46,
-    /**
-     * `:` separator: `<ident-token> : <declaration-value>?`
-     */
-    Colon = 47
-}
-/**
- * Keys of the validation config object
- */
-declare enum ValidationSyntaxGroupEnum {
-    /**
-     * property syntaxes, keyed by the property name: `margin-top`, referenced as `<'margin-top'>`
-     */
-    Declarations = "declarations",
-    /**
-     * function and type syntaxes, keyed by their name without the angle brackets: `rgb()` for `<rgb()>`
-     */
-    Syntaxes = "syntaxes",
-    /**
-     * value types, keyed by their name without the angle brackets (`color` for `<color>`). referenced as {@link Syntaxes}
-     */
-    Types = "types",
-    /**
-     * pseudo-class and pseudo-element syntaxes, keyed by their name: `:hover`, `::before`, `:not()`
-     */
-    Selectors = "selectors",
-    /**
-     * at-rule syntaxes, keyed by the at-rule name with its `@`: `@media`. the descriptors of an at-rule are stored in
-     * its `descriptors`
-     */
-    AtRules = "atRules",
-    /**
-     * names of the dimension units: `px`, `em`, `Hz`
-     */
-    Units = "units",
-    /**
-     * language codes, used to validate the `<language-code>` type: `en`, `fr-CA`
-     */
-    Languages = "languages",
-    /**
-     * media features, keyed by their name: their value type (see {@link MediaFeatureType}), category and status
-     */
-    mediaFeatures = "mediaFeatures"
-}
-/**
- * Types of media features
- */
-declare enum MediaFeatureType {
-    /**
-     * the value is `0` or `1`, or the feature is used without a value: `(grid: 1)`, `(grid)`
-     */
-    BooleanType = "boolean",
-    /**
-     * the value is an integer: `(color: 8)`, `(min-color-index: 256)`
-     */
-    IntergerType = "integer",
-    /**
-     * the value is one of the keywords of the feature: `(orientation: landscape)`, `(any-hover: hover)`
-     */
-    KeywordType = "keyword",
-    /**
-     * the value is a length, or `0`: `(width >= 600px)`, `(height > 0)`
-     */
-    LengthType = "length",
-    /**
-     * the value is a number: `(-webkit-device-pixel-ratio: 2)`
-     */
-    NumberType = "number",
-    /**
-     * the value is a ratio `<number> / <number>`, or a number: `(aspect-ratio: 16/9)`, `(min-aspect-ratio: 1)`
-     */
-    RatioType = "ratio",
-    /**
-     * the value is a resolution: `(min-resolution: 2dppx)`
-     */
-    ResolutionType = "resolution",
-    /**
-     * the value is a string: `(-moz-os-version: "windows-win10")`
-     */
-    StringType = "string"
-}
-
-/**
- * position of a validation token in the syntax
- */
-interface Position {
-    /**
-     * offset
-     */
-    ind: number;
-    /**
-     * line
-     */
-    lin: number;
-    /**
-     * column
-     */
-    col: number;
-}
-
-/**
- * range of a numeric value: `<number [0,∞]>`
- */
-interface ValidationValueRangeMatch {
-    /**
-     * lower bound. null: -∞
-     */
-    min: ValidationNumberToken | null;
-    /**
-     * upper bound. null: ∞
-     */
-    max: ValidationNumberToken | null;
-}
-
-/**
- * range of a dimension: `<length [0,10px]>`
- */
-interface ValidationDimensionRangeMatch {
-    /**
-     * lower bound. null: -∞
-     */
-    min: ValidationDimensionToken | null;
-    /**
-     * upper bound. null: ∞
-     */
-    max: ValidationDimensionToken | null;
-}
-
-/**
- * Validation token
- */
-interface ValidationToken {
-    /**
-     * token type
-     */
-    typ: ValidationTokenEnum;
-    /**
-     * token position
-     */
-    [LOC]: Position;
-    /**
-     * match a comma separated list
-     */
-    isList?: boolean;
-    /**
-     * source text of the token
-     * @private
-     */
-    text?: string;
-    // https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax
-    /**
-     * token matches 0 or more times
-     */
-    isRepeatable?: boolean;
-    // https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax
-    /**
-     * token matches 1 or more times
-     */
-    isRepeatableAtLeastOnce?: boolean;
-    // https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax
-    /**
-     * token is optional
-     */
-    isOptional?: boolean;
-    // https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax
-
-    /**
-     * token is a mandatory group
-     */
-    isMandatatoryGroup?: boolean;
-    /**
-     * token matching rules
-     */
-    match?: {
-        /**
-         * token matches at least the specified number of times
-         */
-        min: ValidationNumberToken;
-        /**
-         * token matches at most the specified number of times.
-         */
-        max: ValidationNumberToken | null;
-    };
-    /**
-     * tokan's value range
-     */
-    range?: ValidationValueRangeMatch | ValidationDimensionRangeMatch;
-}
-
-/**
- * Number token
- */
-interface ValidationNumberToken extends ValidationToken {
-    /**
-     * token type
-     */
-    typ: ValidationTokenEnum.Number;
-    /**
-     * token value
-     */
-    val: number;
-}
-
-/**
- * Dimension token: a bound of a range `[0,10px]`
- */
-interface ValidationDimensionToken extends ValidationToken {
-    /**
-     * token type
-     */
-    typ: ValidationTokenEnum.Dimension;
-    /**
-     * token value
-     */
-    val: number;
-    /**
-     * unit, as written
-     */
-    unitText: string;
-    /**
-     * unit type
-     */
-    unit: keyof EnumToken;
-}
-
-/**
  * response type
  */
 declare enum ResponseType {
@@ -10108,6 +10462,21 @@ export declare interface ParserSyncOptions
     features?: Features;
 
     /**
+     * reject the malformed input instead of the error recovery of css: the functions, the parentheses, the brackets,
+     * the blocks, the rules and the at-rules that are open at the end of the input are not closed, they are dropped
+     * with the error `unexpected end of input`. by default, the end of the input closes them:
+     * `.a { color: rgb(1 2 3` is `.a { color: rgb(1 2 3) }`
+     */
+    strict?: boolean;
+    /**
+     * capture the validation trace: set by the parser when {@link Features.TRACE_VALIDATION} is in {@link features}
+     * and `validation` is true, see `arena.getTrace()`
+     *
+     * @internal
+     */
+    traceValidation?: boolean;
+
+    /**
      * The color space of the hdr colors converted by {@link Features.LOWER_HDR_COLORS}. the default is `xyz-d65`
      * ({@link hdrConversionColorType}): the values are not clamped, the colors brighter than the hdr reference white and
      * out of the srgb gamut are kept. the colors converted to srgb (hex, `rgb()`, `hsl()`, `hwb()`) are clamped
@@ -10211,6 +10580,13 @@ export declare interface ParserOptions extends Omit<ParserSyncOptions, "visitor"
         currentDirectory?: string,
         responseType?: boolean | ResponseType,
     ) => Promise<string | ArrayBuffer | ReadableStream<Uint8Array<ArrayBufferLike>>>;
+
+    /**
+     * the user agent of the requests of the default loader (the urls of the files and of the `@import` rules). node: the
+     * user agent of the latest release of Firefox by default (`DEFAULT_USER_AGENT`). the browsers send their own user
+     * agent: it is only set when this option is given, and some browsers ignore it
+     */
+    userAgent?: string;
 
     /**
      * Node visitor
@@ -10493,6 +10869,68 @@ export declare interface ParseResultStats {
      * Tokens count
      */
     tokensCount: number;
+
+    /**
+     * the nodes dropped by the parser: the nodes that are not valid, not parsed, malformed, not allowed in their
+     * context, and the unknown nodes when {@link ParserOptions.lenient} is not `true`. the counters include the imported
+     * files and the inputs that follow the first one
+     */
+    dropped: number;
+
+    /**
+     * the nodes dropped because they are not valid (`EnumAstNodeStatus.Invalid`): a declaration that does not
+     * match its syntax when {@link ParserOptions.validation} is enabled, a selector or a prelude that is not valid
+     */
+    invalid: number;
+
+    /**
+     * the nodes dropped because they could not be parsed (`EnumAstNodeStatus.Unparsed`)
+     */
+    unparsed: number;
+
+    /**
+     * the nodes dropped because they are malformed (`EnumAstNodeStatus.Malformed`): `calc(1px +)`
+     */
+    malformed: number;
+
+    /**
+     * the nodes that do not match their syntax and are kept (`EnumAstNodeStatus.ValidationFailed`): the
+     * declarations that are not valid in lenient mode, or that are not validated
+     */
+    validationFailed: number;
+
+    /**
+     * the file and the location of the dropped nodes, see {@link dropped}
+     */
+    droppedNodes: StatsNodeLocation[];
+
+    /**
+     * the file and the location of the nodes that do not match their syntax and are kept, see {@link validationFailed}
+     */
+    validationFailedNodes: StatsNodeLocation[];
+}
+
+/**
+ * a node of the parse stats: a dropped node, or a node that does not match its syntax
+ */
+export declare interface StatsNodeLocation {
+    /**
+     * the file of the node: the imported file or the input it is read from. empty for css that is not read from a file
+     */
+    src: string;
+    /**
+     * the line of the start of the node
+     */
+    line: number;
+    /**
+     * the column of the start of the node
+     */
+    column: number;
+    /**
+     * the state of the node: a dropped node is `malformed`, `unparsed`, `invalid`, `disallowed` or `unknown` (the first
+     * of its states, in this order). a node that is kept is `validationFailed`
+     */
+    reason: "malformed" | "unparsed" | "invalid" | "disallowed" | "unknown" | "validationFailed";
 }
 
 /**
@@ -10700,209 +11138,6 @@ declare const resolve: (url: string, currentDirectory?: string, cwd?: string) =>
 };
 
 /**
- * validation context
- */
-interface ValidationContext {
-    /**
-     * arena the tokens are allocated in
-     */
-    arena: AstArena;
-    /**
-     * the tokens
-     */
-    tokens: Token[];
-    /**
-     * current index
-     */
-    index: number;
-
-    /**
-     * return the next token without consuming the current one
-     * @param offset
-     */
-    peek(offset?: number): Token | null;
-
-    /**
-     * return a range of tokens.
-     * @param close
-     * @param counter
-     */
-    peekRange(close?: EnumToken, counter?: number): Token[];
-
-    /**
-     * return the current token that is not consumed yet
-     */
-    current(): Token | null;
-
-    /**
-     * consume the current token and move to the next
-     */
-    next(): Token | null;
-
-    /**
-     * return tokens that are not consumed
-     */
-    getRemainingTokens(): Token[];
-    /**
-     *
-     */
-    // last(): Token | null;
-
-    /**
-     * clone the validation context
-     */
-    slice(): ValidationContext;
-
-    /**
-     * consume all tokens up to the specified token
-     * @param token
-     */
-    update(token: Token | null | undefined): ValidationContext;
-
-    /**
-     * returns true if all tokens are consumed. returns false otherwise
-     */
-    done(): boolean;
-
-    /**
-     * consume all remaining tokens
-     */
-    end(): ValidationContext;
-}
-
-/**
- * Validation syntax
- * @internal
- */
-export declare interface ValidationSyntaxNode {
-    /**
-     * webref syntax
-     */
-    syntax: string;
-    /**
-     * name of the standard property whose syntax is used: the vendor prefixed legacy name aliases of webref
-     * (`-webkit-align-content` is an alias of `align-content`). an alias has no other key
-     */
-    alias?: string;
-    /**
-     * validation tokens
-     */
-    ast?: ValidationToken[];
-    /**
-     * descriptors
-     */
-    descriptors?: Record<string, Record<string, string>>;
-}
-
-/**
- * Validation selector options
- * @internal
- */
-interface ValidationSelectorOptions extends ValidationOptions {
-    /**
-     * nested selector
-     */
-    nestedSelector?: boolean;
-}
-
-/**
- * Validation media feature
- * @internal
- */
-export declare interface ValidationMediaFeature {
-    /**
-     * media feature type
-     */
-    type: MediaFeatureType;
-    /**
-     * media feature status
-     */
-    status?: string;
-    /**
-     * media feature category
-     */
-    category: string;
-    /**
-     * media feature values
-     */
-    values?: Array<string> | Array<number>;
-    /**
-     * the range of the value of a numeric media feature, the bounds are included. `max` is optional: there is no upper
-     * bound. the bounds of a length are in `px`, the bounds of a resolution are in `dppx`.
-     *
-     * the range applies to a value the feature is equal to: `(horizontal-viewport-segments: 0)` is invalid with
-     * `{"min": 1}`. the value a feature is compared to is not restricted: `(horizontal-viewport-segments > 0)` is valid
-     */
-    range?: MediaFeatureRange;
-}
-
-/**
- * the range of the value of a numeric media feature, see {@link ValidationMediaFeature.range}
- * @internal
- */
-export declare interface MediaFeatureRange {
-    /**
-     * the minimum value, included
-     */
-    min: number;
-    /**
-     * the maximum value, included
-     */
-    max?: number;
-}
-
-/**
- * Validation configuration
- * @internal
- */
-export declare type ValidationConfiguration = Record<
-    ValidationSyntaxGroupEnum,
-    ValidationSyntaxNode | Record<string, string[]> | Record<string, ValidationMediaFeature>
->;
-
-/**
- * Validation result
- * @internal
- */
-interface ValidationResult {
-    /**
-     * validation result
-     */
-    valid: boolean;
-    /**
-     * node
-     */
-    node: AstNode | Token | null;
-    /**
-     * syntax
-     */
-    syntax: ValidationToken | string | null;
-    /**
-     * error
-     */
-    error: string;
-    /**
-     * cycle
-     */
-    cycle?: boolean;
-}
-
-/**
- * Validation syntax result
- * @internal
- */
-interface ValidationSyntaxResult extends ValidationResult {
-    /**
-     * syntax
-     */
-    syntax: ValidationToken | string | null;
-    /**
-     * context
-     */
-    context: ValidationContext | Token[];
-}
-
-/**
  * Apply minification rules to the ast tree
  * @param arena
  * @param ast
@@ -11005,6 +11240,11 @@ interface ParseStringOptions {
      * parse the identifiers and the color functions as colors. the default is `true`
      */
     parseColor?: boolean;
+    /**
+     * do not close the functions and the parentheses that are open at the end of the input: by default, the end of
+     * the input closes them, like the end of a stylesheet (`rgb(1 2 3` is `rgb(1 2 3)`). see {@link ParserOptions.strict}
+     */
+    strict?: boolean;
 }
 /**
  * the tokens parsed by {@link parseString}
@@ -11199,16 +11439,668 @@ declare function isHDR1ColorClose(arena: AstArena, color1: Token, color2: Token,
 declare function parseSyntax(syntax: string): ValidationToken[];
 
 /**
+ * the result of {@link matchSyntax} and {@link matchDeclaration}
+ */
+interface MatchResult {
+    /**
+     * true if the value matches the syntax
+     */
+    valid: boolean;
+    /**
+     * the errors of the match: why the value does not match. empty when the value is valid
+     */
+    errors: ErrorDescription[];
+    /**
+     * the arena of the tokens: the arena that was given, or a new arena when the value is a string. a string is parsed in
+     * a new arena that is returned here: the parse does not grow an arena of the caller, the arena is released with the
+     * result
+     */
+    arena: AstArena;
+    /**
+     * the tokens that were matched, in {@link arena}
+     */
+    tokens: Token[];
+    /**
+     * the syntaxes that matched the tokens, see {@link AstArena.getTrace}: the trace is always captured. null when the
+     * value is invalid, for a selector and an at-rule, and when the syntax cannot be traced: a syntax
+     * that is not a type, a declaration or a function (`<length> <color>?`), a value that contains `var()` or a custom
+     * function. when the value of a type cannot be traced in detail, the trace is the type alone
+     */
+    trace: ValidationTraceEntry[] | null;
+}
+/**
+ * the result of {@link matchDeclaration}
+ */
+interface DeclarationMatchResult extends MatchResult {
+    /**
+     * the declaration that was matched, in {@link MatchResult.arena}
+     */
+    declaration: AstNode;
+}
+/**
+ * the result of {@link matchSelector}
+ */
+interface RuleMatchResult extends MatchResult {
+    /**
+     * the rule that was parsed, in {@link MatchResult.arena}. null when the parser dropped it: the selector is not
+     * valid, see {@link MatchResult.errors}
+     */
+    rule: AstNode | null;
+}
+/**
+ * the result of {@link matchAtRule}
+ */
+interface AtRuleMatchResult extends MatchResult {
+    /**
+     * the at-rule that was parsed, in {@link MatchResult.arena}. null when the parser dropped it: the prelude is not
+     * valid, see {@link MatchResult.errors}
+     */
+    atRule: AstNode | null;
+}
+/**
+ * the options of {@link validateSyntax}
+ */
+interface ValidateSyntaxOptions {
+    /**
+     * capture the validation trace of the valid declarations, read it with `arena.getTrace(id)` and in
+     * {@link MatchResult.trace}. false by default
+     */
+    trace?: boolean;
+    /**
+     * validate the children of a stylesheet, a rule or an at-rule too: the declarations, the rules and the at-rules
+     * they contain, at any depth. false by default: only the node is validated
+     */
+    recursive?: boolean;
+}
+/**
+ * the result of {@link validateSyntax}
+ */
+interface SyntaxValidationResult extends MatchResult {
+    /**
+     * the node that was validated: the declaration, the rule or the at-rule
+     */
+    node: AstNode;
+    /**
+     * the nodes that are not valid: the node, and its children when they are validated
+     * ({@link ValidateSyntaxOptions.recursive}). {@link MatchResult.valid} is true when it is empty
+     */
+    invalid: AstNode[];
+}
+/**
+ * a user media feature, see {@link defineMediaFeature}
+ */
+interface UserMediaFeature {
+    /**
+     * the type of its value: `MediaFeatureType.LengthType` (`"length"`), `MediaFeatureType.KeywordType`
+     * (`"keyword"`), ...
+     */
+    type: MediaFeatureType | `${MediaFeatureType}`;
+    /**
+     * the keywords of a keyword media feature: `["fast", "slow"]`. the values of a boolean media feature, `0` and `1`,
+     * are implied
+     */
+    values?: string[] | [0, 1] | [1, 0];
+    /**
+     * the range of the value of a numeric media feature, the bounds are included: a length in `px`, a resolution in
+     * `dppx`. it applies to a value the media feature is equal to (`(foo: 1px)`), not to a comparison (`(foo > 1px)`)
+     */
+    range?: {
+        /**
+         * the minimum value. no lower bound when it is omitted
+         */
+        min?: number;
+        /**
+         * the maximum value. no upper bound when it is omitted
+         */
+        max?: number;
+    };
+    /**
+     * define the `min-` and `max-` prefixed names of a media feature of a range type: `min-foo` and `max-foo`. true by
+     * default
+     */
+    prefixes?: boolean;
+}
+/**
+ * a user syntax, see {@link addUserSyntax}
+ */
+interface UserSyntax {
+    /**
+     * the syntax, in the [CSS value definition syntax](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax) used by mdn-data and @webref/css
+     */
+    syntax: string;
+}
+/**
+ * a user at-rule, see {@link addUserSyntax}
+ */
+interface UserAtRuleSyntax {
+    /**
+     * the syntax of the at-rule: `@name <prelude> { <declaration-list> }`. required for an at-rule that is not defined.
+     * the prelude of an at-rule that is defined is augmented: the user prelude is matched when the prelude does not
+     * match its syntax, its block is the block of the definition
+     */
+    syntax?: string;
+    /**
+     * the syntaxes of the descriptors, by name: a string, or an object like the descriptors of local-patch.json. a
+     * descriptor that is defined is augmented, the others are added
+     */
+    descriptors?: Record<string, string | UserSyntax>;
+}
+/**
+ * the user syntaxes, organized like the syntaxes of the library (src/data/validation.json): by group
+ * ({@link ValidationSyntaxGroupEnum}), then by name, with the keys of the json
+ *
+ * - {@link ValidationSyntaxGroupEnum.Declarations}: the declarations, by name: `width`, referenced as `<'width'>`
+ * - {@link ValidationSyntaxGroupEnum.Syntaxes}: the functions and the types, by name: `brand()` for `<brand()>`,
+ *   `color` for `<color>`
+ * - {@link ValidationSyntaxGroupEnum.Types}: the types, by name: `color` for `<color>`
+ * - {@link ValidationSyntaxGroupEnum.Selectors}: the pseudo classes and the pseudo elements: `:name`, `::name`,
+ *   `:name()`
+ * - {@link ValidationSyntaxGroupEnum.AtRules}: the at-rules, by name: `@name`
+ */
+interface UserSyntaxes {
+    /**
+     * the declarations, by name: `width`, referenced as `<'width'>`
+     */
+    [ValidationSyntaxGroupEnum.Declarations]?: Record<string, UserSyntax>;
+    /**
+     * the functions and the types, by name: `brand()` for `<brand()>`, `color` for `<color>`
+     */
+    [ValidationSyntaxGroupEnum.Syntaxes]?: Record<string, UserSyntax>;
+    /**
+     * the types, by name: `color` for `<color>`
+     */
+    [ValidationSyntaxGroupEnum.Types]?: Record<string, UserSyntax>;
+    /**
+     * the pseudo classes, the pseudo elements and the pseudo functions: `:name`, `::name`, `:name()`
+     */
+    [ValidationSyntaxGroupEnum.Selectors]?: Record<string, UserSyntax>;
+    /**
+     * the at-rules, by name: `@name`
+     */
+    [ValidationSyntaxGroupEnum.AtRules]?: Record<string, UserAtRuleSyntax>;
+}
+/**
+ * the names of user syntaxes, by group, see {@link removeUserSyntax}
+ */
+interface UserSyntaxNames {
+    /**
+     * the declarations: `width`
+     */
+    [ValidationSyntaxGroupEnum.Declarations]?: string[];
+    /**
+     * the functions and the types: `brand()`, `color`
+     */
+    [ValidationSyntaxGroupEnum.Syntaxes]?: string[];
+    /**
+     * the types: `color`
+     */
+    [ValidationSyntaxGroupEnum.Types]?: string[];
+    /**
+     * the pseudo classes, the pseudo elements and the pseudo functions: `:name`, `::name`, `:name()`
+     */
+    [ValidationSyntaxGroupEnum.Selectors]?: string[];
+    /**
+     * the at-rules: all their user syntaxes are removed. or the user descriptors to remove, by at-rule name
+     */
+    [ValidationSyntaxGroupEnum.AtRules]?: string[] | Record<string, string[]>;
+}
+
+/**
+ * Match a css value against a syntax: a type (`<color>`), a declaration (`<'border'>`), a function (`<rgb()>`) or any
+ * syntax of the [CSS value definition syntax](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax) used by mdn-data and @webref/css
+ * (`<length> <color>?`, `[ left | right ] || <length>`).
+ *
+ * ```ts
+ * import {matchSyntax} from '@tbela99/css-parser';
+ *
+ * console.log(matchSyntax('<color>', 'color-mix(in oklch, blue, lime)').valid); // true
+ * console.log(matchSyntax('<length>{2}', '1px').errors); // why 1px is not valid
+ * ```
+ *
+ * @param syntax the syntax
+ * @param value the css value. a function that is open at the end of the value is closed: `rgb(1 2 3` is `rgb(1 2 3)`
+ * @param strict reject the malformed value: a function that is open at the end of the value is not closed. false by
+ * default
+ * @throws TypeError when the syntax references a type or a declaration that is not defined: `<width>`, `<'widht'>`
+ */
+declare function matchSyntax(syntax: string, value: string, strict?: boolean): MatchResult;
+/**
+ * Match a node of an arena against a syntax: the value of a declaration, or a token.
+ *
+ * ```ts
+ * import {parse, matchSyntax} from '@tbela99/css-parser';
+ *
+ * const {arena, ast} = await parse(`
+ * .a {
+ *     color: red;
+ *     width: 10px;
+ * }`);
+ * const color = arena.firstChild[arena.firstChild[ast]];
+ *
+ * console.log(matchSyntax('<color>', arena, color).valid); // true
+ * console.log(matchSyntax('<length>', arena, arena.firstToken[color]).valid); // false
+ * ```
+ *
+ * @param syntax the syntax
+ * @param arena the arena of the node
+ * @param id a declaration (its value is matched) or a token
+ * @throws TypeError when the syntax references a type or a declaration that is not defined: `<width>`, `<'widht'>`
+ */
+declare function matchSyntax(syntax: string, arena: AstArena, id: number): MatchResult;
+/**
+ * Test whether a css value matches a syntax, see {@link matchSyntax}.
+ *
+ * ```ts
+ * import {isType} from '@tbela99/css-parser';
+ *
+ * console.log(isType('<color>', 'oklch(60% 0.2 250)')); // true
+ * console.log(isType('<length-percentage>', 'auto')); // false
+ * ```
+ *
+ * @param syntax the syntax
+ * @param value the css value
+ * @param strict reject the malformed value, see {@link matchSyntax}. false by default
+ * @throws TypeError when the syntax references a type or a declaration that is not defined: `<width>`, `<'widht'>`
+ */
+declare function isType(syntax: string, value: string, strict?: boolean): boolean;
+/**
+ * Test whether a node of an arena matches a syntax: the value of a declaration, or a token. use it in a visitor to
+ * check a value before it is changed.
+ *
+ * ```ts
+ * import {transform, isType} from '@tbela99/css-parser';
+ *
+ * const css = `
+ * .a {
+ *     color: red;
+ *     width: 10px;
+ * }`;
+ *
+ * const result = await transform(css, {
+ *     visitor: {
+ *         Declaration(arena, id) {
+ *             if (isType('<color>', arena, id)) {
+ *                 // the value is a color
+ *             }
+ *         },
+ *     },
+ * });
+ * ```
+ *
+ * @param syntax the syntax
+ * @param arena the arena of the node
+ * @param id a declaration (its value is tested) or a token
+ * @throws TypeError when the syntax references a type or a declaration that is not defined: `<width>`, `<'widht'>`
+ */
+declare function isType(syntax: string, arena: AstArena, id: number): boolean;
+
+/**
+ * Validate a declaration: a name and its value, in a rule (by default) or in an at-rule. the value is matched
+ * against the syntax of the declaration, or of the descriptor of the at-rule.
+ *
+ * ```ts
+ * import {matchDeclaration} from '@tbela99/css-parser';
+ *
+ * // a descriptor of @font-face
+ * console.log(matchDeclaration('src', 'url("a.woff2") format("woff2")', '@font-face').valid); // true
+ * // not a declaration of a rule
+ * console.log(matchDeclaration('src', 'url("a.woff2")').valid); // false
+ * ```
+ *
+ * @param name the name of the declaration or of the descriptor
+ * @param value its value. it is the end of the input: a function that is open at its end is closed, `rgb(1 2 3` is
+ * `rgb(1 2 3)`
+ * @param parent the rule or the at-rule that contains the declaration: a selector (`.a`, the default) or an at-rule
+ * and its prelude (`@font-face`, `@page :first`)
+ * @param strict reject the malformed value: a function that is open at its end is not closed. false by default
+ * @throws TypeError when the name is not an identifier, or when the value is not one declaration value: it contains
+ * `;`, `{` or `}`
+ */
+declare function matchDeclaration(name: string, value: string, parent?: string, strict?: boolean): DeclarationMatchResult;
+/**
+ * Validate a declaration of an arena: its value is matched against the syntax of the declaration, or of the descriptor of
+ * the at-rule that contains it. the declaration is not changed: its state and its errors are the ones of the parse.
+ * `validateSyntax()` validates it and updates it.
+ *
+ * ```ts
+ * import {parse, matchDeclaration} from '@tbela99/css-parser';
+ *
+ * const {arena, ast} = await parse(`
+ * .a {
+ *     width: 10px;
+ * }`);
+ * const width = arena.firstChild[arena.firstChild[ast]];
+ *
+ * console.log(matchDeclaration(arena, width).valid); // true
+ * ```
+ *
+ * @param arena the arena of the declaration
+ * @param id the declaration
+ */
+declare function matchDeclaration(arena: AstArena, id: AstNode): DeclarationMatchResult;
+
+/**
+ * Validate a selector: it is parsed as a rule, in a new arena that is returned in the result. the parser does not drop
+ * or change the rule: it is not minified and the empty rule is kept.
+ *
+ * the text may contain the block of the rule: `.a {}`. when it contains no `;`, `{` or `}`, an empty block is implied:
+ * `.a` is `.a {}`. it is parsed with the error recovery of css, like a stylesheet: the end of the input closes the block
+ * (`.a {` is `.a {}`). in strict mode, the input is not patched: the input that needs the error recovery is not valid
+ *
+ * ```ts
+ * import {matchSelector} from '@tbela99/css-parser';
+ *
+ * console.log(matchSelector(`
+ * .nav > li:hover,
+ * .nav > li:focus-within`).valid); // true
+ *
+ * // not a valid argument
+ * console.log(matchSelector(`a:not()`).valid); // false
+ * // an unknown pseudo-class
+ * console.log(matchSelector(`a:foo`).errors[0].message); // 'unknown pseudo-class'
+ *
+ * // the error recovery: the end of the input closes the block
+ * console.log(matchSelector(`.a {`).valid); // true
+ * console.log(matchSelector(`.a {`, true).valid); // false
+ * // the implied block is in the parentheses that are open: there is no block
+ * console.log(matchSelector(`:is(.a, .b`).valid); // false
+ * console.log(matchSelector(`:is(.a, .b) {`).valid); // true
+ * ```
+ *
+ * @param selector the selector, a selector list included, with or without its block
+ * @param strict reject the input that needs the error recovery. false by default
+ */
+declare function matchSelector(selector: string, strict?: boolean): RuleMatchResult;
+/**
+ * Validate an at-rule: its name and its prelude. it is parsed in a new arena that is returned in the result. the parser
+ * does not drop or change the at-rule: it is not minified and the empty block is kept.
+ *
+ * the prelude may end the at-rule: `print {}`, `url(a.css);`. when it contains no `;`, `{` or `}`, the end is implied by
+ * the syntax of the at-rule: an empty block when the at-rule has a block (`@media`), a `;` when it has none (`@import`),
+ * when its block is optional (`@apply`) and when the at-rule is unknown (`@foo bar` is `@foo bar;`). it is parsed with the error recovery of css:
+ * the end of the input closes the block (`print {` is `print {}`). in strict mode, the input is not patched: the input
+ * that needs the error recovery is not valid
+ *
+ * ```ts
+ * import {matchAtRule} from '@tbela99/css-parser';
+ *
+ * console.log(matchAtRule(`media`, `
+ * screen and (width > 600px),
+ * print`).valid); // true
+ *
+ * // `@import` is a statement
+ * console.log(matchAtRule(`@import`, `url(a.css) layer(base)`).valid); // true
+ *
+ * // not a media feature
+ * console.log(matchAtRule(`media`, `(widht > 600px)`).valid); // false
+ * // an unknown at-rule
+ * console.log(matchAtRule(`foo`, `bar`).errors[0].message); // 'unknown at-rule'
+ *
+ * // `@media` has a block
+ * console.log(matchAtRule(`media`, `print;`).valid); // false
+ * console.log(matchAtRule(`media`, `print {`).valid); // true
+ * console.log(matchAtRule(`media`, `print {`, true).valid); // false
+ * ```
+ *
+ * @param name the name of the at-rule, with or without `@`
+ * @param prelude the prelude of the at-rule, with or without its end, empty when it has none (`@font-face`)
+ * @param strict reject the input that needs the error recovery. false by default
+ * @throws TypeError when the name is not an identifier
+ */
+declare function matchAtRule(name: string, prelude?: string, strict?: boolean): AtRuleMatchResult;
+
+/**
+ * Validate a node of an arena again, and update it: its state, its errors and, on request, the validation trace of a
+ * declaration. the other flags of the node, like `!important`, are kept. the stylesheet is not parsed again and the
+ * node is not dropped when it is not valid.
+ *
+ * - a declaration: its value is matched against the syntax of the declaration, or of the descriptor of its at-rule
+ * - a rule: its selector, in the context of the rules and the at-rules that contain it (`& .b` in a rule, `from` in
+ *   `@keyframes`)
+ * - an at-rule: its name and its prelude, in the context of the nodes that contain it
+ * - a stylesheet: nothing, its children are validated with {@link ValidateSyntaxOptions.recursive}
+ *
+ * the children of a rule or an at-rule are not validated, unless {@link ValidateSyntaxOptions.recursive} is true.
+ * the selector of a rule and the name and the prelude of an at-rule are validated as they are rendered: the strings of
+ * the node (`arena.getSelector()`, `arena.getName()` and `arena.getValue()`).
+ *
+ * the parser resets the validation of a declaration that a visitor alters (its name, its value or its `!important`):
+ * its state is {@link EnumAstNodeStatus.Unvalidated}, it has no errors and no trace. call this function to validate it.
+ * a declaration that a visitor creates or parses keeps the state that its parse or its creator set. when the
+ * stylesheet is minified, the removal of the duplicate declarations validates the unvalidated declarations it compares,
+ * without a trace.
+ *
+ * - a valid node is {@link EnumAstNodeStatus.Validated}. the trace of a valid declaration is captured with
+ *   {@link ValidateSyntaxOptions.trace}, see {@link AstArena.getTrace}
+ * - a node that does not match its syntax is {@link EnumAstNodeStatus.ValidationFailed}
+ * - a declaration that has no syntax, an unknown pseudo-class and an unknown at-rule are
+ *   {@link EnumAstNodeStatus.Unknown}
+ * - a custom property accepts any value: it is {@link EnumAstNodeStatus.Unvalidated}
+ *
+ * ```ts
+ * import {parse, validateSyntax, EnumAstNodeStatus, EnumToken} from '@tbela99/css-parser';
+ *
+ * const {arena, ast} = await parse(`
+ * .a {
+ *     color: red;
+ * }`, {
+ *     validation: true,
+ *     minify: false,
+ *     visitor: {
+ *         Declaration: {
+ *             // the value is changed: the declaration is unvalidated
+ *             color: (arena, node) => arena.setTokens(node, arena.createToken(EnumToken.IdenTokenType, 'auto')),
+ *         },
+ *     },
+ * });
+ * const rule = arena.firstChild[ast];
+ * const color = arena.firstChild[rule];
+ *
+ * console.log((arena.flags[color] & EnumAstNodeStatus.Unvalidated) !== 0); // true
+ * console.log(validateSyntax(arena, color).valid); // false
+ * console.log((arena.flags[color] & EnumAstNodeStatus.ValidationFailed) !== 0); // true
+ *
+ * // the selector of the rule only
+ * console.log(validateSyntax(arena, rule).valid); // true
+ * // the rule and its declarations
+ * console.log(validateSyntax(arena, rule, {recursive: true}).invalid); // [color]
+ * ```
+ *
+ * @param arena the arena of the node
+ * @param id a declaration, a rule, an at-rule or a stylesheet, or a token of one of them
+ * @param options the trace of the declarations and the validation of the children
+ * @returns the result of the validation of the node, and of its children when they are validated
+ * @throws TypeError when the id is not a node or a token of a node
+ */
+declare function validateSyntax(arena: AstArena, id: AstNode, options?: ValidateSyntaxOptions): SyntaxValidationResult;
+
+/**
+ * Add user syntaxes to the syntaxes that validate the stylesheets: declarations, functions, types, pseudo classes,
+ * pseudo elements and at-rules. the syntaxes are organized like the syntaxes of the library (see {@link UserSyntaxes}).
+ *
+ * the syntaxes of the library are augmented, never replaced, like the syntaxes of scripts/local-patch.json: they are
+ * always matched first, the user syntaxes are matched when they do not match. the values they match are validated, and
+ * minified, as before:
+ *
+ * - a name that is not defined gets the user syntax: a declaration, a type, a function, a pseudo class or an at-rule
+ * - a declaration, a type, a function or a pseudo function that is defined is augmented. every syntax that references it
+ *   accepts its user syntax: a keyword added to the type `bg-position` (`ValidationSyntaxGroupEnum.Syntaxes`) is
+ *   accepted by `background-position` and `background`, a keyword added to the declaration `background-position` is
+ *   accepted by `background-position` only
+ * - the prelude and the descriptors of an at-rule that is defined are augmented, the other descriptors are added. the
+ *   preludes that the parser validates itself (`@media`, `@supports`, `@import`, ...) cannot be augmented
+ * - a name added again with another syntax is augmented again. a syntax that is already added is not added again
+ *
+ * the syntaxes are global: they apply to every parse and every match that follows. the values that the syntaxes of the
+ * library match are validated as fast as before.
+ *
+ * ```ts
+ * import {addUserSyntax, matchDeclaration, transform, ValidationSyntaxGroupEnum} from '@tbela99/css-parser';
+ *
+ * addUserSyntax({
+ *     [ValidationSyntaxGroupEnum.Syntaxes]: {
+ *         // a new function
+ *         'brand()': {syntax: 'brand( <integer [1,9]> )'},
+ *         // accepted where a color is
+ *         'color': {syntax: '<brand()>'},
+ *         // a new keyword of background-position and background
+ *         'bg-position': {syntax: 'middle'}
+ *     },
+ *     [ValidationSyntaxGroupEnum.Declarations]: {
+ *         // a new declaration
+ *         'tint': {syntax: 'none | <color>'}
+ *     },
+ *     [ValidationSyntaxGroupEnum.AtRules]: {
+ *         '@font-face': {descriptors: {'brand-weight': '<integer>'}}
+ *     }
+ * });
+ *
+ * console.debug(matchDeclaration('border', '1px solid brand(3)').valid); // true
+ * console.debug(matchDeclaration('tint', 'red').valid); // true
+ *
+ * const css = `
+ * .a {
+ *     tint: brand(3);
+ *     border-color: brand(12);
+ * }`;
+ *
+ * const result = await transform(css, {validation: true});
+ * // the error of border-color: brand(12) is reported
+ * ```
+ *
+ * @param syntaxes the user syntaxes, by group and by name
+ * @throws TypeError if a group, a name or a syntax is not valid, or if a syntax cannot be augmented (a pseudo class
+ * or a pseudo element that is defined, the prelude of `@media`, ...). no syntax is added then
+ */
+declare function addUserSyntax(syntaxes: UserSyntaxes): void;
+/**
+ * Modify user syntaxes (see {@link addUserSyntax}): the user syntaxes of the names that are given are replaced, the
+ * syntaxes of the library are not changed. for an at-rule, its user prelude is replaced if a syntax is given, and the
+ * user descriptors that are given are replaced: its other user descriptors are kept.
+ *
+ * ```ts
+ * import {addUserSyntax, setUserSyntax, ValidationSyntaxGroupEnum} from '@tbela99/css-parser';
+ *
+ * addUserSyntax({[ValidationSyntaxGroupEnum.Declarations]: {'tint': {syntax: 'none | <color>'}}});
+ * // tint accepts auto | <color>: none is no longer valid
+ * setUserSyntax({[ValidationSyntaxGroupEnum.Declarations]: {'tint': {syntax: 'auto | <color>'}}});
+ * ```
+ *
+ * @param syntaxes the user syntaxes, by group and by name
+ * @throws TypeError like {@link addUserSyntax}. no syntax is changed then
+ */
+declare function setUserSyntax(syntaxes: UserSyntaxes): void;
+/**
+ * Remove user syntaxes (see {@link addUserSyntax}): the syntaxes of the library are not changed. a name that has no
+ * user syntax is ignored.
+ *
+ * ```ts
+ * import {removeUserSyntax, ValidationSyntaxGroupEnum} from '@tbela99/css-parser';
+ *
+ * removeUserSyntax({
+ *     [ValidationSyntaxGroupEnum.Declarations]: ['tint'],
+ *     // the user syntax of the type: the syntax of the library is kept
+ *     [ValidationSyntaxGroupEnum.Syntaxes]: ['color'],
+ *     // a user descriptor of @font-face
+ *     [ValidationSyntaxGroupEnum.AtRules]: {'@font-face': ['brand-weight']}
+ * });
+ * ```
+ *
+ * @param names the names, by group
+ * @returns the number of user syntaxes that were removed
+ * @throws TypeError if a group is not supported
+ */
+declare function removeUserSyntax(names: UserSyntaxNames): number;
+/**
+ * Remove all the user syntaxes and all the user media features (see {@link addUserSyntax} and `defineMediaFeature()`),
+ * and free what was computed from them: the validation uses the syntaxes and the media features of the library only.
+ * They are kept until they are removed otherwise: in a long-running process, call it when a task that defined them
+ * ends.
+ *
+ * ```ts
+ * import {addUserSyntax, clearUserSyntax, defineMediaFeature, MediaFeatureType, ValidationSyntaxGroupEnum} from '@tbela99/css-parser';
+ *
+ * addUserSyntax({[ValidationSyntaxGroupEnum.Declarations]: {'tint': {syntax: 'none | <color>'}}});
+ * defineMediaFeature(`foldable`, {type: MediaFeatureType.BooleanType});
+ *
+ * console.log(clearUserSyntax()); // 2
+ * console.log(clearUserSyntax()); // 0
+ * ```
+ *
+ * @returns the number of user syntaxes and user media features that were removed
+ */
+declare function clearUserSyntax(): number;
+
+/**
+ * Define a media feature, or augment a media feature of the library. the media features of the library are never
+ * changed:
+ *
+ * - a name that is not defined gets the definition: `(--x)` is a custom media query, a media feature has another name
+ * - a media feature that is defined keeps its definition, it is matched first. the user definition is matched when it
+ *   does not match: a keyword added to `scan` is valid, the keywords of `scan` are still valid
+ *
+ * a media feature of a range type (`length`, `integer`, `number`, `ratio`, `resolution`) is compared in a range context
+ * (`(foo > 1px)`), its `min-` and `max-` prefixed names are defined too (`(min-foo: 1px)`), unless `prefixes` is false.
+ * a name can be defined more than once: each definition is matched in turn. the definitions are global, they apply to
+ * the parses that follow
+ *
+ * ```ts
+ * import {defineMediaFeature, MediaFeatureType, transform} from '@tbela99/css-parser';
+ *
+ * // a new media feature, and its min-foldable-width and max-foldable-width names
+ * defineMediaFeature(`foldable-width`, {type: MediaFeatureType.LengthType, range: {min: 0}});
+ * // a keyword added to scan
+ * defineMediaFeature(`scan`, {type: MediaFeatureType.KeywordType, values: [`fast`]});
+ *
+ * const result = await transform(`
+ * @media (foldable-width >= 600px) and (scan: fast) {
+ *     .a {
+ *         color: red;
+ *     }
+ * }`, {validation: true});
+ *
+ * console.log(result.errors.length); // 0
+ * ```
+ *
+ * @param name the name of the media feature, without the parentheses
+ * @param feature its type, its keywords and its range
+ * @throws TypeError when the name is not an identifier or is a custom media query (`--name`), or when the definition is
+ * not valid: an unknown type, a keyword feature without keywords, a range of a type that is not numeric
+ */
+declare function defineMediaFeature(name: string, feature: UserMediaFeature): void;
+/**
+ * Remove the user definitions of a media feature, see {@link defineMediaFeature}: the `min-` and `max-` prefixed names
+ * it defined are removed too. the media features of the library are not removed: a media feature that was augmented
+ * keeps its definition
+ *
+ * ```ts
+ * import {defineMediaFeature, removeMediaFeature, MediaFeatureType} from '@tbela99/css-parser';
+ *
+ * defineMediaFeature(`foldable-width`, {type: MediaFeatureType.LengthType});
+ *
+ * console.log(removeMediaFeature(`foldable-width`)); // 1
+ * console.log(removeMediaFeature(`width`)); // 0: width is a media feature of the library
+ * ```
+ *
+ * @param name the name of the media feature
+ * @returns the number of user definitions of the name that are removed
+ */
+declare function removeMediaFeature(name: string): number;
+
+/**
  * Version number
  */
-declare const version = "2.7.0";
+declare const version = "2.8.0";
 
 /**
  * Load file or url
  * @param url
  * @param currentDirectory
  * @param responseType
- * @throws Error file not found
+ * @param userAgent the user agent of the request of a url, the user agent of the latest release of Firefox by
+ * default (`DEFAULT_USER_AGENT`)
+ * @throws Error file not found, or a url whose content type is not `text/css` or `text/plain` (`application/json` for
+ * `ResponseType.JSON`)
  *
  * ```ts
  * import {load, ResponseType} from '@tbela99/css-parser';
@@ -11220,7 +12112,7 @@ declare const version = "2.7.0";
 declare function load(url: string | {
     absolute: string;
     relative: string;
-}, currentDirectory?: string, responseType?: boolean | ResponseType): Promise<string | ArrayBuffer | ReadableStream<Uint8Array<ArrayBufferLike>>>;
+}, currentDirectory?: string, responseType?: boolean | ResponseType, userAgent?: string): Promise<string | ArrayBuffer | ReadableStream<Uint8Array<ArrayBufferLike>>>;
 /**
  * Render the ast tree
  * @param arena
@@ -11371,7 +12263,8 @@ declare function parse(stream: CssInput | ReadableStream<Uint8Array>, options?: 
  * Parse CSS
  * @param options
  *
- * @throws Error file not found
+ * @throws Error file not found, or a url whose content type is not `text/css` or `text/plain` (`application/json` for
+ * `ResponseType.JSON`)
  *
  * Parsing a file
  *
@@ -11557,5 +12450,5 @@ declare function transform(options: ParseInputFileOptions & TransformOptions): P
  */
 declare function bundle(input: string | string[] | ((ParseInputFileOptions | ParseInputStreamOptions) & TransformOptions), options?: TransformOptions): Promise<TransformResult>;
 
-export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, CircularImportError, ColorType, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, arenaColumns, bundle, convertColor, dirname, hdr1ColorDistance, hdrColorTypes, hdrConversionColorType, isHDR1ColorClose, isOkLabClose, load, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, render, renderValue, resolve, transform, transformSync, version };
-export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, CheckVisitorSyncTokenMap, CheckVisitorTokenMap, CodeUnits, CssInput, ExactKeys, MinifyOptions, ParseStringOptions, ParsedDeclarations, ParsedString, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, RemapUnitsType, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationValueRangeMatch };
+export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, CircularImportError, ColorType, DEFAULT_USER_AGENT, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, addUserSyntax, arenaColumns, bundle, clearUserSyntax, convertColor, defineMediaFeature, dirname, hdr1ColorDistance, hdrColorTypes, hdrConversionColorType, isHDR1ColorClose, isOkLabClose, isType, load, matchAtRule, matchDeclaration, matchSelector, matchSyntax, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, removeMediaFeature, removeUserSyntax, render, renderValue, resolve, setUserSyntax, transform, transformSync, validateSyntax, version };
+export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, AtRuleMatchResult, CheckVisitorSyncTokenMap, CheckVisitorTokenMap, CodeUnits, CssInput, DeclarationMatchResult, ExactKeys, MatchResult, MinifyOptions, ParseStringOptions, ParsedDeclarations, ParsedString, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, RemapUnitsType, RuleMatchResult, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, SyntaxValidationResult, UserAtRuleSyntax, UserMediaFeature, UserSyntax, UserSyntaxNames, UserSyntaxes, ValidateSyntaxOptions, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationTraceEntry, ValidationValueRangeMatch };

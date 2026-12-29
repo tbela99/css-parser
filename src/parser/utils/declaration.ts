@@ -31,7 +31,8 @@ import { aliasColorSpace, isHdrColor } from "../../syntax/color/utils/color-type
 import { StringFlag } from "../../ast/strings.ts";
 import { StructuralMemo } from "../../ast/cache.ts";
 import { getAtRuleSyntax, getParsedSyntax, ValidationSyntaxRule } from "../../validation/config.ts";
-import { matchDeclarationSyntax, trimArray, validationCache } from "../../validation/match.ts";
+import { matchDeclarationSyntax, takeValidationTrace, trimArray, validationCache } from "../../validation/match.ts";
+import type { ValidationTrace } from "../../validation/trace.ts";
 import type { ValidationCache } from "../../validation/match.ts";
 import type { ValidationMatch } from "../../validation/types.d.ts";
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "../../validation/parser/typedef.ts";
@@ -707,7 +708,7 @@ function createDeclarationNode(
  * @param isAtRule the declaration is in the block of an at-rule
  * @param parentNam the name of the at-rule
  */
-function getDeclarationSyntax(
+export function getDeclarationSyntax(
     arena: AstArena,
     nam: string,
     parent: AstNode | Token | null,
@@ -873,6 +874,35 @@ function isVendorPrefixed(arena: AstArena, token: Token): boolean {
 }
 
 /**
+ * the innermost parenthesis, bracket or function of a list of tokens that is not closed, 0 when they are balanced. a
+ * block (`{`) may be open: it is a token of the list
+ * @param arena
+ * @param tokens
+ */
+export function unclosedToken(arena: AstArena, tokens: Token[]): Token {
+    const dataTypes: Uint8Array = arena.dataTypes;
+    const open: Token[] = [];
+
+    for (let i = 0; i < tokens.length; i++) {
+        const type: EnumToken = dataTypes[tokens[i]];
+
+        if (type === EnumToken.StartParensTokenType || type === EnumToken.AttrStartTokenType || isFunctionDefType(type)) {
+            open.push(tokens[i]);
+        } else if (
+            open.length > 0 &&
+            (type === EnumToken.AttrEndTokenType
+                ? dataTypes[open[open.length - 1]] === EnumToken.AttrStartTokenType
+                : type === EnumToken.EndParensTokenType &&
+                  dataTypes[open[open.length - 1]] !== EnumToken.AttrStartTokenType)
+        ) {
+            open.pop();
+        }
+    }
+
+    return open.length > 0 ? open[open.length - 1] : 0;
+}
+
+/**
  * parse a declaration and validate its value
  */
 export function parseDeclaration(
@@ -943,8 +973,34 @@ export function parseDeclaration(
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
 
+        // a parenthesis, a bracket or a function is not closed when the statement ends: `.a:is(.b}`. the statement is
+        // malformed. the end of the input closes them, see parseNode()
+        const unclosed: Token = unclosedToken(arena, tokens);
+        let error: ErrorDescription | null = null;
+
+        if (unclosed !== 0) {
+            error = {
+                action: "drop",
+                message: "unbalanced token",
+                node: unclosed,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(unclosed))
+                location: [
+                    options.source!.file,
+                    ...options.source!.lineStarts.getOffsets(arena.getSpanStart(unclosed)),
+                ],
+            };
+
+            errors.push(error);
+        }
+
         // unparsed declaration: stored as a raw node
-        const node: AstNode = arena.createDeclaration(EnumToken.RawNodeTokenType, "", tokens, null, null);
+        const node: AstNode = arena.createDeclaration(
+            EnumToken.RawNodeTokenType,
+            "",
+            tokens,
+            error === null ? null : EnumAstNodeStatus.Invalid,
+            error === null ? null : [error],
+        );
 
         arena.copyLocation(node, name);
         return node;
@@ -1048,6 +1104,8 @@ export function parseDeclaration(
     let calcSubstitution: boolean = false;
 
     let result: ValidationMatch | null = null;
+    // the entries of the trace of the validation, see Features.TRACE_VALIDATION
+    let trace: ValidationTrace | null = null;
     let token: Token;
     let index: number;
     // the errors of the validation of the value: they are removed when the value is malformed, the malformed
@@ -1060,6 +1118,7 @@ export function parseDeclaration(
     if (syntaxRules != null && unknownUnit === 0) {
         const doNotValidate: boolean = options.validation === false;
         result = doNotValidate ? null : matchDeclarationSyntax(arena, syntaxRules, tokens, options);
+        trace = doNotValidate ? null : takeValidationTrace();
 
         if (doNotValidate || result != null) {
             success = doNotValidate || (result?.success as boolean);
@@ -1837,6 +1896,12 @@ export function parseDeclaration(
     }
 
     const node: AstDeclaration = createDeclarationNode(arena, name, tokens, state, result?.errors ?? null);
+
+    // the trace is shared with the declarations that have the same value: it is resolved with the tokens of the
+    // declaration when it is read
+    if (trace !== null && (state & EnumAstNodeStatus.Validated) !== 0) {
+        arena.setTrace(node, trace);
+    }
 
     // the flag is not a state: it is set on the node
     if (lowersHdrColor) {

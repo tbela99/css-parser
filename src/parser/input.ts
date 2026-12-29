@@ -379,6 +379,34 @@ export function getStreamSize(stream: object | null | undefined): number {
 }
 
 /**
+ * the user agent of the requests of the loader of node (`load()`): the user agent of the latest release of Firefox. the
+ * `userAgent` parser option replaces it
+ */
+export const DEFAULT_USER_AGENT: string = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0";
+
+/**
+ * check the content type of a response of the loader: a stylesheet is `text/css` or `text/plain`, a json file (a source
+ * map) is `application/json`, a `+json` type or `text/plain`. a response of another type (a html page that shows the
+ * file, an image, ...) or without a content type is rejected
+ * @param response
+ * @param json the response is read as json
+ * @throws Error the content type is not accepted
+ */
+export function checkContentType(response: Response, json: boolean): void {
+    const header: string | null = response.headers.get("content-type");
+    const type: string = (header ?? "").split(";", 1)[0].trim().toLowerCase();
+    const accepted: boolean =
+        type === "text/plain" ||
+        (json ? type === "application/json" || type.endsWith("+json") : type === "text/css");
+
+    if (!accepted) {
+        throw new Error(
+            `unsupported content type ${header == null ? "(none)" : `'${header}'`}: expected ${json ? "application/json or text/plain" : "text/css or text/plain"} ${response.url}`,
+        );
+    }
+}
+
+/**
  * the size of the body of a response: its content length, 0 when it is not known or when the body is compressed (the
  * content length is the size of the compressed body)
  * @param response

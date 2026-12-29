@@ -1,5 +1,47 @@
 # Changelog
 
+# v2.8.0
+
+This release adds nine features and fixes 4 bugs. new features include a syntax matcher allows users to extend supported syntaxes and media features at runtime, strict mode to reject malformed tokens instead of recovering them and validation of files retrieved using fetch().
+
+## Feature
+
+- [x] syntax matcher: `matchSyntax()`, `isType()` and `matchDeclaration()` validate a string or a node of an arena,
+  `matchSelector()` and `matchAtRule()` validate a selector and an at-rule
+- [x] `Features.TRACE_VALIDATION` records the syntaxes that matched a declaration value, `var()` and the other
+  substitution functions included, read with `arena.getTrace(id)`. the declarations that have the same value share
+  their trace
+- [x] `addUserSyntax()`, `setUserSyntax()` and `removeUserSyntax()` add, change and remove user syntaxes: declarations,
+  types, functions, selectors, at-rules and descriptors. the syntaxes of the library are augmented, never replaced, and
+  are matched first
+- [x] a declaration altered by a visitor is unvalidated, without a new parse: `validateSyntax(arena, id, options)`
+  validates a declaration, a rule or an at-rule again and updates its state and its errors, with the options `trace`
+  and `recursive`
+- [x] `defineMediaFeature()` and `removeMediaFeature()` add, augment and remove user media features. the media features
+  of the library are never changed
+- [x] `clearUserSyntax()` removes all the user syntaxes and the user media features, and frees what was computed from
+  them
+- [x] `strict` parser option: the input is not patched, the nodes that are still open at the end of the input are
+  dropped. the syntax matcher functions accept a `strict` argument
+- [x] parse stats: `dropped`, `invalid`, `unparsed`, `malformed` count the nodes dropped by the parser,
+  `validationFailed` the nodes that do not match their syntax and are kept. `droppedNodes` and `validationFailedNodes`
+  give the file and the location of each of them. the counters include the imports and the inputs, each input and
+  import has its own
+- [x] the url loader rejects a response whose content type is not `text/css` or `text/plain` (`application/json`,
+  `+json` or `text/plain` for the source maps). the `userAgent` option sets the user agent of the requests, node
+  sends `DEFAULT_USER_AGENT` (the latest Firefox) by default
+
+## Bug Fixes
+
+- [x] the end of the input closes the brackets and the blocks of a custom property value: `.a { --b: { c: d` is
+  `.a { --b: { c: d } }`
+- [x] a `;` or a `}` that ends a statement in which a parenthesis, a bracket or a function is open is a parse error:
+  the rule, the at-rule or the declaration is malformed. `@import "a" layer(x;}` was patched into
+  `@import "a" layer(x);`
+- [x] the validation of the expressions in parentheses of the math functions in a value that is not a declaration:
+  `calc((1px + 2em) * 3)`, `min(1px, (2px + 1px))`
+- [x] the stats of the inputs that follow the first one did not count the nodes of their statements (`nodesCount`)
+
 # v2.7.0
 
 This release adds five features, 1 performance improvement and fixes 9 bugs.

@@ -1,6 +1,6 @@
 {
   "name": "@tbela99/css-parser",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "publish": {
     "include": [
       "src",

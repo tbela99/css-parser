@@ -1,9 +1,10 @@
 import { config } from "./json.ts";
-import type { ValidationConfiguration, ValidationSyntaxNode } from "../@types/validation.d.ts";
+import type { ValidationConfiguration, ValidationMediaFeature, ValidationSyntaxNode } from "../@types/validation.d.ts";
 import type { ValidationBracketToken, ValidationToken } from "./parser/types.d.ts";
 import { parseSyntax, trimSyntaxArray } from "./parser/parse.ts";
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "./parser/typedef.ts";
 import { memoize } from "../parser/utils/cache.ts";
+import { builtinTypes } from "./compiled/builtins.ts";
 import { equalsIgnoreCase } from "../parser/utils/text.ts";
 import type { AstArena } from "../ast/arena.ts";
 import { StringDerived } from "../ast/strings.ts";
@@ -42,7 +43,38 @@ export interface ValidationSyntaxRule {
  * parsed syntaxes, by syntax node: the names that share a definition (`-webkit-transform` and `transform`, the aliases)
  * share the parsed syntax, and the validations cached by syntax (see `matchDeclarationSyntax()`)
  */
-const parsedSyntaxes = new WeakMap<object, ValidationToken[]>();
+let parsedSyntaxes = new WeakMap<object, ValidationToken[]>();
+
+/**
+ * the user syntaxes of the names that are not defined, by group and by name (see {@link addUserSyntaxes}): they are
+ * found like the definitions. an at-rule that is defined and gets user descriptors has a user node too: the definition
+ * with the user descriptors that are not defined
+ */
+const userNodes: Map<ValidationSyntaxGroupEnum, Map<string, ValidationSyntaxNode>> = new Map();
+
+/**
+ * the user syntaxes of the definitions, by definition node: a definition is matched first, its user syntaxes are
+ * matched when it does not match (see {@link userSyntax})
+ */
+const userExtensions: Map<object, string[]> = new Map();
+
+/**
+ * the parsed user syntaxes of the definitions, by definition node, see {@link userSyntax}
+ */
+let parsedExtensions: WeakMap<object, ValidationToken[]> = new WeakMap();
+
+/**
+ * the user nodes, see {@link userNodes}
+ */
+let userNodeSet: WeakSet<object> = new WeakSet();
+
+/**
+ * the number of user syntaxes: 0 unless `addUserSyntax()` was called. the code that matches the user syntaxes reads it
+ * first, the validation does not change otherwise
+ *
+ * @internal
+ */
+export let userSyntaxCount: number = 0;
 
 Object.freeze(config);
 
@@ -66,6 +98,32 @@ export function getSyntaxConfig(): ValidationConfiguration {
  * @param key
  */
 function lookupNode(group: ValidationSyntaxGroupEnum, key: string): ValidationSyntaxNode | null {
+    if (userSyntaxCount > 0) {
+        const node: ValidationSyntaxNode | undefined = userNodes.get(group)?.get(key);
+
+        if (node !== undefined) {
+            return node;
+        }
+    }
+
+    const definition: ValidationSyntaxNode | null = lookupDefinition(group, key);
+
+    if (definition !== null || userSyntaxCount === 0) {
+        return definition;
+    }
+
+    // a user type is found like a type: in the syntaxes group, then in the types group
+    return group === ValidationSyntaxGroupEnum.Syntaxes
+        ? (userNodes.get(ValidationSyntaxGroupEnum.Types)?.get(key) ?? null)
+        : null;
+}
+
+/**
+ * find a syntax definition of validation.json in a group, see {@link lookupNode}
+ * @param group
+ * @param key
+ */
+function lookupDefinition(group: ValidationSyntaxGroupEnum, key: string): ValidationSyntaxNode | null {
     const groups = config as unknown as Record<string, Record<string, ValidationSyntaxNode> | undefined>;
 
     if (groups[group]?.[key] != null) {
@@ -94,14 +152,15 @@ function lookupNode(group: ValidationSyntaxGroupEnum, key: string): ValidationSy
 }
 
 /**
- * true if a type or a function syntax is defined
+ * true if a type or a function syntax is defined: in the validation data, by a user syntax, or in the code of the
+ * validation (see `builtinTypes`, compiled/builtins.ts)
  * @param key the type name without the angle brackets, or the function name followed by `()`
  */
 export function hasSyntax(key: string): boolean {
     let defined: boolean | undefined = definedSyntaxes.get(key);
 
     if (defined === undefined) {
-        defined = lookupNode(ValidationSyntaxGroupEnum.Syntaxes, key) != null;
+        defined = builtinTypes.has(key) || lookupNode(ValidationSyntaxGroupEnum.Syntaxes, key) != null;
         definedSyntaxes.set(key, defined);
     }
 
@@ -177,7 +236,7 @@ export const getParsedSyntax = memoize((group: ValidationSyntaxGroupEnum, key: s
 /**
  * the definition node of a parsed syntax, see {@link syntaxKey}
  */
-const syntaxNodes = new WeakMap<ValidationToken[], object>();
+let syntaxNodes = new WeakMap<ValidationToken[], object>();
 
 /**
  * the key of the definitions that are compiled (`group/name`, see scripts/compile-syntax.ts), by definition node
@@ -213,6 +272,491 @@ export function syntaxKey(syntaxes: ValidationToken[]): string | null {
     }
 
     return nodeKeys.get(node) ?? null;
+}
+
+/**
+ * a user syntax of a group, see {@link addUserSyntaxes}
+ *
+ * @internal
+ */
+export interface UserDefinition {
+    /**
+     * the group of the syntax
+     */
+    group: ValidationSyntaxGroupEnum;
+    /**
+     * the name of the syntax in the group: `width`, `color`, `brand()`, `@theme`
+     */
+    key: string;
+    /**
+     * the syntax, and the descriptors of an at-rule
+     */
+    node: ValidationSyntaxNode;
+}
+
+/**
+ * true if a name is defined in a group, without the user syntaxes: the vendor prefix of the name is not ignored
+ * @param group
+ * @param key
+ *
+ * @internal
+ */
+export function isDefined(group: ValidationSyntaxGroupEnum, key: string): boolean {
+    return (
+        lookupDefinition(group, key) != null ||
+        (group === ValidationSyntaxGroupEnum.Syntaxes && lookupDefinition(ValidationSyntaxGroupEnum.Types, key) != null) ||
+        (group === ValidationSyntaxGroupEnum.Types && lookupDefinition(ValidationSyntaxGroupEnum.Syntaxes, key) != null)
+    );
+}
+
+/**
+ * the user syntaxes, in the order they were added: the user nodes, the extensions, the preludes and the descriptors are
+ * built from them (see {@link applyUserSyntaxes}). a user syntax is removed or replaced by building them again
+ */
+let userDefinitions: UserDefinition[] = [];
+
+/**
+ * add user syntaxes. the definitions are never replaced:
+ *
+ * - a name that is not defined gets the user syntax: it is found like a definition
+ * - a declaration, a type, a function or a pseudo function that is defined keeps its definition. the user syntax is
+ *   matched when the definition does not match (see {@link userSyntax})
+ * - the prelude and the descriptors of an at-rule that is defined are augmented, the other descriptors are added
+ *
+ * a definition that is already added (the same group, the same name and the same syntax) is not added again. the
+ * parsed syntaxes are forgotten: the syntaxes that reference the names find the user syntaxes
+ * @param definitions checked by the caller (see `addUserSyntax()`)
+ * @returns the number of definitions that are added
+ *
+ * @internal
+ */
+export function addUserSyntaxes(definitions: UserDefinition[]): number {
+    const added: UserDefinition[] = [];
+
+    for (const definition of definitions) {
+        const key: string = definitionKey(definition);
+
+        if (!userDefinitions.some((user) => definitionKey(user) === key) && !added.some((user) => definitionKey(user) === key)) {
+            added.push(definition);
+        }
+    }
+
+    if (added.length > 0) {
+        userDefinitions = [...userDefinitions, ...added];
+        applyUserSyntaxes();
+    }
+
+    return added.length;
+}
+
+/**
+ * the identity of a user definition: its group, its name and its node, the keys of the objects in order. the types
+ * are found in the syntaxes group, see {@link sameGroup}
+ * @param definition
+ */
+function definitionKey(definition: UserDefinition): string {
+    const group: string =
+        definition.group === ValidationSyntaxGroupEnum.Types && !definition.key.endsWith("()")
+            ? ValidationSyntaxGroupEnum.Syntaxes
+            : definition.group;
+
+    return JSON.stringify([group, definition.key, canonical(definition.node)]);
+}
+
+/**
+ * a value with the keys of its objects sorted, the null and undefined values dropped
+ * @param value
+ */
+function canonical(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value.map(canonical);
+    }
+
+    if (value != null && typeof value === "object") {
+        return Object.fromEntries(
+            Object.entries(value)
+                .filter(([, entry]) => entry != null)
+                .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                .map(([key, entry]) => [key, canonical(entry)]),
+        );
+    }
+
+    return value;
+}
+
+/**
+ * remove user syntaxes: the definitions are not changed
+ * @param names the user syntaxes that are removed, by group and by name. for an at-rule, `descriptors`: these user
+ * descriptors are removed, `prelude`: its user syntax is removed. all its user syntaxes are removed otherwise
+ * @returns the number of user syntaxes that were removed
+ *
+ * @internal
+ */
+export function removeUserSyntaxes(
+    names: Array<{ group: ValidationSyntaxGroupEnum; key: string; descriptors?: string[]; prelude?: boolean }>,
+): number {
+    let removed: number = 0;
+    const definitions: UserDefinition[] = [];
+
+    for (const definition of userDefinitions) {
+        const name = names.find(({ group, key }) => key === definition.key && sameGroup(group, definition.group, key));
+
+        if (name === undefined) {
+            definitions.push(definition);
+            continue;
+        }
+
+        if (name.descriptors === undefined && name.prelude !== true) {
+            removed++;
+            continue;
+        }
+
+        // a part of an at-rule
+        const descriptors: Record<string, string> = { ...definition.node.descriptors };
+        let syntax: string | undefined = definition.node.syntax;
+
+        for (const descriptor of name.descriptors ?? []) {
+            if (descriptor in descriptors) {
+                delete descriptors[descriptor];
+                removed++;
+            }
+        }
+
+        if (name.prelude === true && syntax != null) {
+            syntax = undefined;
+            removed++;
+        }
+
+        if (syntax != null || Object.keys(descriptors).length > 0) {
+            definitions.push({ ...definition, node: { syntax, descriptors } as ValidationSyntaxNode });
+        }
+    }
+
+    if (removed > 0) {
+        userDefinitions = definitions;
+        applyUserSyntaxes();
+    }
+
+    return removed;
+}
+
+/**
+ * remove all the user syntaxes
+ * @returns the number of user syntaxes that were removed
+ *
+ * @internal
+ */
+export function clearUserSyntaxes(): number {
+    const count: number = userDefinitions.length;
+
+    if (count > 0) {
+        userDefinitions = [];
+        applyUserSyntaxes();
+    }
+
+    return count;
+}
+
+/**
+ * true if two groups find the same name: the types are found in the syntaxes group, see {@link lookupNode}
+ * @param a
+ * @param b
+ * @param key
+ */
+function sameGroup(a: ValidationSyntaxGroupEnum, b: ValidationSyntaxGroupEnum, key: string): boolean {
+    return (
+        a === b ||
+        (!key.endsWith("()") &&
+            (a === ValidationSyntaxGroupEnum.Syntaxes || a === ValidationSyntaxGroupEnum.Types) &&
+            (b === ValidationSyntaxGroupEnum.Syntaxes || b === ValidationSyntaxGroupEnum.Types))
+    );
+}
+
+/**
+ * the user syntaxes, in the order they were added
+ *
+ * @internal
+ */
+export function getUserSyntaxes(): UserDefinition[] {
+    return userDefinitions.slice();
+}
+
+/**
+ * build the user nodes, the extensions, the preludes and the descriptors from {@link userDefinitions}
+ */
+function applyUserSyntaxes(): void {
+    userNodes.clear();
+    userExtensions.clear();
+    userPreludes.clear();
+    userDescriptors.clear();
+    userNodeSet = new WeakSet();
+    userSyntaxCount = 0;
+
+    const definitions: UserDefinition[] = userDefinitions;
+
+    for (const { group, key, node } of definitions) {
+        let nodes: Map<string, ValidationSyntaxNode> | undefined = userNodes.get(group);
+
+        if (nodes === undefined) {
+            nodes = new Map();
+            userNodes.set(group, nodes);
+        }
+
+        const previous: ValidationSyntaxNode | undefined = nodes.get(key);
+        const definition: ValidationSyntaxNode | null =
+            lookupDefinition(group, key) ??
+            (group === ValidationSyntaxGroupEnum.Syntaxes ? lookupDefinition(ValidationSyntaxGroupEnum.Types, key) : null) ??
+            (group === ValidationSyntaxGroupEnum.Types ? lookupDefinition(ValidationSyntaxGroupEnum.Syntaxes, key) : null);
+
+        if (group === ValidationSyntaxGroupEnum.AtRules) {
+            addUserAtRule(nodes, key, node, previous, definition);
+        } else if (definition !== null) {
+            userExtensions.set(definition, [...(userExtensions.get(definition) ?? []), node.syntax]);
+        } else {
+            // a name added again gets another alternative
+            const added: ValidationSyntaxNode = {
+                ...node,
+                syntax: previous === undefined ? node.syntax : `[ ${previous.syntax} ] | [ ${node.syntax} ]`,
+            } as ValidationSyntaxNode;
+
+            userNodeSet.add(added);
+            nodes.set(key, added);
+        }
+
+        userSyntaxCount++;
+    }
+
+    resetParsedSyntaxes();
+}
+
+/**
+ * add a user at-rule, see {@link addUserSyntaxes}. an at-rule that is not defined gets the user syntax and the user
+ * descriptors. an at-rule that is defined keeps its syntax and its descriptors: the user prelude (see
+ * {@link userAtRulePreludes}) and the user syntaxes of its descriptors are matched when they do not match, the
+ * descriptors that it does not define are added
+ * @param nodes the user at-rules
+ * @param key
+ * @param node the user syntax and descriptors
+ * @param previous the user at-rule
+ * @param definition the definition of the at-rule
+ */
+function addUserAtRule(
+    nodes: Map<string, ValidationSyntaxNode>,
+    key: string,
+    node: ValidationSyntaxNode,
+    previous: ValidationSyntaxNode | undefined,
+    definition: ValidationSyntaxNode | null,
+): void {
+    const descriptors: Record<string, string> = { ...previous?.descriptors };
+    let syntax: string | undefined = previous?.syntax ?? definition?.syntax;
+
+    // the syntax of an at-rule that has one (a definition, or a user at-rule added again) is matched first: the user
+    // prelude is matched when it does not match
+    if (node.syntax != null) {
+        if (syntax == null) {
+            syntax = node.syntax;
+        } else {
+            userPreludes.set(key, [...(userPreludes.get(key) ?? []), node.syntax]);
+        }
+    }
+
+    for (const [name, value] of Object.entries(node.descriptors ?? {})) {
+        if (definition?.descriptors?.[name] != null || descriptors[name] != null) {
+            let extensions: Map<string, string[]> | undefined = userDescriptors.get(key);
+
+            if (extensions === undefined) {
+                extensions = new Map();
+                userDescriptors.set(key, extensions);
+            }
+
+            extensions.set(name, [...(extensions.get(name) ?? []), value]);
+        } else {
+            descriptors[name] = value;
+        }
+    }
+
+    const merged: ValidationSyntaxNode = {
+        ...definition,
+        ...previous,
+        syntax,
+        descriptors: { ...descriptors, ...definition?.descriptors },
+    } as ValidationSyntaxNode;
+
+    userNodeSet.add(merged);
+    nodes.set(key, merged);
+}
+
+/**
+ * the user syntaxes of the preludes of the at-rules, by at-rule name (`@page`), see {@link userAtRulePreludes}
+ */
+const userPreludes: Map<string, string[]> = new Map();
+
+/**
+ * the parsed user preludes, by at-rule name, see {@link userAtRulePreludes}
+ */
+const parsedPreludes: Map<string, ValidationToken[][]> = new Map();
+
+/**
+ * the user syntaxes of the descriptors that are defined, by at-rule name and by descriptor name
+ */
+const userDescriptors: Map<string, Map<string, string[]>> = new Map();
+
+/**
+ * the parsed user syntaxes of the descriptors that are defined, by parsed descriptor syntax, see {@link userSyntax}
+ */
+let descriptorExtensions: WeakMap<ValidationToken[], ValidationToken[]> = new WeakMap();
+
+/**
+ * the user syntaxes of the prelude of an at-rule that is defined, without the name of the at-rule: matched in order when
+ * the prelude does not match its syntax. null when the at-rule has none
+ * @param key the name of the at-rule: `@page`
+ *
+ * @internal
+ */
+export function userAtRulePreludes(key: string): ValidationToken[][] | null {
+    if (userSyntaxCount === 0) {
+        return null;
+    }
+
+    let parsed: ValidationToken[][] | undefined = parsedPreludes.get(key);
+
+    if (parsed === undefined) {
+        const syntaxes: string[] | undefined = userPreludes.get(key);
+
+        if (syntaxes === undefined) {
+            return null;
+        }
+
+        parsed = syntaxes.map((syntax: string): ValidationToken[] => {
+            const tokens: ValidationToken[] = trimSyntaxArray(parseSyntax(syntax));
+            const end: number = tokens.findIndex(
+                (token: ValidationToken) =>
+                    token.typ === ValidationTokenEnum.OpenCurlyBrace || token.typ === ValidationTokenEnum.SemiColon,
+            );
+
+            return trimSyntaxArray((end === -1 ? tokens : tokens.slice(0, end)).slice(1));
+        });
+
+        parsedPreludes.set(key, parsed);
+    }
+
+    return parsed;
+}
+
+/**
+ * the user syntaxes of a pseudo function that is defined (`:nth-child()`), each parsed: matched in order when the
+ * arguments do not match its syntax. null when it has none
+ * @param syntaxes the syntax of the pseudo function, see `selectorFunctionSyntax()`
+ *
+ * @internal
+ */
+export function userSelectorSyntaxes(syntaxes: ValidationToken[] | null): ValidationToken[][] | null {
+    if (userSyntaxCount === 0 || syntaxes === null) {
+        return null;
+    }
+
+    const node: object | undefined = syntaxNodes.get(syntaxes);
+    const extensions: string[] | undefined = node === undefined ? undefined : userExtensions.get(node);
+
+    if (extensions === undefined) {
+        return null;
+    }
+
+    let parsed: ValidationToken[][] | undefined = parsedSelectors.get(node as object);
+
+    if (parsed === undefined) {
+        parsed = extensions.map((syntax: string) => trimSyntaxArray(parseSyntax(syntax)));
+        parsedSelectors.set(node as object, parsed);
+    }
+
+    return parsed;
+}
+
+/**
+ * the parsed user syntaxes of the pseudo functions, by definition node, see {@link userSelectorSyntaxes}
+ */
+let parsedSelectors: WeakMap<object, ValidationToken[][]> = new WeakMap();
+
+/**
+ * the user syntax of a definition: matched when the definition does not match. null when the definition has no user
+ * syntax, or when the syntax is a user syntax
+ * @param syntaxes a syntax returned by {@link getParsedSyntax}
+ *
+ * @internal
+ */
+export function userSyntax(syntaxes: ValidationToken[] | null): ValidationToken[] | null {
+    if (userSyntaxCount === 0 || syntaxes === null) {
+        return null;
+    }
+
+    const node: object | undefined = syntaxNodes.get(syntaxes);
+
+    if (node === undefined) {
+        // the syntax of a descriptor
+        return descriptorExtensions.get(syntaxes) ?? null;
+    }
+
+    let parsed: ValidationToken[] | undefined = parsedExtensions.get(node);
+
+    if (parsed === undefined) {
+        const extensions: string[] | undefined = userExtensions.get(node);
+
+        if (extensions === undefined) {
+            return null;
+        }
+
+        parsed = Object.freeze(
+            trimSyntaxArray(parseSyntax(extensions.map((syntax: string) => `[ ${syntax} ]`).join(" | "))),
+        ) as ValidationToken[];
+        parsedExtensions.set(node, parsed);
+    }
+
+    return parsed;
+}
+
+/**
+ * the user syntax of a type or a function, see {@link userSyntax}. the built-in types (`<color>`, `<length>`) are
+ * validated by code that does not read a syntax: their user syntax is the syntax of a name that is not defined too
+ * @param name the type name without the angle brackets, or the function name followed by `()`
+ *
+ * @internal
+ */
+export function userTypeSyntax(name: string): ValidationToken[] | null {
+    const syntaxes: ValidationToken[] | null = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, name);
+
+    if (syntaxes === null) {
+        return null;
+    }
+
+    const node: object | undefined = syntaxNodes.get(syntaxes);
+
+    return node !== undefined && userNodeSet.has(node) ? syntaxes : userSyntax(syntaxes);
+}
+
+/**
+ * true if a name has a user syntax that is not a definition (see {@link addUserSyntaxes})
+ * @param group
+ * @param key
+ *
+ * @internal
+ */
+export function isUserDefined(group: ValidationSyntaxGroupEnum, key: string): boolean {
+    return userSyntaxCount > 0 && userNodes.get(group)?.has(key) === true;
+}
+
+/**
+ * forget the parsed syntaxes and the results computed from them
+ */
+function resetParsedSyntaxes(): void {
+    parsedSyntaxes = new WeakMap();
+    syntaxNodes = new WeakMap();
+    parsedExtensions = new WeakMap();
+    parsedSelectors = new WeakMap();
+    descriptorExtensions = new WeakMap();
+    parsedPreludes.clear();
+    definedSyntaxes.clear();
+    (getParsedSyntax as unknown as { clear: () => void }).clear();
+    (getSyntaxRule as unknown as { clear: () => void }).clear();
 }
 
 /**
@@ -265,10 +809,22 @@ export const getSyntaxRule = memoize((group: ValidationSyntaxGroupEnum, key: str
     if (node.descriptors != null) {
         propertyDescriptors = {};
 
+        const extensions: Map<string, string[]> | undefined = userDescriptors.get(key);
+
         // @ts-ignore
-        for (const [key, value] of Object.entries(node.descriptors)) {
+        for (const [name, value] of Object.entries(node.descriptors)) {
             // @ts-expect-error
-            propertyDescriptors[key] = parseSyntax(typeof value === "string" ? value : value.syntax);
+            propertyDescriptors[name] = parseSyntax(typeof value === "string" ? value : value.syntax);
+
+            // the user syntaxes of the descriptor, see userSyntax()
+            const user: string[] | undefined = extensions?.get(name);
+
+            if (user !== undefined) {
+                descriptorExtensions.set(
+                    propertyDescriptors[name],
+                    trimSyntaxArray(parseSyntax(user.map((syntax: string) => `[ ${syntax} ]`).join(" | "))),
+                );
+            }
         }
     }
 
@@ -358,4 +914,110 @@ function computeAtRuleSyntax(id: number): ValidationSyntaxRule | null {
 export function getAtRuleSyntax(arena: AstArena, id: number): ValidationSyntaxRule | null {
     atRuleArena = arena;
     return arena.stringDerived(id, StringDerived.AtRuleSyntax, computeAtRuleSyntax);
+}
+
+/**
+ * the user media features, by lowercase name, in the order they were defined (see `defineMediaFeature()`). a media
+ * feature of the library is never changed: a user definition of its name is matched when its definition does not match
+ */
+const userMediaFeatures: Map<string, ValidationMediaFeature[]> = new Map();
+
+/**
+ * the media feature of the library, by lowercase name. null when the library does not define it
+ * @param name
+ *
+ * @internal
+ */
+export function standardMediaFeature(name: string): ValidationMediaFeature | null {
+    return (config.mediaFeatures as unknown as Record<string, ValidationMediaFeature>)[name] ?? null;
+}
+
+/**
+ * the definitions of a media feature, by lowercase name: the definition of the library first, then the user
+ * definitions. empty when the media feature is not defined
+ * @param name
+ *
+ * @internal
+ */
+export function mediaFeatureDefinitions(name: string): ValidationMediaFeature[] {
+    const standard: ValidationMediaFeature | null = standardMediaFeature(name);
+    const user: ValidationMediaFeature[] | undefined = userMediaFeatures.get(name);
+
+    if (user === undefined) {
+        return standard === null ? [] : [standard];
+    }
+
+    return standard === null ? user : [standard, ...user];
+}
+
+/**
+ * true if a media feature is defined, by the library or by the user
+ * @param name the lowercase name
+ *
+ * @internal
+ */
+export function isMediaFeature(name: string): boolean {
+    return standardMediaFeature(name) !== null || userMediaFeatures.has(name);
+}
+
+/**
+ * add a user definition of a media feature, see `defineMediaFeature()`
+ * @param name the lowercase name
+ * @param feature checked by the caller
+ *
+ * @internal
+ */
+export function addUserMediaFeature(name: string, feature: ValidationMediaFeature): void {
+    const definitions: ValidationMediaFeature[] | undefined = userMediaFeatures.get(name);
+
+    if (definitions === undefined) {
+        userMediaFeatures.set(name, [feature]);
+    } else {
+        definitions.push(feature);
+    }
+}
+
+/**
+ * remove all the user definitions of the media features
+ * @returns the number of definitions that are removed
+ *
+ * @internal
+ */
+export function clearUserMediaFeatures(): number {
+    let count: number = 0;
+
+    for (const definitions of userMediaFeatures.values()) {
+        count += definitions.length;
+    }
+
+    userMediaFeatures.clear();
+    return count;
+}
+
+/**
+ * remove user definitions of a media feature, see `removeMediaFeature()`. the media features of the library are not
+ * removed
+ * @param name the lowercase name
+ * @param feature remove this definition only. all the user definitions of the name are removed when it is omitted
+ * @returns the number of definitions that are removed
+ *
+ * @internal
+ */
+export function removeUserMediaFeature(name: string, feature?: ValidationMediaFeature): number {
+    const definitions: ValidationMediaFeature[] | undefined = userMediaFeatures.get(name);
+
+    if (definitions === undefined) {
+        return 0;
+    }
+
+    const kept: ValidationMediaFeature[] =
+        feature === undefined ? [] : definitions.filter((definition) => definition !== feature);
+
+    if (kept.length === 0) {
+        userMediaFeatures.delete(name);
+    } else {
+        userMediaFeatures.set(name, kept);
+    }
+
+    return definitions.length - kept.length;
 }

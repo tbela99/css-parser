@@ -20,7 +20,7 @@
 import type { Token } from "../@types/index.d.ts";
 import type { AstArena } from "../ast/arena.ts";
 import { EnumToken } from "../ast/types.ts";
-import { getParsedSyntax, getSyntaxConfig } from "./config.ts";
+import { getParsedSyntax, getSyntaxConfig, userSyntax, userSyntaxCount, userTypeSyntax } from "./config.ts";
 import type {
     ValidationAmpersandToken,
     ValidationBracketToken,
@@ -42,7 +42,7 @@ import { equalsIgnoreCase, lowercase } from "../parser/utils/text.ts";
 /**
  * the syntaxes that may match no token, see {@link isNullable}
  */
-const nullableSyntaxes: WeakMap<ValidationToken, boolean> = new WeakMap();
+let nullableSyntaxes: WeakMap<ValidationToken, boolean> = new WeakMap();
 
 /**
  * true if the syntax may match no token: `<a>?`, `<a>*`, `[ <a>? <b>? ]`, `[ [ and <a> ]* | [ or <a> ]* ]`
@@ -264,12 +264,12 @@ const anyToken: FirstSet = Object.freeze({
 /**
  * first token sets of the syntax tokens
  */
-const tokenSets: WeakMap<ValidationToken, FirstSet> = new WeakMap();
+let tokenSets: WeakMap<ValidationToken, FirstSet> = new WeakMap();
 
 /**
  * first token sets of the syntax sequences
  */
-const sequenceSets: WeakMap<ValidationToken[], FirstSet> = new WeakMap();
+let sequenceSets: WeakMap<ValidationToken[], FirstSet> = new WeakMap();
 
 /**
  * the sequences whose set is being computed: a cyclic reference accepts any token
@@ -475,13 +475,27 @@ function firstOf(syntax: ValidationToken): FirstSet {
 
             break;
 
-        case ValidationTokenEnum.DeclarationType:
-            first = firstOfSequence(
-                getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, (syntax as ValidationDeclarationToken).val),
+        case ValidationTokenEnum.DeclarationType: {
+            const definition: ValidationToken[] | null = getParsedSyntax(
+                ValidationSyntaxGroupEnum.Declarations,
+                (syntax as ValidationDeclarationToken).val,
             );
+
+            first = firstOfSequence(definition);
             merge(set, first);
             nullable = first.nullable;
+
+            // the user syntax of the property, see addUserSyntax()
+            const user: ValidationToken[] | null = userSyntaxCount === 0 ? null : userSyntax(definition);
+
+            if (user !== null) {
+                first = firstOfSequence(user);
+                merge(set, first);
+                nullable ||= first.nullable;
+            }
+
             break;
+        }
 
         case ValidationTokenEnum.PropertyType: {
             const name: string = (syntax as ValidationPropertyToken).val;
@@ -501,6 +515,15 @@ function firstOf(syntax: ValidationToken): FirstSet {
                 first = firstOfSequence(getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, name));
                 merge(set, first);
                 nullable = first.nullable;
+            }
+
+            // the user syntax of the type, see addUserSyntax()
+            const user: ValidationToken[] | null = userSyntaxCount === 0 ? null : userTypeSyntax(name);
+
+            if (user !== null) {
+                first = firstOfSequence(user);
+                merge(set, first);
+                nullable ||= first.nullable;
             }
 
             break;
@@ -697,7 +720,7 @@ class AlternativeIndex {
  * the indexes of the alternatives, by list of alternatives (`ValidationPipeToken.chi`: the lists are shared by the
  * copies of the syntax tokens)
  */
-const alternativeIndexes: WeakMap<ValidationToken[][], AlternativeIndex> = new WeakMap();
+let alternativeIndexes: WeakMap<ValidationToken[][], AlternativeIndex> = new WeakMap();
 
 /**
  * the alternatives of a syntax (`<a> | <b> | <c>`) that may match the first token of a value, in order. the other
@@ -752,4 +775,16 @@ export function mayStartWith(arena: AstArena, syntaxes: ValidationToken[], token
     const typ: EnumToken = arena.dataTypes[token];
 
     return matchesAnySyntax(arena, token, typ) || accepts(set, typ, tokenName(arena, token, typ));
+}
+
+/**
+ * forget the first sets: the syntaxes changed (see `addUserSyntax()`)
+ *
+ * @internal
+ */
+export function resetFirstSets(): void {
+    nullableSyntaxes = new WeakMap();
+    tokenSets = new WeakMap();
+    sequenceSets = new WeakMap();
+    alternativeIndexes = new WeakMap();
 }

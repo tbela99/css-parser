@@ -80,6 +80,21 @@ export const enum StringFlag {
 }
 
 /**
+ * incremented when the values derived from the strings change (a user syntax is added, see `addUserSyntax()`): the
+ * string tables forget the values they computed
+ */
+let derivedGeneration: number = 0;
+
+/**
+ * forget the values derived from the strings of every string table, see {@link StringTable.derived}
+ *
+ * @internal
+ */
+export function resetDerivedStrings(): void {
+    derivedGeneration++;
+}
+
+/**
  * values derived from the strings computed once per string id, see {@link StringTable.derived}
  */
 export const enum StringDerived {
@@ -312,6 +327,10 @@ export class StringTable {
      * values derived from the strings, by slot and by id (see {@link derived})
      */
     private derivedValues: Array<Map<number, unknown> | undefined> = [];
+    /**
+     * the {@link derivedGeneration} of {@link derivedValues}
+     */
+    private derivedAt: number = derivedGeneration;
     /**
      * properties of the strings, by id (see {@link flag})
      */
@@ -665,6 +684,11 @@ export class StringTable {
      * @param compute computes the value from the string id
      */
     derived<T>(id: number, slot: StringDerived, compute: (id: number) => T): T {
+        if (this.derivedAt !== derivedGeneration) {
+            this.derivedValues = [];
+            this.derivedAt = derivedGeneration;
+        }
+
         let values: Map<number, unknown> | undefined = this.derivedValues[slot];
 
         if (values === undefined) {

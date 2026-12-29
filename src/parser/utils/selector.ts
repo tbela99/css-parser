@@ -18,7 +18,7 @@ import {
     isFunctionDefType,
 } from "../../syntax/constants.ts";
 import { isHash, isIdent } from "../../syntax/syntax.ts";
-import { getParsedSyntax, getSyntaxConfig, getAtRuleSyntax } from "../../validation/config.ts";
+import { getParsedSyntax, getSyntaxConfig, getAtRuleSyntax, isUserDefined } from "../../validation/config.ts";
 import {
     createValidationContext,
     matchSimpleSelector,
@@ -906,7 +906,7 @@ export function isKnownPseudo(name: string): boolean {
     const key: string = lowercase(name);
     const selectors = getSyntaxConfig().selectors as Record<string, unknown>;
 
-    if (selectors[key] != null || key in pseudoAliasMap) {
+    if (selectors[key] != null || key in pseudoAliasMap || isUserDefined(ValidationSyntaxGroupEnum.Selectors, key)) {
         return true;
     }
 

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./files/assets/logo-dark.svg">
-    <img alt="css-parser" src="./files/assets/logo.svg" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tbela99/css-parser/master/files/assets/logo-dark.svg">
+    <img alt="css-parser" src="https://raw.githubusercontent.com/tbela99/css-parser/master/files/assets/logo.svg" width="420">
   </picture>
 </p>
 
@@ -57,8 +57,17 @@ The library is also ported to Rust, with the same API and the same output, faste
 | [`@tbela99/rust-css-parser-wasm`](https://tbela99.github.io/css-parser/docs/documents/Guide.WebAssembly_build.html) | Node.js and the browsers, 1 MB gzipped | up to 1.9x faster |
 | [`rust-css-parser`](https://crates.io/crates/rust-css-parser) | Rust (`cargo add rust-css-parser`) | |
 | [`tbela99/css`](https://github.com/tbela99/css) | PHP 8.1+, native extension (`pie install tbela99/css`) | |
+| [`@tbela99/rust-css-parser-cli`](https://github.com/tbela99/rust-css-parser/tree/master/extensions/css-parser-cli) | Command line on macOS, Linux and Windows, from npm or as a standalone executable | |
 
 Switching between the JavaScript builds only changes the import.
+
+The command line tool `css-parser` transforms, bundles, minifies and validates files, urls or the standard input:
+
+```shell
+npm install -g @tbela99/rust-css-parser-cli
+css-parser reset.css theme.css -o dist/bundle.css -s
+cat style.css | css-parser --remove-prefixes > style.min.css
+```
 
 A common performance pitfall for visitors and walkers in N-API and WebAssembly builds has been addressed.
 In the `tailwind.css` benchmark, `walk()` is 33.0x faster in N-API (15.20 ms → 0.46 ms) and 34.3x faster in
@@ -85,8 +94,15 @@ Try it in the [playground](https://tbela99.github.io/css-parser/playground/).
 ## Features
 
 - **Parse and validate**: fault-tolerant [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/) parsing from
-  strings, bytes, files, URLs or streams. Validate properties, values, selectors and at-rules, with lenient mode and
+  strings, bytes, files, URLs or streams. Validate declarations, values, selectors and at-rules, with lenient mode and
   source maps.
+- **Match syntaxes**: test values, declarations, selectors and at-rules against the CSS syntaxes with `matchSyntax()`,
+  `isType()`, `matchDeclaration()`, `matchSelector()` and `matchAtRule()`, trace which syntaxes matched each
+  declaration, validate again the declarations, rules and at-rules that a visitor changed with `validateSyntax()`,
+  and add your own declarations, types, functions, selectors, at-rules and media features, removed at once with
+  `clearUserSyntax()`. The syntaxes are written in the
+  [CSS value definition syntax](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax) used by mdn-data and
+  @webref/css. See [Syntax Matcher](https://tbela99.github.io/css-parser/docs/documents/Guide.Syntax_Matcher.html).
 - **Minify**: optimize math functions, 77 shorthands, transforms, colors, gradients, duplicate declarations, selectors,
   rules and nested CSS.
 - **Support modern colors**: convert `color()`, `lab()`, `lch()`, `oklab()`, `oklch()`, relative colors,
@@ -181,6 +197,7 @@ invalid and unknown declarations.
 **Processing CSS**
 
 - [Validation](https://tbela99.github.io/css-parser/docs/documents/Guide.Validation.html)
+- [Syntax Matcher](https://tbela99.github.io/css-parser/docs/documents/Guide.Syntax_Matcher.html)
 - [Minification](https://tbela99.github.io/css-parser/docs/documents/Guide.Minification.html)
 - [Colors](https://tbela99.github.io/css-parser/docs/documents/Guide.Colors.html)
 - [Syntax Lowering](https://tbela99.github.io/css-parser/docs/documents/Guide.Syntax_Lowering.html)

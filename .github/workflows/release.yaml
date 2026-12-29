@@ -1,0 +1,138 @@
+# Release @tbela99/css-parser when a pull request is merged into master, after the tests (node.yml, windows.yml)
+# passed on the merged commit: the GitHub release v<version>, described by its section of CHANGELOG.md, then the
+# packages on npm and JSR.
+#
+# The version is the version of package.json. A version that is already released or published is skipped: merging a
+# pull request that does not change the version publishes nothing.
+#
+# Authentication:
+# - npm: trusted publishing (OIDC, configure this repository and workflow in the settings of the package on npmjs.com)
+# - JSR: OIDC, link this repository in the settings of the package on jsr.io
+
+name: release
+
+on:
+  pull_request:
+    types: [ closed ]
+    branches: [ master ]
+
+# one release at a time
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # the version of package.json, and what is not released or published yet
+  version:
+    # a pull request that is closed without being merged releases nothing
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+      npm: ${{ steps.check.outputs.npm }}
+      jsr: ${{ steps.check.outputs.jsr }}
+      publish: ${{ steps.check.outputs.publish }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the merged commit: the code of master
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - name: Check the released and published versions
+        id: check
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # true when the version is not published yet
+          missing() { if curl -sfL -o /dev/null "$1"; then echo false; else echo true; fi; }
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then release=false; else release=true; fi
+          npm=$(missing "https://registry.npmjs.org/@tbela99/css-parser/$version")
+          jsr=$(missing "https://jsr.io/@tbela99/css-parser/${version}_meta.json")
+          publish=false
+          for flag in $release $npm $jsr; do
+            if [ "$flag" = true ]; then publish=true; fi
+          done
+          {
+            echo "release=$release"
+            echo "npm=$npm"
+            echo "jsr=$jsr"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "version $version: release=$release npm=$npm jsr=$jsr (true: to do)"
+      # nothing is released without a section of the version in CHANGELOG.md, the description of the release
+      - name: Check the changelog
+        if: steps.check.outputs.publish == 'true'
+        run: node scripts/release-notes.js
+
+  # the tests, on the merged commit
+  node:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    uses: ./.github/workflows/node.yml
+    with:
+      ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+  windows:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    uses: ./.github/workflows/windows.yml
+    with:
+      ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+  # the GitHub release of the version, after all the tests passed. a release that already exists is kept as it is
+  release:
+    needs: [ version, node, windows ]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the release and its tag
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.version.outputs.version }}
+      SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+      - name: Create the release
+        run: |
+          node scripts/release-notes.js > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+
+  # the packages, after the release. `always()` lets them run when the release was skipped (it already exists), but
+  # never when it, or a test, failed
+  npm:
+    needs: [ version, node, windows, release ]
+    if: always() && needs.version.outputs.npm == 'true' && needs.node.result == 'success' && needs.windows.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.x'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false  # never use caching in release builds
+      - run: npm install
+      - run: npm run build --if-present
+      - run: npm publish
+
+  jsr:
+    needs: [ version, node, windows, release ]
+    if: always() && needs.version.outputs.jsr == 'true' && needs.node.result == 'success' && needs.windows.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # OIDC authentication with JSR
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - run: npx jsr publish

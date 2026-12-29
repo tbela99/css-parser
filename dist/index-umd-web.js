@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 (function (global, factory) {
@@ -1244,6 +1244,14 @@
          */
         Features[Features["INLINE_CUSTOM_MEDIA"] = 32768] = "INLINE_CUSTOM_MEDIA";
         /**
+         * trace the validation of the declarations: the syntaxes that matched the tokens of a valid value are stored, read
+         * them with `arena.getTrace(id)`. requires `validation`. a value is traced once: the declarations that have the same
+         * value share its trace, like its validation. a value that an arena cached without the flag is traced the first time
+         * a parse with the flag reads it, and its trace is cached. a visitor that changes a declaration removes its trace, see `validateSyntax()`. it is not set by
+         * {@link DEFAULT} and {@link ALL}
+         */
+        Features[Features["TRACE_VALIDATION"] = 65536] = "TRACE_VALIDATION";
+        /**
          * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
          * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
          * {@link REMOVE_DUPLICATE_DECLARATIONS}
@@ -1251,7 +1259,7 @@
          */
         Features[Features["DEFAULT"] = 48864] = "DEFAULT";
         /**
-         * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
+         * every feature but {@link KEEP_MIXINS}, {@link LOWER_HDR_COLORS} and {@link TRACE_VALIDATION}: the evaluated mixins are dropped. the hdr colors are
          * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`
          */
         Features[Features["ALL"] = 49135] = "ALL";
@@ -1292,6 +1300,8307 @@
          */
         SyntaxLoweredEnum[SyntaxLoweredEnum["HdrColorLowered"] = exports.Features.LOWER_HDR_COLORS << SYNTAX_LOWERED_SHIFT] = "HdrColorLowered";
     })(SyntaxLoweredEnum || (SyntaxLoweredEnum = {}));
+
+    var atRules = {
+    	"@annotation": {
+    		syntax: "@annotation { <declaration-list> }"
+    	},
+    	"@apply": {
+    		syntax: " @apply [ <dashed-ident> | <dashed-function> ] [ { <declaration-list> } ]?;"
+    	},
+    	"@bottom-center": {
+    		syntax: "@bottom-center { <declaration-list> };"
+    	},
+    	"@bottom-left": {
+    		syntax: " @bottom-left { <declaration-list> }"
+    	},
+    	"@bottom-left-corner": {
+    		syntax: " @bottom-left-corner { <declaration-list> }"
+    	},
+    	"@bottom-right": {
+    		syntax: " @bottom-right { <declaration-list> }"
+    	},
+    	"@bottom-right-corner": {
+    		syntax: " @bottom-right-corner { <declaration-list> }"
+    	},
+    	"@character-variant": {
+    		syntax: "@character-variant { <declaration-list> }"
+    	},
+    	"@charset": {
+    		syntax: "@charset \"<charset>\";"
+    	},
+    	"@color-profile": {
+    		syntax: "@color-profile [<dashed-ident> | device-cmyk] { <declaration-list> }",
+    		descriptors: {
+    			components: "<ident>#",
+    			"rendering-intent": "relative-colorimetric | absolute-colorimetric | perceptual | saturation",
+    			src: "<url>"
+    		}
+    	},
+    	"@container": {
+    		syntax: "@container <container-query-list> { <rule-list> }",
+    		descriptors: {
+    			"aspect-ratio": "<ratio>",
+    			"block-size": "<length>",
+    			fallback: "none | [ [<dashed-ident> || <try-tactic>] | <position-area-query> ]",
+    			height: "<length>",
+    			"inline-size": "<length>",
+    			orientation: "portrait | landscape",
+    			scrollable: "none | top | right | bottom | left | block-start | inline-start | block-end | inline-end | x | y | block | inline",
+    			scrolled: "none | top | right | bottom | left | block-start | inline-start | block-end | inline-end | x | y | block | inline",
+    			snapped: "none | x | y | block | inline | both",
+    			stuck: "none | top | right | bottom | left | block-start | inline-start | block-end | inline-end",
+    			width: "<length>"
+    		}
+    	},
+    	"@contents": {
+    		syntax: " @contents [ { <declaration-list> } ]?;"
+    	},
+    	"@counter-style": {
+    		syntax: "@counter-style <counter-style-name> { <declaration-list> }",
+    		descriptors: {
+    			"additive-symbols": "[ <integer [0,∞]> && <symbol> ]#",
+    			fallback: "<counter-style-name>",
+    			negative: "<symbol> <symbol>?",
+    			pad: "<integer [0,∞]> && <symbol>",
+    			prefix: "<symbol>",
+    			range: "[ [ <integer> | infinite ]{2} ]# | auto",
+    			"speak-as": "auto | bullets | numbers | words | spell-out | <counter-style-name>",
+    			suffix: "<symbol>",
+    			symbols: "<symbol>+",
+    			system: "cyclic | numeric | alphabetic | symbolic | additive | [fixed <integer>?] | [ extends <counter-style-name> ]"
+    		}
+    	},
+    	"@custom-media": {
+    		syntax: " @custom-media <extension-name> [<media-query-list> | true | false ];"
+    	},
+    	"@custom-selector": {
+    		syntax: "@custom-selector <custom-selector> <selector-list> ;"
+    	},
+    	"@document": {
+    		syntax: "@document [ <url> | url-prefix(<string>) | domain(<string>) | media-document(<string>) | regexp(<string>) ]# {\n  <group-rule-body>\n}"
+    	},
+    	"@else": {
+    		syntax: " @else <when-condition>? {\n <group-rule-body>\n}"
+    	},
+    	"@environment-map": {
+    		syntax: "@environment-map { <declaration-list> }",
+    		descriptors: {
+    			format: "equirectangular | cube",
+    			src: "<image>{1,6}"
+    		}
+    	},
+    	"@font-face": {
+    		syntax: "@font-face { <declaration-list> }",
+    		descriptors: {
+    			"ascent-override": "[ normal | <percentage [0,∞]> ]{1,2}",
+    			"descent-override": "[ normal | <percentage [0,∞]> ]{1,2}",
+    			"font-display": "auto | block | swap | fallback | optional",
+    			"font-family": "<font-family-name>",
+    			"font-feature-settings": "normal | <feature-tag-value>#",
+    			"font-language-override": "normal | <string>",
+    			"font-named-instance": "auto | <string>",
+    			"font-size": "auto | [<number>]{1,2}",
+    			"font-style": "auto | normal | italic | left | right | oblique [ <angle [-90deg,90deg]>{1,2} ]?",
+    			"font-variation-settings": "normal | [ <string> <number>]#",
+    			"font-weight": "auto | <font-weight-absolute>{1,2}",
+    			"font-width": "auto | <'font-width'>{1,2}",
+    			"line-gap-override": "[ normal | <percentage [0,∞]> ]{1,2}",
+    			"size-adjust": "<percentage [0,∞]>",
+    			src: "<font-src-list>",
+    			"subscript-position-override": "[ normal | from-font | <percentage> ]{1,2}",
+    			"subscript-size-override": "[ normal | from-font | <percentage [0,∞]> ]{1,2}",
+    			"superscript-position-override": "[ normal | from-font | <percentage> ]{1,2}",
+    			"superscript-size-override": "[ normal | from-font | <percentage [0,∞]> ]{1,2}",
+    			"unicode-range": "<unicode-range-token>#"
+    		}
+    	},
+    	"@font-feature-values": {
+    		syntax: " @font-feature-values <family-name># { <@historical-forms> | <@styleset> | <@character-variant> | <@swash> | <@ornaments> | <@annotation> } ",
+    		descriptors: {
+    			"font-display": {
+    				syntax: "auto | block | swap | fallback | optional"
+    			}
+    		}
+    	},
+    	"@font-features-values": {
+    		descriptors: {
+    			"font-display": "auto | block | swap | fallback | optional"
+    		}
+    	},
+    	"@font-palette-values": {
+    		syntax: "@font-palette-values <dashed-ident> { <declaration-list> }",
+    		descriptors: {
+    			"base-palette": "light | dark | <integer [0,∞]>",
+    			"font-family": "<font-family-name>#",
+    			"override-colors": "[ <integer [0,∞]> <color> ]#"
+    		}
+    	},
+    	"@function": {
+    		syntax: "@function <function-token> <function-parameter>#? ','? ) [ returns <css-type> ]? { <declaration-rule-list> }",
+    		descriptors: {
+    			result: "<declaration-value>?"
+    		}
+    	},
+    	"@historical-forms": {
+    		syntax: " @historical-forms { <declaration-list> }"
+    	},
+    	"@import": {
+    		syntax: "@import [ <url> | <string> ] [[ layer | layer( <layer-name> ) ] || [ scope | scope( <scope-start> | <scope-boundaries> ) ] || <supports-import-condition>]? <media-import-condition> ;"
+    	},
+    	"@keyframes": {
+    		syntax: "@keyframes <keyframes-name> { <qualified-rule-list> }"
+    	},
+    	"@layer": {
+    		syntax: "@layer [ <layer-name># | <layer-name>?  {\n  <stylesheet>\n} ]"
+    	},
+    	"@left-bottom": {
+    		syntax: " @left-bottom { <declaration-list> }"
+    	},
+    	"@left-middle": {
+    		syntax: " @left-middle { <declaration-list> }"
+    	},
+    	"@left-top": {
+    		syntax: " @left-top { <declaration-list> }"
+    	},
+    	"@location": {
+    		syntax: "<location-rule>"
+    	},
+    	"@media": {
+    		syntax: "@media <media-query-list> { <rule-list> }"
+    	},
+    	"@mixin": {
+    		syntax: "@mixin [ <function-token> <function-parameter>#? ) | <dashed-ident> ] { <block-contents> }"
+    	},
+    	"@namespace": {
+    		syntax: "@namespace <namespace-prefix>? [ <string> | <url> ] ;"
+    	},
+    	"@navigation": {
+    		syntax: "@navigation <navigation-condition> { <rule-list> }"
+    	},
+    	"@ornaments": {
+    		syntax: "@ornaments { <declaration-list> }"
+    	},
+    	"@page": {
+    		syntax: "@page <page-selector-list>? { <declaration-rule-list> }",
+    		descriptors: {
+    			bleed: "auto | <length>",
+    			marks: "none | [ crop || cross ]",
+    			"page-margin-safety": "none | clamp | add",
+    			"page-orientation": "upright | rotate-left | rotate-right",
+    			size: "<length [0,∞]>{1,2} | auto | [ <page-size> || [ portrait | landscape ] ]"
+    		}
+    	},
+    	"@position-try": {
+    		syntax: " @position-try <dashed-ident> { <declaration-list> } ",
+    		descriptors: {
+    			"align-self": "<'align-self'> | anchor-center",
+    			"block-size": "<'block-size'>",
+    			bottom: "<'bottom'>",
+    			height: "<'height'>",
+    			"inline-size": "<'inline-size'>",
+    			inset: "<'inset'>",
+    			"inset-block": "<'inset-block'>",
+    			"inset-block-end": "<'inset-block-end'>",
+    			"inset-block-start": "<'inset-block-start'>",
+    			"inset-inline": "<'inset-inline'>",
+    			"inset-inline-end": "<'inset-inline-end'>",
+    			"inset-inline-start": "<'inset-inline-start'>",
+    			"justify-self": "<'justify-self'> | anchor-center",
+    			left: "<'left'>",
+    			margin: "<'margin'>",
+    			"margin-block": "<'margin-block'>",
+    			"margin-block-end": "<'margin-block-end'>",
+    			"margin-block-start": "<'margin-block-start'>",
+    			"margin-bottom": "<'margin-bottom'>",
+    			"margin-inline": "<'margin-inline'>",
+    			"margin-inline-end": "<'margin-inline-end'>",
+    			"margin-inline-start": "<'margin-inline-start'>",
+    			"margin-left": "<'margin-left'>",
+    			"margin-right": "<'margin-right'>",
+    			"margin-top": "<'margin-top'>",
+    			"max-block-size": "<'max-block-size'>",
+    			"max-height": "<'max-height'>",
+    			"max-inline-size": "<'max-inline-size'>",
+    			"max-width": "<'max-width'>",
+    			"min-block-size": "<'min-block-size'>",
+    			"min-height": "<'min-height'>",
+    			"min-inline-size": "<'min-inline-size'>",
+    			"min-width": "<'min-width'>",
+    			right: "<'right'>",
+    			top: "<'top'>",
+    			width: "<'width'>"
+    		}
+    	},
+    	"@private": {
+    		syntax: "@private { <declaration-rule-list> }"
+    	},
+    	"@property": {
+    		syntax: "@property <custom-property-name># { <declaration-list> }",
+    		descriptors: {
+    			syntax: "<string>",
+    			inherits: "true | false",
+    			"initial-value": "<declaration-value>?"
+    		}
+    	},
+    	"@result": {
+    		syntax: "@result { <block-contents> }"
+    	},
+    	"@right-bottom": {
+    		syntax: " @right-bottom { <declaration-list> }"
+    	},
+    	"@right-middle": {
+    		syntax: " @right-middle { <declaration-list> }"
+    	},
+    	"@right-top": {
+    		syntax: " @right-top { <declaration-list> }"
+    	},
+    	"@scope": {
+    		syntax: "@scope <scope-boundaries>? { <block-contents> }"
+    	},
+    	"@starting-style": {
+    		syntax: "@starting-style {\n  <declaration-list> | <group-rule-body>\n}"
+    	},
+    	"@styleset": {
+    		syntax: "@styleset { <declaration-list> }"
+    	},
+    	"@stylistic": {
+    		syntax: "@stylistic { <declaration-list> }"
+    	},
+    	"@supports": {
+    		syntax: "@supports <supports-condition> { <rule-list> }"
+    	},
+    	"@supports-condition": {
+    		syntax: "@supports-condition <supports-condition-name> { <block-contents> }"
+    	},
+    	"@swash": {
+    		syntax: "@swash { <declaration-list> }"
+    	},
+    	"@top-center": {
+    		syntax: " @top-center { <declaration-list> }"
+    	},
+    	"@top-left": {
+    		syntax: " @top-left { <declaration-list> }"
+    	},
+    	"@top-left-corner": {
+    		syntax: " @top-left-corner { <declaration-list> }"
+    	},
+    	"@top-right": {
+    		syntax: " @top-right { <declaration-list> }"
+    	},
+    	"@top-right-corner": {
+    		syntax: " @top-right-corner { <declaration-list> }"
+    	},
+    	"@value": {
+    		syntax: "@value [ <declaration> | [ <ident># from <ident> ] ]"
+    	},
+    	"@view-transition": {
+    		syntax: "@view-transition { <declaration-list> }",
+    		descriptors: {
+    			navigation: "auto | none",
+    			types: "none | <view-transition-type>+"
+    		}
+    	},
+    	"@when": {
+    		syntax: " @when <when-condition> {\n <group-rule-body>\n}"
+    	}
+    };
+    var declarations = {
+    	"-moz-appearance": {
+    		syntax: "none | button | button-arrow-down | button-arrow-next | button-arrow-previous | button-arrow-up | button-bevel | button-focus | caret | checkbox | checkbox-container | checkbox-label | checkmenuitem | dualbutton | groupbox | listbox | listitem | menuarrow | menubar | menucheckbox | menuimage | menuitem | menuitemtext | menulist | menulist-button | menulist-text | menulist-textfield | menupopup | menuradio | menuseparator | meterbar | meterchunk | progressbar | progressbar-vertical | progresschunk | progresschunk-vertical | radio | radio-container | radio-label | radiomenuitem | range | range-thumb | resizer | resizerpanel | scale-horizontal | scalethumbend | scalethumb-horizontal | scalethumbstart | scalethumbtick | scalethumb-vertical | scale-vertical | scrollbarbutton-down | scrollbarbutton-left | scrollbarbutton-right | scrollbarbutton-up | scrollbarthumb-horizontal | scrollbarthumb-vertical | scrollbartrack-horizontal | scrollbartrack-vertical | searchfield | separator | sheet | spinner | spinner-downbutton | spinner-textfield | spinner-upbutton | splitter | statusbar | statusbarpanel | tab | tabpanel | tabpanels | tab-scroll-arrow-back | tab-scroll-arrow-forward | textfield | textfield-multiline | toolbar | toolbarbutton | toolbarbutton-dropdown | toolbargripper | toolbox | tooltip | treeheader | treeheadercell | treeheadersortarrow | treeitem | treeline | treetwisty | treetwistyopen | treeview | -moz-mac-unified-toolbar | -moz-win-borderless-glass | -moz-win-browsertabbar-toolbox | -moz-win-communicationstext | -moz-win-communications-toolbox | -moz-win-exclude-glass | -moz-win-glass | -moz-win-mediatext | -moz-win-media-toolbox | -moz-window-button-box | -moz-window-button-box-maximized | -moz-window-button-close | -moz-window-button-maximize | -moz-window-button-minimize | -moz-window-button-restore | -moz-window-frame-bottom | -moz-window-frame-left | -moz-window-frame-right | -moz-window-titlebar | -moz-window-titlebar-maximized"
+    	},
+    	"-moz-background-clip": {
+    		syntax: "padding | border"
+    	},
+    	"-moz-binding": {
+    		syntax: "<url> | none"
+    	},
+    	"-moz-border-bottom-colors": {
+    		syntax: "<color>+ | none"
+    	},
+    	"-moz-border-left-colors": {
+    		syntax: "<color>+ | none"
+    	},
+    	"-moz-border-radius-bottomleft": {
+    		syntax: "<'border-bottom-left-radius'>"
+    	},
+    	"-moz-border-radius-bottomright": {
+    		syntax: "<'border-bottom-right-radius'>"
+    	},
+    	"-moz-border-radius-topleft": {
+    		syntax: "<'border-top-left-radius'>"
+    	},
+    	"-moz-border-radius-topright": {
+    		syntax: "<'border-bottom-right-radius'>"
+    	},
+    	"-moz-border-right-colors": {
+    		syntax: "<color>+ | none"
+    	},
+    	"-moz-border-top-colors": {
+    		syntax: "<color>+ | none"
+    	},
+    	"-moz-context-properties": {
+    		syntax: "none | [ fill | fill-opacity | stroke | stroke-opacity ]#"
+    	},
+    	"-moz-control-character-visibility": {
+    		syntax: "visible | hidden"
+    	},
+    	"-moz-float-edge": {
+    		syntax: "border-box | content-box | margin-box | padding-box"
+    	},
+    	"-moz-force-broken-image-icon": {
+    		syntax: "0 | 1"
+    	},
+    	"-moz-orient": {
+    		syntax: "inline | block | horizontal | vertical"
+    	},
+    	"-moz-osx-font-smoothing": {
+    		syntax: "auto | grayscale"
+    	},
+    	"-moz-outline-radius": {
+    		syntax: "<outline-radius>{1,4} [ / <outline-radius>{1,4} ]?"
+    	},
+    	"-moz-outline-radius-bottomleft": {
+    		syntax: "<outline-radius>"
+    	},
+    	"-moz-outline-radius-bottomright": {
+    		syntax: "<outline-radius>"
+    	},
+    	"-moz-outline-radius-topleft": {
+    		syntax: "<outline-radius>"
+    	},
+    	"-moz-outline-radius-topright": {
+    		syntax: "<outline-radius>"
+    	},
+    	"-moz-padding-start": {
+    		syntax: "<'padding-top'>"
+    	},
+    	"-moz-stack-sizing": {
+    		syntax: "ignore | stretch-to-fit"
+    	},
+    	"-moz-text-blink": {
+    		syntax: "none | blink"
+    	},
+    	"-moz-user-focus": {
+    		syntax: "ignore | normal | select-after | select-before | select-menu | select-same | select-all | none"
+    	},
+    	"-moz-user-input": {
+    		syntax: "auto | none | enabled | disabled"
+    	},
+    	"-moz-user-modify": {
+    		syntax: "read-only | read-write | write-only"
+    	},
+    	"-moz-user-select": {
+    		syntax: "none | text | all | -moz-none | auto"
+    	},
+    	"-moz-window-dragging": {
+    		syntax: "drag | no-drag"
+    	},
+    	"-moz-window-shadow": {
+    		syntax: "default | menu | tooltip | sheet | none"
+    	},
+    	"-ms-accelerator": {
+    		syntax: "false | true"
+    	},
+    	"-ms-block-progression": {
+    		syntax: "tb | rl | bt | lr"
+    	},
+    	"-ms-content-zoom-chaining": {
+    		syntax: "none | chained"
+    	},
+    	"-ms-content-zoom-limit": {
+    		syntax: "<'-ms-content-zoom-limit-min'> <'-ms-content-zoom-limit-max'>"
+    	},
+    	"-ms-content-zoom-limit-max": {
+    		syntax: "<percentage>"
+    	},
+    	"-ms-content-zoom-limit-min": {
+    		syntax: "<percentage>"
+    	},
+    	"-ms-content-zoom-snap": {
+    		syntax: "<'-ms-content-zoom-snap-type'> || <'-ms-content-zoom-snap-points'>"
+    	},
+    	"-ms-content-zoom-snap-points": {
+    		syntax: "snapInterval( <percentage>, <percentage> ) | snapList( <percentage># )"
+    	},
+    	"-ms-content-zoom-snap-type": {
+    		syntax: "none | proximity | mandatory"
+    	},
+    	"-ms-content-zooming": {
+    		syntax: "none | zoom"
+    	},
+    	"-ms-filter": {
+    		syntax: " <string>"
+    	},
+    	"-ms-flex-align": {
+    		syntax: "start | end | center | baseline | stretch"
+    	},
+    	"-ms-flex-item-align": {
+    		syntax: "auto | start | end | center | baseline | stretch"
+    	},
+    	"-ms-flex-line-pack": {
+    		syntax: "start | end | center | justify | distribute | stretch"
+    	},
+    	"-ms-flex-negative": {
+    		syntax: "<'flex-shrink'>"
+    	},
+    	"-ms-flex-order": {
+    		syntax: "<integer>"
+    	},
+    	"-ms-flex-pack": {
+    		syntax: "start | end | center | justify | distribute"
+    	},
+    	"-ms-flex-positive": {
+    		syntax: "<'flex-grow'>"
+    	},
+    	"-ms-flex-preferred-size": {
+    		syntax: "<'flex-basis'>"
+    	},
+    	"-ms-flow-from": {
+    		syntax: "[ none | <custom-ident> ]#"
+    	},
+    	"-ms-flow-into": {
+    		syntax: "[ none | <custom-ident> ]#"
+    	},
+    	"-ms-grid-column-align": {
+    		syntax: "start | end | center | stretch"
+    	},
+    	"-ms-grid-columns": {
+    		syntax: "none | <track-list> | <auto-track-list>"
+    	},
+    	"-ms-grid-row-align": {
+    		syntax: "start | end | center | stretch"
+    	},
+    	"-ms-grid-rows": {
+    		syntax: "none | <track-list> | <auto-track-list>"
+    	},
+    	"-ms-high-contrast-adjust": {
+    		syntax: "auto | none"
+    	},
+    	"-ms-hyphenate-limit-chars": {
+    		syntax: "auto | <integer>{1,3}"
+    	},
+    	"-ms-hyphenate-limit-last": {
+    		syntax: "none | always | column | page | spread"
+    	},
+    	"-ms-hyphenate-limit-lines": {
+    		syntax: "no-limit | <integer>"
+    	},
+    	"-ms-hyphenate-limit-zone": {
+    		syntax: "<percentage> | <length>"
+    	},
+    	"-ms-ime-align": {
+    		syntax: "auto | after"
+    	},
+    	"-ms-interpolation-mode": {
+    		syntax: "nearest-neighbor | bicubic"
+    	},
+    	"-ms-overflow-style": {
+    		syntax: " auto | none | scrollbar | -ms-autohiding-scrollbar"
+    	},
+    	"-ms-scroll-chaining": {
+    		syntax: "chained | none"
+    	},
+    	"-ms-scroll-limit": {
+    		syntax: "<'-ms-scroll-limit-x-min'> <'-ms-scroll-limit-y-min'> <'-ms-scroll-limit-x-max'> <'-ms-scroll-limit-y-max'>"
+    	},
+    	"-ms-scroll-limit-x-max": {
+    		syntax: "auto | <length>"
+    	},
+    	"-ms-scroll-limit-x-min": {
+    		syntax: "<length>"
+    	},
+    	"-ms-scroll-limit-y-max": {
+    		syntax: "auto | <length>"
+    	},
+    	"-ms-scroll-limit-y-min": {
+    		syntax: "<length>"
+    	},
+    	"-ms-scroll-rails": {
+    		syntax: "none | railed"
+    	},
+    	"-ms-scroll-snap-points-x": {
+    		syntax: "snapInterval( <length-percentage>, <length-percentage> ) | snapList( <length-percentage># )"
+    	},
+    	"-ms-scroll-snap-points-y": {
+    		syntax: "snapInterval( <length-percentage>, <length-percentage> ) | snapList( <length-percentage># )"
+    	},
+    	"-ms-scroll-snap-type": {
+    		syntax: "none | proximity | mandatory"
+    	},
+    	"-ms-scroll-snap-x": {
+    		syntax: "<'-ms-scroll-snap-type'> <'-ms-scroll-snap-points-x'>"
+    	},
+    	"-ms-scroll-snap-y": {
+    		syntax: "<'-ms-scroll-snap-type'> <'-ms-scroll-snap-points-y'>"
+    	},
+    	"-ms-scroll-translation": {
+    		syntax: "none | vertical-to-horizontal"
+    	},
+    	"-ms-scrollbar-3dlight-color": {
+    		syntax: "<color>"
+    	},
+    	"-ms-scrollbar-arrow-color": {
+    		syntax: "<color>"
+    	},
+    	"-ms-scrollbar-base-color": {
+    		syntax: "<color>"
+    	},
+    	"-ms-scrollbar-darkshadow-color": {
+    		syntax: "<color>"
+    	},
+    	"-ms-scrollbar-face-color": {
+    		syntax: "<color>"
+    	},
+    	"-ms-scrollbar-highlight-color": {
+    		syntax: "<color>"
+    	},
+    	"-ms-scrollbar-shadow-color": {
+    		syntax: "<color>"
+    	},
+    	"-ms-scrollbar-track-color": {
+    		syntax: "<color>"
+    	},
+    	"-ms-text-autospace": {
+    		syntax: "none | ideograph-alpha | ideograph-numeric | ideograph-parenthesis | ideograph-space"
+    	},
+    	"-ms-touch-select": {
+    		syntax: "grippers | none"
+    	},
+    	"-ms-user-select": {
+    		syntax: "none | element | text | auto"
+    	},
+    	"-ms-wrap-flow": {
+    		syntax: "auto | both | start | end | maximum | clear"
+    	},
+    	"-ms-wrap-margin": {
+    		syntax: "<length>"
+    	},
+    	"-ms-wrap-through": {
+    		syntax: "wrap | none"
+    	},
+    	"-webkit-align-content": {
+    		alias: "align-content"
+    	},
+    	"-webkit-align-items": {
+    		alias: "align-items"
+    	},
+    	"-webkit-align-self": {
+    		alias: "align-self"
+    	},
+    	"-webkit-animation": {
+    		alias: "animation"
+    	},
+    	"-webkit-animation-delay": {
+    		alias: "animation-delay"
+    	},
+    	"-webkit-animation-direction": {
+    		alias: "animation-direction"
+    	},
+    	"-webkit-animation-duration": {
+    		alias: "animation-duration"
+    	},
+    	"-webkit-animation-fill-mode": {
+    		alias: "animation-fill-mode"
+    	},
+    	"-webkit-animation-iteration-count": {
+    		alias: "animation-iteration-count"
+    	},
+    	"-webkit-animation-name": {
+    		alias: "animation-name"
+    	},
+    	"-webkit-animation-play-state": {
+    		alias: "animation-play-state"
+    	},
+    	"-webkit-animation-timing-function": {
+    		alias: "animation-timing-function"
+    	},
+    	"-webkit-appearance": {
+    		syntax: "<'appearance'> | none | button | button-bevel | caps-lock-indicator | caret | checkbox | default-button | inner-spin-button | listbox | listitem | media-controls-background | media-controls-fullscreen-background | media-current-time-display | media-enter-fullscreen-button | media-exit-fullscreen-button | media-fullscreen-button | media-mute-button | media-overlay-play-button | media-play-button | media-seek-back-button | media-seek-forward-button | media-slider | media-sliderthumb | media-time-remaining-display | media-toggle-closed-captions-button | media-volume-slider | media-volume-slider-container | media-volume-sliderthumb | menulist | menulist-button | menulist-text | menulist-textfield | meter | progress-bar | progress-bar-value | push-button | radio | scrollbarbutton-down | scrollbarbutton-left | scrollbarbutton-right | scrollbarbutton-up | scrollbargripper-horizontal | scrollbargripper-vertical | scrollbarthumb-horizontal | scrollbarthumb-vertical | scrollbartrack-horizontal | scrollbartrack-vertical | searchfield | searchfield-cancel-button | searchfield-decoration | searchfield-results-button | searchfield-results-decoration | slider-horizontal | slider-vertical | sliderthumb-horizontal | sliderthumb-vertical | square-button | textarea | textfield | -apple-pay-button"
+    	},
+    	"-webkit-backface-visibility": {
+    		alias: "backface-visibility"
+    	},
+    	"-webkit-background-clip": {
+    		syntax: "<'background-clip'> | [ <bg-clip> | border | padding | content | text ]#"
+    	},
+    	"-webkit-background-origin": {
+    		alias: "background-origin"
+    	},
+    	"-webkit-background-size": {
+    		alias: "background-size"
+    	},
+    	"-webkit-border-after": {
+    		syntax: "<'border-top'>"
+    	},
+    	"-webkit-border-after-color": {
+    		syntax: "<'border-top-color'>"
+    	},
+    	"-webkit-border-after-style": {
+    		syntax: "<'border-top-style'>"
+    	},
+    	"-webkit-border-after-width": {
+    		syntax: "<'border-top-width'>"
+    	},
+    	"-webkit-border-before": {
+    		syntax: "<'border-top'>"
+    	},
+    	"-webkit-border-before-color": {
+    		syntax: "<'border-top-color'>"
+    	},
+    	"-webkit-border-before-style": {
+    		syntax: "<'border-top-style'>"
+    	},
+    	"-webkit-border-before-width": {
+    		syntax: "<'border-top-width'>"
+    	},
+    	"-webkit-border-bottom-left-radius": {
+    		alias: "border-bottom-left-radius"
+    	},
+    	"-webkit-border-bottom-right-radius": {
+    		alias: "border-bottom-right-radius"
+    	},
+    	"-webkit-border-end": {
+    		syntax: "<'border-top'>"
+    	},
+    	"-webkit-border-end-color": {
+    		syntax: "<'border-top-color'>"
+    	},
+    	"-webkit-border-end-style": {
+    		syntax: "<'border-top-style'>"
+    	},
+    	"-webkit-border-end-width": {
+    		syntax: "<'border-top-width'>"
+    	},
+    	"-webkit-border-radius": {
+    		alias: "border-radius"
+    	},
+    	"-webkit-border-start": {
+    		syntax: "<'border-top'>"
+    	},
+    	"-webkit-border-start-color": {
+    		syntax: "<'border-top-color'>"
+    	},
+    	"-webkit-border-start-style": {
+    		syntax: "<'border-top-style'>"
+    	},
+    	"-webkit-border-start-width": {
+    		syntax: "<'border-top-width'>"
+    	},
+    	"-webkit-border-top-left-radius": {
+    		alias: "border-top-left-radius"
+    	},
+    	"-webkit-border-top-right-radius": {
+    		alias: "border-top-right-radius"
+    	},
+    	"-webkit-box-reflect": {
+    		syntax: "[ above | below | right | left ]? <length>? <image>?"
+    	},
+    	"-webkit-box-shadow": {
+    		alias: "box-shadow"
+    	},
+    	"-webkit-box-sizing": {
+    		alias: "box-sizing"
+    	},
+    	"-webkit-column-break-after": {
+    		syntax: "always | auto | avoid"
+    	},
+    	"-webkit-column-break-before": {
+    		syntax: "always | auto | avoid"
+    	},
+    	"-webkit-column-break-inside": {
+    		syntax: "always | auto | avoid"
+    	},
+    	"-webkit-filter": {
+    		alias: "filter"
+    	},
+    	"-webkit-flex": {
+    		alias: "flex"
+    	},
+    	"-webkit-flex-basis": {
+    		alias: "flex-basis"
+    	},
+    	"-webkit-flex-direction": {
+    		alias: "flex-direction"
+    	},
+    	"-webkit-flex-flow": {
+    		alias: "flex-flow"
+    	},
+    	"-webkit-flex-grow": {
+    		alias: "flex-grow"
+    	},
+    	"-webkit-flex-shrink": {
+    		alias: "flex-shrink"
+    	},
+    	"-webkit-flex-wrap": {
+    		alias: "flex-wrap"
+    	},
+    	"-webkit-font-smoothing": {
+    		syntax: "auto | none | antialiased | subpixel-antialiased"
+    	},
+    	"-webkit-justify-content": {
+    		alias: "justify-content"
+    	},
+    	"-webkit-line-clamp": {
+    		syntax: "none | <integer [1,∞]>"
+    	},
+    	"-webkit-margin-end": {
+    		syntax: "<'margin-block-end'>"
+    	},
+    	"-webkit-mask": {
+    		syntax: "<'mask'> | [ <mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || [ <geometry-box> | border | padding | content | text ] || [ <geometry-box> | no-clip | border | padding | content | text ] || [ <compositing-operator> | <composite-style> ] || <masking-mode> ]#"
+    	},
+    	"-webkit-mask-attachment": {
+    		syntax: "<attachment>#"
+    	},
+    	"-webkit-mask-box-image": {
+    		syntax: "<'mask-border'> | [ <url> | <gradient> | none ] [ <length-percentage>{4} <-webkit-mask-box-repeat>{2} ]?"
+    	},
+    	"-webkit-mask-box-image-outset": {
+    		alias: "mask-border-outset"
+    	},
+    	"-webkit-mask-box-image-repeat": {
+    		alias: "mask-border-repeat"
+    	},
+    	"-webkit-mask-box-image-slice": {
+    		alias: "mask-border-slice"
+    	},
+    	"-webkit-mask-box-image-source": {
+    		alias: "mask-border-source"
+    	},
+    	"-webkit-mask-box-image-width": {
+    		alias: "mask-border-width"
+    	},
+    	"-webkit-mask-clip": {
+    		syntax: "<'mask-clip'> | [ <coord-box> | no-clip | border | padding | content | text ]#"
+    	},
+    	"-webkit-mask-composite": {
+    		syntax: "<'mask-composite'> | [ <compositing-operator> | <composite-style> ]#"
+    	},
+    	"-webkit-mask-image": {
+    		alias: "mask-image"
+    	},
+    	"-webkit-mask-origin": {
+    		syntax: "<'mask-origin'> | [ <coord-box> | border | padding | content ]#"
+    	},
+    	"-webkit-mask-position": {
+    		alias: "mask-position"
+    	},
+    	"-webkit-mask-position-x": {
+    		syntax: "[ <length-percentage> | left | center | right ]#"
+    	},
+    	"-webkit-mask-position-y": {
+    		syntax: "[ <length-percentage> | top | center | bottom ]#"
+    	},
+    	"-webkit-mask-repeat": {
+    		alias: "mask-repeat"
+    	},
+    	"-webkit-mask-repeat-x": {
+    		syntax: "repeat | no-repeat | space | round"
+    	},
+    	"-webkit-mask-repeat-y": {
+    		syntax: "repeat | no-repeat | space | round"
+    	},
+    	"-webkit-mask-size": {
+    		alias: "mask-size"
+    	},
+    	"-webkit-order": {
+    		alias: "order"
+    	},
+    	"-webkit-overflow-scrolling": {
+    		syntax: "auto | touch"
+    	},
+    	"-webkit-perspective": {
+    		alias: "perspective"
+    	},
+    	"-webkit-perspective-origin": {
+    		alias: "perspective-origin"
+    	},
+    	"-webkit-print-color-adjust": {
+    		syntax: "economy | exact"
+    	},
+    	"-webkit-tap-highlight-color": {
+    		syntax: "<color>"
+    	},
+    	"-webkit-text-fill-color": {
+    		syntax: "<color>"
+    	},
+    	"-webkit-text-security": {
+    		syntax: "none | circle | disc | square"
+    	},
+    	"-webkit-text-size-adjust": {
+    		alias: "text-size-adjust"
+    	},
+    	"-webkit-text-stroke": {
+    		syntax: "<line-width> || <color>"
+    	},
+    	"-webkit-text-stroke-color": {
+    		syntax: "<color>"
+    	},
+    	"-webkit-text-stroke-width": {
+    		syntax: "<line-width>"
+    	},
+    	"-webkit-touch-callout": {
+    		syntax: "default | none"
+    	},
+    	"-webkit-transform": {
+    		alias: "transform"
+    	},
+    	"-webkit-transform-origin": {
+    		alias: "transform-origin"
+    	},
+    	"-webkit-transform-style": {
+    		alias: "transform-style"
+    	},
+    	"-webkit-transition": {
+    		alias: "transition"
+    	},
+    	"-webkit-transition-delay": {
+    		alias: "transition-delay"
+    	},
+    	"-webkit-transition-duration": {
+    		alias: "transition-duration"
+    	},
+    	"-webkit-transition-property": {
+    		alias: "transition-property"
+    	},
+    	"-webkit-transition-timing-function": {
+    		alias: "transition-timing-function"
+    	},
+    	"-webkit-user-drag": {
+    		syntax: "none | element | auto"
+    	},
+    	"-webkit-user-modify": {
+    		syntax: "read-only | read-write | read-write-plaintext-only"
+    	},
+    	"-webkit-user-select": {
+    		syntax: "auto | text | none | contain | all"
+    	},
+    	"accent-color": {
+    		syntax: "auto | <color>"
+    	},
+    	"align-content": {
+    		syntax: "normal | <baseline-position> | <content-distribution> | <overflow-position>? <content-position>"
+    	},
+    	"align-items": {
+    		syntax: "normal | stretch | <baseline-position> | <overflow-position>? <self-position> | anchor-origin"
+    	},
+    	"align-self": {
+    		syntax: "auto | <overflow-position>? [ normal | <self-position> ]| stretch | <baseline-position> | anchor-origin | anchor-center"
+    	},
+    	"align-tracks": {
+    		syntax: "[ normal | <baseline-position> | <content-distribution> | <overflow-position>? <content-position> ]#"
+    	},
+    	"alignment-baseline": {
+    		syntax: "baseline | <baseline-metric>"
+    	},
+    	all: {
+    		syntax: "initial | inherit | unset | revert | revert-layer | revert-rule"
+    	},
+    	"anchor-name": {
+    		syntax: "none | <anchor-name>#"
+    	},
+    	"anchor-scope": {
+    		syntax: "none | all | <anchor-name>#"
+    	},
+    	animation: {
+    		syntax: "<single-animation>#"
+    	},
+    	"animation-composition": {
+    		syntax: "<single-animation-composition>#"
+    	},
+    	"animation-delay": {
+    		syntax: "[ <'animation-delay-start'> <'animation-delay-end'>? ]#"
+    	},
+    	"animation-delay-end": {
+    		syntax: "<time [0s,∞]>#"
+    	},
+    	"animation-delay-start": {
+    		syntax: "<time>#"
+    	},
+    	"animation-direction": {
+    		syntax: "<single-animation-direction>#"
+    	},
+    	"animation-duration": {
+    		syntax: "[ auto | <time [0s,∞]> ]#"
+    	},
+    	"animation-fill-mode": {
+    		syntax: "<single-animation-fill-mode>#"
+    	},
+    	"animation-iteration-count": {
+    		syntax: "<single-animation-iteration-count>#"
+    	},
+    	"animation-name": {
+    		syntax: "[ none | <keyframes-name> ]#"
+    	},
+    	"animation-play-state": {
+    		syntax: "<single-animation-play-state>#"
+    	},
+    	"animation-range": {
+    		syntax: "[ <'animation-range-start'> <'animation-range-end'>? ]#"
+    	},
+    	"animation-range-center": {
+    		syntax: "[ normal | [ <length-percentage> | <timeline-range-center-subject> <length-percentage>? ] ]#"
+    	},
+    	"animation-range-end": {
+    		syntax: "[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
+    	},
+    	"animation-range-start": {
+    		syntax: "[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
+    	},
+    	"animation-timeline": {
+    		syntax: "<single-animation-timeline>#"
+    	},
+    	"animation-timing-function": {
+    		syntax: "<easing-function>#"
+    	},
+    	"animation-trigger": {
+    		syntax: "[ none | [ <dashed-ident> <animation-action>+ ]+ ]#"
+    	},
+    	appearance: {
+    		syntax: "none | auto | base | base-select | <compat-auto> | <compat-special>"
+    	},
+    	"aspect-ratio": {
+    		syntax: "auto || <ratio>"
+    	},
+    	"backdrop-filter": {
+    		syntax: "none | <filter-value-list>"
+    	},
+    	"backface-visibility": {
+    		syntax: "visible | hidden"
+    	},
+    	background: {
+    		syntax: "<bg-layer>#? , <final-bg-layer>"
+    	},
+    	"background-attachment": {
+    		syntax: "<attachment>#"
+    	},
+    	"background-blend-mode": {
+    		syntax: "<'mix-blend-mode'>#"
+    	},
+    	"background-clip": {
+    		syntax: "<bg-clip>#"
+    	},
+    	"background-color": {
+    		syntax: "<color>"
+    	},
+    	"background-image": {
+    		syntax: "<bg-image>#"
+    	},
+    	"background-origin": {
+    		syntax: "<visual-box>#"
+    	},
+    	"background-position": {
+    		syntax: "<bg-position>#"
+    	},
+    	"background-position-block": {
+    		syntax: "[ center | [ [ start | end ]? <length-percentage>? ]! ]#"
+    	},
+    	"background-position-inline": {
+    		syntax: "[ center | [ [ start | end ]? <length-percentage>? ]! ]#"
+    	},
+    	"background-position-x": {
+    		syntax: "[ center | [ [ left | right | x-start | x-end ]? <length-percentage>? ]! ]#"
+    	},
+    	"background-position-y": {
+    		syntax: "[ center | [ [ top | bottom | y-start | y-end ]? <length-percentage>? ]! ]#"
+    	},
+    	"background-repeat": {
+    		syntax: "<repeat-style>#"
+    	},
+    	"background-repeat-block": {
+    		syntax: "<repetition>#"
+    	},
+    	"background-repeat-inline": {
+    		syntax: "<repetition>#"
+    	},
+    	"background-repeat-x": {
+    		syntax: "<repetition>#"
+    	},
+    	"background-repeat-y": {
+    		syntax: "<repetition>#"
+    	},
+    	"background-size": {
+    		syntax: "<bg-size>#"
+    	},
+    	"baseline-shift": {
+    		syntax: "<length-percentage> | sub | super | top | center | bottom"
+    	},
+    	"baseline-source": {
+    		syntax: "auto | first | last"
+    	},
+    	behavior: {
+    		syntax: "<url>+"
+    	},
+    	"block-ellipsis": {
+    		syntax: "no-ellipsis | ellipsis | <string>"
+    	},
+    	"block-size": {
+    		syntax: "auto | <box-size> | <anchor-size()>"
+    	},
+    	"block-step": {
+    		syntax: "<'block-step-size'> || <'block-step-insert'> || <'block-step-align'> || <'block-step-round'>"
+    	},
+    	"block-step-align": {
+    		syntax: "auto | center | start | end"
+    	},
+    	"block-step-insert": {
+    		syntax: "margin-box | padding-box | content-box"
+    	},
+    	"block-step-round": {
+    		syntax: "up | down | nearest"
+    	},
+    	"block-step-size": {
+    		syntax: "none | <length [0,∞]>"
+    	},
+    	"bookmark-label": {
+    		syntax: "<content-list>"
+    	},
+    	"bookmark-level": {
+    		syntax: "none | <integer [1,∞]>"
+    	},
+    	"bookmark-state": {
+    		syntax: "open | closed"
+    	},
+    	border: {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"border-block": {
+    		syntax: "<'border-block-start'>"
+    	},
+    	"border-block-clip": {
+    		syntax: "<'border-top-clip'>"
+    	},
+    	"border-block-color": {
+    		syntax: "<'border-top-color'>{1,2}"
+    	},
+    	"border-block-end": {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"border-block-end-clip": {
+    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
+    	},
+    	"border-block-end-color": {
+    		syntax: "<color> | <image-1D>"
+    	},
+    	"border-block-end-radius": {
+    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
+    	},
+    	"border-block-end-style": {
+    		syntax: "<line-style>"
+    	},
+    	"border-block-end-width": {
+    		syntax: "<line-width>"
+    	},
+    	"border-block-start": {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"border-block-start-clip": {
+    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
+    	},
+    	"border-block-start-color": {
+    		syntax: "<color> | <image-1D>"
+    	},
+    	"border-block-start-radius": {
+    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
+    	},
+    	"border-block-start-style": {
+    		syntax: "<line-style>"
+    	},
+    	"border-block-start-width": {
+    		syntax: "<line-width>"
+    	},
+    	"border-block-style": {
+    		syntax: "<'border-top-style'>{1,2}"
+    	},
+    	"border-block-width": {
+    		syntax: "<'border-top-width'>{1,2}"
+    	},
+    	"border-bottom": {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"border-bottom-clip": {
+    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
+    	},
+    	"border-bottom-color": {
+    		syntax: "<color> | <image-1D>"
+    	},
+    	"border-bottom-left-radius": {
+    		syntax: "<border-radius>"
+    	},
+    	"border-bottom-radius": {
+    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
+    	},
+    	"border-bottom-right-radius": {
+    		syntax: "<border-radius>"
+    	},
+    	"border-bottom-style": {
+    		syntax: "<line-style>"
+    	},
+    	"border-bottom-width": {
+    		syntax: "<line-width>"
+    	},
+    	"border-boundary": {
+    		syntax: "none | parent | display"
+    	},
+    	"border-clip": {
+    		syntax: "<'border-top-clip'>"
+    	},
+    	"border-collapse": {
+    		syntax: "separate | collapse"
+    	},
+    	"border-color": {
+    		syntax: "[ <color> | <image-1D> ]{1,4}"
+    	},
+    	"border-end-end-radius": {
+    		syntax: "<border-radius>"
+    	},
+    	"border-end-start-radius": {
+    		syntax: "<border-radius>"
+    	},
+    	"border-image": {
+    		syntax: "<'border-image-source'> || <'border-image-slice'> [ / <'border-image-width'> | / <'border-image-width'>? / <'border-image-outset'> ]? || <'border-image-repeat'>"
+    	},
+    	"border-image-outset": {
+    		syntax: "[ <length [0,∞]> | <number [0,∞]> ]{1,4}"
+    	},
+    	"border-image-repeat": {
+    		syntax: "[ stretch | repeat | round | space ]{1,2}"
+    	},
+    	"border-image-slice": {
+    		syntax: "[<number [0,∞]> | <percentage [0,∞]>]{1,4} && fill?"
+    	},
+    	"border-image-source": {
+    		syntax: "none | <image>"
+    	},
+    	"border-image-width": {
+    		syntax: "[ <length-percentage [0,∞]> | <number [0,∞]> | auto ]{1,4}"
+    	},
+    	"border-inline": {
+    		syntax: "<'border-block-start'>"
+    	},
+    	"border-inline-clip": {
+    		syntax: "<'border-top-clip'>"
+    	},
+    	"border-inline-color": {
+    		syntax: "<'border-top-color'>{1,2}"
+    	},
+    	"border-inline-end": {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"border-inline-end-clip": {
+    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
+    	},
+    	"border-inline-end-color": {
+    		syntax: "<color> | <image-1D>"
+    	},
+    	"border-inline-end-radius": {
+    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
+    	},
+    	"border-inline-end-style": {
+    		syntax: "<line-style>"
+    	},
+    	"border-inline-end-width": {
+    		syntax: "<line-width>"
+    	},
+    	"border-inline-start": {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"border-inline-start-clip": {
+    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
+    	},
+    	"border-inline-start-color": {
+    		syntax: "<color> | <image-1D>"
+    	},
+    	"border-inline-start-radius": {
+    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
+    	},
+    	"border-inline-start-style": {
+    		syntax: "<line-style>"
+    	},
+    	"border-inline-start-width": {
+    		syntax: "<line-width>"
+    	},
+    	"border-inline-style": {
+    		syntax: "<'border-top-style'>{1,2}"
+    	},
+    	"border-inline-width": {
+    		syntax: "<'border-top-width'>{1,2}"
+    	},
+    	"border-left": {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"border-left-clip": {
+    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
+    	},
+    	"border-left-color": {
+    		syntax: "<color> | <image-1D>"
+    	},
+    	"border-left-radius": {
+    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
+    	},
+    	"border-left-style": {
+    		syntax: "<line-style>"
+    	},
+    	"border-left-width": {
+    		syntax: "<line-width>"
+    	},
+    	"border-limit": {
+    		syntax: "all | [ sides | corners ] <length-percentage [0,∞]>? | [ top | right | bottom | left ] <length-percentage [0,∞]>"
+    	},
+    	"border-radius": {
+    		syntax: "<length-percentage [0,∞]>{1,4} [ / <length-percentage [0,∞]>{1,4} ]?"
+    	},
+    	"border-right": {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"border-right-clip": {
+    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
+    	},
+    	"border-right-color": {
+    		syntax: "<color> | <image-1D>"
+    	},
+    	"border-right-radius": {
+    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
+    	},
+    	"border-right-style": {
+    		syntax: "<line-style>"
+    	},
+    	"border-right-width": {
+    		syntax: "<line-width>"
+    	},
+    	"border-shape": {
+    		syntax: "none | [ <basic-shape> <geometry-box>?]{1,2}"
+    	},
+    	"border-spacing": {
+    		syntax: "<length [0,∞]>{1,2}"
+    	},
+    	"border-start-end-radius": {
+    		syntax: "<border-radius>"
+    	},
+    	"border-start-start-radius": {
+    		syntax: "<border-radius>"
+    	},
+    	"border-style": {
+    		syntax: "<'border-top-style'>{1,4}"
+    	},
+    	"border-top": {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"border-top-clip": {
+    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
+    	},
+    	"border-top-color": {
+    		syntax: "<color> | <image-1D>"
+    	},
+    	"border-top-left-radius": {
+    		syntax: "<border-radius>"
+    	},
+    	"border-top-radius": {
+    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
+    	},
+    	"border-top-right-radius": {
+    		syntax: "<border-radius>"
+    	},
+    	"border-top-style": {
+    		syntax: "<line-style>"
+    	},
+    	"border-top-width": {
+    		syntax: "<line-width>"
+    	},
+    	"border-width": {
+    		syntax: "<'border-top-width'>{1,4}"
+    	},
+    	bottom: {
+    		syntax: "auto | <length-percentage> | <anchor()> | <anchor-size()>"
+    	},
+    	"box-align": {
+    		syntax: "start | center | end | baseline | stretch"
+    	},
+    	"box-decoration-break": {
+    		syntax: "slice | clone"
+    	},
+    	"box-direction": {
+    		syntax: "normal | reverse | inherit"
+    	},
+    	"box-flex": {
+    		syntax: "<number>"
+    	},
+    	"box-flex-group": {
+    		syntax: "<integer>"
+    	},
+    	"box-lines": {
+    		syntax: "single | multiple"
+    	},
+    	"box-ordinal-group": {
+    		syntax: "<integer>"
+    	},
+    	"box-orient": {
+    		syntax: "horizontal | vertical | inline-axis | block-axis | inherit"
+    	},
+    	"box-pack": {
+    		syntax: "start | center | end | justify"
+    	},
+    	"box-shadow": {
+    		syntax: "<spread-shadow>#"
+    	},
+    	"box-shadow-blur": {
+    		syntax: "<length [0,∞]>#"
+    	},
+    	"box-shadow-color": {
+    		syntax: "<color>#"
+    	},
+    	"box-shadow-offset": {
+    		syntax: "[ none | <length>{1,2} ]#"
+    	},
+    	"box-shadow-position": {
+    		syntax: "[ outset | inset ]#"
+    	},
+    	"box-shadow-spread": {
+    		syntax: "<length>#"
+    	},
+    	"box-sizing": {
+    		syntax: "content-box | border-box"
+    	},
+    	"box-snap": {
+    		syntax: "none | block-start | block-end | center | baseline | last-baseline"
+    	},
+    	"break-after": {
+    		syntax: "auto | avoid | always | all | avoid-page | page | left | right | recto | verso | avoid-column | column | avoid-region | region"
+    	},
+    	"break-before": {
+    		syntax: "auto | avoid | always | all | avoid-page | page | left | right | recto | verso | avoid-column | column | avoid-region | region"
+    	},
+    	"break-inside": {
+    		syntax: "auto | avoid | avoid-page | avoid-column | avoid-region"
+    	},
+    	"caption-side": {
+    		syntax: "top | bottom"
+    	},
+    	caret: {
+    		syntax: "<'caret-color'> || <'caret-animation'> || <'caret-shape'>"
+    	},
+    	"caret-animation": {
+    		syntax: "auto | manual"
+    	},
+    	"caret-color": {
+    		syntax: "auto | <color> [auto | <color>]?"
+    	},
+    	"caret-shape": {
+    		syntax: "auto | bar | block | underscore"
+    	},
+    	clear: {
+    		syntax: "inline-start | inline-end | block-start | block-end | left | right | top | bottom | both-inline | both-block | both | none"
+    	},
+    	clip: {
+    		syntax: "rect( <top>, <right>, <bottom>, <left> ) | auto | rect( <top> <right> <bottom> <left> )"
+    	},
+    	"clip-path": {
+    		syntax: "<clip-source> | [ <basic-shape> || <geometry-box> ] | none"
+    	},
+    	"clip-rule": {
+    		syntax: "nonzero | evenodd"
+    	},
+    	color: {
+    		syntax: "<color>"
+    	},
+    	"color-adjust": {
+    		syntax: "<'print-color-adjust'>"
+    	},
+    	"color-interpolation": {
+    		syntax: "auto | sRGB | linearRGB | <color-interpolation-method>"
+    	},
+    	"color-interpolation-filters": {
+    		syntax: "auto | sRGB | linearRGB"
+    	},
+    	"color-scheme": {
+    		syntax: "normal | [ light | dark | <custom-ident> ]+ && only?"
+    	},
+    	"column-count": {
+    		syntax: "auto | <integer [1,∞]>"
+    	},
+    	"column-fill": {
+    		syntax: "auto | balance | balance-all"
+    	},
+    	"column-gap": {
+    		syntax: "normal | <length-percentage [0,∞]> | <line-width>"
+    	},
+    	"column-height": {
+    		syntax: "auto | <length [0,∞]>"
+    	},
+    	"column-rule": {
+    		syntax: "<gap-rule-list> | <gap-auto-rule-list>"
+    	},
+    	"column-rule-break": {
+    		syntax: "none | normal | intersection"
+    	},
+    	"column-rule-color": {
+    		syntax: "<line-color-list> | <auto-line-color-list>"
+    	},
+    	"column-rule-inset": {
+    		syntax: "<'column-rule-inset-cap'> [ / <'column-rule-inset-junction'> ]?"
+    	},
+    	"column-rule-inset-cap": {
+    		syntax: "<inset-value> <inset-value>?"
+    	},
+    	"column-rule-inset-cap-end": {
+    		syntax: "<inset-value>"
+    	},
+    	"column-rule-inset-cap-start": {
+    		syntax: "<inset-value>"
+    	},
+    	"column-rule-inset-end": {
+    		syntax: "<inset-value>"
+    	},
+    	"column-rule-inset-junction": {
+    		syntax: "<inset-value> <inset-value>?"
+    	},
+    	"column-rule-inset-junction-end": {
+    		syntax: "<inset-value>"
+    	},
+    	"column-rule-inset-junction-start": {
+    		syntax: "<inset-value>"
+    	},
+    	"column-rule-inset-start": {
+    		syntax: "<inset-value>"
+    	},
+    	"column-rule-style": {
+    		syntax: "<line-style-list> | <auto-line-style-list>"
+    	},
+    	"column-rule-visibility-items": {
+    		syntax: "all | around | between | normal"
+    	},
+    	"column-rule-width": {
+    		syntax: "<line-width-list> | <auto-line-width-list>"
+    	},
+    	"column-span": {
+    		syntax: "none | <integer [1,∞]> | all | auto"
+    	},
+    	"column-width": {
+    		syntax: "auto | <box-size> | auto | <box-size>"
+    	},
+    	"column-wrap": {
+    		syntax: "auto | nowrap | wrap"
+    	},
+    	columns: {
+    		syntax: "[ <'column-width'> || <'column-count'> ] [ / <'column-height'> ]?"
+    	},
+    	composes: {
+    		syntax: "<composes-selector>#"
+    	},
+    	contain: {
+    		syntax: "none | strict | content | [ [size | inline-size] || layout || style || paint ]"
+    	},
+    	"contain-intrinsic-block-size": {
+    		syntax: "auto? [ none | <length [0,∞]> ]"
+    	},
+    	"contain-intrinsic-height": {
+    		syntax: "auto? [ none | <length [0,∞]> ]"
+    	},
+    	"contain-intrinsic-inline-size": {
+    		syntax: "auto? [ none | <length [0,∞]> ]"
+    	},
+    	"contain-intrinsic-size": {
+    		syntax: "[ auto? [ none | <length [0,∞]> ] ]{1,2}"
+    	},
+    	"contain-intrinsic-width": {
+    		syntax: "auto? [ none | <length [0,∞]> ]"
+    	},
+    	container: {
+    		syntax: "<'container-name'> [ / <'container-type'> ]?"
+    	},
+    	"container-name": {
+    		syntax: "none | <custom-ident>+"
+    	},
+    	"container-type": {
+    		syntax: "normal | [ [ size | inline-size ] || scroll-state ]"
+    	},
+    	content: {
+    		syntax: "normal | none | [ <content-replacement> | <content-list> ] [/ <alt-text> ]? | <element()>"
+    	},
+    	"content-visibility": {
+    		syntax: "visible | auto | hidden"
+    	},
+    	"continue": {
+    		syntax: "normal | discard | collapse | -webkit-legacy | overflow | paginate | fragments"
+    	},
+    	"copy-into": {
+    		syntax: "none | [ [ <custom-ident> <content-level>] [, <custom-ident> <content-level>]* ]?"
+    	},
+    	corner: {
+    		syntax: "<'corner-shape'> || <'border-radius'>"
+    	},
+    	"corner-block-end": {
+    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
+    	},
+    	"corner-block-end-shape": {
+    		syntax: "<'corner-top-left-shape'>{1,2}"
+    	},
+    	"corner-block-start": {
+    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
+    	},
+    	"corner-block-start-shape": {
+    		syntax: "<'corner-top-left-shape'>{1,2}"
+    	},
+    	"corner-bottom": {
+    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
+    	},
+    	"corner-bottom-left": {
+    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
+    	},
+    	"corner-bottom-left-shape": {
+    		syntax: "<corner-shape-value>"
+    	},
+    	"corner-bottom-right": {
+    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
+    	},
+    	"corner-bottom-right-shape": {
+    		syntax: "<corner-shape-value>"
+    	},
+    	"corner-bottom-shape": {
+    		syntax: "<'corner-top-left-shape'>{1,2}"
+    	},
+    	"corner-end-end": {
+    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
+    	},
+    	"corner-end-end-shape": {
+    		syntax: "<corner-shape-value>"
+    	},
+    	"corner-end-start": {
+    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
+    	},
+    	"corner-end-start-shape": {
+    		syntax: "<corner-shape-value>"
+    	},
+    	"corner-inline-end": {
+    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
+    	},
+    	"corner-inline-end-shape": {
+    		syntax: "<'corner-top-left-shape'>{1,2}"
+    	},
+    	"corner-inline-start": {
+    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
+    	},
+    	"corner-inline-start-shape": {
+    		syntax: "<'corner-top-left-shape'>{1,2}"
+    	},
+    	"corner-left": {
+    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
+    	},
+    	"corner-left-shape": {
+    		syntax: "<'corner-top-left-shape'>{1,2}"
+    	},
+    	"corner-right": {
+    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
+    	},
+    	"corner-right-shape": {
+    		syntax: "<'corner-top-left-shape'>{1,2}"
+    	},
+    	"corner-shape": {
+    		syntax: "<'corner-top-left-shape'>{1,4}"
+    	},
+    	"corner-start-end": {
+    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
+    	},
+    	"corner-start-end-shape": {
+    		syntax: "<corner-shape-value>"
+    	},
+    	"corner-start-start": {
+    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
+    	},
+    	"corner-start-start-shape": {
+    		syntax: "<corner-shape-value>"
+    	},
+    	"corner-top": {
+    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
+    	},
+    	"corner-top-left": {
+    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
+    	},
+    	"corner-top-left-shape": {
+    		syntax: "<corner-shape-value>"
+    	},
+    	"corner-top-right": {
+    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
+    	},
+    	"corner-top-right-shape": {
+    		syntax: "<corner-shape-value>"
+    	},
+    	"corner-top-shape": {
+    		syntax: "<'corner-top-left-shape'>{1,2}"
+    	},
+    	"counter-increment": {
+    		syntax: "[ <counter-name> <integer>? ]+ | none"
+    	},
+    	"counter-reset": {
+    		syntax: "[ <counter-name> <integer>? | <reversed-counter-name> <integer>? ]+ | none"
+    	},
+    	"counter-set": {
+    		syntax: "[ <counter-name> <integer>? ]+ | none"
+    	},
+    	cue: {
+    		syntax: "<'cue-before'> <'cue-after'>?"
+    	},
+    	"cue-after": {
+    		syntax: "<url> <decibel>? | none"
+    	},
+    	"cue-before": {
+    		syntax: "<url> <decibel>? | none"
+    	},
+    	cursor: {
+    		syntax: "[<cursor-image>,]* <cursor-predefined>"
+    	},
+    	cx: {
+    		syntax: "<length-percentage>"
+    	},
+    	cy: {
+    		syntax: "<length-percentage>"
+    	},
+    	d: {
+    		syntax: "none | <string>"
+    	},
+    	direction: {
+    		syntax: "ltr | rtl"
+    	},
+    	display: {
+    		syntax: "[ <display-outside> || <display-inside> ] | <display-listitem> | <display-internal> | <display-box> | <display-legacy> | grid-lanes | inline-grid-lanes | <display-outside> || [ <display-inside> | math ] | <-non-standard-display>"
+    	},
+    	"display-visibility": {
+    		syntax: "normal | none"
+    	},
+    	"dominant-baseline": {
+    		syntax: "auto | <baseline-metric>"
+    	},
+    	"dynamic-range-limit": {
+    		syntax: "standard | no-limit | constrained | <dynamic-range-limit-mix()>"
+    	},
+    	"empty-cells": {
+    		syntax: "show | hide"
+    	},
+    	environment: {
+    		syntax: "auto | none | [ <dashed-ident> || <'environment-intensity'> || <'environment-rotate'> ]#"
+    	},
+    	"environment-intensity": {
+    		syntax: "<number [0,∞]>#"
+    	},
+    	"environment-map": {
+    		syntax: "auto | none | <dashed-ident>#"
+    	},
+    	"environment-rotate": {
+    		syntax: "[ <angle> && [ x | y | z | <number>{3} ]? ]#"
+    	},
+    	"event-trigger": {
+    		syntax: "none | [ <'event-trigger-name'> <'event-trigger-source'> ]#"
+    	},
+    	"event-trigger-name": {
+    		syntax: "none | <dashed-ident>#"
+    	},
+    	"event-trigger-source": {
+    		syntax: "[ none | <event-function>+ [ / <event-function>+ ]? ]#"
+    	},
+    	"field-sizing": {
+    		syntax: "fixed | content"
+    	},
+    	fill: {
+    		syntax: "<paint>"
+    	},
+    	"fill-break": {
+    		syntax: "bounding-box | slice | clone"
+    	},
+    	"fill-color": {
+    		syntax: "<color>"
+    	},
+    	"fill-image": {
+    		syntax: "<paint>#"
+    	},
+    	"fill-opacity": {
+    		syntax: "<'opacity'>"
+    	},
+    	"fill-origin": {
+    		syntax: "match-parent | fill-box | stroke-box | content-box | padding-box | border-box"
+    	},
+    	"fill-position": {
+    		syntax: "<position>#"
+    	},
+    	"fill-repeat": {
+    		syntax: "<repeat-style>#"
+    	},
+    	"fill-rule": {
+    		syntax: "nonzero | evenodd"
+    	},
+    	"fill-size": {
+    		syntax: "<bg-size>#"
+    	},
+    	filter: {
+    		syntax: "none | <filter-value-list> | <-ms-filter-function-list>"
+    	},
+    	"fit-tolerance": {
+    		syntax: "normal | <length-percentage [0,∞]> | infinite"
+    	},
+    	flex: {
+    		syntax: "none | [ <'flex-grow'> <'flex-shrink'>? || <'flex-basis'> ]"
+    	},
+    	"flex-basis": {
+    		syntax: "content | <'width'>"
+    	},
+    	"flex-direction": {
+    		syntax: "row | row-reverse | column | column-reverse"
+    	},
+    	"flex-flow": {
+    		syntax: "<'flex-direction'> || <'flex-wrap'>"
+    	},
+    	"flex-grow": {
+    		syntax: "<number [0,∞]>"
+    	},
+    	"flex-line-count": {
+    		syntax: "<integer [1,∞]>"
+    	},
+    	"flex-shrink": {
+    		syntax: "<number [0,∞]>"
+    	},
+    	"flex-wrap": {
+    		syntax: "nowrap | [ wrap | wrap-reverse ] || balance"
+    	},
+    	float: {
+    		syntax: "block-start | block-end | inline-start | inline-end | snap-block | <snap-block()> | snap-inline | <snap-inline()> | left | right | top | bottom | none | footnote"
+    	},
+    	"float-defer": {
+    		syntax: "<integer> | last | none"
+    	},
+    	"float-offset": {
+    		syntax: "<length-percentage>"
+    	},
+    	"float-reference": {
+    		syntax: "inline | column | region | page"
+    	},
+    	"flood-color": {
+    		syntax: "<color>"
+    	},
+    	"flood-opacity": {
+    		syntax: "<'opacity'>"
+    	},
+    	"flow-from": {
+    		syntax: "<custom-ident> | none"
+    	},
+    	"flow-into": {
+    		syntax: "none | <custom-ident> [element | content]?"
+    	},
+    	font: {
+    		syntax: "[ [ <'font-style'> || <font-variant-css2> || <'font-weight'> || <font-width-css3> ]? <'font-size'> [ / <'line-height'> ]? <'font-family'># ] | <system-font-family-name> | [ <'font-size'> [ / <'line-height'> ]? <'font-family'># ]"
+    	},
+    	"font-family": {
+    		syntax: "[ <font-family-name> | <generic-font-family> ]#"
+    	},
+    	"font-feature-settings": {
+    		syntax: "normal | <feature-tag-value>#"
+    	},
+    	"font-kerning": {
+    		syntax: "auto | normal | none"
+    	},
+    	"font-language-override": {
+    		syntax: "normal | <string>"
+    	},
+    	"font-optical-sizing": {
+    		syntax: "auto | none"
+    	},
+    	"font-palette": {
+    		syntax: "normal | light | dark | <palette-identifier> | <palette-mix()>"
+    	},
+    	"font-size": {
+    		syntax: "<absolute-size> | <relative-size> | <length-percentage [0,∞]> | math"
+    	},
+    	"font-size-adjust": {
+    		syntax: "none | [ ex-height | cap-height | ch-width | ic-width | ic-height ]? [ from-font | <number [0,∞]> ]"
+    	},
+    	"font-smooth": {
+    		syntax: "auto | never | always | <absolute-size> | <length>"
+    	},
+    	"font-style": {
+    		syntax: "normal | italic | left | right | oblique <angle [-90deg,90deg]>?"
+    	},
+    	"font-synthesis": {
+    		syntax: "none | [ weight || [ style | oblique-only ] || small-caps || position ]"
+    	},
+    	"font-synthesis-position": {
+    		syntax: "auto | none"
+    	},
+    	"font-synthesis-small-caps": {
+    		syntax: "auto | none"
+    	},
+    	"font-synthesis-style": {
+    		syntax: "auto | none | oblique-only"
+    	},
+    	"font-synthesis-weight": {
+    		syntax: "auto | none"
+    	},
+    	"font-variant": {
+    		syntax: "normal | none | [ [ <common-lig-values> || <discretionary-lig-values> || <historical-lig-values> || <contextual-alt-values> ] || [ small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps ] || [ stylistic(<font-feature-value-name>) || historical-forms || styleset(<font-feature-value-name>#) || character-variant(<font-feature-value-name>#) || swash(<font-feature-value-name>) || ornaments(<font-feature-value-name>) || annotation(<font-feature-value-name>) ] || [ <numeric-figure-values> || <numeric-spacing-values> || <numeric-fraction-values> || ordinal || slashed-zero ] || [ <east-asian-variant-values> || <east-asian-width-values> || ruby ] || [ sub | super ] || [ text | emoji | unicode ] ]"
+    	},
+    	"font-variant-alternates": {
+    		syntax: "normal | [ stylistic(<font-feature-value-name>) || historical-forms || styleset(<font-feature-value-name>#) || character-variant(<font-feature-value-name>#) || swash(<font-feature-value-name>) || ornaments(<font-feature-value-name>) || annotation(<font-feature-value-name>) ]"
+    	},
+    	"font-variant-caps": {
+    		syntax: "normal | small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps"
+    	},
+    	"font-variant-east-asian": {
+    		syntax: "normal | [ <east-asian-variant-values> || <east-asian-width-values> || ruby ]"
+    	},
+    	"font-variant-emoji": {
+    		syntax: "normal | text | emoji | unicode"
+    	},
+    	"font-variant-ligatures": {
+    		syntax: "normal | none | [ <common-lig-values> || <discretionary-lig-values> || <historical-lig-values> || <contextual-alt-values> ]"
+    	},
+    	"font-variant-numeric": {
+    		syntax: "normal | [ <numeric-figure-values> || <numeric-spacing-values> || <numeric-fraction-values> || ordinal || slashed-zero ]"
+    	},
+    	"font-variant-position": {
+    		syntax: "normal | sub | super"
+    	},
+    	"font-variation-settings": {
+    		syntax: "normal | [ <opentype-tag> <number> ]#"
+    	},
+    	"font-weight": {
+    		syntax: "<font-weight-absolute> | bolder | lighter"
+    	},
+    	"font-width": {
+    		syntax: "normal | <percentage [0,∞]> | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded"
+    	},
+    	"footnote-display": {
+    		syntax: "block | inline | compact"
+    	},
+    	"footnote-policy": {
+    		syntax: "auto | line | block"
+    	},
+    	"forced-color-adjust": {
+    		syntax: "auto | none | preserve-parent-color"
+    	},
+    	"frame-sizing": {
+    		syntax: "auto | content-width | content-height | content-block-size | content-inline-size"
+    	},
+    	"front-limit": {
+    		syntax: "<length [0,∞]> | max"
+    	},
+    	gap: {
+    		syntax: "<'row-gap'> <'column-gap'>?"
+    	},
+    	"glyph-orientation-horizontal": {
+    		syntax: "<angle>"
+    	},
+    	"glyph-orientation-vertical": {
+    		syntax: "auto | 0deg | 90deg | 0 | 90"
+    	},
+    	grid: {
+    		syntax: "<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>? | [ auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>"
+    	},
+    	"grid-area": {
+    		syntax: "<grid-line> [ / <grid-line> ]{0,3}"
+    	},
+    	"grid-auto-columns": {
+    		syntax: "<track-size>+"
+    	},
+    	"grid-auto-flow": {
+    		syntax: "[ row | column ] || dense"
+    	},
+    	"grid-auto-rows": {
+    		syntax: "<track-size>+"
+    	},
+    	"grid-column": {
+    		syntax: "<grid-line> [ / <grid-line> ]?"
+    	},
+    	"grid-column-end": {
+    		syntax: "<grid-line>"
+    	},
+    	"grid-column-start": {
+    		syntax: "<grid-line>"
+    	},
+    	"grid-row": {
+    		syntax: "<grid-line> [ / <grid-line> ]?"
+    	},
+    	"grid-row-end": {
+    		syntax: "<grid-line>"
+    	},
+    	"grid-row-start": {
+    		syntax: "<grid-line>"
+    	},
+    	"grid-template": {
+    		syntax: "none | [ <'grid-template-rows'> / <'grid-template-columns'> ] | [ <line-names>? <string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?"
+    	},
+    	"grid-template-areas": {
+    		syntax: "none | <string>+"
+    	},
+    	"grid-template-columns": {
+    		syntax: "none | <track-list> | <auto-track-list> | subgrid <line-name-list>?"
+    	},
+    	"grid-template-rows": {
+    		syntax: "none | <track-list> | <auto-track-list> | subgrid <line-name-list>?"
+    	},
+    	"hanging-punctuation": {
+    		syntax: "none | [ first || [ force-end | allow-end ] || last ]"
+    	},
+    	height: {
+    		syntax: "auto | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
+    	},
+    	"hyphenate-character": {
+    		syntax: "auto | <string>"
+    	},
+    	"hyphenate-limit-chars": {
+    		syntax: "[ auto | <integer [0,∞]> ]{1,3}"
+    	},
+    	"hyphenate-limit-last": {
+    		syntax: "none | always | column | page | spread"
+    	},
+    	"hyphenate-limit-lines": {
+    		syntax: "no-limit | <integer [0,∞]>"
+    	},
+    	"hyphenate-limit-zone": {
+    		syntax: "<length-percentage>"
+    	},
+    	hyphens: {
+    		syntax: "none | manual | auto"
+    	},
+    	"image-animation": {
+    		syntax: "normal | paused | stopped | running"
+    	},
+    	"image-orientation": {
+    		syntax: "from-image | none | [ <angle> || flip ]"
+    	},
+    	"image-rendering": {
+    		syntax: "auto | smooth | high-quality | pixelated | crisp-edges | optimizeSpeed | optimizeQuality | <-non-standard-image-rendering>"
+    	},
+    	"image-resolution": {
+    		syntax: "[ from-image || <resolution> ] && snap?"
+    	},
+    	"ime-mode": {
+    		syntax: "auto | normal | active | inactive | disabled"
+    	},
+    	"initial-letter": {
+    		syntax: "normal | <number [1,∞]> <integer [1,∞]> | <number [1,∞]> && [ drop | raise ]?"
+    	},
+    	"initial-letter-align": {
+    		syntax: "[ border-box? [ alphabetic | ideographic | hanging | leading ]? ]!"
+    	},
+    	"initial-letter-wrap": {
+    		syntax: "none | first | all | grid | <length-percentage>"
+    	},
+    	"inline-size": {
+    		syntax: "auto | <box-size> | <anchor-size()>"
+    	},
+    	"inline-sizing": {
+    		syntax: "normal | stretch"
+    	},
+    	"input-security": {
+    		syntax: "auto | none"
+    	},
+    	inset: {
+    		syntax: "<'top'>{1,4} | <'top'>{1,4} / <'inset-back'> <'inset-front'>?"
+    	},
+    	"inset-back": {
+    		syntax: "<'top'>"
+    	},
+    	"inset-block": {
+    		syntax: "<'top'>{1,2}"
+    	},
+    	"inset-block-end": {
+    		syntax: "auto | <length-percentage>"
+    	},
+    	"inset-block-start": {
+    		syntax: "auto | <length-percentage>"
+    	},
+    	"inset-bottom": {
+    		syntax: "<'top'>"
+    	},
+    	"inset-front": {
+    		syntax: "<'top'>"
+    	},
+    	"inset-inline": {
+    		syntax: "<'top'>{1,2}"
+    	},
+    	"inset-inline-end": {
+    		syntax: "auto | <length-percentage>"
+    	},
+    	"inset-inline-start": {
+    		syntax: "auto | <length-percentage>"
+    	},
+    	"inset-left": {
+    		syntax: "<'top'>"
+    	},
+    	"inset-right": {
+    		syntax: "<'top'>"
+    	},
+    	"inset-top": {
+    		syntax: "<'top'>"
+    	},
+    	interactivity: {
+    		syntax: "auto | inert"
+    	},
+    	"interest-delay": {
+    		syntax: "<'interest-delay-start'>{1,2}"
+    	},
+    	"interest-delay-end": {
+    		syntax: "normal | <time>"
+    	},
+    	"interest-delay-start": {
+    		syntax: "normal | <time>"
+    	},
+    	"interpolate-size": {
+    		syntax: "numeric-only | allow-keywords"
+    	},
+    	isolation: {
+    		syntax: "<isolation-mode>"
+    	},
+    	"justify-content": {
+    		syntax: "normal | <content-distribution> | <overflow-position>? [ <content-position> | left | right ]"
+    	},
+    	"justify-items": {
+    		syntax: "normal | stretch | <baseline-position> | <overflow-position>? [ <self-position> | left | right ] | legacy | legacy && [ left | right | center ] | anchor-origin"
+    	},
+    	"justify-self": {
+    		syntax: "auto | <overflow-position>? [ normal | <self-position> | left | right ] | stretch | <baseline-position> | anchor-origin | anchor-center"
+    	},
+    	"justify-tracks": {
+    		syntax: "[ normal | <content-distribution> | <overflow-position>? [ <content-position> | left | right ] ]#"
+    	},
+    	kerning: {
+    		syntax: "auto | <svg-length>"
+    	},
+    	left: {
+    		syntax: "auto | <length-percentage> | <anchor()> | <anchor-size()>"
+    	},
+    	"letter-spacing": {
+    		syntax: "normal | <length-percentage>"
+    	},
+    	"lighting-color": {
+    		syntax: "<color>"
+    	},
+    	"line-break": {
+    		syntax: "auto | loose | normal | strict | anywhere"
+    	},
+    	"line-clamp": {
+    		syntax: "none | [<integer [1,∞]> || auto || <'block-ellipsis'>] -webkit-legacy?"
+    	},
+    	"line-fit-edge": {
+    		syntax: "leading | <text-edge>"
+    	},
+    	"line-grid": {
+    		syntax: "match-parent | create"
+    	},
+    	"line-height": {
+    		syntax: "normal | <number [0,∞]> | <length-percentage [0,∞]>"
+    	},
+    	"line-height-step": {
+    		syntax: "<length [0,∞]>"
+    	},
+    	"line-padding": {
+    		syntax: "<length>"
+    	},
+    	"line-snap": {
+    		syntax: "none | baseline | contain"
+    	},
+    	"link-parameters": {
+    		syntax: "none | <param()>#"
+    	},
+    	"list-style": {
+    		syntax: "<'list-style-position'> || <'list-style-image'> || <'list-style-type'>"
+    	},
+    	"list-style-image": {
+    		syntax: "<image> | none"
+    	},
+    	"list-style-position": {
+    		syntax: "inside | outside"
+    	},
+    	"list-style-type": {
+    		syntax: "<counter-style> | <string> | none"
+    	},
+    	margin: {
+    		syntax: "<'margin-top'>{1,4}"
+    	},
+    	"margin-block": {
+    		syntax: "<'margin-top'>{1,2}"
+    	},
+    	"margin-block-end": {
+    		syntax: "<'margin-top'>"
+    	},
+    	"margin-block-start": {
+    		syntax: "<'margin-top'>"
+    	},
+    	"margin-bottom": {
+    		syntax: "<length-percentage> | auto | <anchor-size()>"
+    	},
+    	"margin-break": {
+    		syntax: "auto | keep | discard"
+    	},
+    	"margin-inline": {
+    		syntax: "<'margin-top'>{1,2}"
+    	},
+    	"margin-inline-end": {
+    		syntax: "<'margin-top'>"
+    	},
+    	"margin-inline-start": {
+    		syntax: "<'margin-top'>"
+    	},
+    	"margin-left": {
+    		syntax: "<length-percentage> | auto | <anchor-size()>"
+    	},
+    	"margin-right": {
+    		syntax: "<length-percentage> | auto | <anchor-size()>"
+    	},
+    	"margin-top": {
+    		syntax: "<length-percentage> | auto | <anchor-size()>"
+    	},
+    	"margin-trim": {
+    		syntax: "none | block | [ block-start || block-end ]"
+    	},
+    	marker: {
+    		syntax: "none | <marker-ref>"
+    	},
+    	"marker-end": {
+    		syntax: "none | <marker-ref>"
+    	},
+    	"marker-mid": {
+    		syntax: "none | <marker-ref>"
+    	},
+    	"marker-side": {
+    		syntax: "match-self | match-parent"
+    	},
+    	"marker-start": {
+    		syntax: "none | <marker-ref>"
+    	},
+    	mask: {
+    		syntax: "<mask-layer>#"
+    	},
+    	"mask-border": {
+    		syntax: "<'mask-border-source'> || <'mask-border-slice'> [ / <'mask-border-width'>? [ / <'mask-border-outset'> ]? ]? || <'mask-border-repeat'> || <'mask-border-mode'>"
+    	},
+    	"mask-border-mode": {
+    		syntax: "luminance | alpha"
+    	},
+    	"mask-border-outset": {
+    		syntax: "<'border-image-outset'>"
+    	},
+    	"mask-border-repeat": {
+    		syntax: "<'border-image-repeat'>"
+    	},
+    	"mask-border-slice": {
+    		syntax: "<'border-image-slice'>"
+    	},
+    	"mask-border-source": {
+    		syntax: "<'border-image-source'>"
+    	},
+    	"mask-border-width": {
+    		syntax: "<'border-image-width'>"
+    	},
+    	"mask-clip": {
+    		syntax: "[ <coord-box> | no-clip ]#"
+    	},
+    	"mask-composite": {
+    		syntax: "<compositing-operator>#"
+    	},
+    	"mask-image": {
+    		syntax: "<mask-reference>#"
+    	},
+    	"mask-mode": {
+    		syntax: "<masking-mode>#"
+    	},
+    	"mask-origin": {
+    		syntax: "<coord-box>#"
+    	},
+    	"mask-position": {
+    		syntax: "<position>#"
+    	},
+    	"mask-repeat": {
+    		syntax: "<repeat-style>#"
+    	},
+    	"mask-size": {
+    		syntax: "<bg-size>#"
+    	},
+    	"mask-type": {
+    		syntax: "luminance | alpha"
+    	},
+    	"masonry-auto-flow": {
+    		syntax: "[ pack | next ] || [ definite-first | ordered ]"
+    	},
+    	"math-depth": {
+    		syntax: "auto-add | add(<integer>) | <integer>"
+    	},
+    	"math-shift": {
+    		syntax: "normal | compact"
+    	},
+    	"math-style": {
+    		syntax: "normal | compact"
+    	},
+    	"max-block-size": {
+    		syntax: "none | <box-size> | <anchor-size()>"
+    	},
+    	"max-height": {
+    		syntax: "none | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
+    	},
+    	"max-inline-size": {
+    		syntax: "none | <box-size> | <anchor-size()>"
+    	},
+    	"max-lines": {
+    		syntax: "<integer [1,∞]> || auto"
+    	},
+    	"max-size": {
+    		syntax: "<'max-width'> <'max-height'>?"
+    	},
+    	"max-width": {
+    		syntax: "none | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
+    	},
+    	"min-block-size": {
+    		syntax: "auto | <box-size> | <anchor-size()>"
+    	},
+    	"min-height": {
+    		syntax: "auto | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
+    	},
+    	"min-inline-size": {
+    		syntax: "auto | <box-size> | <anchor-size()>"
+    	},
+    	"min-intrinsic-sizing": {
+    		syntax: "legacy | zero-if-scroll || zero-if-extrinsic"
+    	},
+    	"min-size": {
+    		syntax: "<'min-width'> <'min-height'>?"
+    	},
+    	"min-width": {
+    		syntax: "auto | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
+    	},
+    	"mix-blend-mode": {
+    		syntax: "<blend-mode> | plus-lighter"
+    	},
+    	"nav-down": {
+    		syntax: "auto | <id> [ current | root | <target-name> ]?"
+    	},
+    	"nav-left": {
+    		syntax: "auto | <id> [ current | root | <target-name> ]?"
+    	},
+    	"nav-right": {
+    		syntax: "auto | <id> [ current | root | <target-name> ]?"
+    	},
+    	"nav-up": {
+    		syntax: "auto | <id> [ current | root | <target-name> ]?"
+    	},
+    	"object-fit": {
+    		syntax: "fill | none | [contain | cover] || scale-down"
+    	},
+    	"object-position": {
+    		syntax: "<position>"
+    	},
+    	"object-view-box": {
+    		syntax: "none | <basic-shape-rect>"
+    	},
+    	offset: {
+    		syntax: "[ <'offset-position'>? [ <'offset-path'> [ <'offset-distance'> || <'offset-rotate'> ]? ]? ]! [ / <'offset-anchor'> ]?"
+    	},
+    	"offset-anchor": {
+    		syntax: "auto | <position>"
+    	},
+    	"offset-distance": {
+    		syntax: "<length-percentage>"
+    	},
+    	"offset-path": {
+    		syntax: "none | <offset-path> || <coord-box>"
+    	},
+    	"offset-position": {
+    		syntax: "normal | auto | <position>"
+    	},
+    	"offset-rotate": {
+    		syntax: "[ auto | reverse ] || <angle>"
+    	},
+    	opacity: {
+    		syntax: "<opacity-value>"
+    	},
+    	order: {
+    		syntax: "<integer>"
+    	},
+    	orphans: {
+    		syntax: "<integer [1,∞]>"
+    	},
+    	outline: {
+    		syntax: "<'outline-width'> || <'outline-style'> || <'outline-color'>"
+    	},
+    	"outline-color": {
+    		syntax: "auto | <'border-top-color'>"
+    	},
+    	"outline-offset": {
+    		syntax: "<length> | inset"
+    	},
+    	"outline-style": {
+    		syntax: "auto | <outline-line-style>"
+    	},
+    	"outline-width": {
+    		syntax: "<line-width>"
+    	},
+    	overflow: {
+    		syntax: "<'overflow-block'>{1,2} | <-non-standard-overflow>"
+    	},
+    	"overflow-anchor": {
+    		syntax: "auto | none"
+    	},
+    	"overflow-block": {
+    		syntax: "visible | hidden | clip | scroll | auto | <-non-standard-overflow>"
+    	},
+    	"overflow-clip-box": {
+    		syntax: "padding-box | content-box"
+    	},
+    	"overflow-clip-margin": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-block": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-block-end": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-block-start": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-bottom": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-inline": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-inline-end": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-inline-start": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-left": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-right": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-clip-margin-top": {
+    		syntax: "<visual-box> || <length>"
+    	},
+    	"overflow-inline": {
+    		syntax: "visible | hidden | clip | scroll | auto | <-non-standard-overflow>"
+    	},
+    	"overflow-wrap": {
+    		syntax: "normal | break-word | anywhere"
+    	},
+    	"overflow-x": {
+    		syntax: "visible | hidden | clip | scroll | auto | <-non-standard-overflow>"
+    	},
+    	"overflow-y": {
+    		syntax: "visible | hidden | clip | scroll | auto | <-non-standard-overflow>"
+    	},
+    	overlay: {
+    		syntax: "none | auto"
+    	},
+    	"overscroll-behavior": {
+    		syntax: "[ contain | none | auto | chain ]{1,2}"
+    	},
+    	"overscroll-behavior-block": {
+    		syntax: "contain | none | auto | chain"
+    	},
+    	"overscroll-behavior-inline": {
+    		syntax: "contain | none | auto | chain"
+    	},
+    	"overscroll-behavior-x": {
+    		syntax: "contain | none | auto | chain"
+    	},
+    	"overscroll-behavior-y": {
+    		syntax: "contain | none | auto | chain"
+    	},
+    	"overscroll-container-type": {
+    		syntax: "auto | push | overlay | none"
+    	},
+    	padding: {
+    		syntax: "<'padding-top'>{1,4}"
+    	},
+    	"padding-block": {
+    		syntax: "<'padding-top'>{1,2}"
+    	},
+    	"padding-block-end": {
+    		syntax: "<'padding-top'>"
+    	},
+    	"padding-block-start": {
+    		syntax: "<'padding-top'>"
+    	},
+    	"padding-bottom": {
+    		syntax: "<length-percentage [0,∞]>"
+    	},
+    	"padding-inline": {
+    		syntax: "<'padding-top'>{1,2}"
+    	},
+    	"padding-inline-end": {
+    		syntax: "<'padding-top'>"
+    	},
+    	"padding-inline-start": {
+    		syntax: "<'padding-top'>"
+    	},
+    	"padding-left": {
+    		syntax: "<length-percentage [0,∞]>"
+    	},
+    	"padding-right": {
+    		syntax: "<length-percentage [0,∞]>"
+    	},
+    	"padding-top": {
+    		syntax: "<length-percentage [0,∞]>"
+    	},
+    	page: {
+    		syntax: "auto | <custom-ident>"
+    	},
+    	"page-break-after": {
+    		syntax: "auto | always | avoid | left | right | inherit"
+    	},
+    	"page-break-before": {
+    		syntax: "auto | always | avoid | left | right | inherit"
+    	},
+    	"page-break-inside": {
+    		syntax: "avoid | auto | inherit"
+    	},
+    	"paint-order": {
+    		syntax: "normal | [ fill || stroke || markers ]"
+    	},
+    	"path-length": {
+    		syntax: "none | <length [0,∞]>"
+    	},
+    	pause: {
+    		syntax: "<'pause-before'> <'pause-after'>?"
+    	},
+    	"pause-after": {
+    		syntax: "<time [0s,∞]> | none | x-weak | weak | medium | strong | x-strong"
+    	},
+    	"pause-before": {
+    		syntax: "<time [0s,∞]> | none | x-weak | weak | medium | strong | x-strong"
+    	},
+    	perspective: {
+    		syntax: "none | <length [0,∞]>"
+    	},
+    	"perspective-origin": {
+    		syntax: "<position>"
+    	},
+    	"place-content": {
+    		syntax: "<'align-content'> <'justify-content'>?"
+    	},
+    	"place-items": {
+    		syntax: "<'align-items'> <'justify-items'>? | <'align-items'> <'justify-items'>? / <'z-align-items'>"
+    	},
+    	"place-self": {
+    		syntax: "<'align-self'> <'justify-self'>? | <'align-self'> <'justify-self'>? / <'z-align-self'>"
+    	},
+    	"pointer-events": {
+    		syntax: "auto | bounding-box | visiblePainted | visibleFill | visibleStroke | visible | painted | fill | stroke | all | none"
+    	},
+    	"pointer-timeline": {
+    		syntax: "[ <'pointer-timeline-name'> <'pointer-timeline-axis'>? ]#"
+    	},
+    	"pointer-timeline-axis": {
+    		syntax: "[ block | inline | x | y ]#"
+    	},
+    	"pointer-timeline-name": {
+    		syntax: "[ none | <dashed-ident> ]#"
+    	},
+    	"portal-action": {
+    		syntax: "none | orbit || resize || [ pan | pan-inline || pan-block || pan-x || pan-y || pan-z ]"
+    	},
+    	"portal-stage": {
+    		syntax: "[ auto | <length> ]{1,4} [ / [ auto | <length> ]{1,2} ]?"
+    	},
+    	"portal-transform": {
+    		syntax: "none | auto | auto? <transform-list> | <transform-list> auto <transform-list>?"
+    	},
+    	position: {
+    		syntax: "static | relative | absolute | sticky | fixed | spatial-absolute | <running()> | -webkit-sticky"
+    	},
+    	"position-anchor": {
+    		syntax: "normal | none | auto | <anchor-name> | match-parent"
+    	},
+    	"position-area": {
+    		syntax: "none | <position-area> | [ front | center | back | span-front | span-back | span-all ]? | origin"
+    	},
+    	"position-context": {
+    		syntax: "container | anchor"
+    	},
+    	"position-try": {
+    		syntax: "<'position-try-order'>? <'position-try-fallbacks'>"
+    	},
+    	"position-try-fallbacks": {
+    		syntax: "none | [ [<dashed-ident> || <try-tactic>] | <position-area> ]#"
+    	},
+    	"position-try-options": {
+    		syntax: "<'position-try-fallbacks'>"
+    	},
+    	"position-try-order": {
+    		syntax: "normal | <try-size>"
+    	},
+    	"position-visibility": {
+    		syntax: "always | [ anchor-valid || anchor-visible || no-overflow ]"
+    	},
+    	"print-color-adjust": {
+    		syntax: "economy | exact"
+    	},
+    	quotes: {
+    		syntax: "auto | none | [ <string> <string> ]+"
+    	},
+    	r: {
+    		syntax: "<length-percentage [0,∞]>"
+    	},
+    	"reading-flow": {
+    		syntax: "normal | source-order | flex-visual | flex-flow | grid-rows | grid-columns | grid-order | grid-lanes-flow | grid-lanes-track | grid-lanes-order"
+    	},
+    	"reading-order": {
+    		syntax: "<integer>"
+    	},
+    	"region-fragment": {
+    		syntax: "auto | break"
+    	},
+    	resize: {
+    		syntax: "none | both | horizontal | vertical | block | inline"
+    	},
+    	rest: {
+    		syntax: "<'rest-before'> <'rest-after'>?"
+    	},
+    	"rest-after": {
+    		syntax: "<time [0s,∞]> | none | x-weak | weak | medium | strong | x-strong"
+    	},
+    	"rest-before": {
+    		syntax: "<time [0s,∞]> | none | x-weak | weak | medium | strong | x-strong"
+    	},
+    	right: {
+    		syntax: "auto | <length-percentage> | <anchor()> | <anchor-size()>"
+    	},
+    	rotate: {
+    		syntax: "none | <angle> | [ x | y | z | <number>{3} ] && <angle>"
+    	},
+    	"row-gap": {
+    		syntax: "normal | <length-percentage [0,∞]> | <line-width>"
+    	},
+    	"row-rule": {
+    		syntax: "<gap-rule-list> | <gap-auto-rule-list>"
+    	},
+    	"row-rule-break": {
+    		syntax: "none | normal | intersection"
+    	},
+    	"row-rule-color": {
+    		syntax: "<line-color-list> | <auto-line-color-list>"
+    	},
+    	"row-rule-inset": {
+    		syntax: "<'column-rule-inset-cap'> [ / <'column-rule-inset-junction'> ]?"
+    	},
+    	"row-rule-inset-cap": {
+    		syntax: "<inset-value> <inset-value>?"
+    	},
+    	"row-rule-inset-cap-end": {
+    		syntax: "<inset-value>"
+    	},
+    	"row-rule-inset-cap-start": {
+    		syntax: "<inset-value>"
+    	},
+    	"row-rule-inset-end": {
+    		syntax: "<inset-value>"
+    	},
+    	"row-rule-inset-junction": {
+    		syntax: "<inset-value> <inset-value>?"
+    	},
+    	"row-rule-inset-junction-end": {
+    		syntax: "<inset-value>"
+    	},
+    	"row-rule-inset-junction-start": {
+    		syntax: "<inset-value>"
+    	},
+    	"row-rule-inset-start": {
+    		syntax: "<inset-value>"
+    	},
+    	"row-rule-style": {
+    		syntax: "<line-style-list> | <auto-line-style-list>"
+    	},
+    	"row-rule-visibility-items": {
+    		syntax: "all | around | between | normal"
+    	},
+    	"row-rule-width": {
+    		syntax: "<line-width-list> | <auto-line-width-list>"
+    	},
+    	"ruby-align": {
+    		syntax: "start | center | space-between | space-around"
+    	},
+    	"ruby-merge": {
+    		syntax: "separate | merge | auto"
+    	},
+    	"ruby-overhang": {
+    		syntax: "auto | spaces"
+    	},
+    	"ruby-position": {
+    		syntax: "[ alternate || [ over | under ] ] | inter-character"
+    	},
+    	rule: {
+    		syntax: "<'column-rule'>"
+    	},
+    	"rule-break": {
+    		syntax: "<'column-rule-break'>"
+    	},
+    	"rule-color": {
+    		syntax: "<'column-rule-color'>"
+    	},
+    	"rule-inset": {
+    		syntax: "<'column-rule-inset'>"
+    	},
+    	"rule-inset-cap": {
+    		syntax: "<'column-rule-inset-cap'>"
+    	},
+    	"rule-inset-end": {
+    		syntax: "<'column-rule-inset-end'>"
+    	},
+    	"rule-inset-junction": {
+    		syntax: "<'column-rule-inset-junction'>"
+    	},
+    	"rule-inset-start": {
+    		syntax: "<'column-rule-inset-start'>"
+    	},
+    	"rule-overlap": {
+    		syntax: "row-over-column | column-over-row"
+    	},
+    	"rule-style": {
+    		syntax: "<'column-rule-style'>"
+    	},
+    	"rule-visibility-items": {
+    		syntax: "<'column-rule-visibility-items'>"
+    	},
+    	"rule-width": {
+    		syntax: "<'column-rule-width'>"
+    	},
+    	rx: {
+    		syntax: "<length-percentage [0,∞]> | auto"
+    	},
+    	ry: {
+    		syntax: "<length-percentage [0,∞]> | auto"
+    	},
+    	scale: {
+    		syntax: "none | [ <number> | <percentage> ]{1,3}"
+    	},
+    	"scroll-axis-lock": {
+    		syntax: "auto | none"
+    	},
+    	"scroll-behavior": {
+    		syntax: "auto | smooth"
+    	},
+    	"scroll-initial-target": {
+    		syntax: "none | nearest"
+    	},
+    	"scroll-margin": {
+    		syntax: " <length>{1,4}"
+    	},
+    	"scroll-margin-block": {
+    		syntax: "<length>{1,2}"
+    	},
+    	"scroll-margin-block-end": {
+    		syntax: "<length>"
+    	},
+    	"scroll-margin-block-start": {
+    		syntax: "<length>"
+    	},
+    	"scroll-margin-bottom": {
+    		syntax: " auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-margin-inline": {
+    		syntax: "<length>{1,2}"
+    	},
+    	"scroll-margin-inline-end": {
+    		syntax: "<length>"
+    	},
+    	"scroll-margin-inline-start": {
+    		syntax: "<length>"
+    	},
+    	"scroll-margin-left": {
+    		syntax: " auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-margin-right": {
+    		syntax: " auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-margin-top": {
+    		syntax: " auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-marker-group": {
+    		syntax: "none | [ [ before | after ] || [ links | tabs ] ]"
+    	},
+    	"scroll-padding": {
+    		syntax: "[ auto | <length-percentage [0,∞]> ]{1,4}"
+    	},
+    	"scroll-padding-block": {
+    		syntax: "[ auto | <length-percentage [0,∞]> ]{1,2}"
+    	},
+    	"scroll-padding-block-end": {
+    		syntax: "auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-padding-block-start": {
+    		syntax: "auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-padding-bottom": {
+    		syntax: "auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-padding-inline": {
+    		syntax: "[ auto | <length-percentage [0,∞]> ]{1,2}"
+    	},
+    	"scroll-padding-inline-end": {
+    		syntax: "auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-padding-inline-start": {
+    		syntax: "auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-padding-left": {
+    		syntax: "auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-padding-right": {
+    		syntax: "auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-padding-top": {
+    		syntax: "auto | <length-percentage [0,∞]>"
+    	},
+    	"scroll-snap-align": {
+    		syntax: "[ none | start | end | center ]{1,2}"
+    	},
+    	"scroll-snap-coordinate": {
+    		syntax: "none | <position>#"
+    	},
+    	"scroll-snap-destination": {
+    		syntax: "<position>"
+    	},
+    	"scroll-snap-points-x": {
+    		syntax: "none | repeat( <length-percentage> )"
+    	},
+    	"scroll-snap-points-y": {
+    		syntax: "none | repeat( <length-percentage> )"
+    	},
+    	"scroll-snap-stop": {
+    		syntax: "normal | always"
+    	},
+    	"scroll-snap-type": {
+    		syntax: "none | [ x | y | block | inline | both | pair ] [ mandatory | proximity ]?"
+    	},
+    	"scroll-snap-type-x": {
+    		syntax: "none | mandatory | proximity"
+    	},
+    	"scroll-snap-type-y": {
+    		syntax: "none | mandatory | proximity"
+    	},
+    	"scroll-target-group": {
+    		syntax: "none | auto"
+    	},
+    	"scroll-timeline": {
+    		syntax: " [ <'scroll-timeline-name'> <'scroll-timeline-axis'>? ]#"
+    	},
+    	"scroll-timeline-axis": {
+    		syntax: " [ block | inline | x | y ]#"
+    	},
+    	"scroll-timeline-name": {
+    		syntax: " [ none | <dashed-ident> ]#"
+    	},
+    	"scrollbar-color": {
+    		syntax: "auto | <color>{2}"
+    	},
+    	"scrollbar-gutter": {
+    		syntax: "auto | stable && both-edges?"
+    	},
+    	"scrollbar-width": {
+    		syntax: "auto | thin | none"
+    	},
+    	"shape-image-threshold": {
+    		syntax: "<opacity-value>"
+    	},
+    	"shape-inside": {
+    		syntax: "auto | outside-shape | [ <basic-shape> || shape-box ] | <image> | display"
+    	},
+    	"shape-margin": {
+    		syntax: "<length-percentage [0,∞]>"
+    	},
+    	"shape-outside": {
+    		syntax: "none | [ <basic-shape> || <shape-box> ] | <image>"
+    	},
+    	"shape-padding": {
+    		syntax: "<length-percentage [0,∞]>"
+    	},
+    	"shape-rendering": {
+    		syntax: "auto | optimizeSpeed | crispEdges | geometricPrecision"
+    	},
+    	size: {
+    		syntax: "<'width'> <'height'>?"
+    	},
+    	"slider-orientation": {
+    		syntax: "auto | left-to-right | right-to-left | top-to-bottom | bottom-to-top"
+    	},
+    	spatial: {
+    		syntax: "none | page | portal"
+    	},
+    	"spatial-navigation-action": {
+    		syntax: "auto | focus | scroll"
+    	},
+    	"spatial-navigation-contain": {
+    		syntax: "auto | contain"
+    	},
+    	"spatial-navigation-function": {
+    		syntax: "normal | grid"
+    	},
+    	speak: {
+    		syntax: "auto | never | always"
+    	},
+    	"speak-as": {
+    		syntax: "normal | spell-out || digits || [ literal-punctuation | no-punctuation ]"
+    	},
+    	"stop-color": {
+    		syntax: "<'color'>"
+    	},
+    	"stop-opacity": {
+    		syntax: "<'opacity'>"
+    	},
+    	"string-set": {
+    		syntax: "none | [ <custom-ident> <string>+ ]#"
+    	},
+    	stroke: {
+    		syntax: "<paint>"
+    	},
+    	"stroke-align": {
+    		syntax: "center | inset | outset"
+    	},
+    	"stroke-alignment": {
+    		syntax: "center | inner | outer"
+    	},
+    	"stroke-break": {
+    		syntax: "bounding-box | slice | clone"
+    	},
+    	"stroke-color": {
+    		syntax: "<color>#"
+    	},
+    	"stroke-dash-corner": {
+    		syntax: "none | <length>"
+    	},
+    	"stroke-dash-justify": {
+    		syntax: "none | [ stretch | compress ] || [ dashes || gaps ]"
+    	},
+    	"stroke-dashadjust": {
+    		syntax: "none | [stretch | compress] [dashes | gaps]?"
+    	},
+    	"stroke-dasharray": {
+    		syntax: "none | [<length-percentage> | <number>]+#"
+    	},
+    	"stroke-dashcorner": {
+    		syntax: "none | <length>"
+    	},
+    	"stroke-dashoffset": {
+    		syntax: "<length-percentage> | <number>"
+    	},
+    	"stroke-image": {
+    		syntax: "<paint>#"
+    	},
+    	"stroke-linecap": {
+    		syntax: "butt | round | square"
+    	},
+    	"stroke-linejoin": {
+    		syntax: "[ crop | arcs | miter ] || [ bevel | round | fallback ] | arcs | crop | fallback | miter-clip"
+    	},
+    	"stroke-miterlimit": {
+    		syntax: "<number>"
+    	},
+    	"stroke-opacity": {
+    		syntax: "<'opacity'>"
+    	},
+    	"stroke-origin": {
+    		syntax: "match-parent | fill-box | stroke-box | content-box | padding-box | border-box"
+    	},
+    	"stroke-position": {
+    		syntax: "<position>#"
+    	},
+    	"stroke-repeat": {
+    		syntax: "<repeat-style>#"
+    	},
+    	"stroke-size": {
+    		syntax: "<bg-size>#"
+    	},
+    	"stroke-width": {
+    		syntax: " [ <length-percentage> | <line-width> | <number> ]# "
+    	},
+    	"tab-size": {
+    		syntax: "<number [0,∞]> | <length [0,∞]>"
+    	},
+    	"table-layout": {
+    		syntax: "auto | fixed"
+    	},
+    	"text-align": {
+    		syntax: "start | end | left | right | center | <string> | justify | match-parent | justify-all | <-non-standard-text-align>"
+    	},
+    	"text-align-all": {
+    		syntax: "start | end | left | right | center | <string> | justify | match-parent"
+    	},
+    	"text-align-last": {
+    		syntax: "auto | start | end | left | right | center | justify | match-parent"
+    	},
+    	"text-anchor": {
+    		syntax: "start | middle | end"
+    	},
+    	"text-autospace": {
+    		syntax: "normal | <autospace> | auto"
+    	},
+    	"text-autospace-size": {
+    		syntax: "<number [0,∞]>"
+    	},
+    	"text-box": {
+    		syntax: "normal | <'text-box-trim'> || <'text-box-edge'>"
+    	},
+    	"text-box-edge": {
+    		syntax: "auto | <text-edge>"
+    	},
+    	"text-box-trim": {
+    		syntax: "none | trim-start | trim-end | trim-both"
+    	},
+    	"text-combine-upright": {
+    		syntax: "none | all | [ digits <integer [2,4]>? ]"
+    	},
+    	"text-decoration": {
+    		syntax: "<'text-decoration-line'> || <'text-decoration-thickness'> || <'text-decoration-style'> || <'text-decoration-color'>"
+    	},
+    	"text-decoration-color": {
+    		syntax: "<color>"
+    	},
+    	"text-decoration-inset": {
+    		syntax: "<length-percentage>{1,2} | auto"
+    	},
+    	"text-decoration-line": {
+    		syntax: "none | [ underline || overline || line-through || blink ] | spelling-error | grammar-error"
+    	},
+    	"text-decoration-skip": {
+    		syntax: "none | auto"
+    	},
+    	"text-decoration-skip-box": {
+    		syntax: "none | all"
+    	},
+    	"text-decoration-skip-ink": {
+    		syntax: "auto | none | all"
+    	},
+    	"text-decoration-skip-self": {
+    		syntax: "auto | skip-all | [ skip-underline || skip-overline || skip-line-through ] | no-skip"
+    	},
+    	"text-decoration-skip-spaces": {
+    		syntax: "none | all | [ start || end ]"
+    	},
+    	"text-decoration-style": {
+    		syntax: "solid | double | dotted | dashed | wavy"
+    	},
+    	"text-decoration-thickness": {
+    		syntax: "auto | from-font | <length-percentage> | <line-width>"
+    	},
+    	"text-emphasis": {
+    		syntax: "<'text-emphasis-style'> || <'text-emphasis-color'>"
+    	},
+    	"text-emphasis-color": {
+    		syntax: "<color>"
+    	},
+    	"text-emphasis-position": {
+    		syntax: "[ over | under ] && [ right | left ]?"
+    	},
+    	"text-emphasis-skip": {
+    		syntax: "spaces || punctuation || symbols || narrow"
+    	},
+    	"text-emphasis-style": {
+    		syntax: "none | [ [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] ] | <string>"
+    	},
+    	"text-fit": {
+    		syntax: "[ none | grow | shrink ] [consistent | per-line | per-line-all]? <percentage>?"
+    	},
+    	"text-group-align": {
+    		syntax: "none | start | end | left | right | center"
+    	},
+    	"text-indent": {
+    		syntax: "[ <length-percentage> ] && hanging? && each-line?"
+    	},
+    	"text-justify": {
+    		syntax: "[ auto | none | inter-word | inter-character | ruby ] || no-compress"
+    	},
+    	"text-orientation": {
+    		syntax: "mixed | upright | sideways"
+    	},
+    	"text-overflow": {
+    		syntax: "[ clip | ellipsis | <string> | fade | <fade()> ]{1,2}"
+    	},
+    	"text-rendering": {
+    		syntax: "auto | optimizeSpeed | optimizeLegibility | geometricPrecision"
+    	},
+    	"text-shadow": {
+    		syntax: "none | <shadow>#"
+    	},
+    	"text-size-adjust": {
+    		syntax: "auto | none | <percentage [0,∞]>"
+    	},
+    	"text-spacing": {
+    		syntax: "none | auto | <spacing-trim> || <autospace>"
+    	},
+    	"text-spacing-trim": {
+    		syntax: "<spacing-trim> | auto"
+    	},
+    	"text-transform": {
+    		syntax: "none | [capitalize | uppercase | lowercase ] || full-width || full-size-kana | math-auto"
+    	},
+    	"text-underline-offset": {
+    		syntax: "auto | <length-percentage>"
+    	},
+    	"text-underline-position": {
+    		syntax: "auto | [ from-font | under ] || [ left | right ]"
+    	},
+    	"text-wrap": {
+    		syntax: "<'text-wrap-mode'> || <'text-wrap-style'>"
+    	},
+    	"text-wrap-mode": {
+    		syntax: "wrap | nowrap"
+    	},
+    	"text-wrap-style": {
+    		syntax: "auto | balance | stable | pretty | avoid-short-last-line"
+    	},
+    	"timeline-scope": {
+    		syntax: "none | all | <dashed-ident>#"
+    	},
+    	"timeline-trigger": {
+    		syntax: "none | [ <'timeline-trigger-name'> <'timeline-trigger-source'> [ <'timeline-trigger-range'> ]? ]#"
+    	},
+    	"timeline-trigger-activation-range": {
+    		syntax: "[ <'timeline-trigger-activation-range-start'> <'timeline-trigger-activation-range-end'>? ]#"
+    	},
+    	"timeline-trigger-activation-range-end": {
+    		syntax: "[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
+    	},
+    	"timeline-trigger-activation-range-start": {
+    		syntax: "[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
+    	},
+    	"timeline-trigger-active-range": {
+    		syntax: "[ <'timeline-trigger-active-range-start'> <'timeline-trigger-active-range-end'>? ]#"
+    	},
+    	"timeline-trigger-active-range-end": {
+    		syntax: "[ auto | normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
+    	},
+    	"timeline-trigger-active-range-start": {
+    		syntax: "[ auto | normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
+    	},
+    	"timeline-trigger-name": {
+    		syntax: "none | <dashed-ident>#"
+    	},
+    	"timeline-trigger-range": {
+    		syntax: "[ <'timeline-trigger-activation-range'> [ / <'timeline-trigger-active-range'> ]? ]#"
+    	},
+    	"timeline-trigger-source": {
+    		syntax: "[ none | auto | [ <dashed-ident> | <scroll()> | <view()> ]+ ]#"
+    	},
+    	top: {
+    		syntax: "auto | <length-percentage> | <anchor()> | <anchor-size()>"
+    	},
+    	"touch-action": {
+    		syntax: "auto | none | [ [ pan-x | pan-left | pan-right ] || [ pan-y | pan-up | pan-down ] || pinch-zoom ] | manipulation"
+    	},
+    	transform: {
+    		syntax: "none | <transform-list>"
+    	},
+    	"transform-box": {
+    		syntax: "content-box | border-box | fill-box | stroke-box | view-box"
+    	},
+    	"transform-origin": {
+    		syntax: " [ left | center | right | top | bottom | <length-percentage> ] | [ left | center | right | <length-percentage> ] [ top | center | bottom | <length-percentage> ] <length>? | [ [ center | left | right ] && [ center | top | bottom ] ] <length>?"
+    	},
+    	"transform-style": {
+    		syntax: "flat | preserve-3d"
+    	},
+    	transition: {
+    		syntax: "<single-transition>#"
+    	},
+    	"transition-behavior": {
+    		syntax: "<transition-behavior-value>#"
+    	},
+    	"transition-delay": {
+    		syntax: "<time>#"
+    	},
+    	"transition-duration": {
+    		syntax: "<time [0s,∞]>#"
+    	},
+    	"transition-property": {
+    		syntax: "none | <single-transition-property>#"
+    	},
+    	"transition-timing-function": {
+    		syntax: "<easing-function>#"
+    	},
+    	translate: {
+    		syntax: "none | <length-percentage> [ <length-percentage> <length>? ]?"
+    	},
+    	"trigger-scope": {
+    		syntax: "none | all | <dashed-ident>#"
+    	},
+    	"unicode-bidi": {
+    		syntax: "normal | embed | isolate | bidi-override | isolate-override | plaintext | -moz-isolate | -moz-isolate-override | -moz-plaintext | -webkit-isolate | -webkit-isolate-override | -webkit-plaintext"
+    	},
+    	"user-select": {
+    		syntax: "auto | text | none | contain | all"
+    	},
+    	"vector-effect": {
+    		syntax: "none | non-scaling-stroke | non-scaling-size | non-rotation | fixed-position"
+    	},
+    	"vertical-align": {
+    		syntax: "[ first | last] || <'alignment-baseline'> || <'baseline-shift'>"
+    	},
+    	"view-timeline": {
+    		syntax: "[ <'view-timeline-name'> [ <'view-timeline-axis'> || <'view-timeline-inset'> ]? ]#"
+    	},
+    	"view-timeline-axis": {
+    		syntax: "[ block | inline | x | y ]#"
+    	},
+    	"view-timeline-inset": {
+    		syntax: "[ [ auto | <length-percentage> ]{1,2} ]#"
+    	},
+    	"view-timeline-name": {
+    		syntax: "[ none | <dashed-ident> ]#"
+    	},
+    	"view-transition-class": {
+    		syntax: "none | <custom-ident>+"
+    	},
+    	"view-transition-group": {
+    		syntax: "normal | contain | nearest | <custom-ident>"
+    	},
+    	"view-transition-name": {
+    		syntax: "none | <custom-ident>"
+    	},
+    	"view-transition-scope": {
+    		syntax: "none | all"
+    	},
+    	visibility: {
+    		syntax: "visible | hidden | force-hidden | collapse"
+    	},
+    	"voice-balance": {
+    		syntax: "<number> | left | center | right | leftwards | rightwards"
+    	},
+    	"voice-duration": {
+    		syntax: "auto | <time [0s,∞]>"
+    	},
+    	"voice-family": {
+    		syntax: "[ <voice-family-name> | <generic-voice> ]# | preserve"
+    	},
+    	"voice-pitch": {
+    		syntax: "<frequency [0Hz,∞]> && absolute | [ [ x-low | low | medium | high | x-high ] || [ <frequency [0Hz,∞]> | <semitones> | <percentage> ] ]"
+    	},
+    	"voice-range": {
+    		syntax: "<frequency [0Hz,∞]> && absolute | [ [ x-low | low | medium | high | x-high ] || [ <frequency [0Hz,∞]> | <semitones> | <percentage> ] ]"
+    	},
+    	"voice-rate": {
+    		syntax: "[ normal | x-slow | slow | medium | fast | x-fast ] || <percentage [0,∞]>"
+    	},
+    	"voice-stress": {
+    		syntax: "normal | strong | moderate | none | reduced"
+    	},
+    	"voice-volume": {
+    		syntax: "silent | [ [ x-soft | soft | medium | loud | x-loud ] || <decibel> ]"
+    	},
+    	"white-space": {
+    		syntax: "normal | pre | pre-wrap | pre-line | <'white-space-collapse'> || <'text-wrap-mode'> || <'white-space-trim'>"
+    	},
+    	"white-space-collapse": {
+    		syntax: "collapse | discard | preserve | preserve-breaks | preserve-spaces | break-spaces"
+    	},
+    	"white-space-trim": {
+    		syntax: "none | discard-before || discard-after || discard-inner"
+    	},
+    	widows: {
+    		syntax: "<integer [1,∞]>"
+    	},
+    	width: {
+    		syntax: "auto | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
+    	},
+    	"will-change": {
+    		syntax: "auto | <animateable-feature>#"
+    	},
+    	"window-drag": {
+    		syntax: "none | move"
+    	},
+    	"word-break": {
+    		syntax: "normal | break-all | keep-all | keep-hangul | manual | auto-phrase | break-word"
+    	},
+    	"word-space-transform": {
+    		syntax: "none | [ space | ideographic-space ] && auto-phrase?"
+    	},
+    	"word-spacing": {
+    		syntax: "normal | <length-percentage>"
+    	},
+    	"wrap-after": {
+    		syntax: "auto | avoid | avoid-line | avoid-flex | line | flex"
+    	},
+    	"wrap-before": {
+    		syntax: "auto | avoid | avoid-line | avoid-flex | line | flex"
+    	},
+    	"wrap-flow": {
+    		syntax: "auto | both | start | end | minimum | maximum | clear"
+    	},
+    	"wrap-inside": {
+    		syntax: "auto | avoid"
+    	},
+    	"wrap-through": {
+    		syntax: "wrap | none"
+    	},
+    	"writing-mode": {
+    		syntax: "horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr | <svg-writing-mode>"
+    	},
+    	x: {
+    		syntax: "<length-percentage>"
+    	},
+    	y: {
+    		syntax: "<length-percentage>"
+    	},
+    	"z-align-items": {
+    		syntax: "<overflow-position>? [ normal | front | center | back ] | anchor-origin"
+    	},
+    	"z-align-self": {
+    		syntax: "auto | <overflow-position>? [ normal | front | center | back ] | anchor-origin"
+    	},
+    	"z-index": {
+    		syntax: "auto | <integer> | inherit"
+    	},
+    	zoom: {
+    		syntax: "<number [0,∞]> | <percentage [0,∞]>"
+    	}
+    };
+    var languages = [
+    	"aa",
+    	"ab",
+    	"af",
+    	"ak",
+    	"sq",
+    	"am",
+    	"ar",
+    	"an",
+    	"hy",
+    	"as",
+    	"av",
+    	"ae",
+    	"ay",
+    	"az",
+    	"ba",
+    	"bm",
+    	"eu",
+    	"be",
+    	"bn",
+    	"bh",
+    	"bi",
+    	"bo",
+    	"bs",
+    	"br",
+    	"bg",
+    	"my",
+    	"ca",
+    	"cs",
+    	"ch",
+    	"ce",
+    	"zh",
+    	"cu",
+    	"cv",
+    	"kw",
+    	"co",
+    	"cr",
+    	"cy",
+    	"da",
+    	"de",
+    	"dv",
+    	"nl",
+    	"dz",
+    	"el",
+    	"en",
+    	"eo",
+    	"et",
+    	"ee",
+    	"fo",
+    	"fa",
+    	"fj",
+    	"fi",
+    	"fr",
+    	"fy",
+    	"ff",
+    	"ka",
+    	"gd",
+    	"ga",
+    	"gl",
+    	"gv",
+    	"gn",
+    	"gu",
+    	"ht",
+    	"ha",
+    	"he",
+    	"hz",
+    	"hi",
+    	"ho",
+    	"hr",
+    	"hu",
+    	"ig",
+    	"is",
+    	"io",
+    	"ii",
+    	"iu",
+    	"ie",
+    	"ia",
+    	"id",
+    	"ik",
+    	"it",
+    	"jv",
+    	"ja",
+    	"kl",
+    	"kn",
+    	"ks",
+    	"kr",
+    	"kk",
+    	"km",
+    	"ki",
+    	"rw",
+    	"ky",
+    	"kv",
+    	"kg",
+    	"ko",
+    	"kj",
+    	"ku",
+    	"lo",
+    	"la",
+    	"lv",
+    	"li",
+    	"ln",
+    	"lt",
+    	"lb",
+    	"lu",
+    	"lg",
+    	"mk",
+    	"mh",
+    	"ml",
+    	"mi",
+    	"mr",
+    	"ms",
+    	"mg",
+    	"mt",
+    	"mo",
+    	"mn",
+    	"na",
+    	"nv",
+    	"nr",
+    	"nd",
+    	"ng",
+    	"ne",
+    	"nn",
+    	"nb",
+    	"no",
+    	"ny",
+    	"oc",
+    	"oj",
+    	"or",
+    	"om",
+    	"os",
+    	"pa",
+    	"pi",
+    	"pl",
+    	"pt",
+    	"ps",
+    	"qu",
+    	"rm",
+    	"ro",
+    	"rn",
+    	"ru",
+    	"sg",
+    	"sa",
+    	"sr",
+    	"si",
+    	"sk",
+    	"sl",
+    	"se",
+    	"sm",
+    	"sn",
+    	"sd",
+    	"so",
+    	"st",
+    	"es",
+    	"sc",
+    	"ss",
+    	"su",
+    	"sw",
+    	"sv",
+    	"ty",
+    	"ta",
+    	"tt",
+    	"te",
+    	"tg",
+    	"tl",
+    	"th",
+    	"ti",
+    	"to",
+    	"tn",
+    	"ts",
+    	"tk",
+    	"tr",
+    	"tw",
+    	"ug",
+    	"uk",
+    	"ur",
+    	"uz",
+    	"ve",
+    	"vi",
+    	"vo",
+    	"wa",
+    	"wo",
+    	"xh",
+    	"yi",
+    	"yo",
+    	"za",
+    	"zu"
+    ];
+    var mediaFeatures = {
+    	"-moz-device-pixel-ratio": {
+    		category: "-moz-",
+    		status: "deprecated",
+    		type: "number"
+    	},
+    	"-moz-os-version": {
+    		category: "-moz-",
+    		status: "internal",
+    		type: "string"
+    	},
+    	"-moz-touch-enabled": {
+    		category: "-moz-",
+    		status: "non-standard",
+    		type: "boolean",
+    		values: [
+    			0,
+    			1
+    		]
+    	},
+    	"-ms-high-contrast": {
+    		category: "-ms-",
+    		equivalent: "forced-colors",
+    		status: "deprecated",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"active",
+    			"black-on-white",
+    			"white-on-black"
+    		]
+    	},
+    	"-ms-view-state": {
+    		category: "-ms-",
+    		status: "obsolete",
+    		type: "keyword",
+    		values: [
+    			"snapped",
+    			"fullscreen-portrait",
+    			"fullscreen-landscape",
+    			"filled"
+    		]
+    	},
+    	"-o-device-pixel-ratio": {
+    		category: "-o-",
+    		status: "obsolete",
+    		type: "number"
+    	},
+    	"-o-min-device-pixel-ratio": {
+    		category: "-o-",
+    		status: "obsolete",
+    		type: "number"
+    	},
+    	"-webkit-device-pixel-ratio": {
+    		category: "-webkit-",
+    		equivalent: "resolution",
+    		status: "deprecated",
+    		type: "number"
+    	},
+    	"-webkit-max-device-pixel-ratio": {
+    		category: "-webkit-",
+    		status: "deprecated",
+    		type: "number"
+    	},
+    	"-webkit-min-device-pixel-ratio": {
+    		category: "-webkit-",
+    		status: "deprecated",
+    		type: "number"
+    	},
+    	"-webkit-touch-enabled": {
+    		category: "-webkit-",
+    		status: "non-standard",
+    		type: "boolean",
+    		values: [
+    			0,
+    			1
+    		]
+    	},
+    	"-webkit-transform-3d": {
+    		category: "-webkit-",
+    		status: "non-standard",
+    		type: "boolean",
+    		values: [
+    			0,
+    			1
+    		]
+    	},
+    	"any-hover": {
+    		category: "input",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"hover"
+    		]
+    	},
+    	"any-pointer": {
+    		category: "input",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"coarse",
+    			"fine"
+    		]
+    	},
+    	"aspect-ratio": {
+    		category: "viewport",
+    		type: "ratio"
+    	},
+    	color: {
+    		category: "color",
+    		type: "integer"
+    	},
+    	"color-gamut": {
+    		category: "color",
+    		type: "keyword",
+    		values: [
+    			"srgb",
+    			"p3",
+    			"rec2020"
+    		]
+    	},
+    	"color-index": {
+    		category: "color",
+    		type: "integer"
+    	},
+    	"device-aspect-ratio": {
+    		category: "device-viewport",
+    		status: "deprecated",
+    		type: "ratio"
+    	},
+    	"device-height": {
+    		category: "device-viewport",
+    		status: "deprecated",
+    		type: "length"
+    	},
+    	"device-width": {
+    		category: "device-viewport",
+    		status: "deprecated",
+    		type: "length"
+    	},
+    	"display-mode": {
+    		category: "display",
+    		type: "keyword",
+    		values: [
+    			"fullscreen",
+    			"standalone",
+    			"minimal-ui",
+    			"browser"
+    		]
+    	},
+    	"dynamic-range": {
+    		category: "color",
+    		type: "keyword",
+    		values: [
+    			"standard",
+    			"high"
+    		]
+    	},
+    	"environment-blending": {
+    		category: "environment",
+    		type: "keyword",
+    		values: [
+    			"opaque",
+    			"additive",
+    			"subtractive"
+    		]
+    	},
+    	"forced-colors": {
+    		category: "accessibility",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"active"
+    		]
+    	},
+    	grid: {
+    		category: "legacy",
+    		type: "boolean",
+    		values: [
+    			0,
+    			1
+    		]
+    	},
+    	height: {
+    		category: "viewport",
+    		type: "length"
+    	},
+    	"horizontal-viewport-segments": {
+    		category: "viewport-segments",
+    		range: {
+    			min: 1
+    		},
+    		type: "integer"
+    	},
+    	hover: {
+    		category: "input",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"hover"
+    		]
+    	},
+    	"inverted-colors": {
+    		category: "color",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"inverted"
+    		]
+    	},
+    	"light-level": {
+    		category: "legacy",
+    		status: "deprecated",
+    		type: "keyword",
+    		values: [
+    			"dim",
+    			"normal",
+    			"washed"
+    		]
+    	},
+    	"max-aspect-ratio": {
+    		category: "viewport",
+    		type: "ratio"
+    	},
+    	"max-color": {
+    		category: "color",
+    		type: "integer"
+    	},
+    	"max-color-index": {
+    		category: "color",
+    		type: "integer"
+    	},
+    	"max-height": {
+    		category: "viewport",
+    		type: "length"
+    	},
+    	"max-monochrome": {
+    		category: "color",
+    		type: "integer"
+    	},
+    	"max-resolution": {
+    		category: "display",
+    		type: "resolution"
+    	},
+    	"max-width": {
+    		category: "viewport",
+    		type: "length"
+    	},
+    	"min-aspect-ratio": {
+    		category: "viewport",
+    		type: "ratio"
+    	},
+    	"min-color": {
+    		category: "color",
+    		type: "integer"
+    	},
+    	"min-color-index": {
+    		category: "color",
+    		type: "integer"
+    	},
+    	"min-height": {
+    		category: "viewport",
+    		type: "length"
+    	},
+    	"min-monochrome": {
+    		category: "color",
+    		type: "integer"
+    	},
+    	"min-resolution": {
+    		category: "display",
+    		type: "resolution"
+    	},
+    	"min-width": {
+    		category: "viewport",
+    		type: "length"
+    	},
+    	monochrome: {
+    		category: "color",
+    		type: "integer"
+    	},
+    	"nav-controls": {
+    		category: "navigation",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"back"
+    		]
+    	},
+    	orientation: {
+    		category: "viewport",
+    		type: "keyword",
+    		values: [
+    			"portrait",
+    			"landscape"
+    		]
+    	},
+    	"overflow-block": {
+    		category: "display",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"scroll",
+    			"paged"
+    		]
+    	},
+    	"overflow-inline": {
+    		category: "display",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"scroll"
+    		]
+    	},
+    	pointer: {
+    		category: "input",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"coarse",
+    			"fine"
+    		]
+    	},
+    	"prefers-color-scheme": {
+    		category: "user-preferences",
+    		type: "keyword",
+    		values: [
+    			"light",
+    			"dark"
+    		]
+    	},
+    	"prefers-contrast": {
+    		category: "user-preferences",
+    		type: "keyword",
+    		values: [
+    			"no-preference",
+    			"less",
+    			"more",
+    			"custom"
+    		]
+    	},
+    	"prefers-reduced-data": {
+    		category: "user-preferences",
+    		type: "keyword",
+    		values: [
+    			"no-preference",
+    			"reduce"
+    		]
+    	},
+    	"prefers-reduced-motion": {
+    		category: "user-preferences",
+    		type: "keyword",
+    		values: [
+    			"no-preference",
+    			"reduce"
+    		]
+    	},
+    	"prefers-reduced-transparency": {
+    		category: "user-preferences",
+    		type: "keyword",
+    		values: [
+    			"no-preference",
+    			"reduce"
+    		]
+    	},
+    	resolution: {
+    		category: "display",
+    		type: "resolution",
+    		units: [
+    			"dpi",
+    			"dpcm",
+    			"dppx"
+    		]
+    	},
+    	scan: {
+    		category: "display",
+    		status: "deprecated",
+    		type: "keyword",
+    		values: [
+    			"interlace",
+    			"progressive"
+    		]
+    	},
+    	scripting: {
+    		category: "accessibility",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"initial-only",
+    			"enabled"
+    		]
+    	},
+    	update: {
+    		category: "display",
+    		type: "keyword",
+    		values: [
+    			"none",
+    			"slow",
+    			"fast"
+    		]
+    	},
+    	"video-color-gamut": {
+    		category: "video",
+    		type: "keyword",
+    		values: [
+    			"srgb",
+    			"p3",
+    			"rec2020"
+    		]
+    	},
+    	"video-dynamic-range": {
+    		category: "video",
+    		type: "keyword",
+    		values: [
+    			"standard",
+    			"high"
+    		]
+    	},
+    	width: {
+    		category: "viewport",
+    		type: "length"
+    	}
+    };
+    var selectors = {
+    	":-moz-focusring": {
+    		syntax: ":-moz-focusring"
+    	},
+    	":-webkit-any-link": {
+    		syntax: ":-webkit-any-link"
+    	},
+    	":-webkit-any()": {
+    		syntax: ":-webkit-any( <forgiving-selector-list> )"
+    	},
+    	"::-moz-progress-bar": {
+    		syntax: "::-moz-progress-bar"
+    	},
+    	"::-moz-range-progress": {
+    		syntax: "::-moz-range-progress"
+    	},
+    	"::-moz-range-thumb": {
+    		syntax: "::-moz-range-thumb"
+    	},
+    	"::-moz-range-track": {
+    		syntax: "::-moz-range-track"
+    	},
+    	"::-ms-browse": {
+    		syntax: "::-ms-browse"
+    	},
+    	"::-ms-check": {
+    		syntax: "::-ms-check"
+    	},
+    	"::-ms-clear": {
+    		syntax: "::-ms-clear"
+    	},
+    	"::-ms-expand": {
+    		syntax: "::-ms-expand"
+    	},
+    	"::-ms-fill": {
+    		syntax: "::-ms-fill"
+    	},
+    	"::-ms-fill-lower": {
+    		syntax: "::-ms-fill-lower"
+    	},
+    	"::-ms-fill-upper": {
+    		syntax: "::-ms-fill-upper"
+    	},
+    	"::-ms-reveal": {
+    		syntax: "::-ms-reveal"
+    	},
+    	"::-ms-thumb": {
+    		syntax: "::-ms-thumb"
+    	},
+    	"::-ms-ticks-after": {
+    		syntax: "::-ms-ticks-after"
+    	},
+    	"::-ms-ticks-before": {
+    		syntax: "::-ms-ticks-before"
+    	},
+    	"::-ms-tooltip": {
+    		syntax: "::-ms-tooltip"
+    	},
+    	"::-ms-track": {
+    		syntax: "::-ms-track"
+    	},
+    	"::-ms-value": {
+    		syntax: "::-ms-value"
+    	},
+    	"::-webkit-details-marker": {
+    		syntax: "::-webkit-details-marker"
+    	},
+    	"::-webkit-input-placeholder": {
+    		syntax: "::-webkit-input-placeholder"
+    	},
+    	"::-webkit-outer-spin-button": {
+    		syntax: "::-webkit-outer-spin-button"
+    	},
+    	"::-webkit-progress-bar": {
+    		syntax: "::-webkit-progress-bar"
+    	},
+    	"::-webkit-progress-inner-value": {
+    		syntax: "::-webkit-progress-inner-value"
+    	},
+    	"::-webkit-progress-value": {
+    		syntax: "::-webkit-progress-value"
+    	},
+    	"::-webkit-search-decoration": {
+    		syntax: "::-webkit-search-decoration"
+    	},
+    	"::-webkit-slider-runnable-track": {
+    		syntax: "::-webkit-slider-runnable-track"
+    	},
+    	"::-webkit-slider-thumb": {
+    		syntax: "::-webkit-slider-thumb"
+    	},
+    	"::after": {
+    		syntax: "::after"
+    	},
+    	"::backdrop": {
+    		syntax: "::backdrop"
+    	},
+    	"::before": {
+    		syntax: "::before"
+    	},
+    	"::checkmark": {
+    		syntax: "::checkmark"
+    	},
+    	"::clear-icon": {
+    		syntax: "::clear-icon"
+    	},
+    	"::color-swatch": {
+    		syntax: "::color-swatch"
+    	},
+    	"::column": {
+    		syntax: "::column"
+    	},
+    	"::cue": {
+    		syntax: "::cue"
+    	},
+    	"::cue-region": {
+    		syntax: "::cue-region"
+    	},
+    	"::cue-region()": {
+    		syntax: "::cue-region(selector)"
+    	},
+    	"::cue()": {
+    		syntax: "::cue(selector)"
+    	},
+    	"::details-content": {
+    		syntax: "::details-content"
+    	},
+    	"::field-component": {
+    		syntax: "::field-component"
+    	},
+    	"::field-content": {
+    		syntax: "::field-content"
+    	},
+    	"::field-separator": {
+    		syntax: "::field-separator"
+    	},
+    	"::file-selector-button": {
+    		syntax: "::file-selector-button"
+    	},
+    	"::first-letter": {
+    		syntax: "::first-letter"
+    	},
+    	"::first-line": {
+    		syntax: "::first-line"
+    	},
+    	"::grammar-error": {
+    		syntax: "::grammar-error"
+    	},
+    	"::highlight()": {
+    		syntax: "::highlight(<highlight-name-selector>)"
+    	},
+    	"::interest-button": {
+    		syntax: "::interest-button"
+    	},
+    	"::marker": {
+    		syntax: "::marker"
+    	},
+    	"::part()": {
+    		syntax: "::part( <ident>+ )"
+    	},
+    	"::picker-icon": {
+    		syntax: "::picker-icon"
+    	},
+    	"::picker()": {
+    		syntax: "::picker( <form-control-identifier>+ )"
+    	},
+    	"::placeholder": {
+    		syntax: "::placeholder"
+    	},
+    	"::reveal-icon": {
+    		syntax: "::reveal-icon"
+    	},
+    	"::scroll-button()": {
+    		syntax: "::scroll-button( '*' | <scroll-button-direction> )"
+    	},
+    	"::scroll-marker": {
+    		syntax: "::scroll-marker"
+    	},
+    	"::scroll-marker-group": {
+    		syntax: "::scroll-marker-group"
+    	},
+    	"::search-text": {
+    		syntax: "::search-text"
+    	},
+    	"::selection": {
+    		syntax: "::selection"
+    	},
+    	"::slider-fill": {
+    		syntax: "::slider-fill"
+    	},
+    	"::slider-thumb": {
+    		syntax: "::slider-thumb"
+    	},
+    	"::slider-track": {
+    		syntax: "::slider-track"
+    	},
+    	"::slotted()": {
+    		syntax: "::slotted( <compound-selector> )"
+    	},
+    	"::spelling-error": {
+    		syntax: "::spelling-error"
+    	},
+    	"::step-control": {
+    		syntax: "::step-control"
+    	},
+    	"::step-down": {
+    		syntax: "::step-down"
+    	},
+    	"::step-up": {
+    		syntax: "::step-up"
+    	},
+    	"::target-text": {
+    		syntax: "::target-text"
+    	},
+    	"::view-transition": {
+    		syntax: "::view-transition"
+    	},
+    	"::view-transition-group()": {
+    		syntax: "::view-transition-group([ '*' | <custom-ident> ])"
+    	},
+    	"::view-transition-image-pair()": {
+    		syntax: "::view-transition-image-pair([ '*' | <custom-ident> ])"
+    	},
+    	"::view-transition-new()": {
+    		syntax: "::view-transition-new([ '*' | <custom-ident> ])"
+    	},
+    	"::view-transition-old()": {
+    		syntax: "::view-transition-old([ '*' | <custom-ident> ])"
+    	},
+    	":active": {
+    		syntax: ":active"
+    	},
+    	":active-view-transition": {
+    		syntax: ":active-view-transition"
+    	},
+    	":active-view-transition-type()": {
+    		syntax: ":active-view-transition-type( <custom-ident># )"
+    	},
+    	":after": {
+    		syntax: ":after"
+    	},
+    	":animated-image": {
+    		syntax: ":animated-image"
+    	},
+    	":any-link": {
+    		syntax: ":any-link"
+    	},
+    	":autofill": {
+    		syntax: ":autofill"
+    	},
+    	":before": {
+    		syntax: ":before"
+    	},
+    	":blank": {
+    		syntax: ":blank"
+    	},
+    	":buffering": {
+    		syntax: ":buffering"
+    	},
+    	":checked": {
+    		syntax: ":checked"
+    	},
+    	":current": {
+    		syntax: ":current"
+    	},
+    	":default": {
+    		syntax: ":default"
+    	},
+    	":defined": {
+    		syntax: ":defined"
+    	},
+    	":dir()": {
+    		syntax: ":dir( [ ltr | rtl ] )"
+    	},
+    	":disabled": {
+    		syntax: ":disabled"
+    	},
+    	":empty": {
+    		syntax: ":empty"
+    	},
+    	":enabled": {
+    		syntax: ":enabled"
+    	},
+    	":first": {
+    		syntax: ":first"
+    	},
+    	":first-child": {
+    		syntax: ":first-child"
+    	},
+    	":first-letter": {
+    		syntax: ":first-letter"
+    	},
+    	":first-line": {
+    		syntax: ":first-line"
+    	},
+    	":first-of-page": {
+    		syntax: ":first-of-page"
+    	},
+    	":first-of-type": {
+    		syntax: ":first-of-type"
+    	},
+    	":focus": {
+    		syntax: ":focus"
+    	},
+    	":focus-visible": {
+    		syntax: ":focus-visible"
+    	},
+    	":focus-within": {
+    		syntax: ":focus-within"
+    	},
+    	":fullscreen": {
+    		syntax: ":fullscreen"
+    	},
+    	":future": {
+    		syntax: ":future"
+    	},
+    	":global": {
+    		syntax: ":global"
+    	},
+    	":global()": {
+    		syntax: ":global( <forgiving-selector-list> )"
+    	},
+    	":has-slotted": {
+    		syntax: ":has-slotted"
+    	},
+    	":has()": {
+    		syntax: ":has( <forgiving-relative-selector-list> )"
+    	},
+    	":heading": {
+    		syntax: ":heading"
+    	},
+    	":heading()": {
+    		syntax: ":heading( <level># )"
+    	},
+    	":high-value": {
+    		syntax: ":high-value"
+    	},
+    	":host": {
+    		syntax: ":host"
+    	},
+    	":host-context()": {
+    		syntax: ":host-context( <compound-selector> )"
+    	},
+    	":host()": {
+    		syntax: ":host( <compound-selector> )"
+    	},
+    	":hover": {
+    		syntax: ":hover"
+    	},
+    	":in-range": {
+    		syntax: ":in-range"
+    	},
+    	":indeterminate": {
+    		syntax: ":indeterminate"
+    	},
+    	":interest-source": {
+    		syntax: ":interest-source"
+    	},
+    	":interest-target": {
+    		syntax: ":interest-target"
+    	},
+    	":invalid": {
+    		syntax: ":invalid"
+    	},
+    	":is()": {
+    		syntax: ":is( <forgiving-selector-list> )"
+    	},
+    	":lang()": {
+    		syntax: ":lang( <language-code> )"
+    	},
+    	":last-child": {
+    		syntax: ":last-child"
+    	},
+    	":last-of-page": {
+    		syntax: ":last-of-page"
+    	},
+    	":last-of-type": {
+    		syntax: ":last-of-type"
+    	},
+    	":left": {
+    		syntax: ":left"
+    	},
+    	":link": {
+    		syntax: ":link"
+    	},
+    	":local": {
+    		syntax: ":local"
+    	},
+    	":local-link": {
+    		syntax: ":local-link"
+    	},
+    	":local()": {
+    		syntax: ":local( <forgiving-selector-list> )"
+    	},
+    	":low-value": {
+    		syntax: ":low-value"
+    	},
+    	":modal": {
+    		syntax: ":modal"
+    	},
+    	":muted": {
+    		syntax: ":muted"
+    	},
+    	":navigation-source": {
+    		syntax: ":navigation-source"
+    	},
+    	":not()": {
+    		syntax: ":not( <complex-selector-list> )"
+    	},
+    	":nth-child()": {
+    		syntax: ":nth-child( <an+b> [ of <complex-selector-list> ]? )"
+    	},
+    	":nth-col()": {
+    		syntax: ":nth-col(An+B)"
+    	},
+    	":nth-last-child()": {
+    		syntax: ":nth-last-child( <an+b> [ of <complex-selector-list> ]? )"
+    	},
+    	":nth-last-col()": {
+    		syntax: ":nth-last-col(An+B)"
+    	},
+    	":nth-last-of-type()": {
+    		syntax: ":nth-last-of-type( <an+b> )"
+    	},
+    	":nth-of-page()": {
+    		syntax: ":nth-of-page(n)"
+    	},
+    	":nth-of-type()": {
+    		syntax: ":nth-of-type( <an+b> )"
+    	},
+    	":nth()": {
+    		syntax: ":nth( <a-n-plus-b> [of <custom-ident>]? )"
+    	},
+    	":only-child": {
+    		syntax: ":only-child"
+    	},
+    	":only-of-type": {
+    		syntax: ":only-of-type"
+    	},
+    	":open": {
+    		syntax: ":open"
+    	},
+    	":optimal-value": {
+    		syntax: ":optimal-value"
+    	},
+    	":optional": {
+    		syntax: ":optional"
+    	},
+    	":out-of-range": {
+    		syntax: ":out-of-range"
+    	},
+    	":overscroll-closed": {
+    		syntax: ":overscroll-closed"
+    	},
+    	":overscroll-open": {
+    		syntax: ":overscroll-open"
+    	},
+    	":past": {
+    		syntax: ":past"
+    	},
+    	":paused": {
+    		syntax: ":paused"
+    	},
+    	":picture-in-picture": {
+    		syntax: ":picture-in-picture"
+    	},
+    	":placeholder-shown": {
+    		syntax: ":placeholder-shown"
+    	},
+    	":playing": {
+    		syntax: ":playing"
+    	},
+    	":popover-open": {
+    		syntax: ":popover-open"
+    	},
+    	":read-only": {
+    		syntax: ":read-only"
+    	},
+    	":read-write": {
+    		syntax: ":read-write"
+    	},
+    	":required": {
+    		syntax: ":required"
+    	},
+    	":right": {
+    		syntax: ":right"
+    	},
+    	":root": {
+    		syntax: ":root"
+    	},
+    	":scope": {
+    		syntax: ":scope"
+    	},
+    	":seeking": {
+    		syntax: ":seeking"
+    	},
+    	":snapped": {
+    		syntax: ":snapped"
+    	},
+    	":snapped-block": {
+    		syntax: ":snapped-block"
+    	},
+    	":snapped-inline": {
+    		syntax: ":snapped-inline"
+    	},
+    	":snapped-x": {
+    		syntax: ":snapped-x"
+    	},
+    	":snapped-y": {
+    		syntax: ":snapped-y"
+    	},
+    	":stalled": {
+    		syntax: ":stalled"
+    	},
+    	":start-of-page": {
+    		syntax: ":start-of-page"
+    	},
+    	":state()": {
+    		syntax: ":state( <ident> )"
+    	},
+    	":target": {
+    		syntax: ":target"
+    	},
+    	":target-after": {
+    		syntax: ":target-after"
+    	},
+    	":target-before": {
+    		syntax: ":target-before"
+    	},
+    	":target-current": {
+    		syntax: ":target-current"
+    	},
+    	":target-within": {
+    		syntax: ":target-within"
+    	},
+    	":unchecked": {
+    		syntax: ":unchecked"
+    	},
+    	":user-invalid": {
+    		syntax: ":user-invalid"
+    	},
+    	":user-valid": {
+    		syntax: ":user-valid"
+    	},
+    	":valid": {
+    		syntax: ":valid"
+    	},
+    	":visited": {
+    		syntax: ":visited"
+    	},
+    	":volume-locked": {
+    		syntax: ":volume-locked"
+    	},
+    	":where()": {
+    		syntax: ":where( <complex-selector-list> )"
+    	},
+    	":xr-overlay": {
+    		syntax: ":xr-overlay"
+    	},
+    	"&": {
+    		syntax: "'&'"
+    	},
+    	"+": {
+    		syntax: "'+'"
+    	},
+    	">": {
+    		syntax: "'>'"
+    	},
+    	"||": {
+    		syntax: "'|' '|'"
+    	},
+    	"~": {
+    		syntax: "'~'"
+    	}
+    };
+    var syntaxes$1 = {
+    	"-legacy-gradient": {
+    		syntax: "<-webkit-gradient()> | <-legacy-linear-gradient> | <-legacy-repeating-linear-gradient> | <-legacy-radial-gradient> | <-legacy-repeating-radial-gradient>"
+    	},
+    	"-legacy-linear-gradient": {
+    		syntax: "-moz-linear-gradient( <-legacy-linear-gradient-arguments> ) | -webkit-linear-gradient( <-legacy-linear-gradient-arguments> ) | -o-linear-gradient( <-legacy-linear-gradient-arguments> )"
+    	},
+    	"-legacy-linear-gradient-arguments": {
+    		syntax: "[ <angle> | <side-or-corner> ]? , <color-stop-list>"
+    	},
+    	"-legacy-radial-gradient": {
+    		syntax: "-moz-radial-gradient( <-legacy-radial-gradient-arguments> ) | -webkit-radial-gradient( <-legacy-radial-gradient-arguments> ) | -o-radial-gradient( <-legacy-radial-gradient-arguments> )"
+    	},
+    	"-legacy-radial-gradient-arguments": {
+    		syntax: " <position>? , [ [ <-legacy-radial-gradient-shape> || <-legacy-radial-gradient-size> ] | [ <length> | <percentage> ]{2} ]? , <color-stop-list>"
+    	},
+    	"-legacy-radial-gradient-shape": {
+    		syntax: "circle | ellipse"
+    	},
+    	"-legacy-radial-gradient-size": {
+    		syntax: "closest-side | closest-corner | farthest-side | farthest-corner | contain | cover"
+    	},
+    	"-legacy-repeating-linear-gradient": {
+    		syntax: "-moz-repeating-linear-gradient( <-legacy-linear-gradient-arguments> ) | -webkit-repeating-linear-gradient( <-legacy-linear-gradient-arguments> ) | -o-repeating-linear-gradient( <-legacy-linear-gradient-arguments> )"
+    	},
+    	"-legacy-repeating-radial-gradient": {
+    		syntax: "-moz-repeating-radial-gradient( <-legacy-radial-gradient-arguments> ) | -webkit-repeating-radial-gradient( <-legacy-radial-gradient-arguments> ) | -o-repeating-radial-gradient( <-legacy-radial-gradient-arguments> )"
+    	},
+    	"-ms-filter-function": {
+    		syntax: "<-ms-filter-function-progid> | <-ms-filter-function-legacy>"
+    	},
+    	"-ms-filter-function-legacy": {
+    		syntax: "<ident-token> | <function-token> <any-value>? )"
+    	},
+    	"-ms-filter-function-list": {
+    		syntax: "<-ms-filter-function>+"
+    	},
+    	"-ms-filter-function-progid": {
+    		syntax: "'progid:' [ <ident-token> '.' ]* [ <ident-token> | <function-token> <any-value>? ) ]"
+    	},
+    	"-non-standard-color": {
+    		syntax: "-moz-ButtonDefault | -moz-ButtonHoverFace | -moz-ButtonHoverText | -moz-CellHighlight | -moz-CellHighlightText | -moz-Combobox | -moz-ComboboxText | -moz-Dialog | -moz-DialogText | -moz-dragtargetzone | -moz-EvenTreeRow | -moz-Field | -moz-FieldText | -moz-html-CellHighlight | -moz-html-CellHighlightText | -moz-mac-accentdarkestshadow | -moz-mac-accentdarkshadow | -moz-mac-accentface | -moz-mac-accentlightesthighlight | -moz-mac-accentlightshadow | -moz-mac-accentregularhighlight | -moz-mac-accentregularshadow | -moz-mac-chrome-active | -moz-mac-chrome-inactive | -moz-mac-focusring | -moz-mac-menuselect | -moz-mac-menushadow | -moz-mac-menutextselect | -moz-MenuHover | -moz-MenuHoverText | -moz-MenuBarText | -moz-MenuBarHoverText | -moz-nativehyperlinktext | -moz-OddTreeRow | -moz-win-communicationstext | -moz-win-mediatext | -moz-activehyperlinktext | -moz-default-background-color | -moz-default-color | -moz-hyperlinktext | -moz-visitedhyperlinktext | -webkit-activelink | -webkit-focus-ring-color | -webkit-link | -webkit-text"
+    	},
+    	"-non-standard-display": {
+    		syntax: "-ms-inline-flexbox | -ms-grid | -ms-inline-grid | -webkit-flex | -webkit-inline-flex | -webkit-box | -webkit-inline-box | -moz-inline-stack | -moz-box | -moz-inline-box | -ms-flexbox"
+    	},
+    	"-non-standard-font": {
+    		syntax: "-apple-system-body | -apple-system-headline | -apple-system-subheadline | -apple-system-caption1 | -apple-system-caption2 | -apple-system-footnote | -apple-system-short-body | -apple-system-short-headline | -apple-system-short-subheadline | -apple-system-short-caption1 | -apple-system-short-footnote | -apple-system-tall-body"
+    	},
+    	"-non-standard-generic-family": {
+    		syntax: "-apple-system | BlinkMacSystemFont"
+    	},
+    	"-non-standard-image-rendering": {
+    		syntax: "optimize-contrast | -moz-crisp-edges | -o-crisp-edges | -webkit-optimize-contrast"
+    	},
+    	"-non-standard-overflow": {
+    		syntax: "overlay | -moz-scrollbars-none | -moz-scrollbars-horizontal | -moz-scrollbars-vertical | -moz-hidden-unscrollable"
+    	},
+    	"-non-standard-size": {
+    		syntax: "intrinsic | min-intrinsic | -webkit-fill-available | -webkit-fit-content | -webkit-min-content | -webkit-max-content  | -moz-available | -moz-fit-content | -moz-min-content | -moz-max-content"
+    	},
+    	"-non-standard-text-align": {
+    		syntax: "| -moz-center | -webkit-center | -webkit-match-parent"
+    	},
+    	"-webkit-gradient-color-stop": {
+    		syntax: "from( <color> ) | color-stop( [ <number-zero-one> | <percentage> ] , <color> ) | to( <color> )"
+    	},
+    	"-webkit-gradient-point": {
+    		syntax: "[ left | center | right | <length-percentage> ] [ top | center | bottom | <length-percentage> ]"
+    	},
+    	"-webkit-gradient-radius": {
+    		syntax: "<length> | <percentage>"
+    	},
+    	"-webkit-gradient-type": {
+    		syntax: "linear | radial"
+    	},
+    	"-webkit-gradient()": {
+    		syntax: "-webkit-gradient( <-webkit-gradient-type>, <-webkit-gradient-point> [, <-webkit-gradient-point> | , <-webkit-gradient-radius>, <-webkit-gradient-point> ] [, <-webkit-gradient-radius>]? [, <-webkit-gradient-color-stop>]* )"
+    	},
+    	"-webkit-mask-box-repeat": {
+    		syntax: "repeat | stretch | round"
+    	},
+    	"abs()": {
+    		syntax: "abs( <calc-sum> )"
+    	},
+    	"acos()": {
+    		syntax: "acos( <calc-sum> )"
+    	},
+    	age: {
+    		syntax: "child | young | old"
+    	},
+    	"alpha()": {
+    		syntax: " alpha([from <color>] [ / [<alpha-value> | none] ]? )"
+    	},
+    	"anchor-size()": {
+    		syntax: "anchor-size( [ <anchor-name> || <anchor-size> ]? , <length-percentage>? )"
+    	},
+    	"anchor()": {
+    		syntax: "anchor( <anchor-name>? && <anchor-side>, <length-percentage>? )"
+    	},
+    	"animation-action": {
+    		syntax: "none | play | play-once | play-forwards | play-backwards | pause | reset | replay"
+    	},
+    	"asin()": {
+    		syntax: "asin( <calc-sum> )"
+    	},
+    	"at-rule()": {
+    		syntax: "at-rule(<at-keyword-token>)"
+    	},
+    	"atan()": {
+    		syntax: "atan( <calc-sum> )"
+    	},
+    	"atan2()": {
+    		syntax: "atan2( <calc-sum>, <calc-sum> )"
+    	},
+    	"attr-fallback": {
+    		syntax: "<any-value>"
+    	},
+    	"attr()": {
+    		syntax: "attr( <attr-name> <attr-type>? , <declaration-value>?)"
+    	},
+    	"blur()": {
+    		syntax: "blur( <length>? )"
+    	},
+    	bottom: {
+    		syntax: "<length> | auto"
+    	},
+    	"brightness()": {
+    		syntax: "brightness( [ <number> | <percentage> ]? )"
+    	},
+    	"calc-interpolate()": {
+    		syntax: "calc-interpolate( [ <progress-source> && [ by <easing-function> ]? && <easing-function>? ] , <input-position>{1,2} : <calc-sum> , [ <easing-function>? , <input-position>{1,2} : <calc-sum> ]#? )"
+    	},
+    	"calc-mix()": {
+    		syntax: "calc-mix( [ <calc-sum> <percentage [0,100]>? ]# )"
+    	},
+    	"calc-size()": {
+    		syntax: "calc-size( <calc-size-basis>, <calc-sum> )"
+    	},
+    	"calc()": {
+    		syntax: "calc( <calc-sum> )"
+    	},
+    	"change()": {
+    		syntax: "change()"
+    	},
+    	"circle()": {
+    		syntax: "circle( [ <length-percentage [0,∞]> | <radial-extent> ]? [ at <position> ]? )"
+    	},
+    	"clamp()": {
+    		syntax: "clamp( [ <calc-sum> | none ], <calc-sum>, [ <calc-sum> | none ] )"
+    	},
+    	"click()": {
+    		syntax: "click()"
+    	},
+    	"color-interpolate()": {
+    		syntax: "color-interpolate( [ <progress-source> && [ by <easing-function> ]? && <easing-function>? && <color-interpolation-method>? ] , <input-position>{1,2} : <color>, [ [ <easing-function> || <color-interpolation-method> ]?, <input-position>{1,2} : <color> ]#? )"
+    	},
+    	"color-layers()": {
+    		syntax: "color-layers([ <blend-mode>, ]? <color># )"
+    	},
+    	"color-mix()": {
+    		syntax: "color-mix( <color-interpolation-method> ,? [ <color> && <percentage [0,100]>? ]#)"
+    	},
+    	"color()": {
+    		syntax: "color( [from <color>]? <colorspace-params> [ / [ <alpha-value> | none ] ]? )"
+    	},
+    	"composes-selector": {
+    		syntax: "<ident>+ [ from [ global | <string> ] ]?"
+    	},
+    	"composite-style": {
+    		syntax: "clear | copy | source-over | source-in | source-out | source-atop | destination-over | destination-in | destination-out | destination-atop | xor"
+    	},
+    	"conic-gradient()": {
+    		syntax: "conic-gradient( [ <conic-gradient-syntax> ] )"
+    	},
+    	"content()": {
+    		syntax: "content( [ text | before | after | first-letter | marker ]? )"
+    	},
+    	"contrast-color()": {
+    		syntax: "contrast-color( [ [ <color> && [ tbd-fg | tbd-bg ] && <target-contrast>? ] | [ <color> && [ tbd-fg | tbd-bg ] && <target-contrast>, <color># ] ] )"
+    	},
+    	"contrast()": {
+    		syntax: "contrast( [ <number> | <percentage> ]? )"
+    	},
+    	"control-value()": {
+    		syntax: "control-value( <type>? )"
+    	},
+    	"cos()": {
+    		syntax: "cos( <calc-sum> )"
+    	},
+    	"counter()": {
+    		syntax: "counter( <counter-name>, <counter-style>? )"
+    	},
+    	"counters()": {
+    		syntax: "counters( <counter-name>, <string>, <counter-style>? )"
+    	},
+    	"cross-fade()": {
+    		syntax: "cross-fade( <cf-image># )"
+    	},
+    	"cubic-bezier()": {
+    		syntax: "cubic-bezier( [ <number [0,1]>, <number> ]#{2} )"
+    	},
+    	"cycle()": {
+    		syntax: "cycle( <whole-value># )"
+    	},
+    	"dblclick()": {
+    		syntax: "dblclick()"
+    	},
+    	declaration: {
+    		syntax: "<ident-token> : <declaration-value>? [ '!' important ]?"
+    	},
+    	"declaration-list": {
+    		syntax: "[ <declaration>? ';' ]* <declaration>?"
+    	},
+    	"device-cmyk()": {
+    		syntax: "<legacy-device-cmyk-syntax> | <modern-device-cmyk-syntax>"
+    	},
+    	"drop-shadow()": {
+    		syntax: "drop-shadow( [ <color>? && <length>{2,3} ] )"
+    	},
+    	"dynamic-range-limit-mix()": {
+    		syntax: "dynamic-range-limit-mix( [ <'dynamic-range-limit'> && <percentage [0,100]> ]# )"
+    	},
+    	"element()": {
+    		syntax: "element( <id-selector> )"
+    	},
+    	"ellipse()": {
+    		syntax: "ellipse( [ <radial-extent> | [ <length-percentage [0,∞]> | <radial-extent> ]{2} ]? [ at <position> ]? )"
+    	},
+    	"env()": {
+    		syntax: "env( <custom-ident> <integer [0,∞]>* , <declaration-value>? )"
+    	},
+    	"exp()": {
+    		syntax: "exp( <calc-sum> )"
+    	},
+    	"fade()": {
+    		syntax: "fade( [ <length-percentage> ] )"
+    	},
+    	"family-name": {
+    		syntax: "<string> | <custom-ident>+"
+    	},
+    	"filter()": {
+    		syntax: "filter( <image>, <filter-value-list> )"
+    	},
+    	"first-valid()": {
+    		syntax: "first-valid( <declaration-value># )"
+    	},
+    	"fit-content()": {
+    		syntax: "fit-content( <length-percentage> )"
+    	},
+    	"focusin()": {
+    		syntax: "focusin()"
+    	},
+    	"focusout()": {
+    		syntax: "focusout()"
+    	},
+    	"font-feature-custom-ident": {
+    		syntax: "<integer>"
+    	},
+    	"font-feature-custom-ident-character-variant": {
+    		syntax: "<integer> <integer>?"
+    	},
+    	"font-feature-custom-ident-list": {
+    		syntax: "<integer>+"
+    	},
+    	"font-format-values": {
+    		syntax: "collection | embedded-opentype | opentype | truetype | svg | woff | woff2"
+    	},
+    	"font-format()": {
+    		syntax: "font-format(<font-format-values>)"
+    	},
+    	"font-src-list": {
+    		syntax: "<font-src>#"
+    	},
+    	"font-tech-patch-values": {
+    		syntax: "incremental-patch | incremental-range | incremental-auto | variations | palettes"
+    	},
+    	"font-tech()": {
+    		syntax: "font-tech( <color-font-tech> | <font-features-tech> | <font-tech-patch-values> )"
+    	},
+    	"forgiving-relative-selector-list": {
+    		syntax: "<relative-real-selector-list>"
+    	},
+    	"forgiving-selector-list": {
+    		syntax: "<complex-real-selector-list>"
+    	},
+    	"freeform-gradient()": {
+    		syntax: "freeform-gradient( <color-interpolation-method>? , <freeform-color-stop># )"
+    	},
+    	"function-name": {
+    		syntax: "<dashed-ident>("
+    	},
+    	gender: {
+    		syntax: "male | female | neutral"
+    	},
+    	"generic-complete": {
+    		syntax: "serif | sans-serif | system-ui | cursive | fantasy | math | monospace"
+    	},
+    	"generic-family": {
+    		syntax: "<generic-script-specific>| <generic-complete> | <generic-incomplete> | <-non-standard-generic-family>"
+    	},
+    	"generic-incomplete": {
+    		syntax: "ui-serif | ui-sans-serif | ui-monospace | ui-rounded"
+    	},
+    	"generic-script-specific": {
+    		syntax: "generic(kai) | generic(fangsong) | generic(nastaliq)"
+    	},
+    	"grayscale()": {
+    		syntax: "grayscale( [ <number> | <percentage> ]? )"
+    	},
+    	"hdr-color()": {
+    		syntax: "color-hdr([ <color> && <number [0,∞]>? ]#{2})"
+    	},
+    	"hsl()": {
+    		syntax: "[ <legacy-hsl-syntax> | <modern-hsl-syntax> ] | hsl(from <color> [ <hue> | none | h | s | l ] <relative-hsl-component>{2} [ / [ <alpha-value> | none] ]? )"
+    	},
+    	"hsla()": {
+    		syntax: "[ <legacy-hsla-syntax> | <modern-hsla-syntax> ] | hsla(from <color> < [ <hue> | none | h | s | l ] <relative-hsl-component>{2} [ / [ <alpha-value> | none ] ]? )"
+    	},
+    	"hue-rotate()": {
+    		syntax: "hue-rotate( [ <angle> | <zero> ]? )"
+    	},
+    	"hwb()": {
+    		syntax: "hwb([from <color>]? [<hue> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? ) | hwb(from <color> [ <hue> | none | h | w | b ] <relative-hwb-component>{2} [ / [ <alpha-value> | none] ]? )"
+    	},
+    	"hypot()": {
+    		syntax: "hypot( <calc-sum># )"
+    	},
+    	"ictcp()": {
+    		syntax: "ictcp([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? )"
+    	},
+    	id: {
+    		syntax: "<id-selector>"
+    	},
+    	"ident()": {
+    		syntax: "ident( <ident-arg>+ )"
+    	},
+    	"if()": {
+    		syntax: "if( [ <if-branch> ; ]* )"
+    	},
+    	"image-set()": {
+    		syntax: "image-set( <image-set-option># )"
+    	},
+    	"image()": {
+    		syntax: "image( <image-tags>? [ <image-src>? , <color>? ]! )"
+    	},
+    	"inherit()": {
+    		syntax: "inherit( <custom-property-name>, <declaration-value>? )"
+    	},
+    	"input()": {
+    		syntax: "input()"
+    	},
+    	"inset-area": {
+    		syntax: "[ [ left | center | right | span-left | span-right | x-start | x-end | span-x-start | span-x-end | x-self-start | x-self-end | span-x-self-start | span-x-self-end | span-all ] || [ top | center | bottom | span-top | span-bottom | y-start | y-end | span-y-start | span-y-end | y-self-start | y-self-end | span-y-self-start | span-y-self-end | span-all ] | [ block-start | center | block-end | span-block-start | span-block-end | span-all ] || [ inline-start | center | inline-end | span-inline-start | span-inline-end | span-all ] | [ self-block-start | self-block-end | span-self-block-start | span-self-block-end | span-all ] || [ self-inline-start | self-inline-end | span-self-inline-start | span-self-inline-end | span-all ] | [ start | center | end | span-start | span-end | span-all ]{1,2} | [ self-start | center | self-end | span-self-start | span-self-end | span-all ]{1,2} ]"
+    	},
+    	"inset()": {
+    		syntax: "inset( <length-percentage>{1,4} [ round <'border-radius'> ]? )"
+    	},
+    	"interpolate()": {
+    		syntax: "interpolate( [ <progress-source> && [ by <easing-function> ]? && <easing-function>? ] , <input-position>{1,2} : <whole-value>, [ <easing-function>?, <input-position>{1,2} : <whole-value> ]#? ) | interpolate( <progress-source> && [ by <easing-function> ]? && <easing-function>? of <keyframes-name> )"
+    	},
+    	"intrinsic-size-keyword": {
+    		syntax: "min-content | max-content | fit-content"
+    	},
+    	"invert()": {
+    		syntax: "invert( [ <number> | <percentage> ]? )"
+    	},
+    	"jzazbz()": {
+    		syntax: "jzazbz([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? )"
+    	},
+    	"jzczhz()": {
+    		syntax: "jzczhz([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<hue> | none] [ / [<alpha-value> | none] ]? )"
+    	},
+    	"keyframe-selectors": {
+    		syntax: "<keyframe-selector>#"
+    	},
+    	"keypress()": {
+    		syntax: "keypress( <string>? )"
+    	},
+    	"lab()": {
+    		syntax: "lab([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? ) | lab(from <color> <relative-lab-component>{3} [ / [ <alpha-value> | none ] ]? )"
+    	},
+    	"lch()": {
+    		syntax: "lch([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<hue> | none] [ / [<alpha-value> | none] ]? ) | lch(from <color> <relative-lch-component>{2} [ <hue> | none | l | c | h ] [ / [ <alpha-value> | none ] ]? )"
+    	},
+    	"leader()": {
+    		syntax: "leader( <leader-type> )"
+    	},
+    	left: {
+    		syntax: "<length> | auto"
+    	},
+    	level: {
+    		syntax: "<integer>"
+    	},
+    	"light-dark()": {
+    		syntax: "<light-dark-color> | <light-dark-image>"
+    	},
+    	"linear-gradient()": {
+    		syntax: "linear-gradient( [ <linear-gradient-syntax> ] )"
+    	},
+    	"linear()": {
+    		syntax: "linear( [ <number> && <percentage>{0,2} ]# )"
+    	},
+    	"log()": {
+    		syntax: "log( <calc-sum>, <calc-sum>? )"
+    	},
+    	"matrix()": {
+    		syntax: "matrix( <number>#{6} )"
+    	},
+    	"matrix3d()": {
+    		syntax: "matrix3d( <number>#{16} )"
+    	},
+    	"max()": {
+    		syntax: "max( <calc-sum># )"
+    	},
+    	"media-query-list": {
+    		syntax: "<media-query>#"
+    	},
+    	"media()": {
+    		syntax: "media( [ <mf-plain> | <mf-boolean> | <mf-range> ] )"
+    	},
+    	"mesh-gradient()": {
+    		syntax: "mesh-gradient( <color-interpolation-method>?, <mesh-point>#{2,} [ ';' <mesh-point>#{2,} ]+ )"
+    	},
+    	"min()": {
+    		syntax: "min( <calc-sum># )"
+    	},
+    	"minmax()": {
+    		syntax: "minmax(min, max)"
+    	},
+    	"mod()": {
+    		syntax: "mod( <calc-sum>, <calc-sum> )"
+    	},
+    	"named-feature()": {
+    		syntax: "named-feature( <ident> )"
+    	},
+    	"number-one-or-greater": {
+    		syntax: "<number [1,∞]>"
+    	},
+    	"number-zero-one": {
+    		syntax: "<number [0,1]>"
+    	},
+    	"oklab()": {
+    		syntax: "oklab([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? ) | oklab(from <color> <relative-lab-component>{3} [ / [ <alpha-value> | none ] ]? )"
+    	},
+    	"oklch()": {
+    		syntax: "oklch([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<hue> | none] [ / [<alpha-value> | none] ]? ) | oklch(from <color> <relative-lch-component>{2} [ <hue> | none | l | c | h ] [ / [ <alpha-value> | none ] ]? )"
+    	},
+    	"opacity()": {
+    		syntax: "opacity( [ <number> | <percentage> ]? )"
+    	},
+    	"outline-radius": {
+    		syntax: "<length> | <percentage>"
+    	},
+    	"paint()": {
+    		syntax: "paint( <ident>, <declaration-value>? )"
+    	},
+    	"palette-mix()": {
+    		syntax: "palette-mix( <color-interpolation-method>? , [ <'font-palette'> && <percentage [0,100]>? ]# )"
+    	},
+    	"param()": {
+    		syntax: "param( <param-spec> [ ':' <declaration-value>? ]? )"
+    	},
+    	"path()": {
+    		syntax: "path( <'fill-rule'>? , <string> )"
+    	},
+    	"perspective()": {
+    		syntax: "perspective( [ <length [0,∞]> | none ] )"
+    	},
+    	"pointer()": {
+    		syntax: "pointer( [ <pointer-source> || <pointer-axis> ]? )"
+    	},
+    	"pointerdown()": {
+    		syntax: "pointerdown()"
+    	},
+    	"pointerenter()": {
+    		syntax: "pointerenter()"
+    	},
+    	"pointerleave()": {
+    		syntax: "pointerleave()"
+    	},
+    	"pointerup()": {
+    		syntax: "pointerup()"
+    	},
+    	"polygon()": {
+    		syntax: "polygon( <'fill-rule'>? [ round <length> ]? , [<length-percentage> <length-percentage>]# )"
+    	},
+    	"pow()": {
+    		syntax: "pow( <calc-sum>, <calc-sum> )"
+    	},
+    	"progress()": {
+    		syntax: "progress(no-clamp? <calc-sum>, <calc-sum>, <calc-sum>)"
+    	},
+    	"radial-gradient()": {
+    		syntax: "radial-gradient( [ <radial-gradient-syntax> ] )"
+    	},
+    	"random-item()": {
+    		syntax: "random-item( <random-key> , [ <declaration-value>? ]# )"
+    	},
+    	"random()": {
+    		syntax: "random( <random-key>? , <calc-sum>, <calc-sum>, <calc-sum>? )"
+    	},
+    	"ray()": {
+    		syntax: "ray( <angle> && <ray-size>? && contain? && [at <position>]? )"
+    	},
+    	"rect()": {
+    		syntax: "rect( [ <length-percentage> | auto ]{4} [ round <'border-radius'> ]? )"
+    	},
+    	"relative-hsl-component": {
+    		syntax: "<number> | <percentage> | none | h | s | l | alpha"
+    	},
+    	"relative-hwb-component": {
+    		syntax: "<number> | <percentage> | none | h | w | b | alpha"
+    	},
+    	"relative-lab-component": {
+    		syntax: "<number> | <percentage> | none | l | a | b | alpha"
+    	},
+    	"relative-lch-component": {
+    		syntax: "<number> | <percentage> | none | l | c | h | alpha"
+    	},
+    	"relative-rgb-component": {
+    		syntax: "<number> | <percentage> | none | r | g | b | alpha"
+    	},
+    	"rem()": {
+    		syntax: "rem( <calc-sum>, <calc-sum> )"
+    	},
+    	"repeating-conic-gradient()": {
+    		syntax: "repeating-conic-gradient( [ <conic-gradient-syntax> ] )"
+    	},
+    	"repeating-linear-gradient()": {
+    		syntax: "repeating-linear-gradient( [ <linear-gradient-syntax> ] )"
+    	},
+    	"repeating-radial-gradient()": {
+    		syntax: "repeating-radial-gradient( [ <radial-gradient-syntax> ] )"
+    	},
+    	"rgb()": {
+    		syntax: "[ <legacy-rgb-syntax> | <modern-rgb-syntax> ] | rgb(from <color> <relative-rgb-component>{3} [ / [ <alpha-value> | none] ]? )"
+    	},
+    	"rgba()": {
+    		syntax: "[ <legacy-rgba-syntax> | <modern-rgba-syntax> ] | rgba(from <color> <relative-rgb-component>{3} [ / [ <alpha-value> | none ] ]? )"
+    	},
+    	right: {
+    		syntax: "<length> | auto"
+    	},
+    	"rotate()": {
+    		syntax: "rotate( [ <angle> | <zero> ] )"
+    	},
+    	"rotate3d()": {
+    		syntax: "rotate3d( <number> , <number> , <number> , [ <angle> | <zero> ] )"
+    	},
+    	"rotateX()": {
+    		syntax: "rotateX( [ <angle> | <zero> ] )"
+    	},
+    	"rotateY()": {
+    		syntax: "rotateY( [ <angle> | <zero> ] )"
+    	},
+    	"rotateZ()": {
+    		syntax: "rotateZ( [ <angle> | <zero> ] )"
+    	},
+    	"round()": {
+    		syntax: "round( <rounding-strategy>?, <calc-sum>, <calc-sum>? )"
+    	},
+    	"running()": {
+    		syntax: "running( <custom-ident> )"
+    	},
+    	"saturate()": {
+    		syntax: "saturate( [ <number> | <percentage> ]? )"
+    	},
+    	"scale()": {
+    		syntax: "scale( [ <number> | <percentage> ]#{1,2} )"
+    	},
+    	"scale3d()": {
+    		syntax: "scale3d( [ <number> | <percentage> ]#{3} )"
+    	},
+    	"scaleX()": {
+    		syntax: "scaleX( [ <number> | <percentage> ] )"
+    	},
+    	"scaleY()": {
+    		syntax: "scaleY( [ <number> | <percentage> ] )"
+    	},
+    	"scaleZ()": {
+    		syntax: "scaleZ( [ <number> | <percentage> ] )"
+    	},
+    	"scroll-state-feature": {
+    		syntax: "<scroll-state-feature-plain> | <scroll-state-feature-boolean>"
+    	},
+    	"scroll-state-feature-boolean": {
+    		syntax: "stuck | snapped | scrollable | scrolled"
+    	},
+    	"scroll-state-feature-plain": {
+    		syntax: "<scroll-state-feature-stuck> | <scroll-state-feature-snapped> | <scroll-state-feature-scrollable> | <scroll-state-feature-scrolled>"
+    	},
+    	"scroll-state-feature-scrollable": {
+    		syntax: "scrollable : [ none | top | right | bottom | left | block-start | inline-start | block-end | inline-end | x | y | block | inline ]"
+    	},
+    	"scroll-state-feature-scrolled": {
+    		syntax: "scrolled : [ none | top | right | bottom | left | block-start | inline-start | block-end | inline-end | x | y | block | inline ]"
+    	},
+    	"scroll-state-feature-snapped": {
+    		syntax: "snapped : [ none | x | y | block | inline | both ]"
+    	},
+    	"scroll-state-feature-stuck": {
+    		syntax: "stuck : [ none | top | right | bottom | left | block-start | inline-start | block-end | inline-end ]"
+    	},
+    	"scroll-state()": {
+    		syntax: "scroll-state( <scroll-state-query> )"
+    	},
+    	"scroll()": {
+    		syntax: "scroll( [ <scroller> || <axis> ]? )"
+    	},
+    	"selector()": {
+    		syntax: "selector( <complex-selector> )"
+    	},
+    	"sepia()": {
+    		syntax: "sepia( [ <number> | <percentage> ]? )"
+    	},
+    	"shape()": {
+    		syntax: "shape( <'fill-rule'>? from <position> , <shape-command># )"
+    	},
+    	"sibling-count()": {
+    		syntax: "sibling-count()"
+    	},
+    	"sibling-index()": {
+    		syntax: "sibling-index()"
+    	},
+    	"sign()": {
+    		syntax: "sign( <calc-sum> )"
+    	},
+    	"sin()": {
+    		syntax: "sin( <calc-sum> )"
+    	},
+    	"size-feature": {
+    		syntax: "<mf-plain> | <mf-boolean> | <mf-range>"
+    	},
+    	"size-keyword": {
+    		syntax: "auto | <intrinsic-size-keyword> | stretch"
+    	},
+    	"skew()": {
+    		syntax: "skew( [ <angle> | <zero> ] , [ <angle> | <zero> ]? )"
+    	},
+    	"skewX()": {
+    		syntax: "skewX( [ <angle> | <zero> ] )"
+    	},
+    	"skewY()": {
+    		syntax: "skewY( [ <angle> | <zero> ] )"
+    	},
+    	"snap-block()": {
+    		syntax: "snap-block( <length> , [ start | end | near ]? )"
+    	},
+    	"snap-inline()": {
+    		syntax: "snap-inline( <length> , [ left | right | near ]? )"
+    	},
+    	"sqrt()": {
+    		syntax: "sqrt( <calc-sum> )"
+    	},
+    	"src()": {
+    		syntax: "src( <string> <url-modifier>* )"
+    	},
+    	"steps()": {
+    		syntax: "steps( <integer>, <step-position>?)"
+    	},
+    	"string()": {
+    		syntax: "string( <custom-ident> , [ first | start | last | first-except ]? )"
+    	},
+    	"stripes()": {
+    		syntax: "stripes( <color-stripe># )"
+    	},
+    	"style-condition": {
+    		syntax: "not <style-in-parens> | <style-in-parens> [ [ and <style-in-parens> ]* | [ or <style-in-parens> ]* ]"
+    	},
+    	"style-feature-name": {
+    		syntax: "<ident> |<custom-property-name>"
+    	},
+    	"superellipse()": {
+    		syntax: "superellipse(<number> | infinity | -infinity)"
+    	},
+    	"supports-condition-name": {
+    		syntax: "<extension-name>"
+    	},
+    	"supports()": {
+    		syntax: "supports( <declaration> )"
+    	},
+    	"svg-length": {
+    		syntax: "<percentage> | <length> | <number>"
+    	},
+    	"svg-writing-mode": {
+    		syntax: "lr-tb | rl-tb | tb-rl | lr | rl | tb"
+    	},
+    	"symbols()": {
+    		syntax: "symbols( <symbols-type>? [ <string> | <image> ]+ )"
+    	},
+    	"tan()": {
+    		syntax: "tan( <calc-sum> )"
+    	},
+    	"target-counter()": {
+    		syntax: "target-counter( [ <string> | <url> ] , <custom-ident> , <counter-style>? )"
+    	},
+    	"target-counters()": {
+    		syntax: "target-counters( [ <string> | <url> ] , <custom-ident> , <string> , <counter-style>? )"
+    	},
+    	"target-name": {
+    		syntax: "<string>"
+    	},
+    	"target-text()": {
+    		syntax: "target-text( [ <string> | <url> ] , [ content | before | after | first-letter ]? )"
+    	},
+    	"timeline-range-center-subject": {
+    		syntax: "source | target"
+    	},
+    	"timeline-range-name": {
+    		syntax: "cover | contain | entry | exit | entry-crossing | exit-crossing"
+    	},
+    	top: {
+    		syntax: "<length> | auto"
+    	},
+    	"transform-interpolate()": {
+    		syntax: "transform-interpolate( [ <progress-source> && [ by <easing-function> ]? && <easing-function>? ], <input-position>{1,2} : <transform-list>, [ <easing-function>?, <input-position>{1,2} : <transform-list> ]#? )"
+    	},
+    	"transform-mix()": {
+    		syntax: "transform-mix( [ <transform-list> && <percentage [0,100]> ]# )"
+    	},
+    	"translate()": {
+    		syntax: "translate( <length-percentage> , <length-percentage>? )"
+    	},
+    	"translate3d()": {
+    		syntax: "translate3d( <length-percentage> , <length-percentage> , <length> )"
+    	},
+    	"translateX()": {
+    		syntax: "translateX( <length-percentage> )"
+    	},
+    	"translateY()": {
+    		syntax: "translateY( <length-percentage> )"
+    	},
+    	"translateZ()": {
+    		syntax: "translateZ( <length> )"
+    	},
+    	"type()": {
+    		syntax: "type( <syntax> )"
+    	},
+    	"url-modifier": {
+    		syntax: "<ident> | <function-token> <any-value> )"
+    	},
+    	"url-pattern()": {
+    		syntax: "url-pattern( <string> )"
+    	},
+    	"url-set": {
+    		syntax: "<image-set()>"
+    	},
+    	"url()": {
+    		syntax: "url( <string> <url-modifier>* ) | <url-token>"
+    	},
+    	"var()": {
+    		syntax: "var( <custom-property-name> , <declaration-value>? )"
+    	},
+    	"view()": {
+    		syntax: "view( [ <axis> || <'view-timeline-inset'> ]? )"
+    	},
+    	"voice-family-name": {
+    		syntax: "<string> | <custom-ident>+"
+    	},
+    	"whole-value": {
+    		syntax: "<declaration-value>"
+    	},
+    	x: {
+    		syntax: "<number>"
+    	},
+    	"xywh()": {
+    		syntax: "xywh( <length-percentage>{2} <length-percentage [0,∞]>{2} [ round <'border-radius'> ]? )"
+    	},
+    	y: {
+    		syntax: "<number>"
+    	}
+    };
+    var types = {
+    	syntax: {
+    		syntax: "'*' | <syntax-component> [ <syntax-combinator> <syntax-component> ]* | <syntax-string>"
+    	},
+    	"2d-gradient": {
+    		syntax: "[ <mesh-gradient()> | <freeform-gradient()> ]"
+    	},
+    	"a-n-plus-b": {
+    		syntax: "odd | even | <integer> | <n-dimension> | '+'? n | -n | <ndashdigit-dimension> | '+'? <ndashdigit-ident> | <dashndashdigit-ident> | <n-dimension> <signed-integer> | '+'? n <signed-integer> | -n <signed-integer> | <ndash-dimension> <signless-integer> | '+'? n- <signless-integer> | -n- <signless-integer> | <n-dimension> ['+' | '-'] <signless-integer> | '+'? n ['+' | '-'] <signless-integer> | -n ['+' | '-'] <signless-integer>"
+    	},
+    	"absolute-size": {
+    		syntax: "[ xx-small | x-small | small | medium | large | x-large | xx-large | xxx-large ]"
+    	},
+    	"alpha-value": {
+    		syntax: "<number> | <percentage> | none"
+    	},
+    	"alt-text": {
+    		syntax: "[ <string> | <counter> | <attr()> ]+"
+    	},
+    	"anchor-name": {
+    		syntax: "<dashed-ident>"
+    	},
+    	"anchor-side": {
+    		syntax: "inside | outside | top | left | right | bottom | start | end | self-start | self-end | <percentage> | center"
+    	},
+    	"anchor-size": {
+    		syntax: "width | height | block | inline | self-block | self-inline"
+    	},
+    	"anchored-in-parens": {
+    		syntax: "( <anchored-query> ) | ( <anchored-feature> ) | <general-enclosed>"
+    	},
+    	"anchored-query": {
+    		syntax: "not <anchored-in-parens> | <anchored-in-parens> [ [ and <anchored-in-parens> ]* | [ or <anchored-in-parens> ]* ] | <anchored-feature>"
+    	},
+    	"angle-percentage": {
+    		syntax: "[ <angle> | <percentage> ]"
+    	},
+    	"angular-color-hint": {
+    		syntax: "<angle-percentage> | <zero>"
+    	},
+    	"angular-color-stop": {
+    		syntax: "<color> <color-stop-angle>?"
+    	},
+    	"angular-color-stop-list": {
+    		syntax: "<angular-color-stop> , [ <angular-color-hint>? , <angular-color-stop> ]#?"
+    	},
+    	"animateable-feature": {
+    		syntax: "scroll-position | contents | <custom-ident>"
+    	},
+    	"arc-command": {
+    		syntax: "arc <command-end-point> [ [ of <length-percentage>{1,2} ] && <arc-sweep>? && <arc-size>? && [rotate <angle>]? ]"
+    	},
+    	"arc-size": {
+    		syntax: "large | small"
+    	},
+    	"arc-sweep": {
+    		syntax: "cw | ccw"
+    	},
+    	attachment: {
+    		syntax: "scroll | fixed | local"
+    	},
+    	"attr-args": {
+    		syntax: "attr( <declaration-value>, <declaration-value>? )"
+    	},
+    	"attr-matcher": {
+    		syntax: "[ '~' | '|' | '^' | '$' | '*' ]? '='"
+    	},
+    	"attr-modifier": {
+    		syntax: "i | s"
+    	},
+    	"attr-name": {
+    		syntax: "[ <ident-token>? '|' ]? <ident-token>"
+    	},
+    	"attr-type": {
+    		syntax: "type( <syntax> ) | raw-string | number | <attr-unit>"
+    	},
+    	"attr-unit": {
+    		syntax: "<custom-ident>"
+    	},
+    	"attribute-selector": {
+    		syntax: "'[' <wq-name> ']' | '[' <wq-name> <attr-matcher> [ <string-token> | <ident-token> ] <attr-modifier>? ']'"
+    	},
+    	"auto-line-color-list": {
+    		syntax: "<line-color-or-repeat>#? , <auto-repeat-line-color> , <line-color-or-repeat>#?"
+    	},
+    	"auto-line-style-list": {
+    		syntax: "<line-style-or-repeat>#? , <auto-repeat-line-style> , <line-style-or-repeat>#?"
+    	},
+    	"auto-line-width-list": {
+    		syntax: "<line-width-or-repeat>#? , <auto-repeat-line-width> , <line-width-or-repeat>#?"
+    	},
+    	"auto-repeat": {
+    		syntax: "repeat( [ auto-fill | auto-fit ] , [ <line-names>? <track-size> ]+ <line-names>? )"
+    	},
+    	"auto-repeat-line-color": {
+    		syntax: "repeat( auto , [ <color> ]# )"
+    	},
+    	"auto-repeat-line-style": {
+    		syntax: "repeat( auto , [ <line-style> ]# )"
+    	},
+    	"auto-repeat-line-width": {
+    		syntax: "repeat( auto , [ <line-width> ]# )"
+    	},
+    	"auto-track-list": {
+    		syntax: "[ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>? <auto-repeat> [ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>?"
+    	},
+    	autospace: {
+    		syntax: "no-autospace | [ ideograph-alpha || ideograph-numeric || punctuation ] || [ insert | replace ]"
+    	},
+    	axis: {
+    		syntax: "block | inline | x | y"
+    	},
+    	"base-descriptor": {
+    		syntax: "base-url : stylesheet | document | <url>"
+    	},
+    	"baseline-metric": {
+    		syntax: "text-bottom | alphabetic | ideographic | middle | central | mathematical | hanging | text-top"
+    	},
+    	"baseline-position": {
+    		syntax: "[ first | last ]? && baseline"
+    	},
+    	"basic-shape": {
+    		syntax: "<basic-shape-rect> | <circle()> | <ellipse()> | <polygon()> | <path()> | <shape()>"
+    	},
+    	"basic-shape-rect": {
+    		syntax: "<inset()> | <rect()> | <xywh()>"
+    	},
+    	"bg-clip": {
+    		syntax: "<visual-box> | [ border-area || text ]"
+    	},
+    	"bg-image": {
+    		syntax: "<image> | none"
+    	},
+    	"bg-layer": {
+    		syntax: "<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <bg-clip>"
+    	},
+    	"bg-position": {
+    		syntax: "<position> | <position-three>"
+    	},
+    	"bg-size": {
+    		syntax: "[ <length-percentage [0,∞]> | auto ]{1,2} | cover | contain"
+    	},
+    	"blend-mode": {
+    		syntax: "normal | darken | multiply | color-burn | lighten | screen | color-dodge | overlay | soft-light | hard-light | difference | exclusion | hue | saturation | color | luminosity"
+    	},
+    	"boolean-expr": {
+    		syntax: "not <boolean-expr-group> | <boolean-expr-group> [ [ and <boolean-expr-group> ]* | [ or <boolean-expr-group> ]* ]"
+    	},
+    	"border-radius": {
+    		syntax: "<slash-separated-border-radius-syntax> | <legacy-border-radius-syntax>"
+    	},
+    	"box-size": {
+    		syntax: "<length-percentage [0,∞]> | stretch | contain | min-content | max-content | fit-content | stretch(<length-percentage [0,∞]>) | fit-content(<length-percentage [0,∞]>) | <calc-size()>"
+    	},
+    	"calc-keyword": {
+    		syntax: "e | pi | infinity | -infinity | NaN"
+    	},
+    	"calc-product": {
+    		syntax: "<calc-value> [ [ '*' | / ] <calc-value> ]*"
+    	},
+    	"calc-size-basis": {
+    		syntax: "[ <size-keyword> | <calc-sum> | <calc-size()> | any ]"
+    	},
+    	"calc-sum": {
+    		syntax: "<calc-product> [ [ '+' | '-' ] <calc-product> ]*"
+    	},
+    	"calc-value": {
+    		syntax: "<number> | <dimension> | <percentage> | <calc-keyword> | ( <calc-sum> )"
+    	},
+    	"cf-image": {
+    		syntax: "[ <image> | <color> ] && <percentage [0,100]>?"
+    	},
+    	"class-selector": {
+    		syntax: "'.' <ident-token> '*'?"
+    	},
+    	"clip-source": {
+    		syntax: "<url>"
+    	},
+    	"cmyk-component": {
+    		syntax: "<number> | <percentage> | none"
+    	},
+    	color: {
+    		syntax: "<color-base> | currentColor | <system-color> | <contrast-color()> | <device-cmyk()> | <light-dark-color>"
+    	},
+    	"color-base": {
+    		syntax: "<hex-color> | <color-function> | <named-color> | <color-mix()> | transparent"
+    	},
+    	"color-font-tech": {
+    		syntax: "color-colrv0 | color-colrv1 | color-svg | color-sbix | color-cbdt"
+    	},
+    	"color-function": {
+    		syntax: "<rgb()> | <rgba()> | <hsl()> | <hsla()> | <hwb()> | <lab()> | <lch()> | <oklab()> | <oklch()> | <ictcp()> | <jzazbz()> | <jzczhz()> | <alpha()> | <color()> | <hdr-color()>"
+    	},
+    	"color-interpolation-method": {
+    		syntax: "in [ <rectangular-color-space> | <polar-color-space> <hue-interpolation-method>? | <custom-color-space> ]"
+    	},
+    	"color-space": {
+    		syntax: "<rectangular-color-space> | <polar-color-space> | <custom-color-space>"
+    	},
+    	"color-stop": {
+    		syntax: "<color-stop-length> | <color-stop-angle>"
+    	},
+    	"color-stop-angle": {
+    		syntax: "[ <angle-percentage> | <zero> ]{1,2}"
+    	},
+    	"color-stop-length": {
+    		syntax: "<length-percentage>{1,2}"
+    	},
+    	"color-stop-list": {
+    		syntax: "<linear-color-stop> , [ <linear-color-hint>? , <linear-color-stop> ]#?"
+    	},
+    	"color-stripe": {
+    		syntax: "<color> && [ <length-percentage> | <flex> ]?"
+    	},
+    	"colorspace-params": {
+    		syntax: "[<custom-params> | <predefined-rgb-params> | <xyz-params>]"
+    	},
+    	combinator: {
+    		syntax: "'>' | '+' | '~' | [ '|' '|' ] | [ / <wq-name> / ]"
+    	},
+    	"command-end-point": {
+    		syntax: "[ to <position> | by <coordinate-pair> ]"
+    	},
+    	"common-lig-values": {
+    		syntax: "[ common-ligatures | no-common-ligatures ]"
+    	},
+    	"compat-auto": {
+    		syntax: "searchfield | textarea | checkbox | radio | menulist | listbox | meter | progress-bar | button"
+    	},
+    	"compat-special": {
+    		syntax: "textfield | menulist-button"
+    	},
+    	"complex-real-selector": {
+    		syntax: "<compound-selector> [ <combinator>? <compound-selector> ]*"
+    	},
+    	"complex-real-selector-list": {
+    		syntax: "<complex-real-selector>#"
+    	},
+    	"complex-selector": {
+    		syntax: "<complex-selector-unit> [ <combinator>? <complex-selector-unit> ]*"
+    	},
+    	"complex-selector-list": {
+    		syntax: "<complex-selector>#"
+    	},
+    	"complex-selector-unit": {
+    		syntax: "[ <compound-selector>? <pseudo-compound-selector>* ]!"
+    	},
+    	"composite-mode": {
+    		syntax: "clear | copy | source-over | destination-over | source-in | destination-in | source-out | destination-out | source-atop | destination-atop | xor | lighter | plus-darker | plus-lighter"
+    	},
+    	"compositing-operator": {
+    		syntax: "add | subtract | intersect | exclude"
+    	},
+    	"compound-selector": {
+    		syntax: "[ <type-selector>? <subclass-selector>* ]!"
+    	},
+    	"compound-selector-list": {
+    		syntax: "<compound-selector>#"
+    	},
+    	"conic-gradient-syntax": {
+    		syntax: "[ [ [ from [ <angle> | <zero> ] ]? [ at <position> ]? ] || <color-interpolation-method> ]? , <angular-color-stop-list>"
+    	},
+    	"container-condition": {
+    		syntax: "[ <container-name>? <container-query>? ]!"
+    	},
+    	"container-name": {
+    		syntax: "<custom-ident>"
+    	},
+    	"container-query": {
+    		syntax: "not <query-in-parens> | <query-in-parens> [ [ and <query-in-parens> ]* | [ or <query-in-parens> ]* ]"
+    	},
+    	"container-query-list": {
+    		syntax: "<container-condition>#"
+    	},
+    	"content-distribution": {
+    		syntax: "space-between | space-around | space-evenly | stretch"
+    	},
+    	"content-level": {
+    		syntax: "element | content | text | <attr()> | <counter>"
+    	},
+    	"content-list": {
+    		syntax: "[ <string> | <image> | <attr()> | contents | <quote> | <leader()> | <target> | <string()> | <content()> | <counter> | <symbolic-glyph> ]+"
+    	},
+    	"content-position": {
+    		syntax: "center | start | end | flow-start | flow-end | flex-start | flex-end"
+    	},
+    	"content-replacement": {
+    		syntax: "<image>"
+    	},
+    	"contextual-alt-values": {
+    		syntax: "[ contextual | no-contextual ]"
+    	},
+    	"control-point": {
+    		syntax: "[ <position> | <relative-control-point> ]"
+    	},
+    	"coord-box": {
+    		syntax: "<paint-box> | view-box"
+    	},
+    	"coordinate-pair": {
+    		syntax: "<length-percentage>{2}"
+    	},
+    	"corner-shape-value": {
+    		syntax: "round | scoop | bevel | notch | square | squircle | <superellipse()>"
+    	},
+    	counter: {
+    		syntax: "<counter()> | <counters()>"
+    	},
+    	"counter-name": {
+    		syntax: "<custom-ident>"
+    	},
+    	"counter-style": {
+    		syntax: "<counter-style-name> | <symbols()>"
+    	},
+    	"counter-style-name": {
+    		syntax: "<custom-ident>"
+    	},
+    	"cross-origin-modifier": {
+    		syntax: "cross-origin(anonymous | use-credentials)"
+    	},
+    	"css-type": {
+    		syntax: "<syntax-component> | <type()>"
+    	},
+    	"cubic-bezier-easing-function": {
+    		syntax: "ease | ease-in | ease-out | ease-in-out | <cubic-bezier()>"
+    	},
+    	"cursor-image": {
+    		syntax: "[ <url> | <url-set> ] <number>{2}?"
+    	},
+    	"cursor-predefined": {
+    		syntax: "auto | default | none | context-menu | help | pointer | progress | wait | cell | crosshair | text | vertical-text | alias | copy | move | no-drop | not-allowed | grab | grabbing | e-resize | n-resize | ne-resize | nw-resize | s-resize | se-resize | sw-resize | w-resize | ew-resize | ns-resize | nesw-resize | nwse-resize | col-resize | row-resize | all-scroll | zoom-in | zoom-out | hand | -webkit-grab | -webkit-grabbing | -webkit-zoom-in | -webkit-zoom-out | -moz-grab | -moz-grabbing | -moz-zoom-in | -moz-zoom-out"
+    	},
+    	"curve-command": {
+    		syntax: "curve [ [ to <position> with <control-point> [ / <control-point> ]? ] | [ by <coordinate-pair> with <relative-control-point> [ / <relative-control-point> ]? ] ]"
+    	},
+    	"custom-arg": {
+    		syntax: "'$' <ident-token>"
+    	},
+    	"custom-color-space": {
+    		syntax: "<dashed-ident>"
+    	},
+    	"custom-params": {
+    		syntax: "<dashed-ident> [ <number> | <percentage> | none ]+"
+    	},
+    	"custom-selector": {
+    		syntax: "<custom-arg>? : <extension-name> [ ( <custom-arg>+#? ) ]?"
+    	},
+    	dasharray: {
+    		syntax: "[ [ <length-percentage> | <number> ]+ ]#"
+    	},
+    	"dashndashdigit-ident": {
+    		syntax: "<ident-token>"
+    	},
+    	"default-value": {
+    		syntax: "<declaration-value>?"
+    	},
+    	"deprecated-color": {
+    		syntax: "ActiveBorder | ActiveCaption | AppWorkspace | Background | ButtonHighlight | ButtonShadow | CaptionText | InactiveBorder | InactiveCaption | InactiveCaptionText | InfoBackground | InfoText | Menu | MenuText | Scrollbar | ThreeDDarkShadow | ThreeDFace | ThreeDHighlight | ThreeDLightShadow | ThreeDShadow | Window | WindowFrame | WindowText"
+    	},
+    	"discretionary-lig-values": {
+    		syntax: "[ discretionary-ligatures | no-discretionary-ligatures ]"
+    	},
+    	"display-box": {
+    		syntax: "contents | none"
+    	},
+    	"display-inside": {
+    		syntax: "flow | flow-root | table | flex | grid | ruby"
+    	},
+    	"display-internal": {
+    		syntax: "table-row-group | table-header-group | table-footer-group | table-row | table-cell | table-column-group | table-column | table-caption | ruby-base | ruby-text | ruby-base-container | ruby-text-container"
+    	},
+    	"display-legacy": {
+    		syntax: "inline-block | inline-table | inline-flex | inline-grid"
+    	},
+    	"display-listitem": {
+    		syntax: "<display-outside>? && [ flow | flow-root ]? && list-item"
+    	},
+    	"display-outside": {
+    		syntax: "block | inline | run-in"
+    	},
+    	"easing-function": {
+    		syntax: "<linear-easing-function> | <cubic-bezier-easing-function> | <step-easing-function>"
+    	},
+    	"east-asian-variant-values": {
+    		syntax: "[ jis78 | jis83 | jis90 | jis04 | simplified | traditional ]"
+    	},
+    	"east-asian-width-values": {
+    		syntax: "[ full-width | proportional-width ]"
+    	},
+    	"env-args": {
+    		syntax: "env( <declaration-value>, <declaration-value>? )"
+    	},
+    	"event-function": {
+    		syntax: "<click()> | <dblclick()> | <pointerenter()> | <pointerleave()> | <pointerup()> | <pointerdown()> | <keypress()> | <focusin()> | <focusout()> | <input()> | <change()>"
+    	},
+    	"explicit-track-list": {
+    		syntax: "[ <line-names>? <track-size> ]+ <line-names>?"
+    	},
+    	"feature-tag-value": {
+    		syntax: "<opentype-tag> [ <integer [0,∞]> | on | off ]?"
+    	},
+    	"filter-function": {
+    		syntax: "<blur()> | <brightness()> | <contrast()> | <drop-shadow()> | <grayscale()> | <hue-rotate()> | <invert()> | <opacity()> | <sepia()> | <saturate()>"
+    	},
+    	"filter-value-list": {
+    		syntax: "[ <filter-function> | <url> ]+"
+    	},
+    	"final-bg-layer": {
+    		syntax: "<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <bg-clip> || <'background-color'>"
+    	},
+    	"fixed-breadth": {
+    		syntax: "<length-percentage [0,∞]>"
+    	},
+    	"fixed-repeat": {
+    		syntax: "repeat( [ <integer [1,∞]> ] , [ <line-names>? <fixed-size> ]+ <line-names>? )"
+    	},
+    	"fixed-size": {
+    		syntax: "<fixed-breadth> | minmax( <fixed-breadth> , <track-breadth> ) | minmax( <inflexible-breadth> , <fixed-breadth> )"
+    	},
+    	"font-family-name": {
+    		syntax: "<string> | <custom-ident>+"
+    	},
+    	"font-feature-index": {
+    		syntax: "<integer>"
+    	},
+    	"font-feature-value-name": {
+    		syntax: "<ident>"
+    	},
+    	"font-features-tech": {
+    		syntax: "features-opentype | features-aat | features-graphite"
+    	},
+    	"font-format": {
+    		syntax: "[<string> | collection | embedded-opentype | opentype | svg | truetype | woff | woff2 ]"
+    	},
+    	"font-src": {
+    		syntax: "<url> [ format( <font-format> ) ]? [ tech( <font-tech># ) ]? | local( <font-family-name> )"
+    	},
+    	"font-tech": {
+    		syntax: "[<font-features-tech> | <color-font-tech> | variations | palettes | incremental ]"
+    	},
+    	"font-variant-css2": {
+    		syntax: "normal | small-caps"
+    	},
+    	"font-weight-absolute": {
+    		syntax: "[ normal | bold | <number [1,1000]> ]"
+    	},
+    	"font-width-css3": {
+    		syntax: "normal | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded"
+    	},
+    	"form-control-identifier": {
+    		syntax: "select"
+    	},
+    	"freeform-color-stop": {
+    		syntax: "<color> <position> [ / <number [-∞,∞]> ]?"
+    	},
+    	"frequency-percentage": {
+    		syntax: "[ <frequency> | <percentage> ]"
+    	},
+    	"function-parameter": {
+    		syntax: "<dashed-ident> <css-type>? [ : <default-value> ]?"
+    	},
+    	"gap-auto-repeat-rule": {
+    		syntax: "repeat( auto , <gap-rule># )"
+    	},
+    	"gap-auto-rule-list": {
+    		syntax: "<gap-rule-or-repeat>#? , <gap-auto-repeat-rule> , <gap-rule-or-repeat>#?"
+    	},
+    	"gap-repeat-rule": {
+    		syntax: "repeat( <integer [1,∞]> , <gap-rule># )"
+    	},
+    	"gap-rule": {
+    		syntax: "<line-width> || <line-style> || <color>"
+    	},
+    	"gap-rule-list": {
+    		syntax: "<gap-rule-or-repeat>#"
+    	},
+    	"gap-rule-or-repeat": {
+    		syntax: "<gap-rule> | <gap-repeat-rule>"
+    	},
+    	"general-enclosed": {
+    		syntax: "[ <function-token> <any-value>? ) ] | [ ( <any-value>? ) ]"
+    	},
+    	"generic-font-complete": {
+    		syntax: "serif | sans-serif | system-ui | cursive | fantasy | math | monospace"
+    	},
+    	"generic-font-family": {
+    		syntax: "<generic-font-script-specific>| <generic-font-complete> | <generic-font-incomplete>"
+    	},
+    	"generic-font-incomplete": {
+    		syntax: "ui-serif | ui-sans-serif | ui-monospace | ui-rounded"
+    	},
+    	"generic-font-script-specific": {
+    		syntax: "generic(fangsong) | generic(kai) | generic(khmer-mul) | generic(nastaliq)"
+    	},
+    	"generic-voice": {
+    		syntax: "<age>? <gender> <integer [1,∞]>?"
+    	},
+    	"geometry-box": {
+    		syntax: "<shape-box> | fill-box | stroke-box | view-box"
+    	},
+    	gradient: {
+    		syntax: "[ <linear-gradient()> | <repeating-linear-gradient()> | <radial-gradient()> | <repeating-radial-gradient()> | <conic-gradient()> | <repeating-conic-gradient()> | <2d-gradient> ] | <-legacy-gradient>"
+    	},
+    	"grid-line": {
+    		syntax: "auto | <custom-ident> | [ [ <integer [-∞,-1]> | <integer [1,∞]> ] && <custom-ident>? ] | [ span && [ <integer [1,∞]> || <custom-ident> ] ]"
+    	},
+    	"highlight-name-selector": {
+    		syntax: "'*' | <custom-ident>"
+    	},
+    	"historical-lig-values": {
+    		syntax: "[ historical-ligatures | no-historical-ligatures ]"
+    	},
+    	"horizontal-line-command": {
+    		syntax: "hline [ to [ <length-percentage> | left | center | right | x-start | x-end ] | by <length-percentage> ]"
+    	},
+    	hue: {
+    		syntax: "<number> | <angle>"
+    	},
+    	"hue-interpolation-method": {
+    		syntax: "[ shorter | longer | increasing | decreasing ] hue"
+    	},
+    	"id-selector": {
+    		syntax: "<hash-token>"
+    	},
+    	"ident-arg": {
+    		syntax: "<string> | <integer> | <ident>"
+    	},
+    	"ident-args": {
+    		syntax: "ident( <declaration-value> )"
+    	},
+    	"if-args": {
+    		syntax: "if( [ <if-args-branch> ; ]* <if-args-branch> ;? )"
+    	},
+    	"if-args-branch": {
+    		syntax: "<declaration-value> : <declaration-value>?"
+    	},
+    	"if-branch": {
+    		syntax: "<if-condition> : <declaration-value>?"
+    	},
+    	"if-condition": {
+    		syntax: "<if-test> | else"
+    	},
+    	"if-test": {
+    		syntax: "supports( [ <ident> : <declaration-value> ] | <supports-condition> ) | media( <media-feature> | <media-condition> ) | style( <style-query> )"
+    	},
+    	image: {
+    		syntax: "<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark()>"
+    	},
+    	"image-1D": {
+    		syntax: "<stripes()>"
+    	},
+    	"image-set-option": {
+    		syntax: "[ <image> | <string> ] [ <resolution> || type(<string>) ]?"
+    	},
+    	"image-src": {
+    		syntax: "[ <url> | <string> ]"
+    	},
+    	"image-tags": {
+    		syntax: "[ ltr | rtl ]"
+    	},
+    	"import-conditions": {
+    		syntax: "[ supports( [ <supports-condition> | <declaration> ] ) ]? <media-query-list>?"
+    	},
+    	"inflexible-breadth": {
+    		syntax: "<length-percentage [0,∞]> | min-content | max-content | auto"
+    	},
+    	"inherit-args": {
+    		syntax: "inherit( <declaration-value>, <declaration-value>? )"
+    	},
+    	"init-descriptor": {
+    		syntax: "<init-descriptor-name> : <string>"
+    	},
+    	"init-descriptor-name": {
+    		syntax: "protocol | hostname | port | pathname | search | hash"
+    	},
+    	"input-position": {
+    		syntax: "<percentage> | <number> | <dimension>"
+    	},
+    	"inset-value": {
+    		syntax: "<length-percentage> | overlap-join"
+    	},
+    	integer: {
+    		syntax: "<number-token>"
+    	},
+    	"integrity-modifier": {
+    		syntax: "integrity(<string>)"
+    	},
+    	"isolation-mode": {
+    		syntax: "auto | isolate"
+    	},
+    	"keyframe-block": {
+    		syntax: "<keyframe-selector># { <declaration-list> }"
+    	},
+    	"keyframe-selector": {
+    		syntax: "from | to | <percentage [0,100]> | <timeline-range-name> <percentage>"
+    	},
+    	"keyframes-name": {
+    		syntax: "<custom-ident> | <string>"
+    	},
+    	"layer-name": {
+    		syntax: "<ident> [ '.' <ident> ]*"
+    	},
+    	"layout-box": {
+    		syntax: "<visual-box> | margin-box"
+    	},
+    	"leader-type": {
+    		syntax: "dotted | solid | space | <string>"
+    	},
+    	"legacy-border-radius-syntax": {
+    		syntax: "<length-percentage [0,∞]>{1,2}"
+    	},
+    	"legacy-device-cmyk-syntax": {
+    		syntax: "device-cmyk( <number>#{4} )"
+    	},
+    	"legacy-hsl-syntax": {
+    		syntax: "hsl( <hue>, <percentage>, <percentage>, <alpha-value>? )"
+    	},
+    	"legacy-hsla-syntax": {
+    		syntax: "hsla( <hue>, <percentage>, <percentage>, <alpha-value>? )"
+    	},
+    	"legacy-pseudo-element-selector": {
+    		syntax: ": [before | after | first-line | first-letter]"
+    	},
+    	"legacy-rgb-syntax": {
+    		syntax: "rgb( <percentage>#{3} , <alpha-value>? ) | rgb( <number>#{3} , <alpha-value>? )"
+    	},
+    	"legacy-rgba-syntax": {
+    		syntax: "rgba( <percentage>#{3} , <alpha-value>? ) | rgba( <number>#{3} , <alpha-value>? )"
+    	},
+    	"length-percentage": {
+    		syntax: "[ <length> | <percentage> ]"
+    	},
+    	"light-dark-color": {
+    		syntax: "light-dark(<color>, <color>)"
+    	},
+    	"light-dark-image": {
+    		syntax: "light-dark( [ <image> | none ] , [ <image> | none ] )"
+    	},
+    	"line-color-list": {
+    		syntax: "<line-color-or-repeat>#"
+    	},
+    	"line-color-or-repeat": {
+    		syntax: "[ <color> | <repeat-line-color> ]"
+    	},
+    	"line-command": {
+    		syntax: "line <command-end-point>"
+    	},
+    	"line-name-list": {
+    		syntax: "[ <line-names> | <name-repeat> ]+"
+    	},
+    	"line-names": {
+    		syntax: "'[' <custom-ident>* ']'"
+    	},
+    	"line-style": {
+    		syntax: "none | hidden | dotted | dashed | solid | double | groove | ridge | inset | outset"
+    	},
+    	"line-style-list": {
+    		syntax: "<line-style-or-repeat>#"
+    	},
+    	"line-style-or-repeat": {
+    		syntax: "[ <line-style> | <repeat-line-style> ]"
+    	},
+    	"line-width": {
+    		syntax: "<length [0,∞]> | hairline | thin | medium | thick"
+    	},
+    	"line-width-list": {
+    		syntax: "<line-width-or-repeat>#"
+    	},
+    	"line-width-or-repeat": {
+    		syntax: "[ <line-width> | <repeat-line-width> ]"
+    	},
+    	"linear-color-hint": {
+    		syntax: "<length-percentage>"
+    	},
+    	"linear-color-stop": {
+    		syntax: "<color> <color-stop-length>?"
+    	},
+    	"linear-easing-function": {
+    		syntax: "linear | <linear()>"
+    	},
+    	"linear-gradient-syntax": {
+    		syntax: "[ [ <angle> | <zero> | to <side-or-corner> ] || <color-interpolation-method> ]? , <color-stop-list>"
+    	},
+    	"location-descriptor": {
+    		syntax: "<pattern-descriptor> | <init-descriptor> | <base-descriptor>"
+    	},
+    	"location-name": {
+    		syntax: "<dashed-ident>"
+    	},
+    	"location-rule": {
+    		syntax: "@location <dashed-ident> { <declaration-list> }"
+    	},
+    	"marker-ref": {
+    		syntax: "<url>"
+    	},
+    	"mask-layer": {
+    		syntax: "<mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || <geometry-box> || [ <geometry-box> | no-clip ] || <compositing-operator> || <masking-mode>"
+    	},
+    	"mask-reference": {
+    		syntax: "none | <image> | <mask-source>"
+    	},
+    	"mask-source": {
+    		syntax: "<url>"
+    	},
+    	"masking-mode": {
+    		syntax: "alpha | luminance | match-source"
+    	},
+    	"media-and": {
+    		syntax: "and <media-in-parens>"
+    	},
+    	"media-condition": {
+    		syntax: "<media-not> | <media-in-parens> [ <media-and>* | <media-or>* ]"
+    	},
+    	"media-condition-without-or": {
+    		syntax: "<media-not> | <media-in-parens> <media-and>*"
+    	},
+    	"media-feature": {
+    		syntax: "[ <mf-plain> | <mf-boolean> | <mf-range> ]"
+    	},
+    	"media-import-condition": {
+    		syntax: "<media-query-list>"
+    	},
+    	"media-in-parens": {
+    		syntax: "( <media-condition> ) | ( <media-feature> ) | <general-enclosed>"
+    	},
+    	"media-not": {
+    		syntax: "not <media-in-parens>"
+    	},
+    	"media-or": {
+    		syntax: "or <media-in-parens>"
+    	},
+    	"media-query": {
+    		syntax: "<media-condition> | [ not | only ]? <media-type> [ and <media-condition-without-or> ]?"
+    	},
+    	"media-type": {
+    		syntax: "<ident>"
+    	},
+    	"mesh-absolute-position": {
+    		syntax: "<position> [ with <position> [ / <position> ]{0,3} ]?"
+    	},
+    	"mesh-point": {
+    		syntax: "<color> [ <mesh-absolute-position> | <mesh-relative-position> ]?"
+    	},
+    	"mesh-relative-control-point": {
+    		syntax: "<coordinate-pair> [from origin]?"
+    	},
+    	"mesh-relative-position": {
+    		syntax: "by <coordinate-pair> [ with <mesh-relative-control-point> [ / <mesh-relative-control-point> ]{0,3} ]?"
+    	},
+    	"mf-boolean": {
+    		syntax: "<mf-name>"
+    	},
+    	"mf-comparison": {
+    		syntax: "<mf-lt> | <mf-gt> | <mf-eq>"
+    	},
+    	"mf-eq": {
+    		syntax: "'='"
+    	},
+    	"mf-gt": {
+    		syntax: "'>' '='?"
+    	},
+    	"mf-lt": {
+    		syntax: "'<' '='?"
+    	},
+    	"mf-name": {
+    		syntax: "<ident>"
+    	},
+    	"mf-plain": {
+    		syntax: "<mf-name> : <mf-value>"
+    	},
+    	"mf-range": {
+    		syntax: "<mf-name> <mf-comparison> <mf-value> | <mf-value> <mf-comparison> <mf-name> | <mf-value> <mf-lt> <mf-name> <mf-lt> <mf-value> | <mf-value> <mf-gt> <mf-name> <mf-gt> <mf-value>"
+    	},
+    	"mf-value": {
+    		syntax: "<ratio> | <number> | <dimension> | <ident>"
+    	},
+    	"modern-device-cmyk-syntax": {
+    		syntax: "device-cmyk( <cmyk-component>{4} [ / [ <alpha-value> | none ] ]? )"
+    	},
+    	"modern-hsl-syntax": {
+    		syntax: "hsl([from <color>]? [<hue> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? )"
+    	},
+    	"modern-hsla-syntax": {
+    		syntax: "hsla([from <color>]? [<hue> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? )"
+    	},
+    	"modern-rgb-syntax": {
+    		syntax: "rgb( [ from <color> ]? [ <number> | <percentage> | none]{3} [ / [<alpha-value> | none] ]? )"
+    	},
+    	"modern-rgba-syntax": {
+    		syntax: "rgba( [ from <color> ]? [ <number> | <percentage> | none]{3} [ / [<alpha-value> | none] ]? )"
+    	},
+    	"move-command": {
+    		syntax: "move <command-end-point>"
+    	},
+    	"mq-boolean": {
+    		syntax: "<integer [0,1]>"
+    	},
+    	"n-dimension": {
+    		syntax: "<dimension-token>"
+    	},
+    	"name-repeat": {
+    		syntax: "repeat( [ <integer [1,∞]> | auto-fill ], <line-names>+)"
+    	},
+    	"named-color": {
+    		syntax: "aliceblue | antiquewhite | aqua | aquamarine | azure | beige | bisque | black | blanchedalmond | blue | blueviolet | brown | burlywood | cadetblue | chartreuse | chocolate | coral | cornflowerblue | cornsilk | crimson | cyan | darkblue | darkcyan | darkgoldenrod | darkgray | darkgreen | darkgrey | darkkhaki | darkmagenta | darkolivegreen | darkorange | darkorchid | darkred | darksalmon | darkseagreen | darkslateblue | darkslategray | darkslategrey | darkturquoise | darkviolet | deeppink | deepskyblue | dimgray | dimgrey | dodgerblue | firebrick | floralwhite | forestgreen | fuchsia | gainsboro | ghostwhite | gold | goldenrod | gray | green | greenyellow | grey | honeydew | hotpink | indianred | indigo | ivory | khaki | lavender | lavenderblush | lawngreen | lemonchiffon | lightblue | lightcoral | lightcyan | lightgoldenrodyellow | lightgray | lightgreen | lightgrey | lightpink | lightsalmon | lightseagreen | lightskyblue | lightslategray | lightslategrey | lightsteelblue | lightyellow | lime | limegreen | linen | magenta | maroon | mediumaquamarine | mediumblue | mediumorchid | mediumpurple | mediumseagreen | mediumslateblue | mediumspringgreen | mediumturquoise | mediumvioletred | midnightblue | mintcream | mistyrose | moccasin | navajowhite | navy | oldlace | olive | olivedrab | orange | orangered | orchid | palegoldenrod | palegreen | paleturquoise | palevioletred | papayawhip | peachpuff | peru | pink | plum | powderblue | purple | rebeccapurple | red | rosybrown | royalblue | saddlebrown | salmon | sandybrown | seagreen | seashell | sienna | silver | skyblue | slateblue | slategray | slategrey | snow | springgreen | steelblue | tan | teal | thistle | tomato | turquoise | violet | wheat | white | whitesmoke | yellow | yellowgreen | transparent"
+    	},
+    	"namespace-prefix": {
+    		syntax: "<ident>"
+    	},
+    	"navigation-condition": {
+    		syntax: "not <navigation-in-parens> | <navigation-in-parens> [ and <navigation-in-parens> ]* | <navigation-in-parens> [ or <navigation-in-parens> ]*"
+    	},
+    	"navigation-in-parens": {
+    		syntax: "( <navigation-condition> ) | ( <navigation-test> ) | <general-enclosed>"
+    	},
+    	"navigation-location": {
+    		syntax: "<url> | [ <location-name> | <url-pattern()> ]"
+    	},
+    	"navigation-location-between-test": {
+    		syntax: "between : <navigation-location> and <navigation-location>"
+    	},
+    	"navigation-location-test": {
+    		syntax: "<navigation-relation> : <navigation-location>"
+    	},
+    	"navigation-phase-keyword": {
+    		syntax: "loading | ready | committed"
+    	},
+    	"navigation-phase-test": {
+    		syntax: "phase : <navigation-phase-keyword>"
+    	},
+    	"navigation-relation": {
+    		syntax: "at | from | to"
+    	},
+    	"navigation-test": {
+    		syntax: "<navigation-location-test> | <navigation-location-between-test> | <navigation-type-test> | <navigation-phase-test>"
+    	},
+    	"navigation-type-keyword": {
+    		syntax: "traverse | back | forward | reload"
+    	},
+    	"navigation-type-test": {
+    		syntax: "history : <navigation-type-keyword>"
+    	},
+    	"ndash-dimension": {
+    		syntax: "<dimension-token>"
+    	},
+    	"ndashdigit-dimension": {
+    		syntax: "<dimension-token>"
+    	},
+    	"ndashdigit-ident": {
+    		syntax: "<ident-token>"
+    	},
+    	"ns-prefix": {
+    		syntax: "[ <ident-token> | '*' ]? '|'"
+    	},
+    	"number-optional-number": {
+    		syntax: "<number> <number>?"
+    	},
+    	"numeric-figure-values": {
+    		syntax: "[ lining-nums | oldstyle-nums ]"
+    	},
+    	"numeric-fraction-values": {
+    		syntax: "[ diagonal-fractions | stacked-fractions ]"
+    	},
+    	"numeric-spacing-values": {
+    		syntax: "[ proportional-nums | tabular-nums ]"
+    	},
+    	"offset-path": {
+    		syntax: "<ray()> | <url> | <basic-shape>"
+    	},
+    	"opacity-value": {
+    		syntax: "<number> | <percentage>"
+    	},
+    	"opentype-tag": {
+    		syntax: "<string>"
+    	},
+    	"outline-line-style": {
+    		syntax: "none | auto | dotted | dashed | solid | double | groove | ridge | inset | outset"
+    	},
+    	"overflow-position": {
+    		syntax: "unsafe | safe"
+    	},
+    	"page-selector": {
+    		syntax: "[ <ident-token>? <pseudo-page>* ]!"
+    	},
+    	"page-selector-list": {
+    		syntax: "<page-selector>#"
+    	},
+    	"page-size": {
+    		syntax: "A5 | A4 | A3 | B5 | B4 | JIS-B5 | JIS-B4 | letter | legal | ledger"
+    	},
+    	paint: {
+    		syntax: "none | <color> | <url> [ none | <color> ]? | context-fill | context-stroke"
+    	},
+    	"paint-box": {
+    		syntax: "<visual-box> | fill-box | stroke-box"
+    	},
+    	"palette-identifier": {
+    		syntax: "<dashed-ident>"
+    	},
+    	"param-spec": {
+    		syntax: "color | accent-color | [ <dashed-ident> <css-type>? ]"
+    	},
+    	"pattern-descriptor": {
+    		syntax: "pattern : <url-pattern()>"
+    	},
+    	"pointer-axis": {
+    		syntax: "block | inline | x | y"
+    	},
+    	"pointer-source": {
+    		syntax: "root | nearest | self"
+    	},
+    	points: {
+    		syntax: "[ <number>+ ]#"
+    	},
+    	"polar-color-space": {
+    		syntax: "hsl | hwb | lch | oklch"
+    	},
+    	position: {
+    		syntax: "<position-one> | <position-two> | <position-four>"
+    	},
+    	"position-area": {
+    		syntax: "[ [ left | center | right | span-left | span-right | x-start | x-end | span-x-start | span-x-end | self-x-start | self-x-end | span-self-x-start | span-self-x-end | span-all ] || [ top | center | bottom | span-top | span-bottom | y-start | y-end | span-y-start | span-y-end | self-y-start | self-y-end | span-self-y-start | span-self-y-end | span-all ] | [ block-start | center | block-end | span-block-start | span-block-end | span-all ] || [ inline-start | center | inline-end | span-inline-start | span-inline-end | span-all ] | [ self-block-start | center | self-block-end | span-self-block-start | span-self-block-end | span-all ] || [ self-inline-start | center | self-inline-end | span-self-inline-start | span-self-inline-end | span-all ] | [ start | center | end | span-start | span-end | span-all ]{1,2} | [ self-start | center | self-end | span-self-start | span-self-end | span-all ]{1,2} ]"
+    	},
+    	"position-area-query": {
+    		syntax: "[ [ left | center | right | span-left | span-right | x-start | x-end | span-x-start | span-x-end | self-x-start | self-x-end | span-self-x-start | span-self-x-end | span-all | any ] || [ top | center | bottom | span-top | span-bottom | y-start | y-end | span-y-start | span-y-end | self-y-start | self-y-end | span-self-y-start | span-self-y-end | span-all | any ] | [ block-start | center | block-end | span-block-start | span-block-end | span-all | any ] || [ inline-start | center | inline-end | span-inline-start | span-inline-end | span-all | any ] | [ self-block-start | center | self-block-end | span-self-block-start | span-self-block-end | span-all | any ] || [ self-inline-start | center | self-inline-end | span-self-inline-start | span-self-inline-end | span-all | any ] | [ start | center | end | span-start | span-end | span-all | any ]{1,2} | [ self-start | center | self-end | span-self-start | span-self-end | span-all | any ]{1,2} ]"
+    	},
+    	"position-four": {
+    		syntax: "[ [ left | right | x-start | x-end ] <length-percentage> ] && [ [ top | bottom | y-start | y-end ] <length-percentage> ] | [ [ block-start | block-end ] <length-percentage> ] && [ [ inline-start | inline-end ] <length-percentage> ] | [ [ start | end ] <length-percentage> ]{2} "
+    	},
+    	"position-one": {
+    		syntax: "left | center | right | top | bottom | x-start | x-end | y-start | y-end | block-start | block-end | inline-start | inline-end | <length-percentage> "
+    	},
+    	"position-three": {
+    		syntax: "[ left | center | right ] && [ [ top | bottom ] <length-percentage> ] | [ [ left | right ] <length-percentage> ] && [ top | center | bottom ] "
+    	},
+    	"position-two": {
+    		syntax: "[ left | center | right | x-start | x-end ] && [ top | center | bottom | y-start | y-end ] | [ left | center | right | x-start | x-end | <length-percentage> ] [ top | center | bottom | y-start | y-end | <length-percentage> ] | [ block-start | center | block-end ] && [ inline-start | center | inline-end ] | [ start | center | end ]{2} "
+    	},
+    	"predefined-rgb": {
+    		syntax: "srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020 | rec2100-pq | rec2100-hlg | rec2100-linear"
+    	},
+    	"predefined-rgb-params": {
+    		syntax: "<predefined-rgb> [ <number> | <percentage> | none ]{3}"
+    	},
+    	"progress-source": {
+    		syntax: "<percentage> | <number> | <dimension> | <'animation-timeline'>"
+    	},
+    	"pseudo-class-selector": {
+    		syntax: ": <ident-token> | : <function-token> <any-value> )"
+    	},
+    	"pseudo-compound-selector": {
+    		syntax: "<pseudo-element-selector> <pseudo-class-selector>*"
+    	},
+    	"pseudo-element-selector": {
+    		syntax: ": <pseudo-class-selector> | <legacy-pseudo-element-selector>"
+    	},
+    	"pseudo-page": {
+    		syntax: ": [ left | right | first | blank ]"
+    	},
+    	"pt-class-selector": {
+    		syntax: "['.' <custom-ident>]+"
+    	},
+    	"pt-name-and-class-selector": {
+    		syntax: "<pt-name-selector> <pt-class-selector>? | <pt-class-selector>"
+    	},
+    	"pt-name-selector": {
+    		syntax: "'*' | <custom-ident>"
+    	},
+    	"query-in-parens": {
+    		syntax: "( <container-query> ) | ( <size-feature> ) | style( <style-query> ) | scroll-state( <scroll-state-query> ) | <general-enclosed>"
+    	},
+    	quote: {
+    		syntax: "open-quote | close-quote | no-open-quote | no-close-quote"
+    	},
+    	"radial-extent": {
+    		syntax: "closest-corner | closest-side | farthest-corner | farthest-side"
+    	},
+    	"radial-gradient-syntax": {
+    		syntax: "[ [ [ <radial-shape> || <radial-size> ]? [ at <position> ]? ] || <color-interpolation-method>]? , <color-stop-list>"
+    	},
+    	"radial-shape": {
+    		syntax: "circle | ellipse"
+    	},
+    	"radial-size": {
+    		syntax: "<radial-extent> | <length [0,∞]> | <length-percentage [0,∞]>{2}"
+    	},
+    	"random-cache-key": {
+    		syntax: "<dashed-ident> || element-scoped || [ property-scoped | property-index-scoped | <random-ua-ident> ]"
+    	},
+    	"random-item-args": {
+    		syntax: "random-item( <declaration-value>, [ <declaration-value>? ]# )"
+    	},
+    	"random-key": {
+    		syntax: "auto | <random-cache-key> | fixed <number [0,1]>"
+    	},
+    	"random-ua-ident": {
+    		syntax: "<custom-ident>"
+    	},
+    	ratio: {
+    		syntax: "<number [0,∞]> [ / <number [0,∞]> ]?"
+    	},
+    	"ray-size": {
+    		syntax: "<radial-extent> | sides"
+    	},
+    	"rectangular-color-space": {
+    		syntax: "srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020 | lab | oklab | <xyz-space>"
+    	},
+    	"referrer-policy-modifier": {
+    		syntax: "referrer-policy(no-referrer | no-referrer-when-downgrade | same-origin | origin | strict-origin | origin-when-cross-origin | strict-origin-when-cross-origin | unsafe-url)"
+    	},
+    	"relative-control-point": {
+    		syntax: "<coordinate-pair> [ from [ start | end | origin ] ]?"
+    	},
+    	"relative-real-selector": {
+    		syntax: "<combinator>? <complex-real-selector>"
+    	},
+    	"relative-real-selector-list": {
+    		syntax: "<relative-real-selector>#"
+    	},
+    	"relative-selector": {
+    		syntax: "<combinator>? <complex-selector>"
+    	},
+    	"relative-selector-list": {
+    		syntax: "<relative-selector>#"
+    	},
+    	"relative-size": {
+    		syntax: "[ larger | smaller ]"
+    	},
+    	"repeat-line-color": {
+    		syntax: "repeat( [ <integer [1,∞]> ] , [ <color> ]# )"
+    	},
+    	"repeat-line-style": {
+    		syntax: "repeat( [ <integer [1,∞]> ] , [ <line-style> ]# )"
+    	},
+    	"repeat-line-width": {
+    		syntax: "repeat( [ <integer [1,∞]> ] , [ <line-width> ]# )"
+    	},
+    	"repeat-style": {
+    		syntax: "repeat-x | repeat-y | repeat-block | repeat-inline | <repetition>{1,2}"
+    	},
+    	repetition: {
+    		syntax: "repeat | space | round | no-repeat"
+    	},
+    	"request-url-modifier": {
+    		syntax: "<cross-origin-modifier> | <integrity-modifier> | <referrer-policy-modifier>"
+    	},
+    	"reversed-counter-name": {
+    		syntax: "reversed( <counter-name> )"
+    	},
+    	"rounding-strategy": {
+    		syntax: "nearest | up | down | to-zero | line-width"
+    	},
+    	"scope-boundaries": {
+    		syntax: "[ [ ( <scope-start> ) ]? [ to ( <scope-end> ) ]? ]!"
+    	},
+    	"scope-end": {
+    		syntax: "<selector-list>"
+    	},
+    	"scope-start": {
+    		syntax: "<selector-list>"
+    	},
+    	"scroll-button-direction": {
+    		syntax: "up | down | left | right | block-start | block-end | inline-start | inline-end | prev | next"
+    	},
+    	"scroll-state-in-parens": {
+    		syntax: "( <scroll-state-query> ) | ( <scroll-state-feature> ) | <general-enclosed>"
+    	},
+    	"scroll-state-query": {
+    		syntax: " not <scroll-state-in-parens> | <scroll-state-in-parens> [ [ and <scroll-state-in-parens> ]* | [ or <scroll-state-in-parens> ]* ] | <scroll-state-feature>"
+    	},
+    	scroller: {
+    		syntax: "root | nearest | self"
+    	},
+    	"selector-list": {
+    		syntax: "<complex-selector-list>"
+    	},
+    	"self-position": {
+    		syntax: "center | start | end | self-start | self-end | flow-start | flow-end | flex-start | flex-end"
+    	},
+    	shadow: {
+    		syntax: "<color>? && [ <length>{2} [ <length [0,∞]> <length>? ]? ] && inset?"
+    	},
+    	shape: {
+    		syntax: "rect(<top>, <right>, <bottom>, <left>)"
+    	},
+    	"shape-box": {
+    		syntax: "<visual-box> | margin-box | half-border-box"
+    	},
+    	"shape-command": {
+    		syntax: "<move-command> | <line-command> | close | <horizontal-line-command> | <vertical-line-command> | <curve-command> | <smooth-command> | <arc-command>"
+    	},
+    	"side-or-corner": {
+    		syntax: "[left | right] || [top | bottom]"
+    	},
+    	"signed-integer": {
+    		syntax: "<number-token>"
+    	},
+    	"signless-integer": {
+    		syntax: "<number-token>"
+    	},
+    	"simple-selector": {
+    		syntax: "<type-selector> | <subclass-selector>"
+    	},
+    	"simple-selector-list": {
+    		syntax: "<simple-selector>#"
+    	},
+    	"single-animation": {
+    		syntax: "<'animation-duration'> || <easing-function> || <'animation-delay-start'> || <single-animation-iteration-count> || <single-animation-direction> || <single-animation-fill-mode> || <single-animation-play-state> || [ none | <keyframes-name> ] || <single-animation-timeline>"
+    	},
+    	"single-animation-composition": {
+    		syntax: "replace | add | accumulate"
+    	},
+    	"single-animation-direction": {
+    		syntax: "normal | reverse | alternate | alternate-reverse"
+    	},
+    	"single-animation-fill-mode": {
+    		syntax: "none | forwards | backwards | both"
+    	},
+    	"single-animation-iteration-count": {
+    		syntax: "infinite | <number [0,∞]>"
+    	},
+    	"single-animation-play-state": {
+    		syntax: "running | paused"
+    	},
+    	"single-animation-timeline": {
+    		syntax: "auto | none | <dashed-ident> | <scroll()> | <view()>"
+    	},
+    	"single-transition": {
+    		syntax: "[ none | <single-transition-property> ] || <time> || <easing-function> || <time> || <transition-behavior-value>"
+    	},
+    	"single-transition-property": {
+    		syntax: "all | <custom-ident>"
+    	},
+    	"slash-separated-border-radius-syntax": {
+    		syntax: "<length-percentage [0,∞]> [ / <length-percentage [0,∞]> ]?"
+    	},
+    	"smooth-command": {
+    		syntax: "smooth [ [ to <position> [ with <control-point> ]? ] | [ by <coordinate-pair> [ with <relative-control-point> ]? ] ]"
+    	},
+    	"source-size": {
+    		syntax: "<media-condition> <source-size-value>"
+    	},
+    	"source-size-list": {
+    		syntax: "auto | [ auto , ]? [ <source-size># , ]? <source-size-value>"
+    	},
+    	"source-size-value": {
+    		syntax: "<length>"
+    	},
+    	"spacing-trim": {
+    		syntax: "[ trim-start | space-start | space-first ] || [ trim-adjacent | space-adjacent ] || [ trim-end | space-end | allow-end ] | normal | trim-both | space-all | trim-all"
+    	},
+    	"spread-shadow": {
+    		syntax: "<'box-shadow-color'>? && [ [ none | <length>{2} ] [ <'box-shadow-blur'> <'box-shadow-spread'>? ]? ] && <'box-shadow-position'>?"
+    	},
+    	"step-easing-function": {
+    		syntax: "step-start | step-end | <steps()>"
+    	},
+    	"step-position": {
+    		syntax: "jump-start | jump-end | jump-none | jump-both | start | end"
+    	},
+    	"style-feature": {
+    		syntax: "<style-feature-plain> | <style-feature-boolean> | <style-range>"
+    	},
+    	"style-feature-boolean": {
+    		syntax: "<style-feature-name>"
+    	},
+    	"style-feature-plain": {
+    		syntax: "<style-feature-name> : <style-feature-value>"
+    	},
+    	"style-in-parens": {
+    		syntax: "( <style-query> ) | ( <style-feature> ) | <general-enclosed>"
+    	},
+    	"style-query": {
+    		syntax: "not <style-in-parens> | <style-in-parens> [ [ and <style-in-parens> ]* | [ or <style-in-parens> ]* ] | <style-feature>"
+    	},
+    	"style-range": {
+    		syntax: "<style-range-value> <mf-comparison> <style-range-value> | <style-range-value> <mf-lt> <style-range-value> <mf-lt> <style-range-value> | <style-range-value> <mf-gt> <style-range-value> <mf-gt> <style-range-value>"
+    	},
+    	"style-range-value": {
+    		syntax: "<custom-property-name> | <style-feature-value>"
+    	},
+    	"subclass-selector": {
+    		syntax: "<id-selector> | <class-selector> | <attribute-selector> | <pseudo-class-selector>"
+    	},
+    	"supports-at-rule-fn": {
+    		syntax: "at-rule( <at-keyword-token> )"
+    	},
+    	"supports-condition": {
+    		syntax: "not <supports-in-parens> | <supports-in-parens> [ and <supports-in-parens> ]* | <supports-in-parens> [ or <supports-in-parens> ]*"
+    	},
+    	"supports-decl": {
+    		syntax: "( [ <declaration> | <supports-condition-name> ] )"
+    	},
+    	"supports-env-fn": {
+    		syntax: "env( <ident> )"
+    	},
+    	"supports-feature": {
+    		syntax: "<supports-selector-fn> | <supports-font-tech-fn> | <supports-font-format-fn> | <supports-at-rule-fn> | <supports-named-feature-fn> | <supports-env-fn> | <supports-decl>"
+    	},
+    	"supports-font-format-fn": {
+    		syntax: "font-format( <font-format> )"
+    	},
+    	"supports-font-tech-fn": {
+    		syntax: "font-tech( <font-tech> )"
+    	},
+    	"supports-import-condition": {
+    		syntax: "supports( [ <supports-condition> | <declaration> ] )"
+    	},
+    	"supports-in-parens": {
+    		syntax: "( <supports-condition> ) | <supports-feature> | <general-enclosed>"
+    	},
+    	"supports-named-feature-fn": {
+    		syntax: "named-feature( <ident> )"
+    	},
+    	"supports-selector-fn": {
+    		syntax: "selector( <complex-selector> )"
+    	},
+    	"svg-paint": {
+    		syntax: "child | child( <integer> )"
+    	},
+    	symbol: {
+    		syntax: "<string> | <image> | <custom-ident>"
+    	},
+    	"symbolic-glyph": {
+    		syntax: "disc | circle | square | disclosure-open | disclosure-closed"
+    	},
+    	"symbols-type": {
+    		syntax: "cyclic | numeric | alphabetic | symbolic | fixed"
+    	},
+    	"syntax-combinator": {
+    		syntax: "'|'"
+    	},
+    	"syntax-component": {
+    		syntax: "<syntax-single-component> <syntax-multiplier>? | '<' transform-list '>'"
+    	},
+    	"syntax-multiplier": {
+    		syntax: "[ '#' | '+' ]"
+    	},
+    	"syntax-single-component": {
+    		syntax: "'<' <syntax-type-name> '>' | <ident>"
+    	},
+    	"syntax-string": {
+    		syntax: "<string>"
+    	},
+    	"syntax-type-name": {
+    		syntax: "angle | color | custom-ident | image | integer | length | length-percentage | number | percentage | resolution | string | time | url | transform-function"
+    	},
+    	"system-color": {
+    		syntax: "AccentColor | AccentColorText | ActiveText | ButtonBorder | ButtonFace | ButtonText | Canvas | CanvasText | Field | FieldText | GrayText | Highlight | HighlightText | LinkText | Mark | MarkText | SelectedItem | SelectedItemText | VisitedText | <deprecated-color>"
+    	},
+    	"system-font-family-name": {
+    		syntax: "caption | icon | menu | message-box | small-caption | status-bar"
+    	},
+    	target: {
+    		syntax: "<target-counter()> | <target-counters()> | <target-text()>"
+    	},
+    	"target-contrast": {
+    		syntax: "<wcag2>"
+    	},
+    	"text-edge": {
+    		syntax: "[ text | ideographic | ideographic-ink ] | [ text | ideographic | ideographic-ink | cap | ex ] [ text | ideographic | ideographic-ink | alphabetic ]"
+    	},
+    	"time-percentage": {
+    		syntax: "[ <time> | <percentage> ]"
+    	},
+    	"track-breadth": {
+    		syntax: "<length-percentage [0,∞]> | <flex [0,∞]> | min-content | max-content | auto | <-non-standard-size>"
+    	},
+    	"track-list": {
+    		syntax: "[ <line-names>? [ <track-size> | <track-repeat> ] ]+ <line-names>?"
+    	},
+    	"track-repeat": {
+    		syntax: "repeat( [ <integer [1,∞]> ] , [ <line-names>? <track-size> ]+ <line-names>? )"
+    	},
+    	"track-size": {
+    		syntax: "<track-breadth> | minmax( <inflexible-breadth> , <track-breadth> ) | fit-content( <length-percentage [0,∞]> )"
+    	},
+    	"transform-function": {
+    		syntax: "<scale3d()> | <scale()> | <scaleX()> | <scaleY()> | <scaleZ()> | <translate3d()> | <translate()> | <translateX()> | <translateY()> | <translateZ()> | <rotate3d()> | <rotate()> | <rotateX()> | <rotateY()> | <rotateZ()> | <skew()> | <skewX()> | <skewY()> | <matrix3d()> | <matrix()> | <perspective()>"
+    	},
+    	"transform-list": {
+    		syntax: "<transform-function>+"
+    	},
+    	"transition-behavior-value": {
+    		syntax: "normal | allow-discrete"
+    	},
+    	"try-size": {
+    		syntax: "most-width | most-height | most-block-size | most-inline-size"
+    	},
+    	"try-tactic": {
+    		syntax: "flip-block || flip-inline || flip-start || flip-x || flip-y"
+    	},
+    	type: {
+    		syntax: "'<' [ number | string ] '>'"
+    	},
+    	"type-selector": {
+    		syntax: "<wq-name> | <ns-prefix>? '*'"
+    	},
+    	url: {
+    		syntax: "<url()> | <src()>"
+    	},
+    	"var-args": {
+    		syntax: "var( <declaration-value> , <declaration-value>? )"
+    	},
+    	"vertical-line-command": {
+    		syntax: "vline [ to [ <length-percentage> | top | center | bottom | y-start | y-end ] | by <length-percentage> ]"
+    	},
+    	"view-transition-type": {
+    		syntax: "<custom-ident>"
+    	},
+    	"visual-box": {
+    		syntax: "content-box | padding-box | border-box"
+    	},
+    	wcag2: {
+    		syntax: "wcag2 | wcag2([<number> | [ aa | aaa ] && large? ])"
+    	},
+    	"wq-name": {
+    		syntax: "<ns-prefix>? <ident-token>"
+    	},
+    	"xyz-params": {
+    		syntax: "<xyz-space> [ <number> | <percentage> | none ]{3}"
+    	},
+    	"xyz-space": {
+    		syntax: "xyz | xyz-d50 | xyz-d65"
+    	}
+    };
+    var units = [
+    	"Hz",
+    	"Q",
+    	"cap",
+    	"ch",
+    	"cm",
+    	"cqb",
+    	"cqh",
+    	"cqi",
+    	"cqmax",
+    	"cqmin",
+    	"cqw",
+    	"dB",
+    	"deg",
+    	"dpcm",
+    	"dpi",
+    	"dppx",
+    	"dvb",
+    	"dvh",
+    	"dvi",
+    	"dvmax",
+    	"dvmin",
+    	"dvw",
+    	"em",
+    	"ex",
+    	"fr",
+    	"grad",
+    	"ic",
+    	"in",
+    	"kHz",
+    	"lh",
+    	"lvb",
+    	"lvh",
+    	"lvi",
+    	"lvmax",
+    	"lvmin",
+    	"lvw",
+    	"mm",
+    	"ms",
+    	"pc",
+    	"pt",
+    	"px",
+    	"rad",
+    	"rcap",
+    	"rch",
+    	"rem",
+    	"rex",
+    	"ric",
+    	"rlh",
+    	"s",
+    	"st",
+    	"svb",
+    	"svh",
+    	"svi",
+    	"svmax",
+    	"svmin",
+    	"svw",
+    	"turn",
+    	"vb",
+    	"vh",
+    	"vi",
+    	"vmax",
+    	"vmin",
+    	"vw",
+    	"x"
+    ];
+    var config$4 = {
+    	atRules: atRules,
+    	declarations: declarations,
+    	languages: languages,
+    	mediaFeatures: mediaFeatures,
+    	selectors: selectors,
+    	syntaxes: syntaxes$1,
+    	types: types,
+    	units: units
+    };
+
+    var colorFunctions = [
+    	"rgb",
+    	"rgba",
+    	"hsl",
+    	"hsla",
+    	"hwb",
+    	"lab",
+    	"lch",
+    	"oklab",
+    	"oklch",
+    	"ictcp",
+    	"jzazbz",
+    	"jzczhz",
+    	"alpha",
+    	"color",
+    	"color-hdr",
+    	"color-mix",
+    	"contrast-color",
+    	"device-cmyk",
+    	"light-dark",
+    	"color-layers"
+    ];
+    var imageFunctions = [
+    	"image",
+    	"image-set",
+    	"cross-fade",
+    	"element",
+    	"linear-gradient",
+    	"repeating-linear-gradient",
+    	"radial-gradient",
+    	"repeating-radial-gradient",
+    	"conic-gradient",
+    	"repeating-conic-gradient",
+    	"mesh-gradient",
+    	"freeform-gradient",
+    	"-webkit-gradient",
+    	"-moz-linear-gradient",
+    	"-webkit-linear-gradient",
+    	"-o-linear-gradient",
+    	"-moz-repeating-linear-gradient",
+    	"-webkit-repeating-linear-gradient",
+    	"-o-repeating-linear-gradient",
+    	"-moz-radial-gradient",
+    	"-webkit-radial-gradient",
+    	"-o-radial-gradient",
+    	"-moz-repeating-radial-gradient",
+    	"-webkit-repeating-radial-gradient",
+    	"-o-repeating-radial-gradient",
+    	"paint",
+    	"-webkit-image-set"
+    ];
+    var colorSpaces$2 = [
+    	"srgb",
+    	"srgb-linear",
+    	"display-p3",
+    	"display-p3-linear",
+    	"a98-rgb",
+    	"prophoto-rgb",
+    	"rec2020",
+    	"rec2100-pq",
+    	"rec2100-hlg",
+    	"rec2100-linear",
+    	"xyz",
+    	"xyz-d50",
+    	"xyz-d65",
+    	"lab",
+    	"oklab"
+    ];
+    var rectangularColorSpaces$1 = [
+    	"srgb",
+    	"srgb-linear",
+    	"display-p3",
+    	"display-p3-linear",
+    	"a98-rgb",
+    	"prophoto-rgb",
+    	"rec2020",
+    	"lab",
+    	"oklab",
+    	"xyz",
+    	"xyz-d50",
+    	"xyz-d65"
+    ];
+    var predefinedRgbColorSpaces$1 = [
+    	"srgb",
+    	"srgb-linear",
+    	"display-p3",
+    	"display-p3-linear",
+    	"a98-rgb",
+    	"prophoto-rgb",
+    	"rec2020",
+    	"rec2100-pq",
+    	"rec2100-hlg",
+    	"rec2100-linear"
+    ];
+    var namedColors = {
+    	aliceblue: "#f0f8ff",
+    	antiquewhite: "#faebd7",
+    	aqua: "#00ffff",
+    	aquamarine: "#7fffd4",
+    	azure: "#f0ffff",
+    	beige: "#f5f5dc",
+    	bisque: "#ffe4c4",
+    	black: "#000000",
+    	blanchedalmond: "#ffebcd",
+    	blue: "#0000ff",
+    	blueviolet: "#8a2be2",
+    	brown: "#a52a2a",
+    	burlywood: "#deb887",
+    	cadetblue: "#5f9ea0",
+    	chartreuse: "#7fff00",
+    	chocolate: "#d2691e",
+    	coral: "#ff7f50",
+    	cornflowerblue: "#6495ed",
+    	cornsilk: "#fff8dc",
+    	crimson: "#dc143c",
+    	cyan: "#00ffff",
+    	darkblue: "#00008b",
+    	darkcyan: "#008b8b",
+    	darkgoldenrod: "#b8860b",
+    	darkgray: "#a9a9a9",
+    	darkgreen: "#006400",
+    	darkgrey: "#a9a9a9",
+    	darkkhaki: "#bdb76b",
+    	darkmagenta: "#8b008b",
+    	darkolivegreen: "#556b2f",
+    	darkorange: "#ff8c00",
+    	darkorchid: "#9932cc",
+    	darkred: "#8b0000",
+    	darksalmon: "#e9967a",
+    	darkseagreen: "#8fbc8f",
+    	darkslateblue: "#483d8b",
+    	darkslategray: "#2f4f4f",
+    	darkslategrey: "#2f4f4f",
+    	darkturquoise: "#00ced1",
+    	darkviolet: "#9400d3",
+    	deeppink: "#ff1493",
+    	deepskyblue: "#00bfff",
+    	dimgray: "#696969",
+    	dimgrey: "#696969",
+    	dodgerblue: "#1e90ff",
+    	firebrick: "#b22222",
+    	floralwhite: "#fffaf0",
+    	forestgreen: "#228b22",
+    	fuchsia: "#ff00ff",
+    	gainsboro: "#dcdcdc",
+    	ghostwhite: "#f8f8ff",
+    	gold: "#ffd700",
+    	goldenrod: "#daa520",
+    	gray: "#808080",
+    	green: "#008000",
+    	greenyellow: "#adff2f",
+    	grey: "#808080",
+    	honeydew: "#f0fff0",
+    	hotpink: "#ff69b4",
+    	indianred: "#cd5c5c",
+    	indigo: "#4b0082",
+    	ivory: "#fffff0",
+    	khaki: "#f0e68c",
+    	lavender: "#e6e6fa",
+    	lavenderblush: "#fff0f5",
+    	lawngreen: "#7cfc00",
+    	lemonchiffon: "#fffacd",
+    	lightblue: "#add8e6",
+    	lightcoral: "#f08080",
+    	lightcyan: "#e0ffff",
+    	lightgoldenrodyellow: "#fafad2",
+    	lightgray: "#d3d3d3",
+    	lightgreen: "#90ee90",
+    	lightgrey: "#d3d3d3",
+    	lightpink: "#ffb6c1",
+    	lightsalmon: "#ffa07a",
+    	lightseagreen: "#20b2aa",
+    	lightskyblue: "#87cefa",
+    	lightslategray: "#778899",
+    	lightslategrey: "#778899",
+    	lightsteelblue: "#b0c4de",
+    	lightyellow: "#ffffe0",
+    	lime: "#00ff00",
+    	limegreen: "#32cd32",
+    	linen: "#faf0e6",
+    	magenta: "#ff00ff",
+    	maroon: "#800000",
+    	mediumaquamarine: "#66cdaa",
+    	mediumblue: "#0000cd",
+    	mediumorchid: "#ba55d3",
+    	mediumpurple: "#9370db",
+    	mediumseagreen: "#3cb371",
+    	mediumslateblue: "#7b68ee",
+    	mediumspringgreen: "#00fa9a",
+    	mediumturquoise: "#48d1cc",
+    	mediumvioletred: "#c71585",
+    	midnightblue: "#191970",
+    	mintcream: "#f5fffa",
+    	mistyrose: "#ffe4e1",
+    	moccasin: "#ffe4b5",
+    	navajowhite: "#ffdead",
+    	navy: "#000080",
+    	oldlace: "#fdf5e6",
+    	olive: "#808000",
+    	olivedrab: "#6b8e23",
+    	orange: "#ffa500",
+    	orangered: "#ff4500",
+    	orchid: "#da70d6",
+    	palegoldenrod: "#eee8aa",
+    	palegreen: "#98fb98",
+    	paleturquoise: "#afeeee",
+    	palevioletred: "#db7093",
+    	papayawhip: "#ffefd5",
+    	peachpuff: "#ffdab9",
+    	peru: "#cd853f",
+    	pink: "#ffc0cb",
+    	plum: "#dda0dd",
+    	powderblue: "#b0e0e6",
+    	purple: "#800080",
+    	rebeccapurple: "#663399",
+    	red: "#ff0000",
+    	rosybrown: "#bc8f8f",
+    	royalblue: "#4169e1",
+    	saddlebrown: "#8b4513",
+    	salmon: "#fa8072",
+    	sandybrown: "#f4a460",
+    	seagreen: "#2e8b57",
+    	seashell: "#fff5ee",
+    	sienna: "#a0522d",
+    	silver: "#c0c0c0",
+    	skyblue: "#87ceeb",
+    	slateblue: "#6a5acd",
+    	slategray: "#708090",
+    	slategrey: "#708090",
+    	snow: "#fffafa",
+    	springgreen: "#00ff7f",
+    	steelblue: "#4682b4",
+    	tan: "#d2b48c",
+    	teal: "#008080",
+    	thistle: "#d8bfd8",
+    	tomato: "#ff6347",
+    	turquoise: "#40e0d0",
+    	violet: "#ee82ee",
+    	wheat: "#f5deb3",
+    	white: "#ffffff",
+    	whitesmoke: "#f5f5f5",
+    	yellow: "#ffff00",
+    	yellowgreen: "#9acd32",
+    	transparent: "#00000000"
+    };
+    var pseudoAliases = {
+    	"-moz-center": "center",
+    	"-webkit-center": "center",
+    	"-ms-grid-columns": "grid-template-columns",
+    	"-ms-grid-rows": "grid-template-rows",
+    	"-ms-grid-row": "grid-row-start",
+    	"-ms-grid-column": "grid-column-start",
+    	"-ms-grid-row-align": "align-self",
+    	"-ms-grid-row-span": "grid-row-end",
+    	"-ms-grid-column-span": "grid-column-end",
+    	"-ms-grid-column-align": "justify-self",
+    	":-ms-input-placeholder": "::placeholder",
+    	"::-ms-input-placeholder": "::placeholder",
+    	":-moz-any()": ":is",
+    	"-moz-user-modify": "user-modify",
+    	"-webkit-match-parent": "match-parent",
+    	"-moz-background-clip": "background-clip",
+    	"-moz-background-origin": "background-origin",
+    	"-ms-input-placeholder": "placeholder",
+    	":-webkit-autofill": ":autofill",
+    	":-webkit-any()": ":is",
+    	"::-webkit-input-placeholder": "::placeholder",
+    	"::-webkit-file-upload-button": "::file-selector-button",
+    	"::-moz-placeholder": "::placeholder",
+    	":-webkit-any-link": ":any-link",
+    	"-webkit-border-after": "border-block-end",
+    	"-webkit-border-after-color": "border-block-end-color",
+    	"-webkit-border-after-style": "border-block-end-style",
+    	"-webkit-border-after-width": "border-block-end-width",
+    	"-webkit-border-before": "border-block-start",
+    	"-webkit-border-before-color": "border-block-start-color",
+    	"-webkit-border-before-style": "border-block-start-style",
+    	"-webkit-border-before-width": "border-block-start-width",
+    	"-webkit-border-end": "border-inline-end",
+    	"-webkit-border-end-color": "border-inline-end-color",
+    	"-webkit-border-end-style": "border-inline-end-style",
+    	"-webkit-border-end-width": "border-inline-end-width",
+    	"-webkit-border-start": "border-inline-start",
+    	"-webkit-border-start-color": "border-inline-start-color",
+    	"-webkit-border-start-style": "border-inline-start-style",
+    	"-webkit-border-start-width": "border-inline-start-width",
+    	"-webkit-box-align": "align-items",
+    	"-webkit-box-direction": "flex-direction",
+    	"-webkit-box-flex": "flex-grow",
+    	"-webkit-box-lines": "flex-flow",
+    	"-webkit-box-ordinal-group": "order",
+    	"-webkit-box-orient": "flex-direction",
+    	"-webkit-box-pack": "justify-content",
+    	"-webkit-column-break-after": "break-after",
+    	"-webkit-column-break-before": "break-before",
+    	"-webkit-column-break-inside": "break-inside",
+    	"-webkit-font-feature-settings": "font-feature-settings",
+    	"-webkit-hyphenate-character": "hyphenate-character",
+    	"-webkit-initial-letter": "initial-letter",
+    	"-webkit-margin-end": "margin-inline-end",
+    	"-webkit-margin-start": "margin-inline-start",
+    	"-webkit-padding-after": "padding-block-end",
+    	"-webkit-padding-before": "padding-block-start",
+    	"-webkit-padding-end": "padding-inline-end",
+    	"-webkit-padding-start": "padding-inline-start",
+    	"-o-min-device-pixel-ratio": "min-resolution",
+    	"-webkit-min-device-pixel-ratio": "min-resolution",
+    	"-webkit-max-device-pixel-ratio": "max-resolution",
+    	"-webkit-font-smoothing": "font-smooth",
+    	"-webkit-line-clamp": "line-clamp",
+    	":-webkit-autofill-strong-password": ":autofill",
+    	":-webkit-full-page-media": ":fullscreen",
+    	":-webkit-full-screen": ":fullscreen",
+    	":-webkit-full-screen-ancestor": ":fullscreen",
+    	":-webkit-full-screen-document": ":fullscreen",
+    	":-webkit-full-screen-controls-hidden": ":fullscreen",
+    	"-moz-background-inline-policy": "box-decoration-break",
+    	"-moz-background-size": "background-size",
+    	"-moz-border-end": "border-inline-end",
+    	"-moz-border-end-color": "border-inline-end-color",
+    	"-moz-border-end-style": "border-inline-end-style",
+    	"-moz-border-end-width": "border-inline-end-width",
+    	"-moz-border-image": "border-image",
+    	"-moz-border-start": "border-inline-start",
+    	"-moz-border-start-color": "border-inline-start-color",
+    	"-moz-border-start-style": "border-inline-start-style",
+    	"-moz-border-start-width": "border-inline-start-width",
+    	"-moz-column-count": "column-count",
+    	"-moz-column-fill": "column-fill",
+    	"-moz-column-gap": "column-gap",
+    	"-moz-column-width": "column-width",
+    	"-moz-column-rule": "column-rule",
+    	"-moz-column-rule-width": "column-rule-width",
+    	"-moz-column-rule-style": "column-rule-style",
+    	"-moz-column-rule-color": "column-rule-color",
+    	"-moz-margin-end": "margin-inline-end",
+    	"-moz-margin-start": "margin-inline-start",
+    	"-moz-opacity": "opacity",
+    	"-moz-outline": "outline",
+    	"-moz-outline-color": "outline-color",
+    	"-moz-outline-offset": "outline-offset",
+    	"-moz-outline-style": "outline-style",
+    	"-moz-outline-width": "outline-width",
+    	"-moz-padding-end": "padding-inline-end",
+    	"-moz-padding-start": "padding-inline-start",
+    	"-moz-tab-size": "tab-size",
+    	"-moz-text-align-last": "text-align-last",
+    	"-moz-text-decoration-color": "text-decoration-color",
+    	"-moz-text-decoration-line": "text-decoration-line",
+    	"-moz-text-decoration-style": "text-decoration-style",
+    	"-moz-transition": "transition",
+    	"-moz-transition-delay": "transition-delay",
+    	"-moz-transition-duration": "transition-duration",
+    	"-moz-transition-property": "transition-property",
+    	"-moz-transition-timing-function": "transition-timing-function",
+    	"-moz-user-select": "user-select",
+    	"-moz-initial": "initial",
+    	"-moz-linear-gradient()": "linear-gradient",
+    	"-moz-radial-gradient()": "radial-gradient",
+    	"-moz-element()": "element",
+    	"-moz-crisp-edges": "crisp-edges",
+    	"-moz-calc()": "calc",
+    	"-moz-min-content": "min-content",
+    	"-moz-fit-content": "fit-content",
+    	"-moz-max-content": "max-content",
+    	"-moz-available": "stretch",
+    	":-moz-any-link": ":any-link",
+    	":-moz-full-screen": ":fullscreen",
+    	":-moz-full-screen-ancestor": ":fullscreen",
+    	":-moz-placeholder": ":placeholder-shown",
+    	":-moz-read-only": ":read-only",
+    	":-moz-read-write": ":read-write",
+    	":-moz-submit-invalid": ":invalid",
+    	":-moz-ui-invalid": ":user-invalid",
+    	":-moz-ui-valid": ":user-valid",
+    	"::-moz-selection": "::selection",
+    	"-webkit-grab": "grab",
+    	"-moz-grab": "grab",
+    	"-webkit-box": "flex",
+    	"-webkit-inline-box": "inline-flex",
+    	"-moz-box": "flex",
+    	"-moz-inline-box": "inline-flex",
+    	"-ms-flexbox": "flex",
+    	"-ms-inline-flexbox": "inline-flex",
+    	"-moz-inline-stack": "inline-block",
+    	"-webkit-fill-available": "stretch",
+    	"-moz-box-align": "align-items",
+    	"-moz-box-direction": "flex-direction",
+    	"-moz-box-flex": "flex-grow",
+    	"-moz-box-lines": "flex-flow",
+    	"-moz-box-ordinal-group": "order",
+    	"-moz-box-orient": "flex-direction",
+    	"-moz-box-pack": "justify-content"
+    };
+    var vendorExtensions = {
+    	webkit: [
+    		"-webkit-app-region",
+    		"-webkit-border-horizontal-spacing",
+    		"-webkit-border-vertical-spacing",
+    		"-webkit-box-reflect",
+    		"-webkit-column-axis",
+    		"-webkit-column-progression",
+    		"-webkit-cursor-visibility",
+    		"-webkit-font-smoothing",
+    		"-webkit-hyphenate-limit-after",
+    		"-webkit-hyphenate-limit-before",
+    		"-webkit-hyphenate-limit-lines",
+    		"-webkit-line-align",
+    		"-webkit-line-box-contain",
+    		"-webkit-line-clamp",
+    		"-webkit-line-grid",
+    		"-webkit-line-snap",
+    		"-webkit-locale",
+    		"-webkit-logical-height",
+    		"-webkit-logical-width",
+    		"-webkit-margin-after",
+    		"-webkit-margin-before",
+    		"-webkit-mask-box-image-outset",
+    		"-webkit-mask-box-image-repeat",
+    		"-webkit-mask-box-image-slice",
+    		"-webkit-mask-box-image-source",
+    		"-webkit-mask-box-image-width",
+    		"-webkit-mask-box-image",
+    		"-webkit-mask-composite",
+    		"-webkit-mask-position-x",
+    		"-webkit-mask-position-y",
+    		"-webkit-mask-repeat-x",
+    		"-webkit-mask-repeat-y",
+    		"-webkit-mask-source-type",
+    		"-webkit-max-logical-height",
+    		"-webkit-max-logical-width",
+    		"-webkit-min-logical-height",
+    		"-webkit-min-logical-width",
+    		"-webkit-nbsp-mode",
+    		"-webkit-match-parent",
+    		"-webkit-perspective-origin-x",
+    		"-webkit-perspective-origin-y",
+    		"-webkit-rtl-ordering",
+    		"-webkit-tap-highlight-color",
+    		"-webkit-text-decoration-skip",
+    		"-webkit-text-decorations-in-effect",
+    		"-webkit-text-fill-color",
+    		"-webkit-text-security",
+    		"-webkit-text-stroke-color",
+    		"-webkit-text-stroke-width",
+    		"-webkit-text-stroke",
+    		"-webkit-text-zoom",
+    		"-webkit-touch-callout",
+    		"-webkit-transform-origin-x",
+    		"-webkit-transform-origin-y",
+    		"-webkit-transform-origin-z",
+    		"-webkit-user-drag",
+    		"-webkit-user-modify",
+    		"-webkit-border-after",
+    		"-webkit-border-after-color",
+    		"-webkit-border-after-style",
+    		"-webkit-border-after-width",
+    		"-webkit-border-before",
+    		"-webkit-border-before-color",
+    		"-webkit-border-before-style",
+    		"-webkit-border-before-width",
+    		"-webkit-border-end",
+    		"-webkit-border-end-color",
+    		"-webkit-border-end-style",
+    		"-webkit-border-end-width",
+    		"-webkit-border-start",
+    		"-webkit-border-start-color",
+    		"-webkit-border-start-style",
+    		"-webkit-border-start-width",
+    		"-webkit-box-align",
+    		"-webkit-box-direction",
+    		"-webkit-box-flex-group",
+    		"-webkit-box-flex",
+    		"-webkit-box-lines",
+    		"-webkit-box-ordinal-group",
+    		"-webkit-box-orient",
+    		"-webkit-box-pack",
+    		"-webkit-column-break-after",
+    		"-webkit-column-break-before",
+    		"-webkit-column-break-inside",
+    		"-webkit-font-feature-settings",
+    		"-webkit-hyphenate-character",
+    		"-webkit-initial-letter",
+    		"-webkit-margin-end",
+    		"-webkit-margin-start",
+    		"-webkit-padding-after",
+    		"-webkit-padding-before",
+    		"-webkit-padding-end",
+    		"-webkit-padding-start",
+    		"-webkit-fill-available",
+    		":-webkit-animating-full-screen-transition",
+    		":-webkit-any",
+    		":-webkit-any-link",
+    		":-webkit-autofill",
+    		":-webkit-autofill-strong-password",
+    		":-webkit-drag",
+    		":-webkit-full-page-media",
+    		":-webkit-full-screen",
+    		":-webkit-full-screen-ancestor",
+    		":-webkit-full-screen-document",
+    		":-webkit-full-screen-controls-hidden",
+    		"::-webkit-file-upload-button",
+    		"::-webkit-inner-spin-button",
+    		"::-webkit-input-placeholder",
+    		"::-webkit-meter-bar",
+    		"::-webkit-meter-even-less-good-value",
+    		"::-webkit-meter-inner-element",
+    		"::-webkit-meter-optimum-value",
+    		"::-webkit-meter-suboptimum-value",
+    		"::-webkit-progress-bar",
+    		"::-webkit-progress-inner-element",
+    		"::-webkit-progress-value",
+    		"::-webkit-search-cancel-button",
+    		"::-webkit-search-results-button",
+    		"::-webkit-slider-runnable-track",
+    		"::-webkit-slider-thumb",
+    		"-webkit-animation",
+    		"-webkit-device-pixel-ratio",
+    		"-webkit-transform-2d",
+    		"-webkit-transform-3d",
+    		"-webkit-transition",
+    		"::-webkit-scrollbar",
+    		"::-webkit-scrollbar-button",
+    		"::-webkit-scrollbar-thumb",
+    		"::-webkit-scrollbar-track",
+    		"::-webkit-scrollbar-track-piece",
+    		"::-webkit-scrollbar:vertical",
+    		"::-webkit-scrollbar-corner",
+    		"::-webkit-resizer",
+    		":vertical",
+    		":horizontal"
+    	],
+    	moz: [
+    		"-moz-box-align",
+    		"-moz-box-direction",
+    		"-moz-box-flex",
+    		"-moz-box-ordinal-group",
+    		"-moz-box-orient",
+    		"-moz-box-pack",
+    		"-moz-float-edge",
+    		"-moz-force-broken-image-icon",
+    		"-moz-image-region",
+    		"-moz-orient",
+    		"-moz-osx-font-smoothing",
+    		"-moz-user-focus",
+    		"-moz-user-input",
+    		"-moz-user-modify",
+    		"-moz-animation",
+    		"-moz-animation-delay",
+    		"-moz-animation-direction",
+    		"-moz-animation-duration",
+    		"-moz-animation-fill-mode",
+    		"-moz-animation-iteration-count",
+    		"-moz-animation-name",
+    		"-moz-animation-play-state",
+    		"-moz-animation-timing-function",
+    		"-moz-appearance",
+    		"-moz-backface-visibility",
+    		"-moz-background-clip",
+    		"-moz-background-origin",
+    		"-moz-background-inline-policy",
+    		"-moz-background-size",
+    		"-moz-border-end",
+    		"-moz-border-end-color",
+    		"-moz-border-end-style",
+    		"-moz-border-end-width",
+    		"-moz-border-image",
+    		"-moz-border-start",
+    		"-moz-border-start-color",
+    		"-moz-border-start-style",
+    		"-moz-border-start-width",
+    		"-moz-box-sizing",
+    		"-moz-column-count",
+    		"-moz-column-fill",
+    		"-moz-column-gap",
+    		"-moz-column-width",
+    		"-moz-column-rule",
+    		"-moz-column-rule-width",
+    		"-moz-column-rule-style",
+    		"-moz-column-rule-color",
+    		"-moz-font-feature-settings",
+    		"-moz-font-language-override",
+    		"-moz-hyphens",
+    		"-moz-margin-end",
+    		"-moz-margin-start",
+    		"-moz-opacity",
+    		"-moz-outline",
+    		"-moz-outline-color",
+    		"-moz-outline-offset",
+    		"-moz-outline-style",
+    		"-moz-outline-width",
+    		"-moz-padding-end",
+    		"-moz-padding-start",
+    		"-moz-perspective",
+    		"-moz-perspective-origin",
+    		"-moz-tab-size",
+    		"-moz-text-align-last",
+    		"-moz-text-decoration-color",
+    		"-moz-text-decoration-line",
+    		"-moz-text-decoration-style",
+    		"-moz-text-size-adjust",
+    		"-moz-transform",
+    		"-moz-transform-origin",
+    		"-moz-transform-style",
+    		"-moz-transition",
+    		"-moz-transition-delay",
+    		"-moz-transition-duration",
+    		"-moz-transition-property",
+    		"-moz-transition-timing-function",
+    		"-moz-user-select",
+    		"-moz-initial",
+    		"-moz-linear-gradient",
+    		"-moz-radial-gradient",
+    		"-moz-element",
+    		"-moz-image-rect",
+    		"::-moz-anonymous-block",
+    		"::-moz-anonymous-positioned-block",
+    		":-moz-any",
+    		":-moz-any-link",
+    		":-moz-broken",
+    		"::-moz-canvas",
+    		"::-moz-color-swatch",
+    		"::-moz-cell-content",
+    		":-moz-drag-over",
+    		":-moz-first-node",
+    		"::-moz-focus-inner",
+    		"::-moz-focus-outer",
+    		":-moz-full-screen",
+    		":-moz-full-screen-ancestor",
+    		":-moz-handler-blocked",
+    		":-moz-handler-crashed",
+    		":-moz-handler-disabled",
+    		"::-moz-inline-table",
+    		":-moz-last-node",
+    		"::-moz-list-bullet",
+    		"::-moz-list-number",
+    		":-moz-loading",
+    		":-moz-locale-dir",
+    		":-moz-lwtheme",
+    		":-moz-lwtheme-brighttext",
+    		":-moz-lwtheme-darktext",
+    		"::-moz-meter-bar",
+    		":-moz-native-anonymous",
+    		":-moz-only-whitespace",
+    		"::-moz-pagebreak",
+    		"::-moz-pagecontent",
+    		":-moz-placeholder",
+    		"::-moz-placeholder",
+    		"::-moz-progress-bar",
+    		"::-moz-range-progress",
+    		"::-moz-range-thumb",
+    		"::-moz-range-track",
+    		":-moz-read-only",
+    		":-moz-read-write",
+    		"::-moz-scrolled-canvas",
+    		"::-moz-scrolled-content",
+    		"::-moz-selection",
+    		":-moz-submit-invalid",
+    		":-moz-suppressed",
+    		"::-moz-svg-foreign-content",
+    		"::-moz-table",
+    		"::-moz-table-cell",
+    		"::-moz-table-column",
+    		"::-moz-table-column-group",
+    		"::-moz-table-outer",
+    		"::-moz-table-row",
+    		"::-moz-table-row-group",
+    		":-moz-ui-invalid",
+    		":-moz-ui-valid",
+    		":-moz-user-disabled",
+    		"::-moz-viewport",
+    		"::-moz-viewport-scroll",
+    		":-moz-window-inactive",
+    		"-moz-device-pixel-ratio",
+    		"-moz-os-version",
+    		"-moz-touch-enabled",
+    		"-moz-windows-glass",
+    		"-moz-alt-content"
+    	]
+    };
+    var constants = {
+    	colorFunctions: colorFunctions,
+    	imageFunctions: imageFunctions,
+    	colorSpaces: colorSpaces$2,
+    	rectangularColorSpaces: rectangularColorSpaces$1,
+    	predefinedRgbColorSpaces: predefinedRgbColorSpaces$1,
+    	namedColors: namedColors,
+    	pseudoAliases: pseudoAliases,
+    	vendorExtensions: vendorExtensions
+    };
+
+    /**
+     * key of the position of a validation token in the syntax, see {@link ValidationToken}
+     */
+    const LOC = Symbol.for("loc");
+    /**
+     * the units of the validation data, in their canonical spelling (`Hz`, `Q`, `dB`)
+     */
+    const validationUnits = config$4.units;
+    /**
+     * the vendor prefixed linear gradients
+     */
+    const regMatchLinearGradient = /^-((webkit)|o|moz)(-repeating)?-linear-gradient$/i;
+    /**
+     * the vendor prefixed radial gradients
+     */
+    const regMatchRadialGradient = /^-((webkit)|o|moz)(-repeating)?-radial-gradient$/i;
+    /**
+     * the tokens `<` and `<=`
+     */
+    const mFLT = new Set([exports.EnumToken.LtTokenType, exports.EnumToken.LteTokenType]);
+    /**
+     * the tokens `>` and `>=`
+     */
+    const mFGT = new Set([exports.EnumToken.GtTokenType, exports.EnumToken.GteTokenType]);
+    /**
+     * the operator of a symbol in a calculation: `*` and `+`
+     */
+    const tokensMap = new Map([
+        [exports.EnumToken.Star, exports.EnumToken.Mul],
+        [exports.EnumToken.Plus, exports.EnumToken.Add],
+    ]);
+    /**
+     * a url, with or without quotes, that does not require its quotes
+     */
+    const urlTokenMatcher = /^(["']?)[a-zA-Z0-9_/.-][a-zA-Z0-9_/:.#?-]+(\1)$/;
+    /**
+     * the function token type of each function definition token type: `FunctionTokenDefType` (`foo(`) is
+     * `FunctionTokenType` (`foo()`)
+     */
+    const tokensfuncDefMap = new Map([
+        [exports.EnumToken.FunctionTokenDefType, exports.EnumToken.FunctionTokenType],
+        [exports.EnumToken.ColorFunctionTokenDefType, exports.EnumToken.ColorTokenType],
+        [exports.EnumToken.UrlFunctionTokenDefType, exports.EnumToken.UrlFunctionTokenType],
+        [exports.EnumToken.MathFunctionTokenDefType, exports.EnumToken.MathFunctionTokenType],
+        [exports.EnumToken.ImageFunctionTokenDefType, exports.EnumToken.ImageFunctionTokenType],
+        [exports.EnumToken.TimingFunctionTokenDefType, exports.EnumToken.TimingFunctionTokenType],
+        [exports.EnumToken.CustomFunctionTokenDefType, exports.EnumToken.CustomFunctionTokenType],
+        [exports.EnumToken.WildCardFunctionTokenDefType, exports.EnumToken.WildCardFunctionTokenType],
+        [exports.EnumToken.AttrFunctionTokenDefType, exports.EnumToken.AttrFunctionTokenType],
+        [exports.EnumToken.TimelineFunctionTokenDefType, exports.EnumToken.TimelineFunctionTokenType],
+        [exports.EnumToken.GridTemplateFuncTokenDefType, exports.EnumToken.GridTemplateFuncTokenType],
+        [exports.EnumToken.SupportsFunctionTokenDefType, exports.EnumToken.SupportsFunctionTokenType],
+        [exports.EnumToken.WhenElseFunctionTokenDefType, exports.EnumToken.WhenElseFunctionTokenType],
+        [exports.EnumToken.ContainerFunctionTokenDefType, exports.EnumToken.ContainerFunctionTokenType],
+        [exports.EnumToken.PseudoClassFunctionTokenDefType, exports.EnumToken.PseudoClassFuncTokenType],
+        [exports.EnumToken.TransformFunctionTokenDefType, exports.EnumToken.TransformFunctionTokenType],
+        [exports.EnumToken.GeneralEnclosedFunctionTokenDefType, exports.EnumToken.GeneralEnclosedFunctionTokenType],
+    ]);
+    /**
+     * the function token types
+     */
+    const tokensfuncSet = new Set(tokensfuncDefMap.values());
+    /**
+     * function definition token types (the keys of {@link tokensfuncDefMap}) and function token types (the values), by
+     * token type: a typed array lookup is faster than a Map lookup
+     */
+    const functionTypes = new Uint8Array(256);
+    for (const [def, type] of tokensfuncDefMap) {
+        functionTypes[def] |= 1;
+        functionTypes[type] |= 2;
+    }
+    /**
+     * true if the token type is a function definition (`name(`), like `tokensfuncDefMap.has(type)`
+     * @param type
+     */
+    function isFunctionDefType(type) {
+        return (functionTypes[type] & 1) === 1;
+    }
+    /**
+     * true if the token type is a function, like `tokensfuncSet.has(type)`
+     * @param type
+     */
+    function isFunctionType(type) {
+        return (functionTypes[type] & 2) === 2;
+    }
+    /**
+     * Epsilon
+     */
+    const epsilon = 1e-5;
+    /**
+     * Color distance precision: the standardized oklab ε of css color 4 (https://www.w3.org/TR/css-color-4/#comparing-color-values), the default threshold of `isOkLabClose()`
+     */
+    const colorDistancePrecision = epsilon;
+    /**
+     * Color precision
+     */
+    const colorPrecision = 6;
+    /**
+     * the precision of a color converted from an hdr color space, when it is rendered: 8 decimals keep the bit depth
+     * required by css color hdr 1 (10 bits for rec2100-pq and rec2100-hlg, 16 bits for rec2100-linear, jzazbz and ictcp)
+     * down to the black of the hdr color spaces
+     */
+    const hdrColorPrecision = 8;
+    /**
+     * Angle precision
+     */
+    const anglePrecision = 3;
+    /**
+     * Color range definitions
+     */
+    const colorRange = {
+        rgb: {
+            r: [0, 255],
+            g: [0, 255],
+            b: [0, 255],
+        },
+        lab: {
+            l: [0, 100],
+            a: [-125, 125],
+            b: [-125, 125],
+        },
+        lch: {
+            l: [0, 100],
+            c: [0, 150],
+            h: [0, 360],
+        },
+        oklab: {
+            l: [0, 1],
+            a: [-0.4, 0.4],
+            b: [-0.4, 0.4],
+        },
+        oklch: {
+            l: [0, 1],
+            a: [0, 0.4],
+            b: [0, 0.4],
+        },
+    };
+    // https://www.w3.org/TR/css-values-4/#math-function
+    /**
+     * the pseudo elements that are also written with a single colon, and the known pseudo elements
+     */
+    const pseudoElements = [
+        ":before",
+        ":after",
+        ":first-line",
+        ":first-letter",
+        "::before",
+        "::after",
+        "::first-line",
+        "::first-letter",
+    ];
+    /**
+     * the functions that can be used in place of any value
+     */
+    const wildCardFuncs = ["var", "env", "if"];
+    /**
+     * the functions of the token type {@link EnumToken.AttrFunctionTokenType}
+     */
+    const attrFuncs = ["attr"];
+    /**
+     * a constant that matches `<image>` ({@link EnumToken.ImageTokenType}): `none` in `light-dark(none, url(a.png))`,
+     * `background-image: none`
+     * @param arena
+     * @param token
+     *
+     * @private
+     */
+    function isImageConstant(arena, token) {
+        return arena.dataTypes[token] === exports.EnumToken.ImageTokenType;
+    }
+    /**
+     * true if the token type is a wildcard function, substituted by any value: `var()`, `env()`, `if()` and `attr()`
+     * @param type
+     */
+    function isWildCardType(type) {
+        return (type === exports.EnumToken.WildCardFunctionTokenType ||
+            type === exports.EnumToken.WildCardFunctionTokenDefType ||
+            type === exports.EnumToken.AttrFunctionTokenType ||
+            type === exports.EnumToken.AttrFunctionTokenDefType);
+    }
+    /**
+     * true if `light-dark()` has generic arguments only (`var()`, `env()`, `if()`, `attr()`, `--fn()`, or `light-dark()`
+     * of generic arguments): `light-dark(var(--a), var(--b))`. its type is not known until the arguments are substituted,
+     * it is a color or an image: it is matched like `var()`. `background: light-dark(var(--a), var(--b)) none` and
+     * `background: light-dark(var(--a), var(--b)) red` are kept as they are written
+     * @param arena
+     * @param token
+     *
+     * @private
+     */
+    function isGenericLightDark(arena, token) {
+        const type = arena.dataTypes[token];
+        if (!((type === exports.EnumToken.ColorTokenType && arena.colorType[token] === exports.ColorType.LIGHT_DARK) ||
+            (type === exports.EnumToken.ImageFunctionTokenType &&
+                arena.resolveString(arena.lowerStringId(arena.stringValue[token])) === "light-dark"))) {
+            return false;
+        }
+        let count = 0;
+        for (let curr = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
+            const typ = arena.dataTypes[curr];
+            if (typ === exports.EnumToken.CommaTokenType ||
+                typ === exports.EnumToken.WhitespaceTokenType ||
+                typ === exports.EnumToken.CommentTokenType) {
+                continue;
+            }
+            if (!isSubstitutionType(typ) && !isGenericLightDark(arena, curr)) {
+                return false;
+            }
+            count++;
+        }
+        return count === 2;
+    }
+    /**
+     * true if the token type is a function that may be substituted by any value: a wildcard function (see
+     * {@link isWildCardType}) or a custom function call (`--fn()`)
+     * @param type
+     */
+    function isSubstitutionType(type) {
+        return (isWildCardType(type) ||
+            type === exports.EnumToken.CustomFunctionTokenType ||
+            type === exports.EnumToken.CustomFunctionTokenDefType);
+    }
+    /**
+     * the math functions
+     */
+    const mathFuncs = [
+        "minmax",
+        "repeat",
+        "fit-content",
+        "calc",
+        "clamp",
+        "min",
+        "max",
+        "round",
+        "mod",
+        "rem",
+        "sin",
+        "cos",
+        "tan",
+        "asin",
+        "acos",
+        "atan",
+        "atan2",
+        "tan",
+        "pow",
+        "sqrt",
+        "hypot",
+        "log",
+        "exp",
+        "abs",
+        "sign",
+        "anchor",
+    ];
+    // export const fontFormat: string[] = ['collection', 'embedded-opentype', 'opentype', 'svg', 'truetype', 'woff', 'woff2'];
+    // export const colorFontTech: string[] = ['color-colrv0', 'color-colrv1', 'color-svg', 'color-sbix', 'color-cbdt'];
+    // export const fontFeaturesTech: string[] = ['features-opentype', 'features-aat', 'features-graphite', 'incremental-patch', 'incremental-range', 'incremental-auto', 'variations', 'palettes'];
+    // https://drafts.csswg.org/mediaqueries/#media-types
+    /**
+     * the media types
+     */
+    const mediaTypes = [
+        "all",
+        "print",
+        "screen",
+        /* deprecated */
+        "aural",
+        "braille",
+        "embossed",
+        "handheld",
+        "projection",
+        "tty",
+        "tv",
+        "speech",
+    ];
+    /**
+     * the margin at-rules of `@page`
+     */
+    const pageMarginBoxType = new Set([
+        "top-left-corner",
+        "top-left",
+        "top-center",
+        "top-right",
+        "top-right-corner",
+        "bottom-left-corner",
+        "bottom-left",
+        "bottom-center",
+        "bottom-right",
+        "bottom-right-corner",
+        "left-top",
+        "left-middle",
+        "left-bottom",
+        "right-top",
+        "right-middle",
+        "right-bottom",
+    ]);
+    /**
+     * the url functions
+     */
+    const urlFunc = ["url"];
+    /**
+     * the functions of `animation-timeline`
+     */
+    const timelineFunc = ["view", "scroll"];
+    /**
+     * the functions of the grid track lists
+     */
+    const gridTemplateFunc = ["minmax", "fit-content", "repeat"];
+    // export const generalEnclosedFunc: string[] = [];
+    /**
+     * the functions of `@supports`
+     */
+    const supportFunc = ["selector", "font-tech", "font-format", "at-rule", "named-feature"];
+    /**
+     * the functions of `@when` and `@else`
+     */
+    const whenElseFunc = ["media", "supports"];
+    /**
+     * the functions of `@container`
+     */
+    const containerFunc = ["style", "scroll-state"];
+    /**
+     * the easing functions and keywords
+     */
+    const timingFunc = [
+        "ease",
+        "ease-in",
+        "ease-out",
+        "ease-in-out",
+        "linear",
+        "step-start",
+        "step-end",
+        "steps",
+        "cubic-bezier",
+    ];
+    /**
+     * the color functions: the functions referenced by the definition of `<color>` (`rgb()`, `color-mix()`, `light-dark()`)
+     * and the color functions of the local patch (`color-layers()`). updated by the syntax update script
+     */
+    const colorsFunc = constants.colorFunctions;
+    /**
+     * the names of the functions that are colors, see {@link colorsFunc}. the other functions are not colors:
+     * `color: foo(1)`
+     */
+    const colorFunctionNames = new Set(colorsFunc);
+    /**
+     * the image functions: the functions referenced by the definition of `<image>` (`linear-gradient()`, `image-set()`) and
+     * the image functions of the local patch (`paint()`). updated by the syntax update script
+     */
+    const imageFunc = constants.imageFunctions;
+    /**
+     * the transform functions
+     */
+    const transformFunctions = [
+        "translate",
+        "scale",
+        "rotate",
+        "skew",
+        "perspective",
+        "translateX",
+        "translateY",
+        "translateZ",
+        "scaleX",
+        "scaleY",
+        "scaleZ",
+        "rotateX",
+        "rotateY",
+        "rotateZ",
+        "skewX",
+        "skewY",
+        "rotate3d",
+        "translate3d",
+        "scale3d",
+        "matrix",
+        "matrix3d",
+    ];
+    /**
+     * the token types rendered with parentheses
+     */
+    const funcLike = [
+        exports.EnumToken.ParensTokenType,
+        exports.EnumToken.FunctionTokenType,
+        exports.EnumToken.UrlFunctionTokenType,
+        exports.EnumToken.StartParensTokenType,
+        exports.EnumToken.ImageFunctionTokenType,
+        exports.EnumToken.TimingFunctionTokenType,
+        exports.EnumToken.TimingFunctionTokenType,
+        exports.EnumToken.PseudoClassFuncTokenType,
+        exports.EnumToken.GridTemplateFuncTokenType,
+    ];
+    /**
+     * the color spaces of `color()` (`<predefined-rgb>`, `<xyz-space>`) and the rectangular color spaces (`lab`, `oklab`).
+     * updated by the syntax update script
+     */
+    const colorFuncColorSpace = constants.colorSpaces;
+    /**
+     * the color spaces of the interpolation method of `color-mix()`: `<rectangular-color-space>`. updated by the syntax
+     * update script
+     */
+    const rectangularColorSpaces = constants.rectangularColorSpaces;
+    /**
+     * the rgb color spaces of `color()`: `<predefined-rgb>`, their channels are `r`, `g` and `b`. updated by the syntax
+     * update script
+     */
+    const predefinedRgbColorSpaces = constants.predefinedRgbColorSpaces;
+    /**
+     * the color spaces of `color()` that the library converts (see `convertValues()`), maintained manually. a color in
+     * another color space is valid, it is kept as it is written: the color spaces added by the syntax update script. the
+     * rec2100 color spaces (`rec2100-pq`, `rec2100-hlg`, `rec2100-linear`) are validated like the other color spaces, their
+     * conversion is opt-in: see `hdrColorTypes` and `Features.LOWER_HDR_COLORS`
+     */
+    const convertibleColorSpaces = new Set([
+        "srgb",
+        "srgb-linear",
+        "display-p3",
+        "display-p3-linear",
+        "a98-rgb",
+        "prophoto-rgb",
+        "rec2020",
+        "rec2100-pq",
+        "rec2100-hlg",
+        "rec2100-linear",
+        "xyz",
+        "xyz-d50",
+        "xyz-d65",
+        "lab",
+        "oklab",
+        "lch",
+        "oklch",
+    ]);
+    /**
+     * the D50 reference white
+     */
+    const D50 = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
+    /**
+     * the color keywords that are not standard, in lowercase
+     */
+    const nonStandardColors = new Set(config$4.syntaxes["-non-standard-color"].syntax.split(/[\s|]+/g).map((m) => m.toLowerCase()));
+    // color module v4
+    /**
+     * the system colors, in lowercase
+     */
+    const systemColors = new Set([
+        "ActiveText",
+        "ButtonBorder",
+        "ButtonFace",
+        "ButtonText",
+        "Canvas",
+        "CanvasText",
+        "Field",
+        "FieldText",
+        "GrayText",
+        "Highlight",
+        "HighlightText",
+        "LinkText",
+        "Mark",
+        "MarkText",
+        "VisitedText",
+        "-webkit-focus-ring-color",
+    ].map((m) => m.toLowerCase()));
+    // deprecated
+    /**
+     * the deprecated system colors, in lowercase
+     */
+    const deprecatedSystemColors = new Set([
+        "ActiveBorder",
+        "ActiveCaption",
+        "AppWorkspace",
+        "Background",
+        "ButtonFace",
+        "ButtonHighlight",
+        "ButtonShadow",
+        "ButtonText",
+        "CaptionText",
+        "GrayText",
+        "Highlight",
+        "HighlightText",
+        "InactiveBorder",
+        "InactiveCaption",
+        "InactiveCaptionText",
+        "InfoBackground",
+        "InfoText",
+        "Menu",
+        "MenuText",
+        "Scrollbar",
+        "ThreeDDarkShadow",
+        "ThreeDFace",
+        "ThreeDHighlight",
+        "ThreeDLightShadow",
+        "ThreeDShadow",
+        "Window",
+        "WindowFrame",
+        "WindowText",
+    ].map((t) => t.toLowerCase()));
+    /**
+     * the named colors (`<named-color>`, `transparent`) and their hex value, name to color. updated by the syntax update
+     * script
+     */
+    const COLORS_NAMES = Object.seal({ ...constants.namedColors });
+    // color to name
+    /**
+     * the names of the colors, by hex value
+     */
+    const NAMES_COLORS = Object.seal(Object.entries(COLORS_NAMES).reduce((acc, [key, value]) => {
+        acc[value] = key;
+        return acc;
+    }, Object.create(null)));
+    /**
+     * the tokens whose surrounding whitespace is removed
+     */
+    const trimTokenSpace$1 = new Set([
+        exports.EnumToken.Add,
+        exports.EnumToken.Mul,
+        exports.EnumToken.Div,
+        exports.EnumToken.Sub,
+        exports.EnumToken.ColonTokenType,
+        exports.EnumToken.CommaTokenType,
+        exports.EnumToken.SemiColonTokenType,
+        exports.EnumToken.DeclarationNodeType,
+        exports.EnumToken.SupportsQueryConditionTokenType,
+        exports.EnumToken.SupportsQueryUnaryConditionTokenType,
+    ]);
+    /**
+     * the combinators of the selectors
+     */
+    const combinators = ["+", ">", "~", "||", "|"];
+    /**
+     * the vendor prefixed aliases of the standard pseudo classes, pseudo elements, properties, values and functions:
+     * `::-moz-selection` is `::selection`, `-webkit-box-orient` is `flex-direction`. maintained in
+     * scripts/local-patch.json (`pseudoAliases`), copied by the syntax update script
+     *
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
+     */
+    const pseudoAliasMap = constants.pseudoAliases;
+    /**
+     * the WebKit extensions documented by MDN: the vendor prefixed pseudo classes, pseudo elements, properties, values and
+     * media features. maintained in scripts/local-patch.json (`vendorExtensions.webkit`), copied by the syntax update
+     * script
+     *
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/::-webkit-scrollbar
+     */
+    const webkitExtensions = new Set(constants.vendorExtensions.webkit);
+    /**
+     * the Mozilla extensions documented by MDN: the vendor prefixed pseudo classes, pseudo elements, properties, values
+     * and media features. maintained in scripts/local-patch.json (`vendorExtensions.moz`), copied by the syntax update
+     * script
+     *
+     * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
+     */
+    const mozExtensions = new Set(constants.vendorExtensions.moz);
+    /**
+     * the hdr color types (css-color-hdr-1). their conversion is opt-in: the colors are kept as they are written, see
+     * {@link hdrConversionColorType}
+     */
+    const hdrColorTypes = new Set([
+        exports.ColorType.REC2100_PQ,
+        exports.ColorType.REC2100_HLG,
+        exports.ColorType.REC2100_LINEAR,
+        exports.ColorType.JZAZBZ,
+        exports.ColorType.JZCZHZ,
+        exports.ColorType.ICTCP,
+    ]);
+    /**
+     * the color type the hdr colors are converted to when their conversion is enabled, unless another one is given:
+     * xyz-d65 is the conversion hub of the color spaces, it keeps the hdr values (no gamut mapping)
+     */
+    const hdrConversionColorType = exports.ColorType.XYZ_D65;
+
+    /**
+     * the kind of the parenthesis that closes a function or a parenthesized group, see {@link tokenKind}
+     */
+    const CLOSING = -1;
+    /**
+     * the kind of a token that is not a function, see {@link tokenKind}
+     */
+    const OTHER = 0;
+    /**
+     * the names of the traced syntaxes, by index: `<'border'>`, `<color>`, `<rgb()>`
+     */
+    const traceNames = [];
+    /**
+     * the index of a name of {@link traceNames}
+     */
+    const traceNameIds = new Map();
+    /**
+     * the index of the name of a traced syntax
+     * @param name
+     *
+     * @internal
+     */
+    function traceNameId(name) {
+        let id = traceNameIds.get(name);
+        if (id === undefined) {
+            id = traceNames.length;
+            traceNames.push(name);
+            traceNameIds.set(name, id);
+        }
+        return id;
+    }
+    /**
+     * true if a token is a function or a parenthesized group whose arguments are nested in it: its closing parenthesis is
+     * not a token. a function token of a value being validated (`rgb(`, a function definition token) is followed by its
+     * arguments and its closing parenthesis
+     * @param arena
+     * @param token
+     *
+     * @internal
+     */
+    function isNestedFunction(arena, token) {
+        const type = arena.dataTypes[token];
+        // a color is a function when it has arguments: `rgb(1 2 3)`, not `red`
+        return (type === exports.EnumToken.ParensTokenType ||
+            (tokensfuncSet.has(type) && (type !== exports.EnumToken.ColorTokenType || arena.firstToken[token] !== 0)));
+    }
+    /**
+     * true if a token is not significant: the whitespace and the comments are not validated
+     * @param type
+     */
+    function ignored(type) {
+        return (type === exports.EnumToken.WhitespaceTokenType || type === exports.EnumToken.CommentTokenType || type === exports.EnumToken.CDOCOMMTokenType);
+    }
+    /**
+     * the arguments of a nested function, in order: its tokens, then the tokens of its lists of children (like
+     * `visitValues()`)
+     * @param arena
+     * @param token
+     * @param visit called with each argument
+     */
+    function forEachArgument(arena, token, visit) {
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            visit(child);
+        }
+        if ((arena.flags[token] & exports.EnumAstNodeStatus.HasChildren) === 0) {
+            for (let child = arena.firstChild[token]; child !== 0; child = arena.nextSibling[child]) {
+                if (arena.dataTypes[child] === exports.EnumToken.ListTokenType) {
+                    for (let item = arena.firstToken[child]; item !== 0; item = arena.nextSibling[item]) {
+                        visit(item);
+                    }
+                }
+                else {
+                    visit(child);
+                }
+            }
+        }
+    }
+    /**
+     * the significant tokens of a value at the positions of the validation (see {@link ValidationTrace}): a nested
+     * function is at the position of the function and at the position of its closing parenthesis
+     * @param arena
+     * @param tokens the tokens of the value
+     * @param out receives the tokens
+     * @param closing receives true at the position of a closing parenthesis
+     *
+     * @internal
+     */
+    function flatTokens(arena, tokens, out, closing) {
+        const visit = (token) => {
+            if (ignored(arena.dataTypes[token])) {
+                return;
+            }
+            out.push(token);
+            closing.push(false);
+            if (isNestedFunction(arena, token)) {
+                forEachArgument(arena, token, visit);
+                out.push(token);
+                closing.push(true);
+            }
+        };
+        for (const token of tokens) {
+            visit(token);
+        }
+        // !important is not validated
+        if (out.length > 0 && arena.dataTypes[out[out.length - 1]] === exports.EnumToken.ImportantTokenType) {
+            out.pop();
+            closing.pop();
+        }
+    }
+    /**
+     * the number of positions of a significant token, see {@link flatTokens}
+     * @param arena
+     * @param token
+     *
+     * @internal
+     */
+    function flatSize(arena, token) {
+        if (!isNestedFunction(arena, token)) {
+            return 1;
+        }
+        let size = 2;
+        forEachArgument(arena, token, (argument) => {
+            if (!ignored(arena.dataTypes[argument])) {
+                size += flatSize(arena, argument);
+            }
+        });
+        return size;
+    }
+    /**
+     * the kind of a token at a position: {@link CLOSING} for a closing parenthesis, {@link OTHER} for a token that is not a
+     * function. a parenthesized group is 2, a function is the id of its lowercase name plus 3
+     * @param arena
+     * @param token
+     * @param closing the position of the closing parenthesis of a nested function
+     */
+    function tokenKind(arena, token, closing) {
+        const type = arena.dataTypes[token];
+        if (closing || type === exports.EnumToken.EndParensTokenType) {
+            return CLOSING;
+        }
+        if (type === exports.EnumToken.StartParensTokenType || type === exports.EnumToken.ParensTokenType) {
+            return 2;
+        }
+        return isFunctionDefType(type) || isNestedFunction(arena, token)
+            ? arena.lowerStringId(arena.stringValue[token]) + 3
+            : OTHER;
+    }
+    /**
+     * the trace of a value from the entries of its match, see {@link ValidationTrace}
+     * @param arena
+     * @param tokens the significant tokens of the value
+     * @param entries the entries of the match: the positions are the positions of {@link flatTokens}
+     *
+     * @internal
+     */
+    function buildTrace(arena, tokens, entries) {
+        const out = [];
+        const closing = [];
+        flatTokens(arena, tokens, out, closing);
+        const kinds = out.map((token, i) => tokenKind(arena, token, closing[i]));
+        const referenced = new Uint8Array(out.length + 1);
+        for (let i = 0; i < entries.length; i += 4) {
+            referenced[entries[i + 2]] = 1;
+            referenced[entries[i + 3]] = 1;
+        }
+        // the functions whose arguments are not referenced: their arguments are skipped
+        const skip = new Int32Array(out.length).fill(-1);
+        const openers = [];
+        const counts = [];
+        for (let i = 0; i < kinds.length; i++) {
+            if (kinds[i] > 0) {
+                openers.push(i);
+                counts.push(0);
+            }
+            else if (kinds[i] === CLOSING && openers.length > 0) {
+                const opener = openers.pop();
+                const count = counts.pop();
+                if (count === 0) {
+                    skip[opener] = i;
+                }
+                if (counts.length > 0) {
+                    counts[counts.length - 1] += count + referenced[opener] + referenced[i];
+                }
+                continue;
+            }
+            if (counts.length > 0 && kinds[i] <= 0) {
+                counts[counts.length - 1] += referenced[i];
+            }
+        }
+        const positions = new Int32Array(out.length).fill(-1);
+        const result = [];
+        for (let i = 0; i < kinds.length; i++) {
+            positions[i] = result.length;
+            if (skip[i] !== -1 && skip[i] > i + 1) {
+                result.push(-kinds[i]);
+                i = skip[i];
+                positions[i] = result.length;
+                result.push(CLOSING);
+                continue;
+            }
+            result.push(kinds[i]);
+        }
+        const mapped = entries.slice();
+        for (let i = 0; i < mapped.length; i += 4) {
+            mapped[i + 2] = positions[mapped[i + 2]];
+            mapped[i + 3] = positions[mapped[i + 3]];
+        }
+        return { entries: mapped, kinds: Int32Array.from(result) };
+    }
+    /**
+     * the tokens of a value at the positions of a trace
+     * @param arena
+     * @param tokens the tokens of the value: nested (parsed), or not (being validated)
+     * @param kinds the kinds of the positions, see {@link ValidationTrace.kinds}
+     * @returns the token at each position, the function at the position of its closing parenthesis. null if the tokens do
+     * not have the kinds
+     */
+    function traceTokens(arena, tokens, kinds) {
+        const out = [];
+        const walk = (list) => {
+            for (let i = 0; i < list.length; i++) {
+                const token = list[i];
+                const type = arena.dataTypes[token];
+                if (ignored(type)) {
+                    continue;
+                }
+                if (out.length >= kinds.length) {
+                    // !important is not validated
+                    return type === exports.EnumToken.ImportantTokenType && list === tokens && i === list.length - 1;
+                }
+                const kind = kinds[out.length];
+                const own = tokenKind(arena, token, false);
+                if (own === OTHER || own === CLOSING) {
+                    if (kind !== own) {
+                        return false;
+                    }
+                    out.push(token);
+                    continue;
+                }
+                if (kind !== own && kind !== -own) {
+                    return false;
+                }
+                out.push(token);
+                if (isNestedFunction(arena, token)) {
+                    if (kind > 0) {
+                        const args = [];
+                        forEachArgument(arena, token, (argument) => args.push(argument));
+                        if (!walk(args)) {
+                            return false;
+                        }
+                    }
+                    if (kinds[out.length] !== CLOSING) {
+                        return false;
+                    }
+                    out.push(token);
+                }
+                else if (kind < 0) {
+                    // a function of tokens being validated: its arguments, up to its closing parenthesis, are skipped
+                    let depth = 1;
+                    while (depth > 0 && ++i < list.length) {
+                        const next = arena.dataTypes[list[i]];
+                        if (next === exports.EnumToken.StartParensTokenType || isFunctionDefType(next)) {
+                            depth++;
+                        }
+                        else if (next === exports.EnumToken.EndParensTokenType) {
+                            depth--;
+                        }
+                    }
+                    if (depth > 0 || kinds[out.length] !== CLOSING) {
+                        return false;
+                    }
+                    out.push(list[i]);
+                }
+            }
+            return true;
+        };
+        return walk(tokens) && out.length === kinds.length ? out : null;
+    }
+    /**
+     * the entries of a trace, with the tokens of a value
+     * @param arena
+     * @param tokens the tokens of the value
+     * @param trace
+     * @param token a token of the value: only the entries of the syntaxes that matched it. null: all the entries
+     * @returns the entries, null if the tokens are not the tokens that were validated (they changed after the validation),
+     * or if the token was not matched
+     *
+     * @internal
+     */
+    function resolveTrace(arena, tokens, trace, token) {
+        const out = traceTokens(arena, tokens, trace.kinds);
+        if (out === null) {
+            return null;
+        }
+        let at = -1;
+        if (token !== null) {
+            at = out.indexOf(token);
+            // a token of the arguments of a function that is not traced: the entries of the function
+            for (let parent = arena.parents[token]; at === -1 && parent !== 0; parent = arena.parents[parent]) {
+                at = out.indexOf(parent);
+            }
+            if (at === -1) {
+                return null;
+            }
+        }
+        const entries = [];
+        const list = trace.entries;
+        for (let i = 0; i < list.length; i += 4) {
+            if (at === -1 || (list[i + 2] <= at && at <= list[i + 3])) {
+                entries.push({ syntax: traceNames[list[i]], depth: list[i + 1], start: out[list[i + 2]], end: out[list[i + 3]] });
+            }
+        }
+        return entries.length === 0 ? null : entries;
+    }
+    /**
+     * the fingerprint of the name and of the value of a declaration: a visitor that changes them changes the fingerprint
+     * (see {@link snapshotDeclarations}). what the validation ignores is ignored: the comments, the whitespace at the start
+     * and at the end of a list of tokens, and the runs of whitespace, that count as one whitespace between two tokens. a
+     * visitor that only adds or removes comments does not change the fingerprint
+     * @param arena
+     * @param declaration
+     */
+    function declarationFingerprint(arena, declaration) {
+        let hash = 0x811c9dc5;
+        const mix = (value) => {
+            hash = Math.imul(hash ^ (value | 0), 0x01000193);
+            hash = Math.imul(hash ^ ((value * 4096) | 0), 0x01000193);
+        };
+        // a list of tokens: the value of the declaration, or the arguments of a token
+        const visitList = (each) => {
+            // a whitespace follows a token of the list: it is mixed before the next token
+            let whitespace = false;
+            let started = false;
+            each((token) => {
+                const type = arena.dataTypes[token];
+                if (isIgnored(type)) {
+                    return;
+                }
+                if (type === exports.EnumToken.WhitespaceTokenType) {
+                    whitespace = started;
+                    return;
+                }
+                if (whitespace) {
+                    mix(exports.EnumToken.WhitespaceTokenType);
+                    whitespace = false;
+                }
+                started = true;
+                mix(type);
+                mix(arena.name[token]);
+                mix(arena.stringValue[token]);
+                mix(arena.numericValue[token]);
+                mix(arena.unit[token]);
+                mix(arena.colorType[token]);
+                mix(-1);
+                visitList((visit) => forEachArgument(arena, token, visit));
+                mix(-2);
+            });
+        };
+        mix(arena.name[declaration]);
+        mix(arena.flags[declaration] & exports.EnumAstNodeStatus.ImportantDeclaration);
+        visitList((visit) => {
+            for (let token = arena.firstToken[declaration]; token !== 0; token = arena.nextSibling[token]) {
+                visit(token);
+            }
+        });
+        return hash;
+    }
+    /**
+     * the tokens that the validation ignores, like the comments, see {@link declarationFingerprint}
+     * @param type
+     */
+    function isIgnored(type) {
+        return (type === exports.EnumToken.CommentTokenType ||
+            type === exports.EnumToken.CDOCOMMTokenType ||
+            type === exports.EnumToken.BadCdoTokenType ||
+            type === exports.EnumToken.BadCommentTokenType);
+    }
+    /**
+     * the fingerprints of the declarations of a stylesheet, before the visitors run: the declarations that the visitors
+     * change are found by {@link resetChangedDeclarations}. the snapshot is the active snapshot of the arena until then:
+     * the declarations that are recycled are removed from it, see {@link Arena.recycle}
+     * @param arena
+     * @param root
+     *
+     * @internal
+     */
+    function snapshotDeclarations(arena, root) {
+        const fingerprints = new Map();
+        for (const node of arena.walk(root)) {
+            if (arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType) {
+                fingerprints.set(node, declarationFingerprint(arena, node));
+            }
+        }
+        const snapshot = { fingerprints, previous: arena.declarationSnapshot };
+        arena.declarationSnapshot = snapshot;
+        return snapshot;
+    }
+    /**
+     * the validation state flags of a declaration value: reset when a visitor changes the declaration
+     */
+    const validationStates$1 = exports.EnumAstNodeStatus.Validated |
+        exports.EnumAstNodeStatus.Invalid |
+        exports.EnumAstNodeStatus.ValidationFailed |
+        exports.EnumAstNodeStatus.Unknown |
+        exports.EnumAstNodeStatus.Malformed;
+    /**
+     * reset the validation of the declarations that the visitors altered (see {@link snapshotDeclarations}): their name,
+     * their value or their `!important`. an altered declaration is not validated again, it is unvalidated: its trace and
+     * its errors are removed. the declarations that are created or parsed while the visitors run, the recycled ids
+     * included, keep the state that the parser or their creator set
+     * @param arena
+     * @param snapshot the fingerprints before the visitors ran
+     *
+     * @internal
+     */
+    function resetChangedDeclarations(arena, snapshot) {
+        arena.declarationSnapshot = snapshot.previous;
+        for (const [declaration, fingerprint] of snapshot.fingerprints) {
+            // a removed declaration
+            if (arena.dataTypes[declaration] !== exports.EnumToken.DeclarationNodeType) {
+                continue;
+            }
+            if (declarationFingerprint(arena, declaration) !== fingerprint) {
+                arena.flags[declaration] = (arena.flags[declaration] & ~validationStates$1) | exports.EnumAstNodeStatus.Unvalidated;
+                arena.errors.delete(declaration);
+                arena.setTrace(declaration, null);
+            }
+        }
+    }
 
     /**
      * push the direct value tokens of a token onto a stack, from the linked lists: the token list, then the fields (the
@@ -9403,7 +17712,7 @@
     		"rule-style"
     	]
     };
-    var config$4 = {
+    var config$3 = {
     	properties: properties,
     	map: map,
     	property: property,
@@ -9413,12 +17722,12 @@
     	zero: zero
     };
 
-    Object.freeze(config$4);
+    Object.freeze(config$3);
     /**
      * the configuration of the shorthands (`config.json`)
      */
     // @ts-expect-error
-    const getConfig = () => config$4;
+    const getConfig = () => config$3;
 
     /**
      * the configuration of the shorthands
@@ -9536,7877 +17845,6 @@
             }
         }
     }
-
-    var atRules = {
-    	"@annotation": {
-    		syntax: "@annotation { <declaration-list> }"
-    	},
-    	"@apply": {
-    		syntax: " @apply [ <dashed-ident> | <dashed-function> ] [ { <declaration-list> } ]?;"
-    	},
-    	"@bottom-center": {
-    		syntax: "@bottom-center { <declaration-list> };"
-    	},
-    	"@bottom-left": {
-    		syntax: " @bottom-left { <declaration-list> }"
-    	},
-    	"@bottom-left-corner": {
-    		syntax: " @bottom-left-corner { <declaration-list> }"
-    	},
-    	"@bottom-right": {
-    		syntax: " @bottom-right { <declaration-list> }"
-    	},
-    	"@bottom-right-corner": {
-    		syntax: " @bottom-right-corner { <declaration-list> }"
-    	},
-    	"@character-variant": {
-    		syntax: "@character-variant { <declaration-list> }"
-    	},
-    	"@charset": {
-    		syntax: "@charset \"<charset>\";"
-    	},
-    	"@color-profile": {
-    		syntax: "@color-profile [<dashed-ident> | device-cmyk] { <declaration-list> }",
-    		descriptors: {
-    			components: "<ident>#",
-    			"rendering-intent": "relative-colorimetric | absolute-colorimetric | perceptual | saturation",
-    			src: "<url>"
-    		}
-    	},
-    	"@container": {
-    		syntax: "@container <container-query-list> { <rule-list> }",
-    		descriptors: {
-    			"aspect-ratio": "<ratio>",
-    			"block-size": "<length>",
-    			fallback: "none | [ [<dashed-ident> || <try-tactic>] | <position-area-query> ]",
-    			height: "<length>",
-    			"inline-size": "<length>",
-    			orientation: "portrait | landscape",
-    			scrollable: "none | top | right | bottom | left | block-start | inline-start | block-end | inline-end | x | y | block | inline",
-    			scrolled: "none | top | right | bottom | left | block-start | inline-start | block-end | inline-end | x | y | block | inline",
-    			snapped: "none | x | y | block | inline | both",
-    			stuck: "none | top | right | bottom | left | block-start | inline-start | block-end | inline-end",
-    			width: "<length>"
-    		}
-    	},
-    	"@contents": {
-    		syntax: " @contents [ { <declaration-list> } ]?;"
-    	},
-    	"@counter-style": {
-    		syntax: "@counter-style <counter-style-name> { <declaration-list> }",
-    		descriptors: {
-    			"additive-symbols": "[ <integer [0,∞]> && <symbol> ]#",
-    			fallback: "<counter-style-name>",
-    			negative: "<symbol> <symbol>?",
-    			pad: "<integer [0,∞]> && <symbol>",
-    			prefix: "<symbol>",
-    			range: "[ [ <integer> | infinite ]{2} ]# | auto",
-    			"speak-as": "auto | bullets | numbers | words | spell-out | <counter-style-name>",
-    			suffix: "<symbol>",
-    			symbols: "<symbol>+",
-    			system: "cyclic | numeric | alphabetic | symbolic | additive | [fixed <integer>?] | [ extends <counter-style-name> ]"
-    		}
-    	},
-    	"@custom-media": {
-    		syntax: " @custom-media <extension-name> [<media-query-list> | true | false ];"
-    	},
-    	"@custom-selector": {
-    		syntax: "@custom-selector <custom-selector> <selector-list> ;"
-    	},
-    	"@document": {
-    		syntax: "@document [ <url> | url-prefix(<string>) | domain(<string>) | media-document(<string>) | regexp(<string>) ]# {\n  <group-rule-body>\n}"
-    	},
-    	"@else": {
-    		syntax: " @else <when-condition>? {\n <group-rule-body>\n}"
-    	},
-    	"@environment-map": {
-    		syntax: "@environment-map { <declaration-list> }",
-    		descriptors: {
-    			format: "equirectangular | cube",
-    			src: "<image>{1,6}"
-    		}
-    	},
-    	"@font-face": {
-    		syntax: "@font-face { <declaration-list> }",
-    		descriptors: {
-    			"ascent-override": "[ normal | <percentage [0,∞]> ]{1,2}",
-    			"descent-override": "[ normal | <percentage [0,∞]> ]{1,2}",
-    			"font-display": "auto | block | swap | fallback | optional",
-    			"font-family": "<font-family-name>",
-    			"font-feature-settings": "normal | <feature-tag-value>#",
-    			"font-language-override": "normal | <string>",
-    			"font-named-instance": "auto | <string>",
-    			"font-size": "auto | [<number>]{1,2}",
-    			"font-style": "auto | normal | italic | left | right | oblique [ <angle [-90deg,90deg]>{1,2} ]?",
-    			"font-variation-settings": "normal | [ <string> <number>]#",
-    			"font-weight": "auto | <font-weight-absolute>{1,2}",
-    			"font-width": "auto | <'font-width'>{1,2}",
-    			"line-gap-override": "[ normal | <percentage [0,∞]> ]{1,2}",
-    			"size-adjust": "<percentage [0,∞]>",
-    			src: "<font-src-list>",
-    			"subscript-position-override": "[ normal | from-font | <percentage> ]{1,2}",
-    			"subscript-size-override": "[ normal | from-font | <percentage [0,∞]> ]{1,2}",
-    			"superscript-position-override": "[ normal | from-font | <percentage> ]{1,2}",
-    			"superscript-size-override": "[ normal | from-font | <percentage [0,∞]> ]{1,2}",
-    			"unicode-range": "<unicode-range-token>#"
-    		}
-    	},
-    	"@font-feature-values": {
-    		syntax: " @font-feature-values <family-name># { <@historical-forms> | <@styleset> | <@character-variant> | <@swash> | <@ornaments> | <@annotation> } ",
-    		descriptors: {
-    			"font-display": {
-    				syntax: "auto | block | swap | fallback | optional"
-    			}
-    		}
-    	},
-    	"@font-features-values": {
-    		descriptors: {
-    			"font-display": "auto | block | swap | fallback | optional"
-    		}
-    	},
-    	"@font-palette-values": {
-    		syntax: "@font-palette-values <dashed-ident> { <declaration-list> }",
-    		descriptors: {
-    			"base-palette": "light | dark | <integer [0,∞]>",
-    			"font-family": "<font-family-name>#",
-    			"override-colors": "[ <integer [0,∞]> <color> ]#"
-    		}
-    	},
-    	"@function": {
-    		syntax: "@function <function-token> <function-parameter>#? ','? ) [ returns <css-type> ]? { <declaration-rule-list> }",
-    		descriptors: {
-    			result: "<declaration-value>?"
-    		}
-    	},
-    	"@historical-forms": {
-    		syntax: " @historical-forms { <declaration-list> }"
-    	},
-    	"@import": {
-    		syntax: "@import [ <url> | <string> ] [[ layer | layer( <layer-name> ) ] || [ scope | scope( <scope-start> | <scope-boundaries> ) ] || <supports-import-condition>]? <media-import-condition> ;"
-    	},
-    	"@keyframes": {
-    		syntax: "@keyframes <keyframes-name> { <qualified-rule-list> }"
-    	},
-    	"@layer": {
-    		syntax: "@layer [ <layer-name># | <layer-name>?  {\n  <stylesheet>\n} ]"
-    	},
-    	"@left-bottom": {
-    		syntax: " @left-bottom { <declaration-list> }"
-    	},
-    	"@left-middle": {
-    		syntax: " @left-middle { <declaration-list> }"
-    	},
-    	"@left-top": {
-    		syntax: " @left-top { <declaration-list> }"
-    	},
-    	"@location": {
-    		syntax: "<location-rule>"
-    	},
-    	"@media": {
-    		syntax: "@media <media-query-list> { <rule-list> }"
-    	},
-    	"@mixin": {
-    		syntax: "@mixin [ <function-token> <function-parameter>#? ) | <dashed-ident> ] { <block-contents> }"
-    	},
-    	"@namespace": {
-    		syntax: "@namespace <namespace-prefix>? [ <string> | <url> ] ;"
-    	},
-    	"@navigation": {
-    		syntax: "@navigation <navigation-condition> { <rule-list> }"
-    	},
-    	"@ornaments": {
-    		syntax: "@ornaments { <declaration-list> }"
-    	},
-    	"@page": {
-    		syntax: "@page <page-selector-list>? { <declaration-rule-list> }",
-    		descriptors: {
-    			bleed: "auto | <length>",
-    			marks: "none | [ crop || cross ]",
-    			"page-margin-safety": "none | clamp | add",
-    			"page-orientation": "upright | rotate-left | rotate-right",
-    			size: "<length [0,∞]>{1,2} | auto | [ <page-size> || [ portrait | landscape ] ]"
-    		}
-    	},
-    	"@position-try": {
-    		syntax: " @position-try <dashed-ident> { <declaration-list> } ",
-    		descriptors: {
-    			"align-self": "<'align-self'> | anchor-center",
-    			"block-size": "<'block-size'>",
-    			bottom: "<'bottom'>",
-    			height: "<'height'>",
-    			"inline-size": "<'inline-size'>",
-    			inset: "<'inset'>",
-    			"inset-block": "<'inset-block'>",
-    			"inset-block-end": "<'inset-block-end'>",
-    			"inset-block-start": "<'inset-block-start'>",
-    			"inset-inline": "<'inset-inline'>",
-    			"inset-inline-end": "<'inset-inline-end'>",
-    			"inset-inline-start": "<'inset-inline-start'>",
-    			"justify-self": "<'justify-self'> | anchor-center",
-    			left: "<'left'>",
-    			margin: "<'margin'>",
-    			"margin-block": "<'margin-block'>",
-    			"margin-block-end": "<'margin-block-end'>",
-    			"margin-block-start": "<'margin-block-start'>",
-    			"margin-bottom": "<'margin-bottom'>",
-    			"margin-inline": "<'margin-inline'>",
-    			"margin-inline-end": "<'margin-inline-end'>",
-    			"margin-inline-start": "<'margin-inline-start'>",
-    			"margin-left": "<'margin-left'>",
-    			"margin-right": "<'margin-right'>",
-    			"margin-top": "<'margin-top'>",
-    			"max-block-size": "<'max-block-size'>",
-    			"max-height": "<'max-height'>",
-    			"max-inline-size": "<'max-inline-size'>",
-    			"max-width": "<'max-width'>",
-    			"min-block-size": "<'min-block-size'>",
-    			"min-height": "<'min-height'>",
-    			"min-inline-size": "<'min-inline-size'>",
-    			"min-width": "<'min-width'>",
-    			right: "<'right'>",
-    			top: "<'top'>",
-    			width: "<'width'>"
-    		}
-    	},
-    	"@private": {
-    		syntax: "@private { <declaration-rule-list> }"
-    	},
-    	"@property": {
-    		syntax: "@property <custom-property-name># { <declaration-list> }",
-    		descriptors: {
-    			syntax: "<string>",
-    			inherits: "true | false",
-    			"initial-value": "<declaration-value>?"
-    		}
-    	},
-    	"@result": {
-    		syntax: "@result { <block-contents> }"
-    	},
-    	"@right-bottom": {
-    		syntax: " @right-bottom { <declaration-list> }"
-    	},
-    	"@right-middle": {
-    		syntax: " @right-middle { <declaration-list> }"
-    	},
-    	"@right-top": {
-    		syntax: " @right-top { <declaration-list> }"
-    	},
-    	"@scope": {
-    		syntax: "@scope <scope-boundaries>? { <block-contents> }"
-    	},
-    	"@starting-style": {
-    		syntax: "@starting-style {\n  <declaration-list> | <group-rule-body>\n}"
-    	},
-    	"@styleset": {
-    		syntax: "@styleset { <declaration-list> }"
-    	},
-    	"@stylistic": {
-    		syntax: "@stylistic { <declaration-list> }"
-    	},
-    	"@supports": {
-    		syntax: "@supports <supports-condition> { <rule-list> }"
-    	},
-    	"@supports-condition": {
-    		syntax: "@supports-condition <supports-condition-name> { <block-contents> }"
-    	},
-    	"@swash": {
-    		syntax: "@swash { <declaration-list> }"
-    	},
-    	"@top-center": {
-    		syntax: " @top-center { <declaration-list> }"
-    	},
-    	"@top-left": {
-    		syntax: " @top-left { <declaration-list> }"
-    	},
-    	"@top-left-corner": {
-    		syntax: " @top-left-corner { <declaration-list> }"
-    	},
-    	"@top-right": {
-    		syntax: " @top-right { <declaration-list> }"
-    	},
-    	"@top-right-corner": {
-    		syntax: " @top-right-corner { <declaration-list> }"
-    	},
-    	"@value": {
-    		syntax: "@value [ <declaration> | [ <ident># from <ident> ] ]"
-    	},
-    	"@view-transition": {
-    		syntax: "@view-transition { <declaration-list> }",
-    		descriptors: {
-    			navigation: "auto | none",
-    			types: "none | <view-transition-type>+"
-    		}
-    	},
-    	"@when": {
-    		syntax: " @when <when-condition> {\n <group-rule-body>\n}"
-    	}
-    };
-    var declarations = {
-    	"-moz-appearance": {
-    		syntax: "none | button | button-arrow-down | button-arrow-next | button-arrow-previous | button-arrow-up | button-bevel | button-focus | caret | checkbox | checkbox-container | checkbox-label | checkmenuitem | dualbutton | groupbox | listbox | listitem | menuarrow | menubar | menucheckbox | menuimage | menuitem | menuitemtext | menulist | menulist-button | menulist-text | menulist-textfield | menupopup | menuradio | menuseparator | meterbar | meterchunk | progressbar | progressbar-vertical | progresschunk | progresschunk-vertical | radio | radio-container | radio-label | radiomenuitem | range | range-thumb | resizer | resizerpanel | scale-horizontal | scalethumbend | scalethumb-horizontal | scalethumbstart | scalethumbtick | scalethumb-vertical | scale-vertical | scrollbarbutton-down | scrollbarbutton-left | scrollbarbutton-right | scrollbarbutton-up | scrollbarthumb-horizontal | scrollbarthumb-vertical | scrollbartrack-horizontal | scrollbartrack-vertical | searchfield | separator | sheet | spinner | spinner-downbutton | spinner-textfield | spinner-upbutton | splitter | statusbar | statusbarpanel | tab | tabpanel | tabpanels | tab-scroll-arrow-back | tab-scroll-arrow-forward | textfield | textfield-multiline | toolbar | toolbarbutton | toolbarbutton-dropdown | toolbargripper | toolbox | tooltip | treeheader | treeheadercell | treeheadersortarrow | treeitem | treeline | treetwisty | treetwistyopen | treeview | -moz-mac-unified-toolbar | -moz-win-borderless-glass | -moz-win-browsertabbar-toolbox | -moz-win-communicationstext | -moz-win-communications-toolbox | -moz-win-exclude-glass | -moz-win-glass | -moz-win-mediatext | -moz-win-media-toolbox | -moz-window-button-box | -moz-window-button-box-maximized | -moz-window-button-close | -moz-window-button-maximize | -moz-window-button-minimize | -moz-window-button-restore | -moz-window-frame-bottom | -moz-window-frame-left | -moz-window-frame-right | -moz-window-titlebar | -moz-window-titlebar-maximized"
-    	},
-    	"-moz-background-clip": {
-    		syntax: "padding | border"
-    	},
-    	"-moz-binding": {
-    		syntax: "<url> | none"
-    	},
-    	"-moz-border-bottom-colors": {
-    		syntax: "<color>+ | none"
-    	},
-    	"-moz-border-left-colors": {
-    		syntax: "<color>+ | none"
-    	},
-    	"-moz-border-radius-bottomleft": {
-    		syntax: "<'border-bottom-left-radius'>"
-    	},
-    	"-moz-border-radius-bottomright": {
-    		syntax: "<'border-bottom-right-radius'>"
-    	},
-    	"-moz-border-radius-topleft": {
-    		syntax: "<'border-top-left-radius'>"
-    	},
-    	"-moz-border-radius-topright": {
-    		syntax: "<'border-bottom-right-radius'>"
-    	},
-    	"-moz-border-right-colors": {
-    		syntax: "<color>+ | none"
-    	},
-    	"-moz-border-top-colors": {
-    		syntax: "<color>+ | none"
-    	},
-    	"-moz-context-properties": {
-    		syntax: "none | [ fill | fill-opacity | stroke | stroke-opacity ]#"
-    	},
-    	"-moz-control-character-visibility": {
-    		syntax: "visible | hidden"
-    	},
-    	"-moz-float-edge": {
-    		syntax: "border-box | content-box | margin-box | padding-box"
-    	},
-    	"-moz-force-broken-image-icon": {
-    		syntax: "0 | 1"
-    	},
-    	"-moz-orient": {
-    		syntax: "inline | block | horizontal | vertical"
-    	},
-    	"-moz-osx-font-smoothing": {
-    		syntax: "auto | grayscale"
-    	},
-    	"-moz-outline-radius": {
-    		syntax: "<outline-radius>{1,4} [ / <outline-radius>{1,4} ]?"
-    	},
-    	"-moz-outline-radius-bottomleft": {
-    		syntax: "<outline-radius>"
-    	},
-    	"-moz-outline-radius-bottomright": {
-    		syntax: "<outline-radius>"
-    	},
-    	"-moz-outline-radius-topleft": {
-    		syntax: "<outline-radius>"
-    	},
-    	"-moz-outline-radius-topright": {
-    		syntax: "<outline-radius>"
-    	},
-    	"-moz-padding-start": {
-    		syntax: "<'padding-top'>"
-    	},
-    	"-moz-stack-sizing": {
-    		syntax: "ignore | stretch-to-fit"
-    	},
-    	"-moz-text-blink": {
-    		syntax: "none | blink"
-    	},
-    	"-moz-user-focus": {
-    		syntax: "ignore | normal | select-after | select-before | select-menu | select-same | select-all | none"
-    	},
-    	"-moz-user-input": {
-    		syntax: "auto | none | enabled | disabled"
-    	},
-    	"-moz-user-modify": {
-    		syntax: "read-only | read-write | write-only"
-    	},
-    	"-moz-user-select": {
-    		syntax: "none | text | all | -moz-none | auto"
-    	},
-    	"-moz-window-dragging": {
-    		syntax: "drag | no-drag"
-    	},
-    	"-moz-window-shadow": {
-    		syntax: "default | menu | tooltip | sheet | none"
-    	},
-    	"-ms-accelerator": {
-    		syntax: "false | true"
-    	},
-    	"-ms-block-progression": {
-    		syntax: "tb | rl | bt | lr"
-    	},
-    	"-ms-content-zoom-chaining": {
-    		syntax: "none | chained"
-    	},
-    	"-ms-content-zoom-limit": {
-    		syntax: "<'-ms-content-zoom-limit-min'> <'-ms-content-zoom-limit-max'>"
-    	},
-    	"-ms-content-zoom-limit-max": {
-    		syntax: "<percentage>"
-    	},
-    	"-ms-content-zoom-limit-min": {
-    		syntax: "<percentage>"
-    	},
-    	"-ms-content-zoom-snap": {
-    		syntax: "<'-ms-content-zoom-snap-type'> || <'-ms-content-zoom-snap-points'>"
-    	},
-    	"-ms-content-zoom-snap-points": {
-    		syntax: "snapInterval( <percentage>, <percentage> ) | snapList( <percentage># )"
-    	},
-    	"-ms-content-zoom-snap-type": {
-    		syntax: "none | proximity | mandatory"
-    	},
-    	"-ms-content-zooming": {
-    		syntax: "none | zoom"
-    	},
-    	"-ms-filter": {
-    		syntax: " <string>"
-    	},
-    	"-ms-flex-align": {
-    		syntax: "start | end | center | baseline | stretch"
-    	},
-    	"-ms-flex-item-align": {
-    		syntax: "auto | start | end | center | baseline | stretch"
-    	},
-    	"-ms-flex-line-pack": {
-    		syntax: "start | end | center | justify | distribute | stretch"
-    	},
-    	"-ms-flex-negative": {
-    		syntax: "<'flex-shrink'>"
-    	},
-    	"-ms-flex-order": {
-    		syntax: "<integer>"
-    	},
-    	"-ms-flex-pack": {
-    		syntax: "start | end | center | justify | distribute"
-    	},
-    	"-ms-flex-positive": {
-    		syntax: "<'flex-grow'>"
-    	},
-    	"-ms-flex-preferred-size": {
-    		syntax: "<'flex-basis'>"
-    	},
-    	"-ms-flow-from": {
-    		syntax: "[ none | <custom-ident> ]#"
-    	},
-    	"-ms-flow-into": {
-    		syntax: "[ none | <custom-ident> ]#"
-    	},
-    	"-ms-grid-column-align": {
-    		syntax: "start | end | center | stretch"
-    	},
-    	"-ms-grid-columns": {
-    		syntax: "none | <track-list> | <auto-track-list>"
-    	},
-    	"-ms-grid-row-align": {
-    		syntax: "start | end | center | stretch"
-    	},
-    	"-ms-grid-rows": {
-    		syntax: "none | <track-list> | <auto-track-list>"
-    	},
-    	"-ms-high-contrast-adjust": {
-    		syntax: "auto | none"
-    	},
-    	"-ms-hyphenate-limit-chars": {
-    		syntax: "auto | <integer>{1,3}"
-    	},
-    	"-ms-hyphenate-limit-last": {
-    		syntax: "none | always | column | page | spread"
-    	},
-    	"-ms-hyphenate-limit-lines": {
-    		syntax: "no-limit | <integer>"
-    	},
-    	"-ms-hyphenate-limit-zone": {
-    		syntax: "<percentage> | <length>"
-    	},
-    	"-ms-ime-align": {
-    		syntax: "auto | after"
-    	},
-    	"-ms-interpolation-mode": {
-    		syntax: "nearest-neighbor | bicubic"
-    	},
-    	"-ms-overflow-style": {
-    		syntax: " auto | none | scrollbar | -ms-autohiding-scrollbar"
-    	},
-    	"-ms-scroll-chaining": {
-    		syntax: "chained | none"
-    	},
-    	"-ms-scroll-limit": {
-    		syntax: "<'-ms-scroll-limit-x-min'> <'-ms-scroll-limit-y-min'> <'-ms-scroll-limit-x-max'> <'-ms-scroll-limit-y-max'>"
-    	},
-    	"-ms-scroll-limit-x-max": {
-    		syntax: "auto | <length>"
-    	},
-    	"-ms-scroll-limit-x-min": {
-    		syntax: "<length>"
-    	},
-    	"-ms-scroll-limit-y-max": {
-    		syntax: "auto | <length>"
-    	},
-    	"-ms-scroll-limit-y-min": {
-    		syntax: "<length>"
-    	},
-    	"-ms-scroll-rails": {
-    		syntax: "none | railed"
-    	},
-    	"-ms-scroll-snap-points-x": {
-    		syntax: "snapInterval( <length-percentage>, <length-percentage> ) | snapList( <length-percentage># )"
-    	},
-    	"-ms-scroll-snap-points-y": {
-    		syntax: "snapInterval( <length-percentage>, <length-percentage> ) | snapList( <length-percentage># )"
-    	},
-    	"-ms-scroll-snap-type": {
-    		syntax: "none | proximity | mandatory"
-    	},
-    	"-ms-scroll-snap-x": {
-    		syntax: "<'-ms-scroll-snap-type'> <'-ms-scroll-snap-points-x'>"
-    	},
-    	"-ms-scroll-snap-y": {
-    		syntax: "<'-ms-scroll-snap-type'> <'-ms-scroll-snap-points-y'>"
-    	},
-    	"-ms-scroll-translation": {
-    		syntax: "none | vertical-to-horizontal"
-    	},
-    	"-ms-scrollbar-3dlight-color": {
-    		syntax: "<color>"
-    	},
-    	"-ms-scrollbar-arrow-color": {
-    		syntax: "<color>"
-    	},
-    	"-ms-scrollbar-base-color": {
-    		syntax: "<color>"
-    	},
-    	"-ms-scrollbar-darkshadow-color": {
-    		syntax: "<color>"
-    	},
-    	"-ms-scrollbar-face-color": {
-    		syntax: "<color>"
-    	},
-    	"-ms-scrollbar-highlight-color": {
-    		syntax: "<color>"
-    	},
-    	"-ms-scrollbar-shadow-color": {
-    		syntax: "<color>"
-    	},
-    	"-ms-scrollbar-track-color": {
-    		syntax: "<color>"
-    	},
-    	"-ms-text-autospace": {
-    		syntax: "none | ideograph-alpha | ideograph-numeric | ideograph-parenthesis | ideograph-space"
-    	},
-    	"-ms-touch-select": {
-    		syntax: "grippers | none"
-    	},
-    	"-ms-user-select": {
-    		syntax: "none | element | text | auto"
-    	},
-    	"-ms-wrap-flow": {
-    		syntax: "auto | both | start | end | maximum | clear"
-    	},
-    	"-ms-wrap-margin": {
-    		syntax: "<length>"
-    	},
-    	"-ms-wrap-through": {
-    		syntax: "wrap | none"
-    	},
-    	"-webkit-align-content": {
-    		alias: "align-content"
-    	},
-    	"-webkit-align-items": {
-    		alias: "align-items"
-    	},
-    	"-webkit-align-self": {
-    		alias: "align-self"
-    	},
-    	"-webkit-animation": {
-    		alias: "animation"
-    	},
-    	"-webkit-animation-delay": {
-    		alias: "animation-delay"
-    	},
-    	"-webkit-animation-direction": {
-    		alias: "animation-direction"
-    	},
-    	"-webkit-animation-duration": {
-    		alias: "animation-duration"
-    	},
-    	"-webkit-animation-fill-mode": {
-    		alias: "animation-fill-mode"
-    	},
-    	"-webkit-animation-iteration-count": {
-    		alias: "animation-iteration-count"
-    	},
-    	"-webkit-animation-name": {
-    		alias: "animation-name"
-    	},
-    	"-webkit-animation-play-state": {
-    		alias: "animation-play-state"
-    	},
-    	"-webkit-animation-timing-function": {
-    		alias: "animation-timing-function"
-    	},
-    	"-webkit-appearance": {
-    		syntax: "<'appearance'> | none | button | button-bevel | caps-lock-indicator | caret | checkbox | default-button | inner-spin-button | listbox | listitem | media-controls-background | media-controls-fullscreen-background | media-current-time-display | media-enter-fullscreen-button | media-exit-fullscreen-button | media-fullscreen-button | media-mute-button | media-overlay-play-button | media-play-button | media-seek-back-button | media-seek-forward-button | media-slider | media-sliderthumb | media-time-remaining-display | media-toggle-closed-captions-button | media-volume-slider | media-volume-slider-container | media-volume-sliderthumb | menulist | menulist-button | menulist-text | menulist-textfield | meter | progress-bar | progress-bar-value | push-button | radio | scrollbarbutton-down | scrollbarbutton-left | scrollbarbutton-right | scrollbarbutton-up | scrollbargripper-horizontal | scrollbargripper-vertical | scrollbarthumb-horizontal | scrollbarthumb-vertical | scrollbartrack-horizontal | scrollbartrack-vertical | searchfield | searchfield-cancel-button | searchfield-decoration | searchfield-results-button | searchfield-results-decoration | slider-horizontal | slider-vertical | sliderthumb-horizontal | sliderthumb-vertical | square-button | textarea | textfield | -apple-pay-button"
-    	},
-    	"-webkit-backface-visibility": {
-    		alias: "backface-visibility"
-    	},
-    	"-webkit-background-clip": {
-    		syntax: "<'background-clip'> | [ <bg-clip> | border | padding | content | text ]#"
-    	},
-    	"-webkit-background-origin": {
-    		alias: "background-origin"
-    	},
-    	"-webkit-background-size": {
-    		alias: "background-size"
-    	},
-    	"-webkit-border-after": {
-    		syntax: "<'border-top'>"
-    	},
-    	"-webkit-border-after-color": {
-    		syntax: "<'border-top-color'>"
-    	},
-    	"-webkit-border-after-style": {
-    		syntax: "<'border-top-style'>"
-    	},
-    	"-webkit-border-after-width": {
-    		syntax: "<'border-top-width'>"
-    	},
-    	"-webkit-border-before": {
-    		syntax: "<'border-top'>"
-    	},
-    	"-webkit-border-before-color": {
-    		syntax: "<'border-top-color'>"
-    	},
-    	"-webkit-border-before-style": {
-    		syntax: "<'border-top-style'>"
-    	},
-    	"-webkit-border-before-width": {
-    		syntax: "<'border-top-width'>"
-    	},
-    	"-webkit-border-bottom-left-radius": {
-    		alias: "border-bottom-left-radius"
-    	},
-    	"-webkit-border-bottom-right-radius": {
-    		alias: "border-bottom-right-radius"
-    	},
-    	"-webkit-border-end": {
-    		syntax: "<'border-top'>"
-    	},
-    	"-webkit-border-end-color": {
-    		syntax: "<'border-top-color'>"
-    	},
-    	"-webkit-border-end-style": {
-    		syntax: "<'border-top-style'>"
-    	},
-    	"-webkit-border-end-width": {
-    		syntax: "<'border-top-width'>"
-    	},
-    	"-webkit-border-radius": {
-    		alias: "border-radius"
-    	},
-    	"-webkit-border-start": {
-    		syntax: "<'border-top'>"
-    	},
-    	"-webkit-border-start-color": {
-    		syntax: "<'border-top-color'>"
-    	},
-    	"-webkit-border-start-style": {
-    		syntax: "<'border-top-style'>"
-    	},
-    	"-webkit-border-start-width": {
-    		syntax: "<'border-top-width'>"
-    	},
-    	"-webkit-border-top-left-radius": {
-    		alias: "border-top-left-radius"
-    	},
-    	"-webkit-border-top-right-radius": {
-    		alias: "border-top-right-radius"
-    	},
-    	"-webkit-box-reflect": {
-    		syntax: "[ above | below | right | left ]? <length>? <image>?"
-    	},
-    	"-webkit-box-shadow": {
-    		alias: "box-shadow"
-    	},
-    	"-webkit-box-sizing": {
-    		alias: "box-sizing"
-    	},
-    	"-webkit-column-break-after": {
-    		syntax: "always | auto | avoid"
-    	},
-    	"-webkit-column-break-before": {
-    		syntax: "always | auto | avoid"
-    	},
-    	"-webkit-column-break-inside": {
-    		syntax: "always | auto | avoid"
-    	},
-    	"-webkit-filter": {
-    		alias: "filter"
-    	},
-    	"-webkit-flex": {
-    		alias: "flex"
-    	},
-    	"-webkit-flex-basis": {
-    		alias: "flex-basis"
-    	},
-    	"-webkit-flex-direction": {
-    		alias: "flex-direction"
-    	},
-    	"-webkit-flex-flow": {
-    		alias: "flex-flow"
-    	},
-    	"-webkit-flex-grow": {
-    		alias: "flex-grow"
-    	},
-    	"-webkit-flex-shrink": {
-    		alias: "flex-shrink"
-    	},
-    	"-webkit-flex-wrap": {
-    		alias: "flex-wrap"
-    	},
-    	"-webkit-font-smoothing": {
-    		syntax: "auto | none | antialiased | subpixel-antialiased"
-    	},
-    	"-webkit-justify-content": {
-    		alias: "justify-content"
-    	},
-    	"-webkit-line-clamp": {
-    		syntax: "none | <integer [1,∞]>"
-    	},
-    	"-webkit-margin-end": {
-    		syntax: "<'margin-block-end'>"
-    	},
-    	"-webkit-mask": {
-    		syntax: "<'mask'> | [ <mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || [ <geometry-box> | border | padding | content | text ] || [ <geometry-box> | no-clip | border | padding | content | text ] || [ <compositing-operator> | <composite-style> ] || <masking-mode> ]#"
-    	},
-    	"-webkit-mask-attachment": {
-    		syntax: "<attachment>#"
-    	},
-    	"-webkit-mask-box-image": {
-    		syntax: "<'mask-border'> | [ <url> | <gradient> | none ] [ <length-percentage>{4} <-webkit-mask-box-repeat>{2} ]?"
-    	},
-    	"-webkit-mask-box-image-outset": {
-    		alias: "mask-border-outset"
-    	},
-    	"-webkit-mask-box-image-repeat": {
-    		alias: "mask-border-repeat"
-    	},
-    	"-webkit-mask-box-image-slice": {
-    		alias: "mask-border-slice"
-    	},
-    	"-webkit-mask-box-image-source": {
-    		alias: "mask-border-source"
-    	},
-    	"-webkit-mask-box-image-width": {
-    		alias: "mask-border-width"
-    	},
-    	"-webkit-mask-clip": {
-    		syntax: "<'mask-clip'> | [ <coord-box> | no-clip | border | padding | content | text ]#"
-    	},
-    	"-webkit-mask-composite": {
-    		syntax: "<'mask-composite'> | [ <compositing-operator> | <composite-style> ]#"
-    	},
-    	"-webkit-mask-image": {
-    		alias: "mask-image"
-    	},
-    	"-webkit-mask-origin": {
-    		syntax: "<'mask-origin'> | [ <coord-box> | border | padding | content ]#"
-    	},
-    	"-webkit-mask-position": {
-    		alias: "mask-position"
-    	},
-    	"-webkit-mask-position-x": {
-    		syntax: "[ <length-percentage> | left | center | right ]#"
-    	},
-    	"-webkit-mask-position-y": {
-    		syntax: "[ <length-percentage> | top | center | bottom ]#"
-    	},
-    	"-webkit-mask-repeat": {
-    		alias: "mask-repeat"
-    	},
-    	"-webkit-mask-repeat-x": {
-    		syntax: "repeat | no-repeat | space | round"
-    	},
-    	"-webkit-mask-repeat-y": {
-    		syntax: "repeat | no-repeat | space | round"
-    	},
-    	"-webkit-mask-size": {
-    		alias: "mask-size"
-    	},
-    	"-webkit-order": {
-    		alias: "order"
-    	},
-    	"-webkit-overflow-scrolling": {
-    		syntax: "auto | touch"
-    	},
-    	"-webkit-perspective": {
-    		alias: "perspective"
-    	},
-    	"-webkit-perspective-origin": {
-    		alias: "perspective-origin"
-    	},
-    	"-webkit-print-color-adjust": {
-    		syntax: "economy | exact"
-    	},
-    	"-webkit-tap-highlight-color": {
-    		syntax: "<color>"
-    	},
-    	"-webkit-text-fill-color": {
-    		syntax: "<color>"
-    	},
-    	"-webkit-text-security": {
-    		syntax: "none | circle | disc | square"
-    	},
-    	"-webkit-text-size-adjust": {
-    		alias: "text-size-adjust"
-    	},
-    	"-webkit-text-stroke": {
-    		syntax: "<line-width> || <color>"
-    	},
-    	"-webkit-text-stroke-color": {
-    		syntax: "<color>"
-    	},
-    	"-webkit-text-stroke-width": {
-    		syntax: "<line-width>"
-    	},
-    	"-webkit-touch-callout": {
-    		syntax: "default | none"
-    	},
-    	"-webkit-transform": {
-    		alias: "transform"
-    	},
-    	"-webkit-transform-origin": {
-    		alias: "transform-origin"
-    	},
-    	"-webkit-transform-style": {
-    		alias: "transform-style"
-    	},
-    	"-webkit-transition": {
-    		alias: "transition"
-    	},
-    	"-webkit-transition-delay": {
-    		alias: "transition-delay"
-    	},
-    	"-webkit-transition-duration": {
-    		alias: "transition-duration"
-    	},
-    	"-webkit-transition-property": {
-    		alias: "transition-property"
-    	},
-    	"-webkit-transition-timing-function": {
-    		alias: "transition-timing-function"
-    	},
-    	"-webkit-user-drag": {
-    		syntax: "none | element | auto"
-    	},
-    	"-webkit-user-modify": {
-    		syntax: "read-only | read-write | read-write-plaintext-only"
-    	},
-    	"-webkit-user-select": {
-    		syntax: "auto | text | none | contain | all"
-    	},
-    	"accent-color": {
-    		syntax: "auto | <color>"
-    	},
-    	"align-content": {
-    		syntax: "normal | <baseline-position> | <content-distribution> | <overflow-position>? <content-position>"
-    	},
-    	"align-items": {
-    		syntax: "normal | stretch | <baseline-position> | <overflow-position>? <self-position> | anchor-origin"
-    	},
-    	"align-self": {
-    		syntax: "auto | <overflow-position>? [ normal | <self-position> ]| stretch | <baseline-position> | anchor-origin | anchor-center"
-    	},
-    	"align-tracks": {
-    		syntax: "[ normal | <baseline-position> | <content-distribution> | <overflow-position>? <content-position> ]#"
-    	},
-    	"alignment-baseline": {
-    		syntax: "baseline | <baseline-metric>"
-    	},
-    	all: {
-    		syntax: "initial | inherit | unset | revert | revert-layer | revert-rule"
-    	},
-    	"anchor-name": {
-    		syntax: "none | <anchor-name>#"
-    	},
-    	"anchor-scope": {
-    		syntax: "none | all | <anchor-name>#"
-    	},
-    	animation: {
-    		syntax: "<single-animation>#"
-    	},
-    	"animation-composition": {
-    		syntax: "<single-animation-composition>#"
-    	},
-    	"animation-delay": {
-    		syntax: "[ <'animation-delay-start'> <'animation-delay-end'>? ]#"
-    	},
-    	"animation-delay-end": {
-    		syntax: "<time [0s,∞]>#"
-    	},
-    	"animation-delay-start": {
-    		syntax: "<time>#"
-    	},
-    	"animation-direction": {
-    		syntax: "<single-animation-direction>#"
-    	},
-    	"animation-duration": {
-    		syntax: "[ auto | <time [0s,∞]> ]#"
-    	},
-    	"animation-fill-mode": {
-    		syntax: "<single-animation-fill-mode>#"
-    	},
-    	"animation-iteration-count": {
-    		syntax: "<single-animation-iteration-count>#"
-    	},
-    	"animation-name": {
-    		syntax: "[ none | <keyframes-name> ]#"
-    	},
-    	"animation-play-state": {
-    		syntax: "<single-animation-play-state>#"
-    	},
-    	"animation-range": {
-    		syntax: "[ <'animation-range-start'> <'animation-range-end'>? ]#"
-    	},
-    	"animation-range-center": {
-    		syntax: "[ normal | [ <length-percentage> | <timeline-range-center-subject> <length-percentage>? ] ]#"
-    	},
-    	"animation-range-end": {
-    		syntax: "[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
-    	},
-    	"animation-range-start": {
-    		syntax: "[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
-    	},
-    	"animation-timeline": {
-    		syntax: "<single-animation-timeline>#"
-    	},
-    	"animation-timing-function": {
-    		syntax: "<easing-function>#"
-    	},
-    	"animation-trigger": {
-    		syntax: "[ none | [ <dashed-ident> <animation-action>+ ]+ ]#"
-    	},
-    	appearance: {
-    		syntax: "none | auto | base | base-select | <compat-auto> | <compat-special>"
-    	},
-    	"aspect-ratio": {
-    		syntax: "auto || <ratio>"
-    	},
-    	"backdrop-filter": {
-    		syntax: "none | <filter-value-list>"
-    	},
-    	"backface-visibility": {
-    		syntax: "visible | hidden"
-    	},
-    	background: {
-    		syntax: "<bg-layer>#? , <final-bg-layer>"
-    	},
-    	"background-attachment": {
-    		syntax: "<attachment>#"
-    	},
-    	"background-blend-mode": {
-    		syntax: "<'mix-blend-mode'>#"
-    	},
-    	"background-clip": {
-    		syntax: "<bg-clip>#"
-    	},
-    	"background-color": {
-    		syntax: "<color>"
-    	},
-    	"background-image": {
-    		syntax: "<bg-image>#"
-    	},
-    	"background-origin": {
-    		syntax: "<visual-box>#"
-    	},
-    	"background-position": {
-    		syntax: "<bg-position>#"
-    	},
-    	"background-position-block": {
-    		syntax: "[ center | [ [ start | end ]? <length-percentage>? ]! ]#"
-    	},
-    	"background-position-inline": {
-    		syntax: "[ center | [ [ start | end ]? <length-percentage>? ]! ]#"
-    	},
-    	"background-position-x": {
-    		syntax: "[ center | [ [ left | right | x-start | x-end ]? <length-percentage>? ]! ]#"
-    	},
-    	"background-position-y": {
-    		syntax: "[ center | [ [ top | bottom | y-start | y-end ]? <length-percentage>? ]! ]#"
-    	},
-    	"background-repeat": {
-    		syntax: "<repeat-style>#"
-    	},
-    	"background-repeat-block": {
-    		syntax: "<repetition>#"
-    	},
-    	"background-repeat-inline": {
-    		syntax: "<repetition>#"
-    	},
-    	"background-repeat-x": {
-    		syntax: "<repetition>#"
-    	},
-    	"background-repeat-y": {
-    		syntax: "<repetition>#"
-    	},
-    	"background-size": {
-    		syntax: "<bg-size>#"
-    	},
-    	"baseline-shift": {
-    		syntax: "<length-percentage> | sub | super | top | center | bottom"
-    	},
-    	"baseline-source": {
-    		syntax: "auto | first | last"
-    	},
-    	behavior: {
-    		syntax: "<url>+"
-    	},
-    	"block-ellipsis": {
-    		syntax: "no-ellipsis | ellipsis | <string>"
-    	},
-    	"block-size": {
-    		syntax: "auto | <box-size> | <anchor-size()>"
-    	},
-    	"block-step": {
-    		syntax: "<'block-step-size'> || <'block-step-insert'> || <'block-step-align'> || <'block-step-round'>"
-    	},
-    	"block-step-align": {
-    		syntax: "auto | center | start | end"
-    	},
-    	"block-step-insert": {
-    		syntax: "margin-box | padding-box | content-box"
-    	},
-    	"block-step-round": {
-    		syntax: "up | down | nearest"
-    	},
-    	"block-step-size": {
-    		syntax: "none | <length [0,∞]>"
-    	},
-    	"bookmark-label": {
-    		syntax: "<content-list>"
-    	},
-    	"bookmark-level": {
-    		syntax: "none | <integer [1,∞]>"
-    	},
-    	"bookmark-state": {
-    		syntax: "open | closed"
-    	},
-    	border: {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"border-block": {
-    		syntax: "<'border-block-start'>"
-    	},
-    	"border-block-clip": {
-    		syntax: "<'border-top-clip'>"
-    	},
-    	"border-block-color": {
-    		syntax: "<'border-top-color'>{1,2}"
-    	},
-    	"border-block-end": {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"border-block-end-clip": {
-    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
-    	},
-    	"border-block-end-color": {
-    		syntax: "<color> | <image-1D>"
-    	},
-    	"border-block-end-radius": {
-    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
-    	},
-    	"border-block-end-style": {
-    		syntax: "<line-style>"
-    	},
-    	"border-block-end-width": {
-    		syntax: "<line-width>"
-    	},
-    	"border-block-start": {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"border-block-start-clip": {
-    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
-    	},
-    	"border-block-start-color": {
-    		syntax: "<color> | <image-1D>"
-    	},
-    	"border-block-start-radius": {
-    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
-    	},
-    	"border-block-start-style": {
-    		syntax: "<line-style>"
-    	},
-    	"border-block-start-width": {
-    		syntax: "<line-width>"
-    	},
-    	"border-block-style": {
-    		syntax: "<'border-top-style'>{1,2}"
-    	},
-    	"border-block-width": {
-    		syntax: "<'border-top-width'>{1,2}"
-    	},
-    	"border-bottom": {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"border-bottom-clip": {
-    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
-    	},
-    	"border-bottom-color": {
-    		syntax: "<color> | <image-1D>"
-    	},
-    	"border-bottom-left-radius": {
-    		syntax: "<border-radius>"
-    	},
-    	"border-bottom-radius": {
-    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
-    	},
-    	"border-bottom-right-radius": {
-    		syntax: "<border-radius>"
-    	},
-    	"border-bottom-style": {
-    		syntax: "<line-style>"
-    	},
-    	"border-bottom-width": {
-    		syntax: "<line-width>"
-    	},
-    	"border-boundary": {
-    		syntax: "none | parent | display"
-    	},
-    	"border-clip": {
-    		syntax: "<'border-top-clip'>"
-    	},
-    	"border-collapse": {
-    		syntax: "separate | collapse"
-    	},
-    	"border-color": {
-    		syntax: "[ <color> | <image-1D> ]{1,4}"
-    	},
-    	"border-end-end-radius": {
-    		syntax: "<border-radius>"
-    	},
-    	"border-end-start-radius": {
-    		syntax: "<border-radius>"
-    	},
-    	"border-image": {
-    		syntax: "<'border-image-source'> || <'border-image-slice'> [ / <'border-image-width'> | / <'border-image-width'>? / <'border-image-outset'> ]? || <'border-image-repeat'>"
-    	},
-    	"border-image-outset": {
-    		syntax: "[ <length [0,∞]> | <number [0,∞]> ]{1,4}"
-    	},
-    	"border-image-repeat": {
-    		syntax: "[ stretch | repeat | round | space ]{1,2}"
-    	},
-    	"border-image-slice": {
-    		syntax: "[<number [0,∞]> | <percentage [0,∞]>]{1,4} && fill?"
-    	},
-    	"border-image-source": {
-    		syntax: "none | <image>"
-    	},
-    	"border-image-width": {
-    		syntax: "[ <length-percentage [0,∞]> | <number [0,∞]> | auto ]{1,4}"
-    	},
-    	"border-inline": {
-    		syntax: "<'border-block-start'>"
-    	},
-    	"border-inline-clip": {
-    		syntax: "<'border-top-clip'>"
-    	},
-    	"border-inline-color": {
-    		syntax: "<'border-top-color'>{1,2}"
-    	},
-    	"border-inline-end": {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"border-inline-end-clip": {
-    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
-    	},
-    	"border-inline-end-color": {
-    		syntax: "<color> | <image-1D>"
-    	},
-    	"border-inline-end-radius": {
-    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
-    	},
-    	"border-inline-end-style": {
-    		syntax: "<line-style>"
-    	},
-    	"border-inline-end-width": {
-    		syntax: "<line-width>"
-    	},
-    	"border-inline-start": {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"border-inline-start-clip": {
-    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
-    	},
-    	"border-inline-start-color": {
-    		syntax: "<color> | <image-1D>"
-    	},
-    	"border-inline-start-radius": {
-    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
-    	},
-    	"border-inline-start-style": {
-    		syntax: "<line-style>"
-    	},
-    	"border-inline-start-width": {
-    		syntax: "<line-width>"
-    	},
-    	"border-inline-style": {
-    		syntax: "<'border-top-style'>{1,2}"
-    	},
-    	"border-inline-width": {
-    		syntax: "<'border-top-width'>{1,2}"
-    	},
-    	"border-left": {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"border-left-clip": {
-    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
-    	},
-    	"border-left-color": {
-    		syntax: "<color> | <image-1D>"
-    	},
-    	"border-left-radius": {
-    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
-    	},
-    	"border-left-style": {
-    		syntax: "<line-style>"
-    	},
-    	"border-left-width": {
-    		syntax: "<line-width>"
-    	},
-    	"border-limit": {
-    		syntax: "all | [ sides | corners ] <length-percentage [0,∞]>? | [ top | right | bottom | left ] <length-percentage [0,∞]>"
-    	},
-    	"border-radius": {
-    		syntax: "<length-percentage [0,∞]>{1,4} [ / <length-percentage [0,∞]>{1,4} ]?"
-    	},
-    	"border-right": {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"border-right-clip": {
-    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
-    	},
-    	"border-right-color": {
-    		syntax: "<color> | <image-1D>"
-    	},
-    	"border-right-radius": {
-    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
-    	},
-    	"border-right-style": {
-    		syntax: "<line-style>"
-    	},
-    	"border-right-width": {
-    		syntax: "<line-width>"
-    	},
-    	"border-shape": {
-    		syntax: "none | [ <basic-shape> <geometry-box>?]{1,2}"
-    	},
-    	"border-spacing": {
-    		syntax: "<length [0,∞]>{1,2}"
-    	},
-    	"border-start-end-radius": {
-    		syntax: "<border-radius>"
-    	},
-    	"border-start-start-radius": {
-    		syntax: "<border-radius>"
-    	},
-    	"border-style": {
-    		syntax: "<'border-top-style'>{1,4}"
-    	},
-    	"border-top": {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"border-top-clip": {
-    		syntax: "none | [ <length-percentage [0,∞]> | <flex> ]+"
-    	},
-    	"border-top-color": {
-    		syntax: "<color> | <image-1D>"
-    	},
-    	"border-top-left-radius": {
-    		syntax: "<border-radius>"
-    	},
-    	"border-top-radius": {
-    		syntax: "<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?"
-    	},
-    	"border-top-right-radius": {
-    		syntax: "<border-radius>"
-    	},
-    	"border-top-style": {
-    		syntax: "<line-style>"
-    	},
-    	"border-top-width": {
-    		syntax: "<line-width>"
-    	},
-    	"border-width": {
-    		syntax: "<'border-top-width'>{1,4}"
-    	},
-    	bottom: {
-    		syntax: "auto | <length-percentage> | <anchor()> | <anchor-size()>"
-    	},
-    	"box-align": {
-    		syntax: "start | center | end | baseline | stretch"
-    	},
-    	"box-decoration-break": {
-    		syntax: "slice | clone"
-    	},
-    	"box-direction": {
-    		syntax: "normal | reverse | inherit"
-    	},
-    	"box-flex": {
-    		syntax: "<number>"
-    	},
-    	"box-flex-group": {
-    		syntax: "<integer>"
-    	},
-    	"box-lines": {
-    		syntax: "single | multiple"
-    	},
-    	"box-ordinal-group": {
-    		syntax: "<integer>"
-    	},
-    	"box-orient": {
-    		syntax: "horizontal | vertical | inline-axis | block-axis | inherit"
-    	},
-    	"box-pack": {
-    		syntax: "start | center | end | justify"
-    	},
-    	"box-shadow": {
-    		syntax: "<spread-shadow>#"
-    	},
-    	"box-shadow-blur": {
-    		syntax: "<length [0,∞]>#"
-    	},
-    	"box-shadow-color": {
-    		syntax: "<color>#"
-    	},
-    	"box-shadow-offset": {
-    		syntax: "[ none | <length>{1,2} ]#"
-    	},
-    	"box-shadow-position": {
-    		syntax: "[ outset | inset ]#"
-    	},
-    	"box-shadow-spread": {
-    		syntax: "<length>#"
-    	},
-    	"box-sizing": {
-    		syntax: "content-box | border-box"
-    	},
-    	"box-snap": {
-    		syntax: "none | block-start | block-end | center | baseline | last-baseline"
-    	},
-    	"break-after": {
-    		syntax: "auto | avoid | always | all | avoid-page | page | left | right | recto | verso | avoid-column | column | avoid-region | region"
-    	},
-    	"break-before": {
-    		syntax: "auto | avoid | always | all | avoid-page | page | left | right | recto | verso | avoid-column | column | avoid-region | region"
-    	},
-    	"break-inside": {
-    		syntax: "auto | avoid | avoid-page | avoid-column | avoid-region"
-    	},
-    	"caption-side": {
-    		syntax: "top | bottom"
-    	},
-    	caret: {
-    		syntax: "<'caret-color'> || <'caret-animation'> || <'caret-shape'>"
-    	},
-    	"caret-animation": {
-    		syntax: "auto | manual"
-    	},
-    	"caret-color": {
-    		syntax: "auto | <color> [auto | <color>]?"
-    	},
-    	"caret-shape": {
-    		syntax: "auto | bar | block | underscore"
-    	},
-    	clear: {
-    		syntax: "inline-start | inline-end | block-start | block-end | left | right | top | bottom | both-inline | both-block | both | none"
-    	},
-    	clip: {
-    		syntax: "rect( <top>, <right>, <bottom>, <left> ) | auto | rect( <top> <right> <bottom> <left> )"
-    	},
-    	"clip-path": {
-    		syntax: "<clip-source> | [ <basic-shape> || <geometry-box> ] | none"
-    	},
-    	"clip-rule": {
-    		syntax: "nonzero | evenodd"
-    	},
-    	color: {
-    		syntax: "<color>"
-    	},
-    	"color-adjust": {
-    		syntax: "<'print-color-adjust'>"
-    	},
-    	"color-interpolation": {
-    		syntax: "auto | sRGB | linearRGB | <color-interpolation-method>"
-    	},
-    	"color-interpolation-filters": {
-    		syntax: "auto | sRGB | linearRGB"
-    	},
-    	"color-scheme": {
-    		syntax: "normal | [ light | dark | <custom-ident> ]+ && only?"
-    	},
-    	"column-count": {
-    		syntax: "auto | <integer [1,∞]>"
-    	},
-    	"column-fill": {
-    		syntax: "auto | balance | balance-all"
-    	},
-    	"column-gap": {
-    		syntax: "normal | <length-percentage [0,∞]> | <line-width>"
-    	},
-    	"column-height": {
-    		syntax: "auto | <length [0,∞]>"
-    	},
-    	"column-rule": {
-    		syntax: "<gap-rule-list> | <gap-auto-rule-list>"
-    	},
-    	"column-rule-break": {
-    		syntax: "none | normal | intersection"
-    	},
-    	"column-rule-color": {
-    		syntax: "<line-color-list> | <auto-line-color-list>"
-    	},
-    	"column-rule-inset": {
-    		syntax: "<'column-rule-inset-cap'> [ / <'column-rule-inset-junction'> ]?"
-    	},
-    	"column-rule-inset-cap": {
-    		syntax: "<inset-value> <inset-value>?"
-    	},
-    	"column-rule-inset-cap-end": {
-    		syntax: "<inset-value>"
-    	},
-    	"column-rule-inset-cap-start": {
-    		syntax: "<inset-value>"
-    	},
-    	"column-rule-inset-end": {
-    		syntax: "<inset-value>"
-    	},
-    	"column-rule-inset-junction": {
-    		syntax: "<inset-value> <inset-value>?"
-    	},
-    	"column-rule-inset-junction-end": {
-    		syntax: "<inset-value>"
-    	},
-    	"column-rule-inset-junction-start": {
-    		syntax: "<inset-value>"
-    	},
-    	"column-rule-inset-start": {
-    		syntax: "<inset-value>"
-    	},
-    	"column-rule-style": {
-    		syntax: "<line-style-list> | <auto-line-style-list>"
-    	},
-    	"column-rule-visibility-items": {
-    		syntax: "all | around | between | normal"
-    	},
-    	"column-rule-width": {
-    		syntax: "<line-width-list> | <auto-line-width-list>"
-    	},
-    	"column-span": {
-    		syntax: "none | <integer [1,∞]> | all | auto"
-    	},
-    	"column-width": {
-    		syntax: "auto | <box-size> | auto | <box-size>"
-    	},
-    	"column-wrap": {
-    		syntax: "auto | nowrap | wrap"
-    	},
-    	columns: {
-    		syntax: "[ <'column-width'> || <'column-count'> ] [ / <'column-height'> ]?"
-    	},
-    	composes: {
-    		syntax: "<composes-selector>#"
-    	},
-    	contain: {
-    		syntax: "none | strict | content | [ [size | inline-size] || layout || style || paint ]"
-    	},
-    	"contain-intrinsic-block-size": {
-    		syntax: "auto? [ none | <length [0,∞]> ]"
-    	},
-    	"contain-intrinsic-height": {
-    		syntax: "auto? [ none | <length [0,∞]> ]"
-    	},
-    	"contain-intrinsic-inline-size": {
-    		syntax: "auto? [ none | <length [0,∞]> ]"
-    	},
-    	"contain-intrinsic-size": {
-    		syntax: "[ auto? [ none | <length [0,∞]> ] ]{1,2}"
-    	},
-    	"contain-intrinsic-width": {
-    		syntax: "auto? [ none | <length [0,∞]> ]"
-    	},
-    	container: {
-    		syntax: "<'container-name'> [ / <'container-type'> ]?"
-    	},
-    	"container-name": {
-    		syntax: "none | <custom-ident>+"
-    	},
-    	"container-type": {
-    		syntax: "normal | [ [ size | inline-size ] || scroll-state ]"
-    	},
-    	content: {
-    		syntax: "normal | none | [ <content-replacement> | <content-list> ] [/ <alt-text> ]? | <element()>"
-    	},
-    	"content-visibility": {
-    		syntax: "visible | auto | hidden"
-    	},
-    	"continue": {
-    		syntax: "normal | discard | collapse | -webkit-legacy | overflow | paginate | fragments"
-    	},
-    	"copy-into": {
-    		syntax: "none | [ [ <custom-ident> <content-level>] [, <custom-ident> <content-level>]* ]?"
-    	},
-    	corner: {
-    		syntax: "<'corner-shape'> || <'border-radius'>"
-    	},
-    	"corner-block-end": {
-    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
-    	},
-    	"corner-block-end-shape": {
-    		syntax: "<'corner-top-left-shape'>{1,2}"
-    	},
-    	"corner-block-start": {
-    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
-    	},
-    	"corner-block-start-shape": {
-    		syntax: "<'corner-top-left-shape'>{1,2}"
-    	},
-    	"corner-bottom": {
-    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
-    	},
-    	"corner-bottom-left": {
-    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
-    	},
-    	"corner-bottom-left-shape": {
-    		syntax: "<corner-shape-value>"
-    	},
-    	"corner-bottom-right": {
-    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
-    	},
-    	"corner-bottom-right-shape": {
-    		syntax: "<corner-shape-value>"
-    	},
-    	"corner-bottom-shape": {
-    		syntax: "<'corner-top-left-shape'>{1,2}"
-    	},
-    	"corner-end-end": {
-    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
-    	},
-    	"corner-end-end-shape": {
-    		syntax: "<corner-shape-value>"
-    	},
-    	"corner-end-start": {
-    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
-    	},
-    	"corner-end-start-shape": {
-    		syntax: "<corner-shape-value>"
-    	},
-    	"corner-inline-end": {
-    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
-    	},
-    	"corner-inline-end-shape": {
-    		syntax: "<'corner-top-left-shape'>{1,2}"
-    	},
-    	"corner-inline-start": {
-    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
-    	},
-    	"corner-inline-start-shape": {
-    		syntax: "<'corner-top-left-shape'>{1,2}"
-    	},
-    	"corner-left": {
-    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
-    	},
-    	"corner-left-shape": {
-    		syntax: "<'corner-top-left-shape'>{1,2}"
-    	},
-    	"corner-right": {
-    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
-    	},
-    	"corner-right-shape": {
-    		syntax: "<'corner-top-left-shape'>{1,2}"
-    	},
-    	"corner-shape": {
-    		syntax: "<'corner-top-left-shape'>{1,4}"
-    	},
-    	"corner-start-end": {
-    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
-    	},
-    	"corner-start-end-shape": {
-    		syntax: "<corner-shape-value>"
-    	},
-    	"corner-start-start": {
-    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
-    	},
-    	"corner-start-start-shape": {
-    		syntax: "<corner-shape-value>"
-    	},
-    	"corner-top": {
-    		syntax: "<'corner-top-shape'> || <'border-top-radius'>"
-    	},
-    	"corner-top-left": {
-    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
-    	},
-    	"corner-top-left-shape": {
-    		syntax: "<corner-shape-value>"
-    	},
-    	"corner-top-right": {
-    		syntax: "<'corner-top-left-shape'> || <'border-top-left-radius'>"
-    	},
-    	"corner-top-right-shape": {
-    		syntax: "<corner-shape-value>"
-    	},
-    	"corner-top-shape": {
-    		syntax: "<'corner-top-left-shape'>{1,2}"
-    	},
-    	"counter-increment": {
-    		syntax: "[ <counter-name> <integer>? ]+ | none"
-    	},
-    	"counter-reset": {
-    		syntax: "[ <counter-name> <integer>? | <reversed-counter-name> <integer>? ]+ | none"
-    	},
-    	"counter-set": {
-    		syntax: "[ <counter-name> <integer>? ]+ | none"
-    	},
-    	cue: {
-    		syntax: "<'cue-before'> <'cue-after'>?"
-    	},
-    	"cue-after": {
-    		syntax: "<url> <decibel>? | none"
-    	},
-    	"cue-before": {
-    		syntax: "<url> <decibel>? | none"
-    	},
-    	cursor: {
-    		syntax: "[<cursor-image>,]* <cursor-predefined>"
-    	},
-    	cx: {
-    		syntax: "<length-percentage>"
-    	},
-    	cy: {
-    		syntax: "<length-percentage>"
-    	},
-    	d: {
-    		syntax: "none | <string>"
-    	},
-    	direction: {
-    		syntax: "ltr | rtl"
-    	},
-    	display: {
-    		syntax: "[ <display-outside> || <display-inside> ] | <display-listitem> | <display-internal> | <display-box> | <display-legacy> | grid-lanes | inline-grid-lanes | <display-outside> || [ <display-inside> | math ] | <-non-standard-display>"
-    	},
-    	"display-visibility": {
-    		syntax: "normal | none"
-    	},
-    	"dominant-baseline": {
-    		syntax: "auto | <baseline-metric>"
-    	},
-    	"dynamic-range-limit": {
-    		syntax: "standard | no-limit | constrained | <dynamic-range-limit-mix()>"
-    	},
-    	"empty-cells": {
-    		syntax: "show | hide"
-    	},
-    	environment: {
-    		syntax: "auto | none | [ <dashed-ident> || <'environment-intensity'> || <'environment-rotate'> ]#"
-    	},
-    	"environment-intensity": {
-    		syntax: "<number [0,∞]>#"
-    	},
-    	"environment-map": {
-    		syntax: "auto | none | <dashed-ident>#"
-    	},
-    	"environment-rotate": {
-    		syntax: "[ <angle> && [ x | y | z | <number>{3} ]? ]#"
-    	},
-    	"event-trigger": {
-    		syntax: "none | [ <'event-trigger-name'> <'event-trigger-source'> ]#"
-    	},
-    	"event-trigger-name": {
-    		syntax: "none | <dashed-ident>#"
-    	},
-    	"event-trigger-source": {
-    		syntax: "[ none | <event-function>+ [ / <event-function>+ ]? ]#"
-    	},
-    	"field-sizing": {
-    		syntax: "fixed | content"
-    	},
-    	fill: {
-    		syntax: "<paint>"
-    	},
-    	"fill-break": {
-    		syntax: "bounding-box | slice | clone"
-    	},
-    	"fill-color": {
-    		syntax: "<color>"
-    	},
-    	"fill-image": {
-    		syntax: "<paint>#"
-    	},
-    	"fill-opacity": {
-    		syntax: "<'opacity'>"
-    	},
-    	"fill-origin": {
-    		syntax: "match-parent | fill-box | stroke-box | content-box | padding-box | border-box"
-    	},
-    	"fill-position": {
-    		syntax: "<position>#"
-    	},
-    	"fill-repeat": {
-    		syntax: "<repeat-style>#"
-    	},
-    	"fill-rule": {
-    		syntax: "nonzero | evenodd"
-    	},
-    	"fill-size": {
-    		syntax: "<bg-size>#"
-    	},
-    	filter: {
-    		syntax: "none | <filter-value-list> | <-ms-filter-function-list>"
-    	},
-    	"fit-tolerance": {
-    		syntax: "normal | <length-percentage [0,∞]> | infinite"
-    	},
-    	flex: {
-    		syntax: "none | [ <'flex-grow'> <'flex-shrink'>? || <'flex-basis'> ]"
-    	},
-    	"flex-basis": {
-    		syntax: "content | <'width'>"
-    	},
-    	"flex-direction": {
-    		syntax: "row | row-reverse | column | column-reverse"
-    	},
-    	"flex-flow": {
-    		syntax: "<'flex-direction'> || <'flex-wrap'>"
-    	},
-    	"flex-grow": {
-    		syntax: "<number [0,∞]>"
-    	},
-    	"flex-line-count": {
-    		syntax: "<integer [1,∞]>"
-    	},
-    	"flex-shrink": {
-    		syntax: "<number [0,∞]>"
-    	},
-    	"flex-wrap": {
-    		syntax: "nowrap | [ wrap | wrap-reverse ] || balance"
-    	},
-    	float: {
-    		syntax: "block-start | block-end | inline-start | inline-end | snap-block | <snap-block()> | snap-inline | <snap-inline()> | left | right | top | bottom | none | footnote"
-    	},
-    	"float-defer": {
-    		syntax: "<integer> | last | none"
-    	},
-    	"float-offset": {
-    		syntax: "<length-percentage>"
-    	},
-    	"float-reference": {
-    		syntax: "inline | column | region | page"
-    	},
-    	"flood-color": {
-    		syntax: "<color>"
-    	},
-    	"flood-opacity": {
-    		syntax: "<'opacity'>"
-    	},
-    	"flow-from": {
-    		syntax: "<custom-ident> | none"
-    	},
-    	"flow-into": {
-    		syntax: "none | <custom-ident> [element | content]?"
-    	},
-    	font: {
-    		syntax: "[ [ <'font-style'> || <font-variant-css2> || <'font-weight'> || <font-width-css3> ]? <'font-size'> [ / <'line-height'> ]? <'font-family'># ] | <system-font-family-name> | [ <'font-size'> [ / <'line-height'> ]? <'font-family'># ]"
-    	},
-    	"font-family": {
-    		syntax: "[ <font-family-name> | <generic-font-family> ]#"
-    	},
-    	"font-feature-settings": {
-    		syntax: "normal | <feature-tag-value>#"
-    	},
-    	"font-kerning": {
-    		syntax: "auto | normal | none"
-    	},
-    	"font-language-override": {
-    		syntax: "normal | <string>"
-    	},
-    	"font-optical-sizing": {
-    		syntax: "auto | none"
-    	},
-    	"font-palette": {
-    		syntax: "normal | light | dark | <palette-identifier> | <palette-mix()>"
-    	},
-    	"font-size": {
-    		syntax: "<absolute-size> | <relative-size> | <length-percentage [0,∞]> | math"
-    	},
-    	"font-size-adjust": {
-    		syntax: "none | [ ex-height | cap-height | ch-width | ic-width | ic-height ]? [ from-font | <number [0,∞]> ]"
-    	},
-    	"font-smooth": {
-    		syntax: "auto | never | always | <absolute-size> | <length>"
-    	},
-    	"font-style": {
-    		syntax: "normal | italic | left | right | oblique <angle [-90deg,90deg]>?"
-    	},
-    	"font-synthesis": {
-    		syntax: "none | [ weight || [ style | oblique-only ] || small-caps || position ]"
-    	},
-    	"font-synthesis-position": {
-    		syntax: "auto | none"
-    	},
-    	"font-synthesis-small-caps": {
-    		syntax: "auto | none"
-    	},
-    	"font-synthesis-style": {
-    		syntax: "auto | none | oblique-only"
-    	},
-    	"font-synthesis-weight": {
-    		syntax: "auto | none"
-    	},
-    	"font-variant": {
-    		syntax: "normal | none | [ [ <common-lig-values> || <discretionary-lig-values> || <historical-lig-values> || <contextual-alt-values> ] || [ small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps ] || [ stylistic(<font-feature-value-name>) || historical-forms || styleset(<font-feature-value-name>#) || character-variant(<font-feature-value-name>#) || swash(<font-feature-value-name>) || ornaments(<font-feature-value-name>) || annotation(<font-feature-value-name>) ] || [ <numeric-figure-values> || <numeric-spacing-values> || <numeric-fraction-values> || ordinal || slashed-zero ] || [ <east-asian-variant-values> || <east-asian-width-values> || ruby ] || [ sub | super ] || [ text | emoji | unicode ] ]"
-    	},
-    	"font-variant-alternates": {
-    		syntax: "normal | [ stylistic(<font-feature-value-name>) || historical-forms || styleset(<font-feature-value-name>#) || character-variant(<font-feature-value-name>#) || swash(<font-feature-value-name>) || ornaments(<font-feature-value-name>) || annotation(<font-feature-value-name>) ]"
-    	},
-    	"font-variant-caps": {
-    		syntax: "normal | small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps"
-    	},
-    	"font-variant-east-asian": {
-    		syntax: "normal | [ <east-asian-variant-values> || <east-asian-width-values> || ruby ]"
-    	},
-    	"font-variant-emoji": {
-    		syntax: "normal | text | emoji | unicode"
-    	},
-    	"font-variant-ligatures": {
-    		syntax: "normal | none | [ <common-lig-values> || <discretionary-lig-values> || <historical-lig-values> || <contextual-alt-values> ]"
-    	},
-    	"font-variant-numeric": {
-    		syntax: "normal | [ <numeric-figure-values> || <numeric-spacing-values> || <numeric-fraction-values> || ordinal || slashed-zero ]"
-    	},
-    	"font-variant-position": {
-    		syntax: "normal | sub | super"
-    	},
-    	"font-variation-settings": {
-    		syntax: "normal | [ <opentype-tag> <number> ]#"
-    	},
-    	"font-weight": {
-    		syntax: "<font-weight-absolute> | bolder | lighter"
-    	},
-    	"font-width": {
-    		syntax: "normal | <percentage [0,∞]> | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded"
-    	},
-    	"footnote-display": {
-    		syntax: "block | inline | compact"
-    	},
-    	"footnote-policy": {
-    		syntax: "auto | line | block"
-    	},
-    	"forced-color-adjust": {
-    		syntax: "auto | none | preserve-parent-color"
-    	},
-    	"frame-sizing": {
-    		syntax: "auto | content-width | content-height | content-block-size | content-inline-size"
-    	},
-    	"front-limit": {
-    		syntax: "<length [0,∞]> | max"
-    	},
-    	gap: {
-    		syntax: "<'row-gap'> <'column-gap'>?"
-    	},
-    	"glyph-orientation-horizontal": {
-    		syntax: "<angle>"
-    	},
-    	"glyph-orientation-vertical": {
-    		syntax: "auto | 0deg | 90deg | 0 | 90"
-    	},
-    	grid: {
-    		syntax: "<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>? | [ auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>"
-    	},
-    	"grid-area": {
-    		syntax: "<grid-line> [ / <grid-line> ]{0,3}"
-    	},
-    	"grid-auto-columns": {
-    		syntax: "<track-size>+"
-    	},
-    	"grid-auto-flow": {
-    		syntax: "[ row | column ] || dense"
-    	},
-    	"grid-auto-rows": {
-    		syntax: "<track-size>+"
-    	},
-    	"grid-column": {
-    		syntax: "<grid-line> [ / <grid-line> ]?"
-    	},
-    	"grid-column-end": {
-    		syntax: "<grid-line>"
-    	},
-    	"grid-column-start": {
-    		syntax: "<grid-line>"
-    	},
-    	"grid-row": {
-    		syntax: "<grid-line> [ / <grid-line> ]?"
-    	},
-    	"grid-row-end": {
-    		syntax: "<grid-line>"
-    	},
-    	"grid-row-start": {
-    		syntax: "<grid-line>"
-    	},
-    	"grid-template": {
-    		syntax: "none | [ <'grid-template-rows'> / <'grid-template-columns'> ] | [ <line-names>? <string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?"
-    	},
-    	"grid-template-areas": {
-    		syntax: "none | <string>+"
-    	},
-    	"grid-template-columns": {
-    		syntax: "none | <track-list> | <auto-track-list> | subgrid <line-name-list>?"
-    	},
-    	"grid-template-rows": {
-    		syntax: "none | <track-list> | <auto-track-list> | subgrid <line-name-list>?"
-    	},
-    	"hanging-punctuation": {
-    		syntax: "none | [ first || [ force-end | allow-end ] || last ]"
-    	},
-    	height: {
-    		syntax: "auto | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
-    	},
-    	"hyphenate-character": {
-    		syntax: "auto | <string>"
-    	},
-    	"hyphenate-limit-chars": {
-    		syntax: "[ auto | <integer [0,∞]> ]{1,3}"
-    	},
-    	"hyphenate-limit-last": {
-    		syntax: "none | always | column | page | spread"
-    	},
-    	"hyphenate-limit-lines": {
-    		syntax: "no-limit | <integer [0,∞]>"
-    	},
-    	"hyphenate-limit-zone": {
-    		syntax: "<length-percentage>"
-    	},
-    	hyphens: {
-    		syntax: "none | manual | auto"
-    	},
-    	"image-animation": {
-    		syntax: "normal | paused | stopped | running"
-    	},
-    	"image-orientation": {
-    		syntax: "from-image | none | [ <angle> || flip ]"
-    	},
-    	"image-rendering": {
-    		syntax: "auto | smooth | high-quality | pixelated | crisp-edges | optimizeSpeed | optimizeQuality | <-non-standard-image-rendering>"
-    	},
-    	"image-resolution": {
-    		syntax: "[ from-image || <resolution> ] && snap?"
-    	},
-    	"ime-mode": {
-    		syntax: "auto | normal | active | inactive | disabled"
-    	},
-    	"initial-letter": {
-    		syntax: "normal | <number [1,∞]> <integer [1,∞]> | <number [1,∞]> && [ drop | raise ]?"
-    	},
-    	"initial-letter-align": {
-    		syntax: "[ border-box? [ alphabetic | ideographic | hanging | leading ]? ]!"
-    	},
-    	"initial-letter-wrap": {
-    		syntax: "none | first | all | grid | <length-percentage>"
-    	},
-    	"inline-size": {
-    		syntax: "auto | <box-size> | <anchor-size()>"
-    	},
-    	"inline-sizing": {
-    		syntax: "normal | stretch"
-    	},
-    	"input-security": {
-    		syntax: "auto | none"
-    	},
-    	inset: {
-    		syntax: "<'top'>{1,4} | <'top'>{1,4} / <'inset-back'> <'inset-front'>?"
-    	},
-    	"inset-back": {
-    		syntax: "<'top'>"
-    	},
-    	"inset-block": {
-    		syntax: "<'top'>{1,2}"
-    	},
-    	"inset-block-end": {
-    		syntax: "auto | <length-percentage>"
-    	},
-    	"inset-block-start": {
-    		syntax: "auto | <length-percentage>"
-    	},
-    	"inset-bottom": {
-    		syntax: "<'top'>"
-    	},
-    	"inset-front": {
-    		syntax: "<'top'>"
-    	},
-    	"inset-inline": {
-    		syntax: "<'top'>{1,2}"
-    	},
-    	"inset-inline-end": {
-    		syntax: "auto | <length-percentage>"
-    	},
-    	"inset-inline-start": {
-    		syntax: "auto | <length-percentage>"
-    	},
-    	"inset-left": {
-    		syntax: "<'top'>"
-    	},
-    	"inset-right": {
-    		syntax: "<'top'>"
-    	},
-    	"inset-top": {
-    		syntax: "<'top'>"
-    	},
-    	interactivity: {
-    		syntax: "auto | inert"
-    	},
-    	"interest-delay": {
-    		syntax: "<'interest-delay-start'>{1,2}"
-    	},
-    	"interest-delay-end": {
-    		syntax: "normal | <time>"
-    	},
-    	"interest-delay-start": {
-    		syntax: "normal | <time>"
-    	},
-    	"interpolate-size": {
-    		syntax: "numeric-only | allow-keywords"
-    	},
-    	isolation: {
-    		syntax: "<isolation-mode>"
-    	},
-    	"justify-content": {
-    		syntax: "normal | <content-distribution> | <overflow-position>? [ <content-position> | left | right ]"
-    	},
-    	"justify-items": {
-    		syntax: "normal | stretch | <baseline-position> | <overflow-position>? [ <self-position> | left | right ] | legacy | legacy && [ left | right | center ] | anchor-origin"
-    	},
-    	"justify-self": {
-    		syntax: "auto | <overflow-position>? [ normal | <self-position> | left | right ] | stretch | <baseline-position> | anchor-origin | anchor-center"
-    	},
-    	"justify-tracks": {
-    		syntax: "[ normal | <content-distribution> | <overflow-position>? [ <content-position> | left | right ] ]#"
-    	},
-    	kerning: {
-    		syntax: "auto | <svg-length>"
-    	},
-    	left: {
-    		syntax: "auto | <length-percentage> | <anchor()> | <anchor-size()>"
-    	},
-    	"letter-spacing": {
-    		syntax: "normal | <length-percentage>"
-    	},
-    	"lighting-color": {
-    		syntax: "<color>"
-    	},
-    	"line-break": {
-    		syntax: "auto | loose | normal | strict | anywhere"
-    	},
-    	"line-clamp": {
-    		syntax: "none | [<integer [1,∞]> || auto || <'block-ellipsis'>] -webkit-legacy?"
-    	},
-    	"line-fit-edge": {
-    		syntax: "leading | <text-edge>"
-    	},
-    	"line-grid": {
-    		syntax: "match-parent | create"
-    	},
-    	"line-height": {
-    		syntax: "normal | <number [0,∞]> | <length-percentage [0,∞]>"
-    	},
-    	"line-height-step": {
-    		syntax: "<length [0,∞]>"
-    	},
-    	"line-padding": {
-    		syntax: "<length>"
-    	},
-    	"line-snap": {
-    		syntax: "none | baseline | contain"
-    	},
-    	"link-parameters": {
-    		syntax: "none | <param()>#"
-    	},
-    	"list-style": {
-    		syntax: "<'list-style-position'> || <'list-style-image'> || <'list-style-type'>"
-    	},
-    	"list-style-image": {
-    		syntax: "<image> | none"
-    	},
-    	"list-style-position": {
-    		syntax: "inside | outside"
-    	},
-    	"list-style-type": {
-    		syntax: "<counter-style> | <string> | none"
-    	},
-    	margin: {
-    		syntax: "<'margin-top'>{1,4}"
-    	},
-    	"margin-block": {
-    		syntax: "<'margin-top'>{1,2}"
-    	},
-    	"margin-block-end": {
-    		syntax: "<'margin-top'>"
-    	},
-    	"margin-block-start": {
-    		syntax: "<'margin-top'>"
-    	},
-    	"margin-bottom": {
-    		syntax: "<length-percentage> | auto | <anchor-size()>"
-    	},
-    	"margin-break": {
-    		syntax: "auto | keep | discard"
-    	},
-    	"margin-inline": {
-    		syntax: "<'margin-top'>{1,2}"
-    	},
-    	"margin-inline-end": {
-    		syntax: "<'margin-top'>"
-    	},
-    	"margin-inline-start": {
-    		syntax: "<'margin-top'>"
-    	},
-    	"margin-left": {
-    		syntax: "<length-percentage> | auto | <anchor-size()>"
-    	},
-    	"margin-right": {
-    		syntax: "<length-percentage> | auto | <anchor-size()>"
-    	},
-    	"margin-top": {
-    		syntax: "<length-percentage> | auto | <anchor-size()>"
-    	},
-    	"margin-trim": {
-    		syntax: "none | block | [ block-start || block-end ]"
-    	},
-    	marker: {
-    		syntax: "none | <marker-ref>"
-    	},
-    	"marker-end": {
-    		syntax: "none | <marker-ref>"
-    	},
-    	"marker-mid": {
-    		syntax: "none | <marker-ref>"
-    	},
-    	"marker-side": {
-    		syntax: "match-self | match-parent"
-    	},
-    	"marker-start": {
-    		syntax: "none | <marker-ref>"
-    	},
-    	mask: {
-    		syntax: "<mask-layer>#"
-    	},
-    	"mask-border": {
-    		syntax: "<'mask-border-source'> || <'mask-border-slice'> [ / <'mask-border-width'>? [ / <'mask-border-outset'> ]? ]? || <'mask-border-repeat'> || <'mask-border-mode'>"
-    	},
-    	"mask-border-mode": {
-    		syntax: "luminance | alpha"
-    	},
-    	"mask-border-outset": {
-    		syntax: "<'border-image-outset'>"
-    	},
-    	"mask-border-repeat": {
-    		syntax: "<'border-image-repeat'>"
-    	},
-    	"mask-border-slice": {
-    		syntax: "<'border-image-slice'>"
-    	},
-    	"mask-border-source": {
-    		syntax: "<'border-image-source'>"
-    	},
-    	"mask-border-width": {
-    		syntax: "<'border-image-width'>"
-    	},
-    	"mask-clip": {
-    		syntax: "[ <coord-box> | no-clip ]#"
-    	},
-    	"mask-composite": {
-    		syntax: "<compositing-operator>#"
-    	},
-    	"mask-image": {
-    		syntax: "<mask-reference>#"
-    	},
-    	"mask-mode": {
-    		syntax: "<masking-mode>#"
-    	},
-    	"mask-origin": {
-    		syntax: "<coord-box>#"
-    	},
-    	"mask-position": {
-    		syntax: "<position>#"
-    	},
-    	"mask-repeat": {
-    		syntax: "<repeat-style>#"
-    	},
-    	"mask-size": {
-    		syntax: "<bg-size>#"
-    	},
-    	"mask-type": {
-    		syntax: "luminance | alpha"
-    	},
-    	"masonry-auto-flow": {
-    		syntax: "[ pack | next ] || [ definite-first | ordered ]"
-    	},
-    	"math-depth": {
-    		syntax: "auto-add | add(<integer>) | <integer>"
-    	},
-    	"math-shift": {
-    		syntax: "normal | compact"
-    	},
-    	"math-style": {
-    		syntax: "normal | compact"
-    	},
-    	"max-block-size": {
-    		syntax: "none | <box-size> | <anchor-size()>"
-    	},
-    	"max-height": {
-    		syntax: "none | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
-    	},
-    	"max-inline-size": {
-    		syntax: "none | <box-size> | <anchor-size()>"
-    	},
-    	"max-lines": {
-    		syntax: "<integer [1,∞]> || auto"
-    	},
-    	"max-size": {
-    		syntax: "<'max-width'> <'max-height'>?"
-    	},
-    	"max-width": {
-    		syntax: "none | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
-    	},
-    	"min-block-size": {
-    		syntax: "auto | <box-size> | <anchor-size()>"
-    	},
-    	"min-height": {
-    		syntax: "auto | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
-    	},
-    	"min-inline-size": {
-    		syntax: "auto | <box-size> | <anchor-size()>"
-    	},
-    	"min-intrinsic-sizing": {
-    		syntax: "legacy | zero-if-scroll || zero-if-extrinsic"
-    	},
-    	"min-size": {
-    		syntax: "<'min-width'> <'min-height'>?"
-    	},
-    	"min-width": {
-    		syntax: "auto | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
-    	},
-    	"mix-blend-mode": {
-    		syntax: "<blend-mode> | plus-lighter"
-    	},
-    	"nav-down": {
-    		syntax: "auto | <id> [ current | root | <target-name> ]?"
-    	},
-    	"nav-left": {
-    		syntax: "auto | <id> [ current | root | <target-name> ]?"
-    	},
-    	"nav-right": {
-    		syntax: "auto | <id> [ current | root | <target-name> ]?"
-    	},
-    	"nav-up": {
-    		syntax: "auto | <id> [ current | root | <target-name> ]?"
-    	},
-    	"object-fit": {
-    		syntax: "fill | none | [contain | cover] || scale-down"
-    	},
-    	"object-position": {
-    		syntax: "<position>"
-    	},
-    	"object-view-box": {
-    		syntax: "none | <basic-shape-rect>"
-    	},
-    	offset: {
-    		syntax: "[ <'offset-position'>? [ <'offset-path'> [ <'offset-distance'> || <'offset-rotate'> ]? ]? ]! [ / <'offset-anchor'> ]?"
-    	},
-    	"offset-anchor": {
-    		syntax: "auto | <position>"
-    	},
-    	"offset-distance": {
-    		syntax: "<length-percentage>"
-    	},
-    	"offset-path": {
-    		syntax: "none | <offset-path> || <coord-box>"
-    	},
-    	"offset-position": {
-    		syntax: "normal | auto | <position>"
-    	},
-    	"offset-rotate": {
-    		syntax: "[ auto | reverse ] || <angle>"
-    	},
-    	opacity: {
-    		syntax: "<opacity-value>"
-    	},
-    	order: {
-    		syntax: "<integer>"
-    	},
-    	orphans: {
-    		syntax: "<integer [1,∞]>"
-    	},
-    	outline: {
-    		syntax: "<'outline-width'> || <'outline-style'> || <'outline-color'>"
-    	},
-    	"outline-color": {
-    		syntax: "auto | <'border-top-color'>"
-    	},
-    	"outline-offset": {
-    		syntax: "<length> | inset"
-    	},
-    	"outline-style": {
-    		syntax: "auto | <outline-line-style>"
-    	},
-    	"outline-width": {
-    		syntax: "<line-width>"
-    	},
-    	overflow: {
-    		syntax: "<'overflow-block'>{1,2} | <-non-standard-overflow>"
-    	},
-    	"overflow-anchor": {
-    		syntax: "auto | none"
-    	},
-    	"overflow-block": {
-    		syntax: "visible | hidden | clip | scroll | auto | <-non-standard-overflow>"
-    	},
-    	"overflow-clip-box": {
-    		syntax: "padding-box | content-box"
-    	},
-    	"overflow-clip-margin": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-block": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-block-end": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-block-start": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-bottom": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-inline": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-inline-end": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-inline-start": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-left": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-right": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-clip-margin-top": {
-    		syntax: "<visual-box> || <length>"
-    	},
-    	"overflow-inline": {
-    		syntax: "visible | hidden | clip | scroll | auto | <-non-standard-overflow>"
-    	},
-    	"overflow-wrap": {
-    		syntax: "normal | break-word | anywhere"
-    	},
-    	"overflow-x": {
-    		syntax: "visible | hidden | clip | scroll | auto | <-non-standard-overflow>"
-    	},
-    	"overflow-y": {
-    		syntax: "visible | hidden | clip | scroll | auto | <-non-standard-overflow>"
-    	},
-    	overlay: {
-    		syntax: "none | auto"
-    	},
-    	"overscroll-behavior": {
-    		syntax: "[ contain | none | auto | chain ]{1,2}"
-    	},
-    	"overscroll-behavior-block": {
-    		syntax: "contain | none | auto | chain"
-    	},
-    	"overscroll-behavior-inline": {
-    		syntax: "contain | none | auto | chain"
-    	},
-    	"overscroll-behavior-x": {
-    		syntax: "contain | none | auto | chain"
-    	},
-    	"overscroll-behavior-y": {
-    		syntax: "contain | none | auto | chain"
-    	},
-    	"overscroll-container-type": {
-    		syntax: "auto | push | overlay | none"
-    	},
-    	padding: {
-    		syntax: "<'padding-top'>{1,4}"
-    	},
-    	"padding-block": {
-    		syntax: "<'padding-top'>{1,2}"
-    	},
-    	"padding-block-end": {
-    		syntax: "<'padding-top'>"
-    	},
-    	"padding-block-start": {
-    		syntax: "<'padding-top'>"
-    	},
-    	"padding-bottom": {
-    		syntax: "<length-percentage [0,∞]>"
-    	},
-    	"padding-inline": {
-    		syntax: "<'padding-top'>{1,2}"
-    	},
-    	"padding-inline-end": {
-    		syntax: "<'padding-top'>"
-    	},
-    	"padding-inline-start": {
-    		syntax: "<'padding-top'>"
-    	},
-    	"padding-left": {
-    		syntax: "<length-percentage [0,∞]>"
-    	},
-    	"padding-right": {
-    		syntax: "<length-percentage [0,∞]>"
-    	},
-    	"padding-top": {
-    		syntax: "<length-percentage [0,∞]>"
-    	},
-    	page: {
-    		syntax: "auto | <custom-ident>"
-    	},
-    	"page-break-after": {
-    		syntax: "auto | always | avoid | left | right | inherit"
-    	},
-    	"page-break-before": {
-    		syntax: "auto | always | avoid | left | right | inherit"
-    	},
-    	"page-break-inside": {
-    		syntax: "avoid | auto | inherit"
-    	},
-    	"paint-order": {
-    		syntax: "normal | [ fill || stroke || markers ]"
-    	},
-    	"path-length": {
-    		syntax: "none | <length [0,∞]>"
-    	},
-    	pause: {
-    		syntax: "<'pause-before'> <'pause-after'>?"
-    	},
-    	"pause-after": {
-    		syntax: "<time [0s,∞]> | none | x-weak | weak | medium | strong | x-strong"
-    	},
-    	"pause-before": {
-    		syntax: "<time [0s,∞]> | none | x-weak | weak | medium | strong | x-strong"
-    	},
-    	perspective: {
-    		syntax: "none | <length [0,∞]>"
-    	},
-    	"perspective-origin": {
-    		syntax: "<position>"
-    	},
-    	"place-content": {
-    		syntax: "<'align-content'> <'justify-content'>?"
-    	},
-    	"place-items": {
-    		syntax: "<'align-items'> <'justify-items'>? | <'align-items'> <'justify-items'>? / <'z-align-items'>"
-    	},
-    	"place-self": {
-    		syntax: "<'align-self'> <'justify-self'>? | <'align-self'> <'justify-self'>? / <'z-align-self'>"
-    	},
-    	"pointer-events": {
-    		syntax: "auto | bounding-box | visiblePainted | visibleFill | visibleStroke | visible | painted | fill | stroke | all | none"
-    	},
-    	"pointer-timeline": {
-    		syntax: "[ <'pointer-timeline-name'> <'pointer-timeline-axis'>? ]#"
-    	},
-    	"pointer-timeline-axis": {
-    		syntax: "[ block | inline | x | y ]#"
-    	},
-    	"pointer-timeline-name": {
-    		syntax: "[ none | <dashed-ident> ]#"
-    	},
-    	"portal-action": {
-    		syntax: "none | orbit || resize || [ pan | pan-inline || pan-block || pan-x || pan-y || pan-z ]"
-    	},
-    	"portal-stage": {
-    		syntax: "[ auto | <length> ]{1,4} [ / [ auto | <length> ]{1,2} ]?"
-    	},
-    	"portal-transform": {
-    		syntax: "none | auto | auto? <transform-list> | <transform-list> auto <transform-list>?"
-    	},
-    	position: {
-    		syntax: "static | relative | absolute | sticky | fixed | spatial-absolute | <running()> | -webkit-sticky"
-    	},
-    	"position-anchor": {
-    		syntax: "normal | none | auto | <anchor-name> | match-parent"
-    	},
-    	"position-area": {
-    		syntax: "none | <position-area> | [ front | center | back | span-front | span-back | span-all ]? | origin"
-    	},
-    	"position-context": {
-    		syntax: "container | anchor"
-    	},
-    	"position-try": {
-    		syntax: "<'position-try-order'>? <'position-try-fallbacks'>"
-    	},
-    	"position-try-fallbacks": {
-    		syntax: "none | [ [<dashed-ident> || <try-tactic>] | <position-area> ]#"
-    	},
-    	"position-try-options": {
-    		syntax: "<'position-try-fallbacks'>"
-    	},
-    	"position-try-order": {
-    		syntax: "normal | <try-size>"
-    	},
-    	"position-visibility": {
-    		syntax: "always | [ anchor-valid || anchor-visible || no-overflow ]"
-    	},
-    	"print-color-adjust": {
-    		syntax: "economy | exact"
-    	},
-    	quotes: {
-    		syntax: "auto | none | [ <string> <string> ]+"
-    	},
-    	r: {
-    		syntax: "<length-percentage [0,∞]>"
-    	},
-    	"reading-flow": {
-    		syntax: "normal | source-order | flex-visual | flex-flow | grid-rows | grid-columns | grid-order | grid-lanes-flow | grid-lanes-track | grid-lanes-order"
-    	},
-    	"reading-order": {
-    		syntax: "<integer>"
-    	},
-    	"region-fragment": {
-    		syntax: "auto | break"
-    	},
-    	resize: {
-    		syntax: "none | both | horizontal | vertical | block | inline"
-    	},
-    	rest: {
-    		syntax: "<'rest-before'> <'rest-after'>?"
-    	},
-    	"rest-after": {
-    		syntax: "<time [0s,∞]> | none | x-weak | weak | medium | strong | x-strong"
-    	},
-    	"rest-before": {
-    		syntax: "<time [0s,∞]> | none | x-weak | weak | medium | strong | x-strong"
-    	},
-    	right: {
-    		syntax: "auto | <length-percentage> | <anchor()> | <anchor-size()>"
-    	},
-    	rotate: {
-    		syntax: "none | <angle> | [ x | y | z | <number>{3} ] && <angle>"
-    	},
-    	"row-gap": {
-    		syntax: "normal | <length-percentage [0,∞]> | <line-width>"
-    	},
-    	"row-rule": {
-    		syntax: "<gap-rule-list> | <gap-auto-rule-list>"
-    	},
-    	"row-rule-break": {
-    		syntax: "none | normal | intersection"
-    	},
-    	"row-rule-color": {
-    		syntax: "<line-color-list> | <auto-line-color-list>"
-    	},
-    	"row-rule-inset": {
-    		syntax: "<'column-rule-inset-cap'> [ / <'column-rule-inset-junction'> ]?"
-    	},
-    	"row-rule-inset-cap": {
-    		syntax: "<inset-value> <inset-value>?"
-    	},
-    	"row-rule-inset-cap-end": {
-    		syntax: "<inset-value>"
-    	},
-    	"row-rule-inset-cap-start": {
-    		syntax: "<inset-value>"
-    	},
-    	"row-rule-inset-end": {
-    		syntax: "<inset-value>"
-    	},
-    	"row-rule-inset-junction": {
-    		syntax: "<inset-value> <inset-value>?"
-    	},
-    	"row-rule-inset-junction-end": {
-    		syntax: "<inset-value>"
-    	},
-    	"row-rule-inset-junction-start": {
-    		syntax: "<inset-value>"
-    	},
-    	"row-rule-inset-start": {
-    		syntax: "<inset-value>"
-    	},
-    	"row-rule-style": {
-    		syntax: "<line-style-list> | <auto-line-style-list>"
-    	},
-    	"row-rule-visibility-items": {
-    		syntax: "all | around | between | normal"
-    	},
-    	"row-rule-width": {
-    		syntax: "<line-width-list> | <auto-line-width-list>"
-    	},
-    	"ruby-align": {
-    		syntax: "start | center | space-between | space-around"
-    	},
-    	"ruby-merge": {
-    		syntax: "separate | merge | auto"
-    	},
-    	"ruby-overhang": {
-    		syntax: "auto | spaces"
-    	},
-    	"ruby-position": {
-    		syntax: "[ alternate || [ over | under ] ] | inter-character"
-    	},
-    	rule: {
-    		syntax: "<'column-rule'>"
-    	},
-    	"rule-break": {
-    		syntax: "<'column-rule-break'>"
-    	},
-    	"rule-color": {
-    		syntax: "<'column-rule-color'>"
-    	},
-    	"rule-inset": {
-    		syntax: "<'column-rule-inset'>"
-    	},
-    	"rule-inset-cap": {
-    		syntax: "<'column-rule-inset-cap'>"
-    	},
-    	"rule-inset-end": {
-    		syntax: "<'column-rule-inset-end'>"
-    	},
-    	"rule-inset-junction": {
-    		syntax: "<'column-rule-inset-junction'>"
-    	},
-    	"rule-inset-start": {
-    		syntax: "<'column-rule-inset-start'>"
-    	},
-    	"rule-overlap": {
-    		syntax: "row-over-column | column-over-row"
-    	},
-    	"rule-style": {
-    		syntax: "<'column-rule-style'>"
-    	},
-    	"rule-visibility-items": {
-    		syntax: "<'column-rule-visibility-items'>"
-    	},
-    	"rule-width": {
-    		syntax: "<'column-rule-width'>"
-    	},
-    	rx: {
-    		syntax: "<length-percentage [0,∞]> | auto"
-    	},
-    	ry: {
-    		syntax: "<length-percentage [0,∞]> | auto"
-    	},
-    	scale: {
-    		syntax: "none | [ <number> | <percentage> ]{1,3}"
-    	},
-    	"scroll-axis-lock": {
-    		syntax: "auto | none"
-    	},
-    	"scroll-behavior": {
-    		syntax: "auto | smooth"
-    	},
-    	"scroll-initial-target": {
-    		syntax: "none | nearest"
-    	},
-    	"scroll-margin": {
-    		syntax: " <length>{1,4}"
-    	},
-    	"scroll-margin-block": {
-    		syntax: "<length>{1,2}"
-    	},
-    	"scroll-margin-block-end": {
-    		syntax: "<length>"
-    	},
-    	"scroll-margin-block-start": {
-    		syntax: "<length>"
-    	},
-    	"scroll-margin-bottom": {
-    		syntax: " auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-margin-inline": {
-    		syntax: "<length>{1,2}"
-    	},
-    	"scroll-margin-inline-end": {
-    		syntax: "<length>"
-    	},
-    	"scroll-margin-inline-start": {
-    		syntax: "<length>"
-    	},
-    	"scroll-margin-left": {
-    		syntax: " auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-margin-right": {
-    		syntax: " auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-margin-top": {
-    		syntax: " auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-marker-group": {
-    		syntax: "none | [ [ before | after ] || [ links | tabs ] ]"
-    	},
-    	"scroll-padding": {
-    		syntax: "[ auto | <length-percentage [0,∞]> ]{1,4}"
-    	},
-    	"scroll-padding-block": {
-    		syntax: "[ auto | <length-percentage [0,∞]> ]{1,2}"
-    	},
-    	"scroll-padding-block-end": {
-    		syntax: "auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-padding-block-start": {
-    		syntax: "auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-padding-bottom": {
-    		syntax: "auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-padding-inline": {
-    		syntax: "[ auto | <length-percentage [0,∞]> ]{1,2}"
-    	},
-    	"scroll-padding-inline-end": {
-    		syntax: "auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-padding-inline-start": {
-    		syntax: "auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-padding-left": {
-    		syntax: "auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-padding-right": {
-    		syntax: "auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-padding-top": {
-    		syntax: "auto | <length-percentage [0,∞]>"
-    	},
-    	"scroll-snap-align": {
-    		syntax: "[ none | start | end | center ]{1,2}"
-    	},
-    	"scroll-snap-coordinate": {
-    		syntax: "none | <position>#"
-    	},
-    	"scroll-snap-destination": {
-    		syntax: "<position>"
-    	},
-    	"scroll-snap-points-x": {
-    		syntax: "none | repeat( <length-percentage> )"
-    	},
-    	"scroll-snap-points-y": {
-    		syntax: "none | repeat( <length-percentage> )"
-    	},
-    	"scroll-snap-stop": {
-    		syntax: "normal | always"
-    	},
-    	"scroll-snap-type": {
-    		syntax: "none | [ x | y | block | inline | both | pair ] [ mandatory | proximity ]?"
-    	},
-    	"scroll-snap-type-x": {
-    		syntax: "none | mandatory | proximity"
-    	},
-    	"scroll-snap-type-y": {
-    		syntax: "none | mandatory | proximity"
-    	},
-    	"scroll-target-group": {
-    		syntax: "none | auto"
-    	},
-    	"scroll-timeline": {
-    		syntax: " [ <'scroll-timeline-name'> <'scroll-timeline-axis'>? ]#"
-    	},
-    	"scroll-timeline-axis": {
-    		syntax: " [ block | inline | x | y ]#"
-    	},
-    	"scroll-timeline-name": {
-    		syntax: " [ none | <dashed-ident> ]#"
-    	},
-    	"scrollbar-color": {
-    		syntax: "auto | <color>{2}"
-    	},
-    	"scrollbar-gutter": {
-    		syntax: "auto | stable && both-edges?"
-    	},
-    	"scrollbar-width": {
-    		syntax: "auto | thin | none"
-    	},
-    	"shape-image-threshold": {
-    		syntax: "<opacity-value>"
-    	},
-    	"shape-inside": {
-    		syntax: "auto | outside-shape | [ <basic-shape> || shape-box ] | <image> | display"
-    	},
-    	"shape-margin": {
-    		syntax: "<length-percentage [0,∞]>"
-    	},
-    	"shape-outside": {
-    		syntax: "none | [ <basic-shape> || <shape-box> ] | <image>"
-    	},
-    	"shape-padding": {
-    		syntax: "<length-percentage [0,∞]>"
-    	},
-    	"shape-rendering": {
-    		syntax: "auto | optimizeSpeed | crispEdges | geometricPrecision"
-    	},
-    	size: {
-    		syntax: "<'width'> <'height'>?"
-    	},
-    	"slider-orientation": {
-    		syntax: "auto | left-to-right | right-to-left | top-to-bottom | bottom-to-top"
-    	},
-    	spatial: {
-    		syntax: "none | page | portal"
-    	},
-    	"spatial-navigation-action": {
-    		syntax: "auto | focus | scroll"
-    	},
-    	"spatial-navigation-contain": {
-    		syntax: "auto | contain"
-    	},
-    	"spatial-navigation-function": {
-    		syntax: "normal | grid"
-    	},
-    	speak: {
-    		syntax: "auto | never | always"
-    	},
-    	"speak-as": {
-    		syntax: "normal | spell-out || digits || [ literal-punctuation | no-punctuation ]"
-    	},
-    	"stop-color": {
-    		syntax: "<'color'>"
-    	},
-    	"stop-opacity": {
-    		syntax: "<'opacity'>"
-    	},
-    	"string-set": {
-    		syntax: "none | [ <custom-ident> <string>+ ]#"
-    	},
-    	stroke: {
-    		syntax: "<paint>"
-    	},
-    	"stroke-align": {
-    		syntax: "center | inset | outset"
-    	},
-    	"stroke-alignment": {
-    		syntax: "center | inner | outer"
-    	},
-    	"stroke-break": {
-    		syntax: "bounding-box | slice | clone"
-    	},
-    	"stroke-color": {
-    		syntax: "<color>#"
-    	},
-    	"stroke-dash-corner": {
-    		syntax: "none | <length>"
-    	},
-    	"stroke-dash-justify": {
-    		syntax: "none | [ stretch | compress ] || [ dashes || gaps ]"
-    	},
-    	"stroke-dashadjust": {
-    		syntax: "none | [stretch | compress] [dashes | gaps]?"
-    	},
-    	"stroke-dasharray": {
-    		syntax: "none | [<length-percentage> | <number>]+#"
-    	},
-    	"stroke-dashcorner": {
-    		syntax: "none | <length>"
-    	},
-    	"stroke-dashoffset": {
-    		syntax: "<length-percentage> | <number>"
-    	},
-    	"stroke-image": {
-    		syntax: "<paint>#"
-    	},
-    	"stroke-linecap": {
-    		syntax: "butt | round | square"
-    	},
-    	"stroke-linejoin": {
-    		syntax: "[ crop | arcs | miter ] || [ bevel | round | fallback ] | arcs | crop | fallback | miter-clip"
-    	},
-    	"stroke-miterlimit": {
-    		syntax: "<number>"
-    	},
-    	"stroke-opacity": {
-    		syntax: "<'opacity'>"
-    	},
-    	"stroke-origin": {
-    		syntax: "match-parent | fill-box | stroke-box | content-box | padding-box | border-box"
-    	},
-    	"stroke-position": {
-    		syntax: "<position>#"
-    	},
-    	"stroke-repeat": {
-    		syntax: "<repeat-style>#"
-    	},
-    	"stroke-size": {
-    		syntax: "<bg-size>#"
-    	},
-    	"stroke-width": {
-    		syntax: " [ <length-percentage> | <line-width> | <number> ]# "
-    	},
-    	"tab-size": {
-    		syntax: "<number [0,∞]> | <length [0,∞]>"
-    	},
-    	"table-layout": {
-    		syntax: "auto | fixed"
-    	},
-    	"text-align": {
-    		syntax: "start | end | left | right | center | <string> | justify | match-parent | justify-all | <-non-standard-text-align>"
-    	},
-    	"text-align-all": {
-    		syntax: "start | end | left | right | center | <string> | justify | match-parent"
-    	},
-    	"text-align-last": {
-    		syntax: "auto | start | end | left | right | center | justify | match-parent"
-    	},
-    	"text-anchor": {
-    		syntax: "start | middle | end"
-    	},
-    	"text-autospace": {
-    		syntax: "normal | <autospace> | auto"
-    	},
-    	"text-autospace-size": {
-    		syntax: "<number [0,∞]>"
-    	},
-    	"text-box": {
-    		syntax: "normal | <'text-box-trim'> || <'text-box-edge'>"
-    	},
-    	"text-box-edge": {
-    		syntax: "auto | <text-edge>"
-    	},
-    	"text-box-trim": {
-    		syntax: "none | trim-start | trim-end | trim-both"
-    	},
-    	"text-combine-upright": {
-    		syntax: "none | all | [ digits <integer [2,4]>? ]"
-    	},
-    	"text-decoration": {
-    		syntax: "<'text-decoration-line'> || <'text-decoration-thickness'> || <'text-decoration-style'> || <'text-decoration-color'>"
-    	},
-    	"text-decoration-color": {
-    		syntax: "<color>"
-    	},
-    	"text-decoration-inset": {
-    		syntax: "<length-percentage>{1,2} | auto"
-    	},
-    	"text-decoration-line": {
-    		syntax: "none | [ underline || overline || line-through || blink ] | spelling-error | grammar-error"
-    	},
-    	"text-decoration-skip": {
-    		syntax: "none | auto"
-    	},
-    	"text-decoration-skip-box": {
-    		syntax: "none | all"
-    	},
-    	"text-decoration-skip-ink": {
-    		syntax: "auto | none | all"
-    	},
-    	"text-decoration-skip-self": {
-    		syntax: "auto | skip-all | [ skip-underline || skip-overline || skip-line-through ] | no-skip"
-    	},
-    	"text-decoration-skip-spaces": {
-    		syntax: "none | all | [ start || end ]"
-    	},
-    	"text-decoration-style": {
-    		syntax: "solid | double | dotted | dashed | wavy"
-    	},
-    	"text-decoration-thickness": {
-    		syntax: "auto | from-font | <length-percentage> | <line-width>"
-    	},
-    	"text-emphasis": {
-    		syntax: "<'text-emphasis-style'> || <'text-emphasis-color'>"
-    	},
-    	"text-emphasis-color": {
-    		syntax: "<color>"
-    	},
-    	"text-emphasis-position": {
-    		syntax: "[ over | under ] && [ right | left ]?"
-    	},
-    	"text-emphasis-skip": {
-    		syntax: "spaces || punctuation || symbols || narrow"
-    	},
-    	"text-emphasis-style": {
-    		syntax: "none | [ [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] ] | <string>"
-    	},
-    	"text-fit": {
-    		syntax: "[ none | grow | shrink ] [consistent | per-line | per-line-all]? <percentage>?"
-    	},
-    	"text-group-align": {
-    		syntax: "none | start | end | left | right | center"
-    	},
-    	"text-indent": {
-    		syntax: "[ <length-percentage> ] && hanging? && each-line?"
-    	},
-    	"text-justify": {
-    		syntax: "[ auto | none | inter-word | inter-character | ruby ] || no-compress"
-    	},
-    	"text-orientation": {
-    		syntax: "mixed | upright | sideways"
-    	},
-    	"text-overflow": {
-    		syntax: "[ clip | ellipsis | <string> | fade | <fade()> ]{1,2}"
-    	},
-    	"text-rendering": {
-    		syntax: "auto | optimizeSpeed | optimizeLegibility | geometricPrecision"
-    	},
-    	"text-shadow": {
-    		syntax: "none | <shadow>#"
-    	},
-    	"text-size-adjust": {
-    		syntax: "auto | none | <percentage [0,∞]>"
-    	},
-    	"text-spacing": {
-    		syntax: "none | auto | <spacing-trim> || <autospace>"
-    	},
-    	"text-spacing-trim": {
-    		syntax: "<spacing-trim> | auto"
-    	},
-    	"text-transform": {
-    		syntax: "none | [capitalize | uppercase | lowercase ] || full-width || full-size-kana | math-auto"
-    	},
-    	"text-underline-offset": {
-    		syntax: "auto | <length-percentage>"
-    	},
-    	"text-underline-position": {
-    		syntax: "auto | [ from-font | under ] || [ left | right ]"
-    	},
-    	"text-wrap": {
-    		syntax: "<'text-wrap-mode'> || <'text-wrap-style'>"
-    	},
-    	"text-wrap-mode": {
-    		syntax: "wrap | nowrap"
-    	},
-    	"text-wrap-style": {
-    		syntax: "auto | balance | stable | pretty | avoid-short-last-line"
-    	},
-    	"timeline-scope": {
-    		syntax: "none | all | <dashed-ident>#"
-    	},
-    	"timeline-trigger": {
-    		syntax: "none | [ <'timeline-trigger-name'> <'timeline-trigger-source'> [ <'timeline-trigger-range'> ]? ]#"
-    	},
-    	"timeline-trigger-activation-range": {
-    		syntax: "[ <'timeline-trigger-activation-range-start'> <'timeline-trigger-activation-range-end'>? ]#"
-    	},
-    	"timeline-trigger-activation-range-end": {
-    		syntax: "[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
-    	},
-    	"timeline-trigger-activation-range-start": {
-    		syntax: "[ normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
-    	},
-    	"timeline-trigger-active-range": {
-    		syntax: "[ <'timeline-trigger-active-range-start'> <'timeline-trigger-active-range-end'>? ]#"
-    	},
-    	"timeline-trigger-active-range-end": {
-    		syntax: "[ auto | normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
-    	},
-    	"timeline-trigger-active-range-start": {
-    		syntax: "[ auto | normal | <length-percentage> | <timeline-range-name> <length-percentage>? ]#"
-    	},
-    	"timeline-trigger-name": {
-    		syntax: "none | <dashed-ident>#"
-    	},
-    	"timeline-trigger-range": {
-    		syntax: "[ <'timeline-trigger-activation-range'> [ / <'timeline-trigger-active-range'> ]? ]#"
-    	},
-    	"timeline-trigger-source": {
-    		syntax: "[ none | auto | [ <dashed-ident> | <scroll()> | <view()> ]+ ]#"
-    	},
-    	top: {
-    		syntax: "auto | <length-percentage> | <anchor()> | <anchor-size()>"
-    	},
-    	"touch-action": {
-    		syntax: "auto | none | [ [ pan-x | pan-left | pan-right ] || [ pan-y | pan-up | pan-down ] || pinch-zoom ] | manipulation"
-    	},
-    	transform: {
-    		syntax: "none | <transform-list>"
-    	},
-    	"transform-box": {
-    		syntax: "content-box | border-box | fill-box | stroke-box | view-box"
-    	},
-    	"transform-origin": {
-    		syntax: " [ left | center | right | top | bottom | <length-percentage> ] | [ left | center | right | <length-percentage> ] [ top | center | bottom | <length-percentage> ] <length>? | [ [ center | left | right ] && [ center | top | bottom ] ] <length>?"
-    	},
-    	"transform-style": {
-    		syntax: "flat | preserve-3d"
-    	},
-    	transition: {
-    		syntax: "<single-transition>#"
-    	},
-    	"transition-behavior": {
-    		syntax: "<transition-behavior-value>#"
-    	},
-    	"transition-delay": {
-    		syntax: "<time>#"
-    	},
-    	"transition-duration": {
-    		syntax: "<time [0s,∞]>#"
-    	},
-    	"transition-property": {
-    		syntax: "none | <single-transition-property>#"
-    	},
-    	"transition-timing-function": {
-    		syntax: "<easing-function>#"
-    	},
-    	translate: {
-    		syntax: "none | <length-percentage> [ <length-percentage> <length>? ]?"
-    	},
-    	"trigger-scope": {
-    		syntax: "none | all | <dashed-ident>#"
-    	},
-    	"unicode-bidi": {
-    		syntax: "normal | embed | isolate | bidi-override | isolate-override | plaintext | -moz-isolate | -moz-isolate-override | -moz-plaintext | -webkit-isolate | -webkit-isolate-override | -webkit-plaintext"
-    	},
-    	"user-select": {
-    		syntax: "auto | text | none | contain | all"
-    	},
-    	"vector-effect": {
-    		syntax: "none | non-scaling-stroke | non-scaling-size | non-rotation | fixed-position"
-    	},
-    	"vertical-align": {
-    		syntax: "[ first | last] || <'alignment-baseline'> || <'baseline-shift'>"
-    	},
-    	"view-timeline": {
-    		syntax: "[ <'view-timeline-name'> [ <'view-timeline-axis'> || <'view-timeline-inset'> ]? ]#"
-    	},
-    	"view-timeline-axis": {
-    		syntax: "[ block | inline | x | y ]#"
-    	},
-    	"view-timeline-inset": {
-    		syntax: "[ [ auto | <length-percentage> ]{1,2} ]#"
-    	},
-    	"view-timeline-name": {
-    		syntax: "[ none | <dashed-ident> ]#"
-    	},
-    	"view-transition-class": {
-    		syntax: "none | <custom-ident>+"
-    	},
-    	"view-transition-group": {
-    		syntax: "normal | contain | nearest | <custom-ident>"
-    	},
-    	"view-transition-name": {
-    		syntax: "none | <custom-ident>"
-    	},
-    	"view-transition-scope": {
-    		syntax: "none | all"
-    	},
-    	visibility: {
-    		syntax: "visible | hidden | force-hidden | collapse"
-    	},
-    	"voice-balance": {
-    		syntax: "<number> | left | center | right | leftwards | rightwards"
-    	},
-    	"voice-duration": {
-    		syntax: "auto | <time [0s,∞]>"
-    	},
-    	"voice-family": {
-    		syntax: "[ <voice-family-name> | <generic-voice> ]# | preserve"
-    	},
-    	"voice-pitch": {
-    		syntax: "<frequency [0Hz,∞]> && absolute | [ [ x-low | low | medium | high | x-high ] || [ <frequency [0Hz,∞]> | <semitones> | <percentage> ] ]"
-    	},
-    	"voice-range": {
-    		syntax: "<frequency [0Hz,∞]> && absolute | [ [ x-low | low | medium | high | x-high ] || [ <frequency [0Hz,∞]> | <semitones> | <percentage> ] ]"
-    	},
-    	"voice-rate": {
-    		syntax: "[ normal | x-slow | slow | medium | fast | x-fast ] || <percentage [0,∞]>"
-    	},
-    	"voice-stress": {
-    		syntax: "normal | strong | moderate | none | reduced"
-    	},
-    	"voice-volume": {
-    		syntax: "silent | [ [ x-soft | soft | medium | loud | x-loud ] || <decibel> ]"
-    	},
-    	"white-space": {
-    		syntax: "normal | pre | pre-wrap | pre-line | <'white-space-collapse'> || <'text-wrap-mode'> || <'white-space-trim'>"
-    	},
-    	"white-space-collapse": {
-    		syntax: "collapse | discard | preserve | preserve-breaks | preserve-spaces | break-spaces"
-    	},
-    	"white-space-trim": {
-    		syntax: "none | discard-before || discard-after || discard-inner"
-    	},
-    	widows: {
-    		syntax: "<integer [1,∞]>"
-    	},
-    	width: {
-    		syntax: "auto | <box-size> | <anchor-size()> | stretch | <-non-standard-size>"
-    	},
-    	"will-change": {
-    		syntax: "auto | <animateable-feature>#"
-    	},
-    	"window-drag": {
-    		syntax: "none | move"
-    	},
-    	"word-break": {
-    		syntax: "normal | break-all | keep-all | keep-hangul | manual | auto-phrase | break-word"
-    	},
-    	"word-space-transform": {
-    		syntax: "none | [ space | ideographic-space ] && auto-phrase?"
-    	},
-    	"word-spacing": {
-    		syntax: "normal | <length-percentage>"
-    	},
-    	"wrap-after": {
-    		syntax: "auto | avoid | avoid-line | avoid-flex | line | flex"
-    	},
-    	"wrap-before": {
-    		syntax: "auto | avoid | avoid-line | avoid-flex | line | flex"
-    	},
-    	"wrap-flow": {
-    		syntax: "auto | both | start | end | minimum | maximum | clear"
-    	},
-    	"wrap-inside": {
-    		syntax: "auto | avoid"
-    	},
-    	"wrap-through": {
-    		syntax: "wrap | none"
-    	},
-    	"writing-mode": {
-    		syntax: "horizontal-tb | vertical-rl | vertical-lr | sideways-rl | sideways-lr | <svg-writing-mode>"
-    	},
-    	x: {
-    		syntax: "<length-percentage>"
-    	},
-    	y: {
-    		syntax: "<length-percentage>"
-    	},
-    	"z-align-items": {
-    		syntax: "<overflow-position>? [ normal | front | center | back ] | anchor-origin"
-    	},
-    	"z-align-self": {
-    		syntax: "auto | <overflow-position>? [ normal | front | center | back ] | anchor-origin"
-    	},
-    	"z-index": {
-    		syntax: "auto | <integer> | inherit"
-    	},
-    	zoom: {
-    		syntax: "<number [0,∞]> | <percentage [0,∞]>"
-    	}
-    };
-    var languages = [
-    	"aa",
-    	"ab",
-    	"af",
-    	"ak",
-    	"sq",
-    	"am",
-    	"ar",
-    	"an",
-    	"hy",
-    	"as",
-    	"av",
-    	"ae",
-    	"ay",
-    	"az",
-    	"ba",
-    	"bm",
-    	"eu",
-    	"be",
-    	"bn",
-    	"bh",
-    	"bi",
-    	"bo",
-    	"bs",
-    	"br",
-    	"bg",
-    	"my",
-    	"ca",
-    	"cs",
-    	"ch",
-    	"ce",
-    	"zh",
-    	"cu",
-    	"cv",
-    	"kw",
-    	"co",
-    	"cr",
-    	"cy",
-    	"da",
-    	"de",
-    	"dv",
-    	"nl",
-    	"dz",
-    	"el",
-    	"en",
-    	"eo",
-    	"et",
-    	"ee",
-    	"fo",
-    	"fa",
-    	"fj",
-    	"fi",
-    	"fr",
-    	"fy",
-    	"ff",
-    	"ka",
-    	"gd",
-    	"ga",
-    	"gl",
-    	"gv",
-    	"gn",
-    	"gu",
-    	"ht",
-    	"ha",
-    	"he",
-    	"hz",
-    	"hi",
-    	"ho",
-    	"hr",
-    	"hu",
-    	"ig",
-    	"is",
-    	"io",
-    	"ii",
-    	"iu",
-    	"ie",
-    	"ia",
-    	"id",
-    	"ik",
-    	"it",
-    	"jv",
-    	"ja",
-    	"kl",
-    	"kn",
-    	"ks",
-    	"kr",
-    	"kk",
-    	"km",
-    	"ki",
-    	"rw",
-    	"ky",
-    	"kv",
-    	"kg",
-    	"ko",
-    	"kj",
-    	"ku",
-    	"lo",
-    	"la",
-    	"lv",
-    	"li",
-    	"ln",
-    	"lt",
-    	"lb",
-    	"lu",
-    	"lg",
-    	"mk",
-    	"mh",
-    	"ml",
-    	"mi",
-    	"mr",
-    	"ms",
-    	"mg",
-    	"mt",
-    	"mo",
-    	"mn",
-    	"na",
-    	"nv",
-    	"nr",
-    	"nd",
-    	"ng",
-    	"ne",
-    	"nn",
-    	"nb",
-    	"no",
-    	"ny",
-    	"oc",
-    	"oj",
-    	"or",
-    	"om",
-    	"os",
-    	"pa",
-    	"pi",
-    	"pl",
-    	"pt",
-    	"ps",
-    	"qu",
-    	"rm",
-    	"ro",
-    	"rn",
-    	"ru",
-    	"sg",
-    	"sa",
-    	"sr",
-    	"si",
-    	"sk",
-    	"sl",
-    	"se",
-    	"sm",
-    	"sn",
-    	"sd",
-    	"so",
-    	"st",
-    	"es",
-    	"sc",
-    	"ss",
-    	"su",
-    	"sw",
-    	"sv",
-    	"ty",
-    	"ta",
-    	"tt",
-    	"te",
-    	"tg",
-    	"tl",
-    	"th",
-    	"ti",
-    	"to",
-    	"tn",
-    	"ts",
-    	"tk",
-    	"tr",
-    	"tw",
-    	"ug",
-    	"uk",
-    	"ur",
-    	"uz",
-    	"ve",
-    	"vi",
-    	"vo",
-    	"wa",
-    	"wo",
-    	"xh",
-    	"yi",
-    	"yo",
-    	"za",
-    	"zu"
-    ];
-    var mediaFeatures = {
-    	"-moz-device-pixel-ratio": {
-    		category: "-moz-",
-    		status: "deprecated",
-    		type: "number"
-    	},
-    	"-moz-os-version": {
-    		category: "-moz-",
-    		status: "internal",
-    		type: "string"
-    	},
-    	"-moz-touch-enabled": {
-    		category: "-moz-",
-    		status: "non-standard",
-    		type: "boolean",
-    		values: [
-    			0,
-    			1
-    		]
-    	},
-    	"-ms-high-contrast": {
-    		category: "-ms-",
-    		equivalent: "forced-colors",
-    		status: "deprecated",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"active",
-    			"black-on-white",
-    			"white-on-black"
-    		]
-    	},
-    	"-ms-view-state": {
-    		category: "-ms-",
-    		status: "obsolete",
-    		type: "keyword",
-    		values: [
-    			"snapped",
-    			"fullscreen-portrait",
-    			"fullscreen-landscape",
-    			"filled"
-    		]
-    	},
-    	"-o-device-pixel-ratio": {
-    		category: "-o-",
-    		status: "obsolete",
-    		type: "number"
-    	},
-    	"-o-min-device-pixel-ratio": {
-    		category: "-o-",
-    		status: "obsolete",
-    		type: "number"
-    	},
-    	"-webkit-device-pixel-ratio": {
-    		category: "-webkit-",
-    		equivalent: "resolution",
-    		status: "deprecated",
-    		type: "number"
-    	},
-    	"-webkit-max-device-pixel-ratio": {
-    		category: "-webkit-",
-    		status: "deprecated",
-    		type: "number"
-    	},
-    	"-webkit-min-device-pixel-ratio": {
-    		category: "-webkit-",
-    		status: "deprecated",
-    		type: "number"
-    	},
-    	"-webkit-touch-enabled": {
-    		category: "-webkit-",
-    		status: "non-standard",
-    		type: "boolean",
-    		values: [
-    			0,
-    			1
-    		]
-    	},
-    	"-webkit-transform-3d": {
-    		category: "-webkit-",
-    		status: "non-standard",
-    		type: "boolean",
-    		values: [
-    			0,
-    			1
-    		]
-    	},
-    	"any-hover": {
-    		category: "input",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"hover"
-    		]
-    	},
-    	"any-pointer": {
-    		category: "input",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"coarse",
-    			"fine"
-    		]
-    	},
-    	"aspect-ratio": {
-    		category: "viewport",
-    		type: "ratio"
-    	},
-    	color: {
-    		category: "color",
-    		type: "integer"
-    	},
-    	"color-gamut": {
-    		category: "color",
-    		type: "keyword",
-    		values: [
-    			"srgb",
-    			"p3",
-    			"rec2020"
-    		]
-    	},
-    	"color-index": {
-    		category: "color",
-    		type: "integer"
-    	},
-    	"device-aspect-ratio": {
-    		category: "device-viewport",
-    		status: "deprecated",
-    		type: "ratio"
-    	},
-    	"device-height": {
-    		category: "device-viewport",
-    		status: "deprecated",
-    		type: "length"
-    	},
-    	"device-width": {
-    		category: "device-viewport",
-    		status: "deprecated",
-    		type: "length"
-    	},
-    	"display-mode": {
-    		category: "display",
-    		type: "keyword",
-    		values: [
-    			"fullscreen",
-    			"standalone",
-    			"minimal-ui",
-    			"browser"
-    		]
-    	},
-    	"dynamic-range": {
-    		category: "color",
-    		type: "keyword",
-    		values: [
-    			"standard",
-    			"high"
-    		]
-    	},
-    	"environment-blending": {
-    		category: "environment",
-    		type: "keyword",
-    		values: [
-    			"opaque",
-    			"additive",
-    			"subtractive"
-    		]
-    	},
-    	"forced-colors": {
-    		category: "accessibility",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"active"
-    		]
-    	},
-    	grid: {
-    		category: "legacy",
-    		type: "boolean",
-    		values: [
-    			0,
-    			1
-    		]
-    	},
-    	height: {
-    		category: "viewport",
-    		type: "length"
-    	},
-    	"horizontal-viewport-segments": {
-    		category: "viewport-segments",
-    		range: {
-    			min: 1
-    		},
-    		type: "integer"
-    	},
-    	hover: {
-    		category: "input",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"hover"
-    		]
-    	},
-    	"inverted-colors": {
-    		category: "color",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"inverted"
-    		]
-    	},
-    	"light-level": {
-    		category: "legacy",
-    		status: "deprecated",
-    		type: "keyword",
-    		values: [
-    			"dim",
-    			"normal",
-    			"washed"
-    		]
-    	},
-    	"max-aspect-ratio": {
-    		category: "viewport",
-    		type: "ratio"
-    	},
-    	"max-color": {
-    		category: "color",
-    		type: "integer"
-    	},
-    	"max-color-index": {
-    		category: "color",
-    		type: "integer"
-    	},
-    	"max-height": {
-    		category: "viewport",
-    		type: "length"
-    	},
-    	"max-monochrome": {
-    		category: "color",
-    		type: "integer"
-    	},
-    	"max-resolution": {
-    		category: "display",
-    		type: "resolution"
-    	},
-    	"max-width": {
-    		category: "viewport",
-    		type: "length"
-    	},
-    	"min-aspect-ratio": {
-    		category: "viewport",
-    		type: "ratio"
-    	},
-    	"min-color": {
-    		category: "color",
-    		type: "integer"
-    	},
-    	"min-color-index": {
-    		category: "color",
-    		type: "integer"
-    	},
-    	"min-height": {
-    		category: "viewport",
-    		type: "length"
-    	},
-    	"min-monochrome": {
-    		category: "color",
-    		type: "integer"
-    	},
-    	"min-resolution": {
-    		category: "display",
-    		type: "resolution"
-    	},
-    	"min-width": {
-    		category: "viewport",
-    		type: "length"
-    	},
-    	monochrome: {
-    		category: "color",
-    		type: "integer"
-    	},
-    	"nav-controls": {
-    		category: "navigation",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"back"
-    		]
-    	},
-    	orientation: {
-    		category: "viewport",
-    		type: "keyword",
-    		values: [
-    			"portrait",
-    			"landscape"
-    		]
-    	},
-    	"overflow-block": {
-    		category: "display",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"scroll",
-    			"paged"
-    		]
-    	},
-    	"overflow-inline": {
-    		category: "display",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"scroll"
-    		]
-    	},
-    	pointer: {
-    		category: "input",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"coarse",
-    			"fine"
-    		]
-    	},
-    	"prefers-color-scheme": {
-    		category: "user-preferences",
-    		type: "keyword",
-    		values: [
-    			"light",
-    			"dark"
-    		]
-    	},
-    	"prefers-contrast": {
-    		category: "user-preferences",
-    		type: "keyword",
-    		values: [
-    			"no-preference",
-    			"less",
-    			"more",
-    			"custom"
-    		]
-    	},
-    	"prefers-reduced-data": {
-    		category: "user-preferences",
-    		type: "keyword",
-    		values: [
-    			"no-preference",
-    			"reduce"
-    		]
-    	},
-    	"prefers-reduced-motion": {
-    		category: "user-preferences",
-    		type: "keyword",
-    		values: [
-    			"no-preference",
-    			"reduce"
-    		]
-    	},
-    	"prefers-reduced-transparency": {
-    		category: "user-preferences",
-    		type: "keyword",
-    		values: [
-    			"no-preference",
-    			"reduce"
-    		]
-    	},
-    	resolution: {
-    		category: "display",
-    		type: "resolution",
-    		units: [
-    			"dpi",
-    			"dpcm",
-    			"dppx"
-    		]
-    	},
-    	scan: {
-    		category: "display",
-    		status: "deprecated",
-    		type: "keyword",
-    		values: [
-    			"interlace",
-    			"progressive"
-    		]
-    	},
-    	scripting: {
-    		category: "accessibility",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"initial-only",
-    			"enabled"
-    		]
-    	},
-    	update: {
-    		category: "display",
-    		type: "keyword",
-    		values: [
-    			"none",
-    			"slow",
-    			"fast"
-    		]
-    	},
-    	"video-color-gamut": {
-    		category: "video",
-    		type: "keyword",
-    		values: [
-    			"srgb",
-    			"p3",
-    			"rec2020"
-    		]
-    	},
-    	"video-dynamic-range": {
-    		category: "video",
-    		type: "keyword",
-    		values: [
-    			"standard",
-    			"high"
-    		]
-    	},
-    	width: {
-    		category: "viewport",
-    		type: "length"
-    	}
-    };
-    var selectors = {
-    	":-moz-focusring": {
-    		syntax: ":-moz-focusring"
-    	},
-    	":-webkit-any-link": {
-    		syntax: ":-webkit-any-link"
-    	},
-    	":-webkit-any()": {
-    		syntax: ":-webkit-any( <forgiving-selector-list> )"
-    	},
-    	"::-moz-progress-bar": {
-    		syntax: "::-moz-progress-bar"
-    	},
-    	"::-moz-range-progress": {
-    		syntax: "::-moz-range-progress"
-    	},
-    	"::-moz-range-thumb": {
-    		syntax: "::-moz-range-thumb"
-    	},
-    	"::-moz-range-track": {
-    		syntax: "::-moz-range-track"
-    	},
-    	"::-ms-browse": {
-    		syntax: "::-ms-browse"
-    	},
-    	"::-ms-check": {
-    		syntax: "::-ms-check"
-    	},
-    	"::-ms-clear": {
-    		syntax: "::-ms-clear"
-    	},
-    	"::-ms-expand": {
-    		syntax: "::-ms-expand"
-    	},
-    	"::-ms-fill": {
-    		syntax: "::-ms-fill"
-    	},
-    	"::-ms-fill-lower": {
-    		syntax: "::-ms-fill-lower"
-    	},
-    	"::-ms-fill-upper": {
-    		syntax: "::-ms-fill-upper"
-    	},
-    	"::-ms-reveal": {
-    		syntax: "::-ms-reveal"
-    	},
-    	"::-ms-thumb": {
-    		syntax: "::-ms-thumb"
-    	},
-    	"::-ms-ticks-after": {
-    		syntax: "::-ms-ticks-after"
-    	},
-    	"::-ms-ticks-before": {
-    		syntax: "::-ms-ticks-before"
-    	},
-    	"::-ms-tooltip": {
-    		syntax: "::-ms-tooltip"
-    	},
-    	"::-ms-track": {
-    		syntax: "::-ms-track"
-    	},
-    	"::-ms-value": {
-    		syntax: "::-ms-value"
-    	},
-    	"::-webkit-details-marker": {
-    		syntax: "::-webkit-details-marker"
-    	},
-    	"::-webkit-input-placeholder": {
-    		syntax: "::-webkit-input-placeholder"
-    	},
-    	"::-webkit-outer-spin-button": {
-    		syntax: "::-webkit-outer-spin-button"
-    	},
-    	"::-webkit-progress-bar": {
-    		syntax: "::-webkit-progress-bar"
-    	},
-    	"::-webkit-progress-inner-value": {
-    		syntax: "::-webkit-progress-inner-value"
-    	},
-    	"::-webkit-progress-value": {
-    		syntax: "::-webkit-progress-value"
-    	},
-    	"::-webkit-search-decoration": {
-    		syntax: "::-webkit-search-decoration"
-    	},
-    	"::-webkit-slider-runnable-track": {
-    		syntax: "::-webkit-slider-runnable-track"
-    	},
-    	"::-webkit-slider-thumb": {
-    		syntax: "::-webkit-slider-thumb"
-    	},
-    	"::after": {
-    		syntax: "::after"
-    	},
-    	"::backdrop": {
-    		syntax: "::backdrop"
-    	},
-    	"::before": {
-    		syntax: "::before"
-    	},
-    	"::checkmark": {
-    		syntax: "::checkmark"
-    	},
-    	"::clear-icon": {
-    		syntax: "::clear-icon"
-    	},
-    	"::color-swatch": {
-    		syntax: "::color-swatch"
-    	},
-    	"::column": {
-    		syntax: "::column"
-    	},
-    	"::cue": {
-    		syntax: "::cue"
-    	},
-    	"::cue-region": {
-    		syntax: "::cue-region"
-    	},
-    	"::cue-region()": {
-    		syntax: "::cue-region(selector)"
-    	},
-    	"::cue()": {
-    		syntax: "::cue(selector)"
-    	},
-    	"::details-content": {
-    		syntax: "::details-content"
-    	},
-    	"::field-component": {
-    		syntax: "::field-component"
-    	},
-    	"::field-content": {
-    		syntax: "::field-content"
-    	},
-    	"::field-separator": {
-    		syntax: "::field-separator"
-    	},
-    	"::file-selector-button": {
-    		syntax: "::file-selector-button"
-    	},
-    	"::first-letter": {
-    		syntax: "::first-letter"
-    	},
-    	"::first-line": {
-    		syntax: "::first-line"
-    	},
-    	"::grammar-error": {
-    		syntax: "::grammar-error"
-    	},
-    	"::highlight()": {
-    		syntax: "::highlight(<highlight-name-selector>)"
-    	},
-    	"::interest-button": {
-    		syntax: "::interest-button"
-    	},
-    	"::marker": {
-    		syntax: "::marker"
-    	},
-    	"::part()": {
-    		syntax: "::part( <ident>+ )"
-    	},
-    	"::picker-icon": {
-    		syntax: "::picker-icon"
-    	},
-    	"::picker()": {
-    		syntax: "::picker( <form-control-identifier>+ )"
-    	},
-    	"::placeholder": {
-    		syntax: "::placeholder"
-    	},
-    	"::reveal-icon": {
-    		syntax: "::reveal-icon"
-    	},
-    	"::scroll-button()": {
-    		syntax: "::scroll-button( '*' | <scroll-button-direction> )"
-    	},
-    	"::scroll-marker": {
-    		syntax: "::scroll-marker"
-    	},
-    	"::scroll-marker-group": {
-    		syntax: "::scroll-marker-group"
-    	},
-    	"::search-text": {
-    		syntax: "::search-text"
-    	},
-    	"::selection": {
-    		syntax: "::selection"
-    	},
-    	"::slider-fill": {
-    		syntax: "::slider-fill"
-    	},
-    	"::slider-thumb": {
-    		syntax: "::slider-thumb"
-    	},
-    	"::slider-track": {
-    		syntax: "::slider-track"
-    	},
-    	"::slotted()": {
-    		syntax: "::slotted( <compound-selector> )"
-    	},
-    	"::spelling-error": {
-    		syntax: "::spelling-error"
-    	},
-    	"::step-control": {
-    		syntax: "::step-control"
-    	},
-    	"::step-down": {
-    		syntax: "::step-down"
-    	},
-    	"::step-up": {
-    		syntax: "::step-up"
-    	},
-    	"::target-text": {
-    		syntax: "::target-text"
-    	},
-    	"::view-transition": {
-    		syntax: "::view-transition"
-    	},
-    	"::view-transition-group()": {
-    		syntax: "::view-transition-group([ '*' | <custom-ident> ])"
-    	},
-    	"::view-transition-image-pair()": {
-    		syntax: "::view-transition-image-pair([ '*' | <custom-ident> ])"
-    	},
-    	"::view-transition-new()": {
-    		syntax: "::view-transition-new([ '*' | <custom-ident> ])"
-    	},
-    	"::view-transition-old()": {
-    		syntax: "::view-transition-old([ '*' | <custom-ident> ])"
-    	},
-    	":active": {
-    		syntax: ":active"
-    	},
-    	":active-view-transition": {
-    		syntax: ":active-view-transition"
-    	},
-    	":active-view-transition-type()": {
-    		syntax: ":active-view-transition-type( <custom-ident># )"
-    	},
-    	":after": {
-    		syntax: ":after"
-    	},
-    	":animated-image": {
-    		syntax: ":animated-image"
-    	},
-    	":any-link": {
-    		syntax: ":any-link"
-    	},
-    	":autofill": {
-    		syntax: ":autofill"
-    	},
-    	":before": {
-    		syntax: ":before"
-    	},
-    	":blank": {
-    		syntax: ":blank"
-    	},
-    	":buffering": {
-    		syntax: ":buffering"
-    	},
-    	":checked": {
-    		syntax: ":checked"
-    	},
-    	":current": {
-    		syntax: ":current"
-    	},
-    	":default": {
-    		syntax: ":default"
-    	},
-    	":defined": {
-    		syntax: ":defined"
-    	},
-    	":dir()": {
-    		syntax: ":dir( [ ltr | rtl ] )"
-    	},
-    	":disabled": {
-    		syntax: ":disabled"
-    	},
-    	":empty": {
-    		syntax: ":empty"
-    	},
-    	":enabled": {
-    		syntax: ":enabled"
-    	},
-    	":first": {
-    		syntax: ":first"
-    	},
-    	":first-child": {
-    		syntax: ":first-child"
-    	},
-    	":first-letter": {
-    		syntax: ":first-letter"
-    	},
-    	":first-line": {
-    		syntax: ":first-line"
-    	},
-    	":first-of-page": {
-    		syntax: ":first-of-page"
-    	},
-    	":first-of-type": {
-    		syntax: ":first-of-type"
-    	},
-    	":focus": {
-    		syntax: ":focus"
-    	},
-    	":focus-visible": {
-    		syntax: ":focus-visible"
-    	},
-    	":focus-within": {
-    		syntax: ":focus-within"
-    	},
-    	":fullscreen": {
-    		syntax: ":fullscreen"
-    	},
-    	":future": {
-    		syntax: ":future"
-    	},
-    	":global": {
-    		syntax: ":global"
-    	},
-    	":global()": {
-    		syntax: ":global( <forgiving-selector-list> )"
-    	},
-    	":has-slotted": {
-    		syntax: ":has-slotted"
-    	},
-    	":has()": {
-    		syntax: ":has( <forgiving-relative-selector-list> )"
-    	},
-    	":heading": {
-    		syntax: ":heading"
-    	},
-    	":heading()": {
-    		syntax: ":heading( <level># )"
-    	},
-    	":high-value": {
-    		syntax: ":high-value"
-    	},
-    	":host": {
-    		syntax: ":host"
-    	},
-    	":host-context()": {
-    		syntax: ":host-context( <compound-selector> )"
-    	},
-    	":host()": {
-    		syntax: ":host( <compound-selector> )"
-    	},
-    	":hover": {
-    		syntax: ":hover"
-    	},
-    	":in-range": {
-    		syntax: ":in-range"
-    	},
-    	":indeterminate": {
-    		syntax: ":indeterminate"
-    	},
-    	":interest-source": {
-    		syntax: ":interest-source"
-    	},
-    	":interest-target": {
-    		syntax: ":interest-target"
-    	},
-    	":invalid": {
-    		syntax: ":invalid"
-    	},
-    	":is()": {
-    		syntax: ":is( <forgiving-selector-list> )"
-    	},
-    	":lang()": {
-    		syntax: ":lang( <language-code> )"
-    	},
-    	":last-child": {
-    		syntax: ":last-child"
-    	},
-    	":last-of-page": {
-    		syntax: ":last-of-page"
-    	},
-    	":last-of-type": {
-    		syntax: ":last-of-type"
-    	},
-    	":left": {
-    		syntax: ":left"
-    	},
-    	":link": {
-    		syntax: ":link"
-    	},
-    	":local": {
-    		syntax: ":local"
-    	},
-    	":local-link": {
-    		syntax: ":local-link"
-    	},
-    	":local()": {
-    		syntax: ":local( <forgiving-selector-list> )"
-    	},
-    	":low-value": {
-    		syntax: ":low-value"
-    	},
-    	":modal": {
-    		syntax: ":modal"
-    	},
-    	":muted": {
-    		syntax: ":muted"
-    	},
-    	":navigation-source": {
-    		syntax: ":navigation-source"
-    	},
-    	":not()": {
-    		syntax: ":not( <complex-selector-list> )"
-    	},
-    	":nth-child()": {
-    		syntax: ":nth-child( <an+b> [ of <complex-selector-list> ]? )"
-    	},
-    	":nth-col()": {
-    		syntax: ":nth-col(An+B)"
-    	},
-    	":nth-last-child()": {
-    		syntax: ":nth-last-child( <an+b> [ of <complex-selector-list> ]? )"
-    	},
-    	":nth-last-col()": {
-    		syntax: ":nth-last-col(An+B)"
-    	},
-    	":nth-last-of-type()": {
-    		syntax: ":nth-last-of-type( <an+b> )"
-    	},
-    	":nth-of-page()": {
-    		syntax: ":nth-of-page(n)"
-    	},
-    	":nth-of-type()": {
-    		syntax: ":nth-of-type( <an+b> )"
-    	},
-    	":nth()": {
-    		syntax: ":nth( <a-n-plus-b> [of <custom-ident>]? )"
-    	},
-    	":only-child": {
-    		syntax: ":only-child"
-    	},
-    	":only-of-type": {
-    		syntax: ":only-of-type"
-    	},
-    	":open": {
-    		syntax: ":open"
-    	},
-    	":optimal-value": {
-    		syntax: ":optimal-value"
-    	},
-    	":optional": {
-    		syntax: ":optional"
-    	},
-    	":out-of-range": {
-    		syntax: ":out-of-range"
-    	},
-    	":overscroll-closed": {
-    		syntax: ":overscroll-closed"
-    	},
-    	":overscroll-open": {
-    		syntax: ":overscroll-open"
-    	},
-    	":past": {
-    		syntax: ":past"
-    	},
-    	":paused": {
-    		syntax: ":paused"
-    	},
-    	":picture-in-picture": {
-    		syntax: ":picture-in-picture"
-    	},
-    	":placeholder-shown": {
-    		syntax: ":placeholder-shown"
-    	},
-    	":playing": {
-    		syntax: ":playing"
-    	},
-    	":popover-open": {
-    		syntax: ":popover-open"
-    	},
-    	":read-only": {
-    		syntax: ":read-only"
-    	},
-    	":read-write": {
-    		syntax: ":read-write"
-    	},
-    	":required": {
-    		syntax: ":required"
-    	},
-    	":right": {
-    		syntax: ":right"
-    	},
-    	":root": {
-    		syntax: ":root"
-    	},
-    	":scope": {
-    		syntax: ":scope"
-    	},
-    	":seeking": {
-    		syntax: ":seeking"
-    	},
-    	":snapped": {
-    		syntax: ":snapped"
-    	},
-    	":snapped-block": {
-    		syntax: ":snapped-block"
-    	},
-    	":snapped-inline": {
-    		syntax: ":snapped-inline"
-    	},
-    	":snapped-x": {
-    		syntax: ":snapped-x"
-    	},
-    	":snapped-y": {
-    		syntax: ":snapped-y"
-    	},
-    	":stalled": {
-    		syntax: ":stalled"
-    	},
-    	":start-of-page": {
-    		syntax: ":start-of-page"
-    	},
-    	":state()": {
-    		syntax: ":state( <ident> )"
-    	},
-    	":target": {
-    		syntax: ":target"
-    	},
-    	":target-after": {
-    		syntax: ":target-after"
-    	},
-    	":target-before": {
-    		syntax: ":target-before"
-    	},
-    	":target-current": {
-    		syntax: ":target-current"
-    	},
-    	":target-within": {
-    		syntax: ":target-within"
-    	},
-    	":unchecked": {
-    		syntax: ":unchecked"
-    	},
-    	":user-invalid": {
-    		syntax: ":user-invalid"
-    	},
-    	":user-valid": {
-    		syntax: ":user-valid"
-    	},
-    	":valid": {
-    		syntax: ":valid"
-    	},
-    	":visited": {
-    		syntax: ":visited"
-    	},
-    	":volume-locked": {
-    		syntax: ":volume-locked"
-    	},
-    	":where()": {
-    		syntax: ":where( <complex-selector-list> )"
-    	},
-    	":xr-overlay": {
-    		syntax: ":xr-overlay"
-    	},
-    	"&": {
-    		syntax: "'&'"
-    	},
-    	"+": {
-    		syntax: "'+'"
-    	},
-    	">": {
-    		syntax: "'>'"
-    	},
-    	"||": {
-    		syntax: "'|' '|'"
-    	},
-    	"~": {
-    		syntax: "'~'"
-    	}
-    };
-    var syntaxes$1 = {
-    	"-legacy-gradient": {
-    		syntax: "<-webkit-gradient()> | <-legacy-linear-gradient> | <-legacy-repeating-linear-gradient> | <-legacy-radial-gradient> | <-legacy-repeating-radial-gradient>"
-    	},
-    	"-legacy-linear-gradient": {
-    		syntax: "-moz-linear-gradient( <-legacy-linear-gradient-arguments> ) | -webkit-linear-gradient( <-legacy-linear-gradient-arguments> ) | -o-linear-gradient( <-legacy-linear-gradient-arguments> )"
-    	},
-    	"-legacy-linear-gradient-arguments": {
-    		syntax: "[ <angle> | <side-or-corner> ]? , <color-stop-list>"
-    	},
-    	"-legacy-radial-gradient": {
-    		syntax: "-moz-radial-gradient( <-legacy-radial-gradient-arguments> ) | -webkit-radial-gradient( <-legacy-radial-gradient-arguments> ) | -o-radial-gradient( <-legacy-radial-gradient-arguments> )"
-    	},
-    	"-legacy-radial-gradient-arguments": {
-    		syntax: " <position>? , [ [ <-legacy-radial-gradient-shape> || <-legacy-radial-gradient-size> ] | [ <length> | <percentage> ]{2} ]? , <color-stop-list>"
-    	},
-    	"-legacy-radial-gradient-shape": {
-    		syntax: "circle | ellipse"
-    	},
-    	"-legacy-radial-gradient-size": {
-    		syntax: "closest-side | closest-corner | farthest-side | farthest-corner | contain | cover"
-    	},
-    	"-legacy-repeating-linear-gradient": {
-    		syntax: "-moz-repeating-linear-gradient( <-legacy-linear-gradient-arguments> ) | -webkit-repeating-linear-gradient( <-legacy-linear-gradient-arguments> ) | -o-repeating-linear-gradient( <-legacy-linear-gradient-arguments> )"
-    	},
-    	"-legacy-repeating-radial-gradient": {
-    		syntax: "-moz-repeating-radial-gradient( <-legacy-radial-gradient-arguments> ) | -webkit-repeating-radial-gradient( <-legacy-radial-gradient-arguments> ) | -o-repeating-radial-gradient( <-legacy-radial-gradient-arguments> )"
-    	},
-    	"-ms-filter-function": {
-    		syntax: "<-ms-filter-function-progid> | <-ms-filter-function-legacy>"
-    	},
-    	"-ms-filter-function-legacy": {
-    		syntax: "<ident-token> | <function-token> <any-value>? )"
-    	},
-    	"-ms-filter-function-list": {
-    		syntax: "<-ms-filter-function>+"
-    	},
-    	"-ms-filter-function-progid": {
-    		syntax: "'progid:' [ <ident-token> '.' ]* [ <ident-token> | <function-token> <any-value>? ) ]"
-    	},
-    	"-non-standard-color": {
-    		syntax: "-moz-ButtonDefault | -moz-ButtonHoverFace | -moz-ButtonHoverText | -moz-CellHighlight | -moz-CellHighlightText | -moz-Combobox | -moz-ComboboxText | -moz-Dialog | -moz-DialogText | -moz-dragtargetzone | -moz-EvenTreeRow | -moz-Field | -moz-FieldText | -moz-html-CellHighlight | -moz-html-CellHighlightText | -moz-mac-accentdarkestshadow | -moz-mac-accentdarkshadow | -moz-mac-accentface | -moz-mac-accentlightesthighlight | -moz-mac-accentlightshadow | -moz-mac-accentregularhighlight | -moz-mac-accentregularshadow | -moz-mac-chrome-active | -moz-mac-chrome-inactive | -moz-mac-focusring | -moz-mac-menuselect | -moz-mac-menushadow | -moz-mac-menutextselect | -moz-MenuHover | -moz-MenuHoverText | -moz-MenuBarText | -moz-MenuBarHoverText | -moz-nativehyperlinktext | -moz-OddTreeRow | -moz-win-communicationstext | -moz-win-mediatext | -moz-activehyperlinktext | -moz-default-background-color | -moz-default-color | -moz-hyperlinktext | -moz-visitedhyperlinktext | -webkit-activelink | -webkit-focus-ring-color | -webkit-link | -webkit-text"
-    	},
-    	"-non-standard-display": {
-    		syntax: "-ms-inline-flexbox | -ms-grid | -ms-inline-grid | -webkit-flex | -webkit-inline-flex | -webkit-box | -webkit-inline-box | -moz-inline-stack | -moz-box | -moz-inline-box | -ms-flexbox"
-    	},
-    	"-non-standard-font": {
-    		syntax: "-apple-system-body | -apple-system-headline | -apple-system-subheadline | -apple-system-caption1 | -apple-system-caption2 | -apple-system-footnote | -apple-system-short-body | -apple-system-short-headline | -apple-system-short-subheadline | -apple-system-short-caption1 | -apple-system-short-footnote | -apple-system-tall-body"
-    	},
-    	"-non-standard-generic-family": {
-    		syntax: "-apple-system | BlinkMacSystemFont"
-    	},
-    	"-non-standard-image-rendering": {
-    		syntax: "optimize-contrast | -moz-crisp-edges | -o-crisp-edges | -webkit-optimize-contrast"
-    	},
-    	"-non-standard-overflow": {
-    		syntax: "overlay | -moz-scrollbars-none | -moz-scrollbars-horizontal | -moz-scrollbars-vertical | -moz-hidden-unscrollable"
-    	},
-    	"-non-standard-size": {
-    		syntax: "intrinsic | min-intrinsic | -webkit-fill-available | -webkit-fit-content | -webkit-min-content | -webkit-max-content  | -moz-available | -moz-fit-content | -moz-min-content | -moz-max-content"
-    	},
-    	"-non-standard-text-align": {
-    		syntax: "| -moz-center | -webkit-center | -webkit-match-parent"
-    	},
-    	"-webkit-gradient-color-stop": {
-    		syntax: "from( <color> ) | color-stop( [ <number-zero-one> | <percentage> ] , <color> ) | to( <color> )"
-    	},
-    	"-webkit-gradient-point": {
-    		syntax: "[ left | center | right | <length-percentage> ] [ top | center | bottom | <length-percentage> ]"
-    	},
-    	"-webkit-gradient-radius": {
-    		syntax: "<length> | <percentage>"
-    	},
-    	"-webkit-gradient-type": {
-    		syntax: "linear | radial"
-    	},
-    	"-webkit-gradient()": {
-    		syntax: "-webkit-gradient( <-webkit-gradient-type>, <-webkit-gradient-point> [, <-webkit-gradient-point> | , <-webkit-gradient-radius>, <-webkit-gradient-point> ] [, <-webkit-gradient-radius>]? [, <-webkit-gradient-color-stop>]* )"
-    	},
-    	"-webkit-mask-box-repeat": {
-    		syntax: "repeat | stretch | round"
-    	},
-    	"abs()": {
-    		syntax: "abs( <calc-sum> )"
-    	},
-    	"acos()": {
-    		syntax: "acos( <calc-sum> )"
-    	},
-    	age: {
-    		syntax: "child | young | old"
-    	},
-    	"alpha()": {
-    		syntax: " alpha([from <color>] [ / [<alpha-value> | none] ]? )"
-    	},
-    	"anchor-size()": {
-    		syntax: "anchor-size( [ <anchor-name> || <anchor-size> ]? , <length-percentage>? )"
-    	},
-    	"anchor()": {
-    		syntax: "anchor( <anchor-name>? && <anchor-side>, <length-percentage>? )"
-    	},
-    	"animation-action": {
-    		syntax: "none | play | play-once | play-forwards | play-backwards | pause | reset | replay"
-    	},
-    	"asin()": {
-    		syntax: "asin( <calc-sum> )"
-    	},
-    	"at-rule()": {
-    		syntax: "at-rule(<at-keyword-token>)"
-    	},
-    	"atan()": {
-    		syntax: "atan( <calc-sum> )"
-    	},
-    	"atan2()": {
-    		syntax: "atan2( <calc-sum>, <calc-sum> )"
-    	},
-    	"attr-fallback": {
-    		syntax: "<any-value>"
-    	},
-    	"attr()": {
-    		syntax: "attr( <attr-name> <attr-type>? , <declaration-value>?)"
-    	},
-    	"blur()": {
-    		syntax: "blur( <length>? )"
-    	},
-    	bottom: {
-    		syntax: "<length> | auto"
-    	},
-    	"brightness()": {
-    		syntax: "brightness( [ <number> | <percentage> ]? )"
-    	},
-    	"calc-interpolate()": {
-    		syntax: "calc-interpolate( [ <progress-source> && [ by <easing-function> ]? && <easing-function>? ] , <input-position>{1,2} : <calc-sum> , [ <easing-function>? , <input-position>{1,2} : <calc-sum> ]#? )"
-    	},
-    	"calc-mix()": {
-    		syntax: "calc-mix( [ <calc-sum> <percentage [0,100]>? ]# )"
-    	},
-    	"calc-size()": {
-    		syntax: "calc-size( <calc-size-basis>, <calc-sum> )"
-    	},
-    	"calc()": {
-    		syntax: "calc( <calc-sum> )"
-    	},
-    	"change()": {
-    		syntax: "change()"
-    	},
-    	"circle()": {
-    		syntax: "circle( [ <length-percentage [0,∞]> | <radial-extent> ]? [ at <position> ]? )"
-    	},
-    	"clamp()": {
-    		syntax: "clamp( [ <calc-sum> | none ], <calc-sum>, [ <calc-sum> | none ] )"
-    	},
-    	"click()": {
-    		syntax: "click()"
-    	},
-    	"color-interpolate()": {
-    		syntax: "color-interpolate( [ <progress-source> && [ by <easing-function> ]? && <easing-function>? && <color-interpolation-method>? ] , <input-position>{1,2} : <color>, [ [ <easing-function> || <color-interpolation-method> ]?, <input-position>{1,2} : <color> ]#? )"
-    	},
-    	"color-layers()": {
-    		syntax: "color-layers([ <blend-mode>, ]? <color># )"
-    	},
-    	"color-mix()": {
-    		syntax: "color-mix( <color-interpolation-method> ,? [ <color> && <percentage [0,100]>? ]#)"
-    	},
-    	"color()": {
-    		syntax: "color( [from <color>]? <colorspace-params> [ / [ <alpha-value> | none ] ]? )"
-    	},
-    	"composes-selector": {
-    		syntax: "<ident>+ [ from [ global | <string> ] ]?"
-    	},
-    	"composite-style": {
-    		syntax: "clear | copy | source-over | source-in | source-out | source-atop | destination-over | destination-in | destination-out | destination-atop | xor"
-    	},
-    	"conic-gradient()": {
-    		syntax: "conic-gradient( [ <conic-gradient-syntax> ] )"
-    	},
-    	"content()": {
-    		syntax: "content( [ text | before | after | first-letter | marker ]? )"
-    	},
-    	"contrast-color()": {
-    		syntax: "contrast-color( [ [ <color> && [ tbd-fg | tbd-bg ] && <target-contrast>? ] | [ <color> && [ tbd-fg | tbd-bg ] && <target-contrast>, <color># ] ] )"
-    	},
-    	"contrast()": {
-    		syntax: "contrast( [ <number> | <percentage> ]? )"
-    	},
-    	"control-value()": {
-    		syntax: "control-value( <type>? )"
-    	},
-    	"cos()": {
-    		syntax: "cos( <calc-sum> )"
-    	},
-    	"counter()": {
-    		syntax: "counter( <counter-name>, <counter-style>? )"
-    	},
-    	"counters()": {
-    		syntax: "counters( <counter-name>, <string>, <counter-style>? )"
-    	},
-    	"cross-fade()": {
-    		syntax: "cross-fade( <cf-image># )"
-    	},
-    	"cubic-bezier()": {
-    		syntax: "cubic-bezier( [ <number [0,1]>, <number> ]#{2} )"
-    	},
-    	"cycle()": {
-    		syntax: "cycle( <whole-value># )"
-    	},
-    	"dblclick()": {
-    		syntax: "dblclick()"
-    	},
-    	declaration: {
-    		syntax: "<ident-token> : <declaration-value>? [ '!' important ]?"
-    	},
-    	"declaration-list": {
-    		syntax: "[ <declaration>? ';' ]* <declaration>?"
-    	},
-    	"device-cmyk()": {
-    		syntax: "<legacy-device-cmyk-syntax> | <modern-device-cmyk-syntax>"
-    	},
-    	"drop-shadow()": {
-    		syntax: "drop-shadow( [ <color>? && <length>{2,3} ] )"
-    	},
-    	"dynamic-range-limit-mix()": {
-    		syntax: "dynamic-range-limit-mix( [ <'dynamic-range-limit'> && <percentage [0,100]> ]# )"
-    	},
-    	"element()": {
-    		syntax: "element( <id-selector> )"
-    	},
-    	"ellipse()": {
-    		syntax: "ellipse( [ <radial-extent> | [ <length-percentage [0,∞]> | <radial-extent> ]{2} ]? [ at <position> ]? )"
-    	},
-    	"env()": {
-    		syntax: "env( <custom-ident> <integer [0,∞]>* , <declaration-value>? )"
-    	},
-    	"exp()": {
-    		syntax: "exp( <calc-sum> )"
-    	},
-    	"fade()": {
-    		syntax: "fade( [ <length-percentage> ] )"
-    	},
-    	"family-name": {
-    		syntax: "<string> | <custom-ident>+"
-    	},
-    	"filter()": {
-    		syntax: "filter( <image>, <filter-value-list> )"
-    	},
-    	"first-valid()": {
-    		syntax: "first-valid( <declaration-value># )"
-    	},
-    	"fit-content()": {
-    		syntax: "fit-content( <length-percentage> )"
-    	},
-    	"focusin()": {
-    		syntax: "focusin()"
-    	},
-    	"focusout()": {
-    		syntax: "focusout()"
-    	},
-    	"font-feature-custom-ident": {
-    		syntax: "<integer>"
-    	},
-    	"font-feature-custom-ident-character-variant": {
-    		syntax: "<integer> <integer>?"
-    	},
-    	"font-feature-custom-ident-list": {
-    		syntax: "<integer>+"
-    	},
-    	"font-format-values": {
-    		syntax: "collection | embedded-opentype | opentype | truetype | svg | woff | woff2"
-    	},
-    	"font-format()": {
-    		syntax: "font-format(<font-format-values>)"
-    	},
-    	"font-src-list": {
-    		syntax: "<font-src>#"
-    	},
-    	"font-tech-patch-values": {
-    		syntax: "incremental-patch | incremental-range | incremental-auto | variations | palettes"
-    	},
-    	"font-tech()": {
-    		syntax: "font-tech( <color-font-tech> | <font-features-tech> | <font-tech-patch-values> )"
-    	},
-    	"forgiving-relative-selector-list": {
-    		syntax: "<relative-real-selector-list>"
-    	},
-    	"forgiving-selector-list": {
-    		syntax: "<complex-real-selector-list>"
-    	},
-    	"freeform-gradient()": {
-    		syntax: "freeform-gradient( <color-interpolation-method>? , <freeform-color-stop># )"
-    	},
-    	"function-name": {
-    		syntax: "<dashed-ident>("
-    	},
-    	gender: {
-    		syntax: "male | female | neutral"
-    	},
-    	"generic-complete": {
-    		syntax: "serif | sans-serif | system-ui | cursive | fantasy | math | monospace"
-    	},
-    	"generic-family": {
-    		syntax: "<generic-script-specific>| <generic-complete> | <generic-incomplete> | <-non-standard-generic-family>"
-    	},
-    	"generic-incomplete": {
-    		syntax: "ui-serif | ui-sans-serif | ui-monospace | ui-rounded"
-    	},
-    	"generic-script-specific": {
-    		syntax: "generic(kai) | generic(fangsong) | generic(nastaliq)"
-    	},
-    	"grayscale()": {
-    		syntax: "grayscale( [ <number> | <percentage> ]? )"
-    	},
-    	"hdr-color()": {
-    		syntax: "color-hdr([ <color> && <number [0,∞]>? ]#{2})"
-    	},
-    	"hsl()": {
-    		syntax: "[ <legacy-hsl-syntax> | <modern-hsl-syntax> ] | hsl(from <color> [ <hue> | none | h | s | l ] <relative-hsl-component>{2} [ / [ <alpha-value> | none] ]? )"
-    	},
-    	"hsla()": {
-    		syntax: "[ <legacy-hsla-syntax> | <modern-hsla-syntax> ] | hsla(from <color> < [ <hue> | none | h | s | l ] <relative-hsl-component>{2} [ / [ <alpha-value> | none ] ]? )"
-    	},
-    	"hue-rotate()": {
-    		syntax: "hue-rotate( [ <angle> | <zero> ]? )"
-    	},
-    	"hwb()": {
-    		syntax: "hwb([from <color>]? [<hue> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? ) | hwb(from <color> [ <hue> | none | h | w | b ] <relative-hwb-component>{2} [ / [ <alpha-value> | none] ]? )"
-    	},
-    	"hypot()": {
-    		syntax: "hypot( <calc-sum># )"
-    	},
-    	"ictcp()": {
-    		syntax: "ictcp([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? )"
-    	},
-    	id: {
-    		syntax: "<id-selector>"
-    	},
-    	"ident()": {
-    		syntax: "ident( <ident-arg>+ )"
-    	},
-    	"if()": {
-    		syntax: "if( [ <if-branch> ; ]* )"
-    	},
-    	"image-set()": {
-    		syntax: "image-set( <image-set-option># )"
-    	},
-    	"image()": {
-    		syntax: "image( <image-tags>? [ <image-src>? , <color>? ]! )"
-    	},
-    	"inherit()": {
-    		syntax: "inherit( <custom-property-name>, <declaration-value>? )"
-    	},
-    	"input()": {
-    		syntax: "input()"
-    	},
-    	"inset-area": {
-    		syntax: "[ [ left | center | right | span-left | span-right | x-start | x-end | span-x-start | span-x-end | x-self-start | x-self-end | span-x-self-start | span-x-self-end | span-all ] || [ top | center | bottom | span-top | span-bottom | y-start | y-end | span-y-start | span-y-end | y-self-start | y-self-end | span-y-self-start | span-y-self-end | span-all ] | [ block-start | center | block-end | span-block-start | span-block-end | span-all ] || [ inline-start | center | inline-end | span-inline-start | span-inline-end | span-all ] | [ self-block-start | self-block-end | span-self-block-start | span-self-block-end | span-all ] || [ self-inline-start | self-inline-end | span-self-inline-start | span-self-inline-end | span-all ] | [ start | center | end | span-start | span-end | span-all ]{1,2} | [ self-start | center | self-end | span-self-start | span-self-end | span-all ]{1,2} ]"
-    	},
-    	"inset()": {
-    		syntax: "inset( <length-percentage>{1,4} [ round <'border-radius'> ]? )"
-    	},
-    	"interpolate()": {
-    		syntax: "interpolate( [ <progress-source> && [ by <easing-function> ]? && <easing-function>? ] , <input-position>{1,2} : <whole-value>, [ <easing-function>?, <input-position>{1,2} : <whole-value> ]#? ) | interpolate( <progress-source> && [ by <easing-function> ]? && <easing-function>? of <keyframes-name> )"
-    	},
-    	"intrinsic-size-keyword": {
-    		syntax: "min-content | max-content | fit-content"
-    	},
-    	"invert()": {
-    		syntax: "invert( [ <number> | <percentage> ]? )"
-    	},
-    	"jzazbz()": {
-    		syntax: "jzazbz([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? )"
-    	},
-    	"jzczhz()": {
-    		syntax: "jzczhz([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<hue> | none] [ / [<alpha-value> | none] ]? )"
-    	},
-    	"keyframe-selectors": {
-    		syntax: "<keyframe-selector>#"
-    	},
-    	"keypress()": {
-    		syntax: "keypress( <string>? )"
-    	},
-    	"lab()": {
-    		syntax: "lab([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? ) | lab(from <color> <relative-lab-component>{3} [ / [ <alpha-value> | none ] ]? )"
-    	},
-    	"lch()": {
-    		syntax: "lch([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<hue> | none] [ / [<alpha-value> | none] ]? ) | lch(from <color> <relative-lch-component>{2} [ <hue> | none | l | c | h ] [ / [ <alpha-value> | none ] ]? )"
-    	},
-    	"leader()": {
-    		syntax: "leader( <leader-type> )"
-    	},
-    	left: {
-    		syntax: "<length> | auto"
-    	},
-    	level: {
-    		syntax: "<integer>"
-    	},
-    	"light-dark()": {
-    		syntax: "<light-dark-color> | <light-dark-image>"
-    	},
-    	"linear-gradient()": {
-    		syntax: "linear-gradient( [ <linear-gradient-syntax> ] )"
-    	},
-    	"linear()": {
-    		syntax: "linear( [ <number> && <percentage>{0,2} ]# )"
-    	},
-    	"log()": {
-    		syntax: "log( <calc-sum>, <calc-sum>? )"
-    	},
-    	"matrix()": {
-    		syntax: "matrix( <number>#{6} )"
-    	},
-    	"matrix3d()": {
-    		syntax: "matrix3d( <number>#{16} )"
-    	},
-    	"max()": {
-    		syntax: "max( <calc-sum># )"
-    	},
-    	"media-query-list": {
-    		syntax: "<media-query>#"
-    	},
-    	"media()": {
-    		syntax: "media( [ <mf-plain> | <mf-boolean> | <mf-range> ] )"
-    	},
-    	"mesh-gradient()": {
-    		syntax: "mesh-gradient( <color-interpolation-method>?, <mesh-point>#{2,} [ ';' <mesh-point>#{2,} ]+ )"
-    	},
-    	"min()": {
-    		syntax: "min( <calc-sum># )"
-    	},
-    	"minmax()": {
-    		syntax: "minmax(min, max)"
-    	},
-    	"mod()": {
-    		syntax: "mod( <calc-sum>, <calc-sum> )"
-    	},
-    	"named-feature()": {
-    		syntax: "named-feature( <ident> )"
-    	},
-    	"number-one-or-greater": {
-    		syntax: "<number [1,∞]>"
-    	},
-    	"number-zero-one": {
-    		syntax: "<number [0,1]>"
-    	},
-    	"oklab()": {
-    		syntax: "oklab([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? ) | oklab(from <color> <relative-lab-component>{3} [ / [ <alpha-value> | none ] ]? )"
-    	},
-    	"oklch()": {
-    		syntax: "oklch([from <color>]? [<percentage> | <number> | none] [<percentage> | <number> | none] [<hue> | none] [ / [<alpha-value> | none] ]? ) | oklch(from <color> <relative-lch-component>{2} [ <hue> | none | l | c | h ] [ / [ <alpha-value> | none ] ]? )"
-    	},
-    	"opacity()": {
-    		syntax: "opacity( [ <number> | <percentage> ]? )"
-    	},
-    	"outline-radius": {
-    		syntax: "<length> | <percentage>"
-    	},
-    	"paint()": {
-    		syntax: "paint( <ident>, <declaration-value>? )"
-    	},
-    	"palette-mix()": {
-    		syntax: "palette-mix( <color-interpolation-method>? , [ <'font-palette'> && <percentage [0,100]>? ]# )"
-    	},
-    	"param()": {
-    		syntax: "param( <param-spec> [ ':' <declaration-value>? ]? )"
-    	},
-    	"path()": {
-    		syntax: "path( <'fill-rule'>? , <string> )"
-    	},
-    	"perspective()": {
-    		syntax: "perspective( [ <length [0,∞]> | none ] )"
-    	},
-    	"pointer()": {
-    		syntax: "pointer( [ <pointer-source> || <pointer-axis> ]? )"
-    	},
-    	"pointerdown()": {
-    		syntax: "pointerdown()"
-    	},
-    	"pointerenter()": {
-    		syntax: "pointerenter()"
-    	},
-    	"pointerleave()": {
-    		syntax: "pointerleave()"
-    	},
-    	"pointerup()": {
-    		syntax: "pointerup()"
-    	},
-    	"polygon()": {
-    		syntax: "polygon( <'fill-rule'>? [ round <length> ]? , [<length-percentage> <length-percentage>]# )"
-    	},
-    	"pow()": {
-    		syntax: "pow( <calc-sum>, <calc-sum> )"
-    	},
-    	"progress()": {
-    		syntax: "progress(no-clamp? <calc-sum>, <calc-sum>, <calc-sum>)"
-    	},
-    	"radial-gradient()": {
-    		syntax: "radial-gradient( [ <radial-gradient-syntax> ] )"
-    	},
-    	"random-item()": {
-    		syntax: "random-item( <random-key> , [ <declaration-value>? ]# )"
-    	},
-    	"random()": {
-    		syntax: "random( <random-key>? , <calc-sum>, <calc-sum>, <calc-sum>? )"
-    	},
-    	"ray()": {
-    		syntax: "ray( <angle> && <ray-size>? && contain? && [at <position>]? )"
-    	},
-    	"rect()": {
-    		syntax: "rect( [ <length-percentage> | auto ]{4} [ round <'border-radius'> ]? )"
-    	},
-    	"relative-hsl-component": {
-    		syntax: "<number> | <percentage> | none | h | s | l | alpha"
-    	},
-    	"relative-hwb-component": {
-    		syntax: "<number> | <percentage> | none | h | w | b | alpha"
-    	},
-    	"relative-lab-component": {
-    		syntax: "<number> | <percentage> | none | l | a | b | alpha"
-    	},
-    	"relative-lch-component": {
-    		syntax: "<number> | <percentage> | none | l | c | h | alpha"
-    	},
-    	"relative-rgb-component": {
-    		syntax: "<number> | <percentage> | none | r | g | b | alpha"
-    	},
-    	"rem()": {
-    		syntax: "rem( <calc-sum>, <calc-sum> )"
-    	},
-    	"repeating-conic-gradient()": {
-    		syntax: "repeating-conic-gradient( [ <conic-gradient-syntax> ] )"
-    	},
-    	"repeating-linear-gradient()": {
-    		syntax: "repeating-linear-gradient( [ <linear-gradient-syntax> ] )"
-    	},
-    	"repeating-radial-gradient()": {
-    		syntax: "repeating-radial-gradient( [ <radial-gradient-syntax> ] )"
-    	},
-    	"rgb()": {
-    		syntax: "[ <legacy-rgb-syntax> | <modern-rgb-syntax> ] | rgb(from <color> <relative-rgb-component>{3} [ / [ <alpha-value> | none] ]? )"
-    	},
-    	"rgba()": {
-    		syntax: "[ <legacy-rgba-syntax> | <modern-rgba-syntax> ] | rgba(from <color> <relative-rgb-component>{3} [ / [ <alpha-value> | none ] ]? )"
-    	},
-    	right: {
-    		syntax: "<length> | auto"
-    	},
-    	"rotate()": {
-    		syntax: "rotate( [ <angle> | <zero> ] )"
-    	},
-    	"rotate3d()": {
-    		syntax: "rotate3d( <number> , <number> , <number> , [ <angle> | <zero> ] )"
-    	},
-    	"rotateX()": {
-    		syntax: "rotateX( [ <angle> | <zero> ] )"
-    	},
-    	"rotateY()": {
-    		syntax: "rotateY( [ <angle> | <zero> ] )"
-    	},
-    	"rotateZ()": {
-    		syntax: "rotateZ( [ <angle> | <zero> ] )"
-    	},
-    	"round()": {
-    		syntax: "round( <rounding-strategy>?, <calc-sum>, <calc-sum>? )"
-    	},
-    	"running()": {
-    		syntax: "running( <custom-ident> )"
-    	},
-    	"saturate()": {
-    		syntax: "saturate( [ <number> | <percentage> ]? )"
-    	},
-    	"scale()": {
-    		syntax: "scale( [ <number> | <percentage> ]#{1,2} )"
-    	},
-    	"scale3d()": {
-    		syntax: "scale3d( [ <number> | <percentage> ]#{3} )"
-    	},
-    	"scaleX()": {
-    		syntax: "scaleX( [ <number> | <percentage> ] )"
-    	},
-    	"scaleY()": {
-    		syntax: "scaleY( [ <number> | <percentage> ] )"
-    	},
-    	"scaleZ()": {
-    		syntax: "scaleZ( [ <number> | <percentage> ] )"
-    	},
-    	"scroll-state-feature": {
-    		syntax: "<scroll-state-feature-plain> | <scroll-state-feature-boolean>"
-    	},
-    	"scroll-state-feature-boolean": {
-    		syntax: "stuck | snapped | scrollable | scrolled"
-    	},
-    	"scroll-state-feature-plain": {
-    		syntax: "<scroll-state-feature-stuck> | <scroll-state-feature-snapped> | <scroll-state-feature-scrollable> | <scroll-state-feature-scrolled>"
-    	},
-    	"scroll-state-feature-scrollable": {
-    		syntax: "scrollable : [ none | top | right | bottom | left | block-start | inline-start | block-end | inline-end | x | y | block | inline ]"
-    	},
-    	"scroll-state-feature-scrolled": {
-    		syntax: "scrolled : [ none | top | right | bottom | left | block-start | inline-start | block-end | inline-end | x | y | block | inline ]"
-    	},
-    	"scroll-state-feature-snapped": {
-    		syntax: "snapped : [ none | x | y | block | inline | both ]"
-    	},
-    	"scroll-state-feature-stuck": {
-    		syntax: "stuck : [ none | top | right | bottom | left | block-start | inline-start | block-end | inline-end ]"
-    	},
-    	"scroll-state()": {
-    		syntax: "scroll-state( <scroll-state-query> )"
-    	},
-    	"scroll()": {
-    		syntax: "scroll( [ <scroller> || <axis> ]? )"
-    	},
-    	"selector()": {
-    		syntax: "selector( <complex-selector> )"
-    	},
-    	"sepia()": {
-    		syntax: "sepia( [ <number> | <percentage> ]? )"
-    	},
-    	"shape()": {
-    		syntax: "shape( <'fill-rule'>? from <position> , <shape-command># )"
-    	},
-    	"sibling-count()": {
-    		syntax: "sibling-count()"
-    	},
-    	"sibling-index()": {
-    		syntax: "sibling-index()"
-    	},
-    	"sign()": {
-    		syntax: "sign( <calc-sum> )"
-    	},
-    	"sin()": {
-    		syntax: "sin( <calc-sum> )"
-    	},
-    	"size-feature": {
-    		syntax: "<mf-plain> | <mf-boolean> | <mf-range>"
-    	},
-    	"size-keyword": {
-    		syntax: "auto | <intrinsic-size-keyword> | stretch"
-    	},
-    	"skew()": {
-    		syntax: "skew( [ <angle> | <zero> ] , [ <angle> | <zero> ]? )"
-    	},
-    	"skewX()": {
-    		syntax: "skewX( [ <angle> | <zero> ] )"
-    	},
-    	"skewY()": {
-    		syntax: "skewY( [ <angle> | <zero> ] )"
-    	},
-    	"snap-block()": {
-    		syntax: "snap-block( <length> , [ start | end | near ]? )"
-    	},
-    	"snap-inline()": {
-    		syntax: "snap-inline( <length> , [ left | right | near ]? )"
-    	},
-    	"sqrt()": {
-    		syntax: "sqrt( <calc-sum> )"
-    	},
-    	"src()": {
-    		syntax: "src( <string> <url-modifier>* )"
-    	},
-    	"steps()": {
-    		syntax: "steps( <integer>, <step-position>?)"
-    	},
-    	"string()": {
-    		syntax: "string( <custom-ident> , [ first | start | last | first-except ]? )"
-    	},
-    	"stripes()": {
-    		syntax: "stripes( <color-stripe># )"
-    	},
-    	"style-condition": {
-    		syntax: "not <style-in-parens> | <style-in-parens> [ [ and <style-in-parens> ]* | [ or <style-in-parens> ]* ]"
-    	},
-    	"style-feature-name": {
-    		syntax: "<ident> |<custom-property-name>"
-    	},
-    	"superellipse()": {
-    		syntax: "superellipse(<number> | infinity | -infinity)"
-    	},
-    	"supports-condition-name": {
-    		syntax: "<extension-name>"
-    	},
-    	"supports()": {
-    		syntax: "supports( <declaration> )"
-    	},
-    	"svg-length": {
-    		syntax: "<percentage> | <length> | <number>"
-    	},
-    	"svg-writing-mode": {
-    		syntax: "lr-tb | rl-tb | tb-rl | lr | rl | tb"
-    	},
-    	"symbols()": {
-    		syntax: "symbols( <symbols-type>? [ <string> | <image> ]+ )"
-    	},
-    	"tan()": {
-    		syntax: "tan( <calc-sum> )"
-    	},
-    	"target-counter()": {
-    		syntax: "target-counter( [ <string> | <url> ] , <custom-ident> , <counter-style>? )"
-    	},
-    	"target-counters()": {
-    		syntax: "target-counters( [ <string> | <url> ] , <custom-ident> , <string> , <counter-style>? )"
-    	},
-    	"target-name": {
-    		syntax: "<string>"
-    	},
-    	"target-text()": {
-    		syntax: "target-text( [ <string> | <url> ] , [ content | before | after | first-letter ]? )"
-    	},
-    	"timeline-range-center-subject": {
-    		syntax: "source | target"
-    	},
-    	"timeline-range-name": {
-    		syntax: "cover | contain | entry | exit | entry-crossing | exit-crossing"
-    	},
-    	top: {
-    		syntax: "<length> | auto"
-    	},
-    	"transform-interpolate()": {
-    		syntax: "transform-interpolate( [ <progress-source> && [ by <easing-function> ]? && <easing-function>? ], <input-position>{1,2} : <transform-list>, [ <easing-function>?, <input-position>{1,2} : <transform-list> ]#? )"
-    	},
-    	"transform-mix()": {
-    		syntax: "transform-mix( [ <transform-list> && <percentage [0,100]> ]# )"
-    	},
-    	"translate()": {
-    		syntax: "translate( <length-percentage> , <length-percentage>? )"
-    	},
-    	"translate3d()": {
-    		syntax: "translate3d( <length-percentage> , <length-percentage> , <length> )"
-    	},
-    	"translateX()": {
-    		syntax: "translateX( <length-percentage> )"
-    	},
-    	"translateY()": {
-    		syntax: "translateY( <length-percentage> )"
-    	},
-    	"translateZ()": {
-    		syntax: "translateZ( <length> )"
-    	},
-    	"type()": {
-    		syntax: "type( <syntax> )"
-    	},
-    	"url-modifier": {
-    		syntax: "<ident> | <function-token> <any-value> )"
-    	},
-    	"url-pattern()": {
-    		syntax: "url-pattern( <string> )"
-    	},
-    	"url-set": {
-    		syntax: "<image-set()>"
-    	},
-    	"url()": {
-    		syntax: "url( <string> <url-modifier>* ) | <url-token>"
-    	},
-    	"var()": {
-    		syntax: "var( <custom-property-name> , <declaration-value>? )"
-    	},
-    	"view()": {
-    		syntax: "view( [ <axis> || <'view-timeline-inset'> ]? )"
-    	},
-    	"voice-family-name": {
-    		syntax: "<string> | <custom-ident>+"
-    	},
-    	"whole-value": {
-    		syntax: "<declaration-value>"
-    	},
-    	x: {
-    		syntax: "<number>"
-    	},
-    	"xywh()": {
-    		syntax: "xywh( <length-percentage>{2} <length-percentage [0,∞]>{2} [ round <'border-radius'> ]? )"
-    	},
-    	y: {
-    		syntax: "<number>"
-    	}
-    };
-    var types = {
-    	syntax: {
-    		syntax: "'*' | <syntax-component> [ <syntax-combinator> <syntax-component> ]* | <syntax-string>"
-    	},
-    	"2d-gradient": {
-    		syntax: "[ <mesh-gradient()> | <freeform-gradient()> ]"
-    	},
-    	"a-n-plus-b": {
-    		syntax: "odd | even | <integer> | <n-dimension> | '+'? n | -n | <ndashdigit-dimension> | '+'? <ndashdigit-ident> | <dashndashdigit-ident> | <n-dimension> <signed-integer> | '+'? n <signed-integer> | -n <signed-integer> | <ndash-dimension> <signless-integer> | '+'? n- <signless-integer> | -n- <signless-integer> | <n-dimension> ['+' | '-'] <signless-integer> | '+'? n ['+' | '-'] <signless-integer> | -n ['+' | '-'] <signless-integer>"
-    	},
-    	"absolute-size": {
-    		syntax: "[ xx-small | x-small | small | medium | large | x-large | xx-large | xxx-large ]"
-    	},
-    	"alpha-value": {
-    		syntax: "<number> | <percentage> | none"
-    	},
-    	"alt-text": {
-    		syntax: "[ <string> | <counter> | <attr()> ]+"
-    	},
-    	"anchor-name": {
-    		syntax: "<dashed-ident>"
-    	},
-    	"anchor-side": {
-    		syntax: "inside | outside | top | left | right | bottom | start | end | self-start | self-end | <percentage> | center"
-    	},
-    	"anchor-size": {
-    		syntax: "width | height | block | inline | self-block | self-inline"
-    	},
-    	"anchored-in-parens": {
-    		syntax: "( <anchored-query> ) | ( <anchored-feature> ) | <general-enclosed>"
-    	},
-    	"anchored-query": {
-    		syntax: "not <anchored-in-parens> | <anchored-in-parens> [ [ and <anchored-in-parens> ]* | [ or <anchored-in-parens> ]* ] | <anchored-feature>"
-    	},
-    	"angle-percentage": {
-    		syntax: "[ <angle> | <percentage> ]"
-    	},
-    	"angular-color-hint": {
-    		syntax: "<angle-percentage> | <zero>"
-    	},
-    	"angular-color-stop": {
-    		syntax: "<color> <color-stop-angle>?"
-    	},
-    	"angular-color-stop-list": {
-    		syntax: "<angular-color-stop> , [ <angular-color-hint>? , <angular-color-stop> ]#?"
-    	},
-    	"animateable-feature": {
-    		syntax: "scroll-position | contents | <custom-ident>"
-    	},
-    	"arc-command": {
-    		syntax: "arc <command-end-point> [ [ of <length-percentage>{1,2} ] && <arc-sweep>? && <arc-size>? && [rotate <angle>]? ]"
-    	},
-    	"arc-size": {
-    		syntax: "large | small"
-    	},
-    	"arc-sweep": {
-    		syntax: "cw | ccw"
-    	},
-    	attachment: {
-    		syntax: "scroll | fixed | local"
-    	},
-    	"attr-args": {
-    		syntax: "attr( <declaration-value>, <declaration-value>? )"
-    	},
-    	"attr-matcher": {
-    		syntax: "[ '~' | '|' | '^' | '$' | '*' ]? '='"
-    	},
-    	"attr-modifier": {
-    		syntax: "i | s"
-    	},
-    	"attr-name": {
-    		syntax: "[ <ident-token>? '|' ]? <ident-token>"
-    	},
-    	"attr-type": {
-    		syntax: "type( <syntax> ) | raw-string | number | <attr-unit>"
-    	},
-    	"attr-unit": {
-    		syntax: "<custom-ident>"
-    	},
-    	"attribute-selector": {
-    		syntax: "'[' <wq-name> ']' | '[' <wq-name> <attr-matcher> [ <string-token> | <ident-token> ] <attr-modifier>? ']'"
-    	},
-    	"auto-line-color-list": {
-    		syntax: "<line-color-or-repeat>#? , <auto-repeat-line-color> , <line-color-or-repeat>#?"
-    	},
-    	"auto-line-style-list": {
-    		syntax: "<line-style-or-repeat>#? , <auto-repeat-line-style> , <line-style-or-repeat>#?"
-    	},
-    	"auto-line-width-list": {
-    		syntax: "<line-width-or-repeat>#? , <auto-repeat-line-width> , <line-width-or-repeat>#?"
-    	},
-    	"auto-repeat": {
-    		syntax: "repeat( [ auto-fill | auto-fit ] , [ <line-names>? <track-size> ]+ <line-names>? )"
-    	},
-    	"auto-repeat-line-color": {
-    		syntax: "repeat( auto , [ <color> ]# )"
-    	},
-    	"auto-repeat-line-style": {
-    		syntax: "repeat( auto , [ <line-style> ]# )"
-    	},
-    	"auto-repeat-line-width": {
-    		syntax: "repeat( auto , [ <line-width> ]# )"
-    	},
-    	"auto-track-list": {
-    		syntax: "[ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>? <auto-repeat> [ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>?"
-    	},
-    	autospace: {
-    		syntax: "no-autospace | [ ideograph-alpha || ideograph-numeric || punctuation ] || [ insert | replace ]"
-    	},
-    	axis: {
-    		syntax: "block | inline | x | y"
-    	},
-    	"base-descriptor": {
-    		syntax: "base-url : stylesheet | document | <url>"
-    	},
-    	"baseline-metric": {
-    		syntax: "text-bottom | alphabetic | ideographic | middle | central | mathematical | hanging | text-top"
-    	},
-    	"baseline-position": {
-    		syntax: "[ first | last ]? && baseline"
-    	},
-    	"basic-shape": {
-    		syntax: "<basic-shape-rect> | <circle()> | <ellipse()> | <polygon()> | <path()> | <shape()>"
-    	},
-    	"basic-shape-rect": {
-    		syntax: "<inset()> | <rect()> | <xywh()>"
-    	},
-    	"bg-clip": {
-    		syntax: "<visual-box> | [ border-area || text ]"
-    	},
-    	"bg-image": {
-    		syntax: "<image> | none"
-    	},
-    	"bg-layer": {
-    		syntax: "<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <bg-clip>"
-    	},
-    	"bg-position": {
-    		syntax: "<position> | <position-three>"
-    	},
-    	"bg-size": {
-    		syntax: "[ <length-percentage [0,∞]> | auto ]{1,2} | cover | contain"
-    	},
-    	"blend-mode": {
-    		syntax: "normal | darken | multiply | color-burn | lighten | screen | color-dodge | overlay | soft-light | hard-light | difference | exclusion | hue | saturation | color | luminosity"
-    	},
-    	"boolean-expr": {
-    		syntax: "not <boolean-expr-group> | <boolean-expr-group> [ [ and <boolean-expr-group> ]* | [ or <boolean-expr-group> ]* ]"
-    	},
-    	"border-radius": {
-    		syntax: "<slash-separated-border-radius-syntax> | <legacy-border-radius-syntax>"
-    	},
-    	"box-size": {
-    		syntax: "<length-percentage [0,∞]> | stretch | contain | min-content | max-content | fit-content | stretch(<length-percentage [0,∞]>) | fit-content(<length-percentage [0,∞]>) | <calc-size()>"
-    	},
-    	"calc-keyword": {
-    		syntax: "e | pi | infinity | -infinity | NaN"
-    	},
-    	"calc-product": {
-    		syntax: "<calc-value> [ [ '*' | / ] <calc-value> ]*"
-    	},
-    	"calc-size-basis": {
-    		syntax: "[ <size-keyword> | <calc-sum> | <calc-size()> | any ]"
-    	},
-    	"calc-sum": {
-    		syntax: "<calc-product> [ [ '+' | '-' ] <calc-product> ]*"
-    	},
-    	"calc-value": {
-    		syntax: "<number> | <dimension> | <percentage> | <calc-keyword> | ( <calc-sum> )"
-    	},
-    	"cf-image": {
-    		syntax: "[ <image> | <color> ] && <percentage [0,100]>?"
-    	},
-    	"class-selector": {
-    		syntax: "'.' <ident-token> '*'?"
-    	},
-    	"clip-source": {
-    		syntax: "<url>"
-    	},
-    	"cmyk-component": {
-    		syntax: "<number> | <percentage> | none"
-    	},
-    	color: {
-    		syntax: "<color-base> | currentColor | <system-color> | <contrast-color()> | <device-cmyk()> | <light-dark-color>"
-    	},
-    	"color-base": {
-    		syntax: "<hex-color> | <color-function> | <named-color> | <color-mix()> | transparent"
-    	},
-    	"color-font-tech": {
-    		syntax: "color-colrv0 | color-colrv1 | color-svg | color-sbix | color-cbdt"
-    	},
-    	"color-function": {
-    		syntax: "<rgb()> | <rgba()> | <hsl()> | <hsla()> | <hwb()> | <lab()> | <lch()> | <oklab()> | <oklch()> | <ictcp()> | <jzazbz()> | <jzczhz()> | <alpha()> | <color()> | <hdr-color()>"
-    	},
-    	"color-interpolation-method": {
-    		syntax: "in [ <rectangular-color-space> | <polar-color-space> <hue-interpolation-method>? | <custom-color-space> ]"
-    	},
-    	"color-space": {
-    		syntax: "<rectangular-color-space> | <polar-color-space> | <custom-color-space>"
-    	},
-    	"color-stop": {
-    		syntax: "<color-stop-length> | <color-stop-angle>"
-    	},
-    	"color-stop-angle": {
-    		syntax: "[ <angle-percentage> | <zero> ]{1,2}"
-    	},
-    	"color-stop-length": {
-    		syntax: "<length-percentage>{1,2}"
-    	},
-    	"color-stop-list": {
-    		syntax: "<linear-color-stop> , [ <linear-color-hint>? , <linear-color-stop> ]#?"
-    	},
-    	"color-stripe": {
-    		syntax: "<color> && [ <length-percentage> | <flex> ]?"
-    	},
-    	"colorspace-params": {
-    		syntax: "[<custom-params> | <predefined-rgb-params> | <xyz-params>]"
-    	},
-    	combinator: {
-    		syntax: "'>' | '+' | '~' | [ '|' '|' ] | [ / <wq-name> / ]"
-    	},
-    	"command-end-point": {
-    		syntax: "[ to <position> | by <coordinate-pair> ]"
-    	},
-    	"common-lig-values": {
-    		syntax: "[ common-ligatures | no-common-ligatures ]"
-    	},
-    	"compat-auto": {
-    		syntax: "searchfield | textarea | checkbox | radio | menulist | listbox | meter | progress-bar | button"
-    	},
-    	"compat-special": {
-    		syntax: "textfield | menulist-button"
-    	},
-    	"complex-real-selector": {
-    		syntax: "<compound-selector> [ <combinator>? <compound-selector> ]*"
-    	},
-    	"complex-real-selector-list": {
-    		syntax: "<complex-real-selector>#"
-    	},
-    	"complex-selector": {
-    		syntax: "<complex-selector-unit> [ <combinator>? <complex-selector-unit> ]*"
-    	},
-    	"complex-selector-list": {
-    		syntax: "<complex-selector>#"
-    	},
-    	"complex-selector-unit": {
-    		syntax: "[ <compound-selector>? <pseudo-compound-selector>* ]!"
-    	},
-    	"composite-mode": {
-    		syntax: "clear | copy | source-over | destination-over | source-in | destination-in | source-out | destination-out | source-atop | destination-atop | xor | lighter | plus-darker | plus-lighter"
-    	},
-    	"compositing-operator": {
-    		syntax: "add | subtract | intersect | exclude"
-    	},
-    	"compound-selector": {
-    		syntax: "[ <type-selector>? <subclass-selector>* ]!"
-    	},
-    	"compound-selector-list": {
-    		syntax: "<compound-selector>#"
-    	},
-    	"conic-gradient-syntax": {
-    		syntax: "[ [ [ from [ <angle> | <zero> ] ]? [ at <position> ]? ] || <color-interpolation-method> ]? , <angular-color-stop-list>"
-    	},
-    	"container-condition": {
-    		syntax: "[ <container-name>? <container-query>? ]!"
-    	},
-    	"container-name": {
-    		syntax: "<custom-ident>"
-    	},
-    	"container-query": {
-    		syntax: "not <query-in-parens> | <query-in-parens> [ [ and <query-in-parens> ]* | [ or <query-in-parens> ]* ]"
-    	},
-    	"container-query-list": {
-    		syntax: "<container-condition>#"
-    	},
-    	"content-distribution": {
-    		syntax: "space-between | space-around | space-evenly | stretch"
-    	},
-    	"content-level": {
-    		syntax: "element | content | text | <attr()> | <counter>"
-    	},
-    	"content-list": {
-    		syntax: "[ <string> | <image> | <attr()> | contents | <quote> | <leader()> | <target> | <string()> | <content()> | <counter> | <symbolic-glyph> ]+"
-    	},
-    	"content-position": {
-    		syntax: "center | start | end | flow-start | flow-end | flex-start | flex-end"
-    	},
-    	"content-replacement": {
-    		syntax: "<image>"
-    	},
-    	"contextual-alt-values": {
-    		syntax: "[ contextual | no-contextual ]"
-    	},
-    	"control-point": {
-    		syntax: "[ <position> | <relative-control-point> ]"
-    	},
-    	"coord-box": {
-    		syntax: "<paint-box> | view-box"
-    	},
-    	"coordinate-pair": {
-    		syntax: "<length-percentage>{2}"
-    	},
-    	"corner-shape-value": {
-    		syntax: "round | scoop | bevel | notch | square | squircle | <superellipse()>"
-    	},
-    	counter: {
-    		syntax: "<counter()> | <counters()>"
-    	},
-    	"counter-name": {
-    		syntax: "<custom-ident>"
-    	},
-    	"counter-style": {
-    		syntax: "<counter-style-name> | <symbols()>"
-    	},
-    	"counter-style-name": {
-    		syntax: "<custom-ident>"
-    	},
-    	"cross-origin-modifier": {
-    		syntax: "cross-origin(anonymous | use-credentials)"
-    	},
-    	"css-type": {
-    		syntax: "<syntax-component> | <type()>"
-    	},
-    	"cubic-bezier-easing-function": {
-    		syntax: "ease | ease-in | ease-out | ease-in-out | <cubic-bezier()>"
-    	},
-    	"cursor-image": {
-    		syntax: "[ <url> | <url-set> ] <number>{2}?"
-    	},
-    	"cursor-predefined": {
-    		syntax: "auto | default | none | context-menu | help | pointer | progress | wait | cell | crosshair | text | vertical-text | alias | copy | move | no-drop | not-allowed | grab | grabbing | e-resize | n-resize | ne-resize | nw-resize | s-resize | se-resize | sw-resize | w-resize | ew-resize | ns-resize | nesw-resize | nwse-resize | col-resize | row-resize | all-scroll | zoom-in | zoom-out | hand | -webkit-grab | -webkit-grabbing | -webkit-zoom-in | -webkit-zoom-out | -moz-grab | -moz-grabbing | -moz-zoom-in | -moz-zoom-out"
-    	},
-    	"curve-command": {
-    		syntax: "curve [ [ to <position> with <control-point> [ / <control-point> ]? ] | [ by <coordinate-pair> with <relative-control-point> [ / <relative-control-point> ]? ] ]"
-    	},
-    	"custom-arg": {
-    		syntax: "'$' <ident-token>"
-    	},
-    	"custom-color-space": {
-    		syntax: "<dashed-ident>"
-    	},
-    	"custom-params": {
-    		syntax: "<dashed-ident> [ <number> | <percentage> | none ]+"
-    	},
-    	"custom-selector": {
-    		syntax: "<custom-arg>? : <extension-name> [ ( <custom-arg>+#? ) ]?"
-    	},
-    	dasharray: {
-    		syntax: "[ [ <length-percentage> | <number> ]+ ]#"
-    	},
-    	"dashndashdigit-ident": {
-    		syntax: "<ident-token>"
-    	},
-    	"default-value": {
-    		syntax: "<declaration-value>?"
-    	},
-    	"deprecated-color": {
-    		syntax: "ActiveBorder | ActiveCaption | AppWorkspace | Background | ButtonHighlight | ButtonShadow | CaptionText | InactiveBorder | InactiveCaption | InactiveCaptionText | InfoBackground | InfoText | Menu | MenuText | Scrollbar | ThreeDDarkShadow | ThreeDFace | ThreeDHighlight | ThreeDLightShadow | ThreeDShadow | Window | WindowFrame | WindowText"
-    	},
-    	"discretionary-lig-values": {
-    		syntax: "[ discretionary-ligatures | no-discretionary-ligatures ]"
-    	},
-    	"display-box": {
-    		syntax: "contents | none"
-    	},
-    	"display-inside": {
-    		syntax: "flow | flow-root | table | flex | grid | ruby"
-    	},
-    	"display-internal": {
-    		syntax: "table-row-group | table-header-group | table-footer-group | table-row | table-cell | table-column-group | table-column | table-caption | ruby-base | ruby-text | ruby-base-container | ruby-text-container"
-    	},
-    	"display-legacy": {
-    		syntax: "inline-block | inline-table | inline-flex | inline-grid"
-    	},
-    	"display-listitem": {
-    		syntax: "<display-outside>? && [ flow | flow-root ]? && list-item"
-    	},
-    	"display-outside": {
-    		syntax: "block | inline | run-in"
-    	},
-    	"easing-function": {
-    		syntax: "<linear-easing-function> | <cubic-bezier-easing-function> | <step-easing-function>"
-    	},
-    	"east-asian-variant-values": {
-    		syntax: "[ jis78 | jis83 | jis90 | jis04 | simplified | traditional ]"
-    	},
-    	"east-asian-width-values": {
-    		syntax: "[ full-width | proportional-width ]"
-    	},
-    	"env-args": {
-    		syntax: "env( <declaration-value>, <declaration-value>? )"
-    	},
-    	"event-function": {
-    		syntax: "<click()> | <dblclick()> | <pointerenter()> | <pointerleave()> | <pointerup()> | <pointerdown()> | <keypress()> | <focusin()> | <focusout()> | <input()> | <change()>"
-    	},
-    	"explicit-track-list": {
-    		syntax: "[ <line-names>? <track-size> ]+ <line-names>?"
-    	},
-    	"feature-tag-value": {
-    		syntax: "<opentype-tag> [ <integer [0,∞]> | on | off ]?"
-    	},
-    	"filter-function": {
-    		syntax: "<blur()> | <brightness()> | <contrast()> | <drop-shadow()> | <grayscale()> | <hue-rotate()> | <invert()> | <opacity()> | <sepia()> | <saturate()>"
-    	},
-    	"filter-value-list": {
-    		syntax: "[ <filter-function> | <url> ]+"
-    	},
-    	"final-bg-layer": {
-    		syntax: "<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <bg-clip> || <'background-color'>"
-    	},
-    	"fixed-breadth": {
-    		syntax: "<length-percentage [0,∞]>"
-    	},
-    	"fixed-repeat": {
-    		syntax: "repeat( [ <integer [1,∞]> ] , [ <line-names>? <fixed-size> ]+ <line-names>? )"
-    	},
-    	"fixed-size": {
-    		syntax: "<fixed-breadth> | minmax( <fixed-breadth> , <track-breadth> ) | minmax( <inflexible-breadth> , <fixed-breadth> )"
-    	},
-    	"font-family-name": {
-    		syntax: "<string> | <custom-ident>+"
-    	},
-    	"font-feature-index": {
-    		syntax: "<integer>"
-    	},
-    	"font-feature-value-name": {
-    		syntax: "<ident>"
-    	},
-    	"font-features-tech": {
-    		syntax: "features-opentype | features-aat | features-graphite"
-    	},
-    	"font-format": {
-    		syntax: "[<string> | collection | embedded-opentype | opentype | svg | truetype | woff | woff2 ]"
-    	},
-    	"font-src": {
-    		syntax: "<url> [ format( <font-format> ) ]? [ tech( <font-tech># ) ]? | local( <font-family-name> )"
-    	},
-    	"font-tech": {
-    		syntax: "[<font-features-tech> | <color-font-tech> | variations | palettes | incremental ]"
-    	},
-    	"font-variant-css2": {
-    		syntax: "normal | small-caps"
-    	},
-    	"font-weight-absolute": {
-    		syntax: "[ normal | bold | <number [1,1000]> ]"
-    	},
-    	"font-width-css3": {
-    		syntax: "normal | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded"
-    	},
-    	"form-control-identifier": {
-    		syntax: "select"
-    	},
-    	"freeform-color-stop": {
-    		syntax: "<color> <position> [ / <number [-∞,∞]> ]?"
-    	},
-    	"frequency-percentage": {
-    		syntax: "[ <frequency> | <percentage> ]"
-    	},
-    	"function-parameter": {
-    		syntax: "<dashed-ident> <css-type>? [ : <default-value> ]?"
-    	},
-    	"gap-auto-repeat-rule": {
-    		syntax: "repeat( auto , <gap-rule># )"
-    	},
-    	"gap-auto-rule-list": {
-    		syntax: "<gap-rule-or-repeat>#? , <gap-auto-repeat-rule> , <gap-rule-or-repeat>#?"
-    	},
-    	"gap-repeat-rule": {
-    		syntax: "repeat( <integer [1,∞]> , <gap-rule># )"
-    	},
-    	"gap-rule": {
-    		syntax: "<line-width> || <line-style> || <color>"
-    	},
-    	"gap-rule-list": {
-    		syntax: "<gap-rule-or-repeat>#"
-    	},
-    	"gap-rule-or-repeat": {
-    		syntax: "<gap-rule> | <gap-repeat-rule>"
-    	},
-    	"general-enclosed": {
-    		syntax: "[ <function-token> <any-value>? ) ] | [ ( <any-value>? ) ]"
-    	},
-    	"generic-font-complete": {
-    		syntax: "serif | sans-serif | system-ui | cursive | fantasy | math | monospace"
-    	},
-    	"generic-font-family": {
-    		syntax: "<generic-font-script-specific>| <generic-font-complete> | <generic-font-incomplete>"
-    	},
-    	"generic-font-incomplete": {
-    		syntax: "ui-serif | ui-sans-serif | ui-monospace | ui-rounded"
-    	},
-    	"generic-font-script-specific": {
-    		syntax: "generic(fangsong) | generic(kai) | generic(khmer-mul) | generic(nastaliq)"
-    	},
-    	"generic-voice": {
-    		syntax: "<age>? <gender> <integer [1,∞]>?"
-    	},
-    	"geometry-box": {
-    		syntax: "<shape-box> | fill-box | stroke-box | view-box"
-    	},
-    	gradient: {
-    		syntax: "[ <linear-gradient()> | <repeating-linear-gradient()> | <radial-gradient()> | <repeating-radial-gradient()> | <conic-gradient()> | <repeating-conic-gradient()> | <2d-gradient> ] | <-legacy-gradient>"
-    	},
-    	"grid-line": {
-    		syntax: "auto | <custom-ident> | [ [ <integer [-∞,-1]> | <integer [1,∞]> ] && <custom-ident>? ] | [ span && [ <integer [1,∞]> || <custom-ident> ] ]"
-    	},
-    	"highlight-name-selector": {
-    		syntax: "'*' | <custom-ident>"
-    	},
-    	"historical-lig-values": {
-    		syntax: "[ historical-ligatures | no-historical-ligatures ]"
-    	},
-    	"horizontal-line-command": {
-    		syntax: "hline [ to [ <length-percentage> | left | center | right | x-start | x-end ] | by <length-percentage> ]"
-    	},
-    	hue: {
-    		syntax: "<number> | <angle>"
-    	},
-    	"hue-interpolation-method": {
-    		syntax: "[ shorter | longer | increasing | decreasing ] hue"
-    	},
-    	"id-selector": {
-    		syntax: "<hash-token>"
-    	},
-    	"ident-arg": {
-    		syntax: "<string> | <integer> | <ident>"
-    	},
-    	"ident-args": {
-    		syntax: "ident( <declaration-value> )"
-    	},
-    	"if-args": {
-    		syntax: "if( [ <if-args-branch> ; ]* <if-args-branch> ;? )"
-    	},
-    	"if-args-branch": {
-    		syntax: "<declaration-value> : <declaration-value>?"
-    	},
-    	"if-branch": {
-    		syntax: "<if-condition> : <declaration-value>?"
-    	},
-    	"if-condition": {
-    		syntax: "<if-test> | else"
-    	},
-    	"if-test": {
-    		syntax: "supports( [ <ident> : <declaration-value> ] | <supports-condition> ) | media( <media-feature> | <media-condition> ) | style( <style-query> )"
-    	},
-    	image: {
-    		syntax: "<url> | <image()> | <image-set()> | <cross-fade()> | <element()> | <gradient> | <light-dark()>"
-    	},
-    	"image-1D": {
-    		syntax: "<stripes()>"
-    	},
-    	"image-set-option": {
-    		syntax: "[ <image> | <string> ] [ <resolution> || type(<string>) ]?"
-    	},
-    	"image-src": {
-    		syntax: "[ <url> | <string> ]"
-    	},
-    	"image-tags": {
-    		syntax: "[ ltr | rtl ]"
-    	},
-    	"import-conditions": {
-    		syntax: "[ supports( [ <supports-condition> | <declaration> ] ) ]? <media-query-list>?"
-    	},
-    	"inflexible-breadth": {
-    		syntax: "<length-percentage [0,∞]> | min-content | max-content | auto"
-    	},
-    	"inherit-args": {
-    		syntax: "inherit( <declaration-value>, <declaration-value>? )"
-    	},
-    	"init-descriptor": {
-    		syntax: "<init-descriptor-name> : <string>"
-    	},
-    	"init-descriptor-name": {
-    		syntax: "protocol | hostname | port | pathname | search | hash"
-    	},
-    	"input-position": {
-    		syntax: "<percentage> | <number> | <dimension>"
-    	},
-    	"inset-value": {
-    		syntax: "<length-percentage> | overlap-join"
-    	},
-    	integer: {
-    		syntax: "<number-token>"
-    	},
-    	"integrity-modifier": {
-    		syntax: "integrity(<string>)"
-    	},
-    	"isolation-mode": {
-    		syntax: "auto | isolate"
-    	},
-    	"keyframe-block": {
-    		syntax: "<keyframe-selector># { <declaration-list> }"
-    	},
-    	"keyframe-selector": {
-    		syntax: "from | to | <percentage [0,100]> | <timeline-range-name> <percentage>"
-    	},
-    	"keyframes-name": {
-    		syntax: "<custom-ident> | <string>"
-    	},
-    	"layer-name": {
-    		syntax: "<ident> [ '.' <ident> ]*"
-    	},
-    	"layout-box": {
-    		syntax: "<visual-box> | margin-box"
-    	},
-    	"leader-type": {
-    		syntax: "dotted | solid | space | <string>"
-    	},
-    	"legacy-border-radius-syntax": {
-    		syntax: "<length-percentage [0,∞]>{1,2}"
-    	},
-    	"legacy-device-cmyk-syntax": {
-    		syntax: "device-cmyk( <number>#{4} )"
-    	},
-    	"legacy-hsl-syntax": {
-    		syntax: "hsl( <hue>, <percentage>, <percentage>, <alpha-value>? )"
-    	},
-    	"legacy-hsla-syntax": {
-    		syntax: "hsla( <hue>, <percentage>, <percentage>, <alpha-value>? )"
-    	},
-    	"legacy-pseudo-element-selector": {
-    		syntax: ": [before | after | first-line | first-letter]"
-    	},
-    	"legacy-rgb-syntax": {
-    		syntax: "rgb( <percentage>#{3} , <alpha-value>? ) | rgb( <number>#{3} , <alpha-value>? )"
-    	},
-    	"legacy-rgba-syntax": {
-    		syntax: "rgba( <percentage>#{3} , <alpha-value>? ) | rgba( <number>#{3} , <alpha-value>? )"
-    	},
-    	"length-percentage": {
-    		syntax: "[ <length> | <percentage> ]"
-    	},
-    	"light-dark-color": {
-    		syntax: "light-dark(<color>, <color>)"
-    	},
-    	"light-dark-image": {
-    		syntax: "light-dark( [ <image> | none ] , [ <image> | none ] )"
-    	},
-    	"line-color-list": {
-    		syntax: "<line-color-or-repeat>#"
-    	},
-    	"line-color-or-repeat": {
-    		syntax: "[ <color> | <repeat-line-color> ]"
-    	},
-    	"line-command": {
-    		syntax: "line <command-end-point>"
-    	},
-    	"line-name-list": {
-    		syntax: "[ <line-names> | <name-repeat> ]+"
-    	},
-    	"line-names": {
-    		syntax: "'[' <custom-ident>* ']'"
-    	},
-    	"line-style": {
-    		syntax: "none | hidden | dotted | dashed | solid | double | groove | ridge | inset | outset"
-    	},
-    	"line-style-list": {
-    		syntax: "<line-style-or-repeat>#"
-    	},
-    	"line-style-or-repeat": {
-    		syntax: "[ <line-style> | <repeat-line-style> ]"
-    	},
-    	"line-width": {
-    		syntax: "<length [0,∞]> | hairline | thin | medium | thick"
-    	},
-    	"line-width-list": {
-    		syntax: "<line-width-or-repeat>#"
-    	},
-    	"line-width-or-repeat": {
-    		syntax: "[ <line-width> | <repeat-line-width> ]"
-    	},
-    	"linear-color-hint": {
-    		syntax: "<length-percentage>"
-    	},
-    	"linear-color-stop": {
-    		syntax: "<color> <color-stop-length>?"
-    	},
-    	"linear-easing-function": {
-    		syntax: "linear | <linear()>"
-    	},
-    	"linear-gradient-syntax": {
-    		syntax: "[ [ <angle> | <zero> | to <side-or-corner> ] || <color-interpolation-method> ]? , <color-stop-list>"
-    	},
-    	"location-descriptor": {
-    		syntax: "<pattern-descriptor> | <init-descriptor> | <base-descriptor>"
-    	},
-    	"location-name": {
-    		syntax: "<dashed-ident>"
-    	},
-    	"location-rule": {
-    		syntax: "@location <dashed-ident> { <declaration-list> }"
-    	},
-    	"marker-ref": {
-    		syntax: "<url>"
-    	},
-    	"mask-layer": {
-    		syntax: "<mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || <geometry-box> || [ <geometry-box> | no-clip ] || <compositing-operator> || <masking-mode>"
-    	},
-    	"mask-reference": {
-    		syntax: "none | <image> | <mask-source>"
-    	},
-    	"mask-source": {
-    		syntax: "<url>"
-    	},
-    	"masking-mode": {
-    		syntax: "alpha | luminance | match-source"
-    	},
-    	"media-and": {
-    		syntax: "and <media-in-parens>"
-    	},
-    	"media-condition": {
-    		syntax: "<media-not> | <media-in-parens> [ <media-and>* | <media-or>* ]"
-    	},
-    	"media-condition-without-or": {
-    		syntax: "<media-not> | <media-in-parens> <media-and>*"
-    	},
-    	"media-feature": {
-    		syntax: "[ <mf-plain> | <mf-boolean> | <mf-range> ]"
-    	},
-    	"media-import-condition": {
-    		syntax: "<media-query-list>"
-    	},
-    	"media-in-parens": {
-    		syntax: "( <media-condition> ) | ( <media-feature> ) | <general-enclosed>"
-    	},
-    	"media-not": {
-    		syntax: "not <media-in-parens>"
-    	},
-    	"media-or": {
-    		syntax: "or <media-in-parens>"
-    	},
-    	"media-query": {
-    		syntax: "<media-condition> | [ not | only ]? <media-type> [ and <media-condition-without-or> ]?"
-    	},
-    	"media-type": {
-    		syntax: "<ident>"
-    	},
-    	"mesh-absolute-position": {
-    		syntax: "<position> [ with <position> [ / <position> ]{0,3} ]?"
-    	},
-    	"mesh-point": {
-    		syntax: "<color> [ <mesh-absolute-position> | <mesh-relative-position> ]?"
-    	},
-    	"mesh-relative-control-point": {
-    		syntax: "<coordinate-pair> [from origin]?"
-    	},
-    	"mesh-relative-position": {
-    		syntax: "by <coordinate-pair> [ with <mesh-relative-control-point> [ / <mesh-relative-control-point> ]{0,3} ]?"
-    	},
-    	"mf-boolean": {
-    		syntax: "<mf-name>"
-    	},
-    	"mf-comparison": {
-    		syntax: "<mf-lt> | <mf-gt> | <mf-eq>"
-    	},
-    	"mf-eq": {
-    		syntax: "'='"
-    	},
-    	"mf-gt": {
-    		syntax: "'>' '='?"
-    	},
-    	"mf-lt": {
-    		syntax: "'<' '='?"
-    	},
-    	"mf-name": {
-    		syntax: "<ident>"
-    	},
-    	"mf-plain": {
-    		syntax: "<mf-name> : <mf-value>"
-    	},
-    	"mf-range": {
-    		syntax: "<mf-name> <mf-comparison> <mf-value> | <mf-value> <mf-comparison> <mf-name> | <mf-value> <mf-lt> <mf-name> <mf-lt> <mf-value> | <mf-value> <mf-gt> <mf-name> <mf-gt> <mf-value>"
-    	},
-    	"mf-value": {
-    		syntax: "<ratio> | <number> | <dimension> | <ident>"
-    	},
-    	"modern-device-cmyk-syntax": {
-    		syntax: "device-cmyk( <cmyk-component>{4} [ / [ <alpha-value> | none ] ]? )"
-    	},
-    	"modern-hsl-syntax": {
-    		syntax: "hsl([from <color>]? [<hue> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? )"
-    	},
-    	"modern-hsla-syntax": {
-    		syntax: "hsla([from <color>]? [<hue> | none] [<percentage> | <number> | none] [<percentage> | <number> | none] [ / [<alpha-value> | none] ]? )"
-    	},
-    	"modern-rgb-syntax": {
-    		syntax: "rgb( [ from <color> ]? [ <number> | <percentage> | none]{3} [ / [<alpha-value> | none] ]? )"
-    	},
-    	"modern-rgba-syntax": {
-    		syntax: "rgba( [ from <color> ]? [ <number> | <percentage> | none]{3} [ / [<alpha-value> | none] ]? )"
-    	},
-    	"move-command": {
-    		syntax: "move <command-end-point>"
-    	},
-    	"mq-boolean": {
-    		syntax: "<integer [0,1]>"
-    	},
-    	"n-dimension": {
-    		syntax: "<dimension-token>"
-    	},
-    	"name-repeat": {
-    		syntax: "repeat( [ <integer [1,∞]> | auto-fill ], <line-names>+)"
-    	},
-    	"named-color": {
-    		syntax: "aliceblue | antiquewhite | aqua | aquamarine | azure | beige | bisque | black | blanchedalmond | blue | blueviolet | brown | burlywood | cadetblue | chartreuse | chocolate | coral | cornflowerblue | cornsilk | crimson | cyan | darkblue | darkcyan | darkgoldenrod | darkgray | darkgreen | darkgrey | darkkhaki | darkmagenta | darkolivegreen | darkorange | darkorchid | darkred | darksalmon | darkseagreen | darkslateblue | darkslategray | darkslategrey | darkturquoise | darkviolet | deeppink | deepskyblue | dimgray | dimgrey | dodgerblue | firebrick | floralwhite | forestgreen | fuchsia | gainsboro | ghostwhite | gold | goldenrod | gray | green | greenyellow | grey | honeydew | hotpink | indianred | indigo | ivory | khaki | lavender | lavenderblush | lawngreen | lemonchiffon | lightblue | lightcoral | lightcyan | lightgoldenrodyellow | lightgray | lightgreen | lightgrey | lightpink | lightsalmon | lightseagreen | lightskyblue | lightslategray | lightslategrey | lightsteelblue | lightyellow | lime | limegreen | linen | magenta | maroon | mediumaquamarine | mediumblue | mediumorchid | mediumpurple | mediumseagreen | mediumslateblue | mediumspringgreen | mediumturquoise | mediumvioletred | midnightblue | mintcream | mistyrose | moccasin | navajowhite | navy | oldlace | olive | olivedrab | orange | orangered | orchid | palegoldenrod | palegreen | paleturquoise | palevioletred | papayawhip | peachpuff | peru | pink | plum | powderblue | purple | rebeccapurple | red | rosybrown | royalblue | saddlebrown | salmon | sandybrown | seagreen | seashell | sienna | silver | skyblue | slateblue | slategray | slategrey | snow | springgreen | steelblue | tan | teal | thistle | tomato | turquoise | violet | wheat | white | whitesmoke | yellow | yellowgreen | transparent"
-    	},
-    	"namespace-prefix": {
-    		syntax: "<ident>"
-    	},
-    	"navigation-condition": {
-    		syntax: "not <navigation-in-parens> | <navigation-in-parens> [ and <navigation-in-parens> ]* | <navigation-in-parens> [ or <navigation-in-parens> ]*"
-    	},
-    	"navigation-in-parens": {
-    		syntax: "( <navigation-condition> ) | ( <navigation-test> ) | <general-enclosed>"
-    	},
-    	"navigation-location": {
-    		syntax: "<url> | [ <location-name> | <url-pattern()> ]"
-    	},
-    	"navigation-location-between-test": {
-    		syntax: "between : <navigation-location> and <navigation-location>"
-    	},
-    	"navigation-location-test": {
-    		syntax: "<navigation-relation> : <navigation-location>"
-    	},
-    	"navigation-phase-keyword": {
-    		syntax: "loading | ready | committed"
-    	},
-    	"navigation-phase-test": {
-    		syntax: "phase : <navigation-phase-keyword>"
-    	},
-    	"navigation-relation": {
-    		syntax: "at | from | to"
-    	},
-    	"navigation-test": {
-    		syntax: "<navigation-location-test> | <navigation-location-between-test> | <navigation-type-test> | <navigation-phase-test>"
-    	},
-    	"navigation-type-keyword": {
-    		syntax: "traverse | back | forward | reload"
-    	},
-    	"navigation-type-test": {
-    		syntax: "history : <navigation-type-keyword>"
-    	},
-    	"ndash-dimension": {
-    		syntax: "<dimension-token>"
-    	},
-    	"ndashdigit-dimension": {
-    		syntax: "<dimension-token>"
-    	},
-    	"ndashdigit-ident": {
-    		syntax: "<ident-token>"
-    	},
-    	"ns-prefix": {
-    		syntax: "[ <ident-token> | '*' ]? '|'"
-    	},
-    	"number-optional-number": {
-    		syntax: "<number> <number>?"
-    	},
-    	"numeric-figure-values": {
-    		syntax: "[ lining-nums | oldstyle-nums ]"
-    	},
-    	"numeric-fraction-values": {
-    		syntax: "[ diagonal-fractions | stacked-fractions ]"
-    	},
-    	"numeric-spacing-values": {
-    		syntax: "[ proportional-nums | tabular-nums ]"
-    	},
-    	"offset-path": {
-    		syntax: "<ray()> | <url> | <basic-shape>"
-    	},
-    	"opacity-value": {
-    		syntax: "<number> | <percentage>"
-    	},
-    	"opentype-tag": {
-    		syntax: "<string>"
-    	},
-    	"outline-line-style": {
-    		syntax: "none | auto | dotted | dashed | solid | double | groove | ridge | inset | outset"
-    	},
-    	"overflow-position": {
-    		syntax: "unsafe | safe"
-    	},
-    	"page-selector": {
-    		syntax: "[ <ident-token>? <pseudo-page>* ]!"
-    	},
-    	"page-selector-list": {
-    		syntax: "<page-selector>#"
-    	},
-    	"page-size": {
-    		syntax: "A5 | A4 | A3 | B5 | B4 | JIS-B5 | JIS-B4 | letter | legal | ledger"
-    	},
-    	paint: {
-    		syntax: "none | <color> | <url> [ none | <color> ]? | context-fill | context-stroke"
-    	},
-    	"paint-box": {
-    		syntax: "<visual-box> | fill-box | stroke-box"
-    	},
-    	"palette-identifier": {
-    		syntax: "<dashed-ident>"
-    	},
-    	"param-spec": {
-    		syntax: "color | accent-color | [ <dashed-ident> <css-type>? ]"
-    	},
-    	"pattern-descriptor": {
-    		syntax: "pattern : <url-pattern()>"
-    	},
-    	"pointer-axis": {
-    		syntax: "block | inline | x | y"
-    	},
-    	"pointer-source": {
-    		syntax: "root | nearest | self"
-    	},
-    	points: {
-    		syntax: "[ <number>+ ]#"
-    	},
-    	"polar-color-space": {
-    		syntax: "hsl | hwb | lch | oklch"
-    	},
-    	position: {
-    		syntax: "<position-one> | <position-two> | <position-four>"
-    	},
-    	"position-area": {
-    		syntax: "[ [ left | center | right | span-left | span-right | x-start | x-end | span-x-start | span-x-end | self-x-start | self-x-end | span-self-x-start | span-self-x-end | span-all ] || [ top | center | bottom | span-top | span-bottom | y-start | y-end | span-y-start | span-y-end | self-y-start | self-y-end | span-self-y-start | span-self-y-end | span-all ] | [ block-start | center | block-end | span-block-start | span-block-end | span-all ] || [ inline-start | center | inline-end | span-inline-start | span-inline-end | span-all ] | [ self-block-start | center | self-block-end | span-self-block-start | span-self-block-end | span-all ] || [ self-inline-start | center | self-inline-end | span-self-inline-start | span-self-inline-end | span-all ] | [ start | center | end | span-start | span-end | span-all ]{1,2} | [ self-start | center | self-end | span-self-start | span-self-end | span-all ]{1,2} ]"
-    	},
-    	"position-area-query": {
-    		syntax: "[ [ left | center | right | span-left | span-right | x-start | x-end | span-x-start | span-x-end | self-x-start | self-x-end | span-self-x-start | span-self-x-end | span-all | any ] || [ top | center | bottom | span-top | span-bottom | y-start | y-end | span-y-start | span-y-end | self-y-start | self-y-end | span-self-y-start | span-self-y-end | span-all | any ] | [ block-start | center | block-end | span-block-start | span-block-end | span-all | any ] || [ inline-start | center | inline-end | span-inline-start | span-inline-end | span-all | any ] | [ self-block-start | center | self-block-end | span-self-block-start | span-self-block-end | span-all | any ] || [ self-inline-start | center | self-inline-end | span-self-inline-start | span-self-inline-end | span-all | any ] | [ start | center | end | span-start | span-end | span-all | any ]{1,2} | [ self-start | center | self-end | span-self-start | span-self-end | span-all | any ]{1,2} ]"
-    	},
-    	"position-four": {
-    		syntax: "[ [ left | right | x-start | x-end ] <length-percentage> ] && [ [ top | bottom | y-start | y-end ] <length-percentage> ] | [ [ block-start | block-end ] <length-percentage> ] && [ [ inline-start | inline-end ] <length-percentage> ] | [ [ start | end ] <length-percentage> ]{2} "
-    	},
-    	"position-one": {
-    		syntax: "left | center | right | top | bottom | x-start | x-end | y-start | y-end | block-start | block-end | inline-start | inline-end | <length-percentage> "
-    	},
-    	"position-three": {
-    		syntax: "[ left | center | right ] && [ [ top | bottom ] <length-percentage> ] | [ [ left | right ] <length-percentage> ] && [ top | center | bottom ] "
-    	},
-    	"position-two": {
-    		syntax: "[ left | center | right | x-start | x-end ] && [ top | center | bottom | y-start | y-end ] | [ left | center | right | x-start | x-end | <length-percentage> ] [ top | center | bottom | y-start | y-end | <length-percentage> ] | [ block-start | center | block-end ] && [ inline-start | center | inline-end ] | [ start | center | end ]{2} "
-    	},
-    	"predefined-rgb": {
-    		syntax: "srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020 | rec2100-pq | rec2100-hlg | rec2100-linear"
-    	},
-    	"predefined-rgb-params": {
-    		syntax: "<predefined-rgb> [ <number> | <percentage> | none ]{3}"
-    	},
-    	"progress-source": {
-    		syntax: "<percentage> | <number> | <dimension> | <'animation-timeline'>"
-    	},
-    	"pseudo-class-selector": {
-    		syntax: ": <ident-token> | : <function-token> <any-value> )"
-    	},
-    	"pseudo-compound-selector": {
-    		syntax: "<pseudo-element-selector> <pseudo-class-selector>*"
-    	},
-    	"pseudo-element-selector": {
-    		syntax: ": <pseudo-class-selector> | <legacy-pseudo-element-selector>"
-    	},
-    	"pseudo-page": {
-    		syntax: ": [ left | right | first | blank ]"
-    	},
-    	"pt-class-selector": {
-    		syntax: "['.' <custom-ident>]+"
-    	},
-    	"pt-name-and-class-selector": {
-    		syntax: "<pt-name-selector> <pt-class-selector>? | <pt-class-selector>"
-    	},
-    	"pt-name-selector": {
-    		syntax: "'*' | <custom-ident>"
-    	},
-    	"query-in-parens": {
-    		syntax: "( <container-query> ) | ( <size-feature> ) | style( <style-query> ) | scroll-state( <scroll-state-query> ) | <general-enclosed>"
-    	},
-    	quote: {
-    		syntax: "open-quote | close-quote | no-open-quote | no-close-quote"
-    	},
-    	"radial-extent": {
-    		syntax: "closest-corner | closest-side | farthest-corner | farthest-side"
-    	},
-    	"radial-gradient-syntax": {
-    		syntax: "[ [ [ <radial-shape> || <radial-size> ]? [ at <position> ]? ] || <color-interpolation-method>]? , <color-stop-list>"
-    	},
-    	"radial-shape": {
-    		syntax: "circle | ellipse"
-    	},
-    	"radial-size": {
-    		syntax: "<radial-extent> | <length [0,∞]> | <length-percentage [0,∞]>{2}"
-    	},
-    	"random-cache-key": {
-    		syntax: "<dashed-ident> || element-scoped || [ property-scoped | property-index-scoped | <random-ua-ident> ]"
-    	},
-    	"random-item-args": {
-    		syntax: "random-item( <declaration-value>, [ <declaration-value>? ]# )"
-    	},
-    	"random-key": {
-    		syntax: "auto | <random-cache-key> | fixed <number [0,1]>"
-    	},
-    	"random-ua-ident": {
-    		syntax: "<custom-ident>"
-    	},
-    	ratio: {
-    		syntax: "<number [0,∞]> [ / <number [0,∞]> ]?"
-    	},
-    	"ray-size": {
-    		syntax: "<radial-extent> | sides"
-    	},
-    	"rectangular-color-space": {
-    		syntax: "srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020 | lab | oklab | <xyz-space>"
-    	},
-    	"referrer-policy-modifier": {
-    		syntax: "referrer-policy(no-referrer | no-referrer-when-downgrade | same-origin | origin | strict-origin | origin-when-cross-origin | strict-origin-when-cross-origin | unsafe-url)"
-    	},
-    	"relative-control-point": {
-    		syntax: "<coordinate-pair> [ from [ start | end | origin ] ]?"
-    	},
-    	"relative-real-selector": {
-    		syntax: "<combinator>? <complex-real-selector>"
-    	},
-    	"relative-real-selector-list": {
-    		syntax: "<relative-real-selector>#"
-    	},
-    	"relative-selector": {
-    		syntax: "<combinator>? <complex-selector>"
-    	},
-    	"relative-selector-list": {
-    		syntax: "<relative-selector>#"
-    	},
-    	"relative-size": {
-    		syntax: "[ larger | smaller ]"
-    	},
-    	"repeat-line-color": {
-    		syntax: "repeat( [ <integer [1,∞]> ] , [ <color> ]# )"
-    	},
-    	"repeat-line-style": {
-    		syntax: "repeat( [ <integer [1,∞]> ] , [ <line-style> ]# )"
-    	},
-    	"repeat-line-width": {
-    		syntax: "repeat( [ <integer [1,∞]> ] , [ <line-width> ]# )"
-    	},
-    	"repeat-style": {
-    		syntax: "repeat-x | repeat-y | repeat-block | repeat-inline | <repetition>{1,2}"
-    	},
-    	repetition: {
-    		syntax: "repeat | space | round | no-repeat"
-    	},
-    	"request-url-modifier": {
-    		syntax: "<cross-origin-modifier> | <integrity-modifier> | <referrer-policy-modifier>"
-    	},
-    	"reversed-counter-name": {
-    		syntax: "reversed( <counter-name> )"
-    	},
-    	"rounding-strategy": {
-    		syntax: "nearest | up | down | to-zero | line-width"
-    	},
-    	"scope-boundaries": {
-    		syntax: "[ [ ( <scope-start> ) ]? [ to ( <scope-end> ) ]? ]!"
-    	},
-    	"scope-end": {
-    		syntax: "<selector-list>"
-    	},
-    	"scope-start": {
-    		syntax: "<selector-list>"
-    	},
-    	"scroll-button-direction": {
-    		syntax: "up | down | left | right | block-start | block-end | inline-start | inline-end | prev | next"
-    	},
-    	"scroll-state-in-parens": {
-    		syntax: "( <scroll-state-query> ) | ( <scroll-state-feature> ) | <general-enclosed>"
-    	},
-    	"scroll-state-query": {
-    		syntax: " not <scroll-state-in-parens> | <scroll-state-in-parens> [ [ and <scroll-state-in-parens> ]* | [ or <scroll-state-in-parens> ]* ] | <scroll-state-feature>"
-    	},
-    	scroller: {
-    		syntax: "root | nearest | self"
-    	},
-    	"selector-list": {
-    		syntax: "<complex-selector-list>"
-    	},
-    	"self-position": {
-    		syntax: "center | start | end | self-start | self-end | flow-start | flow-end | flex-start | flex-end"
-    	},
-    	shadow: {
-    		syntax: "<color>? && [ <length>{2} [ <length [0,∞]> <length>? ]? ] && inset?"
-    	},
-    	shape: {
-    		syntax: "rect(<top>, <right>, <bottom>, <left>)"
-    	},
-    	"shape-box": {
-    		syntax: "<visual-box> | margin-box | half-border-box"
-    	},
-    	"shape-command": {
-    		syntax: "<move-command> | <line-command> | close | <horizontal-line-command> | <vertical-line-command> | <curve-command> | <smooth-command> | <arc-command>"
-    	},
-    	"side-or-corner": {
-    		syntax: "[left | right] || [top | bottom]"
-    	},
-    	"signed-integer": {
-    		syntax: "<number-token>"
-    	},
-    	"signless-integer": {
-    		syntax: "<number-token>"
-    	},
-    	"simple-selector": {
-    		syntax: "<type-selector> | <subclass-selector>"
-    	},
-    	"simple-selector-list": {
-    		syntax: "<simple-selector>#"
-    	},
-    	"single-animation": {
-    		syntax: "<'animation-duration'> || <easing-function> || <'animation-delay-start'> || <single-animation-iteration-count> || <single-animation-direction> || <single-animation-fill-mode> || <single-animation-play-state> || [ none | <keyframes-name> ] || <single-animation-timeline>"
-    	},
-    	"single-animation-composition": {
-    		syntax: "replace | add | accumulate"
-    	},
-    	"single-animation-direction": {
-    		syntax: "normal | reverse | alternate | alternate-reverse"
-    	},
-    	"single-animation-fill-mode": {
-    		syntax: "none | forwards | backwards | both"
-    	},
-    	"single-animation-iteration-count": {
-    		syntax: "infinite | <number [0,∞]>"
-    	},
-    	"single-animation-play-state": {
-    		syntax: "running | paused"
-    	},
-    	"single-animation-timeline": {
-    		syntax: "auto | none | <dashed-ident> | <scroll()> | <view()>"
-    	},
-    	"single-transition": {
-    		syntax: "[ none | <single-transition-property> ] || <time> || <easing-function> || <time> || <transition-behavior-value>"
-    	},
-    	"single-transition-property": {
-    		syntax: "all | <custom-ident>"
-    	},
-    	"slash-separated-border-radius-syntax": {
-    		syntax: "<length-percentage [0,∞]> [ / <length-percentage [0,∞]> ]?"
-    	},
-    	"smooth-command": {
-    		syntax: "smooth [ [ to <position> [ with <control-point> ]? ] | [ by <coordinate-pair> [ with <relative-control-point> ]? ] ]"
-    	},
-    	"source-size": {
-    		syntax: "<media-condition> <source-size-value>"
-    	},
-    	"source-size-list": {
-    		syntax: "auto | [ auto , ]? [ <source-size># , ]? <source-size-value>"
-    	},
-    	"source-size-value": {
-    		syntax: "<length>"
-    	},
-    	"spacing-trim": {
-    		syntax: "[ trim-start | space-start | space-first ] || [ trim-adjacent | space-adjacent ] || [ trim-end | space-end | allow-end ] | normal | trim-both | space-all | trim-all"
-    	},
-    	"spread-shadow": {
-    		syntax: "<'box-shadow-color'>? && [ [ none | <length>{2} ] [ <'box-shadow-blur'> <'box-shadow-spread'>? ]? ] && <'box-shadow-position'>?"
-    	},
-    	"step-easing-function": {
-    		syntax: "step-start | step-end | <steps()>"
-    	},
-    	"step-position": {
-    		syntax: "jump-start | jump-end | jump-none | jump-both | start | end"
-    	},
-    	"style-feature": {
-    		syntax: "<style-feature-plain> | <style-feature-boolean> | <style-range>"
-    	},
-    	"style-feature-boolean": {
-    		syntax: "<style-feature-name>"
-    	},
-    	"style-feature-plain": {
-    		syntax: "<style-feature-name> : <style-feature-value>"
-    	},
-    	"style-in-parens": {
-    		syntax: "( <style-query> ) | ( <style-feature> ) | <general-enclosed>"
-    	},
-    	"style-query": {
-    		syntax: "not <style-in-parens> | <style-in-parens> [ [ and <style-in-parens> ]* | [ or <style-in-parens> ]* ] | <style-feature>"
-    	},
-    	"style-range": {
-    		syntax: "<style-range-value> <mf-comparison> <style-range-value> | <style-range-value> <mf-lt> <style-range-value> <mf-lt> <style-range-value> | <style-range-value> <mf-gt> <style-range-value> <mf-gt> <style-range-value>"
-    	},
-    	"style-range-value": {
-    		syntax: "<custom-property-name> | <style-feature-value>"
-    	},
-    	"subclass-selector": {
-    		syntax: "<id-selector> | <class-selector> | <attribute-selector> | <pseudo-class-selector>"
-    	},
-    	"supports-at-rule-fn": {
-    		syntax: "at-rule( <at-keyword-token> )"
-    	},
-    	"supports-condition": {
-    		syntax: "not <supports-in-parens> | <supports-in-parens> [ and <supports-in-parens> ]* | <supports-in-parens> [ or <supports-in-parens> ]*"
-    	},
-    	"supports-decl": {
-    		syntax: "( [ <declaration> | <supports-condition-name> ] )"
-    	},
-    	"supports-env-fn": {
-    		syntax: "env( <ident> )"
-    	},
-    	"supports-feature": {
-    		syntax: "<supports-selector-fn> | <supports-font-tech-fn> | <supports-font-format-fn> | <supports-at-rule-fn> | <supports-named-feature-fn> | <supports-env-fn> | <supports-decl>"
-    	},
-    	"supports-font-format-fn": {
-    		syntax: "font-format( <font-format> )"
-    	},
-    	"supports-font-tech-fn": {
-    		syntax: "font-tech( <font-tech> )"
-    	},
-    	"supports-import-condition": {
-    		syntax: "supports( [ <supports-condition> | <declaration> ] )"
-    	},
-    	"supports-in-parens": {
-    		syntax: "( <supports-condition> ) | <supports-feature> | <general-enclosed>"
-    	},
-    	"supports-named-feature-fn": {
-    		syntax: "named-feature( <ident> )"
-    	},
-    	"supports-selector-fn": {
-    		syntax: "selector( <complex-selector> )"
-    	},
-    	"svg-paint": {
-    		syntax: "child | child( <integer> )"
-    	},
-    	symbol: {
-    		syntax: "<string> | <image> | <custom-ident>"
-    	},
-    	"symbolic-glyph": {
-    		syntax: "disc | circle | square | disclosure-open | disclosure-closed"
-    	},
-    	"symbols-type": {
-    		syntax: "cyclic | numeric | alphabetic | symbolic | fixed"
-    	},
-    	"syntax-combinator": {
-    		syntax: "'|'"
-    	},
-    	"syntax-component": {
-    		syntax: "<syntax-single-component> <syntax-multiplier>? | '<' transform-list '>'"
-    	},
-    	"syntax-multiplier": {
-    		syntax: "[ '#' | '+' ]"
-    	},
-    	"syntax-single-component": {
-    		syntax: "'<' <syntax-type-name> '>' | <ident>"
-    	},
-    	"syntax-string": {
-    		syntax: "<string>"
-    	},
-    	"syntax-type-name": {
-    		syntax: "angle | color | custom-ident | image | integer | length | length-percentage | number | percentage | resolution | string | time | url | transform-function"
-    	},
-    	"system-color": {
-    		syntax: "AccentColor | AccentColorText | ActiveText | ButtonBorder | ButtonFace | ButtonText | Canvas | CanvasText | Field | FieldText | GrayText | Highlight | HighlightText | LinkText | Mark | MarkText | SelectedItem | SelectedItemText | VisitedText | <deprecated-color>"
-    	},
-    	"system-font-family-name": {
-    		syntax: "caption | icon | menu | message-box | small-caption | status-bar"
-    	},
-    	target: {
-    		syntax: "<target-counter()> | <target-counters()> | <target-text()>"
-    	},
-    	"target-contrast": {
-    		syntax: "<wcag2>"
-    	},
-    	"text-edge": {
-    		syntax: "[ text | ideographic | ideographic-ink ] | [ text | ideographic | ideographic-ink | cap | ex ] [ text | ideographic | ideographic-ink | alphabetic ]"
-    	},
-    	"time-percentage": {
-    		syntax: "[ <time> | <percentage> ]"
-    	},
-    	"track-breadth": {
-    		syntax: "<length-percentage [0,∞]> | <flex [0,∞]> | min-content | max-content | auto | <-non-standard-size>"
-    	},
-    	"track-list": {
-    		syntax: "[ <line-names>? [ <track-size> | <track-repeat> ] ]+ <line-names>?"
-    	},
-    	"track-repeat": {
-    		syntax: "repeat( [ <integer [1,∞]> ] , [ <line-names>? <track-size> ]+ <line-names>? )"
-    	},
-    	"track-size": {
-    		syntax: "<track-breadth> | minmax( <inflexible-breadth> , <track-breadth> ) | fit-content( <length-percentage [0,∞]> )"
-    	},
-    	"transform-function": {
-    		syntax: "<scale3d()> | <scale()> | <scaleX()> | <scaleY()> | <scaleZ()> | <translate3d()> | <translate()> | <translateX()> | <translateY()> | <translateZ()> | <rotate3d()> | <rotate()> | <rotateX()> | <rotateY()> | <rotateZ()> | <skew()> | <skewX()> | <skewY()> | <matrix3d()> | <matrix()> | <perspective()>"
-    	},
-    	"transform-list": {
-    		syntax: "<transform-function>+"
-    	},
-    	"transition-behavior-value": {
-    		syntax: "normal | allow-discrete"
-    	},
-    	"try-size": {
-    		syntax: "most-width | most-height | most-block-size | most-inline-size"
-    	},
-    	"try-tactic": {
-    		syntax: "flip-block || flip-inline || flip-start || flip-x || flip-y"
-    	},
-    	type: {
-    		syntax: "'<' [ number | string ] '>'"
-    	},
-    	"type-selector": {
-    		syntax: "<wq-name> | <ns-prefix>? '*'"
-    	},
-    	url: {
-    		syntax: "<url()> | <src()>"
-    	},
-    	"var-args": {
-    		syntax: "var( <declaration-value> , <declaration-value>? )"
-    	},
-    	"vertical-line-command": {
-    		syntax: "vline [ to [ <length-percentage> | top | center | bottom | y-start | y-end ] | by <length-percentage> ]"
-    	},
-    	"view-transition-type": {
-    		syntax: "<custom-ident>"
-    	},
-    	"visual-box": {
-    		syntax: "content-box | padding-box | border-box"
-    	},
-    	wcag2: {
-    		syntax: "wcag2 | wcag2([<number> | [ aa | aaa ] && large? ])"
-    	},
-    	"wq-name": {
-    		syntax: "<ns-prefix>? <ident-token>"
-    	},
-    	"xyz-params": {
-    		syntax: "<xyz-space> [ <number> | <percentage> | none ]{3}"
-    	},
-    	"xyz-space": {
-    		syntax: "xyz | xyz-d50 | xyz-d65"
-    	}
-    };
-    var units = [
-    	"Hz",
-    	"Q",
-    	"cap",
-    	"ch",
-    	"cm",
-    	"cqb",
-    	"cqh",
-    	"cqi",
-    	"cqmax",
-    	"cqmin",
-    	"cqw",
-    	"dB",
-    	"deg",
-    	"dpcm",
-    	"dpi",
-    	"dppx",
-    	"dvb",
-    	"dvh",
-    	"dvi",
-    	"dvmax",
-    	"dvmin",
-    	"dvw",
-    	"em",
-    	"ex",
-    	"fr",
-    	"grad",
-    	"ic",
-    	"in",
-    	"kHz",
-    	"lh",
-    	"lvb",
-    	"lvh",
-    	"lvi",
-    	"lvmax",
-    	"lvmin",
-    	"lvw",
-    	"mm",
-    	"ms",
-    	"pc",
-    	"pt",
-    	"px",
-    	"rad",
-    	"rcap",
-    	"rch",
-    	"rem",
-    	"rex",
-    	"ric",
-    	"rlh",
-    	"s",
-    	"st",
-    	"svb",
-    	"svh",
-    	"svi",
-    	"svmax",
-    	"svmin",
-    	"svw",
-    	"turn",
-    	"vb",
-    	"vh",
-    	"vi",
-    	"vmax",
-    	"vmin",
-    	"vw",
-    	"x"
-    ];
-    var config$3 = {
-    	atRules: atRules,
-    	declarations: declarations,
-    	languages: languages,
-    	mediaFeatures: mediaFeatures,
-    	selectors: selectors,
-    	syntaxes: syntaxes$1,
-    	types: types,
-    	units: units
-    };
-
-    var colorFunctions = [
-    	"rgb",
-    	"rgba",
-    	"hsl",
-    	"hsla",
-    	"hwb",
-    	"lab",
-    	"lch",
-    	"oklab",
-    	"oklch",
-    	"ictcp",
-    	"jzazbz",
-    	"jzczhz",
-    	"alpha",
-    	"color",
-    	"color-hdr",
-    	"color-mix",
-    	"contrast-color",
-    	"device-cmyk",
-    	"light-dark",
-    	"color-layers"
-    ];
-    var imageFunctions = [
-    	"image",
-    	"image-set",
-    	"cross-fade",
-    	"element",
-    	"linear-gradient",
-    	"repeating-linear-gradient",
-    	"radial-gradient",
-    	"repeating-radial-gradient",
-    	"conic-gradient",
-    	"repeating-conic-gradient",
-    	"mesh-gradient",
-    	"freeform-gradient",
-    	"-webkit-gradient",
-    	"-moz-linear-gradient",
-    	"-webkit-linear-gradient",
-    	"-o-linear-gradient",
-    	"-moz-repeating-linear-gradient",
-    	"-webkit-repeating-linear-gradient",
-    	"-o-repeating-linear-gradient",
-    	"-moz-radial-gradient",
-    	"-webkit-radial-gradient",
-    	"-o-radial-gradient",
-    	"-moz-repeating-radial-gradient",
-    	"-webkit-repeating-radial-gradient",
-    	"-o-repeating-radial-gradient",
-    	"paint",
-    	"-webkit-image-set"
-    ];
-    var colorSpaces$2 = [
-    	"srgb",
-    	"srgb-linear",
-    	"display-p3",
-    	"display-p3-linear",
-    	"a98-rgb",
-    	"prophoto-rgb",
-    	"rec2020",
-    	"rec2100-pq",
-    	"rec2100-hlg",
-    	"rec2100-linear",
-    	"xyz",
-    	"xyz-d50",
-    	"xyz-d65",
-    	"lab",
-    	"oklab"
-    ];
-    var rectangularColorSpaces$1 = [
-    	"srgb",
-    	"srgb-linear",
-    	"display-p3",
-    	"display-p3-linear",
-    	"a98-rgb",
-    	"prophoto-rgb",
-    	"rec2020",
-    	"lab",
-    	"oklab",
-    	"xyz",
-    	"xyz-d50",
-    	"xyz-d65"
-    ];
-    var predefinedRgbColorSpaces$1 = [
-    	"srgb",
-    	"srgb-linear",
-    	"display-p3",
-    	"display-p3-linear",
-    	"a98-rgb",
-    	"prophoto-rgb",
-    	"rec2020",
-    	"rec2100-pq",
-    	"rec2100-hlg",
-    	"rec2100-linear"
-    ];
-    var namedColors = {
-    	aliceblue: "#f0f8ff",
-    	antiquewhite: "#faebd7",
-    	aqua: "#00ffff",
-    	aquamarine: "#7fffd4",
-    	azure: "#f0ffff",
-    	beige: "#f5f5dc",
-    	bisque: "#ffe4c4",
-    	black: "#000000",
-    	blanchedalmond: "#ffebcd",
-    	blue: "#0000ff",
-    	blueviolet: "#8a2be2",
-    	brown: "#a52a2a",
-    	burlywood: "#deb887",
-    	cadetblue: "#5f9ea0",
-    	chartreuse: "#7fff00",
-    	chocolate: "#d2691e",
-    	coral: "#ff7f50",
-    	cornflowerblue: "#6495ed",
-    	cornsilk: "#fff8dc",
-    	crimson: "#dc143c",
-    	cyan: "#00ffff",
-    	darkblue: "#00008b",
-    	darkcyan: "#008b8b",
-    	darkgoldenrod: "#b8860b",
-    	darkgray: "#a9a9a9",
-    	darkgreen: "#006400",
-    	darkgrey: "#a9a9a9",
-    	darkkhaki: "#bdb76b",
-    	darkmagenta: "#8b008b",
-    	darkolivegreen: "#556b2f",
-    	darkorange: "#ff8c00",
-    	darkorchid: "#9932cc",
-    	darkred: "#8b0000",
-    	darksalmon: "#e9967a",
-    	darkseagreen: "#8fbc8f",
-    	darkslateblue: "#483d8b",
-    	darkslategray: "#2f4f4f",
-    	darkslategrey: "#2f4f4f",
-    	darkturquoise: "#00ced1",
-    	darkviolet: "#9400d3",
-    	deeppink: "#ff1493",
-    	deepskyblue: "#00bfff",
-    	dimgray: "#696969",
-    	dimgrey: "#696969",
-    	dodgerblue: "#1e90ff",
-    	firebrick: "#b22222",
-    	floralwhite: "#fffaf0",
-    	forestgreen: "#228b22",
-    	fuchsia: "#ff00ff",
-    	gainsboro: "#dcdcdc",
-    	ghostwhite: "#f8f8ff",
-    	gold: "#ffd700",
-    	goldenrod: "#daa520",
-    	gray: "#808080",
-    	green: "#008000",
-    	greenyellow: "#adff2f",
-    	grey: "#808080",
-    	honeydew: "#f0fff0",
-    	hotpink: "#ff69b4",
-    	indianred: "#cd5c5c",
-    	indigo: "#4b0082",
-    	ivory: "#fffff0",
-    	khaki: "#f0e68c",
-    	lavender: "#e6e6fa",
-    	lavenderblush: "#fff0f5",
-    	lawngreen: "#7cfc00",
-    	lemonchiffon: "#fffacd",
-    	lightblue: "#add8e6",
-    	lightcoral: "#f08080",
-    	lightcyan: "#e0ffff",
-    	lightgoldenrodyellow: "#fafad2",
-    	lightgray: "#d3d3d3",
-    	lightgreen: "#90ee90",
-    	lightgrey: "#d3d3d3",
-    	lightpink: "#ffb6c1",
-    	lightsalmon: "#ffa07a",
-    	lightseagreen: "#20b2aa",
-    	lightskyblue: "#87cefa",
-    	lightslategray: "#778899",
-    	lightslategrey: "#778899",
-    	lightsteelblue: "#b0c4de",
-    	lightyellow: "#ffffe0",
-    	lime: "#00ff00",
-    	limegreen: "#32cd32",
-    	linen: "#faf0e6",
-    	magenta: "#ff00ff",
-    	maroon: "#800000",
-    	mediumaquamarine: "#66cdaa",
-    	mediumblue: "#0000cd",
-    	mediumorchid: "#ba55d3",
-    	mediumpurple: "#9370db",
-    	mediumseagreen: "#3cb371",
-    	mediumslateblue: "#7b68ee",
-    	mediumspringgreen: "#00fa9a",
-    	mediumturquoise: "#48d1cc",
-    	mediumvioletred: "#c71585",
-    	midnightblue: "#191970",
-    	mintcream: "#f5fffa",
-    	mistyrose: "#ffe4e1",
-    	moccasin: "#ffe4b5",
-    	navajowhite: "#ffdead",
-    	navy: "#000080",
-    	oldlace: "#fdf5e6",
-    	olive: "#808000",
-    	olivedrab: "#6b8e23",
-    	orange: "#ffa500",
-    	orangered: "#ff4500",
-    	orchid: "#da70d6",
-    	palegoldenrod: "#eee8aa",
-    	palegreen: "#98fb98",
-    	paleturquoise: "#afeeee",
-    	palevioletred: "#db7093",
-    	papayawhip: "#ffefd5",
-    	peachpuff: "#ffdab9",
-    	peru: "#cd853f",
-    	pink: "#ffc0cb",
-    	plum: "#dda0dd",
-    	powderblue: "#b0e0e6",
-    	purple: "#800080",
-    	rebeccapurple: "#663399",
-    	red: "#ff0000",
-    	rosybrown: "#bc8f8f",
-    	royalblue: "#4169e1",
-    	saddlebrown: "#8b4513",
-    	salmon: "#fa8072",
-    	sandybrown: "#f4a460",
-    	seagreen: "#2e8b57",
-    	seashell: "#fff5ee",
-    	sienna: "#a0522d",
-    	silver: "#c0c0c0",
-    	skyblue: "#87ceeb",
-    	slateblue: "#6a5acd",
-    	slategray: "#708090",
-    	slategrey: "#708090",
-    	snow: "#fffafa",
-    	springgreen: "#00ff7f",
-    	steelblue: "#4682b4",
-    	tan: "#d2b48c",
-    	teal: "#008080",
-    	thistle: "#d8bfd8",
-    	tomato: "#ff6347",
-    	turquoise: "#40e0d0",
-    	violet: "#ee82ee",
-    	wheat: "#f5deb3",
-    	white: "#ffffff",
-    	whitesmoke: "#f5f5f5",
-    	yellow: "#ffff00",
-    	yellowgreen: "#9acd32",
-    	transparent: "#00000000"
-    };
-    var pseudoAliases = {
-    	"-moz-center": "center",
-    	"-webkit-center": "center",
-    	"-ms-grid-columns": "grid-template-columns",
-    	"-ms-grid-rows": "grid-template-rows",
-    	"-ms-grid-row": "grid-row-start",
-    	"-ms-grid-column": "grid-column-start",
-    	"-ms-grid-row-align": "align-self",
-    	"-ms-grid-row-span": "grid-row-end",
-    	"-ms-grid-column-span": "grid-column-end",
-    	"-ms-grid-column-align": "justify-self",
-    	":-ms-input-placeholder": "::placeholder",
-    	"::-ms-input-placeholder": "::placeholder",
-    	":-moz-any()": ":is",
-    	"-moz-user-modify": "user-modify",
-    	"-webkit-match-parent": "match-parent",
-    	"-moz-background-clip": "background-clip",
-    	"-moz-background-origin": "background-origin",
-    	"-ms-input-placeholder": "placeholder",
-    	":-webkit-autofill": ":autofill",
-    	":-webkit-any()": ":is",
-    	"::-webkit-input-placeholder": "::placeholder",
-    	"::-webkit-file-upload-button": "::file-selector-button",
-    	"::-moz-placeholder": "::placeholder",
-    	":-webkit-any-link": ":any-link",
-    	"-webkit-border-after": "border-block-end",
-    	"-webkit-border-after-color": "border-block-end-color",
-    	"-webkit-border-after-style": "border-block-end-style",
-    	"-webkit-border-after-width": "border-block-end-width",
-    	"-webkit-border-before": "border-block-start",
-    	"-webkit-border-before-color": "border-block-start-color",
-    	"-webkit-border-before-style": "border-block-start-style",
-    	"-webkit-border-before-width": "border-block-start-width",
-    	"-webkit-border-end": "border-inline-end",
-    	"-webkit-border-end-color": "border-inline-end-color",
-    	"-webkit-border-end-style": "border-inline-end-style",
-    	"-webkit-border-end-width": "border-inline-end-width",
-    	"-webkit-border-start": "border-inline-start",
-    	"-webkit-border-start-color": "border-inline-start-color",
-    	"-webkit-border-start-style": "border-inline-start-style",
-    	"-webkit-border-start-width": "border-inline-start-width",
-    	"-webkit-box-align": "align-items",
-    	"-webkit-box-direction": "flex-direction",
-    	"-webkit-box-flex": "flex-grow",
-    	"-webkit-box-lines": "flex-flow",
-    	"-webkit-box-ordinal-group": "order",
-    	"-webkit-box-orient": "flex-direction",
-    	"-webkit-box-pack": "justify-content",
-    	"-webkit-column-break-after": "break-after",
-    	"-webkit-column-break-before": "break-before",
-    	"-webkit-column-break-inside": "break-inside",
-    	"-webkit-font-feature-settings": "font-feature-settings",
-    	"-webkit-hyphenate-character": "hyphenate-character",
-    	"-webkit-initial-letter": "initial-letter",
-    	"-webkit-margin-end": "margin-inline-end",
-    	"-webkit-margin-start": "margin-inline-start",
-    	"-webkit-padding-after": "padding-block-end",
-    	"-webkit-padding-before": "padding-block-start",
-    	"-webkit-padding-end": "padding-inline-end",
-    	"-webkit-padding-start": "padding-inline-start",
-    	"-o-min-device-pixel-ratio": "min-resolution",
-    	"-webkit-min-device-pixel-ratio": "min-resolution",
-    	"-webkit-max-device-pixel-ratio": "max-resolution",
-    	"-webkit-font-smoothing": "font-smooth",
-    	"-webkit-line-clamp": "line-clamp",
-    	":-webkit-autofill-strong-password": ":autofill",
-    	":-webkit-full-page-media": ":fullscreen",
-    	":-webkit-full-screen": ":fullscreen",
-    	":-webkit-full-screen-ancestor": ":fullscreen",
-    	":-webkit-full-screen-document": ":fullscreen",
-    	":-webkit-full-screen-controls-hidden": ":fullscreen",
-    	"-moz-background-inline-policy": "box-decoration-break",
-    	"-moz-background-size": "background-size",
-    	"-moz-border-end": "border-inline-end",
-    	"-moz-border-end-color": "border-inline-end-color",
-    	"-moz-border-end-style": "border-inline-end-style",
-    	"-moz-border-end-width": "border-inline-end-width",
-    	"-moz-border-image": "border-image",
-    	"-moz-border-start": "border-inline-start",
-    	"-moz-border-start-color": "border-inline-start-color",
-    	"-moz-border-start-style": "border-inline-start-style",
-    	"-moz-border-start-width": "border-inline-start-width",
-    	"-moz-column-count": "column-count",
-    	"-moz-column-fill": "column-fill",
-    	"-moz-column-gap": "column-gap",
-    	"-moz-column-width": "column-width",
-    	"-moz-column-rule": "column-rule",
-    	"-moz-column-rule-width": "column-rule-width",
-    	"-moz-column-rule-style": "column-rule-style",
-    	"-moz-column-rule-color": "column-rule-color",
-    	"-moz-margin-end": "margin-inline-end",
-    	"-moz-margin-start": "margin-inline-start",
-    	"-moz-opacity": "opacity",
-    	"-moz-outline": "outline",
-    	"-moz-outline-color": "outline-color",
-    	"-moz-outline-offset": "outline-offset",
-    	"-moz-outline-style": "outline-style",
-    	"-moz-outline-width": "outline-width",
-    	"-moz-padding-end": "padding-inline-end",
-    	"-moz-padding-start": "padding-inline-start",
-    	"-moz-tab-size": "tab-size",
-    	"-moz-text-align-last": "text-align-last",
-    	"-moz-text-decoration-color": "text-decoration-color",
-    	"-moz-text-decoration-line": "text-decoration-line",
-    	"-moz-text-decoration-style": "text-decoration-style",
-    	"-moz-transition": "transition",
-    	"-moz-transition-delay": "transition-delay",
-    	"-moz-transition-duration": "transition-duration",
-    	"-moz-transition-property": "transition-property",
-    	"-moz-transition-timing-function": "transition-timing-function",
-    	"-moz-user-select": "user-select",
-    	"-moz-initial": "initial",
-    	"-moz-linear-gradient()": "linear-gradient",
-    	"-moz-radial-gradient()": "radial-gradient",
-    	"-moz-element()": "element",
-    	"-moz-crisp-edges": "crisp-edges",
-    	"-moz-calc()": "calc",
-    	"-moz-min-content": "min-content",
-    	"-moz-fit-content": "fit-content",
-    	"-moz-max-content": "max-content",
-    	"-moz-available": "stretch",
-    	":-moz-any-link": ":any-link",
-    	":-moz-full-screen": ":fullscreen",
-    	":-moz-full-screen-ancestor": ":fullscreen",
-    	":-moz-placeholder": ":placeholder-shown",
-    	":-moz-read-only": ":read-only",
-    	":-moz-read-write": ":read-write",
-    	":-moz-submit-invalid": ":invalid",
-    	":-moz-ui-invalid": ":user-invalid",
-    	":-moz-ui-valid": ":user-valid",
-    	"::-moz-selection": "::selection",
-    	"-webkit-grab": "grab",
-    	"-moz-grab": "grab",
-    	"-webkit-box": "flex",
-    	"-webkit-inline-box": "inline-flex",
-    	"-moz-box": "flex",
-    	"-moz-inline-box": "inline-flex",
-    	"-ms-flexbox": "flex",
-    	"-ms-inline-flexbox": "inline-flex",
-    	"-moz-inline-stack": "inline-block",
-    	"-webkit-fill-available": "stretch",
-    	"-moz-box-align": "align-items",
-    	"-moz-box-direction": "flex-direction",
-    	"-moz-box-flex": "flex-grow",
-    	"-moz-box-lines": "flex-flow",
-    	"-moz-box-ordinal-group": "order",
-    	"-moz-box-orient": "flex-direction",
-    	"-moz-box-pack": "justify-content"
-    };
-    var vendorExtensions = {
-    	webkit: [
-    		"-webkit-app-region",
-    		"-webkit-border-horizontal-spacing",
-    		"-webkit-border-vertical-spacing",
-    		"-webkit-box-reflect",
-    		"-webkit-column-axis",
-    		"-webkit-column-progression",
-    		"-webkit-cursor-visibility",
-    		"-webkit-font-smoothing",
-    		"-webkit-hyphenate-limit-after",
-    		"-webkit-hyphenate-limit-before",
-    		"-webkit-hyphenate-limit-lines",
-    		"-webkit-line-align",
-    		"-webkit-line-box-contain",
-    		"-webkit-line-clamp",
-    		"-webkit-line-grid",
-    		"-webkit-line-snap",
-    		"-webkit-locale",
-    		"-webkit-logical-height",
-    		"-webkit-logical-width",
-    		"-webkit-margin-after",
-    		"-webkit-margin-before",
-    		"-webkit-mask-box-image-outset",
-    		"-webkit-mask-box-image-repeat",
-    		"-webkit-mask-box-image-slice",
-    		"-webkit-mask-box-image-source",
-    		"-webkit-mask-box-image-width",
-    		"-webkit-mask-box-image",
-    		"-webkit-mask-composite",
-    		"-webkit-mask-position-x",
-    		"-webkit-mask-position-y",
-    		"-webkit-mask-repeat-x",
-    		"-webkit-mask-repeat-y",
-    		"-webkit-mask-source-type",
-    		"-webkit-max-logical-height",
-    		"-webkit-max-logical-width",
-    		"-webkit-min-logical-height",
-    		"-webkit-min-logical-width",
-    		"-webkit-nbsp-mode",
-    		"-webkit-match-parent",
-    		"-webkit-perspective-origin-x",
-    		"-webkit-perspective-origin-y",
-    		"-webkit-rtl-ordering",
-    		"-webkit-tap-highlight-color",
-    		"-webkit-text-decoration-skip",
-    		"-webkit-text-decorations-in-effect",
-    		"-webkit-text-fill-color",
-    		"-webkit-text-security",
-    		"-webkit-text-stroke-color",
-    		"-webkit-text-stroke-width",
-    		"-webkit-text-stroke",
-    		"-webkit-text-zoom",
-    		"-webkit-touch-callout",
-    		"-webkit-transform-origin-x",
-    		"-webkit-transform-origin-y",
-    		"-webkit-transform-origin-z",
-    		"-webkit-user-drag",
-    		"-webkit-user-modify",
-    		"-webkit-border-after",
-    		"-webkit-border-after-color",
-    		"-webkit-border-after-style",
-    		"-webkit-border-after-width",
-    		"-webkit-border-before",
-    		"-webkit-border-before-color",
-    		"-webkit-border-before-style",
-    		"-webkit-border-before-width",
-    		"-webkit-border-end",
-    		"-webkit-border-end-color",
-    		"-webkit-border-end-style",
-    		"-webkit-border-end-width",
-    		"-webkit-border-start",
-    		"-webkit-border-start-color",
-    		"-webkit-border-start-style",
-    		"-webkit-border-start-width",
-    		"-webkit-box-align",
-    		"-webkit-box-direction",
-    		"-webkit-box-flex-group",
-    		"-webkit-box-flex",
-    		"-webkit-box-lines",
-    		"-webkit-box-ordinal-group",
-    		"-webkit-box-orient",
-    		"-webkit-box-pack",
-    		"-webkit-column-break-after",
-    		"-webkit-column-break-before",
-    		"-webkit-column-break-inside",
-    		"-webkit-font-feature-settings",
-    		"-webkit-hyphenate-character",
-    		"-webkit-initial-letter",
-    		"-webkit-margin-end",
-    		"-webkit-margin-start",
-    		"-webkit-padding-after",
-    		"-webkit-padding-before",
-    		"-webkit-padding-end",
-    		"-webkit-padding-start",
-    		"-webkit-fill-available",
-    		":-webkit-animating-full-screen-transition",
-    		":-webkit-any",
-    		":-webkit-any-link",
-    		":-webkit-autofill",
-    		":-webkit-autofill-strong-password",
-    		":-webkit-drag",
-    		":-webkit-full-page-media",
-    		":-webkit-full-screen",
-    		":-webkit-full-screen-ancestor",
-    		":-webkit-full-screen-document",
-    		":-webkit-full-screen-controls-hidden",
-    		"::-webkit-file-upload-button",
-    		"::-webkit-inner-spin-button",
-    		"::-webkit-input-placeholder",
-    		"::-webkit-meter-bar",
-    		"::-webkit-meter-even-less-good-value",
-    		"::-webkit-meter-inner-element",
-    		"::-webkit-meter-optimum-value",
-    		"::-webkit-meter-suboptimum-value",
-    		"::-webkit-progress-bar",
-    		"::-webkit-progress-inner-element",
-    		"::-webkit-progress-value",
-    		"::-webkit-search-cancel-button",
-    		"::-webkit-search-results-button",
-    		"::-webkit-slider-runnable-track",
-    		"::-webkit-slider-thumb",
-    		"-webkit-animation",
-    		"-webkit-device-pixel-ratio",
-    		"-webkit-transform-2d",
-    		"-webkit-transform-3d",
-    		"-webkit-transition",
-    		"::-webkit-scrollbar",
-    		"::-webkit-scrollbar-button",
-    		"::-webkit-scrollbar-thumb",
-    		"::-webkit-scrollbar-track",
-    		"::-webkit-scrollbar-track-piece",
-    		"::-webkit-scrollbar:vertical",
-    		"::-webkit-scrollbar-corner",
-    		"::-webkit-resizer",
-    		":vertical",
-    		":horizontal"
-    	],
-    	moz: [
-    		"-moz-box-align",
-    		"-moz-box-direction",
-    		"-moz-box-flex",
-    		"-moz-box-ordinal-group",
-    		"-moz-box-orient",
-    		"-moz-box-pack",
-    		"-moz-float-edge",
-    		"-moz-force-broken-image-icon",
-    		"-moz-image-region",
-    		"-moz-orient",
-    		"-moz-osx-font-smoothing",
-    		"-moz-user-focus",
-    		"-moz-user-input",
-    		"-moz-user-modify",
-    		"-moz-animation",
-    		"-moz-animation-delay",
-    		"-moz-animation-direction",
-    		"-moz-animation-duration",
-    		"-moz-animation-fill-mode",
-    		"-moz-animation-iteration-count",
-    		"-moz-animation-name",
-    		"-moz-animation-play-state",
-    		"-moz-animation-timing-function",
-    		"-moz-appearance",
-    		"-moz-backface-visibility",
-    		"-moz-background-clip",
-    		"-moz-background-origin",
-    		"-moz-background-inline-policy",
-    		"-moz-background-size",
-    		"-moz-border-end",
-    		"-moz-border-end-color",
-    		"-moz-border-end-style",
-    		"-moz-border-end-width",
-    		"-moz-border-image",
-    		"-moz-border-start",
-    		"-moz-border-start-color",
-    		"-moz-border-start-style",
-    		"-moz-border-start-width",
-    		"-moz-box-sizing",
-    		"-moz-column-count",
-    		"-moz-column-fill",
-    		"-moz-column-gap",
-    		"-moz-column-width",
-    		"-moz-column-rule",
-    		"-moz-column-rule-width",
-    		"-moz-column-rule-style",
-    		"-moz-column-rule-color",
-    		"-moz-font-feature-settings",
-    		"-moz-font-language-override",
-    		"-moz-hyphens",
-    		"-moz-margin-end",
-    		"-moz-margin-start",
-    		"-moz-opacity",
-    		"-moz-outline",
-    		"-moz-outline-color",
-    		"-moz-outline-offset",
-    		"-moz-outline-style",
-    		"-moz-outline-width",
-    		"-moz-padding-end",
-    		"-moz-padding-start",
-    		"-moz-perspective",
-    		"-moz-perspective-origin",
-    		"-moz-tab-size",
-    		"-moz-text-align-last",
-    		"-moz-text-decoration-color",
-    		"-moz-text-decoration-line",
-    		"-moz-text-decoration-style",
-    		"-moz-text-size-adjust",
-    		"-moz-transform",
-    		"-moz-transform-origin",
-    		"-moz-transform-style",
-    		"-moz-transition",
-    		"-moz-transition-delay",
-    		"-moz-transition-duration",
-    		"-moz-transition-property",
-    		"-moz-transition-timing-function",
-    		"-moz-user-select",
-    		"-moz-initial",
-    		"-moz-linear-gradient",
-    		"-moz-radial-gradient",
-    		"-moz-element",
-    		"-moz-image-rect",
-    		"::-moz-anonymous-block",
-    		"::-moz-anonymous-positioned-block",
-    		":-moz-any",
-    		":-moz-any-link",
-    		":-moz-broken",
-    		"::-moz-canvas",
-    		"::-moz-color-swatch",
-    		"::-moz-cell-content",
-    		":-moz-drag-over",
-    		":-moz-first-node",
-    		"::-moz-focus-inner",
-    		"::-moz-focus-outer",
-    		":-moz-full-screen",
-    		":-moz-full-screen-ancestor",
-    		":-moz-handler-blocked",
-    		":-moz-handler-crashed",
-    		":-moz-handler-disabled",
-    		"::-moz-inline-table",
-    		":-moz-last-node",
-    		"::-moz-list-bullet",
-    		"::-moz-list-number",
-    		":-moz-loading",
-    		":-moz-locale-dir",
-    		":-moz-lwtheme",
-    		":-moz-lwtheme-brighttext",
-    		":-moz-lwtheme-darktext",
-    		"::-moz-meter-bar",
-    		":-moz-native-anonymous",
-    		":-moz-only-whitespace",
-    		"::-moz-pagebreak",
-    		"::-moz-pagecontent",
-    		":-moz-placeholder",
-    		"::-moz-placeholder",
-    		"::-moz-progress-bar",
-    		"::-moz-range-progress",
-    		"::-moz-range-thumb",
-    		"::-moz-range-track",
-    		":-moz-read-only",
-    		":-moz-read-write",
-    		"::-moz-scrolled-canvas",
-    		"::-moz-scrolled-content",
-    		"::-moz-selection",
-    		":-moz-submit-invalid",
-    		":-moz-suppressed",
-    		"::-moz-svg-foreign-content",
-    		"::-moz-table",
-    		"::-moz-table-cell",
-    		"::-moz-table-column",
-    		"::-moz-table-column-group",
-    		"::-moz-table-outer",
-    		"::-moz-table-row",
-    		"::-moz-table-row-group",
-    		":-moz-ui-invalid",
-    		":-moz-ui-valid",
-    		":-moz-user-disabled",
-    		"::-moz-viewport",
-    		"::-moz-viewport-scroll",
-    		":-moz-window-inactive",
-    		"-moz-device-pixel-ratio",
-    		"-moz-os-version",
-    		"-moz-touch-enabled",
-    		"-moz-windows-glass",
-    		"-moz-alt-content"
-    	]
-    };
-    var constants = {
-    	colorFunctions: colorFunctions,
-    	imageFunctions: imageFunctions,
-    	colorSpaces: colorSpaces$2,
-    	rectangularColorSpaces: rectangularColorSpaces$1,
-    	predefinedRgbColorSpaces: predefinedRgbColorSpaces$1,
-    	namedColors: namedColors,
-    	pseudoAliases: pseudoAliases,
-    	vendorExtensions: vendorExtensions
-    };
-
-    /**
-     * key of the position of a validation token in the syntax, see {@link ValidationToken}
-     */
-    const LOC = Symbol.for("loc");
-    /**
-     * the units of the validation data, in their canonical spelling (`Hz`, `Q`, `dB`)
-     */
-    const validationUnits = config$3.units;
-    /**
-     * the vendor prefixed linear gradients
-     */
-    const regMatchLinearGradient = /^-((webkit)|o|moz)(-repeating)?-linear-gradient$/i;
-    /**
-     * the vendor prefixed radial gradients
-     */
-    const regMatchRadialGradient = /^-((webkit)|o|moz)(-repeating)?-radial-gradient$/i;
-    /**
-     * the tokens `<` and `<=`
-     */
-    const mFLT = new Set([exports.EnumToken.LtTokenType, exports.EnumToken.LteTokenType]);
-    /**
-     * the tokens `>` and `>=`
-     */
-    const mFGT = new Set([exports.EnumToken.GtTokenType, exports.EnumToken.GteTokenType]);
-    /**
-     * the operator of a symbol in a calculation: `*` and `+`
-     */
-    const tokensMap = new Map([
-        [exports.EnumToken.Star, exports.EnumToken.Mul],
-        [exports.EnumToken.Plus, exports.EnumToken.Add],
-    ]);
-    /**
-     * a url, with or without quotes, that does not require its quotes
-     */
-    const urlTokenMatcher = /^(["']?)[a-zA-Z0-9_/.-][a-zA-Z0-9_/:.#?-]+(\1)$/;
-    /**
-     * the function token type of each function definition token type: `FunctionTokenDefType` (`foo(`) is
-     * `FunctionTokenType` (`foo()`)
-     */
-    const tokensfuncDefMap = new Map([
-        [exports.EnumToken.FunctionTokenDefType, exports.EnumToken.FunctionTokenType],
-        [exports.EnumToken.ColorFunctionTokenDefType, exports.EnumToken.ColorTokenType],
-        [exports.EnumToken.UrlFunctionTokenDefType, exports.EnumToken.UrlFunctionTokenType],
-        [exports.EnumToken.MathFunctionTokenDefType, exports.EnumToken.MathFunctionTokenType],
-        [exports.EnumToken.ImageFunctionTokenDefType, exports.EnumToken.ImageFunctionTokenType],
-        [exports.EnumToken.TimingFunctionTokenDefType, exports.EnumToken.TimingFunctionTokenType],
-        [exports.EnumToken.CustomFunctionTokenDefType, exports.EnumToken.CustomFunctionTokenType],
-        [exports.EnumToken.WildCardFunctionTokenDefType, exports.EnumToken.WildCardFunctionTokenType],
-        [exports.EnumToken.AttrFunctionTokenDefType, exports.EnumToken.AttrFunctionTokenType],
-        [exports.EnumToken.TimelineFunctionTokenDefType, exports.EnumToken.TimelineFunctionTokenType],
-        [exports.EnumToken.GridTemplateFuncTokenDefType, exports.EnumToken.GridTemplateFuncTokenType],
-        [exports.EnumToken.SupportsFunctionTokenDefType, exports.EnumToken.SupportsFunctionTokenType],
-        [exports.EnumToken.WhenElseFunctionTokenDefType, exports.EnumToken.WhenElseFunctionTokenType],
-        [exports.EnumToken.ContainerFunctionTokenDefType, exports.EnumToken.ContainerFunctionTokenType],
-        [exports.EnumToken.PseudoClassFunctionTokenDefType, exports.EnumToken.PseudoClassFuncTokenType],
-        [exports.EnumToken.TransformFunctionTokenDefType, exports.EnumToken.TransformFunctionTokenType],
-        [exports.EnumToken.GeneralEnclosedFunctionTokenDefType, exports.EnumToken.GeneralEnclosedFunctionTokenType],
-    ]);
-    /**
-     * the function token types
-     */
-    const tokensfuncSet = new Set(tokensfuncDefMap.values());
-    /**
-     * function definition token types (the keys of {@link tokensfuncDefMap}) and function token types (the values), by
-     * token type: a typed array lookup is faster than a Map lookup
-     */
-    const functionTypes = new Uint8Array(256);
-    for (const [def, type] of tokensfuncDefMap) {
-        functionTypes[def] |= 1;
-        functionTypes[type] |= 2;
-    }
-    /**
-     * true if the token type is a function definition (`name(`), like `tokensfuncDefMap.has(type)`
-     * @param type
-     */
-    function isFunctionDefType(type) {
-        return (functionTypes[type] & 1) === 1;
-    }
-    /**
-     * true if the token type is a function, like `tokensfuncSet.has(type)`
-     * @param type
-     */
-    function isFunctionType(type) {
-        return (functionTypes[type] & 2) === 2;
-    }
-    /**
-     * Epsilon
-     */
-    const epsilon = 1e-5;
-    /**
-     * Color distance precision: the standardized oklab ε of css color 4 (https://www.w3.org/TR/css-color-4/#comparing-color-values), the default threshold of `isOkLabClose()`
-     */
-    const colorDistancePrecision = epsilon;
-    /**
-     * Color precision
-     */
-    const colorPrecision = 6;
-    /**
-     * the precision of a color converted from an hdr color space, when it is rendered: 8 decimals keep the bit depth
-     * required by css color hdr 1 (10 bits for rec2100-pq and rec2100-hlg, 16 bits for rec2100-linear, jzazbz and ictcp)
-     * down to the black of the hdr color spaces
-     */
-    const hdrColorPrecision = 8;
-    /**
-     * Angle precision
-     */
-    const anglePrecision = 3;
-    /**
-     * Color range definitions
-     */
-    const colorRange = {
-        rgb: {
-            r: [0, 255],
-            g: [0, 255],
-            b: [0, 255],
-        },
-        lab: {
-            l: [0, 100],
-            a: [-125, 125],
-            b: [-125, 125],
-        },
-        lch: {
-            l: [0, 100],
-            c: [0, 150],
-            h: [0, 360],
-        },
-        oklab: {
-            l: [0, 1],
-            a: [-0.4, 0.4],
-            b: [-0.4, 0.4],
-        },
-        oklch: {
-            l: [0, 1],
-            a: [0, 0.4],
-            b: [0, 0.4],
-        },
-    };
-    // https://www.w3.org/TR/css-values-4/#math-function
-    /**
-     * the pseudo elements that are also written with a single colon, and the known pseudo elements
-     */
-    const pseudoElements = [
-        ":before",
-        ":after",
-        ":first-line",
-        ":first-letter",
-        "::before",
-        "::after",
-        "::first-line",
-        "::first-letter",
-    ];
-    /**
-     * the functions that can be used in place of any value
-     */
-    const wildCardFuncs = ["var", "env", "if"];
-    /**
-     * the functions of the token type {@link EnumToken.AttrFunctionTokenType}
-     */
-    const attrFuncs = ["attr"];
-    /**
-     * a constant that matches `<image>` ({@link EnumToken.ImageTokenType}): `none` in `light-dark(none, url(a.png))`,
-     * `background-image: none`
-     * @param arena
-     * @param token
-     *
-     * @private
-     */
-    function isImageConstant(arena, token) {
-        return arena.dataTypes[token] === exports.EnumToken.ImageTokenType;
-    }
-    /**
-     * true if the token type is a wildcard function, substituted by any value: `var()`, `env()`, `if()` and `attr()`
-     * @param type
-     */
-    function isWildCardType(type) {
-        return (type === exports.EnumToken.WildCardFunctionTokenType ||
-            type === exports.EnumToken.WildCardFunctionTokenDefType ||
-            type === exports.EnumToken.AttrFunctionTokenType ||
-            type === exports.EnumToken.AttrFunctionTokenDefType);
-    }
-    /**
-     * true if `light-dark()` has generic arguments only (`var()`, `env()`, `if()`, `attr()`, `--fn()`, or `light-dark()`
-     * of generic arguments): `light-dark(var(--a), var(--b))`. its type is not known until the arguments are substituted,
-     * it is a color or an image: it is matched like `var()`. `background: light-dark(var(--a), var(--b)) none` and
-     * `background: light-dark(var(--a), var(--b)) red` are kept as they are written
-     * @param arena
-     * @param token
-     *
-     * @private
-     */
-    function isGenericLightDark(arena, token) {
-        const type = arena.dataTypes[token];
-        if (!((type === exports.EnumToken.ColorTokenType && arena.colorType[token] === exports.ColorType.LIGHT_DARK) ||
-            (type === exports.EnumToken.ImageFunctionTokenType &&
-                arena.resolveString(arena.lowerStringId(arena.stringValue[token])) === "light-dark"))) {
-            return false;
-        }
-        let count = 0;
-        for (let curr = arena.firstToken[token]; curr !== 0; curr = arena.nextSibling[curr]) {
-            const typ = arena.dataTypes[curr];
-            if (typ === exports.EnumToken.CommaTokenType ||
-                typ === exports.EnumToken.WhitespaceTokenType ||
-                typ === exports.EnumToken.CommentTokenType) {
-                continue;
-            }
-            if (!isSubstitutionType(typ) && !isGenericLightDark(arena, curr)) {
-                return false;
-            }
-            count++;
-        }
-        return count === 2;
-    }
-    /**
-     * true if the token type is a function that may be substituted by any value: a wildcard function (see
-     * {@link isWildCardType}) or a custom function call (`--fn()`)
-     * @param type
-     */
-    function isSubstitutionType(type) {
-        return (isWildCardType(type) ||
-            type === exports.EnumToken.CustomFunctionTokenType ||
-            type === exports.EnumToken.CustomFunctionTokenDefType);
-    }
-    /**
-     * the math functions
-     */
-    const mathFuncs = [
-        "minmax",
-        "repeat",
-        "fit-content",
-        "calc",
-        "clamp",
-        "min",
-        "max",
-        "round",
-        "mod",
-        "rem",
-        "sin",
-        "cos",
-        "tan",
-        "asin",
-        "acos",
-        "atan",
-        "atan2",
-        "tan",
-        "pow",
-        "sqrt",
-        "hypot",
-        "log",
-        "exp",
-        "abs",
-        "sign",
-        "anchor",
-    ];
-    // export const fontFormat: string[] = ['collection', 'embedded-opentype', 'opentype', 'svg', 'truetype', 'woff', 'woff2'];
-    // export const colorFontTech: string[] = ['color-colrv0', 'color-colrv1', 'color-svg', 'color-sbix', 'color-cbdt'];
-    // export const fontFeaturesTech: string[] = ['features-opentype', 'features-aat', 'features-graphite', 'incremental-patch', 'incremental-range', 'incremental-auto', 'variations', 'palettes'];
-    // https://drafts.csswg.org/mediaqueries/#media-types
-    /**
-     * the media types
-     */
-    const mediaTypes = [
-        "all",
-        "print",
-        "screen",
-        /* deprecated */
-        "aural",
-        "braille",
-        "embossed",
-        "handheld",
-        "projection",
-        "tty",
-        "tv",
-        "speech",
-    ];
-    /**
-     * the margin at-rules of `@page`
-     */
-    const pageMarginBoxType = new Set([
-        "top-left-corner",
-        "top-left",
-        "top-center",
-        "top-right",
-        "top-right-corner",
-        "bottom-left-corner",
-        "bottom-left",
-        "bottom-center",
-        "bottom-right",
-        "bottom-right-corner",
-        "left-top",
-        "left-middle",
-        "left-bottom",
-        "right-top",
-        "right-middle",
-        "right-bottom",
-    ]);
-    /**
-     * the url functions
-     */
-    const urlFunc = ["url"];
-    /**
-     * the functions of `animation-timeline`
-     */
-    const timelineFunc = ["view", "scroll"];
-    /**
-     * the functions of the grid track lists
-     */
-    const gridTemplateFunc = ["minmax", "fit-content", "repeat"];
-    // export const generalEnclosedFunc: string[] = [];
-    /**
-     * the functions of `@supports`
-     */
-    const supportFunc = ["selector", "font-tech", "font-format", "at-rule", "named-feature"];
-    /**
-     * the functions of `@when` and `@else`
-     */
-    const whenElseFunc = ["media", "supports"];
-    /**
-     * the functions of `@container`
-     */
-    const containerFunc = ["style", "scroll-state"];
-    /**
-     * the easing functions and keywords
-     */
-    const timingFunc = [
-        "ease",
-        "ease-in",
-        "ease-out",
-        "ease-in-out",
-        "linear",
-        "step-start",
-        "step-end",
-        "steps",
-        "cubic-bezier",
-    ];
-    /**
-     * the color functions: the functions referenced by the definition of `<color>` (`rgb()`, `color-mix()`, `light-dark()`)
-     * and the color functions of the local patch (`color-layers()`). updated by the syntax update script
-     */
-    const colorsFunc = constants.colorFunctions;
-    /**
-     * the names of the functions that are colors, see {@link colorsFunc}. the other functions are not colors:
-     * `color: foo(1)`
-     */
-    const colorFunctionNames = new Set(colorsFunc);
-    /**
-     * the image functions: the functions referenced by the definition of `<image>` (`linear-gradient()`, `image-set()`) and
-     * the image functions of the local patch (`paint()`). updated by the syntax update script
-     */
-    const imageFunc = constants.imageFunctions;
-    /**
-     * the transform functions
-     */
-    const transformFunctions = [
-        "translate",
-        "scale",
-        "rotate",
-        "skew",
-        "perspective",
-        "translateX",
-        "translateY",
-        "translateZ",
-        "scaleX",
-        "scaleY",
-        "scaleZ",
-        "rotateX",
-        "rotateY",
-        "rotateZ",
-        "skewX",
-        "skewY",
-        "rotate3d",
-        "translate3d",
-        "scale3d",
-        "matrix",
-        "matrix3d",
-    ];
-    /**
-     * the token types rendered with parentheses
-     */
-    const funcLike = [
-        exports.EnumToken.ParensTokenType,
-        exports.EnumToken.FunctionTokenType,
-        exports.EnumToken.UrlFunctionTokenType,
-        exports.EnumToken.StartParensTokenType,
-        exports.EnumToken.ImageFunctionTokenType,
-        exports.EnumToken.TimingFunctionTokenType,
-        exports.EnumToken.TimingFunctionTokenType,
-        exports.EnumToken.PseudoClassFuncTokenType,
-        exports.EnumToken.GridTemplateFuncTokenType,
-    ];
-    /**
-     * the color spaces of `color()` (`<predefined-rgb>`, `<xyz-space>`) and the rectangular color spaces (`lab`, `oklab`).
-     * updated by the syntax update script
-     */
-    const colorFuncColorSpace = constants.colorSpaces;
-    /**
-     * the color spaces of the interpolation method of `color-mix()`: `<rectangular-color-space>`. updated by the syntax
-     * update script
-     */
-    const rectangularColorSpaces = constants.rectangularColorSpaces;
-    /**
-     * the rgb color spaces of `color()`: `<predefined-rgb>`, their channels are `r`, `g` and `b`. updated by the syntax
-     * update script
-     */
-    const predefinedRgbColorSpaces = constants.predefinedRgbColorSpaces;
-    /**
-     * the color spaces of `color()` that the library converts (see `convertValues()`), maintained manually. a color in
-     * another color space is valid, it is kept as it is written: the color spaces added by the syntax update script. the
-     * rec2100 color spaces (`rec2100-pq`, `rec2100-hlg`, `rec2100-linear`) are validated like the other color spaces, their
-     * conversion is opt-in: see `hdrColorTypes` and `Features.LOWER_HDR_COLORS`
-     */
-    const convertibleColorSpaces = new Set([
-        "srgb",
-        "srgb-linear",
-        "display-p3",
-        "display-p3-linear",
-        "a98-rgb",
-        "prophoto-rgb",
-        "rec2020",
-        "rec2100-pq",
-        "rec2100-hlg",
-        "rec2100-linear",
-        "xyz",
-        "xyz-d50",
-        "xyz-d65",
-        "lab",
-        "oklab",
-        "lch",
-        "oklch",
-    ]);
-    /**
-     * the D50 reference white
-     */
-    const D50 = [0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585];
-    /**
-     * the color keywords that are not standard, in lowercase
-     */
-    const nonStandardColors = new Set(config$3.syntaxes["-non-standard-color"].syntax.split(/[\s|]+/g).map((m) => m.toLowerCase()));
-    // color module v4
-    /**
-     * the system colors, in lowercase
-     */
-    const systemColors = new Set([
-        "ActiveText",
-        "ButtonBorder",
-        "ButtonFace",
-        "ButtonText",
-        "Canvas",
-        "CanvasText",
-        "Field",
-        "FieldText",
-        "GrayText",
-        "Highlight",
-        "HighlightText",
-        "LinkText",
-        "Mark",
-        "MarkText",
-        "VisitedText",
-        "-webkit-focus-ring-color",
-    ].map((m) => m.toLowerCase()));
-    // deprecated
-    /**
-     * the deprecated system colors, in lowercase
-     */
-    const deprecatedSystemColors = new Set([
-        "ActiveBorder",
-        "ActiveCaption",
-        "AppWorkspace",
-        "Background",
-        "ButtonFace",
-        "ButtonHighlight",
-        "ButtonShadow",
-        "ButtonText",
-        "CaptionText",
-        "GrayText",
-        "Highlight",
-        "HighlightText",
-        "InactiveBorder",
-        "InactiveCaption",
-        "InactiveCaptionText",
-        "InfoBackground",
-        "InfoText",
-        "Menu",
-        "MenuText",
-        "Scrollbar",
-        "ThreeDDarkShadow",
-        "ThreeDFace",
-        "ThreeDHighlight",
-        "ThreeDLightShadow",
-        "ThreeDShadow",
-        "Window",
-        "WindowFrame",
-        "WindowText",
-    ].map((t) => t.toLowerCase()));
-    /**
-     * the named colors (`<named-color>`, `transparent`) and their hex value, name to color. updated by the syntax update
-     * script
-     */
-    const COLORS_NAMES = Object.seal({ ...constants.namedColors });
-    // color to name
-    /**
-     * the names of the colors, by hex value
-     */
-    const NAMES_COLORS = Object.seal(Object.entries(COLORS_NAMES).reduce((acc, [key, value]) => {
-        acc[value] = key;
-        return acc;
-    }, Object.create(null)));
-    /**
-     * the tokens whose surrounding whitespace is removed
-     */
-    const trimTokenSpace$1 = new Set([
-        exports.EnumToken.Add,
-        exports.EnumToken.Mul,
-        exports.EnumToken.Div,
-        exports.EnumToken.Sub,
-        exports.EnumToken.ColonTokenType,
-        exports.EnumToken.CommaTokenType,
-        exports.EnumToken.SemiColonTokenType,
-        exports.EnumToken.DeclarationNodeType,
-        exports.EnumToken.SupportsQueryConditionTokenType,
-        exports.EnumToken.SupportsQueryUnaryConditionTokenType,
-    ]);
-    /**
-     * the combinators of the selectors
-     */
-    const combinators = ["+", ">", "~", "||", "|"];
-    /**
-     * the vendor prefixed aliases of the standard pseudo classes, pseudo elements, properties, values and functions:
-     * `::-moz-selection` is `::selection`, `-webkit-box-orient` is `flex-direction`. maintained in
-     * scripts/local-patch.json (`pseudoAliases`), copied by the syntax update script
-     *
-     * - https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
-     * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
-     */
-    const pseudoAliasMap = constants.pseudoAliases;
-    /**
-     * the WebKit extensions documented by MDN: the vendor prefixed pseudo classes, pseudo elements, properties, values and
-     * media features. maintained in scripts/local-patch.json (`vendorExtensions.webkit`), copied by the syntax update
-     * script
-     *
-     * - https://developer.mozilla.org/en-US/docs/Web/CSS/WebKit_Extensions
-     * - https://developer.mozilla.org/en-US/docs/Web/CSS/::-webkit-scrollbar
-     */
-    const webkitExtensions = new Set(constants.vendorExtensions.webkit);
-    /**
-     * the Mozilla extensions documented by MDN: the vendor prefixed pseudo classes, pseudo elements, properties, values
-     * and media features. maintained in scripts/local-patch.json (`vendorExtensions.moz`), copied by the syntax update
-     * script
-     *
-     * - https://developer.mozilla.org/en-US/docs/Web/CSS/Mozilla_Extensions
-     */
-    const mozExtensions = new Set(constants.vendorExtensions.moz);
-    /**
-     * the hdr color types (css-color-hdr-1). their conversion is opt-in: the colors are kept as they are written, see
-     * {@link hdrConversionColorType}
-     */
-    const hdrColorTypes = new Set([
-        exports.ColorType.REC2100_PQ,
-        exports.ColorType.REC2100_HLG,
-        exports.ColorType.REC2100_LINEAR,
-        exports.ColorType.JZAZBZ,
-        exports.ColorType.JZCZHZ,
-        exports.ColorType.ICTCP,
-    ]);
-    /**
-     * the color type the hdr colors are converted to when their conversion is enabled, unless another one is given:
-     * xyz-d65 is the conversion hub of the color spaces, it keeps the hdr values (no gamut mapping)
-     */
-    const hdrConversionColorType = exports.ColorType.XYZ_D65;
 
     /**
      * Return the color type of the color components
@@ -23976,7 +24414,7 @@
      */
     function memoize(fn) {
         const buckets = new Map();
-        return function (...args) {
+        const memoized = function (...args) {
             const n = args.length;
             let bucket = buckets.get(n);
             if (bucket == null) {
@@ -24011,20 +24449,140 @@
             }
             return value;
         };
+        /**
+         * forget the results
+         */
+        memoized.clear = () => buckets.clear();
+        return memoized;
     }
+
+    /**
+     * the types validated by the code of matchProperty() (src/validation/match.ts), before their definition (if any): the
+     * compiled matchers call matchProperty() for them (see leaf() in ./runtime.ts). the other types are compiled from
+     * their definition. keep in sync with the switch of matchProperty() and with its calc() types
+     */
+    const builtinTypes$1 = new Set([
+        // calc() types (checkCalc)
+        "calc-product",
+        // switch
+        "declaration-value",
+        "calc-sum",
+        "an+b",
+        "quote",
+        "display-box",
+        "display-inside",
+        "display-internal",
+        "display-outside",
+        "display-legacy",
+        "content-position",
+        "mf-name",
+        "line-names",
+        "dashed-ident",
+        "extension-name",
+        "custom-property-name",
+        "namespace-prefix",
+        "ident",
+        "ident-token",
+        "custom-ident",
+        "counter-name",
+        "counter-style-name",
+        "any-value",
+        "unicode-range-token",
+        "hash-token",
+        "string",
+        "wq-name",
+        "number",
+        "zero",
+        "integer",
+        "dimension",
+        "angle",
+        "angle-percentage",
+        "percentage",
+        "length-percentage",
+        "flex",
+        "length",
+        "resolution",
+        "frequency",
+        "decibel",
+        "semitones",
+        "time",
+        "color",
+        "color-function",
+        "type-selector",
+        "compound-selector",
+        "complex-selector",
+        "subclass-selector",
+        "attribute-selector",
+        "complex-selector-unit",
+        "pseudo-compound-selector",
+        "forgiving-relative-selector-list",
+        "complex-selector-list",
+        "function-token",
+        "language-code",
+        "size-feature",
+        "style-feature",
+        "url",
+        "css-type",
+        "dashed-function",
+        "block-contents",
+    ]);
+    /**
+     * the built in types that read the whitespace or the tokens after the value being matched: the compiled matchers
+     * skip the whitespace, the interpreter validates the values of these types
+     */
+    const rawTypes = new Set([
+        "type-selector",
+        "compound-selector",
+        "complex-selector",
+        "subclass-selector",
+        "attribute-selector",
+        "complex-selector-unit",
+        "pseudo-compound-selector",
+        "forgiving-relative-selector-list",
+        "complex-selector-list",
+        "size-feature",
+        "style-feature",
+        "css-type",
+    ]);
 
     /**
      * parsed syntaxes, by syntax node: the names that share a definition (`-webkit-transform` and `transform`, the aliases)
      * share the parsed syntax, and the validations cached by syntax (see `matchDeclarationSyntax()`)
      */
-    const parsedSyntaxes = new WeakMap();
-    Object.freeze(config$3);
+    let parsedSyntaxes$1 = new WeakMap();
+    /**
+     * the user syntaxes of the names that are not defined, by group and by name (see {@link addUserSyntaxes}): they are
+     * found like the definitions. an at-rule that is defined and gets user descriptors has a user node too: the definition
+     * with the user descriptors that are not defined
+     */
+    const userNodes = new Map();
+    /**
+     * the user syntaxes of the definitions, by definition node: a definition is matched first, its user syntaxes are
+     * matched when it does not match (see {@link userSyntax})
+     */
+    const userExtensions = new Map();
+    /**
+     * the parsed user syntaxes of the definitions, by definition node, see {@link userSyntax}
+     */
+    let parsedExtensions = new WeakMap();
+    /**
+     * the user nodes, see {@link userNodes}
+     */
+    let userNodeSet = new WeakSet();
+    /**
+     * the number of user syntaxes: 0 unless `addUserSyntax()` was called. the code that matches the user syntaxes reads it
+     * first, the validation does not change otherwise
+     *
+     * @internal
+     */
+    let userSyntaxCount = 0;
+    Object.freeze(config$4);
     /**
      * the css syntaxes (`validation.json`)
      */
     function getSyntaxConfig() {
         // @ts-ignore
-        return config$3;
+        return config$4;
     }
     /**
      * find a syntax definition in a group.
@@ -24037,7 +24595,28 @@
      * @param key
      */
     function lookupNode(group, key) {
-        const groups = config$3;
+        if (userSyntaxCount > 0) {
+            const node = userNodes.get(group)?.get(key);
+            if (node !== undefined) {
+                return node;
+            }
+        }
+        const definition = lookupDefinition(group, key);
+        if (definition !== null || userSyntaxCount === 0) {
+            return definition;
+        }
+        // a user type is found like a type: in the syntaxes group, then in the types group
+        return group === exports.ValidationSyntaxGroupEnum.Syntaxes
+            ? (userNodes.get(exports.ValidationSyntaxGroupEnum.Types)?.get(key) ?? null)
+            : null;
+    }
+    /**
+     * find a syntax definition of validation.json in a group, see {@link lookupNode}
+     * @param group
+     * @param key
+     */
+    function lookupDefinition(group, key) {
+        const groups = config$4;
         if (groups[group]?.[key] != null) {
             let node = groups[group][key];
             // an alias uses the syntax of the standard property: `-webkit-align-content` is an alias of `align-content`.
@@ -24057,13 +24636,14 @@
         return null;
     }
     /**
-     * true if a type or a function syntax is defined
+     * true if a type or a function syntax is defined: in the validation data, by a user syntax, or in the code of the
+     * validation (see `builtinTypes`, compiled/builtins.ts)
      * @param key the type name without the angle brackets, or the function name followed by `()`
      */
     function hasSyntax(key) {
         let defined = definedSyntaxes.get(key);
         if (defined === undefined) {
-            defined = lookupNode(exports.ValidationSyntaxGroupEnum.Syntaxes, key) != null;
+            defined = builtinTypes$1.has(key) || lookupNode(exports.ValidationSyntaxGroupEnum.Syntaxes, key) != null;
             definedSyntaxes.set(key, defined);
         }
         return defined;
@@ -24107,10 +24687,10 @@
         if (obj == null) {
             return null;
         }
-        let syntax = parsedSyntaxes.get(obj);
+        let syntax = parsedSyntaxes$1.get(obj);
         if (syntax === undefined) {
             syntax = Object.freeze(trimSyntaxArray(parseSyntax(obj.syntax)));
-            parsedSyntaxes.set(obj, syntax);
+            parsedSyntaxes$1.set(obj, syntax);
             syntaxNodes.set(syntax, obj);
         }
         return syntax;
@@ -24118,7 +24698,7 @@
     /**
      * the definition node of a parsed syntax, see {@link syntaxKey}
      */
-    const syntaxNodes = new WeakMap();
+    let syntaxNodes = new WeakMap();
     /**
      * the key of the definitions that are compiled (`group/name`, see scripts/compile-syntax.ts), by definition node
      */
@@ -24135,7 +24715,7 @@
         }
         if (nodeKeys === null) {
             nodeKeys = new Map();
-            const groups = config$3;
+            const groups = config$4;
             for (const group of [
                 exports.ValidationSyntaxGroupEnum.Declarations,
                 exports.ValidationSyntaxGroupEnum.Syntaxes,
@@ -24147,6 +24727,370 @@
             }
         }
         return nodeKeys.get(node) ?? null;
+    }
+    /**
+     * true if a name is defined in a group, without the user syntaxes: the vendor prefix of the name is not ignored
+     * @param group
+     * @param key
+     *
+     * @internal
+     */
+    function isDefined(group, key) {
+        return (lookupDefinition(group, key) != null ||
+            (group === exports.ValidationSyntaxGroupEnum.Syntaxes && lookupDefinition(exports.ValidationSyntaxGroupEnum.Types, key) != null) ||
+            (group === exports.ValidationSyntaxGroupEnum.Types && lookupDefinition(exports.ValidationSyntaxGroupEnum.Syntaxes, key) != null));
+    }
+    /**
+     * the user syntaxes, in the order they were added: the user nodes, the extensions, the preludes and the descriptors are
+     * built from them (see {@link applyUserSyntaxes}). a user syntax is removed or replaced by building them again
+     */
+    let userDefinitions$1 = [];
+    /**
+     * add user syntaxes. the definitions are never replaced:
+     *
+     * - a name that is not defined gets the user syntax: it is found like a definition
+     * - a declaration, a type, a function or a pseudo function that is defined keeps its definition. the user syntax is
+     *   matched when the definition does not match (see {@link userSyntax})
+     * - the prelude and the descriptors of an at-rule that is defined are augmented, the other descriptors are added
+     *
+     * a definition that is already added (the same group, the same name and the same syntax) is not added again. the
+     * parsed syntaxes are forgotten: the syntaxes that reference the names find the user syntaxes
+     * @param definitions checked by the caller (see `addUserSyntax()`)
+     * @returns the number of definitions that are added
+     *
+     * @internal
+     */
+    function addUserSyntaxes(definitions) {
+        const added = [];
+        for (const definition of definitions) {
+            const key = definitionKey$1(definition);
+            if (!userDefinitions$1.some((user) => definitionKey$1(user) === key) && !added.some((user) => definitionKey$1(user) === key)) {
+                added.push(definition);
+            }
+        }
+        if (added.length > 0) {
+            userDefinitions$1 = [...userDefinitions$1, ...added];
+            applyUserSyntaxes();
+        }
+        return added.length;
+    }
+    /**
+     * the identity of a user definition: its group, its name and its node, the keys of the objects in order. the types
+     * are found in the syntaxes group, see {@link sameGroup}
+     * @param definition
+     */
+    function definitionKey$1(definition) {
+        const group = definition.group === exports.ValidationSyntaxGroupEnum.Types && !definition.key.endsWith("()")
+            ? exports.ValidationSyntaxGroupEnum.Syntaxes
+            : definition.group;
+        return JSON.stringify([group, definition.key, canonical(definition.node)]);
+    }
+    /**
+     * a value with the keys of its objects sorted, the null and undefined values dropped
+     * @param value
+     */
+    function canonical(value) {
+        if (Array.isArray(value)) {
+            return value.map(canonical);
+        }
+        if (value != null && typeof value === "object") {
+            return Object.fromEntries(Object.entries(value)
+                .filter(([, entry]) => entry != null)
+                .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                .map(([key, entry]) => [key, canonical(entry)]));
+        }
+        return value;
+    }
+    /**
+     * remove user syntaxes: the definitions are not changed
+     * @param names the user syntaxes that are removed, by group and by name. for an at-rule, `descriptors`: these user
+     * descriptors are removed, `prelude`: its user syntax is removed. all its user syntaxes are removed otherwise
+     * @returns the number of user syntaxes that were removed
+     *
+     * @internal
+     */
+    function removeUserSyntaxes(names) {
+        let removed = 0;
+        const definitions = [];
+        for (const definition of userDefinitions$1) {
+            const name = names.find(({ group, key }) => key === definition.key && sameGroup(group, definition.group, key));
+            if (name === undefined) {
+                definitions.push(definition);
+                continue;
+            }
+            if (name.descriptors === undefined && name.prelude !== true) {
+                removed++;
+                continue;
+            }
+            // a part of an at-rule
+            const descriptors = { ...definition.node.descriptors };
+            let syntax = definition.node.syntax;
+            for (const descriptor of name.descriptors ?? []) {
+                if (descriptor in descriptors) {
+                    delete descriptors[descriptor];
+                    removed++;
+                }
+            }
+            if (name.prelude === true && syntax != null) {
+                syntax = undefined;
+                removed++;
+            }
+            if (syntax != null || Object.keys(descriptors).length > 0) {
+                definitions.push({ ...definition, node: { syntax, descriptors } });
+            }
+        }
+        if (removed > 0) {
+            userDefinitions$1 = definitions;
+            applyUserSyntaxes();
+        }
+        return removed;
+    }
+    /**
+     * remove all the user syntaxes
+     * @returns the number of user syntaxes that were removed
+     *
+     * @internal
+     */
+    function clearUserSyntaxes() {
+        const count = userDefinitions$1.length;
+        if (count > 0) {
+            userDefinitions$1 = [];
+            applyUserSyntaxes();
+        }
+        return count;
+    }
+    /**
+     * true if two groups find the same name: the types are found in the syntaxes group, see {@link lookupNode}
+     * @param a
+     * @param b
+     * @param key
+     */
+    function sameGroup(a, b, key) {
+        return (a === b ||
+            (!key.endsWith("()") &&
+                (a === exports.ValidationSyntaxGroupEnum.Syntaxes || a === exports.ValidationSyntaxGroupEnum.Types) &&
+                (b === exports.ValidationSyntaxGroupEnum.Syntaxes || b === exports.ValidationSyntaxGroupEnum.Types)));
+    }
+    /**
+     * build the user nodes, the extensions, the preludes and the descriptors from {@link userDefinitions}
+     */
+    function applyUserSyntaxes() {
+        userNodes.clear();
+        userExtensions.clear();
+        userPreludes.clear();
+        userDescriptors.clear();
+        userNodeSet = new WeakSet();
+        userSyntaxCount = 0;
+        const definitions = userDefinitions$1;
+        for (const { group, key, node } of definitions) {
+            let nodes = userNodes.get(group);
+            if (nodes === undefined) {
+                nodes = new Map();
+                userNodes.set(group, nodes);
+            }
+            const previous = nodes.get(key);
+            const definition = lookupDefinition(group, key) ??
+                (group === exports.ValidationSyntaxGroupEnum.Syntaxes ? lookupDefinition(exports.ValidationSyntaxGroupEnum.Types, key) : null) ??
+                (group === exports.ValidationSyntaxGroupEnum.Types ? lookupDefinition(exports.ValidationSyntaxGroupEnum.Syntaxes, key) : null);
+            if (group === exports.ValidationSyntaxGroupEnum.AtRules) {
+                addUserAtRule(nodes, key, node, previous, definition);
+            }
+            else if (definition !== null) {
+                userExtensions.set(definition, [...(userExtensions.get(definition) ?? []), node.syntax]);
+            }
+            else {
+                // a name added again gets another alternative
+                const added = {
+                    ...node,
+                    syntax: previous === undefined ? node.syntax : `[ ${previous.syntax} ] | [ ${node.syntax} ]`,
+                };
+                userNodeSet.add(added);
+                nodes.set(key, added);
+            }
+            userSyntaxCount++;
+        }
+        resetParsedSyntaxes();
+    }
+    /**
+     * add a user at-rule, see {@link addUserSyntaxes}. an at-rule that is not defined gets the user syntax and the user
+     * descriptors. an at-rule that is defined keeps its syntax and its descriptors: the user prelude (see
+     * {@link userAtRulePreludes}) and the user syntaxes of its descriptors are matched when they do not match, the
+     * descriptors that it does not define are added
+     * @param nodes the user at-rules
+     * @param key
+     * @param node the user syntax and descriptors
+     * @param previous the user at-rule
+     * @param definition the definition of the at-rule
+     */
+    function addUserAtRule(nodes, key, node, previous, definition) {
+        const descriptors = { ...previous?.descriptors };
+        let syntax = previous?.syntax ?? definition?.syntax;
+        // the syntax of an at-rule that has one (a definition, or a user at-rule added again) is matched first: the user
+        // prelude is matched when it does not match
+        if (node.syntax != null) {
+            if (syntax == null) {
+                syntax = node.syntax;
+            }
+            else {
+                userPreludes.set(key, [...(userPreludes.get(key) ?? []), node.syntax]);
+            }
+        }
+        for (const [name, value] of Object.entries(node.descriptors ?? {})) {
+            if (definition?.descriptors?.[name] != null || descriptors[name] != null) {
+                let extensions = userDescriptors.get(key);
+                if (extensions === undefined) {
+                    extensions = new Map();
+                    userDescriptors.set(key, extensions);
+                }
+                extensions.set(name, [...(extensions.get(name) ?? []), value]);
+            }
+            else {
+                descriptors[name] = value;
+            }
+        }
+        const merged = {
+            ...definition,
+            ...previous,
+            syntax,
+            descriptors: { ...descriptors, ...definition?.descriptors },
+        };
+        userNodeSet.add(merged);
+        nodes.set(key, merged);
+    }
+    /**
+     * the user syntaxes of the preludes of the at-rules, by at-rule name (`@page`), see {@link userAtRulePreludes}
+     */
+    const userPreludes = new Map();
+    /**
+     * the parsed user preludes, by at-rule name, see {@link userAtRulePreludes}
+     */
+    const parsedPreludes$1 = new Map();
+    /**
+     * the user syntaxes of the descriptors that are defined, by at-rule name and by descriptor name
+     */
+    const userDescriptors = new Map();
+    /**
+     * the parsed user syntaxes of the descriptors that are defined, by parsed descriptor syntax, see {@link userSyntax}
+     */
+    let descriptorExtensions = new WeakMap();
+    /**
+     * the user syntaxes of the prelude of an at-rule that is defined, without the name of the at-rule: matched in order when
+     * the prelude does not match its syntax. null when the at-rule has none
+     * @param key the name of the at-rule: `@page`
+     *
+     * @internal
+     */
+    function userAtRulePreludes(key) {
+        if (userSyntaxCount === 0) {
+            return null;
+        }
+        let parsed = parsedPreludes$1.get(key);
+        if (parsed === undefined) {
+            const syntaxes = userPreludes.get(key);
+            if (syntaxes === undefined) {
+                return null;
+            }
+            parsed = syntaxes.map((syntax) => {
+                const tokens = trimSyntaxArray(parseSyntax(syntax));
+                const end = tokens.findIndex((token) => token.typ === exports.ValidationTokenEnum.OpenCurlyBrace || token.typ === exports.ValidationTokenEnum.SemiColon);
+                return trimSyntaxArray((end === -1 ? tokens : tokens.slice(0, end)).slice(1));
+            });
+            parsedPreludes$1.set(key, parsed);
+        }
+        return parsed;
+    }
+    /**
+     * the user syntaxes of a pseudo function that is defined (`:nth-child()`), each parsed: matched in order when the
+     * arguments do not match its syntax. null when it has none
+     * @param syntaxes the syntax of the pseudo function, see `selectorFunctionSyntax()`
+     *
+     * @internal
+     */
+    function userSelectorSyntaxes(syntaxes) {
+        if (userSyntaxCount === 0 || syntaxes === null) {
+            return null;
+        }
+        const node = syntaxNodes.get(syntaxes);
+        const extensions = node === undefined ? undefined : userExtensions.get(node);
+        if (extensions === undefined) {
+            return null;
+        }
+        let parsed = parsedSelectors.get(node);
+        if (parsed === undefined) {
+            parsed = extensions.map((syntax) => trimSyntaxArray(parseSyntax(syntax)));
+            parsedSelectors.set(node, parsed);
+        }
+        return parsed;
+    }
+    /**
+     * the parsed user syntaxes of the pseudo functions, by definition node, see {@link userSelectorSyntaxes}
+     */
+    let parsedSelectors = new WeakMap();
+    /**
+     * the user syntax of a definition: matched when the definition does not match. null when the definition has no user
+     * syntax, or when the syntax is a user syntax
+     * @param syntaxes a syntax returned by {@link getParsedSyntax}
+     *
+     * @internal
+     */
+    function userSyntax(syntaxes) {
+        if (userSyntaxCount === 0 || syntaxes === null) {
+            return null;
+        }
+        const node = syntaxNodes.get(syntaxes);
+        if (node === undefined) {
+            // the syntax of a descriptor
+            return descriptorExtensions.get(syntaxes) ?? null;
+        }
+        let parsed = parsedExtensions.get(node);
+        if (parsed === undefined) {
+            const extensions = userExtensions.get(node);
+            if (extensions === undefined) {
+                return null;
+            }
+            parsed = Object.freeze(trimSyntaxArray(parseSyntax(extensions.map((syntax) => `[ ${syntax} ]`).join(" | "))));
+            parsedExtensions.set(node, parsed);
+        }
+        return parsed;
+    }
+    /**
+     * the user syntax of a type or a function, see {@link userSyntax}. the built-in types (`<color>`, `<length>`) are
+     * validated by code that does not read a syntax: their user syntax is the syntax of a name that is not defined too
+     * @param name the type name without the angle brackets, or the function name followed by `()`
+     *
+     * @internal
+     */
+    function userTypeSyntax(name) {
+        const syntaxes = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, name);
+        if (syntaxes === null) {
+            return null;
+        }
+        const node = syntaxNodes.get(syntaxes);
+        return node !== undefined && userNodeSet.has(node) ? syntaxes : userSyntax(syntaxes);
+    }
+    /**
+     * true if a name has a user syntax that is not a definition (see {@link addUserSyntaxes})
+     * @param group
+     * @param key
+     *
+     * @internal
+     */
+    function isUserDefined(group, key) {
+        return userSyntaxCount > 0 && userNodes.get(group)?.has(key) === true;
+    }
+    /**
+     * forget the parsed syntaxes and the results computed from them
+     */
+    function resetParsedSyntaxes() {
+        parsedSyntaxes$1 = new WeakMap();
+        syntaxNodes = new WeakMap();
+        parsedExtensions = new WeakMap();
+        parsedSelectors = new WeakMap();
+        descriptorExtensions = new WeakMap();
+        parsedPreludes$1.clear();
+        definedSyntaxes.clear();
+        getParsedSyntax.clear();
+        getSyntaxRule.clear();
     }
     /**
      * the syntax of an at-rule, null when it is not known
@@ -24185,10 +25129,16 @@
         // @ts-ignore
         if (node.descriptors != null) {
             propertyDescriptors = {};
+            const extensions = userDescriptors.get(key);
             // @ts-ignore
-            for (const [key, value] of Object.entries(node.descriptors)) {
+            for (const [name, value] of Object.entries(node.descriptors)) {
                 // @ts-expect-error
-                propertyDescriptors[key] = parseSyntax(typeof value === "string" ? value : value.syntax);
+                propertyDescriptors[name] = parseSyntax(typeof value === "string" ? value : value.syntax);
+                // the user syntaxes of the descriptor, see userSyntax()
+                const user = extensions?.get(name);
+                if (user !== undefined) {
+                    descriptorExtensions.set(propertyDescriptors[name], trimSyntaxArray(parseSyntax(user.map((syntax) => `[ ${syntax} ]`).join(" | "))));
+                }
             }
         }
         let optionalBody = false;
@@ -24260,6 +25210,97 @@
     function getAtRuleSyntax(arena, id) {
         atRuleArena$1 = arena;
         return arena.stringDerived(id, 7 /* StringDerived.AtRuleSyntax */, computeAtRuleSyntax);
+    }
+    /**
+     * the user media features, by lowercase name, in the order they were defined (see `defineMediaFeature()`). a media
+     * feature of the library is never changed: a user definition of its name is matched when its definition does not match
+     */
+    const userMediaFeatures = new Map();
+    /**
+     * the media feature of the library, by lowercase name. null when the library does not define it
+     * @param name
+     *
+     * @internal
+     */
+    function standardMediaFeature(name) {
+        return config$4.mediaFeatures[name] ?? null;
+    }
+    /**
+     * the definitions of a media feature, by lowercase name: the definition of the library first, then the user
+     * definitions. empty when the media feature is not defined
+     * @param name
+     *
+     * @internal
+     */
+    function mediaFeatureDefinitions(name) {
+        const standard = standardMediaFeature(name);
+        const user = userMediaFeatures.get(name);
+        if (user === undefined) {
+            return standard === null ? [] : [standard];
+        }
+        return standard === null ? user : [standard, ...user];
+    }
+    /**
+     * true if a media feature is defined, by the library or by the user
+     * @param name the lowercase name
+     *
+     * @internal
+     */
+    function isMediaFeature(name) {
+        return standardMediaFeature(name) !== null || userMediaFeatures.has(name);
+    }
+    /**
+     * add a user definition of a media feature, see `defineMediaFeature()`
+     * @param name the lowercase name
+     * @param feature checked by the caller
+     *
+     * @internal
+     */
+    function addUserMediaFeature(name, feature) {
+        const definitions = userMediaFeatures.get(name);
+        if (definitions === undefined) {
+            userMediaFeatures.set(name, [feature]);
+        }
+        else {
+            definitions.push(feature);
+        }
+    }
+    /**
+     * remove all the user definitions of the media features
+     * @returns the number of definitions that are removed
+     *
+     * @internal
+     */
+    function clearUserMediaFeatures() {
+        let count = 0;
+        for (const definitions of userMediaFeatures.values()) {
+            count += definitions.length;
+        }
+        userMediaFeatures.clear();
+        return count;
+    }
+    /**
+     * remove user definitions of a media feature, see `removeMediaFeature()`. the media features of the library are not
+     * removed
+     * @param name the lowercase name
+     * @param feature remove this definition only. all the user definitions of the name are removed when it is omitted
+     * @returns the number of definitions that are removed
+     *
+     * @internal
+     */
+    function removeUserMediaFeature(name, feature) {
+        const definitions = userMediaFeatures.get(name);
+        if (definitions === undefined) {
+            return 0;
+        }
+        const kept = feature === undefined ? [] : definitions.filter((definition) => definition !== feature);
+        if (kept.length === 0) {
+            userMediaFeatures.delete(name);
+        }
+        else {
+            userMediaFeatures.set(name, kept);
+        }
+        return definitions.length - kept.length;
     }
 
     /**
@@ -24354,7 +25395,7 @@
     /**
      * the syntaxes that may match no token, see {@link isNullable}
      */
-    const nullableSyntaxes = new WeakMap();
+    let nullableSyntaxes = new WeakMap();
     /**
      * true if the syntax may match no token: `<a>?`, `<a>*`, `[ <a>? <b>? ]`, `[ [ and <a> ]* | [ or <a> ]* ]`
      * @param syntax
@@ -24529,11 +25570,11 @@
     /**
      * first token sets of the syntax tokens
      */
-    const tokenSets = new WeakMap();
+    let tokenSets = new WeakMap();
     /**
      * first token sets of the syntax sequences
      */
-    const sequenceSets = new WeakMap();
+    let sequenceSets = new WeakMap();
     /**
      * the sequences whose set is being computed: a cyclic reference accepts any token
      */
@@ -24693,11 +25734,20 @@
                     nullable &&= first.nullable;
                 }
                 break;
-            case exports.ValidationTokenEnum.DeclarationType:
-                first = firstOfSequence(getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, syntax.val));
+            case exports.ValidationTokenEnum.DeclarationType: {
+                const definition = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, syntax.val);
+                first = firstOfSequence(definition);
                 merge(set, first);
                 nullable = first.nullable;
+                // the user syntax of the property, see addUserSyntax()
+                const user = userSyntaxCount === 0 ? null : userSyntax(definition);
+                if (user !== null) {
+                    first = firstOfSequence(user);
+                    merge(set, first);
+                    nullable ||= first.nullable;
+                }
                 break;
+            }
             case exports.ValidationTokenEnum.PropertyType: {
                 const name = syntax.val;
                 if (builtinTypes.has(name)) {
@@ -24716,6 +25766,13 @@
                     first = firstOfSequence(getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, name));
                     merge(set, first);
                     nullable = first.nullable;
+                }
+                // the user syntax of the type, see addUserSyntax()
+                const user = userSyntaxCount === 0 ? null : userTypeSyntax(name);
+                if (user !== null) {
+                    first = firstOfSequence(user);
+                    merge(set, first);
+                    nullable ||= first.nullable;
                 }
                 break;
             }
@@ -24880,7 +25937,7 @@
      * the indexes of the alternatives, by list of alternatives (`ValidationPipeToken.chi`: the lists are shared by the
      * copies of the syntax tokens)
      */
-    const alternativeIndexes = new WeakMap();
+    let alternativeIndexes = new WeakMap();
     /**
      * the alternatives of a syntax (`<a> | <b> | <c>`) that may match the first token of a value, in order. the other
      * alternatives cannot match the value. null when all the alternatives may match
@@ -24920,6 +25977,17 @@
         }
         const typ = arena.dataTypes[token];
         return matchesAnySyntax(arena, token, typ) || accepts(set, typ, tokenName(arena, token, typ));
+    }
+    /**
+     * forget the first sets: the syntaxes changed (see `addUserSyntax()`)
+     *
+     * @internal
+     */
+    function resetFirstSets() {
+        nullableSyntaxes = new WeakMap();
+        tokenSets = new WeakMap();
+        sequenceSets = new WeakMap();
+        alternativeIndexes = new WeakMap();
     }
 
     /**
@@ -26561,32 +27629,81 @@
     ];
 
     /**
-     * the types validated by the code of matchProperty() (src/validation/match.ts), before their definition (if any): the
-     * compiled matchers call matchProperty() for them (see leaf() in ./runtime.ts). the other types are compiled from
-     * their definition. keep in sync with the switch of matchProperty() and with its calc() types
+     * the position of the first token of a token of a context in the trace
+     * @param c
+     * @param i the index of the token
      */
+    function firstPosition(c, i) {
+        return c.positions === null ? i : c.positions.first[i];
+    }
     /**
-     * the built in types that read the whitespace or the tokens after the value being matched: the compiled matchers
-     * skip the whitespace, the interpreter validates the values of these types
+     * the position of the last token of a token of a context in the trace: the closing parenthesis of a nested function
+     * @param c
+     * @param i the index of the token
      */
-    const rawTypes = new Set([
-        "type-selector",
-        "compound-selector",
-        "complex-selector",
-        "subclass-selector",
-        "attribute-selector",
-        "complex-selector-unit",
-        "pseudo-compound-selector",
-        "forgiving-relative-selector-list",
-        "complex-selector-list",
-        "size-feature",
-        "style-feature",
-        "css-type",
-    ]);
-
+    function lastPosition(c, i) {
+        return c.positions === null ? i : c.positions.last[i];
+    }
+    /**
+     * the positions in the trace of tokens that follow a position, see {@link MatchContext.positions}
+     * @param arena
+     * @param toks
+     * @param start the position of the first token
+     * @returns null if the tokens are not nested and start at 0
+     */
+    function tracePositions(arena, toks, start) {
+        if (start === 0 && !toks.some((token) => isNestedFunction(arena, token))) {
+            return null;
+        }
+        const first = [];
+        const last = [];
+        let position = start;
+        for (const token of toks) {
+            first.push(position);
+            position += flatSize(arena, token);
+            last.push(position - 1);
+        }
+        return { first, last };
+    }
+    /**
+     * the name of a compiled definition: `<'border'>` for a property, `<color>` for a type, `<rgb()>` for a function
+     * @param key `group/name`
+     */
+    function definitionName$1(key) {
+        const slash = key.indexOf("/");
+        const name = key.slice(slash + 1);
+        return key.startsWith("declarations/") ? `<'${name}'>` : `<${name}>`;
+    }
+    /**
+     * the names of the definitions, by index (see {@link traceNameId})
+     */
+    const definitionNames = [];
+    /**
+     * remove the entries added since a mark: the syntaxes that failed
+     * @param c
+     * @param mark
+     */
+    function untrace(c, mark) {
+        if (c.trace !== null) {
+            c.trace.entries.length = mark;
+        }
+    }
+    /**
+     * the number of entries of the trace: the mark that {@link untrace} restores
+     * @param c
+     */
+    function traceMark(c) {
+        return c.trace === null ? 0 : c.trace.entries.length;
+    }
+    /**
+     * the position returned by a matcher that does not match the tokens at its position. a matcher that fails leaves the
+     * trace as it was when it was called (see {@link TraceLog})
+     */
     const FAIL = -1;
     /**
-     * thrown when the value must be validated by the interpreter
+     * thrown by a matcher when the value must be validated by the interpreter (src/validation/match.ts): a construct the
+     * compiled matchers do not handle (a selector type, see {@link interpreted}), or references nested deeper than
+     * {@link maxDepth}. it aborts the whole match: {@link matchCompiled} returns false, {@link traceCompiled} returns null
      */
     const BAIL = Object.freeze({ bail: true });
     /**
@@ -26605,8 +27722,15 @@
         return (matchers[index] ??= builders[index]());
     }
     /**
-     * a reference to a definition: the matcher is built when it is first matched
-     * @param index
+     * a reference to a definition: `<color>`, `<'border-width'>`, `<rgb()>`. the definition is compiled when it is first
+     * matched (the definitions reference each other, some recursively). `ref(39)` is the definition `keys[39]` of
+     * ./syntaxes.ts.
+     *
+     * the references being matched are counted (`c.depth`): deeper than {@link maxDepth}, it throws {@link BAIL}. when the
+     * match is traced, a reference that matches at least one token adds an entry, `<name>` for a type or a function and
+     * `<'name'>` for a property, before the entries of the syntaxes it contains
+     * @param index the index of the definition in `keys`
+     * @returns a matcher of the definition
      */
     function ref(index) {
         let matcher = null;
@@ -26614,25 +27738,49 @@
             if (++c.depth > maxDepth) {
                 throw BAIL;
             }
+            const trace = c.trace;
+            if (trace === null) {
+                const result = (matcher ??= definition(index))(c, p);
+                c.depth--;
+                return result;
+            }
+            // the entry precedes the entries of the syntaxes it contains: its tokens are set when it matches
+            const mark = trace.entries.length;
+            trace.entries.push((definitionNames[index] ??= traceNameId(definitionName$1(keys[index]))), trace.depth, 0, 0);
+            trace.depth++;
             const result = (matcher ??= definition(index))(c, p);
+            trace.depth--;
             c.depth--;
+            // a syntax that matches no token is not traced
+            if (result <= p) {
+                trace.entries.length = mark;
+                return result;
+            }
+            trace.entries[mark + 2] = firstPosition(c, p);
+            trace.entries[mark + 3] = lastPosition(c, result - 1);
             return result;
         };
     }
     /**
-     * a definition the compiler could not compile: the interpreter validates it
+     * a definition the compiler could not compile (a selector type, see `rawTypes` in ./builtins.ts): it throws
+     * {@link BAIL}, the interpreter validates the value
      */
     const interpreted = () => {
         throw BAIL;
     };
     /**
-     * an empty syntax
+     * an empty syntax: it matches no token and never fails. it returns its position
      */
     const empty$1 = (_c, p) => p;
     /**
-     * a sequence of syntaxes. the remaining syntaxes must be nullable when the tokens are consumed
-     * @param items
-     * @param nullable nullable[i]: the syntaxes from i are nullable
+     * a sequence of syntaxes, juxtaposed in the value definition syntax: `<length> <color>`. every item must match, in
+     * order, each one from the position the previous one ended. when the tokens are consumed before the end of the
+     * sequence, the remaining items must be nullable (optional): `<length> <color>?` matches `1px`.
+     *
+     * generated as `seq([leaf("length"), opt(leaf("color"))], [0, 1])`
+     * @param items the matchers of the items
+     * @param nullable nullable[i] is 1 when the items from i are all nullable
+     * @returns the position after the last item, {@link FAIL} if an item does not match
      */
     function seq(items, nullable) {
         const length = items.length;
@@ -26642,12 +27790,18 @@
             return (c, p) => (p >= c.len ? (optional ? p : FAIL) : item(c, p));
         }
         return (c, p) => {
+            const mark = traceMark(c);
             for (let i = 0; i < length; i++) {
                 if (p >= c.len) {
-                    return nullable[i] === 1 ? p : FAIL;
+                    if (nullable[i] === 1) {
+                        return p;
+                    }
+                    untrace(c, mark);
+                    return FAIL;
                 }
                 p = items[i](c, p);
                 if (p < 0) {
+                    untrace(c, mark);
                     return FAIL;
                 }
             }
@@ -26655,13 +27809,22 @@
         };
     }
     /**
-     * alternatives: the alternative that matches the most tokens
-     * @param alternatives
+     * alternatives, separated by `|` in the value definition syntax: `<length> | auto`. the alternatives are matched from
+     * the same position, the one that matches the most tokens wins (the first one when they match as many tokens). the
+     * search stops at the first alternative that matches all the tokens.
+     *
+     * generated as `alt([leaf("length"), kw("auto")])`. when the match is traced, only the entries of the alternative
+     * that wins are kept
+     * @param alternatives the matchers of the alternatives
+     * @returns the position after the best alternative, {@link FAIL} if no alternative matches
      */
     function alt(alternatives) {
         const length = alternatives.length;
         return (c, p) => {
             let best = FAIL;
+            if (c.trace !== null) {
+                return traceAlternatives(c, alternatives, p);
+            }
             for (let i = 0; i < length; i++) {
                 const result = alternatives[i](c, p);
                 if (result > best) {
@@ -26675,6 +27838,33 @@
         };
     }
     /**
+     * {@link alt} when the match is traced: the entries of the alternative that matches the most tokens are kept
+     * @param c
+     * @param alternatives
+     * @param p
+     */
+    function traceAlternatives(c, alternatives, p) {
+        const entries = c.trace.entries;
+        const mark = entries.length;
+        let best = FAIL;
+        let kept = [];
+        for (let i = 0; i < alternatives.length; i++) {
+            const result = alternatives[i](c, p);
+            if (result > best) {
+                best = result;
+                kept = entries.slice(mark);
+            }
+            entries.length = mark;
+            if (result >= c.len && result === best) {
+                break;
+            }
+        }
+        for (let i = 0; i < kept.length; i++) {
+            entries.push(kept[i]);
+        }
+        return best;
+    }
+    /**
      * the lowercase value of an ident token, null for another token
      * @param c
      * @param token
@@ -26686,8 +27876,13 @@
             : null;
     }
     /**
-     * a keyword, ignoring the case
-     * @param value the lowercase keyword
+     * a keyword: `auto`, `solid`. the keyword is matched ignoring the case, and the token is rewritten with its canonical
+     * (lowercase) spelling: `AUTO` is rendered `auto`. a token that is not an identifier does not match, except `none`,
+     * which is also an image constant (`<image> | none`).
+     *
+     * generated as `kw("auto")`. a keyword is not traced: the trace contains the type or the property it belongs to
+     * @param value the keyword, in lowercase
+     * @returns a matcher of one token
      */
     function kw(value) {
         return (c, p) => {
@@ -26703,8 +27898,12 @@
         };
     }
     /**
-     * alternative keywords, ignoring the case
-     * @param values the lowercase keywords
+     * alternative keywords: `solid | dashed | dotted`, compiled into one set lookup instead of an {@link alt} of
+     * {@link kw}. the keyword is matched ignoring the case and rewritten with its canonical spelling, like {@link kw}.
+     *
+     * generated as `kws(["solid", "dashed", "dotted"])`. the keywords are not traced
+     * @param values the keywords, in lowercase
+     * @returns a matcher of one token
      */
     function kws(values) {
         const set = new Set(values);
@@ -26722,8 +27921,11 @@
         };
     }
     /**
-     * an optional syntax: skipped when it does not match
+     * an optional syntax, `?` in the value definition syntax: `<color>?`. it matches the syntax, or no token.
+     *
+     * generated as `opt(leaf("color"))`
      * @param matcher
+     * @returns the position after the syntax, or the position itself when the syntax does not match: it never fails
      */
     function opt(matcher) {
         return (c, p) => {
@@ -26732,9 +27934,14 @@
         };
     }
     /**
-     * a repeated syntax: `*` (zero or more) or `+` (one or more), see matchRepeatableSyntax()
-     * @param item
-     * @param zero zero matches are allowed
+     * a repeated syntax: `*` (zero or more times) or `+` (one or more times) in the value definition syntax:
+     * `<length>+`. the syntax is matched as many times as it matches, greedily: the repetition does not backtrack. it
+     * stops when the syntax does not match, or matches no token (see matchRepeatableSyntax() in src/validation/match.ts).
+     *
+     * generated as `rep(leaf("length"), false)` for `+`, `rep(leaf("length"), true)` for `*`
+     * @param item the matcher of the repeated syntax
+     * @param zero true for `*`: zero matches are allowed
+     * @returns the position after the last match, {@link FAIL} when `+` matches nothing
      */
     function rep(item, zero) {
         return (c, p) => {
@@ -26759,13 +27966,18 @@
         };
     }
     /**
-     * a syntax repeated from min to max times: `{2}`, `{1,4}`, see matchOccurenceSyntax()
-     * @param item
-     * @param min
-     * @param max
+     * a syntax repeated from min to max times, `{n}` or `{min,max}` in the value definition syntax: `<length>{1,4}`
+     * (see matchOccurenceSyntax() in src/validation/match.ts). the syntax is matched greedily, at most max times.
+     *
+     * generated as `occ(leaf("length"), 1, 4)`. `{2}` is `occ(item, 2, 2)`
+     * @param item the matcher of the repeated syntax
+     * @param min the minimum number of matches
+     * @param max the maximum number of matches, `Infinity` for `{min,}`
+     * @returns the position after the last match, {@link FAIL} when it matches fewer than min times
      */
     function occ(item, min, max) {
         return (c, p) => {
+            const mark = traceMark(c);
             let count = 0;
             do {
                 const result = item(c, p);
@@ -26785,7 +27997,11 @@
                     break;
                 }
             } while (p < c.len);
-            return count === 0 || count < min || count > max ? FAIL : p;
+            if (count === 0 || count < min || count > max) {
+                untrace(c, mark);
+                return FAIL;
+            }
+            return p;
         };
     }
     /**
@@ -26811,14 +28027,21 @@
         return c.len;
     }
     /**
-     * a comma separated list: `#`, `#{1,4}`, see matchListSyntax(). an item is matched up to the next comma
-     * @param item
-     * @param min
-     * @param max
-     * @param commas the number of commas of an item
+     * a comma separated list, `#` in the value definition syntax: `<shadow>#`, `<length>#{1,4}` (see matchListSyntax() in
+     * src/validation/match.ts). each item is matched up to the next comma that is not nested in a function or in
+     * parentheses: an item that contains commas (`commas`) is matched up to the comma after its own commas. the list ends
+     * with the first item that does not match all the tokens before its comma: the next syntax matches the rest.
+     *
+     * generated as `list(leaf("length"), 1, 4, 0)` for `<length>#{1,4}`, `list(item, 1, Infinity, 0)` for `#`
+     * @param item the matcher of an item
+     * @param min the minimum number of items
+     * @param max the maximum number of items
+     * @param commas the number of commas inside an item
+     * @returns the position after the last item, {@link FAIL} when it has fewer than min items
      */
     function list(item, min, max, commas) {
         return (c, p) => {
+            const mark = traceMark(c);
             const len = c.len;
             let count = 0;
             while (true) {
@@ -26849,7 +28072,11 @@
                     break;
                 }
             }
-            return count === 0 || count < min ? FAIL : p;
+            if (count === 0 || count < min) {
+                untrace(c, mark);
+                return FAIL;
+            }
+            return p;
         };
     }
     /**
@@ -26896,9 +28123,54 @@
         "custom-property-name": (_c, _t, type) => type === exports.EnumToken.DashedIdenTokenType,
     };
     /**
-     * a type validated by matchProperty(): the numeric types are matched here when the token is neither an ident (a css
-     * wide keyword is accepted by the types) nor a math function (calc())
-     * @param name
+     * true if a token is a substitution function: `var()`, `env()`, `if()`, `attr()`, a custom function `--name()`. the
+     * value of the function is not known: it may stand for any number of values
+     * @param type
+     *
+     * @internal
+     */
+    function isSubstitution(type) {
+        return (type === exports.EnumToken.WildCardFunctionTokenType ||
+            type === exports.EnumToken.WildCardFunctionTokenDefType ||
+            type === exports.EnumToken.AttrFunctionTokenType ||
+            type === exports.EnumToken.AttrFunctionTokenDefType ||
+            type === exports.EnumToken.CustomFunctionTokenType ||
+            type === exports.EnumToken.CustomFunctionTokenDefType);
+    }
+    /**
+     * the name of the entry of a substitution function: `<var()>`, `<--name()>`
+     * @param arena
+     * @param token
+     *
+     * @internal
+     */
+    function substitutionName(arena, token) {
+        return traceNameId(`<${lowercase(arena.resolveString(arena.stringValue[token]))}()>`);
+    }
+    /**
+     * the position after a substitution function: after its closing parenthesis when its arguments follow it
+     * @param c
+     * @param p the position of the function
+     * @returns {@link FAIL} if the function is not closed
+     */
+    function substitutionEnd(c, p) {
+        if (!isFunctionDefType(c.arena.dataTypes[c.toks[p]])) {
+            return p + 1;
+        }
+        const close = closingParens(c, p);
+        return close === -1 ? FAIL : close + 1;
+    }
+    /**
+     * a type validated by the code of the interpreter (matchProperty() in src/validation/match.ts) instead of its
+     * definition: the built-in types (`<number>`, `<length>`, `<color>`, `<url>`, ...) and the types whose definition is
+     * not enough to validate them (see ./builtins.ts). the numeric types are matched here when the token is neither an
+     * identifier (a css wide keyword is accepted by every type) nor a math function (`calc()`, validated by its type).
+     * the selector types (`rawTypes`) are {@link interpreted}.
+     *
+     * generated as `leaf("length")`. when the match is traced, the type adds an entry `<length>`: the syntaxes matched by
+     * matchProperty() are not traced
+     * @param name the name of the type, without the brackets
+     * @returns a matcher of the tokens of one value of the type
      */
     function leaf(name) {
         if (rawTypes.has(name)) {
@@ -26909,7 +28181,8 @@
             val: name,
         };
         const fast = numericTypes[name] ?? null;
-        return (c, p) => {
+        let nameId = -1;
+        const matcher = (c, p) => {
             const token = c.toks[p];
             const type = c.arena.dataTypes[token];
             if (fast !== null &&
@@ -26924,6 +28197,22 @@
                 return FAIL;
             }
             return context.index >= c.len ? c.len : context.index + 1;
+        };
+        return (c, p) => {
+            // a substitution function stands for one value of the type when the match is traced
+            if (c.trace !== null && p < c.len && isSubstitution(c.arena.dataTypes[c.toks[p]])) {
+                const end = substitutionEnd(c, p);
+                if (end !== FAIL) {
+                    c.trace.entries.push(nameId === -1 ? (nameId = traceNameId(`<${name}>`)) : nameId, c.trace.depth, firstPosition(c, p), lastPosition(c, end - 1), substitutionName(c.arena, c.toks[p]), c.trace.depth + 1, firstPosition(c, p), lastPosition(c, end - 1));
+                    return end;
+                }
+            }
+            const result = matcher(c, p);
+            // the type is traced, not the syntaxes that matchProperty() matched
+            if (c.trace !== null && result > p) {
+                c.trace.entries.push(nameId === -1 ? (nameId = traceNameId(`<${name}>`)) : nameId, c.trace.depth, firstPosition(c, p), lastPosition(c, result - 1));
+            }
+            return result;
         };
     }
     /**
@@ -26951,20 +28240,30 @@
         return success && c.arena.numericValue[token] <= max;
     }
     /**
-     * a type with a range: `<integer [1,∞]>`. the range of the first token is checked after the match, a value out of the
-     * range fails even if the type is optional
-     * @param matcher
-     * @param bounds [min, max, unit, has min]
-     * @param optional
+     * a type with a range, `[min,max]` in the value definition syntax: `<integer [1,∞]>`, `<time [0s,∞]>`. the type is
+     * matched, then the value of its first token is checked against the range (see isInRange() in
+     * src/validation/match.ts): a value out of the range fails even if the type is optional. a math function, `attr()`
+     * or a substitution function is not checked: its value is not known.
+     *
+     * generated as `rng(leaf("integer"), [1, Infinity, null, true], false)`
+     * @param matcher the matcher of the type
+     * @param bounds [min, max, the token type of the unit (`"Time"`) or null, true when the range has a minimum]
+     * @param optional the type is optional: when it does not match, no token is matched
+     * @returns the position after the type, {@link FAIL} when it does not match (and is not optional) or is out of range
      */
     function rng(matcher, bounds, optional) {
         const [min, max, unit] = bounds;
         return (c, p) => {
+            const mark = traceMark(c);
             const result = matcher(c, p);
             if (result < 0) {
                 return optional ? p : FAIL;
             }
-            return inRange(c, c.toks[p], min, max, unit) ? result : FAIL;
+            if (inRange(c, c.toks[p], min, max, unit)) {
+                return result;
+            }
+            untrace(c, mark);
+            return FAIL;
         };
     }
     /**
@@ -27024,9 +28323,16 @@
         return result === end;
     }
     /**
-     * a function and its arguments: `rgb( ... )`
-     * @param name the lowercase function name
-     * @param args
+     * a function written inline in a definition: `snap-interval( <length>, <length> )` in a property syntax. the token
+     * must be a function with this name (ignoring the case), and its arguments must match `args` exactly. the arguments
+     * of a function token are its children; while a declaration is parsed, they follow the function token up to the
+     * closing parenthesis, and are matched there.
+     *
+     * generated as `fn("snapinterval", seq([leaf("length"), comma, leaf("length")], [0, 0, 0]))`. the function itself is
+     * not traced: the syntaxes of its arguments are
+     * @param name the name of the function, in lowercase
+     * @param args the matcher of the arguments
+     * @returns the position after the function, {@link FAIL} if the name or the arguments do not match
      */
     function fn(name, args) {
         return (c, p) => {
@@ -27036,9 +28342,14 @@
                 lowercase(c.arena.resolveString(c.arena.stringValue[token])) !== name) {
                 return FAIL;
             }
+            const mark = traceMark(c);
             if (isFunctionDefType(type)) {
                 const close = closingParens(c, p);
-                return close !== -1 && matchRange(c, args, p + 1, close) ? close + 1 : FAIL;
+                if (close !== -1 && matchRange(c, args, p + 1, close)) {
+                    return close + 1;
+                }
+                untrace(c, mark);
+                return FAIL;
             }
             const toks = significantTokens$1(c.arena, c.arena.tokens(token), []);
             const sub = {
@@ -27049,14 +28360,26 @@
                 depth: c.depth,
                 leaf: null,
                 leafLen: -1,
+                trace: c.trace,
+                // the arguments follow the function
+                positions: c.trace === null ? null : tracePositions(c.arena, toks, firstPosition(c, p) + 1),
             };
-            return args(sub, 0) === toks.length ? p + 1 : FAIL;
+            if (args(sub, 0) === toks.length) {
+                return p + 1;
+            }
+            untrace(c, mark);
+            return FAIL;
         };
     }
     /**
-     * a function definition: `<rgb()>`
-     * @param name the lowercase function name
-     * @param syntax the matcher of the function syntax (`rgb()`), null when it is not defined
+     * a function definition referenced as a type: `<rgb()>`, `<anchor()>`. the token must be a function with this name
+     * (ignoring the case), the definition of the function (`rgb( ... )`) is matched with the function token and its
+     * arguments.
+     *
+     * generated as `fndef("rgb", ref(961))`: the reference traces the function as `<rgb()>`
+     * @param name the name of the function, in lowercase
+     * @param syntax the matcher of the definition of the function, null when it is not defined
+     * @returns the position after the function, {@link FAIL} if the function does not match
      */
     function fndef(name, syntax) {
         return (c, p) => {
@@ -27065,9 +28388,14 @@
             if (syntax === null || lowercase(c.arena.resolveString(c.arena.stringValue[token])) !== name) {
                 return FAIL;
             }
+            const mark = traceMark(c);
             if (isFunctionDefType(type)) {
                 const close = closingParens(c, p);
-                return close !== -1 && matchRange(c, syntax, p, close + 1) ? close + 1 : FAIL;
+                if (close !== -1 && matchRange(c, syntax, p, close + 1)) {
+                    return close + 1;
+                }
+                untrace(c, mark);
+                return FAIL;
             }
             if (!isFunctionType(type)) {
                 return FAIL;
@@ -27080,15 +28408,25 @@
                 depth: c.depth,
                 leaf: null,
                 leafLen: -1,
+                trace: c.trace,
+                positions: c.trace === null ? null : { first: [firstPosition(c, p)], last: [lastPosition(c, p)] },
             };
-            return syntax(sub, 0) === 1 ? p + 1 : FAIL;
+            if (syntax(sub, 0) === 1) {
+                return p + 1;
+            }
+            untrace(c, mark);
+            return FAIL;
         };
     }
     /**
-     * a literal number or dimension: `0`, `90deg`, see isLiteralNumber()
-     * @param value
-     * @param unit the token type of a dimension
-     * @param unitText the unit of a dimension
+     * a literal number or dimension of a definition: `0` in `<length> | 0`, `90deg`. the token must have exactly this
+     * value, without a fraction, and the same unit (ignoring the case). see isLiteralNumber() in src/validation/match.ts.
+     *
+     * generated as `num(0, null, null)`, `num(90, "AngleTokenType", "deg")`. literals are not traced
+     * @param value the number
+     * @param unit the token type of a dimension, null for a number
+     * @param unitText the unit of a dimension, null for a number
+     * @returns a matcher of one token
      */
     function num$1(value, unit, unitText) {
         const unitType = unit === null ? null : exports.EnumToken[unit];
@@ -27109,8 +28447,12 @@
         };
     }
     /**
-     * a quoted literal: `'+'`, `'/'`
-     * @param value
+     * a quoted literal of a definition: `'+'`, `'/'`, `','`. the delimiters `+` and `-` match their operator tokens, the
+     * other literals match a literal token with the same text.
+     *
+     * generated as `str("+")`. literals are not traced
+     * @param value the text of the literal
+     * @returns a matcher of one token
      */
     function str(value) {
         return (c, p) => {
@@ -27135,12 +28477,25 @@
     function tokenType(type) {
         return (c, p) => (c.arena.dataTypes[c.toks[p]] === type ? p + 1 : FAIL);
     }
+    /**
+     * the `,` of a definition: `<length> , <length>`. literals are not traced
+     */
     const comma$1 = tokenType(exports.EnumToken.CommaTokenType);
+    /**
+     * the `:` token of a definition. literals are not traced
+     */
     const colon = tokenType(exports.EnumToken.ColonTokenType);
+    /**
+     * the `(` token of a definition. literals are not traced
+     */
     const openParens = tokenType(exports.EnumToken.StartParensTokenType);
+    /**
+     * the `)` token of a definition. literals are not traced
+     */
     const closeParens = tokenType(exports.EnumToken.EndParensTokenType);
     /**
-     * the `/` separator
+     * the `/` separator of a definition: `<'font-size'> [ / <'line-height'> ]?`. it matches a literal `/` token.
+     * literals are not traced
      */
     const slash = (c, p) => {
         const token = c.toks[p];
@@ -27150,16 +28505,19 @@
             : FAIL;
     };
     /**
-     * an optional group: skipped when it does not match
-     * @param group
+     * an optional group, `[ ... ]?` in the value definition syntax: `[ / <'line-height'> ]?`. the same as {@link opt}: the
+     * compiler emits it for the groups
+     * @param group the matcher of the group
      */
     function optGroup(group) {
         return opt(group);
     }
     /**
-     * `<bg-layer>#? , <final-bg-layer>`: the items of the list followed by a comma, `[ <bg-layer> , ]*`. the last item is
-     * left to the next syntax
-     * @param group the item followed by a comma
+     * the optional items of a list followed by its last item: `<bg-layer>#? , <final-bg-layer>` is compiled into
+     * `optList(seq([bg-layer, comma]))` followed by the last item, `[ <bg-layer> , ]*`. the items followed by a comma are
+     * matched as long as they match, the last item is left to the next syntax.
+     * @param group the matcher of an item followed by a comma
+     * @returns the position after the last matched item: it never fails
      */
     function optList(group) {
         return (c, p) => {
@@ -27174,11 +28532,18 @@
         };
     }
     /**
-     * syntaxes in any order: one or more (`||`) or all the syntaxes that match a token (`&&`), the order that matches the
-     * most tokens, see searchUnorderedSyntaxes()
-     * @param operands
-     * @param nullable nullable[i]: the operand may match no token
-     * @param all
+     * syntaxes in any order: `a || b` (one or more of the syntaxes, in any order) and `a && b` (all the syntaxes, in any
+     * order) in the value definition syntax: `<line-width> || <line-style> || <color>`. every order is searched, the one
+     * that matches the most tokens wins (see searchUnorderedSyntaxes() in src/validation/match.ts). the match of an
+     * operand at a position is memoized: an operand is matched once per position. with `&&`, the operands that are not
+     * matched must be nullable.
+     *
+     * generated as `unordered([ref(39), ref(40), leaf("color")], [0, 0, 0], false)` for `||`, with `true` for `&&`. when
+     * the match is traced, only the entries of the operands of the order that wins are kept
+     * @param operands the matchers of the operands
+     * @param nullable nullable[i] is 1 when the operand i may match no token
+     * @param all true for `&&`, false for `||`
+     * @returns the position after the operands of the best order, {@link FAIL} if no operand matches
      */
     function unordered(operands, nullable, all) {
         const count = operands.length;
@@ -27190,6 +28555,17 @@
             const remaining = [];
             for (let i = 0; i < count; i++) {
                 remaining.push(i);
+            }
+            if (c.trace !== null) {
+                const kept = [];
+                const traced = searchTraced(c, operands, nullable, all, remaining, p, memo, [], size, kept);
+                if (traced >= 0) {
+                    for (let i = 0; i < kept.length; i++) {
+                        c.trace.entries.push(kept[i]);
+                    }
+                    return traced;
+                }
+                return all && allNullable ? p : FAIL;
             }
             const best = search(c, operands, nullable, all, remaining, p, memo, size);
             if (best >= 0) {
@@ -27251,12 +28627,83 @@
         return best;
     }
     /**
+     * {@link search} when the match is traced: the entries of the operands are memoized with their position, `kept`
+     * receives the entries of the operands of the best order
+     * @param memoEntries the entries of an operand matched at a position, by key (see `memo`)
+     * @param kept
+     */
+    function searchTraced(c, operands, nullable, all, remaining, p, memo, memoEntries, size, kept) {
+        const entries = c.trace.entries;
+        let best = -1;
+        let bestEntries = [];
+        for (let k = 0; k < remaining.length; k++) {
+            const operand = remaining[k];
+            const key = operand * size + p;
+            let next = memo[key];
+            if (next === -2) {
+                const mark = entries.length;
+                next = p < c.len ? operands[operand](c, p) : FAIL;
+                // the operand must match a token
+                if (next <= p) {
+                    next = -1;
+                }
+                memo[key] = next;
+                memoEntries[key] = next < 0 ? [] : entries.slice(mark);
+                entries.length = mark;
+            }
+            if (next < 0) {
+                continue;
+            }
+            const own = memoEntries[key];
+            const rest = remaining.slice(0, k).concat(remaining.slice(k + 1));
+            let complete = true;
+            if (all) {
+                for (let i = 0; i < rest.length; i++) {
+                    if (nullable[rest[i]] !== 1) {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+            if (next < c.len && rest.length > 0) {
+                const sub = [];
+                const deeper = searchTraced(c, operands, nullable, all, rest, next, memo, memoEntries, size, sub);
+                if (deeper >= 0) {
+                    if (deeper >= c.len) {
+                        kept.push(...own, ...sub);
+                        return deeper;
+                    }
+                    if (deeper > best) {
+                        best = deeper;
+                        bestEntries = own.concat(sub);
+                    }
+                }
+            }
+            if (complete) {
+                if (next >= c.len) {
+                    kept.push(...own);
+                    return next;
+                }
+                if (next > best) {
+                    best = next;
+                    bestEntries = own;
+                }
+            }
+        }
+        if (best >= 0) {
+            kept.push(...bestEntries);
+        }
+        return best;
+    }
+    /**
      * the compiled matcher of a definition, by `group/name`
      */
     let definitions = null;
     /**
-     * the compiled matcher of a definition, null if the definition is not compiled
-     * @param key `group/name`
+     * the compiled matcher of a definition: `compiledMatcher("declarations/border")`,
+     * `compiledMatcher("syntaxes/color")`. the matcher is built when it is first requested
+     * @param key `group/name`: the group is `declarations`, `syntaxes` or `types`
+     * @returns the matcher, null if the definition is not compiled
      */
     function compiledMatcher(key) {
         if (definitions === null) {
@@ -27284,7 +28731,17 @@
             isCssWideKeyword$1(arena.resolveString(arena.stringValue[toks[0]]))) {
             return true;
         }
-        const c = { arena, toks, len: toks.length, options, depth: 0, leaf: null, leafLen: -1 };
+        const c = {
+            arena,
+            toks,
+            len: toks.length,
+            options,
+            depth: 0,
+            leaf: null,
+            leafLen: -1,
+            trace: null,
+            positions: null,
+        };
         try {
             return matcher(c, 0) === toks.length;
         }
@@ -27294,6 +28751,227 @@
             }
             throw error;
         }
+    }
+    /**
+     * match the tokens of a value with the compiled matcher of a definition, and trace the syntaxes that matched the tokens
+     * (see {@link TraceLog} and `Features.TRACE_VALIDATION`)
+     * @param arena
+     * @param key the definition, `group/name`
+     * @param tokens the value tokens
+     * @param options
+     * @returns the trace, the definition first. null if the value does not match the compiled matcher, or if it must be
+     * validated by the interpreter: the value is not traced
+     */
+    function traceCompiled(arena, key, tokens, options) {
+        const toks = significantTokens$1(arena, tokens, []);
+        const entries = toks.length === 0 ? null : traceEntries(arena, key, toks, options);
+        return entries === null ? null : buildTrace(arena, toks, entries);
+    }
+    /**
+     * the entries of the trace of the compiled matcher of a definition, see {@link traceCompiled}
+     * @param arena
+     * @param key the definition, `group/name`
+     * @param toks the significant tokens of the value
+     * @param options
+     * @returns the entries, their positions are the positions of flatTokens() in ../trace.ts. null if the value does not
+     * match the compiled matcher
+     */
+    function traceEntries(arena, key, toks, options) {
+        const matcher = compiledMatcher(key);
+        if (matcher === null) {
+            return null;
+        }
+        const positions = tracePositions(arena, toks, 0);
+        const trace = {
+            entries: [traceNameId(definitionName$1(key)), 0, 0, lastPosition({ positions }, toks.length - 1)],
+            depth: 1,
+        };
+        // a css wide keyword matches every property
+        if (toks.length === 1 &&
+            arena.dataTypes[toks[0]] === exports.EnumToken.IdenTokenType &&
+            isCssWideKeyword$1(arena.resolveString(arena.stringValue[toks[0]]))) {
+            return trace.entries;
+        }
+        const c = {
+            arena,
+            toks,
+            len: toks.length,
+            options,
+            depth: 0,
+            leaf: null,
+            leafLen: -1,
+            trace,
+            positions,
+        };
+        try {
+            if (matcher(c, 0) !== toks.length) {
+                return null;
+            }
+        }
+        catch (error) {
+            if (error === BAIL) {
+                return null;
+            }
+            throw error;
+        }
+        return trace.entries;
+    }
+    /**
+     * the trace of a valid value: the trace of its compiled matcher (see {@link traceCompiled}), or the definition and the
+     * substitution functions of the value (`var()`, `env()`, ...) when the compiled matcher does not trace it (a
+     * substitution function that stands for several values, a value validated by the interpreter)
+     * @param arena
+     * @param key the definition, `group/name`
+     * @param tokens the value tokens
+     * @param options
+     * @returns null if the definition is not compiled, or the value has no significant token
+     *
+     * @internal
+     */
+    function traceValid(arena, key, tokens, options) {
+        if (compiledMatcher(key) === null) {
+            return null;
+        }
+        const toks = significantTokens$1(arena, tokens, []);
+        if (toks.length === 0) {
+            return null;
+        }
+        const positions = tracePositions(arena, toks, 0);
+        const c = { positions };
+        const ranges = substitutionRanges(arena, toks, c);
+        // a value of substitution functions only may stand for any value of the definition: they are not matched
+        if (!onlySubstitutions(arena, toks)) {
+            const compiled = traceEntries(arena, key, toks, options);
+            if (compiled !== null) {
+                return buildTrace(arena, toks, withSubstitutions(arena, toks, compiled, ranges, c));
+            }
+        }
+        const entries = [traceNameId(definitionName$1(key)), 0, 0, lastPosition(c, toks.length - 1)];
+        // the arguments of a math function are not entries: the parser changes them after the validation
+        for (let i = 0; i < ranges.length; i += 3) {
+            if (!insideMath(arena, toks, c, ranges[i + 1])) {
+                entries.push(ranges[i], 1, ranges[i + 1], ranges[i + 2]);
+            }
+        }
+        return buildTrace(arena, toks, entries);
+    }
+    /**
+     * true if the significant tokens of a value are substitution functions and their arguments
+     * @param arena
+     * @param toks
+     */
+    function onlySubstitutions(arena, toks) {
+        for (let i = 0; i < toks.length; i++) {
+            if (!isSubstitution(arena.dataTypes[toks[i]])) {
+                return false;
+            }
+            // the arguments of a function being validated follow it
+            if (isFunctionDefType(arena.dataTypes[toks[i]])) {
+                for (let depth = 1; depth > 0 && i + 1 < toks.length;) {
+                    const type = arena.dataTypes[toks[++i]];
+                    if (type === exports.EnumToken.StartParensTokenType || isFunctionDefType(type)) {
+                        depth++;
+                    }
+                    else if (type === exports.EnumToken.EndParensTokenType) {
+                        depth--;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    /**
+     * add the entries of the substitution functions that the entries do not contain: a substitution function in the
+     * arguments of a function matched as a type (`rgb(var(--r) 0 0)` is a `<color>`) is an entry of the innermost entry that
+     * contains it. the arguments of a math function are not entries: the parser changes them after the validation
+     * @param arena
+     * @param toks
+     * @param entries
+     * @param ranges see {@link substitutionRanges}
+     * @param c the positions of the tokens
+     */
+    function withSubstitutions(arena, toks, entries, ranges, c) {
+        let result = entries;
+        for (let r = 0; r < ranges.length; r += 3) {
+            const start = ranges[r + 1];
+            let inner = -1;
+            for (let i = 0; i < result.length; i += 4) {
+                if (result[i + 2] === start) {
+                    inner = -2;
+                    break;
+                }
+                if (result[i + 2] <= start && start <= result[i + 3] && (inner === -1 || result[i + 1] >= result[inner + 1])) {
+                    inner = i;
+                }
+            }
+            if (inner < 0 || insideMath(arena, toks, c, start)) {
+                continue;
+            }
+            result = [
+                ...result.slice(0, inner + 4),
+                ranges[r],
+                result[inner + 1] + 1,
+                start,
+                ranges[r + 2],
+                ...result.slice(inner + 4),
+            ];
+        }
+        return result;
+    }
+    /**
+     * true if a position is in the arguments of a math function
+     * @param arena
+     * @param toks
+     * @param c the positions of the tokens
+     * @param position
+     */
+    function insideMath(arena, toks, c, position) {
+        for (let i = 0; i < toks.length; i++) {
+            const type = arena.dataTypes[toks[i]];
+            if (type !== exports.EnumToken.MathFunctionTokenType && type !== exports.EnumToken.MathFunctionTokenDefType) {
+                continue;
+            }
+            const first = firstPosition(c, i);
+            let last = lastPosition(c, i);
+            if (type === exports.EnumToken.MathFunctionTokenDefType) {
+                const close = closingParens({ arena, toks, len: toks.length }, i);
+                last = close === -1 ? Infinity : lastPosition(c, close);
+            }
+            if (first < position && position <= last) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * the substitution functions of a value: 3 numbers each, the name of the entry (see {@link substitutionName}), the
+     * position of the function and the position of its last token
+     * @param arena
+     * @param toks
+     * @param c the positions of the tokens
+     */
+    function substitutionRanges(arena, toks, c) {
+        const ranges = [];
+        for (let i = 0; i < toks.length; i++) {
+            if (!isSubstitution(arena.dataTypes[toks[i]])) {
+                continue;
+            }
+            let end = i;
+            // the arguments of a function being validated follow it
+            if (isFunctionDefType(arena.dataTypes[toks[i]])) {
+                for (let depth = 1; depth > 0 && end + 1 < toks.length;) {
+                    const type = arena.dataTypes[toks[++end]];
+                    if (type === exports.EnumToken.StartParensTokenType || isFunctionDefType(type)) {
+                        depth++;
+                    }
+                    else if (type === exports.EnumToken.EndParensTokenType) {
+                        depth--;
+                    }
+                }
+            }
+            ranges.push(substitutionName(arena, toks[i]), firstPosition(c, i), lastPosition(c, end));
+        }
+        return ranges;
     }
 
     /**
@@ -27346,6 +29024,14 @@
      * the keywords of the properties, by property name
      */
     const propertyKeywordValues = new Map();
+    /**
+     * forget the keywords of the properties: the syntaxes changed (see `addUserSyntax()`)
+     *
+     * @internal
+     */
+    function resetKeywordValues() {
+        propertyKeywordValues.clear();
+    }
     /**
      * empty error list shared by the results
      */
@@ -27499,8 +29185,8 @@
      * @returns
      */
     function getMFInfo(featureName) {
-        // @ts-expect-error
-        return config$2.mediaFeatures[lowercase(featureName)];
+        // the definition of the library, or the first user definition, see defineMediaFeature()
+        return mediaFeatureDefinitions(lowercase(featureName))[0] ?? null;
     }
     /**
      * the type of the math functions that are the value of a media feature, by type of media feature
@@ -27576,12 +29262,29 @@
             return { valid: true, success: false, isValueAllowed: false };
         }
         featureName = lowercase(featureName);
-        // @ts-expect-error
-        if (config$2.mediaFeatures[featureName] == null) {
+        // the definition of the library is matched first, then the user definitions, see defineMediaFeature()
+        const definitions = mediaFeatureDefinitions(featureName);
+        if (definitions.length === 0) {
             return { valid: false, success: false };
         }
-        // @ts-expect-error
-        const mediaFeature = config$2.mediaFeatures[featureName];
+        let first = null;
+        for (const mediaFeature of definitions) {
+            const result = matchMFDefinition(arena, mediaFeature, tokens, checkRange);
+            if (result.success) {
+                return result;
+            }
+            first ??= result;
+        }
+        return first;
+    }
+    /**
+     * validate the value of a media feature with one of its definitions, see {@link isMFValue}
+     * @param arena
+     * @param mediaFeature
+     * @param tokens the value, without whitespace and comments
+     * @param checkRange the value must be in the range of the media feature
+     */
+    function matchMFDefinition(arena, mediaFeature, tokens, checkRange) {
         // a math function: its type is the type of the feature (`(width >= min(1px, 2px))`, `(aspect-ratio >= calc(1/2))`).
         // its value is not known, it is not compared with the range of the feature
         if (tokens.length === 1 && arena.dataTypes[tokens[0]] === exports.EnumToken.MathFunctionTokenType) {
@@ -27962,7 +29665,8 @@
                     if (selectorFunctionSyntax(arena, token) != null) {
                         const result = matchAllSyntaxes(arena, selectorFunctionSyntax(arena, token)?.[0]
                             ?.chi ?? [], createValidationContext(arena, arena.tokens(token)), options);
-                        if (!result.success) {
+                        if (!result.success &&
+                            !matchUserSelector(arena, token, arena.tokens(token), 0, -1, options)) {
                             success = false;
                             if (result.errors.length > 0) {
                                 for (const error of result.errors) {
@@ -28165,7 +29869,8 @@
                         // the syntax is looked up once per function name, the tokens are read in place
                         const result = matchAllSyntaxes(arena, selectorFunctionSyntax(arena, token)?.[0]
                             ?.chi ?? [], createValidationContext(arena, tokens, index + 1, tokens.length - 1), options);
-                        if (!result.success) {
+                        if (!result.success &&
+                            !matchUserSelector(arena, token, tokens, index + 1, tokens.length - 1, options)) {
                             success = false;
                             if (result.errors.length > 0) {
                                 for (const error of result.errors) {
@@ -28439,10 +30144,11 @@
      * @param hash encoding hash
      * @param valid
      * @param errors errors of a failed validation, null when unknown
+     * @param trace the trace of a valid value, see {@link CachedValidation.trace}
      */
-    function cacheValidation(arena, syntaxes, offset, length, hash, valid, errors) {
+    function cacheValidation(arena, syntaxes, offset, length, hash, valid, errors, trace) {
         encodingHash = hash;
-        cachedValidations(arena, syntaxes, true).push({ offset, length, valid, errors });
+        cachedValidations(arena, syntaxes, true).push(trace === undefined ? { offset, length, valid, errors } : { offset, length, valid, errors, trace });
     }
     /**
      * the value tokens and their descendants, in the encoding order (see {@link encodeToken})
@@ -28587,6 +30293,19 @@
         return true;
     }
     /**
+     * the trace of the last value validated by {@link matchDeclarationSyntax}, null when it was not traced
+     */
+    let validationTrace = null;
+    /**
+     * the trace of the last value validated by {@link matchDeclarationSyntax} (see `Features.TRACE_VALIDATION`), null when
+     * it was not traced. the trace is returned once
+     */
+    function takeValidationTrace() {
+        const trace = validationTrace;
+        validationTrace = null;
+        return trace;
+    }
+    /**
      * validate the value of a declaration. a value that has already been validated for the same syntax in the same arena
      * (same encoding, see {@link encodeToken}) is not validated again: `width: 10px` is validated once, whatever the number
      * of rules that contain it. the failed validations are cached too: their errors are rebuilt with the tokens of the value
@@ -28596,6 +30315,27 @@
      * @param options
      */
     function matchDeclarationSyntax(arena, syntaxes, tokens, options) {
+        const result = matchDefinition(arena, syntaxes, tokens, options);
+        if (result.success || userSyntaxCount === 0) {
+            return result;
+        }
+        // the user syntax of the property is matched when its definition does not match, see addUserSyntax()
+        const user = userSyntax(syntaxes);
+        if (user === null) {
+            return result;
+        }
+        const extended = matchDefinition(arena, user, tokens, options);
+        return extended.success ? extended : result;
+    }
+    /**
+     * validate the tokens of a declaration value with a syntax, see {@link matchDeclarationSyntax}
+     * @param arena
+     * @param syntaxes
+     * @param tokens
+     * @param options
+     */
+    function matchDefinition(arena, syntaxes, tokens, options) {
+        validationTrace = null;
         encodingLength = 0;
         encodingHash = 0x811c9dc5;
         encodingBail = false;
@@ -28603,8 +30343,38 @@
             encodeToken(arena, tokens[i]);
         }
         const cached = findValidation(arena, syntaxes);
+        const tracing = options.traceValidation === true;
+        // a substitution function (var(), env(), ...) is validated by the interpreter: the compiled matcher traces it
+        const substituted = encodingBail;
+        // the trace is captured once per value: it is shared by the values that have the same encoding (the same tokens),
+        // see the validation cache. a valid value is traced (see traceValid())
+        if (tracing && cached != null && cached.valid) {
+            if (cached.trace === undefined) {
+                const key = syntaxKey(syntaxes);
+                cached.trace = key === null ? null : traceValid(arena, key, tokens, options);
+            }
+            validationTrace = cached.trace;
+            return cachedValidMatch;
+        }
+        if (tracing && cached == null && !substituted) {
+            const key = syntaxKey(syntaxes);
+            const trace = key === null ? null : traceCompiled(arena, key, tokens, options);
+            if (trace !== null) {
+                cacheValidation(arena, syntaxes, storeEncoding(arena), encodingLength, encodingHash, true, null, trace);
+                validationTrace = trace;
+                return cachedValidMatch;
+            }
+        }
         if (cached == null && compiledVerdict(arena, syntaxes, tokens, options)) {
-            cacheValidation(arena, syntaxes, storeEncoding(arena), encodingLength, encodingHash, true, null);
+            const offset = storeEncoding(arena);
+            const key = tracing ? syntaxKey(syntaxes) : null;
+            const trace = tracing
+                ? key === null
+                    ? null
+                    : traceValid(arena, key, tokens, options)
+                : undefined;
+            cacheValidation(arena, syntaxes, offset, encodingLength, encodingHash, true, null, trace);
+            validationTrace = trace ?? null;
             return cachedValidMatch;
         }
         if (cached != null) {
@@ -28628,7 +30398,13 @@
         const hash = encodingHash;
         const result = matchAllSyntaxes(arena, syntaxes, createValidationContext(arena, tokens), options);
         if (result.success) {
-            cacheValidation(arena, syntaxes, offset, length, hash, true, null);
+            let trace = undefined;
+            if (tracing) {
+                const key = syntaxKey(syntaxes);
+                trace = key === null ? null : traceValid(arena, key, tokens, options);
+                validationTrace = trace;
+            }
+            cacheValidation(arena, syntaxes, offset, length, hash, true, null, trace);
         }
         else {
             const errors = bindErrors(arena, valueTokens(arena, tokens), result.errors, options);
@@ -28739,7 +30515,7 @@
         let result;
         visitedBase = visitedLength;
         try {
-            result = matchSyntax(arena, syntaxes, context, options, out);
+            result = matchSyntax$1(arena, syntaxes, context, options, out);
         }
         finally {
             visitedBase = base;
@@ -28819,7 +30595,7 @@
         success = false;
         do {
             range = context.peekRange(exports.EnumToken.CommaTokenType, 1 + commas);
-            tmpResult = matchSyntax(arena, [rest], createValidationContext(arena, 
+            tmpResult = matchSyntax$1(arena, [rest], createValidationContext(arena, 
             // inlined: arena.typeOf(range.at(-1))
             arena.dataTypes[range.at(-1)] === exports.EnumToken.CommaTokenType ? range.slice(0, -1) : range), options);
             if (tmpResult.success && !tmpResult.context.done()) {
@@ -28884,7 +30660,7 @@
         let tmpResult;
         let count = 0;
         do {
-            tmpResult = matchSyntax(arena, [rest], context.slice(), options);
+            tmpResult = matchSyntax$1(arena, [rest], context.slice(), options);
             if (tmpResult.success) {
                 count++;
                 result = tmpResult;
@@ -29021,6 +30797,29 @@
         return getParsedSyntax(exports.ValidationSyntaxGroupEnum.Selectors, lowercase(syntaxArena.resolveString(id)) + "()");
     }
     /**
+     * match the arguments of a pseudo function with its user syntaxes (see `addUserSyntax()`): matched when they do not
+     * match its syntax
+     * @param arena
+     * @param token the pseudo function
+     * @param tokens
+     * @param start the index of the first argument, see {@link createValidationContext}
+     * @param end the index of the last argument, -1 for all the tokens
+     * @param options
+     * @returns true if a user syntax matches the arguments
+     */
+    function matchUserSelector(arena, token, tokens, start, end, options) {
+        if (userSyntaxCount === 0) {
+            return false;
+        }
+        for (const syntax of userSelectorSyntaxes(selectorFunctionSyntax(arena, token)) ?? []) {
+            const context = end === -1 ? createValidationContext(arena, tokens) : createValidationContext(arena, tokens, start, end);
+            if (matchAllSyntaxes(arena, syntax[0]?.chi ?? [], context, options).success) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
      * the validation syntax of a selector function token (`:name()`): looked up once per function name
      * @param arena
      * @param token
@@ -29068,7 +30867,7 @@
             let probe;
             wildCardProbes.set(token, syntaxes[index]);
             try {
-                probe = matchSyntax(arena, [syntaxes[index]], context.slice(), options);
+                probe = matchSyntax$1(arena, [syntaxes[index]], context.slice(), options);
             }
             finally {
                 if (previous == null) {
@@ -29102,7 +30901,7 @@
         }
         candidates.push(next);
         for (const candidate of candidates) {
-            const rest = matchSyntax(arena, syntaxes.slice(index + 1), candidate.slice(), options);
+            const rest = matchSyntax$1(arena, syntaxes.slice(index + 1), candidate.slice(), options);
             if (rest.success) {
                 if (rest.context.done()) {
                     context.end();
@@ -29146,7 +30945,7 @@
      * @param out
      * @returns
      */
-    function matchSyntax(arena, syntaxes, context, options, out = createMatch()) {
+    function matchSyntax$1(arena, syntaxes, context, options, out = createMatch()) {
         if (syntaxes == null) {
             return setMatch(out, true, false, context.peek(), context, null, noErrors);
         }
@@ -29191,7 +30990,7 @@
                 arena.resolveString(arena.stringValue[token]) === "var") ||
                 arena.dataTypes[token] === exports.EnumToken.AttrFunctionTokenType) &&
                 wildCardProbes.get(token) !== syntaxes[i]) {
-                result = matchSyntax(arena, functionSyntax(arena, token)?.[0]?.chi, createValidationContext(arena, arena.tokens(token)), options, out);
+                result = matchSyntax$1(arena, functionSyntax(arena, token)?.[0]?.chi, createValidationContext(arena, arena.tokens(token)), options, out);
                 if (result.success && result.context.done()) {
                     const wildCardResult = matchWildCardFunction(arena, syntaxes, i, context, token, token, options, out);
                     if (wildCardResult == null) {
@@ -29219,7 +31018,7 @@
                 arena.dataTypes[token] === exports.EnumToken.AttrFunctionTokenDefType) &&
                 wildCardProbes.get(token) !== syntaxes[i]) {
                 const range = trimArray(arena, context.peekRange());
-                result = matchSyntax(arena, functionSyntax(arena, token)?.[0]?.chi, createValidationContext(arena, range, 1, range.length - 1), options, out);
+                result = matchSyntax$1(arena, functionSyntax(arena, token)?.[0]?.chi, createValidationContext(arena, range, 1, range.length - 1), options, out);
                 if (result.success) {
                     const wildCardResult = matchWildCardFunction(arena, syntaxes, i, context, token, range.at(-1), options, out);
                     if (wildCardResult == null) {
@@ -29316,7 +31115,14 @@
                         }
                         return setMatch(out, false, true, token, context, syntaxes[i], noErrors);
                     case exports.ValidationTokenEnum.DeclarationType:
-                        result = matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, syntaxes[i].val), context, options, out);
+                        result = matchSyntax$1(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, syntaxes[i].val), userSyntaxCount === 0 ? context : context.slice(), options, out);
+                        // the user syntax of the property is matched when its definition does not match, see addUserSyntax()
+                        if (!result.success && userSyntaxCount > 0) {
+                            const user = userSyntax(getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, syntaxes[i].val));
+                            if (user !== null) {
+                                result = matchSyntax$1(arena, user, context.slice(), options, out);
+                            }
+                        }
                         if (result.success) {
                             success = true;
                             visitedSyntaxes[visit] = null;
@@ -29345,7 +31151,7 @@
                                 { typ: exports.ValidationTokenEnum.Comma },
                             ];
                             while (context.peek() != null) {
-                                const tmp = matchSyntax(arena, group, context.slice(), options);
+                                const tmp = matchSyntax$1(arena, group, context.slice(), options);
                                 if (!tmp.success || tmp.context.current() == null) {
                                     break;
                                 }
@@ -29358,7 +31164,7 @@
                             break;
                         }
                         // the group is optional: it is skipped if it does not match
-                        result = matchSyntax(arena, chi, context.slice(), options);
+                        result = matchSyntax$1(arena, chi, context.slice(), options);
                         if (result.success) {
                             success = true;
                             if (result.context.done()) {
@@ -29426,7 +31232,7 @@
                             let tmp = null;
                             for (let k = 0; k < count; k++) {
                                 const syntax = alternatives[candidates === null ? k : candidates[k]];
-                                tmp = matchSyntax(arena, syntax, context.slice(), options, scratch);
+                                tmp = matchSyntax$1(arena, syntax, context.slice(), options, scratch);
                                 if (tmp.success) {
                                     // an alternative that consumes the tokens is skipped if mandatory syntaxes remain
                                     if (tmp.context.done() && findMandatorySyntax(syntaxes, i + 1) !== -1) {
@@ -29460,7 +31266,7 @@
                             },
                         ]);
                     case exports.ValidationTokenEnum.Bracket:
-                        result = matchSyntax(arena, syntaxes[i].chi, context.slice(), options, out);
+                        result = matchSyntax$1(arena, syntaxes[i].chi, context.slice(), options, out);
                         if (result.success) {
                             success = true;
                             visitedSyntaxes[visit] = null;
@@ -29522,7 +31328,7 @@
                         }
                         if (isFunctionDefType(arena.dataTypes[token])) {
                             const range = context.peekRange();
-                            result = matchSyntax(arena, syntaxes[i].chi, createValidationContext(arena, range, 1, range.length - 1), options, out);
+                            result = matchSyntax$1(arena, syntaxes[i].chi, createValidationContext(arena, range, 1, range.length - 1), options, out);
                             if (result.success && result.context.done()) {
                                 context.update(range.at(-1));
                                 visitedSyntaxes[visit] = null;
@@ -29530,7 +31336,7 @@
                             }
                         }
                         else {
-                            result = matchSyntax(arena, syntaxes[i].chi, createValidationContext(arena, arena.tokens(token)), options, out);
+                            result = matchSyntax$1(arena, syntaxes[i].chi, createValidationContext(arena, arena.tokens(token)), options, out);
                             if (result.success && result.context.done()) {
                                 success = true;
                                 visitedSyntaxes[visit] = null;
@@ -29570,10 +31376,10 @@
                                 result =
                                     definition?.[0]?.typ === exports.ValidationTokenEnum.Function
                                         ? // the arguments are matched with the arguments of the function: `image-set( <image-set-option># )`
-                                            matchSyntax(arena, definition[0].chi ?? [], createValidationContext(arena, children, 1, children.length - 1), options, out)
+                                            matchSyntax$1(arena, definition[0].chi ?? [], createValidationContext(arena, children, 1, children.length - 1), options, out)
                                         : // the function is defined by other types: `light-dark() = <light-dark-color> |
                                             // <light-dark-image>`, the function is matched with the definition
-                                            matchSyntax(arena, definition ?? [], createValidationContext(arena, children), options, out);
+                                            matchSyntax$1(arena, definition ?? [], createValidationContext(arena, children), options, out);
                                 if (result.success && result.context.done()) {
                                     success = true;
                                     visitedSyntaxes[visit] = null;
@@ -29582,7 +31388,7 @@
                                 }
                             }
                             else if (isFunctionType(arena.dataTypes[token])) {
-                                result = matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()") ?? [], createValidationContext(arena, [token]), options, out);
+                                result = matchSyntax$1(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, syntaxes[i].val + "()") ?? [], createValidationContext(arena, [token]), options, out);
                                 if (result.success && result.context.done()) {
                                     success = true;
                                     visitedSyntaxes[visit] = null;
@@ -29702,7 +31508,7 @@
                 next = null;
                 // a syntax that cannot start with the token matches no token (see mayStartWith())
                 const result = mayStartWith(arena, syntaxes[remaining[k]], context.peek())
-                    ? matchSyntax(arena, syntaxes[remaining[k]], context.slice(), options)
+                    ? matchSyntax$1(arena, syntaxes[remaining[k]], context.slice(), options)
                     : null;
                 // the syntax matched some tokens
                 if (result != null &&
@@ -29846,14 +31652,15 @@
                 }
                 continue;
             }
-            if (!matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [operand]), options).success) {
+            if (!matchSyntax$1(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), createValidationContext(arena, [operand]), options).success) {
                 return false;
             }
         }
         return true;
     }
     /**
-     * matches a property
+     * matches a type: `<length>`, `<color>`. a type that has a user syntax (see `addUserSyntax()`) matches its user syntax
+     * when it does not match otherwise
      * @param arena
      * @param property
      * @param context
@@ -29861,6 +31668,41 @@
      * @returns
      */
     function matchProperty(arena, property, context, options) {
+        if (userSyntaxCount === 0) {
+            return matchType$1(arena, property, context, options);
+        }
+        const syntax = userTypeSyntax(property.val);
+        if (syntax === null) {
+            return matchType$1(arena, property, context, options);
+        }
+        const start = context.slice();
+        const result = matchType$1(arena, property, context, options);
+        if (result.success) {
+            return result;
+        }
+        const user = matchSyntax$1(arena, syntax, start, options);
+        if (!user.success) {
+            return result;
+        }
+        // the context moves past the tokens of the user syntax: the callers read its position (see leaf() in
+        // ./compiled/runtime.ts)
+        if (user.context.done()) {
+            context.end();
+        }
+        else {
+            context.update(user.context.current());
+        }
+        return { ...user, context };
+    }
+    /**
+     * matches a type, see {@link matchProperty}
+     * @param arena
+     * @param property
+     * @param context
+     * @param options
+     * @returns
+     */
+    function matchType$1(arena, property, context, options) {
         let success = false;
         const token = context.peek();
         // inlined: arena.typeOf(token)
@@ -29874,7 +31716,7 @@
             let result;
             const syntax = getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, arena.resolveString(arena.stringValue[token]) + "()")?.[0]?.chi;
             if (t === exports.EnumToken.MathFunctionTokenType) {
-                result = matchSyntax(arena, syntax, createValidationContext(arena, arena.tokens(token)), options);
+                result = matchSyntax$1(arena, syntax, createValidationContext(arena, arena.tokens(token)), options);
                 if (result.success && result.context.done() && matchesCalcType(arena, token, property.val)) {
                     context.next();
                     return {
@@ -29889,7 +31731,7 @@
             }
             else {
                 const range = context.peekRange();
-                result = matchSyntax(arena, syntax, createValidationContext(arena, range, 1, range.length - 1), options);
+                result = matchSyntax$1(arena, syntax, createValidationContext(arena, range, 1, range.length - 1), options);
                 if (result.success && matchesCalcType(arena, range, property.val)) {
                     context.update(range.at(-1));
                     return {
@@ -29971,7 +31813,7 @@
                     success = matchCalcOperands(arena, token, options);
                     break;
                 }
-                const result = matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), context.slice(), options);
+                const result = matchSyntax$1(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "calc-sum"), context.slice(), options);
                 success = result.success;
                 if (success) {
                     if (result.context.done()) {
@@ -30038,7 +31880,7 @@
                     success =
                         // inlined: arena.typeOf(token)
                         arena.dataTypes[token] === exports.EnumToken.IdenTokenType &&
-                            arena.resolveString(canonical) in config$2.mediaFeatures;
+                            isMediaFeature(arena.resolveString(canonical));
                     if (success && arena.stringValue[token] !== canonical) {
                         arena.stringValue[token] = canonical;
                     }
@@ -30051,7 +31893,7 @@
                     success = true;
                     break;
                 }
-                return matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, property.val), context, options);
+                return matchSyntax$1(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, property.val), context, options);
             case "dashed-ident":
             case "extension-name":
             case "custom-property-name":
@@ -30587,11 +32429,12 @@
                     errors: [],
                 };
             default:
+                // a type that is not defined: a syntax of the library references defined types, a syntax given to the
+                // matcher (`matchSyntax('<width>', ...)`) may not
                 if (!hasSyntax(property.val)) {
-                    console.debug("Unknown syntax", context.peek(), property);
-                    throw new Error(`Unexpected validation property ${property.val}`);
+                    throw new TypeError(`unknown type: <${property.val}>`);
                 }
-                return matchSyntax(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, property.val), context, options);
+                return matchSyntax$1(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, property.val), context, options);
         }
         if (!success &&
             // inlined: arena.typeOf(context.peek())
@@ -30633,7 +32476,7 @@
         let tmpResult;
         let success = !!isRepeatable;
         do {
-            tmpResult = matchSyntax(arena, [rest], context.slice(), options);
+            tmpResult = matchSyntax$1(arena, [rest], context.slice(), options);
             if (tmpResult.success) {
                 result = tmpResult;
                 success = true;
@@ -33874,7 +35717,8 @@
                 source.text != null &&
                 (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType ||
                     arena.dataTypes[node] === exports.EnumToken.KeyframesAtRuleNodeType) &&
-                (typeof source.text === "string" ? source.text.charCodeAt(start - 1) : source.text.bytes[start - 1]) === 0x40) {
+                (typeof source.text === "string" ? source.text.charCodeAt(start - 1) : source.text.bytes[start - 1]) ===
+                    0x40) {
                 start--;
             }
             // inlined: source.getOffsets(start)
@@ -33930,16 +35774,6 @@
                 }
             }
             else {
-                // if (sourceFileName != null && options.output != null && !sourceFileName.startsWith("data:")) {
-                //     if (cache[sourceFileName] == null) {
-                //         const absolute = options.resolve!(dirname(options.output as string), options.cwd as string)
-                //             .absolute as string;
-                //         const absoluteSourceFileName = options.resolve!(sourceFileName, options.cwd as string)
-                //             .absolute as string;
-                //         cache[sourceFileName] = options.resolve!(absoluteSourceFileName, absolute).relative as string;
-                //     }
-                //     sourceFileName = cache[sourceFileName] as string;
-                // }
                 addSource(sourcemaps, srcId);
                 sourcemaps.maps.push([offset, srcId, offsets[0], offsets[1]]);
             }
@@ -34281,9 +36115,7 @@
                     //         color: red;
                     //     }
                     // }
-                    if (sourcemaps !== null &&
-                        nodeType === exports.EnumToken.DeclarationNodeType &&
-                        recordDeclarationSourceMap) {
+                    if (sourcemaps !== null && nodeType === exports.EnumToken.DeclarationNodeType && recordDeclarationSourceMap) {
                         updateSourceMap(arena, node, options, cache, sourcemaps, writer.codeLength);
                     }
                     writer.write(str);
@@ -34543,7 +36375,14 @@
      * the keywords that a font family name made of identifiers cannot contain: the css-wide keywords and `default`, the
      * quotes of `"inherit Foo"` are kept
      */
-    const reservedFontFamilyWords = new Set(["default", "inherit", "initial", "revert", "revert-layer", "unset"]);
+    const reservedFontFamilyWords = new Set([
+        "default",
+        "inherit",
+        "initial",
+        "revert",
+        "revert-layer",
+        "unset",
+    ]);
     /**
      * the generic families: a font family name that is a generic family is quoted, `"serif"` is not `serif`
      */
@@ -34719,9 +36558,7 @@
             case exports.EnumToken.DeclarationNodeType: {
                 const value = declarationValue$1(arena, data, options, cache, reducer);
                 // the converted copy of a declaration that contains an hdr color is rendered before it
-                const fallback = arena.flags[data] & exports.EnumAstNodeStatus.HdrColor
-                    ? renderHdrFallback(arena, data, options, cache)
-                    : null;
+                const fallback = arena.flags[data] & exports.EnumAstNodeStatus.HdrColor ? renderHdrFallback(arena, data, options, cache) : null;
                 return (((fallback == null ? 0 : fallback.length + 1 + newLine.length + indentLength) +
                     arena.stringLength(arena.name[data]) +
                     1 +
@@ -35526,10 +37363,7 @@
                     // `light-dark(red, #f00)` is `red`, `light-dark(url(a.png), url('a.png'))` is `url(a.png)`,
                     // `light-dark(var(--a), var(--a))` is `var(--a)`. the values are not minified in the conditions of
                     // `@supports` and `supports()`: `light-dark()` is kept
-                    if (isLightDark &&
-                        replaceable &&
-                        values.length === 2 &&
-                        values[0] === values[1]) {
+                    if (isLightDark && replaceable && values.length === 2 && values[0] === values[1]) {
                         return values[0];
                     }
                     return arena.resolveString(arena.stringValue[token]) + "(" + result + ")";
@@ -46204,6 +48038,28 @@
         return stream == null ? 0 : (streamSizes.get(stream) ?? 0);
     }
     /**
+     * the user agent of the requests of the loader of node (`load()`): the user agent of the latest release of Firefox. the
+     * `userAgent` parser option replaces it
+     */
+    const DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0";
+    /**
+     * check the content type of a response of the loader: a stylesheet is `text/css` or `text/plain`, a json file (a source
+     * map) is `application/json`, a `+json` type or `text/plain`. a response of another type (a html page that shows the
+     * file, an image, ...) or without a content type is rejected
+     * @param response
+     * @param json the response is read as json
+     * @throws Error the content type is not accepted
+     */
+    function checkContentType(response, json) {
+        const header = response.headers.get("content-type");
+        const type = (header ?? "").split(";", 1)[0].trim().toLowerCase();
+        const accepted = type === "text/plain" ||
+            (json ? type === "application/json" || type.endsWith("+json") : type === "text/css");
+        if (!accepted) {
+            throw new Error(`unsupported content type ${header == null ? "(none)" : `'${header}'`}: expected ${json ? "application/json or text/plain" : "text/css or text/plain"} ${response.url}`);
+        }
+    }
+    /**
      * the size of the body of a response: its content length, 0 when it is not known or when the body is compressed (the
      * content length is the size of the compressed body)
      * @param response
@@ -46291,6 +48147,19 @@
          */
         StringFlag[StringFlag["Comment"] = 6] = "Comment";
     })(StringFlag || (StringFlag = {}));
+    /**
+     * incremented when the values derived from the strings change (a user syntax is added, see `addUserSyntax()`): the
+     * string tables forget the values they computed
+     */
+    let derivedGeneration = 0;
+    /**
+     * forget the values derived from the strings of every string table, see {@link StringTable.derived}
+     *
+     * @internal
+     */
+    function resetDerivedStrings() {
+        derivedGeneration++;
+    }
     /**
      * values derived from the strings computed once per string id, see {@link StringTable.derived}
      */
@@ -46471,6 +48340,10 @@
          * values derived from the strings, by slot and by id (see {@link derived})
          */
         derivedValues = [];
+        /**
+         * the {@link derivedGeneration} of {@link derivedValues}
+         */
+        derivedAt = derivedGeneration;
         /**
          * properties of the strings, by id (see {@link flag})
          */
@@ -46763,6 +48636,10 @@
          * @param compute computes the value from the string id
          */
         derived(id, slot, compute) {
+            if (this.derivedAt !== derivedGeneration) {
+                this.derivedValues = [];
+                this.derivedAt = derivedGeneration;
+            }
             let values = this.derivedValues[slot];
             if (values === undefined) {
                 values = this.derivedValues[slot] = new Map();
@@ -50196,6 +52073,12 @@
          */
         errors = new Map();
         /**
+         * the validation traces of the declarations, null when no declaration was traced (see `Features.TRACE_VALIDATION`).
+         * the declarations that have the same value share their trace: its tokens are referenced by position, see
+         * {@link getTrace}
+         */
+        traces = null;
+        /**
          * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
          * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
          * removed from the map again when it is recycled
@@ -50205,6 +52088,13 @@
          * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
          */
         freeList = 0;
+        /**
+         * the fingerprints of the declarations while the visitors of a parse run, see `snapshotDeclarations()`: a
+         * declaration that is recycled is removed from them
+         *
+         * @internal
+         */
+        declarationSnapshot = null;
         /**
          * number of nodes the columns can hold: the length of the columns. the length of a typed array is a getter,
          * allocate() reads the capacity of the arena for each node
@@ -50343,6 +52233,13 @@
             if (id < this.errorMarks.length && this.errorMarks[id] !== 0) {
                 this.errorMarks[id] = 0;
                 this.errors.delete(id);
+            }
+            if (this.traces !== null) {
+                this.traces.delete(id);
+            }
+            // the node that reuses the id is a new node: it is not a declaration that a visitor altered
+            for (let snapshot = this.declarationSnapshot; snapshot !== null; snapshot = snapshot.previous) {
+                snapshot.fingerprints.delete(id);
             }
             this.nextSibling[id] = this.freeList;
             this.freeList = id;
@@ -51979,6 +53876,16 @@
                     }
                 }
             }
+            if (this.traces !== null) {
+                const traces = new Map();
+                // the tokens are referenced by position: only the declaration is renumbered
+                for (const [id, trace] of this.traces) {
+                    if (mapping[id] !== 0) {
+                        traces.set(mapping[id], trace);
+                    }
+                }
+                this.traces = traces;
+            }
             this.setColumns(columns);
             this.errors = nodeErrors;
             this.markAllErrors();
@@ -52102,6 +54009,78 @@
             return this.errors.get(id) ?? null;
         }
         /**
+         * Set the validation trace of a declaration, see {@link getTrace}. null removes it
+         *
+         * @param id the declaration
+         * @param trace the syntaxes that matched the tokens of its value, shared with the declarations that have the same
+         * value
+         *
+         * @internal
+         */
+        setTrace(id, trace) {
+            if (trace == null) {
+                this.traces?.delete(id);
+            }
+            else {
+                (this.traces ??= new Map()).set(id, trace);
+            }
+        }
+        /**
+         * The validation trace of a declaration or of a token of a declaration value: the syntaxes that matched its tokens,
+         * from the syntax of the declaration to the innermost syntax, in the order they were matched.
+         *
+         * the trace is captured when the css is parsed with `validation` and `Features.TRACE_VALIDATION`. a substitution
+         * function (`var()`, `env()`, `attr()`, `--name()`) is an entry: `<var()>`, under the syntax it stands for when it
+         * stands for one value (`border: 1px solid var(--c)`: `<color>`), under the syntax of the declaration otherwise. the
+         * arguments of a function that no syntax matched (`calc()`, ...) are not traced: a token of the arguments has the
+         * entries of the function.
+         *
+         * it is null when the css was parsed without the trace, for a node that is not a declaration or a token of a
+         * declaration value, for a custom property, for a declaration whose value is invalid, and when the tokens of the
+         * value were changed after the parse. a visitor that changes a declaration removes its trace: `validateSyntax()`
+         * validates it and traces it again
+         *
+         * ```ts
+         * import {parse, Features} from '@tbela99/css-parser';
+         *
+         * const css = `
+         * .a {
+         *     border: 1px solid red;
+         * }`;
+         *
+         * const {arena, ast} = await parse(css, {
+         *     validation: true,
+         *     minify: false,
+         *     features: Features.DEFAULT | Features.TRACE_VALIDATION,
+         * });
+         * const declaration = arena.firstChild[arena.firstChild[ast]];
+         *
+         * // every syntax: [{syntax: "<'border'>", depth: 0, ...}, {syntax: '<line-width>', depth: 1, ...}, ...]
+         * console.log(arena.getTrace(declaration));
+         *
+         * // the syntaxes that matched `red`: <'border'>, <color>
+         * const red = arena.lastToken[declaration];
+         * console.log(arena.getTrace(red)?.map((entry) => entry.syntax));
+         * ```
+         *
+         * @param id a declaration, or a token of its value
+         */
+        getTrace(id) {
+            if (this.traces === null || id <= 0 || id > this.current) {
+                return null;
+            }
+            // the declaration of a token
+            let declaration = id;
+            while (declaration !== 0 && this.dataTypes[declaration] !== exports.EnumToken.DeclarationNodeType) {
+                declaration = this.parents[declaration];
+            }
+            const trace = this.traces.get(declaration);
+            // the trace is resolved with the tokens of the declaration: null if they changed after the parse
+            return trace === undefined
+                ? null
+                : resolveTrace(this, this.tokens(declaration), trace, declaration === id ? null : id);
+        }
+        /**
          * number of children
          * @param id
          */
@@ -52123,6 +54102,7 @@
                 current: this.current,
                 strings: this.stringTable.export(),
                 errors: [...this.errors.entries()],
+                ...(this.traces === null ? {} : { traces: [...this.traces.entries()] }),
             };
         }
         /**
@@ -52159,6 +54139,7 @@
             this.nodeIdentity = {};
             this.stringTable.import(properties.strings);
             this.errors = new Map(properties.errors);
+            this.traces = properties.traces == null ? null : new Map(properties.traces);
             this.markAllErrors();
         }
         /**
@@ -58861,7 +60842,7 @@
     function isKnownPseudo(name) {
         const key = lowercase(name);
         const selectors = getSyntaxConfig().selectors;
-        if (selectors[key] != null || key in pseudoAliasMap) {
+        if (selectors[key] != null || key in pseudoAliasMap || isUserDefined(exports.ValidationSyntaxGroupEnum.Selectors, key)) {
             return true;
         }
         // the vendor prefixed pseudo of a known pseudo: `::-moz-selection`
@@ -60065,6 +62046,30 @@
         return value.charCodeAt(0) === 0x2d && value.charCodeAt(1) !== 0x2d && value.indexOf("-", 2) > 1;
     }
     /**
+     * the innermost parenthesis, bracket or function of a list of tokens that is not closed, 0 when they are balanced. a
+     * block (`{`) may be open: it is a token of the list
+     * @param arena
+     * @param tokens
+     */
+    function unclosedToken(arena, tokens) {
+        const dataTypes = arena.dataTypes;
+        const open = [];
+        for (let i = 0; i < tokens.length; i++) {
+            const type = dataTypes[tokens[i]];
+            if (type === exports.EnumToken.StartParensTokenType || type === exports.EnumToken.AttrStartTokenType || isFunctionDefType(type)) {
+                open.push(tokens[i]);
+            }
+            else if (open.length > 0 &&
+                (type === exports.EnumToken.AttrEndTokenType
+                    ? dataTypes[open[open.length - 1]] === exports.EnumToken.AttrStartTokenType
+                    : type === exports.EnumToken.EndParensTokenType &&
+                        dataTypes[open[open.length - 1]] !== exports.EnumToken.AttrStartTokenType)) {
+                open.pop();
+            }
+        }
+        return open.length > 0 ? open[open.length - 1] : 0;
+    }
+    /**
      * parse a declaration and validate its value
      */
     function parseDeclaration(arena, tokens, parent, options, errors) {
@@ -60113,8 +62118,25 @@
             if (tokens.length > 0) {
                 arena.spanLocation(name, name, tokens[tokens.length - 1]);
             }
+            // a parenthesis, a bracket or a function is not closed when the statement ends: `.a:is(.b}`. the statement is
+            // malformed. the end of the input closes them, see parseNode()
+            const unclosed = unclosedToken(arena, tokens);
+            let error = null;
+            if (unclosed !== 0) {
+                error = {
+                    action: "drop",
+                    message: "unbalanced token",
+                    node: unclosed,
+                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(unclosed))
+                    location: [
+                        options.source.file,
+                        ...options.source.lineStarts.getOffsets(arena.getSpanStart(unclosed)),
+                    ],
+                };
+                errors.push(error);
+            }
             // unparsed declaration: stored as a raw node
-            const node = arena.createDeclaration(exports.EnumToken.RawNodeTokenType, "", tokens, null, null);
+            const node = arena.createDeclaration(exports.EnumToken.RawNodeTokenType, "", tokens, error === null ? null : exports.EnumAstNodeStatus.Invalid, error === null ? null : [error]);
             arena.copyLocation(node, name);
             return node;
         }
@@ -60195,6 +62217,8 @@
         let calcMalformed = false;
         let calcSubstitution = false;
         let result = null;
+        // the entries of the trace of the validation, see Features.TRACE_VALIDATION
+        let trace = null;
         let token;
         let index;
         // the errors of the validation of the value: they are removed when the value is malformed, the malformed
@@ -60206,6 +62230,7 @@
         if (syntaxRules != null && unknownUnit === 0) {
             const doNotValidate = options.validation === false;
             result = doNotValidate ? null : matchDeclarationSyntax(arena, syntaxRules, tokens, options);
+            trace = doNotValidate ? null : takeValidationTrace();
             if (doNotValidate || result != null) {
                 success = doNotValidate || result?.success;
                 if (success) {
@@ -60775,6 +62800,11 @@
             state |= exports.EnumAstNodeStatus.ImportantDeclaration;
         }
         const node = createDeclarationNode(arena, name, tokens, state, result?.errors ?? null);
+        // the trace is shared with the declarations that have the same value: it is resolved with the tokens of the
+        // declaration when it is read
+        if (trace !== null && (state & exports.EnumAstNodeStatus.Validated) !== 0) {
+            arena.setTrace(node, trace);
+        }
         // the flag is not a state: it is set on the node
         if (lowersHdrColor) {
             arena.flags[node] |= exports.EnumAstNodeStatus.HdrColor;
@@ -60798,7 +62828,7 @@
     /**
      * the types of the media features that are compared with `<`, `<=`, `>` and `>=`
      */
-    const rangeTypes = new Set([
+    const rangeTypes$1 = new Set([
         exports.MediaFeatureType.LengthType,
         exports.MediaFeatureType.RatioType,
         exports.MediaFeatureType.ResolutionType,
@@ -60970,7 +63000,7 @@
             return true;
         }
         const type = name.startsWith("-") || name.startsWith("min-") || name.startsWith("max-") ? undefined : getMFInfo(name)?.type;
-        return type != null && rangeTypes.has(type);
+        return type != null && rangeTypes$1.has(type);
     }
     /**
      * minify a condition
@@ -63088,6 +65118,16 @@
             return { success: true, errors: [] };
         }
         const { success, errors } = matchAllSyntaxes(arena, syntax, createValidationContext(arena, stream), options);
+        // the user preludes of the at-rule are matched when its syntax does not match, see addUserSyntax()
+        if (!success && userSyntaxCount > 0) {
+            for (const prelude of userAtRulePreludes("@" + arena.resolveString(arena.name[atRule])) ?? []) {
+                if (prelude.length === 0
+                    ? stream.length === 0
+                    : matchAllSyntaxes(arena, prelude, createValidationContext(arena, stream), options).success) {
+                    return { success: true, errors: [] };
+                }
+            }
+        }
         return { success, errors };
     }
 
@@ -64180,24 +66220,18 @@
         options.validation = !!options.validation;
         // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
         const deprecations = resolveFeatures(options);
+        // the validation trace, see Features.TRACE_VALIDATION
+        options.traceValidation =
+            options.validation === true && ((options.features ?? 0) & exports.Features.TRACE_VALIDATION) !== 0;
         if (options.module) {
             options.features |= exports.Features.EXPAND_NESTING_RULES;
         }
         const startTime = performance.now();
         const errors = deprecations;
-        const stats = {
-            src: options.src ?? "",
-            bytesIn: 0,
-            nodesCount: 0,
-            tokensCount: 0,
-            importedBytesIn: 0,
-            tokenize: `0ms`,
-            parse: `0ms`,
-            minify: `0ms`,
-            total: `0ms`,
-            imports: [],
-        };
+        const stats = createStats(options.src ?? "");
         const invalidNodes = [];
+        // the input of the invalid nodes, for the stats of the dropped nodes
+        const invalidInputs = { root: stats, starts: [], stats: [] };
         // first error / invalid node of the current statement
         let errorStart = errors.length;
         let invalidStart = 0;
@@ -64233,18 +66267,7 @@
                 options.src = input.src;
                 // an @import is checked against the beginning of its input
                 options.inputStart = arena.lastChild[ast];
-                inputStats = {
-                    src: input.src,
-                    bytesIn: 0,
-                    nodesCount: 0,
-                    tokensCount: 0,
-                    importedBytesIn: 0,
-                    tokenize: `0ms`,
-                    parse: `0ms`,
-                    minify: `0ms`,
-                    total: `0ms`,
-                    imports: [],
-                };
+                inputStats = createStats(input.src);
             }
             const stack = [];
             // tokens allocated for the current statement (parseNode() may remove tokens from the statement array)
@@ -64255,6 +66278,9 @@
             // first error / invalid node of the current statement
             errorStart = errors.length;
             invalidStart = invalidNodes.length;
+            // the invalid nodes that follow are the nodes of this input
+            invalidInputs.starts.push(invalidNodes.length);
+            invalidInputs.stats.push(inputStats);
             // @ts-ignore ignore error
             let parensMatch = 0;
             let curlyBracketMatch = 0;
@@ -64358,7 +66384,7 @@
                     (itemType === exports.EnumToken.SemiColonTokenType ||
                         itemType === exports.EnumToken.BlockStartTokenType ||
                         itemType === exports.EnumToken.EOFTokenType)) {
-                    node = parseNode(arena, tokens, context, options, errors, stats, invalidNodes, parensMatch);
+                    node = parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes);
                     if (node != null) {
                         if (arena.flags[node] & exports.EnumAstNodeStatus.HasChildren) {
                             stack.push(node);
@@ -64408,7 +66434,7 @@
                 else if (!parensBlock &&
                     (parensMatch === 0 || curlyBracketMatch === 0) &&
                     itemType === exports.EnumToken.BlockEndTokenType) {
-                    parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes, parensMatch);
+                    parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes);
                     // inlined: arena.setSpanEnd(context, arena.getSpanEnd(item))
                     arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
                     const previousNode = stack.pop();
@@ -64434,7 +66460,7 @@
                 }
             }
             if (tokens.length > 0) {
-                node = parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes, parensMatch);
+                node = parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes);
                 if (node != null) {
                     if (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType &&
                         "import" === arena.resolveString(arena.name[node])) {
@@ -64445,6 +66471,11 @@
                         // context = node;
                     }
                 }
+            }
+            // strict: the end of the input does not close the rules and the at-rules that are open, they are dropped
+            if (options.strict === true && stack.length > 0) {
+                errors.push(unexpectedEnd(arena, stack[0], options));
+                arena.detach(stack[0]);
             }
             // the inputs that follow the first one: their imports are dropped, the imports are not resolved
             if (inputIndex > 0) {
@@ -64458,6 +66489,7 @@
                 mergedBytesIn += inputStats.bytesIn;
                 stats.nodesCount += inputStats.nodesCount;
                 stats.tokensCount += inputStats.tokensCount;
+                addNodeCounters(stats, inputStats);
                 inputStats.parse = `${(performance.now() - inputStartTime).toFixed(2)}ms`;
                 inputStats.total = inputStats.parse;
                 stats.inputs.push(inputStats);
@@ -64476,7 +66508,7 @@
         const minifyOptions = options.features & exports.Features.MIXINS ? { ...options, features: options.features & ~exports.Features.MIXINS } : options;
         if (options.features & exports.Features.MIXINS) {
             // the invalid nodes are not evaluated
-            dropInvalidNodes(arena, invalidNodes, options);
+            dropInvalidNodes(arena, invalidNodes, options, invalidInputs);
             EvaluateMixinFeature.evaluate(arena, ast, options);
         }
         if (options.features & exports.Features.EXPAND_NESTING_RULES) {
@@ -64486,6 +66518,8 @@
         if (options.visitor != null) {
             const handlers = [];
             const visitors = parseVisitors(options.visitor, errors);
+            // a declaration that a visitor changes is not validated again: its validation is reset
+            const fingerprints = options.validation ? snapshotDeclarations(arena, ast) : null;
             let genericKey;
             let nodes = [ast];
             let node;
@@ -64646,8 +66680,11 @@
                 }
             }
             nodes = null;
+            if (fingerprints != null) {
+                resetChangedDeclarations(arena, fingerprints);
+            }
         }
-        dropInvalidNodes(arena, invalidNodes, options);
+        dropInvalidNodes(arena, invalidNodes, options, invalidInputs);
         // the ast is minified with Features.MINIFY_AST, only when the output is minified
         if (options.minify && options.features & exports.Features.MINIFY_AST) {
             if (arena.firstChild[ast] !== 0) {
@@ -65216,6 +67253,9 @@
         options.validation = !!options.validation;
         // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
         const deprecations = resolveFeatures(options);
+        // the validation trace, see Features.TRACE_VALIDATION
+        options.traceValidation =
+            options.validation === true && ((options.features ?? 0) & exports.Features.TRACE_VALIDATION) !== 0;
         if (options.module) {
             options.features |= exports.Features.EXPAND_NESTING_RULES;
         }
@@ -65224,19 +67264,10 @@
         }
         const startTime = performance.now();
         const errors = deprecations;
-        const stats = {
-            src: options.src ?? "",
-            bytesIn: 0,
-            nodesCount: 0,
-            tokensCount: 0,
-            importedBytesIn: 0,
-            tokenize: `0ms`,
-            parse: `0ms`,
-            minify: `0ms`,
-            total: `0ms`,
-            imports: [],
-        };
+        const stats = createStats(options.src ?? "");
         const invalidNodes = [];
+        // the input of the invalid nodes, for the stats of the dropped nodes
+        const invalidInputs = { root: stats, starts: [], stats: [] };
         // first error / invalid node of the current statement
         let errorStart = errors.length;
         let invalidStart = 0;
@@ -65283,18 +67314,7 @@
                 options.src = input.src;
                 // an @import is checked against the beginning of its input
                 options.inputStart = arena.lastChild[ast];
-                inputStats = {
-                    src: input.src,
-                    bytesIn: 0,
-                    nodesCount: 0,
-                    tokensCount: 0,
-                    importedBytesIn: 0,
-                    tokenize: `0ms`,
-                    parse: `0ms`,
-                    minify: `0ms`,
-                    total: `0ms`,
-                    imports: [],
-                };
+                inputStats = createStats(input.src);
             }
             const stack = [];
             // tokens allocated for the current statement (parseNode() may remove tokens from the statement array)
@@ -65305,6 +67325,9 @@
             // first error / invalid node of the current statement
             errorStart = errors.length;
             invalidStart = invalidNodes.length;
+            // the invalid nodes that follow are the nodes of this input
+            invalidInputs.starts.push(invalidNodes.length);
+            invalidInputs.stats.push(inputStats);
             // @ts-ignore ignore error
             let parensMatch = 0;
             let curlyBracketMatch = 0;
@@ -65418,7 +67441,7 @@
                     (itemType === exports.EnumToken.SemiColonTokenType ||
                         itemType === exports.EnumToken.BlockStartTokenType ||
                         itemType === exports.EnumToken.EOFTokenType)) {
-                    node = parseNode(arena, tokens, context, options, errors, stats, invalidNodes, parensMatch);
+                    node = parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes);
                     if (node != null) {
                         if (arena.flags[node] & exports.EnumAstNodeStatus.HasChildren) {
                             stack.push(node);
@@ -65476,7 +67499,7 @@
                 else if (!parensBlock &&
                     (parensMatch === 0 || curlyBracketMatch === 0) &&
                     itemType === exports.EnumToken.BlockEndTokenType) {
-                    parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes, parensMatch);
+                    parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes);
                     // inlined: arena.setSpanEnd(context, arena.getSpanEnd(item))
                     arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
                     const previousNode = stack.pop();
@@ -65502,7 +67525,7 @@
                 }
             }
             if (tokens.length > 0) {
-                node = parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes, parensMatch);
+                node = parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes);
                 if (node != null) {
                     if (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType &&
                         "import" === arena.resolveString(arena.name[node])) {
@@ -65513,6 +67536,11 @@
                         // context = node;
                     }
                 }
+            }
+            // strict: the end of the input does not close the rules and the at-rules that are open, they are dropped
+            if (options.strict === true && stack.length > 0) {
+                errors.push(unexpectedEnd(arena, stack[0], options));
+                arena.detach(stack[0]);
             }
             if (imports.length > 0 && options.resolveImport) {
                 await Promise.all(imports.map(async (node) => {
@@ -65556,6 +67584,7 @@
                         }));
                         inputStats.importedBytesIn += root.stats.bytesIn;
                         inputStats.nodesCount += root.stats.nodesCount;
+                        addNodeCounters(inputStats, root.stats);
                         inputStats.tokensCount += root.stats.tokensCount;
                         inputStats.imports.push(root.stats);
                         // the imported stylesheet is allocated in the same arena: its children replace the @import rule
@@ -65593,6 +67622,7 @@
                 mergedBytesIn += inputStats.bytesIn;
                 stats.nodesCount += inputStats.nodesCount;
                 stats.tokensCount += inputStats.tokensCount;
+                addNodeCounters(stats, inputStats);
                 inputStats.parse = `${(performance.now() - inputStartTime).toFixed(2)}ms`;
                 inputStats.total = inputStats.parse;
                 stats.inputs.push(inputStats);
@@ -65612,7 +67642,7 @@
         const minifyOptions = options.features & exports.Features.MIXINS ? { ...options, features: options.features & ~exports.Features.MIXINS } : options;
         if (options.features & exports.Features.MIXINS) {
             // the invalid nodes are not evaluated
-            dropInvalidNodes(arena, invalidNodes, options);
+            dropInvalidNodes(arena, invalidNodes, options, invalidInputs);
             EvaluateMixinFeature.evaluate(arena, ast, options);
         }
         if (options.features & exports.Features.EXPAND_NESTING_RULES) {
@@ -65622,6 +67652,8 @@
         if (options.visitor != null) {
             const handlers = [];
             const visitors = parseVisitors(options.visitor, errors);
+            // a declaration that a visitor changes is not validated again: its validation is reset
+            const fingerprints = options.validation ? snapshotDeclarations(arena, ast) : null;
             let genericKey;
             let nodes = [ast];
             let node;
@@ -65785,8 +67817,11 @@
                 }
             }
             nodes = null;
+            if (fingerprints != null) {
+                resetChangedDeclarations(arena, fingerprints);
+            }
         }
-        dropInvalidNodes(arena, invalidNodes, options);
+        dropInvalidNodes(arena, invalidNodes, options, invalidInputs);
         // the ast is minified with Features.MINIFY_AST, only when the output is minified
         if (options.minify && options.features & exports.Features.MINIFY_AST) {
             if (arena.firstChild[ast] !== 0) {
@@ -66413,33 +68448,95 @@
         return result;
     }
     /**
+     * the closing tokens of the blocks of a statement that are open at the end of the input, the outermost first: `(`, `[`,
+     * `{` and the functions. a closing token closes the innermost block when it matches it, otherwise it is a token of the
+     * block
+     * @param arena
+     * @param tokens the tokens of the statement, without the EOF token
+     */
+    function openBlocks(arena, tokens) {
+        const dataTypes = arena.dataTypes;
+        const open = [];
+        for (let i = 0; i < tokens.length; i++) {
+            const type = dataTypes[tokens[i]];
+            if (type === exports.EnumToken.StartParensTokenType || isFunctionDefType(type)) {
+                open.push(exports.EnumToken.EndParensTokenType);
+            }
+            else if (type === exports.EnumToken.AttrStartTokenType) {
+                open.push(exports.EnumToken.AttrEndTokenType);
+            }
+            else if (type === exports.EnumToken.BlockStartTokenType) {
+                open.push(exports.EnumToken.BlockEndTokenType);
+            }
+            else if (open.length > 0 && type === open[open.length - 1]) {
+                open.pop();
+            }
+        }
+        return open;
+    }
+    /**
+     * the error of the input that ends before a block is closed, in strict mode, see {@link ParserOptions.strict}
+     * @param arena
+     * @param node the last token or the node that is open
+     * @param options
+     */
+    function unexpectedEnd(arena, node, options) {
+        return {
+            action: "drop",
+            message: "unexpected end of input",
+            node,
+            // inlined: options.source!.getSourceLocation(arena.getSpanStart(node))
+            location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(node))],
+        };
+    }
+    /**
      * parse the tokens of a statement and append the node to its parent. null when the statement is dropped
      */
-    function parseNode(arena, tokens, context, options, errors, stats, invalidNodes, parensMatch) {
+    function parseNode(arena, tokens, context, options, errors, stats, invalidNodes) {
         let i = 0;
         const contextType = arena.dataTypes[context];
         const dataTypes = arena.dataTypes;
         const lastToken = tokens[tokens.length - 1];
-        if (lastToken != null && dataTypes[lastToken] === exports.EnumToken.EOFTokenType) {
+        // the statement ends at the end of the input: its last token is not a delimiter
+        const eof = lastToken != null && dataTypes[lastToken] === exports.EnumToken.EOFTokenType;
+        if (eof) {
             tokens.pop();
-            // check parenthesis are balanced
-            let matchCount = parensMatch;
-            if (matchCount > 0) {
-                let k = tokens.length;
-                while (k-- > 0 &&
-                    (dataTypes[tokens[k]] === exports.EnumToken.WhitespaceTokenType ||
-                        dataTypes[tokens[k]] === exports.EnumToken.CommentTokenType))
-                    ;
-                if (dataTypes[tokens[k]] === exports.EnumToken.SemiColonTokenType) {
-                    matchCount = 0;
+            // the end of the input closes the blocks that are open: `(`, `[` and `{`, the functions
+            let k = tokens.length;
+            while (k-- > 0 &&
+                (dataTypes[tokens[k]] === exports.EnumToken.WhitespaceTokenType ||
+                    dataTypes[tokens[k]] === exports.EnumToken.CommentTokenType))
+                ;
+            if (k >= 0) {
+                const closing = openBlocks(arena, tokens);
+                // a `;` ends the input in a parenthesis, a bracket or a function that is open: the statement is malformed,
+                // `a{b:(c;`, `@import "a" layer(x;`. a `;` in a block of a custom property value is a token of the value
+                if (closing.length > 0 &&
+                    dataTypes[tokens[k]] === exports.EnumToken.SemiColonTokenType &&
+                    closing[closing.length - 1] !== exports.EnumToken.BlockEndTokenType) {
+                    errors.push({
+                        action: "drop",
+                        message: "unbalanced token",
+                        node: tokens[k],
+                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[k]))
+                        location: [
+                            options.source.file,
+                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[k])),
+                        ],
+                    });
+                    return null;
                 }
-                while (matchCount > 0) {
-                    const closing = arena.createToken(exports.EnumToken.EndParensTokenType);
-                    if (k >= 0) {
-                        arena.copyLocation(closing, tokens[k]);
+                if (closing.length > 0) {
+                    // strict: the input is not patched, the statement is dropped
+                    if (options.strict === true) {
+                        errors.push(unexpectedEnd(arena, tokens[k], options));
+                        return null;
                     }
-                    tokens.push(closing);
-                    matchCount--;
+                    while (closing.length > 0) {
+                        const token = arena.createToken(closing.pop());
+                        arena.copyLocation(token, tokens[k]);
+                        tokens.push(token);
+                    }
                 }
             }
         }
@@ -66519,9 +68616,11 @@
             return null;
         }
         let delim = tokens[tokens.length - 1];
-        if (arena.dataTypes[delim] === exports.EnumToken.SemiColonTokenType ||
-            arena.dataTypes[delim] === exports.EnumToken.BlockStartTokenType ||
-            arena.dataTypes[delim] === exports.EnumToken.BlockEndTokenType) {
+        // at the end of the input, the last token is the value: `--a: {b}`
+        if (!eof &&
+            (arena.dataTypes[delim] === exports.EnumToken.SemiColonTokenType ||
+                arena.dataTypes[delim] === exports.EnumToken.BlockStartTokenType ||
+                arena.dataTypes[delim] === exports.EnumToken.BlockEndTokenType)) {
             tokens.pop();
         }
         if (tokens.length === 0) {
@@ -66543,14 +68642,7 @@
                 return null;
             }
             checkUnknownUnit(arena, node, options, errors);
-            if (arena.flags[node] &
-                (exports.EnumAstNodeStatus.Invalid |
-                    exports.EnumAstNodeStatus.Disallowed |
-                    exports.EnumAstNodeStatus.Unknown |
-                    exports.EnumAstNodeStatus.Unparsed |
-                    exports.EnumAstNodeStatus.Malformed)) {
-                invalidNodes.push(node);
-            }
+            trackInvalidNode(arena, node, stats, invalidNodes);
             stats.nodesCount++;
             // inlined: arena.appendChildren(context, node)
             arena.appendChildList(context, [node]);
@@ -66563,14 +68655,7 @@
                 const node = parseSelector(arena, tokens, context, options, errors);
                 // inlined: arena.appendChildren(context, node)
                 arena.appendChildList(context, [node]);
-                if (arena.flags[node] &
-                    (exports.EnumAstNodeStatus.Invalid |
-                        exports.EnumAstNodeStatus.Disallowed |
-                        exports.EnumAstNodeStatus.Unknown |
-                        exports.EnumAstNodeStatus.Unparsed |
-                        exports.EnumAstNodeStatus.Malformed)) {
-                    invalidNodes.push(node);
-                }
+                trackInvalidNode(arena, node, stats, invalidNodes);
                 return node;
             }
             else {
@@ -66599,14 +68684,7 @@
                         dropFastDuplicate(arena, context, node, options);
                     }
                 }
-                if (arena.flags[node] &
-                    (exports.EnumAstNodeStatus.Invalid |
-                        exports.EnumAstNodeStatus.Disallowed |
-                        exports.EnumAstNodeStatus.Unknown |
-                        exports.EnumAstNodeStatus.Unparsed |
-                        exports.EnumAstNodeStatus.Malformed)) {
-                    invalidNodes.push(node);
-                }
+                trackInvalidNode(arena, node, stats, invalidNodes);
             }
         }
         return null;
@@ -66865,25 +68943,154 @@
         arena.setErrors(node, [error]);
     }
     /**
+     * the stats of a parse
+     * @param src the file of the css
+     */
+    function createStats(src) {
+        return {
+            src,
+            bytesIn: 0,
+            nodesCount: 0,
+            tokensCount: 0,
+            importedBytesIn: 0,
+            dropped: 0,
+            invalid: 0,
+            unparsed: 0,
+            malformed: 0,
+            validationFailed: 0,
+            droppedNodes: [],
+            validationFailedNodes: [],
+            tokenize: `0ms`,
+            parse: `0ms`,
+            minify: `0ms`,
+            total: `0ms`,
+            imports: [],
+        };
+    }
+    /**
+     * add the counters of the dropped nodes and of the nodes that failed the validation of an imported file or of an input
+     * to the stats of the parse
+     * @param stats
+     * @param from
+     */
+    function addNodeCounters(stats, from) {
+        stats.dropped += from.dropped;
+        stats.invalid += from.invalid;
+        stats.unparsed += from.unparsed;
+        stats.malformed += from.malformed;
+        stats.validationFailed += from.validationFailed;
+        for (const node of from.droppedNodes) {
+            stats.droppedNodes.push(node);
+        }
+        for (const node of from.validationFailedNodes) {
+            stats.validationFailedNodes.push(node);
+        }
+    }
+    /**
+     * the file and the location of a node for the stats: the location in the source file of the node
+     * @param arena
+     * @param node
+     * @param reason
+     */
+    function nodeLocation(arena, node, reason) {
+        const source = arena.flags[node] & exports.EnumAstNodeStatus.HasLocation ? arena.sourceFiles.get(arena.getSource(node)) : undefined;
+        const [line, column] = source == null ? [0, 0] : source.lineStarts.getOffsets(arena.getSpanStart(node));
+        return { src: source?.file ?? "", line, column, reason };
+    }
+    /**
+     * the reason a node is dropped: the first of its states
+     * @param flags the flags of the node
+     */
+    function dropReason(flags) {
+        return flags & exports.EnumAstNodeStatus.Malformed
+            ? "malformed"
+            : flags & exports.EnumAstNodeStatus.Unparsed
+                ? "unparsed"
+                : flags & exports.EnumAstNodeStatus.Invalid
+                    ? "invalid"
+                    : flags & exports.EnumAstNodeStatus.Disallowed
+                        ? "disallowed"
+                        : "unknown";
+    }
+    /**
+     * a node that is parsed: the nodes that are not valid, not parsed, malformed, not allowed or unknown are dropped at the
+     * end of the parse (see {@link dropInvalidNodes}). the nodes that do not match their syntax and are kept are counted
+     * @param arena
+     * @param node
+     * @param stats the stats of the input
+     * @param invalidNodes
+     */
+    function trackInvalidNode(arena, node, stats, invalidNodes) {
+        const flags = arena.flags[node];
+        if (flags &
+            (exports.EnumAstNodeStatus.Invalid |
+                exports.EnumAstNodeStatus.Disallowed |
+                exports.EnumAstNodeStatus.Unknown |
+                exports.EnumAstNodeStatus.Unparsed |
+                exports.EnumAstNodeStatus.Malformed)) {
+            invalidNodes.push(node);
+        }
+        else if (flags & exports.EnumAstNodeStatus.ValidationFailed) {
+            stats.validationFailed++;
+            stats.validationFailedNodes.push(nodeLocation(arena, node, "validationFailed"));
+        }
+    }
+    /**
      * detach the invalid nodes: the nodes that are not valid, not parsed, malformed or not allowed. the unknown nodes are
-     * kept in lenient mode
+     * kept in lenient mode. the dropped nodes are counted in the stats of their input and of the parse. the list is
+     * emptied: the nodes are dropped once
      * @param arena
      * @param invalidNodes
      * @param options
+     * @param inputs the inputs of the invalid nodes
      */
-    function dropInvalidNodes(arena, invalidNodes, options) {
-        for (const node of invalidNodes) {
-            if (options.lenient && arena.flags[node] & exports.EnumAstNodeStatus.Unknown) {
+    function dropInvalidNodes(arena, invalidNodes, options, inputs) {
+        let input = 0;
+        for (let i = 0; i < invalidNodes.length; i++) {
+            const node = invalidNodes[i];
+            const flags = arena.flags[node];
+            if (options.lenient && flags & exports.EnumAstNodeStatus.Unknown) {
                 continue;
             }
-            if (arena.flags[node] &
+            if (flags &
                 (exports.EnumAstNodeStatus.Invalid |
                     exports.EnumAstNodeStatus.Unknown |
                     exports.EnumAstNodeStatus.Unparsed |
                     exports.EnumAstNodeStatus.Malformed |
                     exports.EnumAstNodeStatus.Disallowed)) {
+                const location = nodeLocation(arena, node, dropReason(flags));
                 arena.detach(node);
+                while (input + 1 < inputs.starts.length && inputs.starts[input + 1] <= i) {
+                    input++;
+                }
+                const stats = inputs.stats[input] ?? inputs.root;
+                countDroppedNode(stats, flags, location);
+                if (stats !== inputs.root) {
+                    countDroppedNode(inputs.root, flags, location);
+                }
             }
+        }
+        invalidNodes.length = 0;
+        inputs.starts.length = 0;
+        inputs.stats.length = 0;
+    }
+    /**
+     * count a dropped node: a node is counted once for each of its states
+     * @param stats
+     * @param flags the flags of the node
+     * @param location the file and the location of the node
+     */
+    function countDroppedNode(stats, flags, location) {
+        stats.dropped++;
+        stats.droppedNodes.push(location);
+        if (flags & exports.EnumAstNodeStatus.Invalid) {
+            stats.invalid++;
+        }
+        if (flags & exports.EnumAstNodeStatus.Unparsed) {
+            stats.unparsed++;
+        }
+        if (flags & exports.EnumAstNodeStatus.Malformed) {
+            stats.malformed++;
         }
     }
     /**
@@ -66928,6 +69135,19 @@
         const contextType = arena.dataTypes[context];
         const contextName = contextType === exports.EnumToken.AtRuleNodeType ? arena.resolveString(arena.name[context]) : null;
         const atRule = stream.shift();
+        // a parenthesis, a bracket or a function of the prelude is not closed: `@import "a" layer(x;}`. the at-rule is
+        // malformed. the end of the input closes them, see parseNode()
+        const unclosed = unclosedToken(arena, stream);
+        if (unclosed !== 0) {
+            errors.push({
+                action: "drop",
+                message: "unbalanced token",
+                node: unclosed,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(unclosed))
+                location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(unclosed))],
+            });
+            return null;
+        }
         // at-rule name
         const nam = arena.resolveString(arena.name[atRule]);
         let atRuleName = nam;
@@ -67884,7 +70104,25 @@
             // tokens parsed from a string have no location
             mapped.push(allocateToken(arena, tokenizer, -1));
         }
-        const tokens = parseTokens(arena, mapped, options, errors);
+        // the end of the input closes the functions and the parentheses that are open, like parseNode(). strict: the input
+        // is not patched, parseTokens() reports the unbalanced tokens
+        if (options?.strict !== true) {
+            let open = 0;
+            for (const token of mapped) {
+                if (arena.dataTypes[token] === exports.EnumToken.StartParensTokenType ||
+                    isFunctionDefType(arena.dataTypes[token])) {
+                    open++;
+                }
+                else if (arena.dataTypes[token] === exports.EnumToken.EndParensTokenType && open > 0) {
+                    open--;
+                }
+            }
+            // before the EOF token
+            while (open-- > 0) {
+                mapped.splice(mapped.length - 1, 0, arena.createToken(exports.EnumToken.EndParensTokenType));
+            }
+        }
+        const tokens = parseTokens(arena, mapped, options ?? { parseColor: true }, errors);
         // remove the EOF token and the whitespace before it: their ids are recycled
         const removed = tokens.splice(tokens.length - (arena.dataTypes[tokens[tokens.length - 2]] === exports.EnumToken.WhitespaceTokenType ? 2 : 1), 2);
         for (let i = 0; i < removed.length; i++) {
@@ -68134,7 +70372,7 @@
             const node = stack[stack.length - 1];
             errors?.push?.({
                 action: "drop",
-                message: `Unbalanced token. Expecting ${arena.dataTypes[node] === exports.EnumToken.AttrStartTokenType ? "']'" : ")"}'`,
+                message: `Unbalanced token. Expecting '${arena.dataTypes[node] === exports.EnumToken.AttrStartTokenType ? "]" : ")"}'`,
                 node,
                 location: errorLocation(arena, node, options),
             });
@@ -68142,17 +70380,1374 @@
         return tokens;
     }
 
+    // the types of the syntax matcher (see ./match.ts, ./declaration.ts, ./rule.ts, ./validate.ts, ./user.ts and
+    // ./media.ts), and the values they share
+    /**
+     * the parsed syntaxes, by syntax
+     */
+    const parsedSyntaxes = new Map();
+
+    // the functions shared by the syntax matcher: the parsed syntaxes, the options and the match of tokens
+    /**
+     * the parsed tokens of a syntax, cached
+     * @param syntax
+     */
+    function syntaxTokens(syntax) {
+        let tokens = parsedSyntaxes.get(syntax);
+        if (tokens === undefined) {
+            tokens = parseSyntax(syntax);
+            checkReferences(tokens);
+            parsedSyntaxes.set(syntax, tokens);
+        }
+        return tokens;
+    }
+    /**
+     * throw when a syntax references a type or a declaration that is not defined: `<width>` is not a type, `<'widht'>` is
+     * not a declaration. the user syntaxes are defined, see `addUserSyntax()`
+     * @param tokens the parsed syntax
+     * @throws TypeError
+     */
+    function checkReferences(tokens) {
+        for (const token of tokens) {
+            if (Array.isArray(token)) {
+                checkReferences(token);
+                continue;
+            }
+            if (token == null || typeof token !== "object") {
+                continue;
+            }
+            const { typ, val } = token;
+            if (typ === exports.ValidationTokenEnum.PropertyType && typeof val === "string") {
+                if (!hasSyntax(val)) {
+                    throw new TypeError(`unknown type: <${val}>`);
+                }
+            }
+            else if (typ === exports.ValidationTokenEnum.DeclarationType && typeof val === "string") {
+                if (!isDefined(exports.ValidationSyntaxGroupEnum.Declarations, val)) {
+                    throw new TypeError(`unknown declaration: <'${val}'>`);
+                }
+            }
+            // the children, the operands of the combinators, ...
+            for (const value of Object.values(token)) {
+                if (value != null && typeof value === "object") {
+                    checkReferences(Array.isArray(value) ? value : [value]);
+                }
+            }
+        }
+    }
+    /**
+     * the compiled definition of a syntax that is a single declaration, type or function (`<'border'>`, `<color>`,
+     * `<rgb()>`), null for another syntax
+     * @param syntax
+     */
+    function definitionKey(syntax) {
+        const declaration = syntax.match(/^\s*<'([\w-]+)'>\s*$/);
+        if (declaration !== null) {
+            return "declarations/" + lowercase(declaration[1]);
+        }
+        const type = syntax.match(/^\s*<([\w-]+(?:\(\))?)>\s*$/);
+        if (type === null) {
+            return null;
+        }
+        for (const group of ["syntaxes/", "types/"]) {
+            if (compiledMatcher(group + type[1]) !== null) {
+                return group + type[1];
+            }
+        }
+        return null;
+    }
+    /**
+     * the source file of the tokens of an arena: the errors are located in it
+     * @param arena
+     * @param id
+     */
+    function sourceOf(arena, id) {
+        return arena.sourceFiles.get(arena.getSource(id)) ?? new SourceFile("", [], null);
+    }
+    /**
+     * the options of the validation
+     * @param source
+     * @param trace capture the trace of the match, see {@link Features.TRACE_VALIDATION}
+     */
+    function validationOptions(source, trace) {
+        return {
+            validation: true,
+            lenient: true,
+            source,
+            features: trace ? exports.Features.DEFAULT | exports.Features.TRACE_VALIDATION : exports.Features.DEFAULT,
+            traceValidation: trace,
+        };
+    }
+    /**
+     * parse and validate css text in a new arena, with the options that do not drop or alter the nodes and the tokens: no
+     * minification, no merge of rules, no feature (the empty rules are kept). the invalid nodes are dropped: their errors are
+     * in the result
+     * @param css
+     * @param trace capture the validation trace, see {@link Features.TRACE_VALIDATION}
+     * @param strict reject the malformed input, see {@link ParserOptions.strict}
+     */
+    function parseText(css, trace, strict = false) {
+        const source = new SourceFile(css, [], null);
+        return {
+            ...doParseSync(new Tokenizer(createParseInfo(css, source)), {
+                setParent: false,
+                minify: false,
+                mergeRules: exports.MergeRulesEnum.None,
+                features: trace ? exports.Features.TRACE_VALIDATION : exports.Features.NONE,
+                resolveUrls: false,
+                validation: true,
+                lenient: true,
+                strict,
+                arena: new AstArena(),
+                source,
+                sourcesMap: new Map([[source.id, source]]),
+            }),
+            source,
+        };
+    }
+    /**
+     * match tokens against parsed syntaxes
+     * @param arena
+     * @param syntax the syntax as text, to trace it
+     * @param syntaxes
+     * @param tokens
+     * @param options
+     */
+    function match(arena, syntax, key, syntaxes, tokens, options) {
+        const result = matchAllSyntaxes(arena, syntaxes, createValidationContext(arena, tokens), options);
+        let trace = null;
+        if (result.success && options.traceValidation === true) {
+            key ??= syntax === null ? null : definitionKey(syntax);
+            if (key !== null) {
+                const shared = traceValid(arena, key, tokens, options);
+                trace = shared === null ? null : resolveTrace(arena, tokens, shared, null);
+            }
+            if (trace === null && syntax !== null && /^\s*<[^<>]+>\s*$/.test(syntax)) {
+                // a built-in type that is not compiled (`<length>`), or a value that the compiled syntax does not trace
+                // (`color-mix()`): the type matched the value
+                const significant = tokens.filter((token) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType &&
+                    arena.dataTypes[token] !== exports.EnumToken.CommentTokenType);
+                if (significant.length > 0) {
+                    trace = [
+                        {
+                            syntax: syntax.trim(),
+                            depth: 0,
+                            start: significant[0],
+                            end: significant[significant.length - 1],
+                        },
+                    ];
+                }
+            }
+        }
+        return {
+            valid: result.success,
+            errors: result.success ? [] : result.errors,
+            arena,
+            tokens,
+            trace,
+        };
+    }
+    /**
+     * the tokens of a node: the value of a declaration, or the token
+     * @param arena
+     * @param id
+     */
+    function nodeTokens(arena, id) {
+        if (id <= 0 || id > arena.current || arena.dataTypes[id] === 0) {
+            throw new TypeError(`invalid id: ${id}`);
+        }
+        return arena.dataTypes[id] === exports.EnumToken.DeclarationNodeType ? arena.tokens(id) : [id];
+    }
+
+    // match css values against a syntax, from strings or from the ids of an arena. see files/syntax.md
+    function matchSyntax(syntax, ...args) {
+        return matchValue(syntax, args, true);
+    }
+    /**
+     * build the expressions of the math functions of a parsed value, like the parser does for a declaration value, see
+     * {@link buildExpression}: `calc((1px + 2em) * 3)`, `min(1px, (2px + 1px))`. the operators of an expression are typed
+     * @param arena
+     * @param tokens
+     * @param math the tokens are in a math function
+     * @returns the tokens, an expression in parentheses is replaced by its binary expression
+     */
+    function mathExpressions(arena, tokens, math) {
+        for (let i = 0; i < tokens.length; i++) {
+            const token = tokens[i];
+            const type = arena.dataTypes[token];
+            if (math) {
+                if (type === exports.EnumToken.Plus || type === exports.EnumToken.Star) {
+                    arena.dataTypes[token] = tokensMap.get(type);
+                    continue;
+                }
+                if (type === exports.EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[token]) === "/") {
+                    arena.dataTypes[token] = exports.EnumToken.Div;
+                    continue;
+                }
+            }
+            if (arena.firstToken[token] === 0) {
+                continue;
+            }
+            const children = mathExpressions(arena, arena.tokens(token), math || type === exports.EnumToken.MathFunctionTokenType);
+            if ((type === exports.EnumToken.MathFunctionTokenType &&
+                arena.stringEqualsIgnoreCase(arena.stringValue[token], "calc")) ||
+                (math && type === exports.EnumToken.ParensTokenType)) {
+                const expression = buildExpression(arena, children);
+                if (expression !== null && type === exports.EnumToken.ParensTokenType) {
+                    tokens[i] = expression;
+                    continue;
+                }
+                arena.setTokenList(token, expression === null ? children : [expression]);
+                continue;
+            }
+            arena.setTokenList(token, children);
+        }
+        return tokens;
+    }
+    /**
+     * {@link matchSyntax} and {@link isType}
+     * @param syntax
+     * @param args a value, or an arena and an id
+     * @param trace capture the trace of the match: {@link isType} does not return it
+     */
+    function matchValue(syntax, args, trace) {
+        const syntaxes = syntaxTokens(syntax);
+        if (typeof args[0] === "string") {
+            const strict = args[1] === true;
+            const errors = [];
+            const { arena, tokens } = parseString(args[0], { parseColor: true, strict }, errors);
+            // strict: a malformed value, like an unclosed function, does not match
+            if (strict && errors.length > 0) {
+                return { valid: false, errors, arena, tokens, trace: null };
+            }
+            // the expressions of the math functions are binary expressions, like the value of a declaration
+            mathExpressions(arena, tokens, false);
+            return match(arena, syntax, null, syntaxes, tokens, validationOptions(new SourceFile("", [], null), trace));
+        }
+        const arena = args[0];
+        const id = args[1];
+        return match(arena, syntax, null, syntaxes, nodeTokens(arena, id), validationOptions(sourceOf(arena, id), trace));
+    }
+    function isType(syntax, ...args) {
+        return matchValue(syntax, args, false).valid;
+    }
+
+    // validate declarations, from strings or from the ids of an arena. see files/syntax.md
+    /**
+     * the state of a declaration that is not valid
+     */
+    const invalidStates$1 = exports.EnumAstNodeStatus.ValidationFailed | exports.EnumAstNodeStatus.Invalid | exports.EnumAstNodeStatus.Malformed;
+    function matchDeclaration(...args) {
+        if (typeof args[0] === "string") {
+            return matchDeclarationText(args[0], args[1], args[2] ?? ".x", args[3] === true);
+        }
+        return matchDeclarationNode(args[0], args[1], true);
+    }
+    /**
+     * {@link matchDeclaration} of a declaration of an arena
+     * @param arena
+     * @param id the declaration
+     * @param trace capture the trace of the match
+     * @throws TypeError when the id is not a declaration
+     *
+     * @internal
+     */
+    function matchDeclarationNode(arena, id, trace) {
+        if (id <= 0 || id > arena.current || arena.dataTypes[id] !== exports.EnumToken.DeclarationNodeType) {
+            throw new TypeError(`not a declaration: ${id}`);
+        }
+        // the syntax depends on the at-rule that contains the declaration
+        const name = lowercase(arena.getName(id));
+        const parent = arena.parents[id];
+        const isAtRule = parent !== 0 && arena.dataTypes[parent] === exports.EnumToken.AtRuleNodeType;
+        const syntaxes = name.startsWith("--")
+            ? null
+            : getDeclarationSyntax(arena, name, parent === 0 ? null : parent, isAtRule, isAtRule ? lowercase(arena.resolveString(arena.name[parent])) : null);
+        const options = validationOptions(sourceOf(arena, id), trace);
+        const tokens = arena.tokens(id);
+        // a custom property accepts any value
+        if (name.startsWith("--")) {
+            return { valid: true, errors: [], arena, tokens, trace: null, declaration: id };
+        }
+        if (syntaxes == null) {
+            return unknownDeclaration(arena, id, tokens, options);
+        }
+        return {
+            ...match(arena, null, isAtRule ? null : "declarations/" + name, syntaxes, tokens, options),
+            declaration: id,
+        };
+    }
+    /**
+     * the result of a declaration whose name is not known
+     * @param arena
+     * @param id
+     * @param tokens
+     * @param options
+     */
+    function unknownDeclaration(arena, id, tokens, options) {
+        return {
+            valid: false,
+            errors: [
+                {
+                    action: "drop",
+                    message: "unknown declaration",
+                    node: id,
+                    location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(id))],
+                },
+            ],
+            arena,
+            tokens,
+            trace: null,
+            declaration: id,
+        };
+    }
+    /**
+     * {@link matchDeclaration} of a name and a value
+     * @param name
+     * @param value
+     * @param parent
+     * @param strict
+     */
+    function matchDeclarationText(name, value, parent, strict) {
+        // an identifier, a custom property included. an escape sequence is accepted
+        if (!/^-?-?(?:[a-zA-Z_\u0080-\uffff]|\\[^\n])(?:[\w\u0080-\uffff-]|\\[^\n])*$/.test(name)) {
+            throw new TypeError(`invalid declaration name: '${name}'`);
+        }
+        // the value is the end of the input, like the last declaration of a stylesheet: the end of the input closes its
+        // open functions and the block. strict: the input is not patched, the block is closed
+        const { arena, ast, source, errors } = parseText(`${parent}{${name}:${value}${strict ? "}" : ""}`, true, strict);
+        // the value is one declaration value: the stylesheet is the rule (or the at-rule) and the declaration
+        const rule = arena.firstChild[ast];
+        const declaration = rule === 0 ? 0 : arena.firstChild[rule];
+        // strict: the malformed input is dropped by the parser, the declaration does not match
+        if (strict && errors.length > 0) {
+            return {
+                valid: false,
+                errors,
+                arena,
+                tokens: declaration === 0 ? [] : arena.tokens(declaration),
+                trace: null,
+                declaration,
+            };
+        }
+        if (rule === 0 ||
+            arena.nextSibling[rule] !== 0 ||
+            declaration === 0 ||
+            arena.nextSibling[declaration] !== 0 ||
+            arena.dataTypes[declaration] !== exports.EnumToken.DeclarationNodeType) {
+            throw new TypeError(`invalid declaration: '${name}: ${value}' in '${parent}'`);
+        }
+        const tokens = arena.tokens(declaration);
+        const flags = arena.flags[declaration];
+        const parseOptions = validationOptions(source, true);
+        if ((flags & exports.EnumAstNodeStatus.Unknown) !== 0 && !name.startsWith("--")) {
+            return unknownDeclaration(arena, declaration, tokens, parseOptions);
+        }
+        const valid = (flags & invalidStates$1) === 0;
+        return {
+            valid,
+            errors: valid ? [] : (arena.getErrors(declaration) ?? []),
+            arena,
+            tokens,
+            trace: valid ? arena.getTrace(declaration) : null,
+            declaration,
+        };
+    }
+
+    // the validation of a selector and of the prelude of an at-rule: the text is parsed in a new arena
+    /**
+     * the states of a rule or an at-rule that is not valid. an unknown pseudo-class or at-rule is preserved by the parser:
+     * it is not valid
+     */
+    const invalidStates = exports.EnumAstNodeStatus.ValidationFailed |
+        exports.EnumAstNodeStatus.Invalid |
+        exports.EnumAstNodeStatus.Malformed |
+        exports.EnumAstNodeStatus.Unknown;
+    /**
+     * true when a text contains `;`, `{` or `}` outside of a string, a comment or an escape sequence: the text gives the
+     * end of the statement, or it is more than a selector or a prelude
+     * @param text
+     */
+    function hasDelimiter(text) {
+        let quote = null;
+        for (let i = 0; i < text.length; i++) {
+            const char = text[i];
+            if (char === "\\") {
+                i++;
+            }
+            else if (quote !== null) {
+                if (char === quote) {
+                    quote = null;
+                }
+            }
+            else if (char === '"' || char === "'") {
+                quote = char;
+            }
+            else if (char === "/" && text[i + 1] === "*") {
+                const end = text.indexOf("*/", i + 2);
+                i = end === -1 ? text.length : end + 1;
+            }
+            else if (char === "{" || char === "}" || char === ";") {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * throw when a text contains `{`, `}` or `;` outside of a string, a comment or an escape sequence: it is more than a
+     * selector or a prelude
+     * @param text
+     * @param what the text, in the error message
+     * @throws TypeError
+     *
+     * @internal
+     */
+    function checkText(text, what) {
+        if (hasDelimiter(text)) {
+            throw new TypeError(`invalid ${what}: '${text}'`);
+        }
+    }
+    /**
+     * the result of the match of a parsed rule or at-rule
+     * @param css the text that was parsed
+     * @param types the node types that are expected
+     * @param depth the depth of the node: 0 for a node of the stylesheet, 1 for a node in a rule or an at-rule that gives
+     * its context (`.x{& .a{}}`, `@keyframes x{from{}}`)
+     * @param strict the parse must report no error: the text is not valid when the parser recovered from an error
+     *
+     * @internal
+     */
+    function matchNode(css, types, depth = 0, strict = false) {
+        const { arena, ast, errors } = parseText(css, false, strict);
+        let node = arena.firstChild[ast];
+        for (let i = 0; i < depth && node !== 0; i++) {
+            node = arena.firstChild[node];
+        }
+        // the parser dropped the node: its errors are the errors of the parse
+        if (node === 0 || !types.includes(arena.dataTypes[node]) || arena.nextSibling[node] !== 0) {
+            return {
+                valid: false,
+                errors: errors.length > 0 ? errors : [{ action: "drop", message: `invalid input: '${css}'` }],
+                arena,
+                tokens: [],
+                trace: null,
+                node: node !== 0 && types.includes(arena.dataTypes[node]) ? node : null,
+            };
+        }
+        // strict: the text needed the fault tolerant parsing, the parser recovered from an error
+        if (strict && errors.length > 0) {
+            return { valid: false, errors, arena, tokens: arena.tokens(node), trace: null, node };
+        }
+        const valid = (arena.flags[node] & invalidStates) === 0;
+        const nodeErrors = arena.getErrors(node);
+        return {
+            valid,
+            errors: valid ? [] : nodeErrors != null && nodeErrors.length > 0 ? nodeErrors : errors,
+            arena,
+            tokens: arena.tokens(node),
+            trace: null,
+            node,
+        };
+    }
+    /**
+     * Validate a selector: it is parsed as a rule, in a new arena that is returned in the result. the parser does not drop
+     * or change the rule: it is not minified and the empty rule is kept.
+     *
+     * the text may contain the block of the rule: `.a {}`. when it contains no `;`, `{` or `}`, an empty block is implied:
+     * `.a` is `.a {}`. it is parsed with the error recovery of css, like a stylesheet: the end of the input closes the block
+     * (`.a {` is `.a {}`). in strict mode, the input is not patched: the input that needs the error recovery is not valid
+     *
+     * ```ts
+     * import {matchSelector} from '@tbela99/css-parser';
+     *
+     * console.log(matchSelector(`
+     * .nav > li:hover,
+     * .nav > li:focus-within`).valid); // true
+     *
+     * // not a valid argument
+     * console.log(matchSelector(`a:not()`).valid); // false
+     * // an unknown pseudo-class
+     * console.log(matchSelector(`a:foo`).errors[0].message); // 'unknown pseudo-class'
+     *
+     * // the error recovery: the end of the input closes the block
+     * console.log(matchSelector(`.a {`).valid); // true
+     * console.log(matchSelector(`.a {`, true).valid); // false
+     * // the implied block is in the parentheses that are open: there is no block
+     * console.log(matchSelector(`:is(.a, .b`).valid); // false
+     * console.log(matchSelector(`:is(.a, .b) {`).valid); // true
+     * ```
+     *
+     * @param selector the selector, a selector list included, with or without its block
+     * @param strict reject the input that needs the error recovery. false by default
+     */
+    function matchSelector(selector, strict = false) {
+        const { node, ...match } = matchNode(hasDelimiter(selector) ? selector : `${selector}{}`, [exports.EnumToken.RuleNodeType], 0, strict);
+        return { ...match, rule: node };
+    }
+    /**
+     * the end of an at-rule whose prelude has none: a block (`{}`) when the at-rule has a block, `@media print {}`, a `;`
+     * otherwise: a statement (`@import 'a.css';`), an at-rule whose block is optional (`@apply --a;`), an unknown at-rule
+     * written without a block (`@foo bar;`). an unknown at-rule written with a block is parsed as it is written
+     * @param name the name without `@`
+     */
+    function atRuleEnd(name) {
+        // a vendor prefixed at-rule has the syntax of the at-rule
+        const rule = getSyntaxRule(exports.ValidationSyntaxGroupEnum.AtRules, "@" + lowercase(name).replace(/^-[a-z]+-/, ""));
+        return rule == null || rule.optionalBody || rule.getBlockRules() == null ? ";" : "{}";
+    }
+    /**
+     * Validate an at-rule: its name and its prelude. it is parsed in a new arena that is returned in the result. the parser
+     * does not drop or change the at-rule: it is not minified and the empty block is kept.
+     *
+     * the prelude may end the at-rule: `print {}`, `url(a.css);`. when it contains no `;`, `{` or `}`, the end is implied by
+     * the syntax of the at-rule: an empty block when the at-rule has a block (`@media`), a `;` when it has none (`@import`),
+     * when its block is optional (`@apply`) and when the at-rule is unknown (`@foo bar` is `@foo bar;`). it is parsed with the error recovery of css:
+     * the end of the input closes the block (`print {` is `print {}`). in strict mode, the input is not patched: the input
+     * that needs the error recovery is not valid
+     *
+     * ```ts
+     * import {matchAtRule} from '@tbela99/css-parser';
+     *
+     * console.log(matchAtRule(`media`, `
+     * screen and (width > 600px),
+     * print`).valid); // true
+     *
+     * // `@import` is a statement
+     * console.log(matchAtRule(`@import`, `url(a.css) layer(base)`).valid); // true
+     *
+     * // not a media feature
+     * console.log(matchAtRule(`media`, `(widht > 600px)`).valid); // false
+     * // an unknown at-rule
+     * console.log(matchAtRule(`foo`, `bar`).errors[0].message); // 'unknown at-rule'
+     *
+     * // `@media` has a block
+     * console.log(matchAtRule(`media`, `print;`).valid); // false
+     * console.log(matchAtRule(`media`, `print {`).valid); // true
+     * console.log(matchAtRule(`media`, `print {`, true).valid); // false
+     * ```
+     *
+     * @param name the name of the at-rule, with or without `@`
+     * @param prelude the prelude of the at-rule, with or without its end, empty when it has none (`@font-face`)
+     * @param strict reject the input that needs the error recovery. false by default
+     * @throws TypeError when the name is not an identifier
+     */
+    function matchAtRule(name, prelude = "", strict = false) {
+        if (name.startsWith("@")) {
+            name = name.slice(1);
+        }
+        // an identifier. an escape sequence is accepted
+        if (!/^-?-?(?:[a-zA-Z_\u0080-\uffff]|\\[^\n])(?:[\w\u0080-\uffff-]|\\[^\n])*$/.test(name)) {
+            throw new TypeError(`invalid at-rule name: '${name}'`);
+        }
+        const { node, ...result } = matchNode(`@${name} ${prelude}${hasDelimiter(prelude) ? "" : atRuleEnd(name)}`, [exports.EnumToken.AtRuleNodeType, exports.EnumToken.KeyframesAtRuleNodeType], 0, strict);
+        return { ...result, atRule: node };
+    }
+
+    // the validation of a node of an arena, in place: its state, its errors and the trace of a declaration are updated
+    /**
+     * the validation states of a node: they are replaced when it is validated
+     */
+    const validationStates = exports.EnumAstNodeStatus.Validated |
+        exports.EnumAstNodeStatus.Invalid |
+        exports.EnumAstNodeStatus.Unvalidated |
+        exports.EnumAstNodeStatus.ValidationFailed |
+        exports.EnumAstNodeStatus.Unknown |
+        exports.EnumAstNodeStatus.Malformed;
+    /**
+     * the nodes that {@link validateSyntax} validates
+     */
+    const validatedTypes = new Set([
+        exports.EnumToken.DeclarationNodeType,
+        exports.EnumToken.RuleNodeType,
+        exports.EnumToken.AtRuleNodeType,
+        exports.EnumToken.KeyframesRuleNodeType,
+        exports.EnumToken.KeyframesAtRuleNodeType,
+    ]);
+    /**
+     * Validate a node of an arena again, and update it: its state, its errors and, on request, the validation trace of a
+     * declaration. the other flags of the node, like `!important`, are kept. the stylesheet is not parsed again and the
+     * node is not dropped when it is not valid.
+     *
+     * - a declaration: its value is matched against the syntax of the declaration, or of the descriptor of its at-rule
+     * - a rule: its selector, in the context of the rules and the at-rules that contain it (`& .b` in a rule, `from` in
+     *   `@keyframes`)
+     * - an at-rule: its name and its prelude, in the context of the nodes that contain it
+     * - a stylesheet: nothing, its children are validated with {@link ValidateSyntaxOptions.recursive}
+     *
+     * the children of a rule or an at-rule are not validated, unless {@link ValidateSyntaxOptions.recursive} is true.
+     * the selector of a rule and the name and the prelude of an at-rule are validated as they are rendered: the strings of
+     * the node (`arena.getSelector()`, `arena.getName()` and `arena.getValue()`).
+     *
+     * the parser resets the validation of a declaration that a visitor alters (its name, its value or its `!important`):
+     * its state is {@link EnumAstNodeStatus.Unvalidated}, it has no errors and no trace. call this function to validate it.
+     * a declaration that a visitor creates or parses keeps the state that its parse or its creator set. when the
+     * stylesheet is minified, the removal of the duplicate declarations validates the unvalidated declarations it compares,
+     * without a trace.
+     *
+     * - a valid node is {@link EnumAstNodeStatus.Validated}. the trace of a valid declaration is captured with
+     *   {@link ValidateSyntaxOptions.trace}, see {@link AstArena.getTrace}
+     * - a node that does not match its syntax is {@link EnumAstNodeStatus.ValidationFailed}
+     * - a declaration that has no syntax, an unknown pseudo-class and an unknown at-rule are
+     *   {@link EnumAstNodeStatus.Unknown}
+     * - a custom property accepts any value: it is {@link EnumAstNodeStatus.Unvalidated}
+     *
+     * ```ts
+     * import {parse, validateSyntax, EnumAstNodeStatus, EnumToken} from '@tbela99/css-parser';
+     *
+     * const {arena, ast} = await parse(`
+     * .a {
+     *     color: red;
+     * }`, {
+     *     validation: true,
+     *     minify: false,
+     *     visitor: {
+     *         Declaration: {
+     *             // the value is changed: the declaration is unvalidated
+     *             color: (arena, node) => arena.setTokens(node, arena.createToken(EnumToken.IdenTokenType, 'auto')),
+     *         },
+     *     },
+     * });
+     * const rule = arena.firstChild[ast];
+     * const color = arena.firstChild[rule];
+     *
+     * console.log((arena.flags[color] & EnumAstNodeStatus.Unvalidated) !== 0); // true
+     * console.log(validateSyntax(arena, color).valid); // false
+     * console.log((arena.flags[color] & EnumAstNodeStatus.ValidationFailed) !== 0); // true
+     *
+     * // the selector of the rule only
+     * console.log(validateSyntax(arena, rule).valid); // true
+     * // the rule and its declarations
+     * console.log(validateSyntax(arena, rule, {recursive: true}).invalid); // [color]
+     * ```
+     *
+     * @param arena the arena of the node
+     * @param id a declaration, a rule, an at-rule or a stylesheet, or a token of one of them
+     * @param options the trace of the declarations and the validation of the children
+     * @returns the result of the validation of the node, and of its children when they are validated
+     * @throws TypeError when the id is not a node or a token of a node
+     */
+    function validateSyntax(arena, id, options = {}) {
+        let node = id;
+        // the node of a token
+        while (node > 0 &&
+            node <= arena.current &&
+            arena.dataTypes[node] !== 0 &&
+            arena.dataTypes[node] !== exports.EnumToken.StyleSheetNodeType &&
+            !validatedTypes.has(arena.dataTypes[node])) {
+            node = arena.parents[node];
+        }
+        if (node <= 0 ||
+            node > arena.current ||
+            (arena.dataTypes[node] !== exports.EnumToken.StyleSheetNodeType && !validatedTypes.has(arena.dataTypes[node]))) {
+            throw new TypeError(`not a node or a token of a node: ${id}`);
+        }
+        const trace = options.trace === true;
+        const invalid = [];
+        const errors = [];
+        const result = validateNode(arena, node, trace);
+        if (!result.valid) {
+            invalid.push(node);
+            errors.push(...result.errors);
+        }
+        if (options.recursive === true) {
+            for (const child of arena.walk(node)) {
+                if (child !== node && validatedTypes.has(arena.dataTypes[child])) {
+                    const childResult = validateNode(arena, child, trace);
+                    if (!childResult.valid) {
+                        invalid.push(child);
+                        errors.push(...childResult.errors);
+                    }
+                }
+            }
+        }
+        return {
+            valid: invalid.length === 0,
+            errors,
+            arena,
+            tokens: arena.dataTypes[node] === exports.EnumToken.StyleSheetNodeType ? [] : arena.tokens(node),
+            trace: trace && arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType ? arena.getTrace(id) : null,
+            node,
+            invalid,
+        };
+    }
+    /**
+     * validate one node and update its state and its errors
+     * @param arena
+     * @param node a declaration, a rule, an at-rule or a stylesheet
+     * @param trace capture the trace of a declaration
+     */
+    function validateNode(arena, node, trace) {
+        switch (arena.dataTypes[node]) {
+            case exports.EnumToken.DeclarationNodeType:
+                return validateDeclaration(arena, node, trace);
+            case exports.EnumToken.StyleSheetNodeType:
+                return { valid: true, errors: [] };
+            default:
+                return validateRule(arena, node);
+        }
+    }
+    /**
+     * validate a declaration and update its state, its errors and its trace
+     * @param arena
+     * @param declaration
+     * @param trace capture its trace
+     */
+    function validateDeclaration(arena, declaration, trace) {
+        const name = lowercase(arena.getName(declaration));
+        const parent = arena.parents[declaration];
+        const isAtRule = parent !== 0 && arena.dataTypes[parent] === exports.EnumToken.AtRuleNodeType;
+        const result = matchDeclarationNode(arena, declaration, false);
+        let shared = null;
+        let state;
+        if (name.startsWith("--")) {
+            state = exports.EnumAstNodeStatus.Unvalidated;
+        }
+        else if (result.valid) {
+            state = exports.EnumAstNodeStatus.Validated;
+            // the trace of an at-rule descriptor is not compiled
+            if (trace && !isAtRule) {
+                const options = validationOptions(sourceOf(arena, declaration), true);
+                shared = traceValid(arena, "declarations/" + name, result.tokens, options);
+            }
+        }
+        else {
+            state =
+                result.errors.length > 0 && result.errors[0].message === "unknown declaration"
+                    ? exports.EnumAstNodeStatus.Unknown
+                    : exports.EnumAstNodeStatus.ValidationFailed;
+        }
+        setState(arena, declaration, state, result.valid ? null : result.errors);
+        arena.setTrace(declaration, shared);
+        return { valid: result.valid, errors: result.valid ? [] : result.errors };
+    }
+    /**
+     * validate the selector of a rule, or the name and the prelude of an at-rule, and update its state and its errors. the
+     * text is parsed in a new arena, in the context of the nodes that contain the node: the node is not changed
+     * @param arena
+     * @param node a rule or an at-rule
+     */
+    function validateRule(arena, node) {
+        let result;
+        try {
+            const isAtRule = arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType ||
+                arena.dataTypes[node] === exports.EnumToken.KeyframesAtRuleNodeType;
+            // the selector, or the name and the prelude, are one selector or one prelude: `.a {` is not a selector
+            checkText(isAtRule ? arena.getName(node) + " " + arena.getValue(node) : arena.getSelector(node), isAtRule ? "at-rule prelude" : "selector");
+            let css = header(arena, node) + (arena.hasChildren(node) ? "{}" : ";");
+            let depth = 0;
+            // the context: the rules and the at-rules that contain the node
+            for (let parent = arena.parents[node]; parent !== 0; parent = arena.parents[parent]) {
+                if (!validatedTypes.has(arena.dataTypes[parent])) {
+                    break;
+                }
+                css = `${header(arena, parent)}{${css}}`;
+                depth++;
+            }
+            result = matchNode(css, [arena.dataTypes[node]], depth);
+        }
+        catch (error) {
+            // a text that is not a selector or a prelude: `{`, `}` or `;`
+            result = {
+                valid: false,
+                errors: [{ action: "drop", message: error.message }],
+                arena: arena,
+                tokens: [],
+                trace: null,
+                node: null,
+            };
+        }
+        const unknown = result.node !== null && (result.arena.flags[result.node] & exports.EnumAstNodeStatus.Unknown) !== 0;
+        // the errors are located at the node: the tokens of the text are in the arena of the result
+        const source = sourceOf(arena, node);
+        const errors = result.valid
+            ? []
+            : result.errors.map((error) => ({
+                ...error,
+                node,
+                location: [source.file, ...source.lineStarts.getOffsets(arena.getSpanStart(node))],
+            }));
+        setState(arena, node, result.valid
+            ? exports.EnumAstNodeStatus.Validated
+            : unknown
+                ? exports.EnumAstNodeStatus.Unknown
+                : exports.EnumAstNodeStatus.ValidationFailed, errors);
+        return { valid: result.valid, errors };
+    }
+    /**
+     * the text of a rule or an at-rule before its block: the selector, or `@` the name and the prelude
+     * @param arena
+     * @param node
+     */
+    function header(arena, node) {
+        if (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType || arena.dataTypes[node] === exports.EnumToken.KeyframesAtRuleNodeType) {
+            const prelude = arena.getValue(node);
+            return "@" + arena.getName(node) + (prelude === "" ? "" : " " + prelude);
+        }
+        return arena.getSelector(node);
+    }
+    /**
+     * replace the validation state and the errors of a node: its other flags are kept
+     * @param arena
+     * @param node
+     * @param state
+     * @param errors null or empty when the node is valid
+     */
+    function setState(arena, node, state, errors) {
+        arena.flags[node] = (arena.flags[node] & ~validationStates) | state;
+        arena.setErrors(node, errors);
+    }
+
+    // the user media features: new media features, and augmented media features of the library
+    /**
+     * the types of media features that are compared in a range context: they have `min-` and `max-` prefixed names
+     */
+    const rangeTypes = new Set([
+        exports.MediaFeatureType.LengthType,
+        exports.MediaFeatureType.IntergerType,
+        exports.MediaFeatureType.NumberType,
+        exports.MediaFeatureType.RatioType,
+        exports.MediaFeatureType.ResolutionType,
+    ]);
+    /**
+     * the media feature types, by value: `"length"`, `"keyword"`
+     */
+    const mediaFeatureTypes = new Set(Object.values(exports.MediaFeatureType));
+    /**
+     * the definitions of the `min-` and `max-` prefixed names of the user media features, by name of the media feature:
+     * they are removed with it, see {@link removeMediaFeature}
+     */
+    const prefixedDefinitions = new Map();
+    /**
+     * Define a media feature, or augment a media feature of the library. the media features of the library are never
+     * changed:
+     *
+     * - a name that is not defined gets the definition: `(--x)` is a custom media query, a media feature has another name
+     * - a media feature that is defined keeps its definition, it is matched first. the user definition is matched when it
+     *   does not match: a keyword added to `scan` is valid, the keywords of `scan` are still valid
+     *
+     * a media feature of a range type (`length`, `integer`, `number`, `ratio`, `resolution`) is compared in a range context
+     * (`(foo > 1px)`), its `min-` and `max-` prefixed names are defined too (`(min-foo: 1px)`), unless `prefixes` is false.
+     * a name can be defined more than once: each definition is matched in turn. the definitions are global, they apply to
+     * the parses that follow
+     *
+     * ```ts
+     * import {defineMediaFeature, MediaFeatureType, transform} from '@tbela99/css-parser';
+     *
+     * // a new media feature, and its min-foldable-width and max-foldable-width names
+     * defineMediaFeature(`foldable-width`, {type: MediaFeatureType.LengthType, range: {min: 0}});
+     * // a keyword added to scan
+     * defineMediaFeature(`scan`, {type: MediaFeatureType.KeywordType, values: [`fast`]});
+     *
+     * const result = await transform(`
+     * @media (foldable-width >= 600px) and (scan: fast) {
+     *     .a {
+     *         color: red;
+     *     }
+     * }`, {validation: true});
+     *
+     * console.log(result.errors.length); // 0
+     * ```
+     *
+     * @param name the name of the media feature, without the parentheses
+     * @param feature its type, its keywords and its range
+     * @throws TypeError when the name is not an identifier or is a custom media query (`--name`), or when the definition is
+     * not valid: an unknown type, a keyword feature without keywords, a range of a type that is not numeric
+     */
+    function defineMediaFeature(name, feature) {
+        const lower = checkName(name);
+        const definition = checkFeature(lower, feature);
+        addUserMediaFeature(lower, definition);
+        if (rangeTypes.has(definition.type) && feature.prefixes !== false) {
+            const prefixed = prefixedDefinitions.get(lower) ?? [];
+            for (const prefix of ["min-", "max-"]) {
+                // a copy: each definition is removed by identity
+                const copy = { ...definition };
+                addUserMediaFeature(prefix + lower, copy);
+                prefixed.push([prefix + lower, copy]);
+            }
+            prefixedDefinitions.set(lower, prefixed);
+        }
+    }
+    /**
+     * Remove the user definitions of a media feature, see {@link defineMediaFeature}: the `min-` and `max-` prefixed names
+     * it defined are removed too. the media features of the library are not removed: a media feature that was augmented
+     * keeps its definition
+     *
+     * ```ts
+     * import {defineMediaFeature, removeMediaFeature, MediaFeatureType} from '@tbela99/css-parser';
+     *
+     * defineMediaFeature(`foldable-width`, {type: MediaFeatureType.LengthType});
+     *
+     * console.log(removeMediaFeature(`foldable-width`)); // 1
+     * console.log(removeMediaFeature(`width`)); // 0: width is a media feature of the library
+     * ```
+     *
+     * @param name the name of the media feature
+     * @returns the number of user definitions of the name that are removed
+     */
+    function removeMediaFeature(name) {
+        const lower = lowercase(name);
+        for (const [prefixed, definition] of prefixedDefinitions.get(lower) ?? []) {
+            removeUserMediaFeature(prefixed, definition);
+        }
+        prefixedDefinitions.delete(lower);
+        return removeUserMediaFeature(lower);
+    }
+    /**
+     * remove all the user media features, see {@link clearUserSyntax}
+     * @returns the number of media features defined by `defineMediaFeature()` that are removed: their `min-` and `max-`
+     * prefixed names are not counted
+     *
+     * @internal
+     */
+    function clearMediaFeatures() {
+        let prefixed = 0;
+        for (const definitions of prefixedDefinitions.values()) {
+            prefixed += definitions.length;
+        }
+        prefixedDefinitions.clear();
+        return clearUserMediaFeatures() - prefixed;
+    }
+    /**
+     * the lowercase name of a media feature
+     * @param name
+     * @throws TypeError when it is not an identifier or is a custom media query
+     */
+    function checkName(name) {
+        if (typeof name !== "string" ||
+            name.startsWith("--") ||
+            !/^-?(?:[a-zA-Z_\u0080-\uffff]|\\[^\n])(?:[\w\u0080-\uffff-]|\\[^\n])*$/.test(name)) {
+            throw new TypeError(`invalid media feature name: '${name}'`);
+        }
+        return lowercase(name);
+    }
+    /**
+     * the definition of a user media feature, in the format of the validation data
+     * @param name the lowercase name, for the error messages
+     * @param feature
+     * @throws TypeError when the definition is not valid
+     */
+    function checkFeature(name, feature) {
+        if (feature == null || typeof feature !== "object" || !mediaFeatureTypes.has(feature.type)) {
+            throw new TypeError(`invalid media feature type: '${name}'`);
+        }
+        const type = feature.type;
+        const definition = { type, category: "user" };
+        if (type === exports.MediaFeatureType.KeywordType) {
+            if (!Array.isArray(feature.values) ||
+                feature.values.length === 0 ||
+                feature.values.some((value) => typeof value !== "string" || !/^-?[a-zA-Z_][\w-]*$/.test(value))) {
+                throw new TypeError(`a keyword media feature needs keywords: '${name}'`);
+            }
+            definition.values = feature.values.map((value) => lowercase(value));
+        }
+        else if (type === exports.MediaFeatureType.BooleanType) {
+            // the values of a boolean media feature are implied: 0 and 1 are dropped, other values are rejected
+            if (feature.values != null &&
+                !(Array.isArray(feature.values) &&
+                    feature.values.length === 2 &&
+                    feature.values.includes(0) &&
+                    feature.values.includes(1))) {
+                throw new TypeError(`the values of a boolean media feature are 0 and 1: '${name}'`);
+            }
+        }
+        else if (feature.values != null) {
+            throw new TypeError(`only a keyword media feature has keywords: '${name}'`);
+        }
+        if (feature.range != null) {
+            const { min, max } = feature.range;
+            if (!rangeTypes.has(type) ||
+                (min != null && typeof min !== "number") ||
+                (max != null && typeof max !== "number") ||
+                (min != null && max != null && min > max)) {
+                throw new TypeError(`invalid media feature range: '${name}'`);
+            }
+            // the bounds are included. a missing minimum is no lower bound
+            const range = { min: min ?? -Infinity };
+            if (max != null) {
+                range.max = max;
+            }
+            definition.range = range;
+        }
+        return definition;
+    }
+
+    // the user syntaxes: add, change and remove the syntaxes that augment the syntaxes of the library. see
+    // files/syntax.md
+    /**
+     * the tokens of a syntax that the syntax parser leaves when the syntax is malformed: an unbalanced bracket, `<` or `>`
+     */
+    const malformedTokens = new Set([
+        exports.ValidationTokenEnum.OpenBracket,
+        exports.ValidationTokenEnum.CloseBracket,
+        exports.ValidationTokenEnum.OpenCurlyBrace,
+        exports.ValidationTokenEnum.CloseCurlyBrace,
+        exports.ValidationTokenEnum.LessThan,
+        exports.ValidationTokenEnum.GreaterThan,
+        exports.ValidationTokenEnum.Pipe,
+        exports.ValidationTokenEnum.Column,
+        exports.ValidationTokenEnum.Ampersand,
+    ]);
+    /**
+     * true if a parsed syntax is well formed: no unbalanced bracket and no empty alternative (`a | | b`)
+     * @param value a syntax token, a list of syntax tokens or a property of a syntax token
+     */
+    function wellFormed(value) {
+        if (Array.isArray(value)) {
+            return value.every(wellFormed);
+        }
+        if (value === null || typeof value !== "object") {
+            return true;
+        }
+        const token = value;
+        if (malformedTokens.has(token.typ)) {
+            return false;
+        }
+        // the alternatives of `|`, `||` and `&&`
+        if ((token.typ === exports.ValidationTokenEnum.PipeToken ||
+            token.typ === exports.ValidationTokenEnum.ColumnToken ||
+            token.typ === exports.ValidationTokenEnum.AmpersandToken) &&
+            Array.isArray(token.chi) &&
+            token.chi.some((alternative) => Array.isArray(alternative) && alternative.length === 0)) {
+            return false;
+        }
+        return Object.values(token).every(wellFormed);
+    }
+    /**
+     * the names of the groups, by group, see {@link UserSyntaxes}
+     */
+    const userGroupKeys = new Map([
+        [exports.ValidationSyntaxGroupEnum.Declarations, /^-?[a-z][a-z0-9-]*$/],
+        [exports.ValidationSyntaxGroupEnum.Syntaxes, /^-?[a-zA-Z][\w-]*(?:\(\))?$/],
+        [exports.ValidationSyntaxGroupEnum.Types, /^-?[a-zA-Z][\w-]*$/],
+        [exports.ValidationSyntaxGroupEnum.Selectors, /^::?-?[a-z][a-z0-9-]*(?:\(\))?$/],
+        [exports.ValidationSyntaxGroupEnum.AtRules, /^@-?[a-z][a-z0-9-]*$/],
+    ]);
+    /**
+     * the at-rules whose prelude is validated by the parser, not by its syntax (see `parseAtRule()` in
+     * src/parser/parse.ts): their prelude cannot be augmented
+     */
+    const parsedPreludes = new Set([
+        "charset",
+        "container",
+        "custom-media",
+        "else",
+        "font-feature-values",
+        "import",
+        "keyframes",
+        "media",
+        "namespace",
+        "page",
+        "scope",
+        "supports",
+        "value",
+        "when",
+    ]);
+    /**
+     * parse a user syntax
+     * @param syntax
+     * @param name the name of the syntax, for the error
+     * @param atRule the syntax of an at-rule: `@name <prelude> { <block> }`
+     * @throws TypeError if the syntax is not well formed
+     */
+    function checkSyntax(syntax, name, atRule = false) {
+        if (typeof syntax !== "string" || syntax.trim() === "") {
+            throw new TypeError(`invalid syntax of '${name}': ${JSON.stringify(syntax)}`);
+        }
+        let parsed;
+        try {
+            parsed = parseSyntax(syntax);
+        }
+        catch {
+            throw new TypeError(`invalid syntax of '${name}': '${syntax}'`);
+        }
+        if (atRule) {
+            // the name, the prelude, then the block if any
+            const open = parsed.findIndex((token) => token.typ === exports.ValidationTokenEnum.OpenCurlyBrace);
+            const close = parsed.findIndex((token) => token.typ === exports.ValidationTokenEnum.CloseCurlyBrace);
+            if (parsed[0]?.typ !== exports.ValidationTokenEnum.AtRule ||
+                "@" + lowercase(parsed[0].val) !== name ||
+                (open === -1) !== (close === -1) ||
+                close < open ||
+                parsed.slice(close + 1).some((token) => token.typ !== exports.ValidationTokenEnum.Whitespace)) {
+                throw new TypeError(`invalid syntax of '${name}': '${syntax}'`);
+            }
+            parsed = parsed.filter((token, index) => index !== open && index !== close);
+        }
+        if (parsed.length === 0 || !wellFormed(parsed)) {
+            throw new TypeError(`invalid syntax of '${name}': '${syntax}'`);
+        }
+        return syntax.trim();
+    }
+    /**
+     * Add user syntaxes to the syntaxes that validate the stylesheets: declarations, functions, types, pseudo classes,
+     * pseudo elements and at-rules. the syntaxes are organized like the syntaxes of the library (see {@link UserSyntaxes}).
+     *
+     * the syntaxes of the library are augmented, never replaced, like the syntaxes of scripts/local-patch.json: they are
+     * always matched first, the user syntaxes are matched when they do not match. the values they match are validated, and
+     * minified, as before:
+     *
+     * - a name that is not defined gets the user syntax: a declaration, a type, a function, a pseudo class or an at-rule
+     * - a declaration, a type, a function or a pseudo function that is defined is augmented. every syntax that references it
+     *   accepts its user syntax: a keyword added to the type `bg-position` (`ValidationSyntaxGroupEnum.Syntaxes`) is
+     *   accepted by `background-position` and `background`, a keyword added to the declaration `background-position` is
+     *   accepted by `background-position` only
+     * - the prelude and the descriptors of an at-rule that is defined are augmented, the other descriptors are added. the
+     *   preludes that the parser validates itself (`@media`, `@supports`, `@import`, ...) cannot be augmented
+     * - a name added again with another syntax is augmented again. a syntax that is already added is not added again
+     *
+     * the syntaxes are global: they apply to every parse and every match that follows. the values that the syntaxes of the
+     * library match are validated as fast as before.
+     *
+     * ```ts
+     * import {addUserSyntax, matchDeclaration, transform, ValidationSyntaxGroupEnum} from '@tbela99/css-parser';
+     *
+     * addUserSyntax({
+     *     [ValidationSyntaxGroupEnum.Syntaxes]: {
+     *         // a new function
+     *         'brand()': {syntax: 'brand( <integer [1,9]> )'},
+     *         // accepted where a color is
+     *         'color': {syntax: '<brand()>'},
+     *         // a new keyword of background-position and background
+     *         'bg-position': {syntax: 'middle'}
+     *     },
+     *     [ValidationSyntaxGroupEnum.Declarations]: {
+     *         // a new declaration
+     *         'tint': {syntax: 'none | <color>'}
+     *     },
+     *     [ValidationSyntaxGroupEnum.AtRules]: {
+     *         '@font-face': {descriptors: {'brand-weight': '<integer>'}}
+     *     }
+     * });
+     *
+     * console.debug(matchDeclaration('border', '1px solid brand(3)').valid); // true
+     * console.debug(matchDeclaration('tint', 'red').valid); // true
+     *
+     * const css = `
+     * .a {
+     *     tint: brand(3);
+     *     border-color: brand(12);
+     * }`;
+     *
+     * const result = await transform(css, {validation: true});
+     * // the error of border-color: brand(12) is reported
+     * ```
+     *
+     * @param syntaxes the user syntaxes, by group and by name
+     * @throws TypeError if a group, a name or a syntax is not valid, or if a syntax cannot be augmented (a pseudo class
+     * or a pseudo element that is defined, the prelude of `@media`, ...). no syntax is added then
+     */
+    function addUserSyntax(syntaxes) {
+        if (addUserSyntaxes(userDefinitions(syntaxes)) > 0) {
+            resetUserCaches();
+        }
+    }
+    /**
+     * Modify user syntaxes (see {@link addUserSyntax}): the user syntaxes of the names that are given are replaced, the
+     * syntaxes of the library are not changed. for an at-rule, its user prelude is replaced if a syntax is given, and the
+     * user descriptors that are given are replaced: its other user descriptors are kept.
+     *
+     * ```ts
+     * import {addUserSyntax, setUserSyntax, ValidationSyntaxGroupEnum} from '@tbela99/css-parser';
+     *
+     * addUserSyntax({[ValidationSyntaxGroupEnum.Declarations]: {'tint': {syntax: 'none | <color>'}}});
+     * // tint accepts auto | <color>: none is no longer valid
+     * setUserSyntax({[ValidationSyntaxGroupEnum.Declarations]: {'tint': {syntax: 'auto | <color>'}}});
+     * ```
+     *
+     * @param syntaxes the user syntaxes, by group and by name
+     * @throws TypeError like {@link addUserSyntax}. no syntax is changed then
+     */
+    function setUserSyntax(syntaxes) {
+        const definitions = userDefinitions(syntaxes);
+        removeUserSyntaxes(definitions.map(({ group, key, node }) => group === exports.ValidationSyntaxGroupEnum.AtRules
+            ? { group, key, descriptors: Object.keys(node.descriptors ?? {}), prelude: node.syntax != null }
+            : { group, key }));
+        addUserSyntaxes(definitions);
+        resetUserCaches();
+    }
+    /**
+     * Remove user syntaxes (see {@link addUserSyntax}): the syntaxes of the library are not changed. a name that has no
+     * user syntax is ignored.
+     *
+     * ```ts
+     * import {removeUserSyntax, ValidationSyntaxGroupEnum} from '@tbela99/css-parser';
+     *
+     * removeUserSyntax({
+     *     [ValidationSyntaxGroupEnum.Declarations]: ['tint'],
+     *     // the user syntax of the type: the syntax of the library is kept
+     *     [ValidationSyntaxGroupEnum.Syntaxes]: ['color'],
+     *     // a user descriptor of @font-face
+     *     [ValidationSyntaxGroupEnum.AtRules]: {'@font-face': ['brand-weight']}
+     * });
+     * ```
+     *
+     * @param names the names, by group
+     * @returns the number of user syntaxes that were removed
+     * @throws TypeError if a group is not supported
+     */
+    function removeUserSyntax(names) {
+        if (names == null || typeof names !== "object") {
+            throw new TypeError("invalid syntax names");
+        }
+        const removed = [];
+        for (const [group, value] of Object.entries(names)) {
+            if (!userGroupKeys.has(group)) {
+                throw new TypeError(`unsupported syntax group: '${group}'`);
+            }
+            if (Array.isArray(value)) {
+                for (const name of value) {
+                    removed.push({ group: group, key: userKey(group, String(name)) });
+                }
+            }
+            else if (value != null && typeof value === "object" && group === exports.ValidationSyntaxGroupEnum.AtRules) {
+                for (const [name, descriptors] of Object.entries(value)) {
+                    removed.push({
+                        group: group,
+                        key: userKey(group, name),
+                        descriptors: (descriptors ?? []).map((descriptor) => lowercase(descriptor)),
+                    });
+                }
+            }
+            else {
+                throw new TypeError(`invalid syntax names of '${group}'`);
+            }
+        }
+        const count = removeUserSyntaxes(removed);
+        if (count > 0) {
+            resetUserCaches();
+        }
+        return count;
+    }
+    /**
+     * Remove all the user syntaxes and all the user media features (see {@link addUserSyntax} and `defineMediaFeature()`),
+     * and free what was computed from them: the validation uses the syntaxes and the media features of the library only.
+     * They are kept until they are removed otherwise: in a long-running process, call it when a task that defined them
+     * ends.
+     *
+     * ```ts
+     * import {addUserSyntax, clearUserSyntax, defineMediaFeature, MediaFeatureType, ValidationSyntaxGroupEnum} from '@tbela99/css-parser';
+     *
+     * addUserSyntax({[ValidationSyntaxGroupEnum.Declarations]: {'tint': {syntax: 'none | <color>'}}});
+     * defineMediaFeature(`foldable`, {type: MediaFeatureType.BooleanType});
+     *
+     * console.log(clearUserSyntax()); // 2
+     * console.log(clearUserSyntax()); // 0
+     * ```
+     *
+     * @returns the number of user syntaxes and user media features that were removed
+     */
+    function clearUserSyntax() {
+        const count = clearUserSyntaxes() + clearMediaFeatures();
+        // nothing is computed again when there was nothing to remove: it can be called at the end of each task
+        if (count > 0) {
+            resetUserCaches();
+        }
+        return count;
+    }
+    /**
+     * the key of a user syntax: the names are case-insensitive, except the types
+     * @param group
+     * @param name
+     */
+    function userKey(group, name) {
+        return name.endsWith("()") || group !== exports.ValidationSyntaxGroupEnum.Syntaxes ? lowercase(name) : name;
+    }
+    /**
+     * forget what was computed from the previous syntaxes
+     */
+    function resetUserCaches() {
+        resetFirstSets();
+        resetKeywordValues();
+        resetDerivedStrings();
+        parsedSyntaxes.clear();
+    }
+    /**
+     * check user syntaxes, see {@link addUserSyntax}
+     * @param syntaxes
+     * @returns the user syntaxes, in order
+     * @throws TypeError if a group, a name or a syntax is not valid, or if a syntax cannot be augmented
+     */
+    function userDefinitions(syntaxes) {
+        if (syntaxes == null || typeof syntaxes !== "object") {
+            throw new TypeError("invalid syntaxes");
+        }
+        const definitions = [];
+        for (const [group, entries] of Object.entries(syntaxes)) {
+            const pattern = userGroupKeys.get(group);
+            if (pattern === undefined) {
+                throw new TypeError(`unsupported syntax group: '${group}'`);
+            }
+            if (entries == null || typeof entries !== "object") {
+                throw new TypeError(`invalid syntaxes of '${group}'`);
+            }
+            for (const [name, value] of Object.entries(entries)) {
+                const key = userKey(group, name);
+                if (!pattern.test(key) || key.startsWith("--")) {
+                    throw new TypeError(`invalid name in '${group}': '${name}'`);
+                }
+                if (value == null || typeof value !== "object") {
+                    throw new TypeError(`invalid syntax of '${name}'`);
+                }
+                const defined = isDefined(group, key);
+                if (group === exports.ValidationSyntaxGroupEnum.AtRules) {
+                    const { syntax, descriptors } = value;
+                    const node = {};
+                    if (!defined && syntax == null) {
+                        throw new TypeError(`missing syntax of '${name}'`);
+                    }
+                    if (defined && syntax != null && parsedPreludes.has(key.slice(1))) {
+                        throw new TypeError(`the prelude of '${name}' cannot be augmented`);
+                    }
+                    if (syntax != null) {
+                        node.syntax = checkSyntax(syntax, key, true);
+                    }
+                    if (descriptors != null) {
+                        if (typeof descriptors !== "object") {
+                            throw new TypeError(`invalid descriptors of '${name}'`);
+                        }
+                        node.descriptors = {};
+                        for (const [descriptor, descriptorSyntax] of Object.entries(descriptors)) {
+                            const descriptorKey = lowercase(descriptor);
+                            if (!/^-?[a-z][a-z0-9-]*$/.test(descriptorKey)) {
+                                throw new TypeError(`invalid descriptor of '${name}': '${descriptor}'`);
+                            }
+                            // a string, or an object like the descriptors of local-patch.json
+                            node.descriptors[descriptorKey] = checkSyntax(descriptorSyntax != null && typeof descriptorSyntax === "object"
+                                ? descriptorSyntax.syntax
+                                : descriptorSyntax, name + " " + descriptor);
+                        }
+                    }
+                    definitions.push({ group: group, key, node });
+                    continue;
+                }
+                // a pseudo class or a pseudo element has no argument: there is nothing to augment
+                if (group === exports.ValidationSyntaxGroupEnum.Selectors && defined && !key.endsWith("()")) {
+                    throw new TypeError(`a defined pseudo class or pseudo element cannot be augmented: '${name}'`);
+                }
+                definitions.push({
+                    group: group,
+                    key,
+                    node: { syntax: checkSyntax(value.syntax, name) },
+                });
+            }
+        }
+        return definitions;
+    }
+
     /**
      * Version number
      */
-    const version = "2.7.0";
+    const version = "2.8.0";
 
     /**
      * Load file or url
      * @param url
      * @param currentDirectory
      * @param responseType
-     * @throws Error file not found
+     * @param userAgent the user agent of the request of a url: the user agent of the browser by default, some browsers ignore it
+     * @throws Error file not found, or a url whose content type is not `text/css` or `text/plain` (`application/json` for
+     * `ResponseType.JSON`)
      *
      * ```ts
      * import {load, ResponseType} from '@tbela99/css-parser/web';
@@ -68161,7 +71756,7 @@
      * const result = await load(file, '.', ResponseType.ArrayBuffer) as ArrayBuffer;
      * ```
      */
-    async function load(url, currentDirectory = ".", responseType = false) {
+    async function load(url, currentDirectory = ".", responseType = false, userAgent) {
         if (typeof responseType === "boolean") {
             responseType = responseType ? exports.ResponseType.ReadableStream : exports.ResponseType.Text;
         }
@@ -68179,10 +71774,15 @@
             const path = resolve$1(url, currentDirectory).absolute;
             t = new URL(path, self.origin);
         }
-        return fetch(t, t.origin !== self.origin ? { mode: "cors" } : {}).then(async (response) => {
+        const init = t.origin !== self.origin ? { mode: "cors" } : {};
+        if (userAgent != null) {
+            init.headers = { "user-agent": userAgent };
+        }
+        return fetch(t, init).then(async (response) => {
             if (!response.ok) {
                 throw new Error(`${response.status} ${response.statusText} ${response.url}`);
             }
+            checkContentType(response, responseType === exports.ResponseType.JSON);
             if (responseType === exports.ResponseType.ArrayBuffer) {
                 return response.arrayBuffer();
             }
@@ -68286,6 +71886,15 @@
         return [input[0] ?? "", input.slice(1).map((stream) => ({ stream, src: src ?? "" }))];
     }
     /**
+     * the default loader of the imported files: {@link load} with the user agent of the options
+     * @param userAgent
+     */
+    function defaultLoader(userAgent) {
+        return userAgent == null
+            ? load
+            : (url, currentDirectory, responseType) => load(url, currentDirectory, responseType, userAgent);
+    }
+    /**
      * load a file with the loader of the options
      * @param file
      * @param options
@@ -68294,7 +71903,7 @@
         return Promise.resolve(options.load != null
             ? options.load(file, "", options.asStream ?? false)
             : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-                load(file, "", options.asStream ? exports.ResponseType.ReadableStream : exports.ResponseType.ArrayBuffer));
+                load(file, "", options.asStream ? exports.ResponseType.ReadableStream : exports.ResponseType.ArrayBuffer, options.userAgent));
     }
     /**
      * register the parser of {@link AstArena.appendText} and {@link AstArena.appendFile}: the css is parsed with the
@@ -68505,7 +72114,7 @@
         options.sourcesMap ??= new Map();
         Object.assign(options, {
             // a custom loader is used to load the imported files
-            load: options.load ?? load,
+            load: options.load ?? defaultLoader(options.userAgent),
             resolve: resolve$1,
             dirname,
             cwd: options.cwd ??
@@ -68635,20 +72244,29 @@
     exports.AstArena = AstArena;
     exports.AstArenaNode = AstArenaNode;
     exports.CircularImportError = CircularImportError;
+    exports.DEFAULT_USER_AGENT = DEFAULT_USER_AGENT;
     exports.LOC = LOC;
     exports.RenderResult = RenderResult;
     exports.SourceMap = SourceMap;
     exports.TransformResult = TransformResult;
+    exports.addUserSyntax = addUserSyntax;
     exports.arenaColumns = arenaColumns;
     exports.bundle = bundle;
+    exports.clearUserSyntax = clearUserSyntax;
     exports.convertColor = convertColor;
+    exports.defineMediaFeature = defineMediaFeature;
     exports.dirname = dirname;
     exports.hdr1ColorDistance = hdr1ColorDistance;
     exports.hdrColorTypes = hdrColorTypes;
     exports.hdrConversionColorType = hdrConversionColorType;
     exports.isHDR1ColorClose = isHDR1ColorClose;
     exports.isOkLabClose = isOkLabClose;
+    exports.isType = isType;
     exports.load = load;
+    exports.matchAtRule = matchAtRule;
+    exports.matchDeclaration = matchDeclaration;
+    exports.matchSelector = matchSelector;
+    exports.matchSyntax = matchSyntax;
     exports.minify = minify;
     exports.okLabDistance = okLabDistance;
     exports.parse = parse;
@@ -68656,11 +72274,15 @@
     exports.parseString = parseString;
     exports.parseSync = parseSync;
     exports.parseSyntax = parseSyntax;
+    exports.removeMediaFeature = removeMediaFeature;
+    exports.removeUserSyntax = removeUserSyntax;
     exports.render = render;
     exports.renderValue = renderValue;
     exports.resolve = resolve$1;
+    exports.setUserSyntax = setUserSyntax;
     exports.transform = transform;
     exports.transformSync = transformSync;
+    exports.validateSyntax = validateSyntax;
     exports.version = version;
 
 }));

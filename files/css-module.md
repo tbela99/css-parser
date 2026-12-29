@@ -258,4 +258,4 @@ const result = await transform(`.button { color: red }`, {
 
 ------
 
-[← Validation](./validation.md) | [Minification →](./minification.md)
+[← Syntax Matcher](./syntax.md) | [Minification →](./minification.md)

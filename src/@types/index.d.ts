@@ -766,6 +766,21 @@ export declare interface ParserSyncOptions
     features?: Features;
 
     /**
+     * reject the malformed input instead of the error recovery of css: the functions, the parentheses, the brackets,
+     * the blocks, the rules and the at-rules that are open at the end of the input are not closed, they are dropped
+     * with the error `unexpected end of input`. by default, the end of the input closes them:
+     * `.a { color: rgb(1 2 3` is `.a { color: rgb(1 2 3) }`
+     */
+    strict?: boolean;
+    /**
+     * capture the validation trace: set by the parser when {@link Features.TRACE_VALIDATION} is in {@link features}
+     * and `validation` is true, see `arena.getTrace()`
+     *
+     * @internal
+     */
+    traceValidation?: boolean;
+
+    /**
      * The color space of the hdr colors converted by {@link Features.LOWER_HDR_COLORS}. the default is `xyz-d65`
      * ({@link hdrConversionColorType}): the values are not clamped, the colors brighter than the hdr reference white and
      * out of the srgb gamut are kept. the colors converted to srgb (hex, `rgb()`, `hsl()`, `hwb()`) are clamped
@@ -869,6 +884,13 @@ export declare interface ParserOptions extends Omit<ParserSyncOptions, "visitor"
         currentDirectory?: string,
         responseType?: boolean | ResponseType,
     ) => Promise<string | ArrayBuffer | ReadableStream<Uint8Array<ArrayBufferLike>>>;
+
+    /**
+     * the user agent of the requests of the default loader (the urls of the files and of the `@import` rules). node: the
+     * user agent of the latest release of Firefox by default (`DEFAULT_USER_AGENT`). the browsers send their own user
+     * agent: it is only set when this option is given, and some browsers ignore it
+     */
+    userAgent?: string;
 
     /**
      * Node visitor
@@ -1151,6 +1173,68 @@ export declare interface ParseResultStats {
      * Tokens count
      */
     tokensCount: number;
+
+    /**
+     * the nodes dropped by the parser: the nodes that are not valid, not parsed, malformed, not allowed in their
+     * context, and the unknown nodes when {@link ParserOptions.lenient} is not `true`. the counters include the imported
+     * files and the inputs that follow the first one
+     */
+    dropped: number;
+
+    /**
+     * the nodes dropped because they are not valid (`EnumAstNodeStatus.Invalid`): a declaration that does not
+     * match its syntax when {@link ParserOptions.validation} is enabled, a selector or a prelude that is not valid
+     */
+    invalid: number;
+
+    /**
+     * the nodes dropped because they could not be parsed (`EnumAstNodeStatus.Unparsed`)
+     */
+    unparsed: number;
+
+    /**
+     * the nodes dropped because they are malformed (`EnumAstNodeStatus.Malformed`): `calc(1px +)`
+     */
+    malformed: number;
+
+    /**
+     * the nodes that do not match their syntax and are kept (`EnumAstNodeStatus.ValidationFailed`): the
+     * declarations that are not valid in lenient mode, or that are not validated
+     */
+    validationFailed: number;
+
+    /**
+     * the file and the location of the dropped nodes, see {@link dropped}
+     */
+    droppedNodes: StatsNodeLocation[];
+
+    /**
+     * the file and the location of the nodes that do not match their syntax and are kept, see {@link validationFailed}
+     */
+    validationFailedNodes: StatsNodeLocation[];
+}
+
+/**
+ * a node of the parse stats: a dropped node, or a node that does not match its syntax
+ */
+export declare interface StatsNodeLocation {
+    /**
+     * the file of the node: the imported file or the input it is read from. empty for css that is not read from a file
+     */
+    src: string;
+    /**
+     * the line of the start of the node
+     */
+    line: number;
+    /**
+     * the column of the start of the node
+     */
+    column: number;
+    /**
+     * the state of the node: a dropped node is `malformed`, `unparsed`, `invalid`, `disallowed` or `unknown` (the first
+     * of its states, in this order). a node that is kept is `validationFailed`
+     */
+    reason: "malformed" | "unparsed" | "invalid" | "disallowed" | "unknown" | "validationFailed";
 }
 
 /**

@@ -24,7 +24,7 @@ import { Buffer } from "node:buffer";
 import type { AstArena } from "./ast/arena.ts";
 import { ModuleScopeEnumOptions } from "./ast/types.ts";
 import { createParseInfo, Tokenizer } from "./parser/tokenize.ts";
-import { type CssInput, isCssInput, responseSize, setStreamSize } from "./parser/input.ts";
+import { checkContentType, type CssInput, DEFAULT_USER_AGENT, isCssInput, responseSize, setStreamSize } from "./parser/input.ts";
 import { dirname, matchUrl, resolve } from "./fs/resolve.ts";
 import { ResponseType } from "./types.ts";
 import { resolve as resolvePath } from "node:path";
@@ -85,6 +85,25 @@ export type { CssInput } from "./parser/input.ts";
 export { FeatureWalkMode } from "./ast/features/type.ts";
 export { dirname, resolve, ResponseType };
 export { parseSyntax } from "./validation/parser/parse.ts";
+export { isType, matchSyntax } from "./matcher/match.ts";
+export { matchDeclaration } from "./matcher/declaration.ts";
+export { matchAtRule, matchSelector } from "./matcher/rule.ts";
+export { validateSyntax } from "./matcher/validate.ts";
+export { addUserSyntax, clearUserSyntax, removeUserSyntax, setUserSyntax } from "./matcher/user.ts";
+export { defineMediaFeature, removeMediaFeature } from "./matcher/media.ts";
+export type {
+    AtRuleMatchResult,
+    DeclarationMatchResult,
+    MatchResult,
+    RuleMatchResult,
+    SyntaxValidationResult,
+    UserAtRuleSyntax,
+    UserMediaFeature,
+    UserSyntax,
+    UserSyntaxes,
+    UserSyntaxNames,
+    ValidateSyntaxOptions,
+} from "./matcher/type.ts";
 
 /**
  * Version number
@@ -92,11 +111,20 @@ export { parseSyntax } from "./validation/parser/parse.ts";
 export { version } from "./version.ts";
 
 /**
+ * the user agent of the requests of the default loader in node: the user agent of the latest release of Firefox, see
+ * the `userAgent` parser option
+ */
+export { DEFAULT_USER_AGENT } from "./parser/input.ts";
+
+/**
  * Load file or url
  * @param url
  * @param currentDirectory
  * @param responseType
- * @throws Error file not found
+ * @param userAgent the user agent of the request of a url, the user agent of the latest release of Firefox by
+ * default (`DEFAULT_USER_AGENT`)
+ * @throws Error file not found, or a url whose content type is not `text/css` or `text/plain` (`application/json` for
+ * `ResponseType.JSON`)
  *
  * ```ts
  * import {load, ResponseType} from '@tbela99/css-parser';
@@ -109,6 +137,7 @@ export async function load(
     url: string | { absolute: string; relative: string },
     currentDirectory: string = ".",
     responseType: boolean | ResponseType = false,
+    userAgent: string = DEFAULT_USER_AGENT,
 ): Promise<string | ArrayBuffer | ReadableStream<Uint8Array<ArrayBufferLike>>> {
     const resolved = typeof url === "string" ? resolve(url, currentDirectory) : url;
 
@@ -117,11 +146,13 @@ export async function load(
     }
 
     if (matchUrl.test(resolved.absolute)) {
-        return fetch(resolved.absolute).then(
+        return fetch(resolved.absolute, { headers: { "user-agent": userAgent } }).then(
             async (response: Response): Promise<string | ArrayBuffer | ReadableStream<Uint8Array<ArrayBufferLike>>> => {
                 if (!response.ok) {
                     throw new Error(`${response.status} ${response.statusText} ${response.url}`);
                 }
+
+                checkContentType(response, responseType === ResponseType.JSON);
 
                 if (responseType === ResponseType.ArrayBuffer) {
                     return response.arrayBuffer();
@@ -327,6 +358,16 @@ function splitInputs<T extends CssInput | ReadableStream<Uint8Array>>(
 }
 
 /**
+ * the default loader of the imported files: {@link load} with the user agent of the options
+ * @param userAgent
+ */
+function defaultLoader(userAgent: string | undefined): typeof load {
+    return userAgent == null
+        ? load
+        : (url, currentDirectory, responseType) => load(url, currentDirectory, responseType, userAgent);
+}
+
+/**
  * load a file with the loader of the options
  * @param file
  * @param options
@@ -343,7 +384,12 @@ function loadFile(
                   options.asStream ?? false,
               )
             : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-              load(file, "", options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer),
+              load(
+                  file,
+                  "",
+                  options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer,
+                  options.userAgent ?? DEFAULT_USER_AGENT,
+              ),
     ) as Promise<CssInput | ReadableStream<Uint8Array>>;
 }
 
@@ -607,7 +653,8 @@ export async function parse(
  * Parse CSS
  * @param options
  *
- * @throws Error file not found
+ * @throws Error file not found, or a url whose content type is not `text/css` or `text/plain` (`application/json` for
+ * `ResponseType.JSON`)
  *
  * Parsing a file
  *
@@ -681,7 +728,8 @@ export async function parse(options: ParseInputStreamOptions & ParserOptions): P
  * Parse CSS
  * @param args
  *
- * @throws Error file not found
+ * @throws Error file not found, or a url whose content type is not `text/css` or `text/plain` (`application/json` for
+ * `ResponseType.JSON`)
  *
  * Parsing a string
  *
@@ -783,7 +831,7 @@ async function parseStream(stream: CssInput | ReadableStream<Uint8Array>, option
 
     Object.assign(options, {
         // a custom loader is used to load the imported files
-        load: options.load ?? load,
+        load: options.load ?? defaultLoader(options.userAgent),
         resolve,
         dirname,
         cwd: options.cwd ?? cwd(),

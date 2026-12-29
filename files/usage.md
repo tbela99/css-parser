@@ -456,7 +456,7 @@ The CSS can be sent to the worker the same way: the functions accept the CSS as 
 
 `worker.js`: the minifier runs in the worker. The example uses a bundler (`new URL('./worker.js', import.meta.url)`,
 package names): without one, import the url of the module, e.g.
-`https://unpkg.com/@tbela99/css-parser@2.6.0/dist/web.js` (a worker does not use the import map of the page).
+`https://unpkg.com/@tbela99/css-parser@2.8.0/dist/web.js` (a worker does not use the import map of the page).
 
 ```javascript
 // the handler is set before the library is loaded: a message received while the library loads is not lost
@@ -652,6 +652,31 @@ button {
  }
 }
 ```
+
+### Strict parsing
+
+By default, the parser follows the error recovery rules of CSS: the end of the input closes the functions, the
+parentheses, the brackets, the blocks, the rules and the at-rules that are still open. With `{strict: true}`, the input
+is not patched: what is still open at the end of the input is dropped, and an `unexpected end of input` error is
+reported.
+
+```ts
+import {transform} from '@tbela99/css-parser';
+
+const css = `.a { color: rgb(1 2 3`;
+
+console.log((await transform(css)).code);
+// .a{color:#010203}
+
+const result = await transform(css, {strict: true});
+
+console.log(result.code);
+// (empty)
+console.log(result.errors.map((error) => error.message));
+// ['unexpected end of input', 'unexpected end of input']
+```
+
+See [strict parsing](./validation.md#strict-parsing) and [strict matching](./syntax.md#strict-matching).
 
 ## Minification performance vs execution speed
 

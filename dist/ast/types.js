@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 /**
@@ -1238,6 +1238,14 @@ var Features;
      */
     Features[Features["INLINE_CUSTOM_MEDIA"] = 32768] = "INLINE_CUSTOM_MEDIA";
     /**
+     * trace the validation of the declarations: the syntaxes that matched the tokens of a valid value are stored, read
+     * them with `arena.getTrace(id)`. requires `validation`. a value is traced once: the declarations that have the same
+     * value share its trace, like its validation. a value that an arena cached without the flag is traced the first time
+     * a parse with the flag reads it, and its trace is cached. a visitor that changes a declaration removes its trace, see `validateSyntax()`. it is not set by
+     * {@link DEFAULT} and {@link ALL}
+     */
+    Features[Features["TRACE_VALIDATION"] = 65536] = "TRACE_VALIDATION";
+    /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
      * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
      * {@link REMOVE_DUPLICATE_DECLARATIONS}
@@ -1245,7 +1253,7 @@ var Features;
      */
     Features[Features["DEFAULT"] = 48864] = "DEFAULT";
     /**
-     * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
+     * every feature but {@link KEEP_MIXINS}, {@link LOWER_HDR_COLORS} and {@link TRACE_VALIDATION}: the evaluated mixins are dropped. the hdr colors are
      * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`
      */
     Features[Features["ALL"] = 49135] = "ALL";

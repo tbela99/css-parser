@@ -57,6 +57,11 @@ once instead of when the garbage collector runs. See
 
 - **Parsing**: from a string, UTF-8 bytes (tokenized without copy or decoding), a file, a URL or a stream, with
   `@import` flattening and [source maps](./sourcemap.md)
+- **Syntax matcher**: `matchSyntax()`, `isType()`, `matchDeclaration()`, `matchSelector()` and `matchAtRule()` test
+  values, declarations, selectors and at-rules against the CSS syntaxes, `Features.TRACE_VALIDATION` traces the
+  syntaxes that matched each declaration, `validateSyntax()` validates again a declaration, a rule or an at-rule that
+  a visitor changed, and `addUserSyntax()` and `defineMediaFeature()` augment the syntaxes and the media features with
+  your own, see [Syntax Matcher](./syntax.md)
 - **Minification**: math functions (`calc()`, `clamp()`, `min()`...), 77 shorthands, transform functions, colors,
   gradients, duplicate declarations, selectors (`:is()`), rule merging and automatic CSS nesting, see
   [Minification](./minification.md)
@@ -108,7 +113,7 @@ As an ES module:
 
 ```html
 <script type="module">
-    import { transformSync } from "https://unpkg.com/@tbela99/css-parser@2.6.0/web";
+    import { transformSync } from "https://unpkg.com/@tbela99/css-parser@2.8.0/web";
 
     console.log(transformSync(".a { color: #ff0000; width: calc(100px + 20px) }").code); // .a{color:red;width:120px}
 </script>
@@ -117,7 +122,7 @@ As an ES module:
 As a UMD script, the library is the global `CSSParser`:
 
 ```html
-<script src="https://unpkg.com/@tbela99/css-parser@2.6.0/dist/index-umd-web.js"></script>
+<script src="https://unpkg.com/@tbela99/css-parser@2.8.0/dist/index-umd-web.js"></script>
 <script>
     console.log(CSSParser.transformSync(".a { color: #ff0000; width: calc(100px + 20px) }").code);
 </script>

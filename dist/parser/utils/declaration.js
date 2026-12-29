@@ -2,10 +2,10 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
-import { EnumToken, ColorType, EnumAstNodeStatus } from '../../ast/types.js';
+import { EnumToken, EnumAstNodeStatus, ColorType } from '../../ast/types.js';
 import { TokenField } from '../../ast/arena.js';
 import { isSubstitutionType, isFunctionDefType, COLORS_NAMES, nonStandardColors, systemColors, deprecatedSystemColors, tokensfuncDefMap, tokensMap, trimTokenSpace, isFunctionType } from '../../syntax/constants.js';
 import { getColorStatus, renamedStandardProperties, renamedPrefixedProperties, findUnknownUnit, isColorName, parseColor, isHexColor, isColor, isValidColor, isWhiteSpace } from '../../syntax/syntax.js';
@@ -13,8 +13,8 @@ import { ColorStatus, mathType, MathType, leafOperand } from '../../syntax/color
 import { aliasColorSpace, isHdrColor } from '../../syntax/color/utils/color-type.js';
 import { StructuralMemo } from '../../ast/cache.js';
 import { getAtRuleSyntax, getParsedSyntax } from '../../validation/config.js';
-import { validationCache, matchDeclarationSyntax, trimArray } from '../../validation/match.js';
-import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from '../../validation/parser/typedef.js';
+import { validationCache, matchDeclarationSyntax, trimArray, takeValidationTrace } from '../../validation/match.js';
+import { ValidationTokenEnum, ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
 import { separateOperators } from './at-rule-generic.js';
 import { lowercase, equalsIgnoreCase } from './text.js';
 import { buildExpression } from '../../ast/math/expression.js';
@@ -647,6 +647,30 @@ function isVendorPrefixed(arena, token) {
     return value.charCodeAt(0) === 0x2d && value.charCodeAt(1) !== 0x2d && value.indexOf("-", 2) > 1;
 }
 /**
+ * the innermost parenthesis, bracket or function of a list of tokens that is not closed, 0 when they are balanced. a
+ * block (`{`) may be open: it is a token of the list
+ * @param arena
+ * @param tokens
+ */
+function unclosedToken(arena, tokens) {
+    const dataTypes = arena.dataTypes;
+    const open = [];
+    for (let i = 0; i < tokens.length; i++) {
+        const type = dataTypes[tokens[i]];
+        if (type === EnumToken.StartParensTokenType || type === EnumToken.AttrStartTokenType || isFunctionDefType(type)) {
+            open.push(tokens[i]);
+        }
+        else if (open.length > 0 &&
+            (type === EnumToken.AttrEndTokenType
+                ? dataTypes[open[open.length - 1]] === EnumToken.AttrStartTokenType
+                : type === EnumToken.EndParensTokenType &&
+                    dataTypes[open[open.length - 1]] !== EnumToken.AttrStartTokenType)) {
+            open.pop();
+        }
+    }
+    return open.length > 0 ? open[open.length - 1] : 0;
+}
+/**
  * parse a declaration and validate its value
  */
 function parseDeclaration(arena, tokens, parent, options, errors) {
@@ -695,8 +719,25 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
+        // a parenthesis, a bracket or a function is not closed when the statement ends: `.a:is(.b}`. the statement is
+        // malformed. the end of the input closes them, see parseNode()
+        const unclosed = unclosedToken(arena, tokens);
+        let error = null;
+        if (unclosed !== 0) {
+            error = {
+                action: "drop",
+                message: "unbalanced token",
+                node: unclosed,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(unclosed))
+                location: [
+                    options.source.file,
+                    ...options.source.lineStarts.getOffsets(arena.getSpanStart(unclosed)),
+                ],
+            };
+            errors.push(error);
+        }
         // unparsed declaration: stored as a raw node
-        const node = arena.createDeclaration(EnumToken.RawNodeTokenType, "", tokens, null, null);
+        const node = arena.createDeclaration(EnumToken.RawNodeTokenType, "", tokens, error === null ? null : EnumAstNodeStatus.Invalid, error === null ? null : [error]);
         arena.copyLocation(node, name);
         return node;
     }
@@ -777,6 +818,8 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     let calcMalformed = false;
     let calcSubstitution = false;
     let result = null;
+    // the entries of the trace of the validation, see Features.TRACE_VALIDATION
+    let trace = null;
     let token;
     let index;
     // the errors of the validation of the value: they are removed when the value is malformed, the malformed
@@ -788,6 +831,7 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     if (syntaxRules != null && unknownUnit === 0) {
         const doNotValidate = options.validation === false;
         result = doNotValidate ? null : matchDeclarationSyntax(arena, syntaxRules, tokens, options);
+        trace = doNotValidate ? null : takeValidationTrace();
         if (doNotValidate || result != null) {
             success = doNotValidate || result?.success;
             if (success) {
@@ -1357,6 +1401,11 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
         state |= EnumAstNodeStatus.ImportantDeclaration;
     }
     const node = createDeclarationNode(arena, name, tokens, state, result?.errors ?? null);
+    // the trace is shared with the declarations that have the same value: it is resolved with the tokens of the
+    // declaration when it is read
+    if (trace !== null && (state & EnumAstNodeStatus.Validated) !== 0) {
+        arena.setTrace(node, trace);
+    }
     // the flag is not a state: it is set on the node
     if (lowersHdrColor) {
         arena.flags[node] |= EnumAstNodeStatus.HdrColor;
@@ -1364,4 +1413,4 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     return node;
 }
 
-export { checkColor, colorErrorNode, errorLocation, errorNode, parseDeclaration, preciseError };
+export { checkColor, colorErrorNode, errorLocation, errorNode, getDeclarationSyntax, parseDeclaration, preciseError, unclosedToken };

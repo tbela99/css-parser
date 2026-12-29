@@ -2,11 +2,11 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 import { Features, EnumAstNodeStatus, EnumToken } from '../types.js';
-import { pseudoAliasMap, funcLike, regMatchLinearGradient, regMatchRadialGradient } from '../../syntax/constants.js';
+import { pseudoAliasMap, regMatchLinearGradient, regMatchRadialGradient, funcLike } from '../../syntax/constants.js';
 import { legacyFlexboxValues } from '../../syntax/syntax.js';
 import { splitRule } from '../minify.js';
 import { renderValue } from '../../printer/render.js';

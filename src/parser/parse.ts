@@ -49,6 +49,7 @@ import type {
     ParseInfo,
     ParseResult,
     ParseResultStats,
+    StatsNodeLocation,
     ParserOptions,
     ParserSyncOptions,
     PlainAstNode,
@@ -61,9 +62,16 @@ import { pageMarginBoxType, tokensfuncDefMap, isFunctionDefType } from "../synta
 import { aliasColorSpace } from "../syntax/color/utils/color-type.ts";
 import { hash, hashAlgorithms, syncHash } from "../parser/utils/hash.ts";
 import { parseScopeSelector, parseSelector } from "./utils/selector.ts";
-import { checkColor, parseDeclaration } from "./utils/declaration.ts";
+import { checkColor, parseDeclaration, unclosedToken } from "./utils/declaration.ts";
 import { getAtRuleSyntax } from "../validation/config.ts";
-import { createValidationContext, matchAllSyntaxes, matchSelectorSyntax, trimArray } from "../validation/match.ts";
+import {
+    createValidationContext,
+    matchAllSyntaxes,
+    matchSelectorSyntax,
+    trimArray,
+} from "../validation/match.ts";
+import { resetChangedDeclarations, snapshotDeclarations } from "../validation/trace.ts";
+import type { DeclarationSnapshot } from "../validation/trace.ts";
 import type { ValidationToken } from "../validation/parser/types.d.ts";
 import { matchAtRuleImportSyntax } from "./utils/at-rule-import.ts";
 import type { ValidationMatch } from "../validation/types.d.ts";
@@ -1473,6 +1481,9 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations: ErrorDescription[] = resolveFeatures(options);
+    // the validation trace, see Features.TRACE_VALIDATION
+    options.traceValidation =
+        options.validation === true && ((options.features ?? 0) & Features.TRACE_VALIDATION) !== 0;
 
     if (options.module) {
         options.features! |= Features.EXPAND_NESTING_RULES;
@@ -1480,26 +1491,18 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
 
     const startTime: number = performance.now();
     const errors: ErrorDescription[] = deprecations;
-    const stats: ParseResultStats = {
-        src: options.src ?? "",
-        bytesIn: 0,
-        nodesCount: 0,
-        tokensCount: 0,
-        importedBytesIn: 0,
-        tokenize: `0ms`,
-        parse: `0ms`,
-        minify: `0ms`,
-        total: `0ms`,
-        imports: [],
-    };
+    const stats: ParseResultStats = createStats(options.src ?? "");
 
     const invalidNodes: Array<AstNode> = [];
+    // the input of the invalid nodes, for the stats of the dropped nodes
+    const invalidInputs: InvalidNodeInputs = { root: stats, starts: [], stats: [] };
     // first error / invalid node of the current statement
     let errorStart: number = errors.length;
     let invalidStart: number = 0;
 
     // nested parses share the arena of the parent
     const arena: AstArena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer)));
+
     let ast: AstStyleSheet = arena.current === 1 ? arena.root : arena.createStyleSheet();
 
     let item: Token;
@@ -1542,18 +1545,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
             options.src = input.src;
             // an @import is checked against the beginning of its input
             options.inputStart = arena.lastChild[ast];
-            inputStats = {
-                src: input.src,
-                bytesIn: 0,
-                nodesCount: 0,
-                tokensCount: 0,
-                importedBytesIn: 0,
-                tokenize: `0ms`,
-                parse: `0ms`,
-                minify: `0ms`,
-                total: `0ms`,
-                imports: [],
-            };
+            inputStats = createStats(input.src);
         }
 
         const stack: Array<AstNode | AstComment> = [];
@@ -1566,6 +1558,9 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         // first error / invalid node of the current statement
         errorStart = errors.length;
         invalidStart = invalidNodes.length;
+        // the invalid nodes that follow are the nodes of this input
+        invalidInputs.starts.push(invalidNodes.length);
+        invalidInputs.stats.push(inputStats);
 
         // @ts-ignore ignore error
         let parensMatch: number = 0;
@@ -1694,9 +1689,8 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                     context,
                     options as ParserOptions,
                     errors,
-                    stats,
+                    inputStats,
                     invalidNodes,
-                    parensMatch,
                 );
 
                 if (node != null) {
@@ -1763,7 +1757,6 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                     errors,
                     inputStats,
                     invalidNodes,
-                    parensMatch,
                 );
 
                 // inlined: arena.setSpanEnd(context, arena.getSpanEnd(item))
@@ -1805,7 +1798,6 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                 errors,
                 inputStats,
                 invalidNodes,
-                parensMatch,
             );
 
             if (node != null) {
@@ -1823,6 +1815,12 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
             }
         }
 
+        // strict: the end of the input does not close the rules and the at-rules that are open, they are dropped
+        if (options.strict === true && stack.length > 0) {
+            errors.push(unexpectedEnd(arena, stack[0], options as ParserOptions));
+            arena.detach(stack[0]);
+        }
+
         // the inputs that follow the first one: their imports are dropped, the imports are not resolved
         if (inputIndex > 0) {
             dropInputImports(arena, imports, options.source, errors);
@@ -1838,6 +1836,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
             mergedBytesIn += inputStats.bytesIn;
             stats.nodesCount += inputStats.nodesCount;
             stats.tokensCount += inputStats.tokensCount;
+            addNodeCounters(stats, inputStats);
             inputStats.parse = `${(performance.now() - inputStartTime).toFixed(2)}ms`;
             inputStats.total = inputStats.parse;
             stats.inputs!.push(inputStats);
@@ -1862,7 +1861,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
 
     if (options.features! & Features.MIXINS) {
         // the invalid nodes are not evaluated
-        dropInvalidNodes(arena, invalidNodes, options);
+        dropInvalidNodes(arena, invalidNodes, options, invalidInputs);
         EvaluateMixinFeature.evaluate(arena, ast, options);
     }
 
@@ -1875,6 +1874,8 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
     if (options.visitor != null) {
         const handlers = [] as Array<GenericVisitorHandler<T>>;
         const visitors = parseVisitors(options.visitor, errors);
+        // a declaration that a visitor changes is not validated again: its validation is reset
+        const fingerprints: DeclarationSnapshot | null = options.validation ? snapshotDeclarations(arena, ast) : null;
 
         let genericKey: string | null;
         let nodes: AstNode[] | null = [ast];
@@ -2069,9 +2070,13 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         }
 
         nodes = null;
+
+        if (fingerprints != null) {
+            resetChangedDeclarations(arena, fingerprints);
+        }
     }
 
-    dropInvalidNodes(arena, invalidNodes, options);
+    dropInvalidNodes(arena, invalidNodes, options, invalidInputs);
 
     // the ast is minified with Features.MINIFY_AST, only when the output is minified
     if (options.minify && options.features! & Features.MINIFY_AST) {
@@ -2832,6 +2837,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations: ErrorDescription[] = resolveFeatures(options);
+    // the validation trace, see Features.TRACE_VALIDATION
+    options.traceValidation =
+        options.validation === true && ((options.features ?? 0) & Features.TRACE_VALIDATION) !== 0;
 
     if (options.module) {
         options.features! |= Features.EXPAND_NESTING_RULES;
@@ -2843,20 +2851,11 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
     const startTime: number = performance.now();
     const errors: ErrorDescription[] = deprecations;
-    const stats: ParseResultStats = {
-        src: options.src ?? "",
-        bytesIn: 0,
-        nodesCount: 0,
-        tokensCount: 0,
-        importedBytesIn: 0,
-        tokenize: `0ms`,
-        parse: `0ms`,
-        minify: `0ms`,
-        total: `0ms`,
-        imports: [],
-    };
+    const stats: ParseResultStats = createStats(options.src ?? "");
 
     const invalidNodes: Array<AstNode> = [];
+    // the input of the invalid nodes, for the stats of the dropped nodes
+    const invalidInputs: InvalidNodeInputs = { root: stats, starts: [], stats: [] };
     // first error / invalid node of the current statement
     let errorStart: number = errors.length;
     let invalidStart: number = 0;
@@ -2869,6 +2868,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
     // nested parses share the arena of the parent
     const arena: AstArena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer)));
+
     let ast: AstStyleSheet = arena.current === 1 ? arena.root : arena.createStyleSheet();
 
     let item: Token;
@@ -2925,18 +2925,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
             options.src = input.src;
             // an @import is checked against the beginning of its input
             options.inputStart = arena.lastChild[ast];
-            inputStats = {
-                src: input.src,
-                bytesIn: 0,
-                nodesCount: 0,
-                tokensCount: 0,
-                importedBytesIn: 0,
-                tokenize: `0ms`,
-                parse: `0ms`,
-                minify: `0ms`,
-                total: `0ms`,
-                imports: [],
-            };
+            inputStats = createStats(input.src);
         }
 
         const stack: Array<AstNode | AstComment> = [];
@@ -2949,6 +2938,9 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         // first error / invalid node of the current statement
         errorStart = errors.length;
         invalidStart = invalidNodes.length;
+        // the invalid nodes that follow are the nodes of this input
+        invalidInputs.starts.push(invalidNodes.length);
+        invalidInputs.stats.push(inputStats);
 
         // @ts-ignore ignore error
         let parensMatch: number = 0;
@@ -3088,9 +3080,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                     context,
                     options as ParserOptions,
                     errors,
-                    stats,
+                    inputStats,
                     invalidNodes,
-                    parensMatch,
                 );
 
                 if (node != null) {
@@ -3165,7 +3156,6 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                     errors,
                     inputStats,
                     invalidNodes,
-                    parensMatch,
                 );
 
                 // inlined: arena.setSpanEnd(context, arena.getSpanEnd(item))
@@ -3207,7 +3197,6 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                 errors,
                 inputStats,
                 invalidNodes,
-                parensMatch,
             );
 
             if (node != null) {
@@ -3223,6 +3212,12 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                     // context = node;
                 }
             }
+        }
+
+        // strict: the end of the input does not close the rules and the at-rules that are open, they are dropped
+        if (options.strict === true && stack.length > 0) {
+            errors.push(unexpectedEnd(arena, stack[0], options as ParserOptions));
+            arena.detach(stack[0]);
         }
 
         if (imports.length > 0 && options.resolveImport) {
@@ -3282,6 +3277,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
                         inputStats.importedBytesIn += root.stats.bytesIn;
                         inputStats.nodesCount += root.stats.nodesCount;
+                        addNodeCounters(inputStats, root.stats);
                         inputStats.tokensCount += root.stats.tokensCount;
                         inputStats.imports.push(root.stats);
                         // the imported stylesheet is allocated in the same arena: its children replace the @import rule
@@ -3325,6 +3321,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
             mergedBytesIn += inputStats.bytesIn;
             stats.nodesCount += inputStats.nodesCount;
             stats.tokensCount += inputStats.tokensCount;
+            addNodeCounters(stats, inputStats);
             inputStats.parse = `${(performance.now() - inputStartTime).toFixed(2)}ms`;
             inputStats.total = inputStats.parse;
             stats.inputs!.push(inputStats);
@@ -3350,7 +3347,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
     if (options.features! & Features.MIXINS) {
         // the invalid nodes are not evaluated
-        dropInvalidNodes(arena, invalidNodes, options);
+        dropInvalidNodes(arena, invalidNodes, options, invalidInputs);
         EvaluateMixinFeature.evaluate(arena, ast, options);
     }
 
@@ -3363,6 +3360,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     if (options.visitor != null) {
         const handlers = [] as Array<GenericVisitorHandler<T>>;
         const visitors = parseVisitors(options.visitor, errors);
+        // a declaration that a visitor changes is not validated again: its validation is reset
+        const fingerprints: DeclarationSnapshot | null = options.validation ? snapshotDeclarations(arena, ast) : null;
 
         let genericKey: string | null;
         let nodes: AstNode[] | null = [ast];
@@ -3562,9 +3561,13 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         }
 
         nodes = null;
+
+        if (fingerprints != null) {
+            resetChangedDeclarations(arena, fingerprints);
+        }
     }
 
-    dropInvalidNodes(arena, invalidNodes, options);
+    dropInvalidNodes(arena, invalidNodes, options, invalidInputs);
 
     // the ast is minified with Features.MINIFY_AST, only when the output is minified
     if (options.minify && options.features! & Features.MINIFY_AST) {
@@ -4437,6 +4440,50 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 }
 
 /**
+ * the closing tokens of the blocks of a statement that are open at the end of the input, the outermost first: `(`, `[`,
+ * `{` and the functions. a closing token closes the innermost block when it matches it, otherwise it is a token of the
+ * block
+ * @param arena
+ * @param tokens the tokens of the statement, without the EOF token
+ */
+function openBlocks(arena: AstArena, tokens: Token[]): EnumToken[] {
+    const dataTypes: Uint8Array = arena.dataTypes;
+    const open: EnumToken[] = [];
+
+    for (let i = 0; i < tokens.length; i++) {
+        const type: EnumToken = dataTypes[tokens[i]];
+
+        if (type === EnumToken.StartParensTokenType || isFunctionDefType(type)) {
+            open.push(EnumToken.EndParensTokenType);
+        } else if (type === EnumToken.AttrStartTokenType) {
+            open.push(EnumToken.AttrEndTokenType);
+        } else if (type === EnumToken.BlockStartTokenType) {
+            open.push(EnumToken.BlockEndTokenType);
+        } else if (open.length > 0 && type === open[open.length - 1]) {
+            open.pop();
+        }
+    }
+
+    return open;
+}
+
+/**
+ * the error of the input that ends before a block is closed, in strict mode, see {@link ParserOptions.strict}
+ * @param arena
+ * @param node the last token or the node that is open
+ * @param options
+ */
+function unexpectedEnd(arena: AstArena, node: AstNode, options: ParserOptions): ErrorDescription {
+    return {
+        action: "drop",
+        message: "unexpected end of input",
+        node,
+        // inlined: options.source!.getSourceLocation(arena.getSpanStart(node))
+        location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(node))],
+    };
+}
+
+/**
  * parse the tokens of a statement and append the node to its parent. null when the statement is dropped
  */
 function parseNode(
@@ -4447,42 +4494,64 @@ function parseNode(
     errors: ErrorDescription[],
     stats: ParseResultStats,
     invalidNodes: AstNode[],
-    parensMatch: number,
 ): AstNode | null {
     let i: number = 0;
     const contextType: EnumToken = arena.dataTypes[context];
     const dataTypes: Uint8Array = arena.dataTypes;
 
     const lastToken: Token | undefined = tokens[tokens.length - 1];
+    // the statement ends at the end of the input: its last token is not a delimiter
+    const eof: boolean = lastToken != null && dataTypes[lastToken] === EnumToken.EOFTokenType;
 
-    if (lastToken != null && dataTypes[lastToken] === EnumToken.EOFTokenType) {
+    if (eof) {
         tokens.pop();
 
-        // check parenthesis are balanced
-        let matchCount: number = parensMatch;
+        // the end of the input closes the blocks that are open: `(`, `[` and `{`, the functions
+        let k: number = tokens.length;
 
-        if (matchCount > 0) {
-            let k: number = tokens.length;
+        while (
+            k-- > 0 &&
+            (dataTypes[tokens[k]] === EnumToken.WhitespaceTokenType ||
+                dataTypes[tokens[k]] === EnumToken.CommentTokenType)
+        );
 
-            while (
-                k-- > 0 &&
-                (dataTypes[tokens[k]] === EnumToken.WhitespaceTokenType ||
-                    dataTypes[tokens[k]] === EnumToken.CommentTokenType)
-            );
+        if (k >= 0) {
+            const closing: EnumToken[] = openBlocks(arena, tokens);
 
-            if (dataTypes[tokens[k]] === EnumToken.SemiColonTokenType) {
-                matchCount = 0;
+            // a `;` ends the input in a parenthesis, a bracket or a function that is open: the statement is malformed,
+            // `a{b:(c;`, `@import "a" layer(x;`. a `;` in a block of a custom property value is a token of the value
+            if (
+                closing.length > 0 &&
+                dataTypes[tokens[k]] === EnumToken.SemiColonTokenType &&
+                closing[closing.length - 1] !== EnumToken.BlockEndTokenType
+            ) {
+                errors.push({
+                    action: "drop",
+                    message: "unbalanced token",
+                    node: tokens[k],
+                    // inlined: options.source!.getSourceLocation(arena.getSpanStart(tokens[k]))
+                    location: [
+                        options.source!.file,
+                        ...options.source!.lineStarts.getOffsets(arena.getSpanStart(tokens[k])),
+                    ],
+                });
+
+                return null;
             }
 
-            while (matchCount > 0) {
-                const closing: Token = arena.createToken(EnumToken.EndParensTokenType);
-
-                if (k >= 0) {
-                    arena.copyLocation(closing, tokens[k]);
+            if (closing.length > 0) {
+                // strict: the input is not patched, the statement is dropped
+                if (options.strict === true) {
+                    errors.push(unexpectedEnd(arena, tokens[k], options));
+                    return null;
                 }
 
-                tokens.push(closing);
-                matchCount--;
+                while (closing.length > 0) {
+                    const token: Token = arena.createToken(closing.pop() as EnumToken);
+
+                    arena.copyLocation(token, tokens[k]);
+                    tokens.push(token);
+                }
             }
         }
     }
@@ -4576,10 +4645,12 @@ function parseNode(
 
     let delim: Token = tokens[tokens.length - 1] as Token;
 
+    // at the end of the input, the last token is the value: `--a: {b}`
     if (
-        arena.dataTypes[delim] === EnumToken.SemiColonTokenType ||
-        arena.dataTypes[delim] === EnumToken.BlockStartTokenType ||
-        arena.dataTypes[delim] === EnumToken.BlockEndTokenType
+        !eof &&
+        (arena.dataTypes[delim] === EnumToken.SemiColonTokenType ||
+            arena.dataTypes[delim] === EnumToken.BlockStartTokenType ||
+            arena.dataTypes[delim] === EnumToken.BlockEndTokenType)
     ) {
         tokens.pop();
     }
@@ -4618,16 +4689,7 @@ function parseNode(
 
         checkUnknownUnit(arena, node, options, errors);
 
-        if (
-            arena.flags[node] &
-            (EnumAstNodeStatus.Invalid |
-                EnumAstNodeStatus.Disallowed |
-                EnumAstNodeStatus.Unknown |
-                EnumAstNodeStatus.Unparsed |
-                EnumAstNodeStatus.Malformed)
-        ) {
-            invalidNodes.push(node);
-        }
+        trackInvalidNode(arena, node, stats, invalidNodes);
 
         stats.nodesCount++;
         // inlined: arena.appendChildren(context, node)
@@ -4644,16 +4706,7 @@ function parseNode(
             // inlined: arena.appendChildren(context, node)
             arena.appendChildList(context, [node]);
 
-            if (
-                arena.flags[node] &
-                (EnumAstNodeStatus.Invalid |
-                    EnumAstNodeStatus.Disallowed |
-                    EnumAstNodeStatus.Unknown |
-                    EnumAstNodeStatus.Unparsed |
-                    EnumAstNodeStatus.Malformed)
-            ) {
-                invalidNodes.push(node);
-            }
+            trackInvalidNode(arena, node, stats, invalidNodes);
 
             return node;
         } else {
@@ -4687,16 +4740,7 @@ function parseNode(
                 }
             }
 
-            if (
-                arena.flags[node] &
-                (EnumAstNodeStatus.Invalid |
-                    EnumAstNodeStatus.Disallowed |
-                    EnumAstNodeStatus.Unknown |
-                    EnumAstNodeStatus.Unparsed |
-                    EnumAstNodeStatus.Malformed)
-            ) {
-                invalidNodes.push(node);
-            }
+            trackInvalidNode(arena, node, stats, invalidNodes);
         }
     }
 
@@ -5029,28 +5073,196 @@ function checkUnknownUnit(arena: AstArena, node: AstNode, options: ParserOptions
 }
 
 /**
+ * the inputs of the invalid nodes of a parse: the invalid nodes from `starts[i]` are the nodes of the input whose stats
+ * are `stats[i]`. `root` is the stats of the parse, it counts the nodes of every input
+ */
+interface InvalidNodeInputs {
+    root: ParseResultStats;
+    starts: number[];
+    stats: ParseResultStats[];
+}
+
+/**
+ * the stats of a parse
+ * @param src the file of the css
+ */
+function createStats(src: string): ParseResultStats {
+    return {
+        src,
+        bytesIn: 0,
+        nodesCount: 0,
+        tokensCount: 0,
+        importedBytesIn: 0,
+        dropped: 0,
+        invalid: 0,
+        unparsed: 0,
+        malformed: 0,
+        validationFailed: 0,
+        droppedNodes: [],
+        validationFailedNodes: [],
+        tokenize: `0ms`,
+        parse: `0ms`,
+        minify: `0ms`,
+        total: `0ms`,
+        imports: [],
+    };
+}
+
+/**
+ * add the counters of the dropped nodes and of the nodes that failed the validation of an imported file or of an input
+ * to the stats of the parse
+ * @param stats
+ * @param from
+ */
+function addNodeCounters(stats: ParseResultStats, from: ParseResultStats): void {
+    stats.dropped += from.dropped;
+    stats.invalid += from.invalid;
+    stats.unparsed += from.unparsed;
+    stats.malformed += from.malformed;
+    stats.validationFailed += from.validationFailed;
+
+    for (const node of from.droppedNodes) {
+        stats.droppedNodes.push(node);
+    }
+
+    for (const node of from.validationFailedNodes) {
+        stats.validationFailedNodes.push(node);
+    }
+}
+
+/**
+ * the file and the location of a node for the stats: the location in the source file of the node
+ * @param arena
+ * @param node
+ * @param reason
+ */
+function nodeLocation(arena: AstArena, node: AstNode, reason: StatsNodeLocation["reason"]): StatsNodeLocation {
+    const source: SourceFile | undefined =
+        arena.flags[node] & EnumAstNodeStatus.HasLocation ? arena.sourceFiles.get(arena.getSource(node)) : undefined;
+    const [line, column]: [number, number] =
+        source == null ? [0, 0] : (source.lineStarts.getOffsets(arena.getSpanStart(node)) as [number, number]);
+
+    return { src: source?.file ?? "", line, column, reason };
+}
+
+/**
+ * the reason a node is dropped: the first of its states
+ * @param flags the flags of the node
+ */
+function dropReason(flags: number): StatsNodeLocation["reason"] {
+    return flags & EnumAstNodeStatus.Malformed
+        ? "malformed"
+        : flags & EnumAstNodeStatus.Unparsed
+          ? "unparsed"
+          : flags & EnumAstNodeStatus.Invalid
+            ? "invalid"
+            : flags & EnumAstNodeStatus.Disallowed
+              ? "disallowed"
+              : "unknown";
+}
+
+/**
+ * a node that is parsed: the nodes that are not valid, not parsed, malformed, not allowed or unknown are dropped at the
+ * end of the parse (see {@link dropInvalidNodes}). the nodes that do not match their syntax and are kept are counted
+ * @param arena
+ * @param node
+ * @param stats the stats of the input
+ * @param invalidNodes
+ */
+function trackInvalidNode(arena: AstArena, node: AstNode, stats: ParseResultStats, invalidNodes: AstNode[]): void {
+    const flags: number = arena.flags[node];
+
+    if (
+        flags &
+        (EnumAstNodeStatus.Invalid |
+            EnumAstNodeStatus.Disallowed |
+            EnumAstNodeStatus.Unknown |
+            EnumAstNodeStatus.Unparsed |
+            EnumAstNodeStatus.Malformed)
+    ) {
+        invalidNodes.push(node);
+    } else if (flags & EnumAstNodeStatus.ValidationFailed) {
+        stats.validationFailed++;
+        stats.validationFailedNodes.push(nodeLocation(arena, node, "validationFailed"));
+    }
+}
+
+/**
  * detach the invalid nodes: the nodes that are not valid, not parsed, malformed or not allowed. the unknown nodes are
- * kept in lenient mode
+ * kept in lenient mode. the dropped nodes are counted in the stats of their input and of the parse. the list is
+ * emptied: the nodes are dropped once
  * @param arena
  * @param invalidNodes
  * @param options
+ * @param inputs the inputs of the invalid nodes
  */
-function dropInvalidNodes(arena: AstArena, invalidNodes: AstNode[], options: ParserOptions): void {
-    for (const node of invalidNodes) {
-        if (options.lenient && arena.flags[node] & EnumAstNodeStatus.Unknown) {
+function dropInvalidNodes(
+    arena: AstArena,
+    invalidNodes: AstNode[],
+    options: ParserOptions,
+    inputs: InvalidNodeInputs,
+): void {
+    let input: number = 0;
+
+    for (let i: number = 0; i < invalidNodes.length; i++) {
+        const node: AstNode = invalidNodes[i];
+        const flags: number = arena.flags[node];
+
+        if (options.lenient && flags & EnumAstNodeStatus.Unknown) {
             continue;
         }
 
         if (
-            arena.flags[node] &
+            flags &
             (EnumAstNodeStatus.Invalid |
                 EnumAstNodeStatus.Unknown |
                 EnumAstNodeStatus.Unparsed |
                 EnumAstNodeStatus.Malformed |
                 EnumAstNodeStatus.Disallowed)
         ) {
+            const location: StatsNodeLocation = nodeLocation(arena, node, dropReason(flags));
+
             arena.detach(node);
+
+            while (input + 1 < inputs.starts.length && inputs.starts[input + 1] <= i) {
+                input++;
+            }
+
+            const stats: ParseResultStats = inputs.stats[input] ?? inputs.root;
+
+            countDroppedNode(stats, flags, location);
+
+            if (stats !== inputs.root) {
+                countDroppedNode(inputs.root, flags, location);
+            }
         }
+    }
+
+    invalidNodes.length = 0;
+    inputs.starts.length = 0;
+    inputs.stats.length = 0;
+}
+
+/**
+ * count a dropped node: a node is counted once for each of its states
+ * @param stats
+ * @param flags the flags of the node
+ * @param location the file and the location of the node
+ */
+function countDroppedNode(stats: ParseResultStats, flags: number, location: StatsNodeLocation): void {
+    stats.dropped++;
+    stats.droppedNodes.push(location);
+
+    if (flags & EnumAstNodeStatus.Invalid) {
+        stats.invalid++;
+    }
+
+    if (flags & EnumAstNodeStatus.Unparsed) {
+        stats.unparsed++;
+    }
+
+    if (flags & EnumAstNodeStatus.Malformed) {
+        stats.malformed++;
     }
 }
 
@@ -5113,6 +5325,23 @@ export function parseAtRule(
     const contextName: string | null =
         contextType === EnumToken.AtRuleNodeType ? arena.resolveString(arena.name[context]) : null;
     const atRule: Token = stream.shift() as Token;
+
+    // a parenthesis, a bracket or a function of the prelude is not closed: `@import "a" layer(x;}`. the at-rule is
+    // malformed. the end of the input closes them, see parseNode()
+    const unclosed: Token = unclosedToken(arena, stream);
+
+    if (unclosed !== 0) {
+        errors.push({
+            action: "drop",
+            message: "unbalanced token",
+            node: unclosed,
+            // inlined: options.source!.getSourceLocation(arena.getSpanStart(unclosed))
+            location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(unclosed))],
+        });
+
+        return null;
+    }
+
     // at-rule name
     const nam: string = arena.resolveString(arena.name[atRule]);
     let atRuleName: string = nam;
@@ -6511,6 +6740,11 @@ export interface ParseStringOptions {
      * parse the identifiers and the color functions as colors. the default is `true`
      */
     parseColor?: boolean;
+    /**
+     * do not close the functions and the parentheses that are open at the end of the input: by default, the end of
+     * the input closes them, like the end of a stylesheet (`rgb(1 2 3` is `rgb(1 2 3)`). see {@link ParserOptions.strict}
+     */
+    strict?: boolean;
 }
 
 /**
@@ -6647,7 +6881,29 @@ export function parseString(
         mapped.push(allocateToken(arena, tokenizer, -1));
     }
 
-    const tokens: Token[] = parseTokens(arena, mapped, options, errors);
+    // the end of the input closes the functions and the parentheses that are open, like parseNode(). strict: the input
+    // is not patched, parseTokens() reports the unbalanced tokens
+    if (options?.strict !== true) {
+        let open: number = 0;
+
+        for (const token of mapped) {
+            if (
+                arena.dataTypes[token] === EnumToken.StartParensTokenType ||
+                isFunctionDefType(arena.dataTypes[token])
+            ) {
+                open++;
+            } else if (arena.dataTypes[token] === EnumToken.EndParensTokenType && open > 0) {
+                open--;
+            }
+        }
+
+        // before the EOF token
+        while (open-- > 0) {
+            mapped.splice(mapped.length - 1, 0, arena.createToken(EnumToken.EndParensTokenType));
+        }
+    }
+
+    const tokens: Token[] = parseTokens(arena, mapped, options ?? { parseColor: true }, errors);
 
     // remove the EOF token and the whitespace before it: their ids are recycled
     const removed: Token[] = tokens.splice(
@@ -6984,7 +7240,7 @@ export function parseTokens(
 
         errors?.push?.({
             action: "drop",
-            message: `Unbalanced token. Expecting ${arena.dataTypes[node] === EnumToken.AttrStartTokenType ? "']'" : ")"}'`,
+            message: `Unbalanced token. Expecting '${arena.dataTypes[node] === EnumToken.AttrStartTokenType ? "]" : ")"}'`,
             node,
             location: errorLocation(arena, node, options),
         });

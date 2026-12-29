@@ -6,7 +6,7 @@ import { StringDerived } from "../ast/strings.ts";
 import { ArenaMemos } from "../ast/cache.ts";
 import type { StructuralMemo } from "../ast/cache.ts";
 import type { ColorCheck } from "../parser/utils/declaration.ts";
-import { getParsedSyntax, getSyntax, getSyntaxConfig, hasSyntax } from "./config.ts";
+import { getParsedSyntax, getSyntax, getSyntaxConfig, hasSyntax, isMediaFeature, mediaFeatureDefinitions, userSelectorSyntaxes, userSyntax, userSyntaxCount, userTypeSyntax } from "./config.ts";
 import { ColorType, EnumToken } from "../ast/types.ts";
 import type {
     ValidationAmpersandToken,
@@ -44,7 +44,8 @@ import { type NthExpression, parseNth } from "../parser/utils/nth.ts";
 import { equalsIgnoreCase, lowercase } from "../parser/utils/text.ts";
 import { parseTokens } from "../parser/parse.ts";
 import { isNullable, matchingAlternatives, mayStartWith } from "./first.ts";
-import { compiledMatcher, matchCompiled, type Matcher } from "./compiled/runtime.ts";
+import { compiledMatcher, matchCompiled, type Matcher, traceCompiled, traceValid } from "./compiled/runtime.ts";
+import type { ValidationTrace } from "./trace.ts";
 import { syntaxKey } from "./config.ts";
 import { renderValue } from "../printer/render.ts";
 
@@ -118,6 +119,15 @@ const selectorEnumMap: Map<EnumToken, EnumToken> = new Map([
  * the keywords of the properties, by property name
  */
 const propertyKeywordValues = new Map<string, Set<string>>();
+
+/**
+ * forget the keywords of the properties: the syntaxes changed (see `addUserSyntax()`)
+ *
+ * @internal
+ */
+export function resetKeywordValues(): void {
+    propertyKeywordValues.clear();
+}
 
 /**
  * empty error list shared by the results
@@ -313,8 +323,8 @@ export function matchSimpleSelector(arena: AstArena, tokens: Token[]): boolean {
  * @returns
  */
 export function getMFInfo(featureName: string): ValidationMediaFeature | null {
-    // @ts-expect-error
-    return config.mediaFeatures[lowercase(featureName)] as ValidationMediaFeature;
+    // the definition of the library, or the first user definition, see defineMediaFeature()
+    return mediaFeatureDefinitions(lowercase(featureName))[0] ?? null;
 }
 
 /**
@@ -417,14 +427,46 @@ export function isMFValue(
 
     featureName = lowercase(featureName);
 
-    // @ts-expect-error
-    if (config.mediaFeatures[featureName] == null) {
+    // the definition of the library is matched first, then the user definitions, see defineMediaFeature()
+    const definitions: ValidationMediaFeature[] = mediaFeatureDefinitions(featureName);
+
+    if (definitions.length === 0) {
         return { valid: false, success: false };
     }
 
-    // @ts-expect-error
-    const mediaFeature = config.mediaFeatures[featureName] as ValidationMediaFeature;
+    let first: { valid: boolean; success: boolean; range?: MediaFeatureRange } | null = null;
 
+    for (const mediaFeature of definitions) {
+        const result: { valid: boolean; success: boolean; range?: MediaFeatureRange } = matchMFDefinition(
+            arena,
+            mediaFeature,
+            tokens,
+            checkRange,
+        );
+
+        if (result.success) {
+            return result;
+        }
+
+        first ??= result;
+    }
+
+    return first!;
+}
+
+/**
+ * validate the value of a media feature with one of its definitions, see {@link isMFValue}
+ * @param arena
+ * @param mediaFeature
+ * @param tokens the value, without whitespace and comments
+ * @param checkRange the value must be in the range of the media feature
+ */
+function matchMFDefinition(
+    arena: AstArena,
+    mediaFeature: ValidationMediaFeature,
+    tokens: Token[],
+    checkRange: boolean,
+): { valid: boolean; success: boolean; range?: MediaFeatureRange } {
     // a math function: its type is the type of the feature (`(width >= min(1px, 2px))`, `(aspect-ratio >= calc(1/2))`).
     // its value is not known, it is not compared with the range of the feature
     if (tokens.length === 1 && arena.dataTypes[tokens[0]] === EnumToken.MathFunctionTokenType) {
@@ -909,7 +951,10 @@ export function matchSelectorSyntax(
                         options,
                     );
 
-                    if (!result.success) {
+                    if (
+                        !result.success &&
+                        !matchUserSelector(arena, token as Token, arena.tokens(token as Token), 0, -1, options)
+                    ) {
                         success = false;
 
                         if (result.errors.length > 0) {
@@ -1186,7 +1231,10 @@ export function matchSelectorSyntax(
                         options,
                     );
 
-                    if (!result.success) {
+                    if (
+                        !result.success &&
+                        !matchUserSelector(arena, token as Token, tokens, index + 1, tokens.length - 1, options)
+                    ) {
                         success = false;
 
                         if (result.errors.length > 0) {
@@ -1336,6 +1384,12 @@ interface CachedValidation {
      * are needed)
      */
     errors: CachedError[] | null;
+    /**
+     * the trace of a valid value, shared by the declarations that have this value (see `Features.TRACE_VALIDATION`): its
+     * tokens are referenced by position. null when the value has no trace, undefined when it was validated without the
+     * trace: it is traced, and cached, the first time it is read with the trace
+     */
+    trace?: ValidationTrace | null;
 }
 
 /**
@@ -1590,6 +1644,7 @@ function findValidation(arena: AstArena, syntaxes: ValidationToken[]): CachedVal
  * @param hash encoding hash
  * @param valid
  * @param errors errors of a failed validation, null when unknown
+ * @param trace the trace of a valid value, see {@link CachedValidation.trace}
  */
 function cacheValidation(
     arena: AstArena,
@@ -1599,9 +1654,13 @@ function cacheValidation(
     hash: number,
     valid: boolean,
     errors: CachedError[] | null,
+    trace?: ValidationTrace | null,
 ): void {
     encodingHash = hash;
-    (cachedValidations(arena, syntaxes, true) as CachedValidation[]).push({ offset, length, valid, errors });
+
+    (cachedValidations(arena, syntaxes, true) as CachedValidation[]).push(
+        trace === undefined ? { offset, length, valid, errors } : { offset, length, valid, errors, trace },
+    );
 }
 
 /**
@@ -1876,6 +1935,22 @@ function compiledVerdict(
 }
 
 /**
+ * the trace of the last value validated by {@link matchDeclarationSyntax}, null when it was not traced
+ */
+let validationTrace: ValidationTrace | null = null;
+
+/**
+ * the trace of the last value validated by {@link matchDeclarationSyntax} (see `Features.TRACE_VALIDATION`), null when
+ * it was not traced. the trace is returned once
+ */
+export function takeValidationTrace(): ValidationTrace | null {
+    const trace: ValidationTrace | null = validationTrace;
+
+    validationTrace = null;
+    return trace;
+}
+
+/**
  * validate the value of a declaration. a value that has already been validated for the same syntax in the same arena
  * (same encoding, see {@link encodeToken}) is not validated again: `width: 10px` is validated once, whatever the number
  * of rules that contain it. the failed validations are cached too: their errors are rebuilt with the tokens of the value
@@ -1890,6 +1965,39 @@ export function matchDeclarationSyntax(
     tokens: Token[],
     options: ParserOptions,
 ): ValidationMatch {
+    const result: ValidationMatch = matchDefinition(arena, syntaxes, tokens, options);
+
+    if (result.success || userSyntaxCount === 0) {
+        return result;
+    }
+
+    // the user syntax of the property is matched when its definition does not match, see addUserSyntax()
+    const user: ValidationToken[] | null = userSyntax(syntaxes);
+
+    if (user === null) {
+        return result;
+    }
+
+    const extended: ValidationMatch = matchDefinition(arena, user, tokens, options);
+
+    return extended.success ? extended : result;
+}
+
+/**
+ * validate the tokens of a declaration value with a syntax, see {@link matchDeclarationSyntax}
+ * @param arena
+ * @param syntaxes
+ * @param tokens
+ * @param options
+ */
+function matchDefinition(
+    arena: AstArena,
+    syntaxes: ValidationToken[],
+    tokens: Token[],
+    options: ParserOptions,
+): ValidationMatch {
+    validationTrace = null;
+
     encodingLength = 0;
     encodingHash = 0x811c9dc5;
     encodingBail = false;
@@ -1899,9 +2007,45 @@ export function matchDeclarationSyntax(
     }
 
     const cached: CachedValidation | null = findValidation(arena, syntaxes);
+    const tracing: boolean = options.traceValidation === true;
+    // a substitution function (var(), env(), ...) is validated by the interpreter: the compiled matcher traces it
+    const substituted: boolean = encodingBail;
+
+    // the trace is captured once per value: it is shared by the values that have the same encoding (the same tokens),
+    // see the validation cache. a valid value is traced (see traceValid())
+    if (tracing && cached != null && cached.valid) {
+        if (cached.trace === undefined) {
+            const key: string | null = syntaxKey(syntaxes);
+
+            cached.trace = key === null ? null : traceValid(arena, key, tokens, options);
+        }
+
+        validationTrace = cached.trace;
+        return cachedValidMatch;
+    }
+
+    if (tracing && cached == null && !substituted) {
+        const key: string | null = syntaxKey(syntaxes);
+        const trace: ValidationTrace | null = key === null ? null : traceCompiled(arena, key, tokens, options);
+
+        if (trace !== null) {
+            cacheValidation(arena, syntaxes, storeEncoding(arena), encodingLength, encodingHash, true, null, trace);
+            validationTrace = trace;
+            return cachedValidMatch;
+        }
+    }
 
     if (cached == null && compiledVerdict(arena, syntaxes, tokens, options)) {
-        cacheValidation(arena, syntaxes, storeEncoding(arena), encodingLength, encodingHash, true, null);
+        const offset: number = storeEncoding(arena);
+        const key: string | null = tracing ? syntaxKey(syntaxes) : null;
+        const trace: ValidationTrace | null | undefined = tracing
+            ? key === null
+                ? null
+                : traceValid(arena, key, tokens, options)
+            : undefined;
+
+        cacheValidation(arena, syntaxes, offset, encodingLength, encodingHash, true, null, trace);
+        validationTrace = trace ?? null;
         return cachedValidMatch;
     }
 
@@ -1929,7 +2073,16 @@ export function matchDeclarationSyntax(
     const result: ValidationMatch = matchAllSyntaxes(arena, syntaxes, createValidationContext(arena, tokens), options);
 
     if (result.success) {
-        cacheValidation(arena, syntaxes, offset, length, hash, true, null);
+        let trace: ValidationTrace | null | undefined = undefined;
+
+        if (tracing) {
+            const key: string | null = syntaxKey(syntaxes);
+
+            trace = key === null ? null : traceValid(arena, key, tokens, options);
+            validationTrace = trace;
+        }
+
+        cacheValidation(arena, syntaxes, offset, length, hash, true, null, trace);
     } else {
         const errors: CachedError[] | null = bindErrors(arena, valueTokens(arena, tokens), result.errors, options);
 
@@ -2457,6 +2610,48 @@ function computeSelectorFunctionSyntax(id: number): ValidationToken[] | null {
 }
 
 /**
+ * match the arguments of a pseudo function with its user syntaxes (see `addUserSyntax()`): matched when they do not
+ * match its syntax
+ * @param arena
+ * @param token the pseudo function
+ * @param tokens
+ * @param start the index of the first argument, see {@link createValidationContext}
+ * @param end the index of the last argument, -1 for all the tokens
+ * @param options
+ * @returns true if a user syntax matches the arguments
+ */
+function matchUserSelector(
+    arena: AstArena,
+    token: Token,
+    tokens: Token[],
+    start: number,
+    end: number,
+    options: ParserOptions | ValidationOptions,
+): boolean {
+    if (userSyntaxCount === 0) {
+        return false;
+    }
+
+    for (const syntax of userSelectorSyntaxes(selectorFunctionSyntax(arena, token)) ?? []) {
+        const context: ValidationContext =
+            end === -1 ? createValidationContext(arena, tokens) : createValidationContext(arena, tokens, start, end);
+
+        if (
+            matchAllSyntaxes(
+                arena,
+                ((syntax as ValidationFunctionToken[])[0]?.chi as ValidationToken[]) ?? [],
+                context,
+                options,
+            ).success
+        ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * the validation syntax of a selector function token (`:name()`): looked up once per function name
  * @param arena
  * @param token
@@ -2912,10 +3107,24 @@ function matchSyntax(
                             ValidationSyntaxGroupEnum.Declarations,
                             (syntaxes[i] as ValidationDeclarationToken).val,
                         ),
-                        context,
+                        userSyntaxCount === 0 ? context : context.slice(),
                         options,
                         out,
                     );
+
+                    // the user syntax of the property is matched when its definition does not match, see addUserSyntax()
+                    if (!result.success && userSyntaxCount > 0) {
+                        const user: ValidationToken[] | null = userSyntax(
+                            getParsedSyntax(
+                                ValidationSyntaxGroupEnum.Declarations,
+                                (syntaxes[i] as ValidationDeclarationToken).val,
+                            ),
+                        );
+
+                        if (user !== null) {
+                            result = matchSyntax(arena, user, context.slice(), options, out);
+                        }
+                    }
 
                     if (result.success) {
                         success = true;
@@ -3696,7 +3905,8 @@ function matchCalcOperands(arena: AstArena, token: Token, options: ParserOptions
 }
 
 /**
- * matches a property
+ * matches a type: `<length>`, `<color>`. a type that has a user syntax (see `addUserSyntax()`) matches its user syntax
+ * when it does not match otherwise
  * @param arena
  * @param property
  * @param context
@@ -3704,6 +3914,54 @@ function matchCalcOperands(arena: AstArena, token: Token, options: ParserOptions
  * @returns
  */
 export function matchProperty(
+    arena: AstArena,
+    property: ValidationPropertyToken,
+    context: ValidationContext,
+    options: ParserOptions | ValidationOptions,
+): ValidationMatch {
+    if (userSyntaxCount === 0) {
+        return matchType(arena, property, context, options);
+    }
+
+    const syntax: ValidationToken[] | null = userTypeSyntax(property.val);
+
+    if (syntax === null) {
+        return matchType(arena, property, context, options);
+    }
+
+    const start: ValidationContext = context.slice();
+    const result: ValidationMatch = matchType(arena, property, context, options);
+
+    if (result.success) {
+        return result;
+    }
+
+    const user: ValidationMatch = matchSyntax(arena, syntax, start, options as ValidationOptions);
+
+    if (!user.success) {
+        return result;
+    }
+
+    // the context moves past the tokens of the user syntax: the callers read its position (see leaf() in
+    // ./compiled/runtime.ts)
+    if (user.context.done()) {
+        context.end();
+    } else {
+        context.update(user.context.current());
+    }
+
+    return { ...user, context };
+}
+
+/**
+ * matches a type, see {@link matchProperty}
+ * @param arena
+ * @param property
+ * @param context
+ * @param options
+ * @returns
+ */
+function matchType(
     arena: AstArena,
     property: ValidationPropertyToken,
     context: ValidationContext,
@@ -3944,7 +4202,7 @@ export function matchProperty(
                 success =
                     // inlined: arena.typeOf(token)
                     arena.dataTypes[token as number] === EnumToken.IdenTokenType &&
-                    arena.resolveString(canonical) in config.mediaFeatures;
+                    isMediaFeature(arena.resolveString(canonical));
 
                 if (success && arena.stringValue[token as number] !== canonical) {
                     arena.stringValue[token as number] = canonical;
@@ -4644,10 +4902,10 @@ export function matchProperty(
             };
 
         default:
+            // a type that is not defined: a syntax of the library references defined types, a syntax given to the
+            // matcher (`matchSyntax('<width>', ...)`) may not
             if (!hasSyntax(property.val)) {
-                console.debug("Unknown syntax", context.peek(), property);
-
-                throw new Error(`Unexpected validation property ${property.val}`);
+                throw new TypeError(`unknown type: <${property.val}>`);
             }
 
             return matchSyntax(

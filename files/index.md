@@ -1,6 +1,6 @@
 ---
 title: Guide
-description: "The CSS-Parser guides: installation, usage, validation, minification, colors, CSS modules, syntax lowering, plugins and performance."
+description: "The CSS-Parser guides: installation, usage, validation, syntax matcher, minification, colors, CSS modules, syntax lowering, plugins and performance."
 group: Documents
 category: Guides
 children:
@@ -12,6 +12,7 @@ children:
     - ./usage.md
     - ./architecture.md
     - ./validation.md
+    - ./syntax.md
     - ./css-module.md
     - ./minification.md
     - ./colors.md
@@ -38,6 +39,7 @@ children:
 - [Usage](./usage.md)
 - [Architecture](./architecture.md)
 - [Validation](./validation.md)
+- [Syntax Matcher](./syntax.md)
 - [CSS Modules](./css-module.md)
 - [Minification](./minification.md)
 - [Colors](./colors.md)

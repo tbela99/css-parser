@@ -131,5 +131,3 @@ typings/
 
 # TernJS port file
 .tern-port
-#
-/src/syntax/matcher.ts

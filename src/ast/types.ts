@@ -1288,6 +1288,14 @@ export enum Features {
      */
     INLINE_CUSTOM_MEDIA = 1 << 15,
     /**
+     * trace the validation of the declarations: the syntaxes that matched the tokens of a valid value are stored, read
+     * them with `arena.getTrace(id)`. requires `validation`. a value is traced once: the declarations that have the same
+     * value share its trace, like its validation. a value that an arena cached without the flag is traced the first time
+     * a parse with the flag reads it, and its trace is cached. a visitor that changes a declaration removes its trace, see `validateSyntax()`. it is not set by
+     * {@link DEFAULT} and {@link ALL}
+     */
+    TRACE_VALIDATION = 1 << 16,
+    /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
      * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
      * {@link REMOVE_DUPLICATE_DECLARATIONS}
@@ -1303,7 +1311,7 @@ export enum Features {
         REMOVE_DUPLICATE_DECLARATIONS |
         INLINE_CUSTOM_MEDIA,
     /**
-     * every feature but {@link KEEP_MIXINS} and {@link LOWER_HDR_COLORS}: the evaluated mixins are dropped. the hdr colors are
+     * every feature but {@link KEEP_MIXINS}, {@link LOWER_HDR_COLORS} and {@link TRACE_VALIDATION}: the evaluated mixins are dropped. the hdr colors are
      * not supported by the browsers yet: their fallbacks are opt-in, `Features.ALL | Features.LOWER_HDR_COLORS`
      */
     ALL = EXPAND_NESTING_RULES |

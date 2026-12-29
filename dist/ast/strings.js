@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 import { hashString, fromCodes, hashRange } from '../parser/utils/codes.js';
@@ -86,6 +86,19 @@ var StringFlag;
      */
     StringFlag[StringFlag["Comment"] = 6] = "Comment";
 })(StringFlag || (StringFlag = {}));
+/**
+ * incremented when the values derived from the strings change (a user syntax is added, see `addUserSyntax()`): the
+ * string tables forget the values they computed
+ */
+let derivedGeneration = 0;
+/**
+ * forget the values derived from the strings of every string table, see {@link StringTable.derived}
+ *
+ * @internal
+ */
+function resetDerivedStrings() {
+    derivedGeneration++;
+}
 /**
  * values derived from the strings computed once per string id, see {@link StringTable.derived}
  */
@@ -266,6 +279,10 @@ class StringTable {
      * values derived from the strings, by slot and by id (see {@link derived})
      */
     derivedValues = [];
+    /**
+     * the {@link derivedGeneration} of {@link derivedValues}
+     */
+    derivedAt = derivedGeneration;
     /**
      * properties of the strings, by id (see {@link flag})
      */
@@ -558,6 +575,10 @@ class StringTable {
      * @param compute computes the value from the string id
      */
     derived(id, slot, compute) {
+        if (this.derivedAt !== derivedGeneration) {
+            this.derivedValues = [];
+            this.derivedAt = derivedGeneration;
+        }
         let values = this.derivedValues[slot];
         if (values === undefined) {
             values = this.derivedValues[slot] = new Map();
@@ -1070,4 +1091,4 @@ class StringTable {
     }
 }
 
-export { StringBuilder, StringDerived, StringFlag, StringSource, StringTable };
+export { StringBuilder, StringDerived, StringFlag, StringSource, StringTable, resetDerivedStrings };

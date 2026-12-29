@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 import { Readable } from 'node:stream';
@@ -18,7 +18,7 @@ import { Buffer } from 'node:buffer';
 import { ModuleScopeEnumOptions } from './ast/types.js';
 export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, WalkerEvent, WalkerOptionEnum } from './ast/types.js';
 import { createParseInfo, Tokenizer } from './parser/tokenize.js';
-import { setStreamSize, responseSize, isCssInput } from './parser/input.js';
+import { DEFAULT_USER_AGENT, checkContentType, setStreamSize, responseSize, isCssInput } from './parser/input.js';
 import { resolve, matchUrl, dirname } from './fs/resolve.js';
 import { ResponseType } from './types.js';
 import { resolve as resolve$1 } from 'node:path';
@@ -36,6 +36,12 @@ export { MediaFeatureType, ValidationSyntaxGroupEnum, ValidationTokenEnum } from
 export { LOC, hdrColorTypes, hdrConversionColorType } from './syntax/constants.js';
 export { FeatureWalkMode } from './ast/features/type.js';
 export { parseSyntax } from './validation/parser/parse.js';
+export { isType, matchSyntax } from './matcher/match.js';
+export { matchDeclaration } from './matcher/declaration.js';
+export { matchAtRule, matchSelector } from './matcher/rule.js';
+export { validateSyntax } from './matcher/validate.js';
+export { addUserSyntax, clearUserSyntax, removeUserSyntax, setUserSyntax } from './matcher/user.js';
+export { defineMediaFeature, removeMediaFeature } from './matcher/media.js';
 export { version } from './version.js';
 
 // the rendered css is encoded with the node.js Buffer: faster than TextEncoder.encodeInto()
@@ -45,7 +51,10 @@ useNativeBuffer(Buffer);
  * @param url
  * @param currentDirectory
  * @param responseType
- * @throws Error file not found
+ * @param userAgent the user agent of the request of a url, the user agent of the latest release of Firefox by
+ * default (`DEFAULT_USER_AGENT`)
+ * @throws Error file not found, or a url whose content type is not `text/css` or `text/plain` (`application/json` for
+ * `ResponseType.JSON`)
  *
  * ```ts
  * import {load, ResponseType} from '@tbela99/css-parser';
@@ -54,16 +63,17 @@ useNativeBuffer(Buffer);
  * const result = await load(file, '.', ResponseType.ArrayBuffer) as ArrayBuffer;
  * ```
  */
-async function load(url, currentDirectory = ".", responseType = false) {
+async function load(url, currentDirectory = ".", responseType = false, userAgent = DEFAULT_USER_AGENT) {
     const resolved = typeof url === "string" ? resolve(url, currentDirectory) : url;
     if (typeof responseType === "boolean") {
         responseType = responseType ? ResponseType.ReadableStream : ResponseType.Text;
     }
     if (matchUrl.test(resolved.absolute)) {
-        return fetch(resolved.absolute).then(async (response) => {
+        return fetch(resolved.absolute, { headers: { "user-agent": userAgent } }).then(async (response) => {
             if (!response.ok) {
                 throw new Error(`${response.status} ${response.statusText} ${response.url}`);
             }
+            checkContentType(response, responseType === ResponseType.JSON);
             if (responseType === ResponseType.ArrayBuffer) {
                 return response.arrayBuffer();
             }
@@ -181,6 +191,15 @@ function splitInputs(input, src) {
     return [input[0] ?? "", input.slice(1).map((stream) => ({ stream, src: src ?? "" }))];
 }
 /**
+ * the default loader of the imported files: {@link load} with the user agent of the options
+ * @param userAgent
+ */
+function defaultLoader(userAgent) {
+    return userAgent == null
+        ? load
+        : (url, currentDirectory, responseType) => load(url, currentDirectory, responseType, userAgent);
+}
+/**
  * load a file with the loader of the options
  * @param file
  * @param options
@@ -189,7 +208,7 @@ function loadFile(file, options) {
     return Promise.resolve(options.load != null
         ? options.load(file, "", options.asStream ?? false)
         : // the default loader loads the file as an ArrayBuffer: the preferred input of the tokenizer
-            load(file, "", options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer));
+            load(file, "", options.asStream ? ResponseType.ReadableStream : ResponseType.ArrayBuffer, options.userAgent ?? DEFAULT_USER_AGENT));
 }
 /**
  * register the parser of {@link AstArena.appendText} and {@link AstArena.appendFile}: the css is parsed with the
@@ -327,7 +346,8 @@ function transformSync(...args) {
  * Parse CSS
  * @param args
  *
- * @throws Error file not found
+ * @throws Error file not found, or a url whose content type is not `text/css` or `text/plain` (`application/json` for
+ * `ResponseType.JSON`)
  *
  * Parsing a string
  *
@@ -416,7 +436,7 @@ async function parseStream(stream, options) {
     options.sourcesMap ??= new Map();
     Object.assign(options, {
         // a custom loader is used to load the imported files
-        load: options.load ?? load,
+        load: options.load ?? defaultLoader(options.userAgent),
         resolve,
         dirname,
         cwd: options.cwd ?? cwd(),
@@ -560,4 +580,4 @@ async function bundle(input, options = {}) {
         : transform({ ...args, resolveImport });
 }
 
-export { ModuleScopeEnumOptions, RenderResult, ResponseType, TransformResult, bundle, dirname, load, parse, parseSync, render, resolve, transform, transformSync };
+export { DEFAULT_USER_AGENT, ModuleScopeEnumOptions, RenderResult, ResponseType, TransformResult, bundle, dirname, load, parse, parseSync, render, resolve, transform, transformSync };

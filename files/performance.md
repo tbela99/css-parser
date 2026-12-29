@@ -1,6 +1,6 @@
 ---
 title: Performance
-description: "CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, walkers and visitors, and benchmarks against lightningcss and esbuild."
+description: "CSS-Parser performance: the TypeScript, N-API and WebAssembly builds, minification versus speed, large files, walkers and visitors, and benchmarks against lightningcss and esbuild."
 group: Documents
 category: Guides
 ---
@@ -92,9 +92,42 @@ median times and of the output sizes:
 - With `fastMode`, the N-API build is about as fast as lightningcss (within 3%), and its output is 4.2% smaller. It is
   8.7% smaller than the output of esbuild.
 
+## Large files
+
+`npm run large` in the [benchmark](https://github.com/tbela99/css-parser/tree/v2.8.0/benchmark) folder measures
+`transformSync()` on two large stylesheets: `larger.css.txt` (23.5 MB, already minified, 389,000 nodes and 4.2 million
+tokens) and `full.css.txt` (3.2 MB). The times are medians, the ratios compare with the TypeScript library.
+
+| File | N-API | WebAssembly | TypeScript |
+|------|------:|------------:|-----------:|
+| larger.css.txt | 1,237 ms (1.7x) | 1,612 ms (1.3x) | 2,088 ms |
+| larger.css.txt, `fastMode` | 508 ms (2.3x) | 647 ms (1.8x) | 1,149 ms |
+| full.css.txt | 116 ms (2.3x) | 144 ms (1.8x) | 262 ms |
+| full.css.txt, `fastMode` | 59 ms (2.3x) | 71 ms (1.9x) | 135 ms |
+
+The output of the three builds is identical:
+
+| File | Size | Default settings | `fastMode` |
+|------|-----:|-----------------:|-----------:|
+| larger.css.txt | 23,550,944 bytes | 8,925,107 bytes (-62.1%) | 23,358,905 bytes (-0.8%) |
+| full.css.txt | 3,249,629 bytes | 2,793,253 bytes (-14.0%) | 2,873,578 bytes (-11.6%) |
+
+`fastMode` halves the time. `larger.css.txt` is already minified: its reduction comes from the minification of the
+ast (merged and duplicate rules), which `fastMode` does not do.
+
+For large files:
+
+- prefer the N-API build, then the WebAssembly build
+- pass the css as UTF-8 bytes (a `Uint8Array` or a `Buffer`): the bytes are tokenized without copy or decoding
+- with the N-API and WebAssembly builds, call `result.arena.dispose()` once the result is read, or declare the result
+  with `using`: the memory of the arena is released at once instead of when the garbage collector runs, see
+  [Arena memory](./arena.md#disposing-an-arena-n-api-and-webassembly)
+- the results of all the builds are on the
+  [large files benchmark](https://tbela99.github.io/css-parser/benchmark/results/benchmark.html#large)
+
 ## Walkers, visitors and object views
 
-`npm run api` in the [benchmark](https://github.com/tbela99/css-parser/tree/v2.6.0/benchmark) folder measures the
+`npm run api` in the [benchmark](https://github.com/tbela99/css-parser/tree/v2.8.0/benchmark) folder measures the
 callbacks of the three builds with tailwind 2.0.4 (3.6 MB, 94,000 nodes). The times are medians.
 
 The walkers of the Rust builds read the columns of the arena in JavaScript: Rust is not called for every node. The

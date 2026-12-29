@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 /**
@@ -13,7 +13,7 @@
  */
 function memoize(fn) {
     const buckets = new Map();
-    return function (...args) {
+    const memoized = function (...args) {
         const n = args.length;
         let bucket = buckets.get(n);
         if (bucket == null) {
@@ -48,6 +48,11 @@ function memoize(fn) {
         }
         return value;
     };
+    /**
+     * forget the results
+     */
+    memoized.clear = () => buckets.clear();
+    return memoized;
 }
 
 export { memoize };

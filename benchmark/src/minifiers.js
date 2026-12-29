@@ -69,7 +69,7 @@ const versions = {
     esbuild: pkgVersion("esbuild", "esbuild/package.json"),
     lightningcss: pkgVersion("lightningcss", "lightningcss/package.json"),
     "yuku-css": pkgVersion("yuku-css", "yuku-css/package.json"),
-    "stacksjs-ts-css": pkgVersion("stacksjs-ts-css", "@stacksjs/ts-css/package.json"),
+    "stacksjs/ts-css": pkgVersion("stacksjs/ts-css", "@stacksjs/ts-css/package.json"),
     "css-parser": pkgVersion("css-parser", "@tbela99/css-parser/package.json"),
     "css-parser-dev": pkgVersion("css-parser-dev", "@tbela99/css-parser/package.json"),
     "css-parser-napi": pkgVersion("css-parser-napi", "@tbela99/rust-css-parser-napi/package.json"),
@@ -146,9 +146,9 @@ export const minifiers = [
         minify: (css) => tbelaDevNApiTransform({ input: Buffer.from(css) }).code,
     },
     {
-        id: "stacksjs-ts-css",
-        url: versions["stacksjs-ts-css"].url,
-        label: `@stacksjs/ts-css - ${versions["stacksjs-ts-css"].version}`,
+        id: "stacksjs/ts-css",
+        url: versions["stacksjs/ts-css"].url,
+        label: `@stacksjs/ts-css - ${versions["stacksjs/ts-css"].version}`,
         minify: (css) => minify(css).css,
     },
     {

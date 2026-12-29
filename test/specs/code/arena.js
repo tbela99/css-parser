@@ -479,10 +479,15 @@ h1 { font-size: 2em }
             const errors = [];
             const arena = new AstArena();
 
+            // the end of the input closes the function
             parseString(arena, "a(", { parseColor: true }, errors);
-            expect(errors.map((error) => error.message)).deep.equals(["Unbalanced token. Expecting )'"]);
+            expect(errors).deep.equals([]);
 
-            parseString("a(", null, errors);
+            // strict: the input is not patched
+            parseString(arena, "a(", { parseColor: true, strict: true }, errors);
+            expect(errors.map((error) => error.message)).deep.equals(["Unbalanced token. Expecting ')'"]);
+
+            parseString("a(", { strict: true }, errors);
             expect(errors.length).equals(2);
         });
 

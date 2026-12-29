@@ -26,7 +26,7 @@ export declare interface ValidationSyntaxNode {
     /**
      * descriptors
      */
-    descriptors?: Record<string, Record<string, string>>;
+    descriptors?: Record<string, string>;
 }
 
 /**
@@ -94,6 +94,29 @@ export declare type ValidationConfiguration = Record<
     ValidationSyntaxGroupEnum,
     ValidationSyntaxNode | Record<string, string[]> | Record<string, ValidationMediaFeature>
 >;
+
+/**
+ * an entry of the trace of a validation, see `Features.TRACE_VALIDATION` and `arena.getTrace()`: a syntax that matched
+ * tokens of a declaration value
+ */
+export interface ValidationTraceEntry {
+    /**
+     * the syntax: `<'border'>` for a property, `<color>` or `<line-width>` for a type, `<rgb()>` for a function
+     */
+    syntax: string;
+    /**
+     * the depth of the syntax: 0 for the syntax of the declaration, 1 for the syntaxes it contains, ...
+     */
+    depth: number;
+    /**
+     * the first token matched by the syntax
+     */
+    start: Token;
+    /**
+     * the last token matched by the syntax: the arguments of a function token are matched with it
+     */
+    end: Token;
+}
 
 /**
  * Validation result

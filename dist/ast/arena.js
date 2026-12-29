@@ -2,9 +2,10 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
+import { resolveTrace } from '../validation/trace.js';
 import { EnumToken, EnumAstNodeStatus, ColorType } from './types.js';
 import { NodeWalker, ValueWalker } from './walk.js';
 import { ARENAID, ARENA, isNodeObjectType, AstArenaNode } from './arena-node.js';
@@ -330,6 +331,12 @@ class Arena {
      */
     errors = new Map();
     /**
+     * the validation traces of the declarations, null when no declaration was traced (see `Features.TRACE_VALIDATION`).
+     * the declarations that have the same value share their trace: its tokens are referenced by position, see
+     * {@link getTrace}
+     */
+    traces = null;
+    /**
      * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
      * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
      * removed from the map again when it is recycled
@@ -339,6 +346,13 @@ class Arena {
      * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
      */
     freeList = 0;
+    /**
+     * the fingerprints of the declarations while the visitors of a parse run, see `snapshotDeclarations()`: a
+     * declaration that is recycled is removed from them
+     *
+     * @internal
+     */
+    declarationSnapshot = null;
     /**
      * number of nodes the columns can hold: the length of the columns. the length of a typed array is a getter,
      * allocate() reads the capacity of the arena for each node
@@ -477,6 +491,13 @@ class Arena {
         if (id < this.errorMarks.length && this.errorMarks[id] !== 0) {
             this.errorMarks[id] = 0;
             this.errors.delete(id);
+        }
+        if (this.traces !== null) {
+            this.traces.delete(id);
+        }
+        // the node that reuses the id is a new node: it is not a declaration that a visitor altered
+        for (let snapshot = this.declarationSnapshot; snapshot !== null; snapshot = snapshot.previous) {
+            snapshot.fingerprints.delete(id);
         }
         this.nextSibling[id] = this.freeList;
         this.freeList = id;
@@ -2113,6 +2134,16 @@ class Arena {
                 }
             }
         }
+        if (this.traces !== null) {
+            const traces = new Map();
+            // the tokens are referenced by position: only the declaration is renumbered
+            for (const [id, trace] of this.traces) {
+                if (mapping[id] !== 0) {
+                    traces.set(mapping[id], trace);
+                }
+            }
+            this.traces = traces;
+        }
         this.setColumns(columns);
         this.errors = nodeErrors;
         this.markAllErrors();
@@ -2236,6 +2267,78 @@ class Arena {
         return this.errors.get(id) ?? null;
     }
     /**
+     * Set the validation trace of a declaration, see {@link getTrace}. null removes it
+     *
+     * @param id the declaration
+     * @param trace the syntaxes that matched the tokens of its value, shared with the declarations that have the same
+     * value
+     *
+     * @internal
+     */
+    setTrace(id, trace) {
+        if (trace == null) {
+            this.traces?.delete(id);
+        }
+        else {
+            (this.traces ??= new Map()).set(id, trace);
+        }
+    }
+    /**
+     * The validation trace of a declaration or of a token of a declaration value: the syntaxes that matched its tokens,
+     * from the syntax of the declaration to the innermost syntax, in the order they were matched.
+     *
+     * the trace is captured when the css is parsed with `validation` and `Features.TRACE_VALIDATION`. a substitution
+     * function (`var()`, `env()`, `attr()`, `--name()`) is an entry: `<var()>`, under the syntax it stands for when it
+     * stands for one value (`border: 1px solid var(--c)`: `<color>`), under the syntax of the declaration otherwise. the
+     * arguments of a function that no syntax matched (`calc()`, ...) are not traced: a token of the arguments has the
+     * entries of the function.
+     *
+     * it is null when the css was parsed without the trace, for a node that is not a declaration or a token of a
+     * declaration value, for a custom property, for a declaration whose value is invalid, and when the tokens of the
+     * value were changed after the parse. a visitor that changes a declaration removes its trace: `validateSyntax()`
+     * validates it and traces it again
+     *
+     * ```ts
+     * import {parse, Features} from '@tbela99/css-parser';
+     *
+     * const css = `
+     * .a {
+     *     border: 1px solid red;
+     * }`;
+     *
+     * const {arena, ast} = await parse(css, {
+     *     validation: true,
+     *     minify: false,
+     *     features: Features.DEFAULT | Features.TRACE_VALIDATION,
+     * });
+     * const declaration = arena.firstChild[arena.firstChild[ast]];
+     *
+     * // every syntax: [{syntax: "<'border'>", depth: 0, ...}, {syntax: '<line-width>', depth: 1, ...}, ...]
+     * console.log(arena.getTrace(declaration));
+     *
+     * // the syntaxes that matched `red`: <'border'>, <color>
+     * const red = arena.lastToken[declaration];
+     * console.log(arena.getTrace(red)?.map((entry) => entry.syntax));
+     * ```
+     *
+     * @param id a declaration, or a token of its value
+     */
+    getTrace(id) {
+        if (this.traces === null || id <= 0 || id > this.current) {
+            return null;
+        }
+        // the declaration of a token
+        let declaration = id;
+        while (declaration !== 0 && this.dataTypes[declaration] !== EnumToken.DeclarationNodeType) {
+            declaration = this.parents[declaration];
+        }
+        const trace = this.traces.get(declaration);
+        // the trace is resolved with the tokens of the declaration: null if they changed after the parse
+        return trace === undefined
+            ? null
+            : resolveTrace(this, this.tokens(declaration), trace, declaration === id ? null : id);
+    }
+    /**
      * number of children
      * @param id
      */
@@ -2257,6 +2360,7 @@ class Arena {
             current: this.current,
             strings: this.stringTable.export(),
             errors: [...this.errors.entries()],
+            ...(this.traces === null ? {} : { traces: [...this.traces.entries()] }),
         };
     }
     /**
@@ -2293,6 +2397,7 @@ class Arena {
         this.nodeIdentity = {};
         this.stringTable.import(properties.strings);
         this.errors = new Map(properties.errors);
+        this.traces = properties.traces == null ? null : new Map(properties.traces);
         this.markAllErrors();
     }
     /**

@@ -78,7 +78,7 @@ console.debug(result.code);
 
 ## Lenient validation
 
-The [lenient](../docs/interfaces/node.ParserOptions.html#lenient) option controls the handling of the unknown declarations and at-rules: the properties, the at-rule descriptors and the at-rules that have no syntax definition. It applies whatever the value of `validation`:
+The [lenient](../docs/interfaces/node.ParserOptions.html#lenient) option controls the handling of the unknown declarations and at-rules: the declarations of the rules, the at-rule descriptors and the at-rules that have no syntax definition. It applies whatever the value of `validation`:
 
 - `true` (default) — The unknown nodes are preserved (`foo: #333`, `@unknown {}`, the rules in the block of an unknown at-rule), they are marked `EnumAstNodeStatus.Unknown`. An unknown at-rule is reported with the action `ignore`.
 - `false` — The unknown nodes are rejected, an error is reported with the action `drop`.
@@ -96,6 +96,24 @@ console.debug((await transform(css)).code);
 console.debug((await transform(css, {lenient: false})).code);
 // .a{color:red}
 ```
+
+## Strict parsing
+
+By default, the parser follows the error recovery rules of CSS: the end of the input closes the functions, the parentheses, the brackets, the blocks, the rules and the at-rules that are still open. With `strict: true`, the input is not patched: a statement or a node that is still open at the end of the input is dropped, and an `unexpected end of input` error is reported.
+
+```ts
+import {transform} from "@tbela99/css-parser";
+
+const css = `.a { color: rgb(1 2 3`;
+
+console.debug((await transform(css)).code);
+// .a{color:#010203}
+
+console.debug((await transform(css, {strict: true})).code);
+// (empty)
+```
+
+The syntax matcher functions accept the same `strict` argument, see [the syntax matcher](./syntax.md#strict-matching).
 
 ## Validation errors
 
@@ -232,7 +250,7 @@ By default, nodes with any of the following states are discarded unless their st
 - `EnumAstNodeStatus.Unparsed`
 - `EnumAstNodeStatus.Malformed`
 
-A declaration that does not match the syntax of its property is `EnumAstNodeStatus.Invalid` when `validation` is `true` and `lenient` is `false`, `EnumAstNodeStatus.ValidationFailed` otherwise.
+A declaration that does not match its syntax is `EnumAstNodeStatus.Invalid` when `validation` is `true` and `lenient` is `false`, `EnumAstNodeStatus.ValidationFailed` otherwise.
 
 In the example below, the node's validation state is changed from `EnumAstNodeStatus.Invalid` to `EnumAstNodeStatus.ValidationFailed`, causing the node to be preserved in the output instead of being discarded.
 
@@ -277,6 +295,11 @@ const result = transformSync(css, options);
 console.debug(result.code);
 ```
 
+## Syntax matcher
+
+To validate a value without parsing a stylesheet, to trace which syntaxes matched a declaration, or to add your own
+syntaxes, see the [syntax matcher](./syntax.md).
+
 ## Syntax definitions
 
 The syntaxes are generated from the consolidated CSS definitions of the W3C specifications
@@ -292,4 +315,4 @@ The fixes of the specification syntaxes are maintained in `scripts/local-patch.j
   the references to the other syntaxes are resolved when they are computed
 
 ------
-[← Architecture](./architecture.md) | [CSS Module →](./css-module.md)
+[← Architecture](./architecture.md) | [Syntax Matcher →](./syntax.md)

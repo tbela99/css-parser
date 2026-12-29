@@ -2,11 +2,11 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 import { EnumToken } from '../ast/types.js';
-import { getSyntaxConfig, getParsedSyntax } from './config.js';
+import { getSyntaxConfig, getParsedSyntax, userSyntaxCount, userTypeSyntax, userSyntax } from './config.js';
 import { ValidationTokenEnum, ValidationSyntaxGroupEnum } from './parser/typedef.js';
 import { tokensfuncDefMap, isFunctionDefType, isFunctionType, funcLike } from '../syntax/constants.js';
 import { equalsIgnoreCase, lowercase } from '../parser/utils/text.js';
@@ -14,7 +14,7 @@ import { equalsIgnoreCase, lowercase } from '../parser/utils/text.js';
 /**
  * the syntaxes that may match no token, see {@link isNullable}
  */
-const nullableSyntaxes = new WeakMap();
+let nullableSyntaxes = new WeakMap();
 /**
  * true if the syntax may match no token: `<a>?`, `<a>*`, `[ <a>? <b>? ]`, `[ [ and <a> ]* | [ or <a> ]* ]`
  * @param syntax
@@ -189,11 +189,11 @@ const anyToken = Object.freeze({
 /**
  * first token sets of the syntax tokens
  */
-const tokenSets = new WeakMap();
+let tokenSets = new WeakMap();
 /**
  * first token sets of the syntax sequences
  */
-const sequenceSets = new WeakMap();
+let sequenceSets = new WeakMap();
 /**
  * the sequences whose set is being computed: a cyclic reference accepts any token
  */
@@ -353,11 +353,20 @@ function firstOf(syntax) {
                 nullable &&= first.nullable;
             }
             break;
-        case ValidationTokenEnum.DeclarationType:
-            first = firstOfSequence(getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, syntax.val));
+        case ValidationTokenEnum.DeclarationType: {
+            const definition = getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, syntax.val);
+            first = firstOfSequence(definition);
             merge(set, first);
             nullable = first.nullable;
+            // the user syntax of the property, see addUserSyntax()
+            const user = userSyntaxCount === 0 ? null : userSyntax(definition);
+            if (user !== null) {
+                first = firstOfSequence(user);
+                merge(set, first);
+                nullable ||= first.nullable;
+            }
             break;
+        }
         case ValidationTokenEnum.PropertyType: {
             const name = syntax.val;
             if (builtinTypes.has(name)) {
@@ -376,6 +385,13 @@ function firstOf(syntax) {
                 first = firstOfSequence(getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, name));
                 merge(set, first);
                 nullable = first.nullable;
+            }
+            // the user syntax of the type, see addUserSyntax()
+            const user = userSyntaxCount === 0 ? null : userTypeSyntax(name);
+            if (user !== null) {
+                first = firstOfSequence(user);
+                merge(set, first);
+                nullable ||= first.nullable;
             }
             break;
         }
@@ -540,7 +556,7 @@ class AlternativeIndex {
  * the indexes of the alternatives, by list of alternatives (`ValidationPipeToken.chi`: the lists are shared by the
  * copies of the syntax tokens)
  */
-const alternativeIndexes = new WeakMap();
+let alternativeIndexes = new WeakMap();
 /**
  * the alternatives of a syntax (`<a> | <b> | <c>`) that may match the first token of a value, in order. the other
  * alternatives cannot match the value. null when all the alternatives may match
@@ -581,5 +597,16 @@ function mayStartWith(arena, syntaxes, token) {
     const typ = arena.dataTypes[token];
     return matchesAnySyntax(arena, token, typ) || accepts(set, typ, tokenName(arena, token, typ));
 }
+/**
+ * forget the first sets: the syntaxes changed (see `addUserSyntax()`)
+ *
+ * @internal
+ */
+function resetFirstSets() {
+    nullableSyntaxes = new WeakMap();
+    tokenSets = new WeakMap();
+    sequenceSets = new WeakMap();
+    alternativeIndexes = new WeakMap();
+}
 
-export { isNullable, matchingAlternatives, mayStartWith };
+export { isNullable, matchingAlternatives, mayStartWith, resetFirstSets };

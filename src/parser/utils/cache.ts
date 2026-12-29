@@ -7,7 +7,7 @@
 export function memoize(fn: Function) {
     const buckets = new Map<number, Map<any, any>>();
 
-    return function (...args: any[]) {
+    const memoized = function (...args: any[]) {
         const n = args.length;
         let bucket = buckets.get(n);
 
@@ -53,4 +53,11 @@ export function memoize(fn: Function) {
 
         return value;
     };
+
+    /**
+     * forget the results
+     */
+    memoized.clear = (): void => buckets.clear();
+
+    return memoized;
 }

@@ -34,6 +34,14 @@ const minifiers = {
     ts: { label: "TypeScript", build: true },
     napi: { label: "Rust, N-API", build: true },
     wasm: { label: "Rust, WebAssembly", build: true },
+    // "css-tree": {
+    //     label: () => `css-tree ${version("css-tree")}`,
+    //     async load() {
+    //         const { parse, generate } = await import("css-tree");
+
+    //         return { default: (css) => generate(parse(css)) };
+    //     },
+    // },
     // "yuku-css": {
     //     label: () => `yuku-css ${version("yuku-css")}`,
     //     async load() {
@@ -63,6 +71,16 @@ const minifiers = {
     //         };
     //     },
     // },
+    'stacksjs/ts-css': {
+        label: () => `stacksjs/ts-css ${version("@stacksjs/ts-css")}`,
+        async load() {
+            const { minify } = await import("@stacksjs/ts-css");
+
+            return {
+                default: (css) => minify(css).css.length,
+            };
+        },
+    },
 };
 
 // the cases of a build of the library: the arena is released after each call, the memory of the WebAssembly module is

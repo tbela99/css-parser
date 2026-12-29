@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 import { keepsZeroUnit } from '../parser/declaration/remap.js';
@@ -578,7 +578,8 @@ function updateSourceMap(arena, node, options, cache, sourcemaps, offset) {
             source.text != null &&
             (arena.dataTypes[node] === EnumToken.AtRuleNodeType ||
                 arena.dataTypes[node] === EnumToken.KeyframesAtRuleNodeType) &&
-            (typeof source.text === "string" ? source.text.charCodeAt(start - 1) : source.text.bytes[start - 1]) === 0x40) {
+            (typeof source.text === "string" ? source.text.charCodeAt(start - 1) : source.text.bytes[start - 1]) ===
+                0x40) {
             start--;
         }
         // inlined: source.getOffsets(start)
@@ -634,16 +635,6 @@ function updateSourceMap(arena, node, options, cache, sourcemaps, offset) {
             }
         }
         else {
-            // if (sourceFileName != null && options.output != null && !sourceFileName.startsWith("data:")) {
-            //     if (cache[sourceFileName] == null) {
-            //         const absolute = options.resolve!(dirname(options.output as string), options.cwd as string)
-            //             .absolute as string;
-            //         const absoluteSourceFileName = options.resolve!(sourceFileName, options.cwd as string)
-            //             .absolute as string;
-            //         cache[sourceFileName] = options.resolve!(absoluteSourceFileName, absolute).relative as string;
-            //     }
-            //     sourceFileName = cache[sourceFileName] as string;
-            // }
             addSource(sourcemaps, srcId);
             sourcemaps.maps.push([offset, srcId, offsets[0], offsets[1]]);
         }
@@ -985,9 +976,7 @@ function renderAstNode(arena, data, options, sourcemaps, errors, reducer, cache,
                 //         color: red;
                 //     }
                 // }
-                if (sourcemaps !== null &&
-                    nodeType === EnumToken.DeclarationNodeType &&
-                    recordDeclarationSourceMap) {
+                if (sourcemaps !== null && nodeType === EnumToken.DeclarationNodeType && recordDeclarationSourceMap) {
                     updateSourceMap(arena, node, options, cache, sourcemaps, writer.codeLength);
                 }
                 writer.write(str);
@@ -1247,7 +1236,14 @@ function renderDeclarationString(arena, node, options, cache, reducer) {
  * the keywords that a font family name made of identifiers cannot contain: the css-wide keywords and `default`, the
  * quotes of `"inherit Foo"` are kept
  */
-const reservedFontFamilyWords = new Set(["default", "inherit", "initial", "revert", "revert-layer", "unset"]);
+const reservedFontFamilyWords = new Set([
+    "default",
+    "inherit",
+    "initial",
+    "revert",
+    "revert-layer",
+    "unset",
+]);
 /**
  * the generic families: a font family name that is a generic family is quoted, `"serif"` is not `serif`
  */
@@ -1423,9 +1419,7 @@ function nodeSize(arena, data, options, reducer, cache, level) {
         case EnumToken.DeclarationNodeType: {
             const value = declarationValue(arena, data, options, cache, reducer);
             // the converted copy of a declaration that contains an hdr color is rendered before it
-            const fallback = arena.flags[data] & EnumAstNodeStatus.HdrColor
-                ? renderHdrFallback(arena, data, options, cache)
-                : null;
+            const fallback = arena.flags[data] & EnumAstNodeStatus.HdrColor ? renderHdrFallback(arena, data, options, cache) : null;
             return (((fallback == null ? 0 : fallback.length + 1 + newLine.length + indentLength) +
                 arena.stringLength(arena.name[data]) +
                 1 +
@@ -2230,10 +2224,7 @@ function renderToken(arena, token, options, cache, reducer, errors) {
                 // `light-dark(red, #f00)` is `red`, `light-dark(url(a.png), url('a.png'))` is `url(a.png)`,
                 // `light-dark(var(--a), var(--a))` is `var(--a)`. the values are not minified in the conditions of
                 // `@supports` and `supports()`: `light-dark()` is kept
-                if (isLightDark &&
-                    replaceable &&
-                    values.length === 2 &&
-                    values[0] === values[1]) {
+                if (isLightDark && replaceable && values.length === 2 && values[0] === values[1]) {
                     return values[0];
                 }
                 return arena.resolveString(arena.stringValue[token]) + "(" + result + ")";

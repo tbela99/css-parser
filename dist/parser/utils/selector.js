@@ -2,7 +2,7 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 import { EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
@@ -10,7 +10,7 @@ import { StringBuilder } from '../../ast/strings.js';
 import { renderValue } from '../../printer/render.js';
 import { pseudoElements, isFunctionDefType, tokensfuncDefMap, combinators, pseudoAliasMap } from '../../syntax/constants.js';
 import { isHash, isIdent } from '../../syntax/syntax.js';
-import { getParsedSyntax, getAtRuleSyntax, getSyntaxConfig } from '../../validation/config.js';
+import { getParsedSyntax, getAtRuleSyntax, isUserDefined, getSyntaxConfig } from '../../validation/config.js';
 import { matchAllSyntaxes, createValidationContext, trimArray, matchSimpleSelector, matchSelectorSyntax, selectorFunctionSyntax } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from '../../validation/parser/typedef.js';
 import { splitTokenList } from '../../validation/utils/list.js';
@@ -661,7 +661,7 @@ const KNOWN_PSEUDO_FUNCTION = 2;
 function isKnownPseudo(name) {
     const key = lowercase(name);
     const selectors = getSyntaxConfig().selectors;
-    if (selectors[key] != null || key in pseudoAliasMap) {
+    if (selectors[key] != null || key in pseudoAliasMap || isUserDefined(ValidationSyntaxGroupEnum.Selectors, key)) {
         return true;
     }
     // the vendor prefixed pseudo of a known pseudo: `::-moz-selection`

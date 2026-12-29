@@ -2,20 +2,47 @@
 	CSS parser, minifier and validator for node, deno, bun and the browser
 
 	Author(s): Thierry Bela
-	Version: 2.7.0
+	Version: 2.8.0
 	License: MIT
  */
 import config from '../data/validation.json.js';
 import { trimSyntaxArray, parseSyntax } from './parser/parse.js';
-import { ValidationTokenEnum, ValidationSyntaxGroupEnum } from './parser/typedef.js';
+import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from './parser/typedef.js';
 import { memoize } from '../parser/utils/cache.js';
+import { builtinTypes } from './compiled/builtins.js';
 import { equalsIgnoreCase } from '../parser/utils/text.js';
 
 /**
  * parsed syntaxes, by syntax node: the names that share a definition (`-webkit-transform` and `transform`, the aliases)
  * share the parsed syntax, and the validations cached by syntax (see `matchDeclarationSyntax()`)
  */
-const parsedSyntaxes = new WeakMap();
+let parsedSyntaxes = new WeakMap();
+/**
+ * the user syntaxes of the names that are not defined, by group and by name (see {@link addUserSyntaxes}): they are
+ * found like the definitions. an at-rule that is defined and gets user descriptors has a user node too: the definition
+ * with the user descriptors that are not defined
+ */
+const userNodes = new Map();
+/**
+ * the user syntaxes of the definitions, by definition node: a definition is matched first, its user syntaxes are
+ * matched when it does not match (see {@link userSyntax})
+ */
+const userExtensions = new Map();
+/**
+ * the parsed user syntaxes of the definitions, by definition node, see {@link userSyntax}
+ */
+let parsedExtensions = new WeakMap();
+/**
+ * the user nodes, see {@link userNodes}
+ */
+let userNodeSet = new WeakSet();
+/**
+ * the number of user syntaxes: 0 unless `addUserSyntax()` was called. the code that matches the user syntaxes reads it
+ * first, the validation does not change otherwise
+ *
+ * @internal
+ */
+let userSyntaxCount = 0;
 Object.freeze(config);
 /**
  * the css syntaxes (`validation.json`)
@@ -35,6 +62,27 @@ function getSyntaxConfig() {
  * @param key
  */
 function lookupNode(group, key) {
+    if (userSyntaxCount > 0) {
+        const node = userNodes.get(group)?.get(key);
+        if (node !== undefined) {
+            return node;
+        }
+    }
+    const definition = lookupDefinition(group, key);
+    if (definition !== null || userSyntaxCount === 0) {
+        return definition;
+    }
+    // a user type is found like a type: in the syntaxes group, then in the types group
+    return group === ValidationSyntaxGroupEnum.Syntaxes
+        ? (userNodes.get(ValidationSyntaxGroupEnum.Types)?.get(key) ?? null)
+        : null;
+}
+/**
+ * find a syntax definition of validation.json in a group, see {@link lookupNode}
+ * @param group
+ * @param key
+ */
+function lookupDefinition(group, key) {
     const groups = config;
     if (groups[group]?.[key] != null) {
         let node = groups[group][key];
@@ -55,13 +103,14 @@ function lookupNode(group, key) {
     return null;
 }
 /**
- * true if a type or a function syntax is defined
+ * true if a type or a function syntax is defined: in the validation data, by a user syntax, or in the code of the
+ * validation (see `builtinTypes`, compiled/builtins.ts)
  * @param key the type name without the angle brackets, or the function name followed by `()`
  */
 function hasSyntax(key) {
     let defined = definedSyntaxes.get(key);
     if (defined === undefined) {
-        defined = lookupNode(ValidationSyntaxGroupEnum.Syntaxes, key) != null;
+        defined = builtinTypes.has(key) || lookupNode(ValidationSyntaxGroupEnum.Syntaxes, key) != null;
         definedSyntaxes.set(key, defined);
     }
     return defined;
@@ -116,7 +165,7 @@ const getParsedSyntax = memoize((group, key) => {
 /**
  * the definition node of a parsed syntax, see {@link syntaxKey}
  */
-const syntaxNodes = new WeakMap();
+let syntaxNodes = new WeakMap();
 /**
  * the key of the definitions that are compiled (`group/name`, see scripts/compile-syntax.ts), by definition node
  */
@@ -145,6 +194,370 @@ function syntaxKey(syntaxes) {
         }
     }
     return nodeKeys.get(node) ?? null;
+}
+/**
+ * true if a name is defined in a group, without the user syntaxes: the vendor prefix of the name is not ignored
+ * @param group
+ * @param key
+ *
+ * @internal
+ */
+function isDefined(group, key) {
+    return (lookupDefinition(group, key) != null ||
+        (group === ValidationSyntaxGroupEnum.Syntaxes && lookupDefinition(ValidationSyntaxGroupEnum.Types, key) != null) ||
+        (group === ValidationSyntaxGroupEnum.Types && lookupDefinition(ValidationSyntaxGroupEnum.Syntaxes, key) != null));
+}
+/**
+ * the user syntaxes, in the order they were added: the user nodes, the extensions, the preludes and the descriptors are
+ * built from them (see {@link applyUserSyntaxes}). a user syntax is removed or replaced by building them again
+ */
+let userDefinitions = [];
+/**
+ * add user syntaxes. the definitions are never replaced:
+ *
+ * - a name that is not defined gets the user syntax: it is found like a definition
+ * - a declaration, a type, a function or a pseudo function that is defined keeps its definition. the user syntax is
+ *   matched when the definition does not match (see {@link userSyntax})
+ * - the prelude and the descriptors of an at-rule that is defined are augmented, the other descriptors are added
+ *
+ * a definition that is already added (the same group, the same name and the same syntax) is not added again. the
+ * parsed syntaxes are forgotten: the syntaxes that reference the names find the user syntaxes
+ * @param definitions checked by the caller (see `addUserSyntax()`)
+ * @returns the number of definitions that are added
+ *
+ * @internal
+ */
+function addUserSyntaxes(definitions) {
+    const added = [];
+    for (const definition of definitions) {
+        const key = definitionKey(definition);
+        if (!userDefinitions.some((user) => definitionKey(user) === key) && !added.some((user) => definitionKey(user) === key)) {
+            added.push(definition);
+        }
+    }
+    if (added.length > 0) {
+        userDefinitions = [...userDefinitions, ...added];
+        applyUserSyntaxes();
+    }
+    return added.length;
+}
+/**
+ * the identity of a user definition: its group, its name and its node, the keys of the objects in order. the types
+ * are found in the syntaxes group, see {@link sameGroup}
+ * @param definition
+ */
+function definitionKey(definition) {
+    const group = definition.group === ValidationSyntaxGroupEnum.Types && !definition.key.endsWith("()")
+        ? ValidationSyntaxGroupEnum.Syntaxes
+        : definition.group;
+    return JSON.stringify([group, definition.key, canonical(definition.node)]);
+}
+/**
+ * a value with the keys of its objects sorted, the null and undefined values dropped
+ * @param value
+ */
+function canonical(value) {
+    if (Array.isArray(value)) {
+        return value.map(canonical);
+    }
+    if (value != null && typeof value === "object") {
+        return Object.fromEntries(Object.entries(value)
+            .filter(([, entry]) => entry != null)
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([key, entry]) => [key, canonical(entry)]));
+    }
+    return value;
+}
+/**
+ * remove user syntaxes: the definitions are not changed
+ * @param names the user syntaxes that are removed, by group and by name. for an at-rule, `descriptors`: these user
+ * descriptors are removed, `prelude`: its user syntax is removed. all its user syntaxes are removed otherwise
+ * @returns the number of user syntaxes that were removed
+ *
+ * @internal
+ */
+function removeUserSyntaxes(names) {
+    let removed = 0;
+    const definitions = [];
+    for (const definition of userDefinitions) {
+        const name = names.find(({ group, key }) => key === definition.key && sameGroup(group, definition.group, key));
+        if (name === undefined) {
+            definitions.push(definition);
+            continue;
+        }
+        if (name.descriptors === undefined && name.prelude !== true) {
+            removed++;
+            continue;
+        }
+        // a part of an at-rule
+        const descriptors = { ...definition.node.descriptors };
+        let syntax = definition.node.syntax;
+        for (const descriptor of name.descriptors ?? []) {
+            if (descriptor in descriptors) {
+                delete descriptors[descriptor];
+                removed++;
+            }
+        }
+        if (name.prelude === true && syntax != null) {
+            syntax = undefined;
+            removed++;
+        }
+        if (syntax != null || Object.keys(descriptors).length > 0) {
+            definitions.push({ ...definition, node: { syntax, descriptors } });
+        }
+    }
+    if (removed > 0) {
+        userDefinitions = definitions;
+        applyUserSyntaxes();
+    }
+    return removed;
+}
+/**
+ * remove all the user syntaxes
+ * @returns the number of user syntaxes that were removed
+ *
+ * @internal
+ */
+function clearUserSyntaxes() {
+    const count = userDefinitions.length;
+    if (count > 0) {
+        userDefinitions = [];
+        applyUserSyntaxes();
+    }
+    return count;
+}
+/**
+ * true if two groups find the same name: the types are found in the syntaxes group, see {@link lookupNode}
+ * @param a
+ * @param b
+ * @param key
+ */
+function sameGroup(a, b, key) {
+    return (a === b ||
+        (!key.endsWith("()") &&
+            (a === ValidationSyntaxGroupEnum.Syntaxes || a === ValidationSyntaxGroupEnum.Types) &&
+            (b === ValidationSyntaxGroupEnum.Syntaxes || b === ValidationSyntaxGroupEnum.Types)));
+}
+/**
+ * build the user nodes, the extensions, the preludes and the descriptors from {@link userDefinitions}
+ */
+function applyUserSyntaxes() {
+    userNodes.clear();
+    userExtensions.clear();
+    userPreludes.clear();
+    userDescriptors.clear();
+    userNodeSet = new WeakSet();
+    userSyntaxCount = 0;
+    const definitions = userDefinitions;
+    for (const { group, key, node } of definitions) {
+        let nodes = userNodes.get(group);
+        if (nodes === undefined) {
+            nodes = new Map();
+            userNodes.set(group, nodes);
+        }
+        const previous = nodes.get(key);
+        const definition = lookupDefinition(group, key) ??
+            (group === ValidationSyntaxGroupEnum.Syntaxes ? lookupDefinition(ValidationSyntaxGroupEnum.Types, key) : null) ??
+            (group === ValidationSyntaxGroupEnum.Types ? lookupDefinition(ValidationSyntaxGroupEnum.Syntaxes, key) : null);
+        if (group === ValidationSyntaxGroupEnum.AtRules) {
+            addUserAtRule(nodes, key, node, previous, definition);
+        }
+        else if (definition !== null) {
+            userExtensions.set(definition, [...(userExtensions.get(definition) ?? []), node.syntax]);
+        }
+        else {
+            // a name added again gets another alternative
+            const added = {
+                ...node,
+                syntax: previous === undefined ? node.syntax : `[ ${previous.syntax} ] | [ ${node.syntax} ]`,
+            };
+            userNodeSet.add(added);
+            nodes.set(key, added);
+        }
+        userSyntaxCount++;
+    }
+    resetParsedSyntaxes();
+}
+/**
+ * add a user at-rule, see {@link addUserSyntaxes}. an at-rule that is not defined gets the user syntax and the user
+ * descriptors. an at-rule that is defined keeps its syntax and its descriptors: the user prelude (see
+ * {@link userAtRulePreludes}) and the user syntaxes of its descriptors are matched when they do not match, the
+ * descriptors that it does not define are added
+ * @param nodes the user at-rules
+ * @param key
+ * @param node the user syntax and descriptors
+ * @param previous the user at-rule
+ * @param definition the definition of the at-rule
+ */
+function addUserAtRule(nodes, key, node, previous, definition) {
+    const descriptors = { ...previous?.descriptors };
+    let syntax = previous?.syntax ?? definition?.syntax;
+    // the syntax of an at-rule that has one (a definition, or a user at-rule added again) is matched first: the user
+    // prelude is matched when it does not match
+    if (node.syntax != null) {
+        if (syntax == null) {
+            syntax = node.syntax;
+        }
+        else {
+            userPreludes.set(key, [...(userPreludes.get(key) ?? []), node.syntax]);
+        }
+    }
+    for (const [name, value] of Object.entries(node.descriptors ?? {})) {
+        if (definition?.descriptors?.[name] != null || descriptors[name] != null) {
+            let extensions = userDescriptors.get(key);
+            if (extensions === undefined) {
+                extensions = new Map();
+                userDescriptors.set(key, extensions);
+            }
+            extensions.set(name, [...(extensions.get(name) ?? []), value]);
+        }
+        else {
+            descriptors[name] = value;
+        }
+    }
+    const merged = {
+        ...definition,
+        ...previous,
+        syntax,
+        descriptors: { ...descriptors, ...definition?.descriptors },
+    };
+    userNodeSet.add(merged);
+    nodes.set(key, merged);
+}
+/**
+ * the user syntaxes of the preludes of the at-rules, by at-rule name (`@page`), see {@link userAtRulePreludes}
+ */
+const userPreludes = new Map();
+/**
+ * the parsed user preludes, by at-rule name, see {@link userAtRulePreludes}
+ */
+const parsedPreludes = new Map();
+/**
+ * the user syntaxes of the descriptors that are defined, by at-rule name and by descriptor name
+ */
+const userDescriptors = new Map();
+/**
+ * the parsed user syntaxes of the descriptors that are defined, by parsed descriptor syntax, see {@link userSyntax}
+ */
+let descriptorExtensions = new WeakMap();
+/**
+ * the user syntaxes of the prelude of an at-rule that is defined, without the name of the at-rule: matched in order when
+ * the prelude does not match its syntax. null when the at-rule has none
+ * @param key the name of the at-rule: `@page`
+ *
+ * @internal
+ */
+function userAtRulePreludes(key) {
+    if (userSyntaxCount === 0) {
+        return null;
+    }
+    let parsed = parsedPreludes.get(key);
+    if (parsed === undefined) {
+        const syntaxes = userPreludes.get(key);
+        if (syntaxes === undefined) {
+            return null;
+        }
+        parsed = syntaxes.map((syntax) => {
+            const tokens = trimSyntaxArray(parseSyntax(syntax));
+            const end = tokens.findIndex((token) => token.typ === ValidationTokenEnum.OpenCurlyBrace || token.typ === ValidationTokenEnum.SemiColon);
+            return trimSyntaxArray((end === -1 ? tokens : tokens.slice(0, end)).slice(1));
+        });
+        parsedPreludes.set(key, parsed);
+    }
+    return parsed;
+}
+/**
+ * the user syntaxes of a pseudo function that is defined (`:nth-child()`), each parsed: matched in order when the
+ * arguments do not match its syntax. null when it has none
+ * @param syntaxes the syntax of the pseudo function, see `selectorFunctionSyntax()`
+ *
+ * @internal
+ */
+function userSelectorSyntaxes(syntaxes) {
+    if (userSyntaxCount === 0 || syntaxes === null) {
+        return null;
+    }
+    const node = syntaxNodes.get(syntaxes);
+    const extensions = node === undefined ? undefined : userExtensions.get(node);
+    if (extensions === undefined) {
+        return null;
+    }
+    let parsed = parsedSelectors.get(node);
+    if (parsed === undefined) {
+        parsed = extensions.map((syntax) => trimSyntaxArray(parseSyntax(syntax)));
+        parsedSelectors.set(node, parsed);
+    }
+    return parsed;
+}
+/**
+ * the parsed user syntaxes of the pseudo functions, by definition node, see {@link userSelectorSyntaxes}
+ */
+let parsedSelectors = new WeakMap();
+/**
+ * the user syntax of a definition: matched when the definition does not match. null when the definition has no user
+ * syntax, or when the syntax is a user syntax
+ * @param syntaxes a syntax returned by {@link getParsedSyntax}
+ *
+ * @internal
+ */
+function userSyntax(syntaxes) {
+    if (userSyntaxCount === 0 || syntaxes === null) {
+        return null;
+    }
+    const node = syntaxNodes.get(syntaxes);
+    if (node === undefined) {
+        // the syntax of a descriptor
+        return descriptorExtensions.get(syntaxes) ?? null;
+    }
+    let parsed = parsedExtensions.get(node);
+    if (parsed === undefined) {
+        const extensions = userExtensions.get(node);
+        if (extensions === undefined) {
+            return null;
+        }
+        parsed = Object.freeze(trimSyntaxArray(parseSyntax(extensions.map((syntax) => `[ ${syntax} ]`).join(" | "))));
+        parsedExtensions.set(node, parsed);
+    }
+    return parsed;
+}
+/**
+ * the user syntax of a type or a function, see {@link userSyntax}. the built-in types (`<color>`, `<length>`) are
+ * validated by code that does not read a syntax: their user syntax is the syntax of a name that is not defined too
+ * @param name the type name without the angle brackets, or the function name followed by `()`
+ *
+ * @internal
+ */
+function userTypeSyntax(name) {
+    const syntaxes = getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, name);
+    if (syntaxes === null) {
+        return null;
+    }
+    const node = syntaxNodes.get(syntaxes);
+    return node !== undefined && userNodeSet.has(node) ? syntaxes : userSyntax(syntaxes);
+}
+/**
+ * true if a name has a user syntax that is not a definition (see {@link addUserSyntaxes})
+ * @param group
+ * @param key
+ *
+ * @internal
+ */
+function isUserDefined(group, key) {
+    return userSyntaxCount > 0 && userNodes.get(group)?.has(key) === true;
+}
+/**
+ * forget the parsed syntaxes and the results computed from them
+ */
+function resetParsedSyntaxes() {
+    parsedSyntaxes = new WeakMap();
+    syntaxNodes = new WeakMap();
+    parsedExtensions = new WeakMap();
+    parsedSelectors = new WeakMap();
+    descriptorExtensions = new WeakMap();
+    parsedPreludes.clear();
+    definedSyntaxes.clear();
+    getParsedSyntax.clear();
+    getSyntaxRule.clear();
 }
 /**
  * the syntax of an at-rule, null when it is not known
@@ -183,10 +596,16 @@ const getSyntaxRule = memoize((group, key) => {
     // @ts-ignore
     if (node.descriptors != null) {
         propertyDescriptors = {};
+        const extensions = userDescriptors.get(key);
         // @ts-ignore
-        for (const [key, value] of Object.entries(node.descriptors)) {
+        for (const [name, value] of Object.entries(node.descriptors)) {
             // @ts-expect-error
-            propertyDescriptors[key] = parseSyntax(typeof value === "string" ? value : value.syntax);
+            propertyDescriptors[name] = parseSyntax(typeof value === "string" ? value : value.syntax);
+            // the user syntaxes of the descriptor, see userSyntax()
+            const user = extensions?.get(name);
+            if (user !== undefined) {
+                descriptorExtensions.set(propertyDescriptors[name], trimSyntaxArray(parseSyntax(user.map((syntax) => `[ ${syntax} ]`).join(" | "))));
+            }
         }
     }
     let optionalBody = false;
@@ -259,5 +678,96 @@ function getAtRuleSyntax(arena, id) {
     atRuleArena = arena;
     return arena.stringDerived(id, 7 /* StringDerived.AtRuleSyntax */, computeAtRuleSyntax);
 }
+/**
+ * the user media features, by lowercase name, in the order they were defined (see `defineMediaFeature()`). a media
+ * feature of the library is never changed: a user definition of its name is matched when its definition does not match
+ */
+const userMediaFeatures = new Map();
+/**
+ * the media feature of the library, by lowercase name. null when the library does not define it
+ * @param name
+ *
+ * @internal
+ */
+function standardMediaFeature(name) {
+    return config.mediaFeatures[name] ?? null;
+}
+/**
+ * the definitions of a media feature, by lowercase name: the definition of the library first, then the user
+ * definitions. empty when the media feature is not defined
+ * @param name
+ *
+ * @internal
+ */
+function mediaFeatureDefinitions(name) {
+    const standard = standardMediaFeature(name);
+    const user = userMediaFeatures.get(name);
+    if (user === undefined) {
+        return standard === null ? [] : [standard];
+    }
+    return standard === null ? user : [standard, ...user];
+}
+/**
+ * true if a media feature is defined, by the library or by the user
+ * @param name the lowercase name
+ *
+ * @internal
+ */
+function isMediaFeature(name) {
+    return standardMediaFeature(name) !== null || userMediaFeatures.has(name);
+}
+/**
+ * add a user definition of a media feature, see `defineMediaFeature()`
+ * @param name the lowercase name
+ * @param feature checked by the caller
+ *
+ * @internal
+ */
+function addUserMediaFeature(name, feature) {
+    const definitions = userMediaFeatures.get(name);
+    if (definitions === undefined) {
+        userMediaFeatures.set(name, [feature]);
+    }
+    else {
+        definitions.push(feature);
+    }
+}
+/**
+ * remove all the user definitions of the media features
+ * @returns the number of definitions that are removed
+ *
+ * @internal
+ */
+function clearUserMediaFeatures() {
+    let count = 0;
+    for (const definitions of userMediaFeatures.values()) {
+        count += definitions.length;
+    }
+    userMediaFeatures.clear();
+    return count;
+}
+/**
+ * remove user definitions of a media feature, see `removeMediaFeature()`. the media features of the library are not
+ * removed
+ * @param name the lowercase name
+ * @param feature remove this definition only. all the user definitions of the name are removed when it is omitted
+ * @returns the number of definitions that are removed
+ *
+ * @internal
+ */
+function removeUserMediaFeature(name, feature) {
+    const definitions = userMediaFeatures.get(name);
+    if (definitions === undefined) {
+        return 0;
+    }
+    const kept = feature === undefined ? [] : definitions.filter((definition) => definition !== feature);
+    if (kept.length === 0) {
+        userMediaFeatures.delete(name);
+    }
+    else {
+        userMediaFeatures.set(name, kept);
+    }
+    return definitions.length - kept.length;
+}
 
-export { canonicalAtRuleName, getAtRuleSyntax, getParsedSyntax, getSyntax, getSyntaxConfig, getSyntaxRule, hasSyntax, syntaxKey };
+export { addUserMediaFeature, addUserSyntaxes, canonicalAtRuleName, clearUserMediaFeatures, clearUserSyntaxes, getAtRuleSyntax, getParsedSyntax, getSyntax, getSyntaxConfig, getSyntaxRule, hasSyntax, isDefined, isMediaFeature, isUserDefined, mediaFeatureDefinitions, removeUserMediaFeature, removeUserSyntaxes, standardMediaFeature, syntaxKey, userAtRulePreludes, userSelectorSyntaxes, userSyntax, userSyntaxCount, userTypeSyntax };
