@@ -872,9 +872,8 @@
 
                 delete options[key];
             }
-            css.addEventListener("change", async (e) => {
-                e.stopPropagation();
 
+            function setState() {
                 const parseOptions = {};
                 const renderOptions = {};
 
@@ -960,8 +959,20 @@
                         uiState[element.name] = element.type == "checkbox" ? element.checked : element.value;
                     }
 
-                    encode({ uiState, options }).then((result) => (window.location.hash = result));
+                    encode({
+                        uiState,
+                        options,
+                        parseOptions: !document.querySelector("#parse-options").classList.contains("show"),
+                        renderOptions: !document.querySelector("#render-options").classList.contains("show"),
+                        sidebar: !document.querySelector("#sidebar").classList.contains("show"),
+                    }).then((result) => (window.location.hash = result));
                 }
+            }
+
+            css.addEventListener("change", async (e) => {
+                e.stopPropagation();
+
+                setState();
 
                 /*
                     code.value = `
@@ -1049,6 +1060,11 @@
             }
 
             window.addEventListener("hashchange", (e) => {
+                if (document.body.dataset.collapseChanged) {
+                    document.body.removeAttribute("data-collapse-changed");
+                    return;
+                }
+
                 decode(window.location.hash.slice(1)).then((options) => run(options.options));
             });
 
@@ -1461,30 +1477,51 @@ body {
                         }
                     }
 
+                    if (options.parseOptions) {
+                        setCollapsedState("parse-options");
+                    }
+
+                    if (options.renderOptions) {
+                        setCollapsedState("render-options");
+                    }
+
+                    if (options.sidebar) {
+                        setCollapsedState("sidebar");
+                    }
+
                     run(options.options);
                 });
             }
-        </script>
-        <script>
-            navigator.serviceWorker.register("./sw.js", { scope: "./", type: "module" }).then((registration) => {
-                if (registration.installing) {
-                    location.reload();
-                }
-            });
-        </script>
 
-        <script>
+            function setCollapsedState(name) {
+                const target = document.querySelector(`[data-bs-target="#${name}"]`);
+
+                target.classList.toggle("collapse", false);
+                target.click();
+                document.body.removeAttribute("data-collapse-changed");
+            }
+
             document.body.addEventListener("click", (event) => {
                 // data-bs-target="#navbarSupportedContent" data-bs-toggle="collapse"
                 const target = event.target.closest("[data-bs-toggle][data-bs-target]");
 
                 if (target != null) {
+                    document.body.dataset.collapseChanged = true;
                     document.querySelector(target.dataset.bsTarget)?.classList?.toggle?.("show");
                     target.classList.toggle((event.target.dataset.bsToggle ?? "collapse") + "d");
 
                     if (target.dataset.bsToggleArrow) {
                         target.querySelector("i")?.classList?.toggle(target.dataset.bsToggleArrow);
                     }
+
+                    setState();
+                }
+            });
+        </script>
+        <script>
+            navigator.serviceWorker.register("./sw.js", { scope: "./", type: "module" }).then((registration) => {
+                if (registration.installing) {
+                    location.reload();
                 }
             });
         </script>
