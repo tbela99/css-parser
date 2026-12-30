@@ -19,7 +19,7 @@
     "@tbela99/rust-css-parser-wasm": "../../rust-css-parser/extensions/css-parser-wasm",
     "clean-css": "^5.3.3",
     "css-tree": "^3.2.1",
-    "cssnano": "^10.2.0",
+    "cssnano": "^10.3.0",
     "csso": "^5.0.5",
     "esbuild": "^0.28.2",
     "lightningcss": "^1.33.0",

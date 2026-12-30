@@ -142,10 +142,12 @@ export class ComputeShorthandFeature {
 
                 const next: AstNode = arena.nextSibling[last];
 
+                // a statement that is not parsed (kept by a visitor or an `invalid` event handler) keeps its position
                 if (
-                    arena.dataTypes[last] === EnumToken.AtRuleNodeType &&
-                    (!(arena.flags[last] & EnumAstNodeStatus.HasChildren) ||
-                        arena.stringEquals(arena.name[last], "apply"))
+                    (arena.dataTypes[last] === EnumToken.AtRuleNodeType &&
+                        (!(arena.flags[last] & EnumAstNodeStatus.HasChildren) ||
+                            arena.stringEquals(arena.name[last], "apply"))) ||
+                    arena.dataTypes[last] === EnumToken.RawNodeTokenType
                 ) {
                     boundary = child;
                     child = next;

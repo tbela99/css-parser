@@ -2744,17 +2744,19 @@ export class Tokenizer {
                     return this.makeToken(parseInfo, EnumToken.AttrEndTokenType);
 
                 case TokenMap.SEMICOLON:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    // the characters that precede it are a token: `color: red !imp;`
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
 
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.SemiColonTokenType);
 
                 case TokenMap.COLON:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    // the characters that precede it are a token: `--x: !a:b`
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
 
                     this.skip(parseInfo, 1);
 
@@ -3060,9 +3062,10 @@ export class Tokenizer {
                     const codepoint = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1];
 
                     if (isIdentStart(codepoint) || codepoint === TokenMap.MINUS) {
-                        // if (parseInfo.position < parseInfo.currentPosition) {
-                        //     return this.makeToken(parseInfo);
-                        // }
+                        // the pending text is a token: `..b` is `.` and `.b`, `a.b` is `a` and `.b`
+                        if (parseInfo.position < parseInfo.currentPosition) {
+                            return this.makeToken(parseInfo);
+                        }
 
                         this.skip(parseInfo, 1);
                         let tokensCount: number = this.consumeIdentToken(parseInfo);

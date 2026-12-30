@@ -1,7 +1,7 @@
 // parseSync() with visitors: the cost of the visitors is the difference with the first case
 export const title = "Visitors (parseSync)";
 
-export function cases({ parseSync, EnumToken }, css) {
+export function cases({ parseSync, parseDeclarations, EnumToken }, css) {
     let calls = 0;
     const run = (visitor) => () => {
         calls = 0;
@@ -19,6 +19,69 @@ export function cases({ parseSync, EnumToken }, css) {
                 calls += arena.getName(id) === "color" ? 1 : 0;
             },
         }),
+        "Declaration, compare the name (stringEquals)": run({
+            Declaration: (arena, id) => {
+                calls += arena.stringEquals(arena.name[id], "color") ? 1 : 0;
+            },
+        }),
+        "Declaration, rename color (setNameString)": run({
+            Declaration: (arena, id) => {
+                if (arena.stringEquals(arena.name[id], "color")) {
+                    arena.setNameString(id, "background-color");
+                    calls++;
+                }
+            },
+        }),
+        "Declaration, rename color (toObject().nam)": run({
+            Declaration: (arena, id) => {
+                const node = arena.toObject(id);
+
+                if (node.nam === "color") {
+                    node.nam = "background-color";
+                    calls++;
+                }
+            },
+        }),
+        "Declaration, insert after color (createDeclaration)": run({
+            Declaration: {
+                color: (arena, id) => {
+                    calls++;
+                    return [id, arena.createDeclaration(EnumToken.DeclarationNodeType, "width", [
+                        arena.createToken(EnumToken.LengthTokenType, 3, "px"),
+                    ], null, null)];
+                },
+            },
+        }),
+        "Declaration, remove color (return [])": run({
+            Declaration: {
+                color: () => {
+                    calls++;
+                    return [];
+                },
+            },
+        }),
+        "Rule, append a declaration (parseDeclarations)": run({
+            Rule: (arena, id) => {
+                calls++;
+                arena.appendChildren(id, ...parseDeclarations(arena, "width: 3px").nodes);
+            },
+        }),
+        "Rule, append a declaration (clone a parsed template)": (() => {
+            let template = null;
+            const visitor = {
+                Rule: (arena, id) => {
+                    calls++;
+                    // parsed once per arena, cloned for each rule
+                    template ??= parseDeclarations(arena, "width: 3px").nodes;
+                    arena.appendChildren(id, ...template.map((node) => arena.clone(node, true)));
+                },
+            };
+
+            return () => {
+                template = null;
+                return run(visitor)();
+            };
+        })(),
         "Declaration, update the flags": run({
             Declaration: (arena, id) => {
                 arena.setFlags(id, arena.getFlags(id));

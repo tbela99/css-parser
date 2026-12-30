@@ -36,8 +36,45 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
         return result;
     };
 
+    // a parse for each run: the walkers that change the nodes change the arena
+    const modify = (fn) => () => {
+        const { arena, ast } = parseSync(css);
+        let result = 0;
+
+        for (const id of arena.walk(ast)) {
+            result += fn(arena, id);
+        }
+
+        arena.dispose?.();
+        return result;
+    };
+
     return {
         "walk()": () => count(arena.walk(ast)),
+        "parseSync(), walk()": modify(() => 1),
+        "parseSync(), walk(), compare the names (stringEquals)": modify((arena, id) =>
+            arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], "color") ? 1 : 0,
+        ),
+        "parseSync(), walk(), rename color (setNameString)": modify((arena, id) => {
+            if (arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], "color")) {
+                arena.setNameString(id, "background-color");
+                return 1;
+            }
+
+            return 0;
+        }),
+        "parseSync(), walk(), rename color (toObject().nam)": modify((arena, id) => {
+            if (arena.getType(id) === EnumToken.DeclarationNodeType) {
+                const node = arena.toObject(id);
+
+                if (node.nam === "color") {
+                    node.nam = "background-color";
+                    return 1;
+                }
+            }
+
+            return 0;
+        }),
         "walk(), read the type of the nodes": () => {
             let result = 0;
 

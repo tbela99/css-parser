@@ -6,7 +6,7 @@ import { StringDerived } from "../ast/strings.ts";
 import { ArenaMemos } from "../ast/cache.ts";
 import type { StructuralMemo } from "../ast/cache.ts";
 import type { ColorCheck } from "../parser/utils/declaration.ts";
-import { getParsedSyntax, getSyntax, getSyntaxConfig, hasSyntax, isMediaFeature, mediaFeatureDefinitions, userSelectorSyntaxes, userSyntax, userSyntaxCount, userTypeSyntax } from "./config.ts";
+import { getParsedSyntax, getSyntax, getSyntaxConfig, hasSyntax, normalizeLanguageTag, isMediaFeature, mediaFeatureDefinitions, userSelectorSyntaxes, userSyntax, userSyntaxCount, userTypeSyntax } from "./config.ts";
 import { ColorType, EnumToken } from "../ast/types.ts";
 import type {
     ValidationAmpersandToken,
@@ -244,6 +244,23 @@ function isSimpleSelectorToken(type: EnumToken): boolean {
         type === EnumToken.PseudoElementTokenType ||
         type === EnumToken.PseudoClassTokenType ||
         type === EnumToken.HashTokenType
+    );
+}
+
+/**
+ * true if a token starts a compound selector: a type, a class, an id, an attribute or a pseudo selector, `*`, `&`, or
+ * the namespace separator `|`. a combinator is followed by a compound selector
+ * @param type
+ */
+function isCompoundSelectorStart(type: EnumToken): boolean {
+    return (
+        isSimpleSelectorToken(type) ||
+        type === EnumToken.AttrStartTokenType ||
+        type === EnumToken.UniversalSelectorTokenType ||
+        type === EnumToken.NestingSelectorTokenType ||
+        type === EnumToken.PipeTokenType ||
+        type === EnumToken.PseudoClassFuncTokenType ||
+        isFunctionDefType(type)
     );
 }
 
@@ -873,6 +890,11 @@ export function matchSelectorSyntax(
 
         if (arena.dataTypes[token] === EnumToken.Star) {
             arena.dataTypes[token] = EnumToken.UniversalSelectorTokenType;
+        } else if (arena.dataTypes[token] === EnumToken.Plus) {
+            // the combinators are converted first: a combinator that follows a combinator is invalid, `.a > > .b`
+            arena.dataTypes[token] = EnumToken.NextSiblingCombinatorTokenType;
+        } else if (arena.dataTypes[token] === EnumToken.Tilda || arena.dataTypes[token] === EnumToken.GtTokenType) {
+            arena.dataTypes[token] = selectorEnumMap.get(arena.dataTypes[token])!;
         }
 
         tokens.push(token);
@@ -936,6 +958,31 @@ export function matchSelectorSyntax(
             arena.dataTypes[token] !== EnumToken.CommentTokenType &&
             arena.dataTypes[token] !== EnumToken.CDOCOMMTokenType
         ) {
+            // a combinator is followed by a compound selector: a type, a class, an id, an attribute or a pseudo
+            // selector. `.a > "x"`, `.a > =b` are invalid. the arguments of a pseudo function are matched by its
+            // syntax: `:nth-child(2n + 1)`
+            if (
+                arena.dataTypes[stack[stack.length - 1]] !== EnumToken.CommaTokenType &&
+                !isCompoundSelectorStart(arena.dataTypes[token]) &&
+                !stack.some((item: Token): boolean => isFunctionDefType(arena.dataTypes[item]))
+            ) {
+                return {
+                    success: false,
+                    errors: [
+                        {
+                            action: "drop",
+                            message: `Unexpected token ${EnumToken[arena.dataTypes[token]]}`,
+                            node: token,
+                            // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
+                            location: [
+                                options.source!.file,
+                                ...options.source!.lineStarts.getOffsets(arena.getSpanStart(token)),
+                            ],
+                        },
+                    ],
+                };
+            }
+
             stack.pop();
         }
 
@@ -976,15 +1023,6 @@ export function matchSelectorSyntax(
             case EnumToken.NestingSelectorTokenType:
                 break;
 
-            case EnumToken.Plus:
-                arena.dataTypes[token] = EnumToken.NextSiblingCombinatorTokenType;
-                stack.push(token);
-                break;
-
-            case EnumToken.Tilda:
-            case EnumToken.GtTokenType:
-                arena.dataTypes[token] = selectorEnumMap.get(arena.dataTypes[token])!;
-
             case EnumToken.UniversalSelectorTokenType:
                 // `*` is a type selector, not a combinator: the whitespace that follows it is a descendant
                 // combinator and is kept. `.a * .b` is not `.a .b`
@@ -994,7 +1032,7 @@ export function matchSelectorSyntax(
             case EnumToken.ChildCombinatorTokenType:
             case EnumToken.DescendantCombinatorTokenType:
             case EnumToken.NextSiblingCombinatorTokenType:
-            case EnumToken.SubsequentSiblingCombinatorTokenType:
+            case EnumToken.SubsequentSiblingCombinatorTokenType: {
                 if (arena.dataTypes[stream[i + 1]] === EnumToken.WhitespaceTokenType) {
                     i++;
                 }
@@ -1003,6 +1041,15 @@ export function matchSelectorSyntax(
                 if (
                     stack.length > 0 &&
                     arena.dataTypes[stack.at(-1) as number] === EnumToken.UniversalSelectorTokenType
+                ) {
+                    stack.pop();
+                }
+
+                // a relative selector follows the comma, in a nested rule or in a pseudo function: `> .b, + .c`
+                if (
+                    stack.length > 0 &&
+                    arena.dataTypes[stack[stack.length - 1]] === EnumToken.CommaTokenType &&
+                    (nested || stack.some((item: Token): boolean => isFunctionDefType(arena.dataTypes[item])))
                 ) {
                     stack.pop();
                 }
@@ -1033,6 +1080,7 @@ export function matchSelectorSyntax(
 
                 stack.push(token);
                 break;
+            }
 
             case EnumToken.CommaTokenType:
                 if (
@@ -1058,15 +1106,48 @@ export function matchSelectorSyntax(
 
                 break;
 
+            // the namespace separator: `ns|a`, `*|a`, `|a`
             case EnumToken.PipeTokenType:
+                break;
+
+            // the tokens of an attribute selector, or of the arguments of a pseudo function: `[a="b"]`, `:lang("en")`
             case EnumToken.DelimTokenType:
             case EnumToken.StringTokenType:
             case EnumToken.IncludeMatchTokenType:
             case EnumToken.ContainMatchTokenType:
             case EnumToken.StartMatchTokenType:
             case EnumToken.EndMatchTokenType:
-            case EnumToken.DashMatchTokenType:
+            case EnumToken.DashMatchTokenType: {
+                let k: number = stack.length - 1;
+
+                while (k >= 0 && arena.dataTypes[stack[k]] === EnumToken.UniversalSelectorTokenType) {
+                    k--;
+                }
+
+                if (
+                    k < 0 ||
+                    (arena.dataTypes[stack[k]] !== EnumToken.AttrStartTokenType &&
+                        !isFunctionDefType(arena.dataTypes[stack[k]]))
+                ) {
+                    return {
+                        success: false,
+                        errors: [
+                            {
+                                action: "drop",
+                                message: `Unsupported selector token ${EnumToken[arena.dataTypes[token]]}`,
+                                node: token,
+                                // inlined: options.source!.getSourceLocation(arena.getSpanStart(token))
+                                location: [
+                                    options.source!.file,
+                                    ...options.source!.lineStarts.getOffsets(arena.getSpanStart(token)),
+                                ],
+                            },
+                        ],
+                    };
+                }
+
                 break;
+            }
 
             case EnumToken.IdenTokenType:
             case EnumToken.HashTokenType:
@@ -2338,6 +2419,9 @@ function matchListSyntax(
     let done: boolean = false;
     // an item that contains commas spans several comma separated values
     const commas: number = countItemCommas(rest as ValidationToken);
+    // the last token of the last item, when a comma follows it: a comma is followed by an item, the comma that is not
+    // followed by an item is not part of the list. `a,` is not `<ident>#`
+    let previous: Token | null = null;
 
     success = false;
 
@@ -2382,10 +2466,23 @@ function matchListSyntax(
 
                 break;
             } else {
+                // inlined: arena.typeOf(range.at(-1))
+                previous =
+                    arena.dataTypes[range.at(-1) as number] === EnumToken.CommaTokenType
+                        ? (range.at(-2) as Token)
+                        : null;
                 context.update(range.at(-1));
             }
 
             done = context.done();
+
+            // a trailing comma
+            if (done && previous != null) {
+                context.update(previous);
+            }
+        } else if (previous != null) {
+            // the comma is not followed by an item
+            context.update(previous);
         }
     } while (tmpResult.success && !done);
 
@@ -4617,18 +4714,15 @@ function matchType(
                 errors: [],
             };
 
-        case "language-code": {
+        case "lang-ident": {
+            // a language tag whose language is in the languages list: `en`, `fr-CA`, `zh-Hans`. <language-code> is
+            // `<lang-ident>#`
             const token = context.peek();
 
             success =
                 // inlined: arena.typeOf(token)
                 arena.dataTypes[token as number] === EnumToken.IdenTokenType &&
-                // @ts-expect-error
-                (config.languages as string[]).some(
-                    (t) =>
-                        t === arena.resolveString(arena.stringValue[token as Token]) ||
-                        arena.resolveString(arena.stringValue[token as Token]).startsWith(t + "-"),
-                );
+                normalizeLanguageTag(arena.resolveString(arena.stringValue[token as Token])) != null;
             break;
         }
 

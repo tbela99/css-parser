@@ -1477,7 +1477,7 @@ declare enum ValidationSyntaxGroupEnum {
      */
     Units = "units",
     /**
-     * language codes, used to validate the `<language-code>` type: `en`, `fr-CA`
+     * language codes, used to validate the `<lang-ident>` type (`<language-code>` is `<lang-ident>#`): `en`, `fr-CA`
      */
     Languages = "languages",
     /**
@@ -2226,6 +2226,10 @@ declare class AstArenaNode {
      */
     private setField;
     /**
+     * the original text of the node, see {@link AstArena.text}: null when the node has no location
+     */
+    text(): string | null;
+    /**
      * deep plain copy of the node, see {@link AstArena.toPlainObject}
      */
     toJSON(): PlainAstNode | PlainToken;
@@ -2300,6 +2304,12 @@ declare class Utf8Text {
      * @param end
      */
     hasNonAscii(start: number, end: number): boolean;
+    /**
+     * the text of a range of the bytes
+     * @param start byte offset of the first character
+     * @param end byte offset after the last character
+     */
+    slice(start: number, end: number): string;
     /**
      * the utf-16 offset of a byte offset (the offset of a character)
      * @param offset
@@ -2803,6 +2813,13 @@ declare class StringTable {
      * @param source source index
      */
     sourceText(source: number): SourceText;
+    /**
+     * the text of a range of a source, null when the text of the source is not kept
+     * @param source source index
+     * @param start offset of the first character (a byte offset in a utf-8 source)
+     * @param end offset after the last character
+     */
+    sourceSlice(source: number, start: number, end: number): string | null;
     /**
      * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
      * @param source source index
@@ -3363,6 +3380,21 @@ declare class Arena {
      */
     utf16Offset(source: number, offset: number): number;
     /**
+     * the original text of a node or a token: the text of its source from the start to the end of its location, the
+     * whitespace and the comments it contains included. null when the node has no location (a node created by a
+     * visitor or by the minifier) or when the text of its source is not kept (an arena imported without its sources)
+     *
+     * ```ts
+     * const { arena, ast } = parseSync(`.a { color : RED }`);
+     *
+     * arena.text(arena.getFirstChild(arena.getFirstChild(ast))); // 'color : RED'
+     * ```
+     *
+     * the text of a node is not its rendering: `render()` writes the node as it is now, normalized and minified
+     * @param id node or token id
+     */
+    text(id: number): string | null;
+    /**
      * code unit of the text of a source, NaN after its end. no string is created
      * @param source source index (see {@link getSourceId})
      * @param offset
@@ -3397,9 +3429,17 @@ declare class Arena {
      */
     stringIndexOf(id: number, code: number): number;
     /**
-     * true if an interned string equals a string. the interned string is not created
-     * @param id
-     * @param str
+     * true if an interned string equals a string. the interned string is not created: compare a name or a value with
+     * this method instead of reading it (`arena.getName(node) == str` creates the string). with the N-API and
+     * WebAssembly builds, the comparison reads views of the Rust memory and does not call Rust
+     *
+     * ```ts
+     * // the name of a declaration is `arena.name[node]`, its value `arena.stringValue[node]`
+     * const isColor = arena.stringEquals(arena.name[node], 'color');
+     * ```
+     *
+     * @param id string id
+     * @param str string to compare
      */
     stringEquals(id: number, str: string): boolean;
     /**
@@ -3960,8 +4000,9 @@ declare class Arena {
      * const result = await transform(css);
      * const arena = result.arena;
      *
-     * const node = arena.find(result.ast, (arena, node) =>
-     *     arena.getType(node) == EnumToken.DeclarationNodeType && arena.getName(node) == 'aspect-ratio');
+     * // stringEquals() compares the code units of the name: no string is created
+ * const node = arena.find(result.ast, (arena, node) =>
+     *     arena.getType(node) == EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[node], 'aspect-ratio'));
      *
      * console.log(node == null ? null : arena.toObject(node));
      * ```
@@ -9773,22 +9814,34 @@ interface ValidationOptions {
     nestedRule?: boolean;
 
     /**
-     * the handling of the declarations that fail the syntax validation. the declarations used to compute a shorthand,
-     * or to remove a duplicate, are always validated
+     * the validation of the declarations. the selectors and the at-rule preludes are always validated, whatever the
+     * value of `validation`
      *
-     * - `true`: every declaration is validated. a declaration that fails the validation is marked
-     *   `EnumAstNodeStatus.Invalid` and dropped, an error is reported
-     * - `false` (default): the other declarations are not validated. a declaration that fails the validation is marked
-     *   `EnumAstNodeStatus.ValidationFailed` and preserved
+     * - `false` (default): a declaration is validated only when it is used to compute a shorthand or to remove a
+     *   duplicate. a declaration that fails the validation is preserved, marked `EnumAstNodeStatus.ValidationFailed`,
+     *   it is not reported
+     * - `true`: every declaration is validated, a declaration that fails the validation is reported. it is preserved
+     *   and marked `EnumAstNodeStatus.ValidationFailed` when {@link lenient} is `true` (the default), dropped and
+     *   marked `EnumAstNodeStatus.Invalid` when {@link lenient} is `false`
+     *
+     * | | `lenient: true` (default) | `lenient: false` |
+     * |---|---|---|
+     * | `validation: false` (default) | preserved, not reported | preserved, not reported |
+     * | `validation: true` | preserved (`ValidationFailed`), reported | dropped (`Invalid`), reported |
+     *
+     * only the declarations that are validated are merged ({@link Features.COMPUTE_SHORTHAND}): the longhands and the
+     * shorthands are validated before they are merged, whatever the value of `validation`. a declaration that fails the
+     * validation, or that cannot be validated (`margin-top: var(--a)`), is never merged, the shorthand stays valid.
      *
      * a declaration that fails the validation never replaces a valid declaration: `color: #321; color: foo(1)` is
-     * `color: #321; color: foo(1)` with `validation: false`, `color: #321` with `validation: true`. a valid declaration
-     * replaces the declarations of the same property that precede it, valid or not: they are removed from the last to
-     * the first without being validated. `width: 2px; width: foo(1); width: 1vh; width: bar` is
-     * `width: 1vh; width: bar` with `validation: false`.
+     * `color: #321; color: foo(1)` with `validation: false`, `color: #321` with `validation: true` and `lenient: false`.
+     * a valid declaration replaces the declarations of the same property that precede it, valid or not:
+     * `color: foo(1); color: red` is `color: red`.
      *
-     * the custom properties are never dropped by the validation, whatever the values of `validation` and {@link lenient}.
-     * a malformed node is always dropped, a custom property included: `--a: calc(1px +)`.
+     * the custom properties are never dropped by the validation, whatever the values of `validation` and
+     * {@link lenient}. the malformed nodes (`calc(1px +)`, a custom property included), the bad tokens and the
+     * statements that are not parsed are always dropped, unless a visitor or an `invalid` event handler (see
+     * {@link events}) changes their state.
      *
      * enabling the validation has a performance impact: every declaration is matched against the syntax of its
      * property when it is parsed.
@@ -9801,15 +9854,24 @@ interface ValidationOptions {
      * declarations and the at-rules whose value or prelude contains a dimension with an unknown unit (`10foo`)
      *
      * - `true` (default): the unknown nodes are preserved (`foo: #333`, `@unknown {}`, `b:foo {}`, `width: 10foo`,
-     *   `@media (width > 10foo) {}`), marked `EnumAstNodeStatus.Unknown`
-     * - `false`: the unknown nodes are rejected, an error is reported. a rule is dropped when its selector contains an
+     *   `@media (width > 10foo) {}`), marked `EnumAstNodeStatus.Unknown`. an unknown at-rule is reported with the
+     *   action `ignore`
+     * - `false`: the unknown nodes are dropped, an error is reported. a rule is dropped when its selector contains an
      *   unknown pseudo: `.a, b:foo {}`
      *
-     * the known pseudo classes and pseudo elements are listed in the selectors of the syntax definitions. the malformed
-     * nodes are always dropped (a malformed `calc()` expression: `calc(1px +)`), the custom properties that are not
+     * with `validation: true`, a declaration that fails the validation is preserved (`EnumAstNodeStatus.ValidationFailed`)
+     * when `lenient` is `true`, dropped (`EnumAstNodeStatus.Invalid`) when it is `false`, see {@link validation}.
+     *
+     * the known pseudo classes and pseudo elements are listed in the selectors of the syntax definitions. the invalid
+     * selectors (`.a..b`, `.a > > .b`) and the malformed nodes are always dropped, the custom properties that are not
      * malformed are never dropped.
      */
     lenient?: boolean;
+
+    /**
+     * the handlers of the parser events, see {@link ParserEvents}
+     */
+    events?: ParserEvents;
 
     /**
      * Is optional
@@ -10444,7 +10506,7 @@ export declare interface ParserSyncOptions
      * ```ts
      * import {transform, Features} from '@tbela99/css-parser';
      *
-     * // every feature but the nested rules: the output keeps the css nesting
+     * // every feature but the nested rules, and the fallbacks of the hdr colors: the output keeps the css nesting
      * const result = await transform(`
      * :root { --accent: color(rec2100-pq .58 .58 .58) }
      * .card {
@@ -10452,7 +10514,7 @@ export declare interface ParserSyncOptions
      *     border-color: var(--accent);
      *     & .title { margin-top: 1px; margin-left: 1px; margin-right: 1px; margin-bottom: 1px }
      * }`, {
-     *     features: Features.ALL & ~Features.EXPAND_NESTING_RULES
+     *     features: (Features.ALL | Features.LOWER_HDR_COLORS) & ~Features.EXPAND_NESTING_RULES
      * });
      *
      * console.log(result.code);
@@ -10557,6 +10619,41 @@ export declare interface ParserSyncOptions
      * @private
      */
     parseInfo?: ParseInfo;
+}
+
+/**
+ * the handlers of the parser events
+ */
+export declare interface ParserEvents {
+    /**
+     * called for each node that is about to be dropped, before it is dropped: the nodes that are invalid, malformed,
+     * not parsed, not allowed in their context, or unknown when {@link ParserOptions.lenient} is `false` (see
+     * {@link ParseResultStats.droppedNodes}). the node is still in the tree, its errors are read with
+     * `arena.getErrors(node)` and its original text with `arena.text(node)`.
+     *
+     * return a state of {@link EnumAstNodeStatus} to replace the state of the node, `null` (or nothing) to keep it.
+     * the node is dropped when its new state is still a dropped state: return `EnumAstNodeStatus.ValidationFailed`
+     * (or `EnumAstNodeStatus.Validated`) to keep it
+     *
+     * ```ts
+     * import { transform, EnumAstNodeStatus, EnumToken } from "@tbela99/css-parser";
+     *
+     * // keep the declarations of the unknown properties
+     * const result = await transform(`.a { foo: bar; color: red }`, {
+     *     lenient: false,
+     *     events: {
+     *         invalid: (arena, node) =>
+     *             arena.getType(node) === EnumToken.DeclarationNodeType ? EnumAstNodeStatus.ValidationFailed : null,
+     *     },
+     * });
+     *
+     * // .a{foo:bar;color:red}
+     * ```
+     *
+     * @param arena the arena of the parse
+     * @param node the node that is about to be dropped
+     */
+    invalid?: (arena: AstArena, node: AstNode) => EnumAstNodeStatus | number | null | undefined | void;
 }
 
 /**

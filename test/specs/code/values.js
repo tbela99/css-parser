@@ -2,7 +2,7 @@
 // [css, expected output, { options, errors, throws }]: the errors are empty unless they are specified
 const tests = [
     [".a{width:}", "", { errors: ["declaration value missing"] }],
-    [".a{width}", ""],
+    [".a{width}", "", { errors: ["invalid statement"] }],
     [".a{width:1px 2px}", ".a{width:1px 2px}"],
     [".a{width:foo}", ".a{width:foo}"],
     [".a{width:1px!important}", ".a{width:1px!important}"],

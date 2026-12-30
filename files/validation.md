@@ -14,7 +14,7 @@ The `validation` option controls which declarations are validated and reported. 
 - `true` — Validates all CSS declaration nodes. A declaration that fails the validation is reported (action `drop`). It is preserved and marked `EnumAstNodeStatus.ValidationFailed` with `lenient: true` (the default), dropped and marked `EnumAstNodeStatus.Invalid` with `lenient: false`.
 - `false` (default) — Validates declaration nodes only when they are used to compute a shorthand or to remove a duplicate. A declaration that fails the validation is marked `EnumAstNodeStatus.ValidationFailed` and preserved, it is not reported.
 
-A declaration that fails the validation never replaces a valid declaration: it is kept after it, like a fallback.
+A declaration that fails the validation never replaces a valid declaration: it is kept after it, like a fallback. A valid declaration replaces the declarations of the same property that precede it: `color: foo(1); color: red` is `color: red`.
 
 | | `lenient: true` (default) | `lenient: false` |
 |---|---|---|
@@ -22,6 +22,33 @@ A declaration that fails the validation never replaces a valid declaration: it i
 | `validation: true` | preserved (`ValidationFailed`), reported | dropped (`Invalid`), reported |
 
 CSS rules and at-rules are always validated, regardless of the `validation` setting.
+
+### Summary
+
+What the parser does with each kind of node, for each value of `validation` and [`lenient`](#lenient-validation). "reported" means an error is added to `result.errors`, "dropped" means the node is removed at the end of the parse, after the visitors, unless a visitor or an [`invalid` event handler](#the-invalid-event) keeps it.
+
+| node | `validation: false`<br>`lenient: true` (default) | `validation: false`<br>`lenient: false` | `validation: true`<br>`lenient: true` | `validation: true`<br>`lenient: false` |
+|---|---|---|---|---|
+| a declaration that does not match its syntax: `color: foo(1)` | preserved | preserved | preserved (`ValidationFailed`), reported | dropped (`Invalid`), reported |
+| a longhand or a shorthand that does not match its syntax: `margin: 0; margin-top: foo`. it is never merged into a shorthand (`Features.COMPUTE_SHORTHAND`) | preserved, never merged | preserved, never merged | preserved, never merged, reported | dropped, reported |
+| an unknown declaration (no syntax definition): `foo: bar` | preserved (`Unknown`) | dropped, reported | preserved (`Unknown`) | dropped, reported |
+| an unknown at-rule: `@foo bar;` | preserved (`Unknown`), reported (`ignore`) | dropped, reported | preserved (`Unknown`), reported (`ignore`) | dropped, reported |
+| a selector with an unknown pseudo class or element: `b:foo` | preserved (`Unknown`) | the rule is dropped, reported | preserved (`Unknown`) | the rule is dropped, reported |
+| a dimension with an unknown unit: `width: 10foo` | preserved (`Unknown`) | dropped, reported | preserved (`Unknown`) | dropped, reported |
+| an invalid selector: `.a..b`, `.a > > .b`, `a "x"` | dropped (`Invalid`), reported | dropped, reported | dropped, reported | dropped, reported |
+| an invalid at-rule prelude: `@media (width > foo bar)` | dropped, reported | dropped, reported | dropped, reported | dropped, reported |
+| a malformed node, custom properties included: `calc(1px +)`, `--a: calc(1px +)` | dropped (`Malformed`), reported | dropped, reported | dropped, reported | dropped, reported |
+| a bad token: an unterminated string or comment, a bad url, a misplaced `<!--` | dropped (`Malformed`), reported (`Bad token`) | dropped, reported | dropped, reported | dropped, reported |
+| a statement that is not parsed: `color red`, `foo`, `"abc"`, a stray `}`, an invalid block `{x}` | dropped (`Invalid`), reported | dropped, reported | dropped, reported | dropped, reported |
+| a declaration in the stylesheet, outside of a rule: `color: red;` | dropped (`Invalid`), reported | dropped, reported | dropped, reported | dropped, reported |
+| a custom property that is not malformed: `--a: foo(1)` | preserved | preserved | preserved | preserved |
+
+- the selectors and the at-rule preludes are always validated: `validation` applies to the declarations only
+- only the declarations that are validated are merged: the longhands and the shorthands are validated before they are
+  merged, whatever the value of `validation`. a declaration that does not match its syntax, or that cannot be validated
+  (`margin-top: var(--a)`), is never merged, so the shorthand stays valid
+- the malformed nodes and the bad tokens are always dropped, but a [visitor](#overriding-node-validation-state) or an
+  [`invalid` event handler](#the-invalid-event) can change their state to keep them
 
 ```ts
 import {transform} from "@tbela99/css-parser";
@@ -294,6 +321,57 @@ const css = `
 const result = transformSync(css, options);
 console.debug(result.code);
 ```
+
+## The invalid event
+
+The nodes that are dropped are kept in the tree until the end of the parse: the declarations that are invalid, the
+malformed nodes, the bad tokens, the statements that are not parsed, and the unknown nodes when `lenient` is `false`.
+Before a node is dropped, the [`events.invalid`](../docs/interfaces/node.ParserEvents.html#invalid) handler is called
+with the arena and the node. Its errors are read with `arena.getErrors(node)`, its original text with
+`arena.text(node)`.
+
+The handler returns a state of `EnumAstNodeStatus` to replace the validation state of the node, or `null` to keep it.
+The other flags of the node, `!important` included, are not changed. The node is kept when its new state is not a
+dropped state: return `EnumAstNodeStatus.ValidationFailed` or `EnumAstNodeStatus.Validated`.
+
+```ts
+import {EnumAstNodeStatus, EnumToken, transformSync} from "@tbela99/css-parser";
+
+const css = `.a { foo: bar; color: red }`;
+
+// keep the declarations of the unknown properties
+const result = transformSync(css, {
+    lenient: false,
+    events: {
+        invalid: (arena, node) =>
+            arena.getType(node) === EnumToken.DeclarationNodeType ? EnumAstNodeStatus.ValidationFailed : null,
+    },
+});
+
+console.debug(result.code);
+// .a{foo:bar;color:red}
+```
+
+## Statements that are not parsed
+
+A statement that cannot be parsed is kept as a raw node (`EnumToken.RawNodeTokenType`) until the invalid nodes are
+dropped: a declaration without a colon (`color red`), garbage (`foo`, `"abc"`), a stray `}`, an invalid block. A raw
+node that is kept is rendered with its original text, `arena.text(node)`. A kept bad token is rendered as it is in the
+source: a bad url that is not kept is rendered `url()`.
+
+```ts
+import {EnumAstNodeStatus, transformSync} from "@tbela99/css-parser";
+
+const css = `.a { color red; : blue; top: 0 }`;
+
+console.debug(transformSync(css).code);
+// .a{top:0}
+
+console.debug(transformSync(css, {events: {invalid: () => EnumAstNodeStatus.ValidationFailed}}).code);
+// .a{color red;: blue;top:0}
+```
+
+`@charset` is not an invalid node: it is removed by the minifier, unless it is invalid.
 
 ## Syntax matcher
 

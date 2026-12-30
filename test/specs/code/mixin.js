@@ -1483,7 +1483,7 @@ div {
 @function --body(
   --one: 10px,
   --two: 20px,
-  --three: 30px,
+  --three: 30px
 ) returns <length> {
   --one: initial;
   --two: initial;

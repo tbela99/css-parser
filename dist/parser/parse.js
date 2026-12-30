@@ -1223,6 +1223,10 @@ function doParseSync(tokenizer, options = {}) {
             }
             item = allocateToken(arena, tokenizer, sourceIndex);
             if (isBadToken(itemType)) {
+                // the bad token is malformed: it is removed with the invalid nodes, unless a visitor or an `invalid`
+                // event handler keeps it
+                arena.flags[item] |= EnumAstNodeStatus.Malformed;
+                invalidNodes.push(item);
                 tokens.push(item);
                 statement.push(item);
                 errors.push({
@@ -1320,6 +1324,8 @@ function doParseSync(tokenizer, options = {}) {
                                 ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[0])),
                             ],
                         });
+                        // the block is kept as a raw node until the invalid nodes are dropped
+                        keepStatement(arena, context, statement, tokens[tokens.length - 1], EnumAstNodeStatus.Invalid, errors[errors.length - 1], inputStats, invalidNodes);
                     }
                 }
                 recycleStatementTokens(arena, statement, errors, errorStart, invalidNodes, invalidStart);
@@ -1332,6 +1338,21 @@ function doParseSync(tokenizer, options = {}) {
                 (parensMatch === 0 || curlyBracketMatch === 0) &&
                 itemType === EnumToken.BlockEndTokenType) {
                 parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes);
+                // a `}` that closes no block: it is reported, and kept as a raw node until the invalid nodes are dropped.
+                // a `}` in parentheses ends the unbalanced statement: `.a:is(.b} .c{}`
+                if (stack.length === 0 && parensMatch === 0) {
+                    errors.push({
+                        action: "drop",
+                        message: "unexpected token '}'",
+                        node: item,
+                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(item))
+                        location: [
+                            options.source.file,
+                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(item)),
+                        ],
+                    });
+                    keepStatement(arena, ast, [item], item, EnumAstNodeStatus.Invalid, errors[errors.length - 1], inputStats, invalidNodes);
+                }
                 // inlined: arena.setSpanEnd(context, arena.getSpanEnd(item))
                 arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
                 const previousNode = stack.pop();
@@ -1372,7 +1393,10 @@ function doParseSync(tokenizer, options = {}) {
         // strict: the end of the input does not close the rules and the at-rules that are open, they are dropped
         if (options.strict === true && stack.length > 0) {
             errors.push(unexpectedEnd(arena, stack[0], options));
-            arena.detach(stack[0]);
+            // the node is malformed: it is dropped with the invalid nodes, unless an `invalid` event handler keeps it
+            arena.flags[stack[0]] = (arena.flags[stack[0]] & ~validationStates) | EnumAstNodeStatus.Malformed;
+            arena.setErrors(stack[0], [errors[errors.length - 1]]);
+            invalidNodes.push(stack[0]);
         }
         // the inputs that follow the first one: their imports are dropped, the imports are not resolved
         if (inputIndex > 0) {
@@ -2280,6 +2304,10 @@ async function doParse(iter, options = {}) {
             }
             item = allocateToken(arena, tokenizer, sourceIndex);
             if (isBadToken(itemType)) {
+                // the bad token is malformed: it is removed with the invalid nodes, unless a visitor or an `invalid`
+                // event handler keeps it
+                arena.flags[item] |= EnumAstNodeStatus.Malformed;
+                invalidNodes.push(item);
                 tokens.push(item);
                 statement.push(item);
                 errors.push({
@@ -2385,6 +2413,8 @@ async function doParse(iter, options = {}) {
                                 ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[0])),
                             ],
                         });
+                        // the block is kept as a raw node until the invalid nodes are dropped
+                        keepStatement(arena, context, statement, tokens[tokens.length - 1], EnumAstNodeStatus.Invalid, errors[errors.length - 1], inputStats, invalidNodes);
                     }
                 }
                 recycleStatementTokens(arena, statement, errors, errorStart, invalidNodes, invalidStart);
@@ -2397,6 +2427,21 @@ async function doParse(iter, options = {}) {
                 (parensMatch === 0 || curlyBracketMatch === 0) &&
                 itemType === EnumToken.BlockEndTokenType) {
                 parseNode(arena, tokens, context, options, errors, inputStats, invalidNodes);
+                // a `}` that closes no block: it is reported, and kept as a raw node until the invalid nodes are dropped.
+                // a `}` in parentheses ends the unbalanced statement: `.a:is(.b} .c{}`
+                if (stack.length === 0 && parensMatch === 0) {
+                    errors.push({
+                        action: "drop",
+                        message: "unexpected token '}'",
+                        node: item,
+                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(item))
+                        location: [
+                            options.source.file,
+                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(item)),
+                        ],
+                    });
+                    keepStatement(arena, ast, [item], item, EnumAstNodeStatus.Invalid, errors[errors.length - 1], inputStats, invalidNodes);
+                }
                 // inlined: arena.setSpanEnd(context, arena.getSpanEnd(item))
                 arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), arena.getSpanEnd(item));
                 const previousNode = stack.pop();
@@ -2437,7 +2482,10 @@ async function doParse(iter, options = {}) {
         // strict: the end of the input does not close the rules and the at-rules that are open, they are dropped
         if (options.strict === true && stack.length > 0) {
             errors.push(unexpectedEnd(arena, stack[0], options));
-            arena.detach(stack[0]);
+            // the node is malformed: it is dropped with the invalid nodes, unless an `invalid` event handler keeps it
+            arena.flags[stack[0]] = (arena.flags[stack[0]] & ~validationStates) | EnumAstNodeStatus.Malformed;
+            arena.setErrors(stack[0], [errors[errors.length - 1]]);
+            invalidNodes.push(stack[0]);
         }
         if (imports.length > 0 && options.resolveImport) {
             await Promise.all(imports.map(async (node) => {
@@ -3393,6 +3441,8 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
     let i = 0;
     const contextType = arena.dataTypes[context];
     const dataTypes = arena.dataTypes;
+    // an error of the statement is already reported (a bad token): an invalid statement is not reported again
+    const reported = errors.length > 0 && tokens.includes(errors[errors.length - 1].node);
     const lastToken = tokens[tokens.length - 1];
     // the statement ends at the end of the input: its last token is not a delimiter
     const eof = lastToken != null && dataTypes[lastToken] === EnumToken.EOFTokenType;
@@ -3421,12 +3471,14 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
                         ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[k])),
                     ],
                 });
+                keepStatement(arena, context, tokens, tokens[k], EnumAstNodeStatus.Invalid, errors.at(-1), stats, invalidNodes);
                 return null;
             }
             if (closing.length > 0) {
                 // strict: the input is not patched, the statement is dropped
                 if (options.strict === true) {
                     errors.push(unexpectedEnd(arena, tokens[k], options));
+                    keepStatement(arena, context, tokens, tokens[k], EnumAstNodeStatus.Malformed, errors.at(-1), stats, invalidNodes);
                     return null;
                 }
                 while (closing.length > 0) {
@@ -3449,8 +3501,11 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
                     ...options.source.lineStarts.getOffsets(arena.getSpanStart(tokens[i])),
                 ],
             });
-            // the misplaced CDO / CDC comment is rendered as an empty string
+            // the misplaced CDO / CDC comment is malformed: it is removed with the invalid nodes, unless a visitor or an
+            // `invalid` event handler keeps it
             arena.dataTypes[tokens[i]] = EnumToken.BadCdoTokenType;
+            arena.flags[tokens[i]] |= EnumAstNodeStatus.Malformed;
+            invalidNodes.push(tokens[i]);
             continue;
         }
         if (arena.dataTypes[tokens[i]] === EnumToken.CommentTokenType ||
@@ -3523,7 +3578,13 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
     if (tokens.length === 0) {
         return null;
     }
+    // the end of the statement, before its tokens are parsed: the location of a function ends with its name, the
+    // location of a declaration whose value ends with a function is extended to the end of the statement
+    const statementEnd = tokens[tokens.length - 1];
+    const statementErrors = errors.length;
     if (arena.dataTypes[tokens[0]] === EnumToken.AtRuleTokenType) {
+        // the tokens are consumed by parseAtRule(): the statement is kept from its first token
+        const statementStart = tokens[0];
         let nestedRule = false;
         let parent = context;
         let node;
@@ -3536,9 +3597,17 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
         }
         node = parseAtRule(arena, tokens, context, { ...options, nestedRule }, errors, arena.dataTypes[delim] === EnumToken.BlockStartTokenType);
         if (node == null) {
+            // a statement that is not parsed: `@import "a" layer(x;`. a removed at-rule is not kept: `@charset`
+            if (errors.length > statementErrors && errors[errors.length - 1].action === "drop") {
+                keepStatement(arena, context, [statementStart], statementEnd, EnumAstNodeStatus.Invalid, errors[errors.length - 1], stats, invalidNodes);
+            }
             return null;
         }
         checkUnknownUnit(arena, node, options, errors);
+        // a statement: `@import url(a.css) layer(x);`. the location of an at-rule with a block ends with its block
+        if (arena.dataTypes[delim] !== EnumToken.BlockStartTokenType) {
+            extendLocation(arena, node, statementEnd);
+        }
         trackInvalidNode(arena, node, stats, invalidNodes);
         stats.nodesCount++;
         // inlined: arena.appendChildren(context, node)
@@ -3557,13 +3626,14 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
         }
         else {
             const node = parseDeclaration(arena, tokens, context, options, errors);
+            if (node != null) {
+                extendLocation(arena, node, statementEnd);
+            }
             if (contextType === EnumToken.StyleSheetNodeType &&
                 arena.dataTypes[node] === EnumToken.DeclarationNodeType) {
-                arena.flags[node] =
-                    (arena.flags[node] &
-                        ~(EnumAstNodeStatus.Validated | EnumAstNodeStatus.Unvalidated | EnumAstNodeStatus.Unparsed)) |
-                        EnumAstNodeStatus.Invalid;
-                errors.push({
+                // every validation state is replaced: an unknown declaration (`a:hover({}`) is not kept by `lenient`
+                arena.flags[node] = (arena.flags[node] & ~validationStates) | EnumAstNodeStatus.Invalid;
+                const error = {
                     message: "<declaration> not allowed in <stylesheet>",
                     action: "drop",
                     node,
@@ -3572,14 +3642,41 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
                         options.source.file,
                         ...options.source.lineStarts.getOffsets(arena.getSpanStart(node)),
                     ],
-                });
+                };
+                errors.push(error);
+                arena.setErrors(node, [error]);
+                // kept until the invalid nodes are dropped: a visitor or an `invalid` event handler may keep it
+                arena.appendChildList(context, [node]);
             }
-            else if (options.lenient || arena.dataTypes[node] === EnumToken.DeclarationNodeType) {
+            else if (arena.dataTypes[node] === EnumToken.DeclarationNodeType) {
                 // inlined: arena.appendChildren(context, node)
                 arena.appendChildList(context, [node]);
                 if (contextType === EnumToken.RuleNodeType) {
                     dropFastDuplicate(arena, context, node, options);
                 }
+            }
+            else if (node != null) {
+                // a statement that is not a declaration: `color red`, `: red`. kept as a raw node until the invalid
+                // nodes are dropped, rendered as its original text
+                if (!(arena.flags[node] & validationStates)) {
+                    arena.flags[node] |= EnumAstNodeStatus.Invalid;
+                }
+                // garbage (`foo`, `"abc"`, `)`) is reported
+                if (!reported && arena.flags[node] & droppedStates && !arena.getErrors(node)?.length) {
+                    const error = {
+                        action: "drop",
+                        message: "invalid statement",
+                        node,
+                        // inlined: options.source!.getSourceLocation(arena.getSpanStart(node))
+                        location: [
+                            options.source.file,
+                            ...options.source.lineStarts.getOffsets(arena.getSpanStart(node)),
+                        ],
+                    };
+                    errors.push(error);
+                    arena.setErrors(node, [error]);
+                }
+                arena.appendChildList(context, [node]);
             }
             trackInvalidNode(arena, node, stats, invalidNodes);
         }
@@ -3910,6 +4007,48 @@ function dropReason(flags) {
                     : "unknown";
 }
 /**
+ * keep a statement that is not parsed as a raw node (`EnumToken.RawNodeTokenType`) of its context: an at-rule whose
+ * parenthesis is not closed, a block without a prelude... the raw node is an invalid node: it is dropped at the end of
+ * the parse, unless a visitor or an `invalid` event handler keeps it. it is rendered as its original text
+ * @param arena
+ * @param context
+ * @param tokens the tokens of the statement: the first token that is not a whitespace starts the statement
+ * @param last the last token of the statement
+ * @param state the state of the raw node
+ * @param error the error of the statement
+ * @param stats
+ * @param invalidNodes
+ */
+function keepStatement(arena, context, tokens, last, state, error, stats, invalidNodes) {
+    let first = last;
+    for (let i = 0; i < tokens.length; i++) {
+        if (arena.dataTypes[tokens[i]] !== EnumToken.WhitespaceTokenType) {
+            first = tokens[i];
+            break;
+        }
+    }
+    const node = arena.createDeclaration(EnumToken.RawNodeTokenType, "", [], state, error == null ? null : [error]);
+    arena.spanLocation(node, first, last);
+    arena.appendChildList(context, [node]);
+    stats.nodesCount++;
+    invalidNodes.push(node);
+    return node;
+}
+/**
+ * extend the location of a node to the end of a token of the same source
+ * @param arena
+ * @param node
+ * @param token
+ */
+function extendLocation(arena, node, token) {
+    if (arena.flags[node] & EnumAstNodeStatus.HasLocation &&
+        arena.flags[token] & EnumAstNodeStatus.HasLocation &&
+        arena.getSourceId(node) === arena.getSourceId(token) &&
+        arena.getSpanEnd(token) > arena.getSpanEnd(node)) {
+        arena.setSpanEnd(node, arena.getSpanEnd(token));
+    }
+}
+/**
  * a node that is parsed: the nodes that are not valid, not parsed, malformed, not allowed or unknown are dropped at the
  * end of the parse (see {@link dropInvalidNodes}). the nodes that do not match their syntax and are kept are counted
  * @param arena
@@ -3933,6 +4072,25 @@ function trackInvalidNode(arena, node, stats, invalidNodes) {
     }
 }
 /**
+ * the validation states of a node: the bits that an `invalid` event handler replaces, see {@link dropInvalidNodes}
+ */
+const validationStates = EnumAstNodeStatus.Validated |
+    EnumAstNodeStatus.Invalid |
+    EnumAstNodeStatus.Unvalidated |
+    EnumAstNodeStatus.ValidationFailed |
+    EnumAstNodeStatus.Unknown |
+    EnumAstNodeStatus.Unparsed |
+    EnumAstNodeStatus.Disallowed |
+    EnumAstNodeStatus.Malformed;
+/**
+ * the states of the nodes that are dropped at the end of the parse, see {@link dropInvalidNodes}
+ */
+const droppedStates = EnumAstNodeStatus.Invalid |
+    EnumAstNodeStatus.Unknown |
+    EnumAstNodeStatus.Unparsed |
+    EnumAstNodeStatus.Malformed |
+    EnumAstNodeStatus.Disallowed;
+/**
  * detach the invalid nodes: the nodes that are not valid, not parsed, malformed or not allowed. the unknown nodes are
  * kept in lenient mode. the dropped nodes are counted in the stats of their input and of the parse. the list is
  * emptied: the nodes are dropped once
@@ -3943,24 +4101,48 @@ function trackInvalidNode(arena, node, stats, invalidNodes) {
  */
 function dropInvalidNodes(arena, invalidNodes, options, inputs) {
     let input = 0;
+    const invalid = options.events?.invalid;
     for (let i = 0; i < invalidNodes.length; i++) {
         const node = invalidNodes[i];
-        const flags = arena.flags[node];
+        let flags = arena.flags[node];
         if (options.lenient && flags & EnumAstNodeStatus.Unknown) {
             continue;
         }
-        if (flags &
-            (EnumAstNodeStatus.Invalid |
-                EnumAstNodeStatus.Unknown |
-                EnumAstNodeStatus.Unparsed |
-                EnumAstNodeStatus.Malformed |
-                EnumAstNodeStatus.Disallowed)) {
+        while (input + 1 < inputs.starts.length && inputs.starts[input + 1] <= i) {
+            input++;
+        }
+        const stats = inputs.stats[input] ?? inputs.root;
+        // the node is about to be dropped: the handler may replace its validation state (the other flags of the node,
+        // `!important` included, are kept). a node whose new state is not a dropped state is kept
+        if (invalid != null && flags & droppedStates) {
+            const result = invalid(arena, node);
+            if (result != null && (validationStates & result) !== 0) {
+                flags = arena.flags[node] = (arena.flags[node] & ~validationStates) | (result & validationStates);
+                if (!(flags & droppedStates) && flags & EnumAstNodeStatus.ValidationFailed) {
+                    const location = nodeLocation(arena, node, "validationFailed");
+                    stats.validationFailed++;
+                    stats.validationFailedNodes.push(location);
+                    if (stats !== inputs.root) {
+                        inputs.root.validationFailed++;
+                        inputs.root.validationFailedNodes.push(location);
+                    }
+                }
+            }
+        }
+        if (flags & droppedStates) {
+            // a bad token is removed from its value: the stats count the nodes
+            if (isBadToken(arena.dataTypes[node])) {
+                // the tokens that follow a bad url in its url() are the remnants of the bad url: `url(a b)`
+                if (arena.dataTypes[node] === EnumToken.BadUrlTokenType) {
+                    while (arena.nextSibling[node] !== 0) {
+                        arena.detach(arena.nextSibling[node]);
+                    }
+                }
+                arena.detach(node);
+                continue;
+            }
             const location = nodeLocation(arena, node, dropReason(flags));
             arena.detach(node);
-            while (input + 1 < inputs.starts.length && inputs.starts[input + 1] <= i) {
-                input++;
-            }
-            const stats = inputs.stats[input] ?? inputs.root;
             countDroppedNode(stats, flags, location);
             if (stats !== inputs.root) {
                 countDroppedNode(inputs.root, flags, location);

@@ -649,8 +649,9 @@ button {
 }
 `;
 
+// stringEquals() compares the code units of the name: no string is created
 const nodeMatcher = (arena: AstArena, node: AstNode) =>
-    arena.getType(node) == EnumToken.DeclarationNodeType && arena.getName(node) == 'aspect-ratio';
+    arena.getType(node) == EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[node], 'aspect-ratio');
 
 const result = await transform(css);
 const node = result.arena.find(result.ast, nodeMatcher);
@@ -705,8 +706,9 @@ button {
 }
 `;
 
+// stringEquals() compares the code units of the name: no string is created
 const nodeMatcher = (arena: AstArena, node: AstNode) =>
-    arena.getType(node) == EnumToken.DeclarationNodeType && arena.getName(node) == 'aspect-ratio';
+    arena.getType(node) == EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[node], 'aspect-ratio');
 
 const result = await transform(css);
 const nodes = result.arena.findAll(result.ast, nodeMatcher);
@@ -731,8 +733,9 @@ button {
 }
 `;
 
+// stringEquals() compares the code units of the name: no string is created
 const nodeMatcher = (arena: AstArena, node: AstNode) =>
-    arena.getType(node) == EnumToken.DeclarationNodeType && arena.getName(node) == 'aspect-ratio';
+    arena.getType(node) == EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[node], 'aspect-ratio');
 
 const result = await transform(css);
 const node = result.arena.findLast(result.ast, nodeMatcher);

@@ -640,7 +640,7 @@ html, body, div, span, applet, object, iframe,
                 `@import '${url.pathname.replace(root.pathname, "")}';
 `,
                 { validation: true, resolveImport: true },
-            ).then((result) => expect(result.errors.length).equals(5));
+            ).then((result) => expect(result.errors.length).equals(6));
         });
 
         it("file validation #22", function () {

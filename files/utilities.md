@@ -94,10 +94,11 @@ const {tokens: values} = parseString(arena, `linear-gradient(to bottom, white, b
 // the same, in a new arena
 const {arena: other, tokens} = parseString(`linear-gradient(to bottom, white, black) color-mix(red, green)`);
 
-// the identifiers are not parsed as colors, the parse errors are collected
+// the identifiers are not parsed as colors. strict: the end of the input does not close `a(`, the parse errors are
+// collected
 const errors = [];
-parseString(arena, `red a(`, {parseColor: false}, errors);
-console.debug(errors[0].message); // Unbalanced token. Expecting )'
+parseString(arena, `red a(`, {parseColor: false, strict: true}, errors);
+console.debug(errors[0].message); // Unbalanced token. Expecting ')'
 
 console.debug(arena.toObject(values[0])); // image function
 console.debug(arena.toObject(values[2])); // color function

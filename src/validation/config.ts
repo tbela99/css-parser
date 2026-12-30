@@ -88,6 +88,65 @@ export function getSyntaxConfig(): ValidationConfiguration {
 }
 
 /**
+ * the languages of the configuration, by lowercase name
+ */
+let languages: Map<string, string> | null = null;
+
+/**
+ * the language of the configuration that a language range starts with, ignoring the ascii case: `en` for `EN-us`,
+ * `null` when the language is not in the `languages` list. see the `<lang-ident>` type
+ * @param value a language range: `en`, `fr-CA`
+ */
+export function matchLanguage(value: string): string | null {
+    if (languages === null) {
+        languages = new Map();
+
+        // @ts-ignore
+        for (const language of (config.languages ?? []) as string[]) {
+            languages.set(language.toLowerCase(), language);
+        }
+    }
+
+    const index: number = value.indexOf("-");
+
+    return languages.get((index === -1 ? value : value.slice(0, index)).toLowerCase()) ?? null;
+}
+
+/**
+ * validate and normalize a language tag, see the
+ * [lang](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/lang) attribute: a language of
+ * the `languages` list of the configuration, ignoring the ascii case, followed by subtags separated by `-`, each made
+ * of letters and digits: `en`, `en-US`, `en-Latn-US`, `es-419`. the language takes the case of the configuration
+ * (`EN-US` is `en-US`), the rest of the tag is not changed
+ *
+ * `null` when the tag is not valid: `xx`, `xx-US`, `en-`, `en--US`
+ * @param value the language tag
+ */
+export function normalizeLanguageTag(value: string): string | null {
+    const language: string | null = matchLanguage(value);
+
+    if (language === null) {
+        return null;
+    }
+
+    // the subtags: letters and digits, not empty
+    for (let i = language.length; i < value.length; i++) {
+        const code: number = value.charCodeAt(i);
+
+        if (code === 0x2d) {
+            if (i + 1 === value.length || value.charCodeAt(i + 1) === 0x2d) {
+                return null;
+            }
+        } else if (!((code >= 0x30 && code <= 0x39) || ((code | 0x20) >= 0x61 && (code | 0x20) <= 0x7a))) {
+            return null;
+        }
+    }
+
+    // matchLanguage() reads the tag up to its first `-`: the tag is the language, or the language and `-`
+    return value.startsWith(language) ? value : language + value.slice(language.length);
+}
+
+/**
  * find a syntax definition in a group.
  *
  * the syntaxes are generated from webref (see scripts/webref.ts): the functions and the patched syntaxes are stored in

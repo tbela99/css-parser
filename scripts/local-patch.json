@@ -705,6 +705,10 @@
     "mf-value": {
       "comment": "<ratio> first: the alternatives are not backtracked, <number> would match the numerator of a ratio before the operator of a range (`(1/1 < aspect-ratio)`)",
       "syntax": "<ratio> | <number> | <dimension> | <ident>"
+    },
+    "language-code": {
+      "comment": "webref only provides a prose definition: a list of language ranges, `<lang-ident>` is an identifier of the `languages` list (`en`, `fr-CA`)",
+      "syntax": "<lang-ident>#"
     }
   },
   "mediaFeatures": {

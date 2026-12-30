@@ -60,7 +60,7 @@ export const builtinTypes: Set<string> = new Set([
     "forgiving-relative-selector-list",
     "complex-selector-list",
     "function-token",
-    "language-code",
+    "lang-ident",
     "size-feature",
     "style-feature",
     "url",

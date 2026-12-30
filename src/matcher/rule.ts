@@ -1,6 +1,7 @@
 // the validation of a selector and of the prelude of an at-rule: the text is parsed in a new arena
 
 import type { AstNode, ErrorDescription, Token } from "../@types/index.d.ts";
+import type { AstArena } from "../ast/arena.ts";
 import { EnumAstNodeStatus, EnumToken } from "../ast/types.ts";
 import { lowercase } from "../parser/utils/text.ts";
 import { getSyntaxRule } from "../validation/config.ts";
@@ -81,7 +82,23 @@ export function matchNode(
     depth: number = 0,
     strict: boolean = false,
 ): MatchResult & { node: AstNode | null } {
-    const { arena, ast, errors } = parseText(css, false, strict);
+    // a statement dropped at the depth of the node, or above: the text is more than the node (`a {} b`)
+    let dropped: boolean = false;
+    const { arena, ast, errors } = parseText(css, false, strict, {
+        invalid(arena: AstArena, node: AstNode): null {
+            let level: number = 0;
+
+            for (let parent: number = arena.parents[node]; parent !== 0; parent = arena.parents[parent]) {
+                level++;
+            }
+
+            if (level <= depth + 1) {
+                dropped = true;
+            }
+
+            return null;
+        },
+    });
     let node: number = arena.firstChild[ast];
 
     for (let i = 0; i < depth && node !== 0; i++) {
@@ -89,7 +106,7 @@ export function matchNode(
     }
 
     // the parser dropped the node: its errors are the errors of the parse
-    if (node === 0 || !types.includes(arena.dataTypes[node]) || arena.nextSibling[node] !== 0) {
+    if (dropped || node === 0 || !types.includes(arena.dataTypes[node]) || arena.nextSibling[node] !== 0) {
         return {
             valid: false,
             errors: errors.length > 0 ? errors : [{ action: "drop", message: `invalid input: '${css}'` }],

@@ -13,8 +13,8 @@ reusable [plugins](./plugins.md). See [VisitorNodeMap](../docs/interfaces/node.V
 
 A handler receives the [arena](../docs/classes/node.AstArena.html) and the id of the node: `handler(arena, id)`. The
 nodes and the tokens are numbers, and everything else is read from the arena: `arena.getType(id)`,
-`arena.getName(id)`, `arena.getParent(id)`... `arena.toObject(id)` returns an object view that reads and writes the
-arena through its properties (`nam`, `val`, `chi`..., see [Object views](./ast.md)):
+`arena.getName(id)`, `arena.getParent(id)`... and changed with the methods of the arena (`arena.setNameString(id, name)`,
+`arena.appendChildren(id, ...nodes)`...):
 
 ```ts
 import { transform } from "@tbela99/css-parser";
@@ -22,10 +22,9 @@ import { transform } from "@tbela99/css-parser";
 const result = await transform(`.a { height: 10px; margin: 0 }`, {
     visitor: {
         Declaration(arena, id) {
-            const node = arena.toObject(id);
-
-            if (node.nam == "height") {
-                node.nam = "width";
+            // compares the name without creating a string
+            if (arena.stringEquals(arena.name[id], "height")) {
+                arena.setNameString(id, "width");
             }
         },
     },
@@ -44,6 +43,58 @@ A handler returns:
 New nodes can also be made with `arena.createDeclaration()`, `arena.createRule()`, `arena.createAtRule()`,
 `arena.createToken()`, `arena.clone()`, `arena.import()` or
 [parseDeclarations()](../docs/functions/node.parseDeclarations.html).
+
+### Fast handlers
+
+A handler runs once per node: keep it to the numbers and the methods of the arena.
+
+- compare the strings, do not read them: `arena.stringEquals(arena.name[id], "height")`,
+  `arena.equalsIgnoreCase(id, "nam", "HEIGHT")` and `arena.startsWith(id, "nam", "--")` compare the code units and
+  create no string, `arena.getName(id) == "height"` creates one. With the N-API and WebAssembly builds, the
+  comparison reads views of the Rust memory without calling Rust, reading the string copies it from Rust to
+  JavaScript (see
+  [Comparing strings without creating them](./arena.md#comparing-strings-without-creating-them)). Read a string
+  only when it is needed: to log it, or to build a new one
+- visit by name (`Declaration: { height() {} }`, see [Visiting by name](#visiting-by-name)): the handler is called
+  only for the nodes of that name, it does not test the name
+- use the methods of the arena instead of the object views and the plain objects: `arena.toObject(id)` and
+  `arena.toPlainObject(id)` allocate an object per node, and the properties of a view read and write the arena one
+  call at a time
+
+| To                                  | Use                                                                                        |
+|-------------------------------------|--------------------------------------------------------------------------------------------|
+| read the type, the parent, a child  | `arena.getType(id)`, `arena.getParent(id)`, `arena.getFirstChild(id)`, `arena.getNextSibling(id)` |
+| test a name or a value              | `arena.stringEquals(arena.name[id], str)`, `arena.equalsIgnoreCase(id, key, str)`, `arena.startsWith(id, key, str)` |
+| rename, change a value              | `arena.setNameString(id, name)`, `arena.setValueString(id, value)`                         |
+| create nodes                        | `arena.createDeclaration()`, `arena.createRule()`, `arena.createAtRule()`, `arena.createToken()`, `parseDeclarations(arena, css)` |
+| copy nodes                          | `arena.clone(id, true)` (deep), `arena.import(source, id)`                                               |
+| add nodes                           | `arena.appendChildren(id, ...nodes)`, `arena.prependChildren(id, ...nodes)`, or return them |
+| replace, remove a node              | return the new nodes, or an empty array                                                    |
+
+To add the same nodes in many places, parse them once and clone them: `parseDeclarations()` parses its text on each
+call (15 to 30 µs), a deep clone copies the nodes in the arena (about 1 µs). Adding a declaration to the 38,119
+rules of tailwind 2.0.4 takes 560 ms (TypeScript) to 1.1 s (Rust) with a `parseDeclarations()` per rule, and 30 to
+40 ms with a template:
+
+```ts
+import { transform, parseDeclarations } from "@tbela99/css-parser";
+
+let template: number[] | null = null;
+
+await transform(`.a { color: red } .b { top: 0 }`, {
+    visitor: {
+        Rule(arena, id) {
+            // parsed once, in the arena of the transform
+            template ??= parseDeclarations(arena, "width: 3px").nodes;
+            arena.appendChildren(id, ...template.map((node) => arena.clone(node, true)));
+        },
+    },
+});
+
+// .a,.b{width:3px}.b{top:0}.a{color:red}
+```
+
+The template belongs to the arena that parsed it: create it again for each `transform()` (`template = null`).
 
 ## Visitor syntax
 
@@ -180,7 +231,7 @@ await transform(
             Declaration: {
                 // only the height declarations
                 height(arena, id) {
-                    arena.toObject(id).nam = "min-height";
+                    arena.setNameString(id, "min-height");
                 },
             },
             AtRule: {
@@ -333,7 +384,8 @@ import { transform, parseDeclarations } from "@tbela99/css-parser";
 await transform(`.a { color: red } .b { color: blue }`, {
     visitor: {
         Rule(arena, id) {
-            if (arena.getSelector(id) == ".a") {
+            // the selector of a rule is its name
+            if (arena.stringEquals(arena.name[id], ".a")) {
                 // the declarations are parsed in the same arena
                 arena.appendChildren(id, ...parseDeclarations(arena, "width: 3px").nodes);
             }

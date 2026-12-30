@@ -430,6 +430,9 @@ function list(item, min, max, commas) {
         const mark = traceMark(c);
         const len = c.len;
         let count = 0;
+        // the position of the comma that precedes the item being matched: a comma is followed by an item, the comma
+        // that is not followed by an item is not part of the list. `a,` is not `<ident>#`
+        let comma = -1;
         while (true) {
             const end = itemEnd(c, p, commas);
             // BAIL aborts the whole match: the length is not restored
@@ -437,6 +440,9 @@ function list(item, min, max, commas) {
             const result = item(c, p);
             c.len = len;
             if (result < 0) {
+                if (comma >= 0) {
+                    p = comma;
+                }
                 break;
             }
             // the item does not match the tokens before the comma: the list ends with this item
@@ -445,6 +451,9 @@ function list(item, min, max, commas) {
                     count++;
                     p = result;
                 }
+                else if (comma >= 0) {
+                    p = comma;
+                }
                 break;
             }
             count++;
@@ -452,9 +461,15 @@ function list(item, min, max, commas) {
                 p = end;
                 break;
             }
+            if (end >= len) {
+                p = end;
+                break;
+            }
             // the comma
-            p = end < len ? end + 1 : end;
+            comma = end;
+            p = end + 1;
             if (p >= len) {
+                p = comma;
                 break;
             }
         }

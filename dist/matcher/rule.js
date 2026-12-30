@@ -75,13 +75,26 @@ function checkText(text, what) {
  * @internal
  */
 function matchNode(css, types, depth = 0, strict = false) {
-    const { arena, ast, errors } = parseText(css, false, strict);
+    // a statement dropped at the depth of the node, or above: the text is more than the node (`a {} b`)
+    let dropped = false;
+    const { arena, ast, errors } = parseText(css, false, strict, {
+        invalid(arena, node) {
+            let level = 0;
+            for (let parent = arena.parents[node]; parent !== 0; parent = arena.parents[parent]) {
+                level++;
+            }
+            if (level <= depth + 1) {
+                dropped = true;
+            }
+            return null;
+        },
+    });
     let node = arena.firstChild[ast];
     for (let i = 0; i < depth && node !== 0; i++) {
         node = arena.firstChild[node];
     }
     // the parser dropped the node: its errors are the errors of the parse
-    if (node === 0 || !types.includes(arena.dataTypes[node]) || arena.nextSibling[node] !== 0) {
+    if (dropped || node === 0 || !types.includes(arena.dataTypes[node]) || arena.nextSibling[node] !== 0) {
         return {
             valid: false,
             errors: errors.length > 0 ? errors : [{ action: "drop", message: `invalid input: '${css}'` }],

@@ -695,21 +695,6 @@ function doMinify(
         let nodeType: EnumToken;
         let previousType: EnumToken | null;
 
-        /**
-         * the node located `count` positions before a child of ast (the end of the list when 0). null when out of range
-         * @param child
-         * @param count
-         */
-        const before = (child: AstNode, count: number): AstNode | null => {
-            let result: AstNode = child === 0 ? arena.lastChild[ast] : arena.previousSibling[child];
-
-            while (--count > 0 && result !== 0) {
-                result = arena.previousSibling[result];
-            }
-
-            return result === 0 ? null : result;
-        };
-
         while (cursor !== 0) {
             if (arena.dataTypes[cursor] === EnumToken.CommentNodeType) {
                 cursor = arena.nextSibling[cursor];
@@ -1163,33 +1148,29 @@ function doMinify(
                                 const intersect = diff(arena, previous, node, options, context);
 
                                 if (intersect != null) {
-                                    // [result, node2] take the place of node1 (previous), node1 takes the place of node2 (node)
+                                    // the shared declarations precede both rules: [result, node1, node2]. the rules keep
+                                    // their order, the declarations they still have override each other in the same
+                                    // order: `.a{color:red;width:3px}.b{color:blue;width:3px}` is
+                                    // `.a,.b{width:3px}.a{color:red}.b{color:blue}`
                                     const { node1, node2, result } = intersect;
-                                    const after: AstNode = arena.nextSibling[node2];
+                                    const keep1: boolean = arena.firstChild[node1] !== 0;
                                     const keep2: boolean = arena.firstChild[node2] !== 0;
 
                                     if (result != null) {
                                         arena.insertBefore(node1, result);
                                     }
 
-                                    if (keep2) {
-                                        arena.insertBefore(node1, node2);
-                                    } else {
+                                    if (!keep2) {
                                         arena.detach(node2);
                                     }
 
-                                    if (arena.firstChild[node1] === 0) {
+                                    if (!keep1) {
                                         arena.detach(node1);
-                                    } else if (after === 0) {
-                                        arena.appendChild(ast, node1);
-                                    } else {
-                                        arena.insertBefore(after, node1);
                                     }
 
-                                    // next node to visit
-                                    node = keep2
-                                        ? arena.nextSibling[result ?? node2] || null
-                                        : before(arena.parents[node1] === ast ? node1 : after, result == null ? 1 : 2);
+                                    // the result is visited again: it is compared with the node that precedes it, then
+                                    // node1 and node2 are compared with the result and with node1
+                                    node = result == null ? null : arena.previousSibling[result] || null;
                                     previous = result;
                                 }
                             }
@@ -2501,16 +2482,17 @@ function diff(
     // the shared declarations are moved into the result node
     const result: AstRule = arena.cloneNode(node1);
 
-    // the distinct selectors of both rules: built from the code units of the selectors when they are normalized
-    let merged: number = mergeSelectors(arena, arena.name[node1], arena.name[node2]);
+    // the distinct selectors of both rules, in the order of the rules (node1 and node2 are exchanged when the first rule
+    // has more children): built from the code units of the selectors when they are normalized
+    let merged: number = mergeSelectors(arena, arena.name[n1], arena.name[n2]);
 
     if (merged === -1) {
-        // inlined: arena.setSelector(result, [ ...new Set(splitRule(arena.resolveString(arena.name[node1])) .concat(splitRule(arena.resolveString(arena.name[node2]))) .map((s) => s.join(""))), ].join(","))
+        // inlined: arena.setSelector(result, [ ...new Set(splitRule(arena.resolveString(arena.name[n1])) .concat(splitRule(arena.resolveString(arena.name[n2]))) .map((s) => s.join(""))), ].join(","))
         merged = arena.internString(
             [
                 ...new Set(
-                    splitRule(arena.resolveString(arena.name[node1]))
-                        .concat(splitRule(arena.resolveString(arena.name[node2])))
+                    splitRule(arena.resolveString(arena.name[n1]))
+                        .concat(splitRule(arena.resolveString(arena.name[n2])))
                         .map((s) => s.join("")),
                 ),
             ].join(","),

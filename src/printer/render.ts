@@ -1080,6 +1080,11 @@ function renderAstNode(
             );
             return;
 
+        // a statement that is not parsed, kept by a visitor or an `invalid` event handler: its original text
+        case EnumToken.RawNodeTokenType:
+            writer.write(rawNodeText(arena, data, options, reducer));
+            return;
+
         case EnumToken.CommentNodeType:
         case EnumToken.CDOCOMMNodeType: {
             const id: number = arena.stringValue[data];
@@ -1120,6 +1125,11 @@ function renderAstNode(
                 if (writer.length === start) {
                     writer.truncate(mark, markExtra);
                     continue;
+                }
+
+                // a declaration of the stylesheet, kept by a visitor or an `invalid` event handler
+                if (arena.dataTypes[node] === EnumToken.DeclarationNodeType) {
+                    writer.writeByte(0x3b);
                 }
 
                 empty = false;
@@ -1232,6 +1242,9 @@ function renderAstNode(
                     }
 
                     str = arena.resolveString(commentId);
+                } else if (nodeType === EnumToken.RawNodeTokenType) {
+                    // a statement that is not parsed, kept by a visitor or an `invalid` event handler
+                    str = rawNodeText(arena, node, options, reducer);
                 } else if (nodeType === EnumToken.DeclarationNodeType) {
                     // the semicolon is not part of the rendered declaration
                     str = renderDeclaration(arena, node, options, cache, reducer);
@@ -1347,6 +1360,27 @@ function renderAstNode(
         default:
             return;
     }
+}
+
+/**
+ * the text of a raw node: its original text, or its tokens when it has no location (a raw node created by a visitor)
+ * @param arena
+ * @param node
+ * @param options
+ * @param reducer
+ */
+function rawNodeText(
+    arena: AstArena,
+    node: AstNode,
+    options: RenderOptions,
+    reducer: (acc: string, curr: Token) => string,
+): string {
+    const text: string = arena.text(node) ?? arena.tokens(node).reduce(reducer, "");
+    const last: number = text.charCodeAt(text.length - 1);
+
+    // a statement ends with a semicolon, like a declaration: the semicolon of the last child of a block is dropped.
+    // the text of an unterminated comment ends the input
+    return text === "" || last === 0x3b || last === 0x7d || text.startsWith("/*") ? text : text + ";";
 }
 
 /**
@@ -1871,6 +1905,12 @@ function nodeSize(
                     2 +
                 (value.endsWith(";") ? 1 : 0)
             );
+        }
+
+        case EnumToken.RawNodeTokenType: {
+            const text: string = rawNodeText(arena, data, options, reducer);
+
+            return text.length * 2 + (text.endsWith(";") ? 1 : 0);
         }
 
         case EnumToken.CommentNodeType:
@@ -2961,12 +3001,15 @@ function renderToken(
         }
 
         case EnumToken.UrlFunctionTokenType:
-            if (options.minifyValues && arena.dataTypes[token] === EnumToken.UrlFunctionTokenType) {
-                // inlined: arena.typeOf(arena.firstToken[token])
-                if (arena.dataTypes[arena.firstToken[token]] === EnumToken.BadUrlTokenType) {
-                    return "url()";
-                }
+            // a bad url that is not kept: the url is empty, the tokens that follow the bad url are its remnants
+            if (
+                arena.dataTypes[arena.firstToken[token]] === EnumToken.BadUrlTokenType &&
+                arena.flags[arena.firstToken[token]] & EnumAstNodeStatus.Malformed
+            ) {
+                return "url()";
+            }
 
+            if (options.minifyValues && arena.dataTypes[token] === EnumToken.UrlFunctionTokenType) {
                 for (let child: Token = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
                     if (arena.dataTypes[child] === EnumToken.StringTokenType) {
                         const val: string = arena.resolveString(arena.stringValue[child]);
@@ -4161,10 +4204,21 @@ function renderToken(
         case EnumToken.OrTokenType:
             return "or";
 
+        // a bad token is malformed: it is not rendered, unless a visitor or an `invalid` event handler keeps it (its
+        // state is changed), its text is rendered as it is
         case EnumToken.BadCommentTokenType:
         case EnumToken.BadCdoTokenType:
         case EnumToken.BadStringTokenType:
         case EnumToken.BadUrlTokenType:
+            return arena.flags[token] &
+                (EnumAstNodeStatus.Invalid |
+                    EnumAstNodeStatus.Malformed |
+                    EnumAstNodeStatus.Unparsed |
+                    EnumAstNodeStatus.Unknown |
+                    EnumAstNodeStatus.Disallowed)
+                ? ""
+                : arena.resolveString(arena.stringValue[token]);
+
         case EnumToken.EOFTokenType:
             return "";
 

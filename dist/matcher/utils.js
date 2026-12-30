@@ -117,8 +117,9 @@ function validationOptions(source, trace) {
  * @param css
  * @param trace capture the validation trace, see {@link Features.TRACE_VALIDATION}
  * @param strict reject the malformed input, see {@link ParserOptions.strict}
+ * @param events the handlers of the parser events, see {@link ParserOptions.events}
  */
-function parseText(css, trace, strict = false) {
+function parseText(css, trace, strict = false, events = null) {
     const source = new SourceFile(css, [], null);
     return {
         ...doParseSync(new Tokenizer(createParseInfo(css, source)), {
@@ -130,6 +131,7 @@ function parseText(css, trace, strict = false) {
             validation: true,
             lenient: true,
             strict,
+            ...(events == null ? null : { events }),
             arena: new AstArena(),
             source,
             sourcesMap: new Map([[source.id, source]]),

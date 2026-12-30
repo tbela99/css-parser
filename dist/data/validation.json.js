@@ -5212,6 +5212,9 @@ var syntaxes = {
 	},
 	y: {
 		syntax: "<number>"
+	},
+	"language-code": {
+		syntax: "<lang-ident>#"
 	}
 };
 var types = {

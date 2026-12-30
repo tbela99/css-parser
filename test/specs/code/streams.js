@@ -108,7 +108,7 @@ export function run(describe, expect, it, transform, parse) {
             const result = await transform(chunks(blocks));
 
             expect(result.code).equals(".a{color:red}.b{color:blue}");
-            expect(result.errors.map((error) => error.message)).deep.equals(["invalid block"]);
+            expect(result.errors.map((error) => error.message)).deep.equals(["unexpected token '}'", "invalid block"]);
         });
 
         it("aborted while parsing the chunks", async function () {

@@ -623,6 +623,12 @@ class AstArenaNode {
         return false;
     }
     /**
+     * the original text of the node, see {@link AstArena.text}: null when the node has no location
+     */
+    text() {
+        return this[ARENA].text(this[ARENAID]);
+    }
+    /**
      * deep plain copy of the node, see {@link AstArena.toPlainObject}
      */
     toJSON() {

@@ -242,7 +242,7 @@ export enum ValidationSyntaxGroupEnum {
      */
     Units = "units",
     /**
-     * language codes, used to validate the `<language-code>` type: `en`, `fr-CA`
+     * language codes, used to validate the `<lang-ident>` type (`<language-code>` is `<lang-ident>#`): `en`, `fr-CA`
      */
     Languages = "languages",
     /**

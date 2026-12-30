@@ -289,6 +289,17 @@ export class Utf8Text {
     }
 
     /**
+     * the text of a range of the bytes
+     * @param start byte offset of the first character
+     * @param end byte offset after the last character
+     */
+    slice(start: number, end: number): string {
+        return this.decoded !== null && this.isAscii
+            ? this.decoded.slice(start, end)
+            : decoder.decode(this.bytes.subarray(start, end));
+    }
+
+    /**
      * the utf-16 offset of a byte offset (the offset of a character)
      * @param offset
      */

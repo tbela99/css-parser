@@ -1625,4 +1625,21 @@ color: color-mix(in oklch, oklch(78.3% 0.108 326.5), oklch(39.2% 0.4 none)) ;
             transform(`.a{color:red;color:blue}`).then((result) => expect(result.code).equals(`.a{color:blue}`)),
         ]);
     });
+
+    it("the rules keep their order when their shared declarations are merged #68", async () => {
+        return Promise.all([
+            // an element with both classes is blue
+            transform(`.a{color:red;width:3px}.b{color:blue;width:3px}`).then((result) =>
+                expect(result.code).equals(`.a,.b{width:3px}.a{color:red}.b{color:blue}`),
+            ),
+            // the first rule has more declarations than the second
+            transform(`.a{color:red;top:0;left:0;width:3px}.b{color:blue;width:3px}`).then((result) =>
+                expect(result.code).equals(`.a,.b{width:3px}.a{color:red;top:0;left:0}.b{color:blue}`),
+            ),
+            // the second rule has more declarations than the first
+            transform(`.a{color:red;width:3px}.b{color:blue;top:0;left:0;width:3px}`).then((result) =>
+                expect(result.code).equals(`.a,.b{width:3px}.a{color:red}.b{color:blue;top:0;left:0}`),
+            ),
+        ]);
+    });
 }

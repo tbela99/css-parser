@@ -3,7 +3,7 @@ import { Features } from "../../../dist/ast/types.js";
 // [css, expected output, { options, errors, throws }]: the errors are empty unless they are specified
 const tests = [
     ["color:red;.a{color:red}", ".a{color:red}", { errors: ["<declaration> not allowed in <stylesheet>"] }],
-    [".a{color:red}}.b{color:red}", ".a,.b{color:red}"],
+    [".a{color:red}}.b{color:red}", ".a,.b{color:red}", { errors: ["unexpected token '}'"] }],
     [".a{width:calc(1px + 2px}", "", { errors: ["unbalanced token"] }],
     [".a{<!-- color:red}", "", { errors: ["Bad token"] }],
     ["<!-- .a{color:red} -->", ""],
@@ -87,7 +87,7 @@ const tests = [
     ['@import "a" layer(x;}', "", { errors: ["unbalanced token"] }],
     [".a:is(.b} .c{color:red}", ".c{color:red}", { errors: ["unbalanced token"] }],
     // the '}' closes the rule x
-    ["x{.a:is(.b;} .c{color:red}}", ".c{color:red}", { errors: ["unbalanced token"] }],
+    ["x{.a:is(.b;} .c{color:red}}", ".c{color:red}", { errors: ["unbalanced token", "unexpected token '}'"] }],
     ['@import "a" layer(x', '@import "a" layer(x);'],
     ["@media (min-width:10foo) and {.a{color:red}}", "", { options: { lenient: false }, errors: ["unknown unit"] }],
     ["@layer 10foo{.a{color:red}}", "@layer 10foo{.a{color:red}}"],
@@ -181,7 +181,7 @@ const tests = [
     ["@keyframes x{0%{color:red}100%{color:blue}}", "@keyframes x{0%{color:red}to{color:blue}}"],
     ['@keyframes "x y"{from{color:red}}', '@keyframes "x y"{0%{color:red}}'],
     ["@keyframes x{from,50%{color:red}}", "@keyframes x{0%,50%{color:red}}"],
-    ["@keyframes x{from;to{color:red}}", "@keyframes x{to{color:red}}"],
+    ["@keyframes x{from;to{color:red}}", "@keyframes x{to{color:red}}", { errors: ["invalid statement"] }],
     ["@keyframes x{1px{color:red}}", "", { errors: ["could not match syntax"] }],
     ["@starting-style{.a{color:red}}", "@starting-style{.a{color:red}}"],
     ["@view-transition{navigation:auto}", "@view-transition{navigation:auto}"],

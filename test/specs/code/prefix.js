@@ -291,12 +291,8 @@ a {
   height: 10px
  }
 }
-.site,.example {
+.example,.site {
  display: grid
-}
-.site {
- grid-template-columns: 2fr 1fr;
- grid-template-areas: "header header""title sidebar""main sidebar""footer footer"
 }
 .example {
  animation: bar 1s infinite;
@@ -305,10 +301,14 @@ a {
  background: linear-gradient(#fff,#000);
  background: linear-gradient(#fff,#000)
 }
-.site>* {
- padding: 30px;
- color: #fff;
- font-size: 20px
+.site {
+ grid-template-columns: 2fr 1fr;
+ grid-template-areas: "header header""title sidebar""main sidebar""footer footer";
+ >* {
+  padding: 30px;
+  color: #fff;
+  font-size: 20px
+ }
 }
 .mastheader {
  grid-row: 1;
@@ -432,27 +432,26 @@ a {
             );
 
             expect(result.code).equals(`@media (resolution<=2x) {
- #converted-text {
-  color: #00b400;
-  background: linear-gradient(0,#fff,#000)
- }
- .hsl,.bg {
+ #converted-text,.hsl,.bg {
   color: #00b400
  }
- .bg {
-  background: linear-gradient(270deg,#fff,#000)
+ #converted-text {
+  background: linear-gradient(0,#fff,#000)
  }
  .hsl {
   background: linear-gradient(90deg,#fff,#000)
  }
+ .bg {
+  background: linear-gradient(270deg,#fff,#000)
+ }
  .bg2,.bg3 {
   color: #00b400
  }
- .bg3 {
-  background: linear-gradient(to top right,#fff,#000)
- }
  .bg2 {
   background: linear-gradient(to bottom left,#fff,#000)
+ }
+ .bg3 {
+  background: linear-gradient(to top right,#fff,#000)
  }
  .bg4 {
   color: #00b400;

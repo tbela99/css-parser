@@ -579,6 +579,9 @@ export function list(item: Matcher, min: number, max: number, commas: number): M
         const mark: number = traceMark(c);
         const len: number = c.len;
         let count: number = 0;
+        // the position of the comma that precedes the item being matched: a comma is followed by an item, the comma
+        // that is not followed by an item is not part of the list. `a,` is not `<ident>#`
+        let comma: number = -1;
 
         while (true) {
             const end: number = itemEnd(c, p, commas);
@@ -591,6 +594,10 @@ export function list(item: Matcher, min: number, max: number, commas: number): M
             c.len = len;
 
             if (result < 0) {
+                if (comma >= 0) {
+                    p = comma;
+                }
+
                 break;
             }
 
@@ -599,6 +606,8 @@ export function list(item: Matcher, min: number, max: number, commas: number): M
                 if (result > p) {
                     count++;
                     p = result;
+                } else if (comma >= 0) {
+                    p = comma;
                 }
 
                 break;
@@ -611,10 +620,17 @@ export function list(item: Matcher, min: number, max: number, commas: number): M
                 break;
             }
 
+            if (end >= len) {
+                p = end;
+                break;
+            }
+
             // the comma
-            p = end < len ? end + 1 : end;
+            comma = end;
+            p = end + 1;
 
             if (p >= len) {
+                p = comma;
                 break;
             }
         }

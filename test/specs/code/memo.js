@@ -122,7 +122,7 @@ width: 10px;
 
             // the minified functions (.a, .b), the matrix (.c, .d), the values that cannot be computed (.e, .f)
             expect(transformSync(css).code).equals(
-                ".a,.b{transform:translateY(-100%)rotate(10deg)}.b{color:blue}.a,.c{color:red}.c,.d{transform:matrix(1.5,0,0,1,15,0)}.d{color:blue}.e,.f{transform:rotate(var(--a))scale(1)}.f{color:blue}.e{color:red}.g{-webkit-transform:skew(10deg);transform:skew(10deg)}",
+                ".a,.b{transform:translateY(-100%)rotate(10deg)}.a{color:red}.b{color:blue}.c,.d{transform:matrix(1.5,0,0,1,15,0)}.c{color:red}.d{color:blue}.e,.f{transform:rotate(var(--a))scale(1)}.e{color:red}.f{color:blue}.g{-webkit-transform:skew(10deg);transform:skew(10deg)}",
             );
         });
 

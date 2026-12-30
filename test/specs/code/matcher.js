@@ -132,6 +132,23 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
             expect([...builtinTypes].filter((name) => !hasSyntax(name))).deep.equals([]);
         });
 
+        it("a comma separated list does not end with a comma #11", function () {
+            expect(isType("<ident>#", "a, b")).equals(true);
+            expect(isType("<ident>#", "a,")).equals(false);
+            expect(isType("<ident>#", "a,,b")).equals(false);
+            expect(isType("<length>#{2}", "1px, 2px,")).equals(false);
+            expect(isType("<ident># , <number>", "a, b, 1")).equals(true);
+            expect(matchDeclaration("transition-property", "a,").valid).equals(false);
+            expect(matchDeclaration("font-family", "a, b").valid).equals(true);
+        });
+
+        it("<language-code> is a list of <lang-ident> #12", function () {
+            expect(isType("<language-code>", "en, fr-CA")).equals(true);
+            expect(isType("<lang-ident>", "en")).equals(true);
+            expect(isType("<lang-ident>", "en, fr")).equals(false);
+            expect(isType("<language-code>", "xx")).equals(false);
+        });
+
         it("trace matcher #8", function () {
             expect(syntaxes(matchDeclaration("border", "1px solid red").trace)).deep.equals([
                 "<'border'>",
@@ -437,7 +454,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
             expect(unknown.errors.map((error) => error.message)).deep.equals(["unknown pseudo-class"]);
             expect(matchSelector(`a {} b`).valid).equals(false);
             expect(matchSelector(`a {} b`, true).errors.map((error) => error.message)).deep.equals([
-                "invalid input: 'a {} b'",
+                "invalid statement",
             ]);
         });
 

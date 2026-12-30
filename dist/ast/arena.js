@@ -547,6 +547,37 @@ class Arena {
         return this.stringTable.utf16Offset(source, offset);
     }
     /**
+     * the original text of a node or a token: the text of its source from the start to the end of its location, the
+     * whitespace and the comments it contains included. null when the node has no location (a node created by a
+     * visitor or by the minifier) or when the text of its source is not kept (an arena imported without its sources)
+     *
+     * ```ts
+     * const { arena, ast } = parseSync(`.a { color : RED }`);
+     *
+     * arena.text(arena.getFirstChild(arena.getFirstChild(ast))); // 'color : RED'
+     * ```
+     *
+     * the text of a node is not its rendering: `render()` writes the node as it is now, normalized and minified
+     * @param id node or token id
+     */
+    text(id) {
+        if (id <= 0 || id >= this.dataTypes.length || !(this.flags[id] & EnumAstNodeStatus.HasLocation)) {
+            return null;
+        }
+        const source = this.getSourceId(id);
+        const typ = this.dataTypes[id];
+        let start = this.getSpanStart(id);
+        // the location of an at-rule starts with its name: the text starts with the `@`
+        if ((typ === EnumToken.AtRuleNodeType ||
+            typ === EnumToken.KeyframesAtRuleNodeType ||
+            typ === EnumToken.AtRuleTokenType) &&
+            start > 0 &&
+            this.stringTable.sourceSlice(source, start - 1, start) === "@") {
+            start--;
+        }
+        return this.stringTable.sourceSlice(source, start, this.getSpanEnd(id));
+    }
+    /**
      * code unit of the text of a source, NaN after its end. no string is created
      * @param source source index (see {@link getSourceId})
      * @param offset
@@ -593,9 +624,17 @@ class Arena {
         return this.stringTable.indexOfCode(id, code);
     }
     /**
-     * true if an interned string equals a string. the interned string is not created
-     * @param id
-     * @param str
+     * true if an interned string equals a string. the interned string is not created: compare a name or a value with
+     * this method instead of reading it (`arena.getName(node) == str` creates the string). with the N-API and
+     * WebAssembly builds, the comparison reads views of the Rust memory and does not call Rust
+     *
+     * ```ts
+     * // the name of a declaration is `arena.name[node]`, its value `arena.stringValue[node]`
+     * const isColor = arena.stringEquals(arena.name[node], 'color');
+     * ```
+     *
+     * @param id string id
+     * @param str string to compare
      */
     stringEquals(id, str) {
         return this.stringTable.equals(id, str);
@@ -1509,8 +1548,9 @@ class Arena {
      * const result = await transform(css);
      * const arena = result.arena;
      *
-     * const node = arena.find(result.ast, (arena, node) =>
-     *     arena.getType(node) == EnumToken.DeclarationNodeType && arena.getName(node) == 'aspect-ratio');
+     * // stringEquals() compares the code units of the name: no string is created
+ * const node = arena.find(result.ast, (arena, node) =>
+     *     arena.getType(node) == EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[node], 'aspect-ratio'));
      *
      * console.log(node == null ? null : arena.toObject(node));
      * ```

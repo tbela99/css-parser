@@ -67,7 +67,7 @@ const expanded = [
 
 const mixins = [
     ["@mixin --m(){color:red;@contents}.a{@apply --m{width:1px}}", ".a{color:red;width:1px}"],
-    ["@mixin --m(--x <length>:2px,--y:red){width:var(--x);color:var(--y)}.a{@apply --m(3px)}.b{@apply --m()}", ".a,.b{color:red}.b{width:2px}.a{width:3px}"],
+    ["@mixin --m(--x <length>:2px,--y:red){width:var(--x);color:var(--y)}.a{@apply --m(3px)}.b{@apply --m()}", ".a,.b{color:red}.a{width:3px}.b{width:2px}"],
     ["@mixin --i(){.x{@contents}}@mixin --o(){@apply --i{@contents}}.a{@apply --o{color:red}}", ".a{.x{color:red}}"],
     ["@mixin --m(){@contents{color:blue}}.a{@apply --m}.b{@apply --m{color:red}}", ".a{color:blue}.b{color:red}"],
     [".a{@apply --nope;color:red}", ".a{@apply --nope;color:red}"],

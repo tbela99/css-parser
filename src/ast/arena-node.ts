@@ -753,6 +753,13 @@ export class AstArenaNode {
     }
 
     /**
+     * the original text of the node, see {@link AstArena.text}: null when the node has no location
+     */
+    text(): string | null {
+        return this[ARENA].text(this[ARENAID]);
+    }
+
+    /**
      * deep plain copy of the node, see {@link AstArena.toPlainObject}
      */
     toJSON(): PlainAstNode | PlainToken {

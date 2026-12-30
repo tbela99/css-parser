@@ -1774,6 +1774,10 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
             expect(result.code).equals(`.from,.to {
  --top: translate3d(0,0,0)
 }
+.from {
+ transform: none;
+ background-color: #00802080
+}
 .to {
  transform: scale3d(.5,1,1.7)rotate3d(1,1,1,67deg);
  color: color-mix(in lab,oklch(from currentcolor l c calc(h/2)) 80%,red 50%);
@@ -1781,10 +1785,6 @@ color: lch(from slateblue calc(l * sin(pi / 4)) c h);
  background-color: color(from currentcolor srgb r calc((g + b)/2) b/.5);
  outline-color: color(from currentcolor a98-rgb r calc((g + b)/2) b/.8);
  accent-color: color-mix(in lab,lab(from currentcolor l a calc(b/2)) 80%,red 50%)
-}
-.from {
- transform: none;
- background-color: #00802080
 }`),
         );
     });

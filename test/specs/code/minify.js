@@ -997,7 +997,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
 
         it("mergeRules: true merges the rules that share some declarations", function () {
             expect(transformSync(".a{color:red;width:1px}.b{color:red}", options).code).equals(
-                ".b,.a{color:red}.a{width:1px}",
+                ".a,.b{color:red}.a{width:1px}",
             );
         });
 
@@ -1288,7 +1288,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
                     ...options,
                     mergeRules: MergeRulesEnum.All,
                 }).code,
-            ).equals(".b,.a{color:red}.a{width:1px;margin:0}");
+            ).equals(".a,.b{color:red}.a{width:1px;margin:0}");
         });
 
         it("the at-rules are merged, the last @keyframes is kept, @font-face is not merged", function () {

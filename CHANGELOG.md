@@ -2,7 +2,7 @@
 
 # v2.8.0
 
-This release adds nine features and fixes 4 bugs. new features include a syntax matcher allows users to extend supported syntaxes and media features at runtime, strict mode to reject malformed tokens instead of recovering them and validation of files retrieved using fetch().
+This release adds thirteen features and fixes 10 bugs. new features include a syntax matcher allows users to extend supported syntaxes and media features at runtime, strict mode to reject malformed tokens instead of recovering them and validation of files retrieved using fetch().
 
 ## Feature
 
@@ -30,6 +30,17 @@ This release adds nine features and fixes 4 bugs. new features include a syntax 
 - [x] the url loader rejects a response whose content type is not `text/css` or `text/plain` (`application/json`,
   `+json` or `text/plain` for the source maps). the `userAgent` option sets the user agent of the requests, node
   sends `DEFAULT_USER_AGENT` (the latest Firefox) by default
+- [x] `events.invalid` parser option: a handler called before each invalid, malformed, unparsed or unknown node is
+  dropped, it returns the new validation state of the node (`!important` is kept) or `null`. the dropped nodes, the bad
+  tokens and the statements that are not parsed are kept until the end of the parse, so a visitor or the handler can
+  keep them
+- [x] a statement that is not parsed (`color red`, a stray `}`, an invalid block) is a raw node
+  (`EnumToken.RawNodeTokenType`), rendered with its original text when it is kept
+- [x] `arena.text(node)` and `node.text()` return the original text of a node
+- [x] the built-in type `<lang-ident>` validates a language tag: a language of the `languages` list, followed by
+  subtags of letters and digits separated by `-` (`en`, `en-US`, `en-Latn-US`, `es-419`). `<language-code>` is `<lang-ident>#`: `:lang()` accepts a list. the languages of
+  `:lang()` take the case of the configuration (`EN-US` is `en-US`) and the duplicates are removed
+- [x] the playground uses shareable urls
 
 ## Bug Fixes
 
@@ -41,6 +52,15 @@ This release adds nine features and fixes 4 bugs. new features include a syntax 
 - [x] the validation of the expressions in parentheses of the math functions in a value that is not a declaration:
   `calc((1px + 2em) * 3)`, `min(1px, (2px + 1px))`
 - [x] the stats of the inputs that follow the first one did not count the nodes of their statements (`nodesCount`)
+- [x] the minifier changed the order of the rules when it merged their shared declarations:
+  `.a{color:red;width:3px}.b{color:blue;width:3px}` was `.b{color:blue}.a{color:red}...`
+- [x] invalid selectors were accepted: `.a..b`, `.a > > .b`, `a>>b`, a combinator that is not followed by a compound
+  selector (`.a > "x"`), a string or a `=` outside of an attribute selector
+- [x] a stray `}` and the garbage at the end of a block or of the input (`foo`, `"abc"`) were dropped without an error:
+  they are reported (`unexpected token '}'`, `invalid statement`)
+- [x] a comma separated list (`#`) accepted a trailing comma: `transition-property: a,`
+- [x] the tokenizer merged the text before a `;`, a `:` or a `.` with the next token: `color: red !imp;`, `..b`
+- [x] the location of a declaration that ends with a function did not include the function
 
 # v2.7.0
 
@@ -85,9 +105,13 @@ This release bundles multiple inputs, minifies the conditions of the at-rules, i
 
 ## Performance
 
-Medians with tailwind 2.0.4 (3.6 MB) on an Apple M2, Node.js 27 (`npm run api` in `benchmark/`). The performance of
-the Rust port is on the [performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) page.
+⚡ Zero-Crossing Rust & WASM AST Traversal
+without serializing AST nodes across the Rust/JS boundary on every visitor callback, @tbela99/css-parser-napi and @tbela99/css-parser-wasm share the AstArena directly with JavaScript through columnar TypedArray views:
 
+- 30x faster visitors & walkers: Traverse nodes, check types, and update flags in JS with zero FFI callsper node.
+    0.78 ms to walk a 3.56 MB stylesheet (tailwind-2.0.4.css) in N-API (0.87 ms in WASM).
+- ~2x faster end-to-end visitor transforms than pure TypeScript, even when visiting every single node and token.
+Medians with tailwind 2.0.4 (3.6 MB) on an Apple M2, Node.js 27 (`npm run api` in `benchmark/`).
 - [x] arena: `arena.toPlainObject()` is faster: 33.6 ms instead of 45.7 ms, 6% less memory
 
 ## Feature

@@ -168,7 +168,9 @@ Time of `parseSync()` with a visitor, and the time added by the visitor:
 | `AtRule`, replace a node | 274.3 ms (+14.6) | 121.5 ms (-1.0) | 148.5 ms (+0.7) |
 
 With the Rust builds, a handler that reads only numbers (ids, flags) costs less than a handler that reads strings
-(`getName()`, `getSelector()`): the strings are copied from Rust to JavaScript.
+(`getName()`, `getSelector()`): the strings are copied from Rust to JavaScript. To test a name, compare it instead
+(`arena.stringEquals(arena.name[id], "color")`): the comparison reads views of the Rust memory and creates no string
+(see [Comparing strings without creating them](./arena.md#comparing-strings-without-creating-them)).
 
 ### Object views and plain objects
 

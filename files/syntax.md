@@ -40,7 +40,7 @@ const {arena, ast} = parseSync(`
     width: 1px;
 }`);
 const width = arena.find(ast, (arena, id) =>
-    arena.getType(id) === EnumToken.DeclarationNodeType && arena.getName(id) === "width");
+    arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], "width"));
 
 matchSyntax("<length>", arena, width).valid; // true
 matchDeclaration(arena, width).valid; // true
@@ -73,6 +73,41 @@ matchSyntax("<length-percentage>", "auto").valid; // false: auto is a keyword of
 
 An undefined declaration is rejected the same way: `matchSyntax("<'widht'>", "1px")` throws `TypeError: unknown declaration:
 <'widht'>`.
+
+### Built-in types
+
+These types are matched by the code of the library, not by a definition of the specifications. They can be used in a
+syntax like any other type: `matchSyntax("<lang-ident>", "en-US")`, `isType("<language-code>", "en, fr-CA")`.
+
+| Group | Types |
+|---|---|
+| numbers and dimensions | `<number>`, `<integer>`, `<zero>`, `<percentage>`, `<dimension>`, `<length>`, `<length-percentage>`, `<angle>`, `<angle-percentage>`, `<time>`, `<frequency>`, `<resolution>`, `<flex>`, `<decibel>`, `<semitones>` |
+| math | `<calc-sum>`, `<calc-product>` |
+| identifiers | `<ident>`, `<ident-token>`, `<custom-ident>`, `<dashed-ident>`, `<dashed-function>`, `<custom-property-name>`, `<extension-name>`, `<counter-name>`, `<counter-style-name>`, `<namespace-prefix>`, `<wq-name>`, `<mf-name>`, `<line-names>` |
+| languages | `<lang-ident>`: a language of the `languages` list of the configuration, followed by subtags separated by `-` (`en`, `en-US`, `en-Latn-US`), see below. `<language-code>` is `<lang-ident>#`, the argument of `:lang()` |
+| strings and tokens | `<string>`, `<quote>`, `<hash-token>`, `<unicode-range-token>`, `<function-token>`, `<url>`, `<any-value>`, `<declaration-value>`, `<block-contents>` |
+| colors | `<color>`, `<color-function>` |
+| display | `<display-box>`, `<display-inside>`, `<display-internal>`, `<display-outside>`, `<display-legacy>`, `<content-position>` |
+| selectors | `<type-selector>`, `<compound-selector>`, `<complex-selector>`, `<complex-selector-unit>`, `<complex-selector-list>`, `<subclass-selector>`, `<attribute-selector>`, `<pseudo-compound-selector>`, `<forgiving-relative-selector-list>`, `<an+b>` |
+| at-rules | `<size-feature>`, `<style-feature>`, `<css-type>` |
+
+A `<lang-ident>` is a language tag, see the
+[lang](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/lang) attribute: a language of
+the `languages` list of the configuration, ignoring the case, followed by subtags separated by `-`, each made of
+letters and digits: `en`, `en-US`, `en-Latn-US`, `es-419`, `de-CH-1996`. `en-` and `en--US` are not valid. The parser normalizes the language tags of `:lang()` and removes the duplicates, compared
+ignoring the case: the language takes the case of the configuration, the rest of the tag is not changed.
+
+```typescript
+import {isType, transformSync} from "@tbela99/css-parser";
+
+isType("<lang-ident>", "en-Latn-US"); // true
+isType("<lang-ident>", "xx-US"); // false: xx is not a language
+isType("<language-code>", "en, fr-CA"); // true
+isType("<language-code>", "en,"); // false: a comma separated list does not end with a comma
+
+console.log(transformSync(`a:lang(EN-US, en-us, ZH-Hans) {color: red}`).code);
+// a:lang(en-US,zh-Hans){color:red}
+```
 
 ## Matching selectors and at-rules
 
@@ -187,7 +222,7 @@ const {arena, ast} = parseSync(css, {
     features: Features.TRACE_VALIDATION
 });
 const border = arena.find(ast, (arena, id) =>
-    arena.getType(id) === EnumToken.DeclarationNodeType && arena.getName(id) === "border");
+    arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], "border"));
 
 for (const {syntax, depth, start, end} of arena.getTrace(border)) {
     console.debug("  ".repeat(depth) + syntax);
@@ -250,7 +285,7 @@ const {arena, ast} = parseSync(`
 });
 const rule = arena.firstChild[ast];
 const color = arena.find(ast, (arena, id) =>
-    arena.getType(id) === EnumToken.DeclarationNodeType && arena.getName(id) === "color");
+    arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], "color"));
 
 (arena.flags[color] & EnumAstNodeStatus.Unvalidated) !== 0; // true
 

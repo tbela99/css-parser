@@ -244,5 +244,142 @@ export function run(describe, expect, it, transform, parse, render) {
             expect(created).to.be.below(arena.getStringCount() / 10);
             expect(render(arena, result.ast).code).equals(css.replace(/\n/g, "").replace(/ \{ /g, "{").replace(/; /g, ";").replace(/ }/g, "}").replace(/: /g, ":").replace(/, \./g, ",.").replace(/ > /g, ">").replace(/::before/g, ":before"));
         });
+
+        // the string methods of an arena against the strings that resolveString() creates
+        function checkStrings(arena, ids) {
+            const lower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+            for (const id of ids) {
+                const str = arena.resolveString(id);
+                const label = `${id}: ${JSON.stringify(str)}`;
+
+                expect(arena.stringLength(id), label).equals(str.length);
+                expect(arena.stringEquals(id, str), label).equals(true);
+                expect(arena.stringEquals(id, str + "x"), label).equals(false);
+                expect(arena.stringEquals(id, "x" + str.slice(1)), label).equals(str === "x" + str.slice(1));
+                expect(arena.stringEqualsIgnoreCase(id, str.toUpperCase()), label).equals(lower(str) === lower(str.toUpperCase()));
+                expect(arena.stringEqualsIgnoreCase(id, lower(str)), label).equals(true);
+                expect(arena.stringStartsWith(id, str), label).equals(true);
+                expect(arena.stringStartsWith(id, str.slice(0, 2)), label).equals(true);
+                expect(arena.stringStartsWith(id, str + " "), label).equals(false);
+
+                for (let i = 0; i < str.length; i++) {
+                    expect(arena.stringCodeAt(id, i), label).equals(str.charCodeAt(i));
+                }
+
+                for (const code of [0x2d, 0x2e, 0x3a, 0x61, 0xe9, str.charCodeAt(str.length - 1)]) {
+                    expect(arena.stringIndexOf(id, code), label).equals(str.indexOf(String.fromCharCode(code)));
+                }
+            }
+        }
+
+        // the string ids of the names and of the values of the nodes
+        function stringIds(arena) {
+            const ids = new Set();
+
+            for (let node = 1; node <= arena.current; node++) {
+                for (const id of [arena.name[node], arena.stringValue[node], arena.unit[node]]) {
+                    if (id > 0 && id < arena.getStringCount()) {
+                        ids.add(id);
+                    }
+                }
+            }
+
+            return [...ids];
+        }
+
+        const stylesheet = `@media (min-width: 10PX) { .Foo > a:hover, #id[data-x="Y"] { color: RED; width: calc(1px + 2em); content: "a;b" } }
+@font-face { font-family: "Segoe UI"; src: url(font.woff2) format("woff2") }
+.b { transform: translateX(10px) rotate(45deg); --custom: { a: b } }`;
+
+        it("the string methods compare the strings without creating them: the strings of the sources #11", async function () {
+            for (const css of [stylesheet, stylesheet + ' .é { content: "ünïcode" }']) {
+                const result = await parse(css, { minify: false });
+                const ids = stringIds(result.arena);
+
+                expect(ids.length).to.be.above(20);
+                checkStrings(result.arena, ids);
+            }
+
+            // utf-8 bytes
+            const result = await parse(new TextEncoder().encode(stylesheet + ' .é { content: "ünïcode" }'), { minify: false });
+
+            checkStrings(result.arena, stringIds(result.arena));
+        });
+
+        it("the string methods compare the strings of the pool, the canonical strings and the interned strings #12", function () {
+            const arena = new AstArena();
+            const text = "Color:RED;ÉtÉ";
+            const codes = new Uint16Array([...text].map((c) => c.charCodeAt(0)));
+            const ids = [
+                // the pool
+                arena.internRange(codes, 0, 5, -1),
+                arena.internRange(codes, 10, 13, -1),
+                // strings
+                arena.internString("Background"),
+                arena.internString("ünïcode"),
+                arena.internString(""),
+            ];
+
+            checkStrings(arena, ids);
+
+            // the canonical strings: the known units and function names of the tokens
+            return parse(".a { width: 10PX; height: 2Em; transform: TRANSLATEX(1px) }", { minify: false }).then((result) => {
+                checkStrings(result.arena, stringIds(result.arena));
+            });
+        });
+
+        it("the string methods compare the names and the values of the nodes #13", async function () {
+            const result = await parse(".A { COLOR: Red; --Custom: Value }", { minify: false });
+            const arena = result.arena;
+            const rule = arena.firstChild[result.ast];
+            const color = arena.firstChild[rule];
+            const custom = arena.nextSibling[color];
+
+            expect(arena.equalsIgnoreCase(rule, "nam", ".a")).equals(true);
+            expect(arena.equalsIgnoreCase(color, "nam", "color")).equals(true);
+            expect(arena.equalsIgnoreCase(color, "nam", "colo")).equals(false);
+            // the names of the declarations are lowercase
+            expect(arena.startsWith(color, "nam", "co")).equals(true);
+            expect(arena.startsWith(color, "nam", "CO")).equals(false);
+            expect(arena.equalsIgnoreCase(color, "val", "RED")).equals(false);
+            expect(arena.startsWith(custom, "nam", "--")).equals(true);
+            expect(arena.stringEquals(arena.name[custom], "--Custom")).equals(true);
+            expect(arena.stringId("--Custom")).equals(arena.name[custom]);
+            // an id that is not a string of the table
+            expect(arena.stringEquals(arena.getStringCount() + 10, "")).equals(false);
+            expect(arena.stringLength(arena.getStringCount() + 10)).equals(0);
+        });
+
+        it("the string methods compare the strings after the table grew #14", async function () {
+            const result = await parse(stylesheet, { minify: false });
+            const arena = result.arena;
+            const ids = stringIds(arena);
+
+            checkStrings(arena, ids);
+
+            // the columns and the pool of the table move
+            const codes = new Uint16Array(64);
+            const added = [];
+
+            for (let i = 0; i < 20000; i++) {
+                const str = `s${i}-` + "x".repeat(i % 40);
+
+                for (let k = 0; k < str.length; k++) {
+                    codes[k] = str.charCodeAt(k);
+                }
+
+                added.push(i % 2 === 0 ? arena.internString(str) : arena.internRange(codes, 0, str.length, -1));
+            }
+
+            checkStrings(arena, ids);
+            checkStrings(arena, added.filter((_, i) => i % 97 === 0));
+
+            // a new arena: more memory
+            const other = await parse(stylesheet.repeat(200), { minify: false });
+
+            checkStrings(other.arena, stringIds(other.arena).slice(0, 200));
+            checkStrings(arena, ids);
+        });
     });
 }

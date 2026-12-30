@@ -220,7 +220,7 @@ const builtinTypes: Map<string, EnumToken[] | null> = new Map<string, EnumToken[
     ["mf-name", [EnumToken.IdenTokenType]],
     // a line names token, or the brackets of the definition
     ["line-names", [EnumToken.LineNamesTokenType, EnumToken.AttrStartTokenType]],
-    ["language-code", [EnumToken.IdenTokenType]],
+    ["lang-ident", [EnumToken.IdenTokenType]],
     ["url", [EnumToken.UrlFunctionTokenDefType, EnumToken.UrlFunctionTokenType]],
     // `isColor()`: the color tokens, the color names and the color functions
     ["color", [EnumToken.ColorTokenType, EnumToken.IdenTokenType, EnumToken.FunctionTokenType, ...functionDefTypes]],

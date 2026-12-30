@@ -42,7 +42,7 @@ export type * from "./@types/token.d.ts";
 export type * from "./@types/parse.d.ts";
 export type * from "./@types/validation.d.ts";
 export type * from "./@types/walker.d.ts";
-export type { AstNode, ParseResult, ParserOptions, RenderOptions, TransformOptions } from "./@types/index.d.ts";
+export type { AstNode, ParseResult, ParserEvents, ParserOptions, RenderOptions, TransformOptions } from "./@types/index.d.ts";
 export { RenderResult, TransformResult } from "./printer/result.ts";
 
 export { minify } from "./ast/minify.ts";

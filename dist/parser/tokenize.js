@@ -2263,15 +2263,17 @@ class Tokenizer {
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.AttrEndTokenType);
                 case 59 /* TokenMap.SEMICOLON */:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    // the characters that precede it are a token: `color: red !imp;`
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
                     this.skip(parseInfo, 1);
                     return this.makeToken(parseInfo, EnumToken.SemiColonTokenType);
                 case 58 /* TokenMap.COLON */:
-                    // if (parseInfo.position < parseInfo.currentPosition) {
-                    //     return this.makeToken(parseInfo);
-                    // }
+                    // the characters that precede it are a token: `--x: !a:b`
+                    if (parseInfo.position < parseInfo.currentPosition) {
+                        return this.makeToken(parseInfo);
+                    }
                     this.skip(parseInfo, 1);
                     // inlined: this.peekCharCode(parseInfo)
                     if (parseInfo.codes[parseInfo.currentPosition - parseInfo.offset] === 58 /* TokenMap.COLON */) {
@@ -2503,9 +2505,10 @@ class Tokenizer {
                 case 46 /* TokenMap.DOT */:
                     const codepoint = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset + 1];
                     if (isIdentStart(codepoint) || codepoint === 45 /* TokenMap.MINUS */) {
-                        // if (parseInfo.position < parseInfo.currentPosition) {
-                        //     return this.makeToken(parseInfo);
-                        // }
+                        // the pending text is a token: `..b` is `.` and `.b`, `a.b` is `a` and `.b`
+                        if (parseInfo.position < parseInfo.currentPosition) {
+                            return this.makeToken(parseInfo);
+                        }
                         this.skip(parseInfo, 1);
                         let tokensCount = this.consumeIdentToken(parseInfo);
                         if (tokensCount > 0) {

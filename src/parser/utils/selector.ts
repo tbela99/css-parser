@@ -18,7 +18,7 @@ import {
     isFunctionDefType,
 } from "../../syntax/constants.ts";
 import { isHash, isIdent } from "../../syntax/syntax.ts";
-import { getParsedSyntax, getSyntaxConfig, getAtRuleSyntax, isUserDefined } from "../../validation/config.ts";
+import { getParsedSyntax, getSyntaxConfig, getAtRuleSyntax, isUserDefined, normalizeLanguageTag } from "../../validation/config.ts";
 import {
     createValidationContext,
     matchSimpleSelector,
@@ -684,12 +684,69 @@ function nestSelectorTokens(arena: AstArena, tokens: Token[]): void {
                         minifyNthExpression(arena, func);
                     }
 
+                    // the case of the languages is the case of the configuration, the duplicates are removed:
+                    // `:lang(en, fr, EN)` is `:lang(en, fr)`
+                    if (arena.stringEqualsIgnoreCase(arena.stringValue[func], ":lang")) {
+                        normalizeLanguages(arena, func);
+                    }
+
                     i = index;
                     stack.pop();
                 }
 
                 break;
         }
+    }
+}
+
+/**
+ * normalize the language ranges of `:lang()`: the language takes the case of the configuration (`EN-US` is `en-US`,
+ * see {@link normalizeLanguageTag}), the duplicates are removed with the comma that precedes them. the language ranges
+ * are compared ignoring the ascii case: `:lang(en, fr, EN)` is `:lang(en, fr)`
+ * @param arena
+ * @param func the `:lang()` token
+ */
+function normalizeLanguages(arena: AstArena, func: Token): void {
+    const tokens: Token[] = arena.tokens(func);
+    const seen: string[] = [];
+    const kept: Token[] = [];
+    let dropped: boolean = false;
+
+    for (let i = 0; i < tokens.length; i++) {
+        const token: Token = tokens[i];
+
+        if (arena.dataTypes[token] === EnumToken.IdenTokenType) {
+            const value: string = arena.resolveString(arena.stringValue[token]);
+            const tag: string | null = normalizeLanguageTag(value);
+
+            if (tag != null && tag !== value) {
+                arena.stringValue[token] = arena.internString(tag);
+            }
+
+            const name: string = value.toLowerCase();
+
+            if (seen.includes(name)) {
+                // the comma and the whitespace that precede the duplicate
+                while (
+                    kept.length > 0 &&
+                    (arena.dataTypes[kept[kept.length - 1]] === EnumToken.WhitespaceTokenType ||
+                        arena.dataTypes[kept[kept.length - 1]] === EnumToken.CommaTokenType)
+                ) {
+                    kept.pop();
+                }
+
+                dropped = true;
+                continue;
+            }
+
+            seen.push(name);
+        }
+
+        kept.push(token);
+    }
+
+    if (dropped) {
+        arena.setTokenList(func, kept);
     }
 }
 

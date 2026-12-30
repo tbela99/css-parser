@@ -335,6 +335,20 @@ class StringTable {
         return this.utf8Texts[source] ?? this.texts[source] ?? "";
     }
     /**
+     * the text of a range of a source, null when the text of the source is not kept
+     * @param source source index
+     * @param start offset of the first character (a byte offset in a utf-8 source)
+     * @param end offset after the last character
+     */
+    sourceSlice(source, start, end) {
+        const utf8 = this.utf8Texts[source];
+        if (utf8 !== undefined) {
+            return end <= utf8.bytes.length ? utf8.slice(start, end) : null;
+        }
+        const text = this.texts[source];
+        return text === undefined || end > text.length ? null : text.slice(start, end);
+    }
+    /**
      * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
      * @param source source index
      * @param offset

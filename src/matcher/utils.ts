@@ -1,6 +1,6 @@
 // the functions shared by the syntax matcher: the parsed syntaxes, the options and the match of tokens
 
-import type { ParserOptions, Token } from "../@types/index.d.ts";
+import type { ParserEvents, ParserOptions, Token } from "../@types/index.d.ts";
 import type { ValidationTraceEntry } from "../@types/validation.d.ts";
 import { AstArena } from "../ast/arena.ts";
 import { EnumToken, Features, MergeRulesEnum } from "../ast/types.ts";
@@ -133,11 +133,13 @@ export function validationOptions(source: SourceFile, trace: boolean): ParserOpt
  * @param css
  * @param trace capture the validation trace, see {@link Features.TRACE_VALIDATION}
  * @param strict reject the malformed input, see {@link ParserOptions.strict}
+ * @param events the handlers of the parser events, see {@link ParserOptions.events}
  */
 export function parseText(
     css: string,
     trace: boolean,
     strict: boolean = false,
+    events: ParserEvents | null = null,
 ): ReturnType<typeof doParseSync> & { source: SourceFile } {
     const source: SourceFile = new SourceFile(css, [], null);
 
@@ -151,6 +153,7 @@ export function parseText(
             validation: true,
             lenient: true,
             strict,
+            ...(events == null ? null : { events }),
             arena: new AstArena(),
             source,
             sourcesMap: new Map([[source.id, source]]),

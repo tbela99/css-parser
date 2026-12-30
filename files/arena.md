@@ -83,6 +83,60 @@ not necessarily a string object: the string table stores where its code units ar
 - the arena references the content of the sources (`arena.setSourceText(index, text)`), the canonical text is shared
   by the arenas
 
+#### Comparing strings without creating them
+
+To test a name or a value, compare the interned string instead of reading it. `arena.name[node]` and
+`arena.stringValue[node]` are the string ids of the name and of the value of a node:
+
+```ts
+import {transform, EnumToken} from '@tbela99/css-parser';
+
+const result = await transform(`.a { Aspect-Ratio: 1; width: 30px }`);
+const arena = result.arena;
+
+const node = arena.find(result.ast, (arena, node) =>
+    arena.getType(node) == EnumToken.DeclarationNodeType &&
+    // compares the code units: no string is created
+    arena.stringEquals(arena.name[node], 'aspect-ratio'));
+
+arena.equalsIgnoreCase(node, 'nam', 'ASPECT-RATIO'); // true, no string is created
+arena.startsWith(node, 'nam', 'aspect-'); // true, no string is created
+
+// reading the name creates the string: do it only when the string itself is needed
+console.log(arena.getName(node)); // aspect-ratio
+```
+
+| To                                  | Use                                                                                  | Creates a string |
+|-------------------------------------|--------------------------------------------------------------------------------------|------------------|
+| compare a name or a value           | `arena.stringEquals(arena.name[node], str)`, `arena.stringEqualsIgnoreCase(id, str)`, `arena.equalsIgnoreCase(node, key, str)` | no |
+| test a prefix                       | `arena.stringStartsWith(id, str)`, `arena.startsWith(node, key, str)`                | no               |
+| read the length or a character      | `arena.stringLength(id)`, `arena.stringCodeAt(id, index)`, `arena.stringIndexOf(id, code)` | no         |
+| read the string                     | `arena.getName(node)`, `arena.getValue(node)`, `arena.resolveString(id)`             | yes, once per id |
+
+With the N-API and WebAssembly builds, the string methods read the string table of the Rust arena from JavaScript,
+through views of the Rust memory (zero copy): a comparison neither calls Rust nor copies a string. A comparison is
+2 to 5 times faster than reading the string (`arena.getName(node) == str`), which copies the string from Rust to
+JavaScript. The views are created the first time a string method is called from JavaScript (a matcher, a visitor, a
+walker): `transform()` does not create them. The methods call Rust when the string is not in a view (a string
+interned with `arena.internString(str)`, a runtime without external buffers).
+
+#### The original text of a node
+
+`arena.text(node)` (`node.text()` of an object view) returns the text of a node in its source, as it was written:
+the comments and the whitespace are kept, nothing is rendered. An at-rule includes its `@`. A node without a location
+(a node created by a visitor) has no text: `null`.
+
+```ts
+import {parse} from '@tbela99/css-parser';
+
+const result = await parse(`.a { width: calc( 1px + 2px ) }`);
+const arena = result.arena;
+const rule = arena.firstChild[result.ast];
+
+console.log(arena.text(arena.firstChild[rule])); // width: calc( 1px + 2px )
+console.log(arena.toObject(rule).text()); // .a { width: calc( 1px + 2px ) }
+```
+
 ### Capacity and growth
 
 - the initial capacity is computed from the input length: one node for every 4 bytes of css plus 1024 nodes (at most
