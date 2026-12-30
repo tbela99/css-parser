@@ -74,242 +74,247 @@
         </script>
     </head>
     <body>
-        <nav class="navbar navbar-expand-lg bg-body-tertiary mb-2">
-            <div class="container-fluid">
-                <a class="navbar-brand" href="https://github.com/tbela99/css-parser"
-                    >@tbela99/css-parser <small class="text-muted"></small
-                ></a>
-                <button
-                    aria-controls="navbarSupportedContent"
-                    aria-expanded="false"
-                    aria-label="Toggle navigation"
-                    class="navbar-toggler"
-                    data-bs-target="#navbarSupportedContent"
-                    data-bs-toggle="collapse"
-                    type="button"
-                >
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="collapse navbar-collapse" id="navbarSupportedContent">
-                    <ul class="navbar-nav me-auto mb-2 mb-lg-0">
-                        <li class="nav-item">
-                            <a
-                                aria-current="page"
-                                class="nav-link"
-                                href="https://tbela99.github.io/css-parser/benchmark/index.html"
-                                >Benchmark</a
-                            >
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link active" href="https://tbela99.github.io/css-parser/playground/"
-                                >Playground</a
-                            >
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="https://tbela99.github.io/css-parser/docs/">Docs</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="https://github.com/tbela99/css-parser">GitHub</a>
-                        </li>
-                    </ul>
+        <form>
+            <nav class="navbar navbar-expand-lg bg-body-tertiary mb-2">
+                <div class="container-fluid">
+                    <a class="navbar-brand" href="https://github.com/tbela99/css-parser"
+                        >@tbela99/css-parser <small class="text-muted"></small
+                    ></a>
+                    <button
+                        aria-controls="navbarSupportedContent"
+                        aria-expanded="false"
+                        aria-label="Toggle navigation"
+                        class="navbar-toggler"
+                        data-bs-target="#navbarSupportedContent"
+                        data-bs-toggle="collapse"
+                        type="button"
+                    >
+                        <span class="navbar-toggler-icon"></span>
+                    </button>
+                    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+                        <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+                            <li class="nav-item">
+                                <a
+                                    aria-current="page"
+                                    class="nav-link"
+                                    href="https://tbela99.github.io/css-parser/benchmark/index.html"
+                                    >Benchmark</a
+                                >
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link active" href="https://tbela99.github.io/css-parser/playground/"
+                                    >Playground</a
+                                >
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" href="https://tbela99.github.io/css-parser/docs/">Docs</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" href="https://github.com/tbela99/css-parser">GitHub</a>
+                            </li>
+                        </ul>
+                    </div>
                 </div>
-            </div>
-        </nav>
-        <div class="container-fluid mt-15">
-            <div class="row">
-                <div class="col-md-2">
-                    <div class="row" id="optionsWrapper">
-                        <div class="col-sm-12">
-                            <div class="mb-3">
-                                <label class="form-label">Parse Options</label>
-                                <hr class="mt-0" />
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsminify"
-                                        name="parseoptions[minify]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsminify"> Minify </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input"
-                                        id="parseoptionsmodule"
-                                        name="parseoptions[module]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsmodule"> CSS module </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsparseColor"
-                                        name="parseoptions[parseColor]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsparseColor"> Parse color </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input"
-                                        id="parseoptionsresolveImport"
-                                        name="parseoptions[resolveImport]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsresolveImport">
-                                        Resolve @import
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsremoveCharset"
-                                        name="parseoptions[removeCharset]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsremoveCharset">
-                                        Remove @charset
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsremoveEmpty"
-                                        name="parseoptions[removeEmpty]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsremoveEmpty">
-                                        Remove empty nodes
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsremovePrefix"
-                                        name="parseoptions[removePrefix]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsremovePrefix">
-                                        Remove CSS prefixes
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsremoveDuplicateDeclarations"
-                                        name="parseoptions[removeDuplicateDeclarations]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsremoveDuplicateDeclarations">
-                                        Deduplicate declarations
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionscomputeShorthand"
-                                        name="parseoptions[computeShorthand]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionscomputeShorthand">
-                                        Shorthand
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionscomputeCalcExpression"
-                                        name="parseoptions[computeCalcExpression]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionscomputeCalcExpression">
-                                        Math expressions </label
-                                    >
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsinlineCssVariables"
-                                        name="parseoptions[inlineCssVariables]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsinlineCssVariables">
-                                        Inline CSS variables
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsinlineCustomMedia"
-                                        name="parseoptions[inlineCustomMedia]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsinlineCustomMedia">
-                                        Inline custom media
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsTransform"
-                                        name="parseoptions[computeTransform]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsTransform">
-                                        Minify Transform
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsLenient"
-                                        name="parseoptions[lenient]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsLenient">
-                                        Lenient validation
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="parseoptionsnestingRules"
-                                        name="parseoptions[nestingRules]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsnestingRules"> CSS Nesting </label>
-                                </div>
+            </nav>
+            <div class="container-fluid mt-15">
+                <div class="row">
+                    <div class="col-md-2">
+                        <div class="row" id="optionsWrapper">
+                            <div class="col-sm-12">
+                                <div class="mb-3">
+                                    <label class="form-label">Parse Options</label>
+                                    <hr class="mt-0" />
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsminify"
+                                            name="parseoptions[minify]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsminify"> Minify </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="parseoptionsmodule"
+                                            name="parseoptions[module]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsmodule"> CSS module </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsparseColor"
+                                            name="parseoptions[parseColor]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsparseColor">
+                                            Parse color
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="parseoptionsresolveImport"
+                                            name="parseoptions[resolveImport]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsresolveImport">
+                                            Resolve @import
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsremoveCharset"
+                                            name="parseoptions[removeCharset]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsremoveCharset">
+                                            Remove @charset
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsremoveEmpty"
+                                            name="parseoptions[removeEmpty]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsremoveEmpty">
+                                            Remove empty nodes
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsremovePrefix"
+                                            name="parseoptions[removePrefix]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsremovePrefix">
+                                            Remove CSS prefixes
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsremoveDuplicateDeclarations"
+                                            name="parseoptions[removeDuplicateDeclarations]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsremoveDuplicateDeclarations">
+                                            Deduplicate declarations
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionscomputeShorthand"
+                                            name="parseoptions[computeShorthand]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionscomputeShorthand">
+                                            Shorthand
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionscomputeCalcExpression"
+                                            name="parseoptions[computeCalcExpression]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionscomputeCalcExpression">
+                                            Math expressions
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsinlineCssVariables"
+                                            name="parseoptions[inlineCssVariables]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsinlineCssVariables">
+                                            Inline CSS variables
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsinlineCustomMedia"
+                                            name="parseoptions[inlineCustomMedia]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsinlineCustomMedia">
+                                            Inline custom media
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsTransform"
+                                            name="parseoptions[computeTransform]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsTransform">
+                                            Minify Transform
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsLenient"
+                                            name="parseoptions[lenient]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsLenient">
+                                            Lenient validation
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="parseoptionsnestingRules"
+                                            name="parseoptions[nestingRules]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsnestingRules">
+                                            CSS Nesting
+                                        </label>
+                                    </div>
 
-                                <!--
+                                    <!--
                                 <div class="form-check">
                                     <input
                                         class="form-check-input"
@@ -324,42 +329,44 @@
                                 </div>
                             -->
 
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input"
-                                        id="parseoptionsexpandIfSyntax"
-                                        name="parseoptions[expandIfSyntax]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsexpandIfSyntax">
-                                        Expand if() function
-                                    </label>
-                                </div>
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="parseoptionsexpandIfSyntax"
+                                            name="parseoptions[expandIfSyntax]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsexpandIfSyntax">
+                                            Expand if() function
+                                        </label>
+                                    </div>
 
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input"
-                                        id="parseoptionsevaluateMixins"
-                                        name="parseoptions[evaluateMixins]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsevaluateMixins">
-                                        Evaluate mixins
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input"
-                                        id="parseoptionsresolveUrls"
-                                        name="parseoptions[resolveUrls]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsresolveUrls"> Rewrite URLs </label>
-                                </div>
-                                <!--
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="parseoptionsevaluateMixins"
+                                            name="parseoptions[evaluateMixins]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsevaluateMixins">
+                                            Evaluate mixins
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="parseoptionsresolveUrls"
+                                            name="parseoptions[resolveUrls]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsresolveUrls">
+                                            Rewrite URLs
+                                        </label>
+                                    </div>
+                                    <!--
                                 <div class="form-check">
                                     <input
                                         class="form-check-input"
@@ -371,181 +378,187 @@
                                     <label class="form-check-label" for="parseoptionssourcemap"> Sourcemap </label>
                                 </div> 
                                 -->
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input"
-                                        id="parseoptionsValidation"
-                                        name="parseoptions[validation]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="parseoptionsValidation"> Validation </label>
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="parseoptionsValidation"
+                                            name="parseoptions[validation]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="parseoptionsValidation">
+                                            Validation
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <label class="form-check-label" for="parseoptionspass"> Compiler passes </label>
+                                        <select
+                                            class="form-select form-select-sm"
+                                            id="parseoptionspass"
+                                            name="parseoptions[pass]"
+                                        >
+                                            <option selected value="1">1</option>
+                                            <option value="2">2</option>
+                                            <option value="3">3</option>
+                                        </select>
+                                    </div>
+                                    <hr />
                                 </div>
-                                <div class="form-check">
-                                    <label class="form-check-label" for="parseoptionspass"> Compiler passes </label>
-                                    <select
-                                        class="form-select form-select-sm"
-                                        id="parseoptionspass"
-                                        name="parseoptions[pass]"
-                                    >
-                                        <option selected value="1">1</option>
-                                        <option value="2">2</option>
-                                        <option value="3">3</option>
-                                    </select>
-                                </div>
-                                <hr />
                             </div>
-                        </div>
-                        <div class="col-sm-12">
-                            <div class="mb-3">
-                                <label class="form-label">Render Options</label>
-                                <hr class="mt-0" />
+                            <div class="col-sm-12">
+                                <div class="mb-3">
+                                    <label class="form-label">Render Options</label>
+                                    <hr class="mt-0" />
 
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="renderoptionsbeautify"
-                                        name="renderoptions[beautify]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="renderoptionsbeautify"> Beautify </label>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="renderoptionsbeautify"
+                                            name="renderoptions[beautify]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="renderoptionsbeautify"> Beautify </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="renderoptionsminify"
+                                            name="renderoptions[minify]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="renderoptionsminify"> Minify </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <label class="form-check-label" for="renderoptionsconvertColor">
+                                            Convert color
+                                        </label>
+                                        <select
+                                            class="form-select form-select-sm"
+                                            id="renderoptionsconvertColor"
+                                            name="renderoptions[convertColor]"
+                                        >
+                                            <option value="NONE">NONE</option>
+                                            <optgroup label="sRGB">
+                                                <option selected value="HEX">HEX</option>
+                                                <option value="RGB">RGB</option>
+                                                <option value="HSL">HSL</option>
+                                                <option value="HWB">HWB</option>
+                                            </optgroup>
+                                            <optgroup label="CSS Color 4">
+                                                <option value="CMYK">CMYK</option>
+                                                <option value="SRGB">SRGB</option>
+                                                <option value="SRGB_LINEAR">SRGB_LINEAR</option>
+                                                <option value="DISPLAY_P3">DISPLAY_P3</option>
+                                                <option value="DISPLAY_P3_LINEAR">DISPLAY_P3_LINEAR</option>
+                                                <option value="PROPHOTO_RGB">PROPHOTO_RGB</option>
+                                                <option value="A98_RGB">A98_RGB</option>
+                                                <option value="REC2020">REC2020</option>
+                                                <option value="XYZ">XYZ</option>
+                                                <option value="XYZ_D50">XYZ_D50</option>
+                                                <option value="LAB">LAB</option>
+                                                <option value="LCH">LCH</option>
+                                                <option value="OKLAB">OKLAB</option>
+                                                <option value="OKLCH">OKLCH</option>
+                                            </optgroup>
+                                            <optgroup label="HDR">
+                                                <option value="REC2100_PQ">REC2100_PQ</option>
+                                                <option value="REC2100_HLG">REC2100_HLG</option>
+                                                <option value="REC2100_LINEAR">REC2100_LINEAR</option>
+                                                <option value="JZAZBZ">JZAZBZ</option>
+                                                <option value="ICTCP">ICTCP</option>
+                                            </optgroup>
+                                        </select>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            checked
+                                            class="form-check-input"
+                                            id="renderoptionsremoveComments"
+                                            name="renderoptions[removeComments]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="renderoptionsremoveComments">
+                                            Remove comments
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="renderoptionspreserveLicense"
+                                            name="renderoptions[preserveLicense]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="renderoptionspreserveLicense">
+                                            Preserve license
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="renderoptionssourcemap"
+                                            name="renderoptions[sourcemap]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="renderoptionssourcemap"> Sourcemap </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input
+                                            class="form-check-input"
+                                            id="renderoptionsexpandNestingRules"
+                                            name="renderoptions[expandNestingRules]"
+                                            type="checkbox"
+                                            value=""
+                                        />
+                                        <label class="form-check-label" for="renderoptionsexpandNestingRules">
+                                            Expand nesting rules
+                                        </label>
+                                    </div>
+                                    <hr />
                                 </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="renderoptionsminify"
-                                        name="renderoptions[minify]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="renderoptionsminify"> Minify </label>
-                                </div>
-                                <div class="form-check">
-                                    <label class="form-check-label" for="renderoptionsconvertColor">
-                                        Convert color
-                                    </label>
-                                    <select
-                                        class="form-select form-select-sm"
-                                        id="renderoptionsconvertColor"
-                                        name="renderoptions[convertColor]"
-                                    >
-                                        <option value="NONE">NONE</option>
-                                        <optgroup label="sRGB">
-                                            <option selected value="HEX">HEX</option>
-                                            <option value="RGB">RGB</option>
-                                            <option value="HSL">HSL</option>
-                                            <option value="HWB">HWB</option>
-                                        </optgroup>
-                                        <optgroup label="CSS Color 4">
-                                            <option value="CMYK">CMYK</option>
-                                            <option value="SRGB">SRGB</option>
-                                            <option value="SRGB_LINEAR">SRGB_LINEAR</option>
-                                            <option value="DISPLAY_P3">DISPLAY_P3</option>
-                                            <option value="DISPLAY_P3_LINEAR">DISPLAY_P3_LINEAR</option>
-                                            <option value="PROPHOTO_RGB">PROPHOTO_RGB</option>
-                                            <option value="A98_RGB">A98_RGB</option>
-                                            <option value="REC2020">REC2020</option>
-                                            <option value="XYZ">XYZ</option>
-                                            <option value="XYZ_D50">XYZ_D50</option>
-                                            <option value="LAB">LAB</option>
-                                            <option value="LCH">LCH</option>
-                                            <option value="OKLAB">OKLAB</option>
-                                            <option value="OKLCH">OKLCH</option>
-                                        </optgroup>
-                                        <optgroup label="HDR">
-                                            <option value="REC2100_PQ">REC2100_PQ</option>
-                                            <option value="REC2100_HLG">REC2100_HLG</option>
-                                            <option value="REC2100_LINEAR">REC2100_LINEAR</option>
-                                            <option value="JZAZBZ">JZAZBZ</option>
-                                            <option value="ICTCP">ICTCP</option>
-                                        </optgroup>
-                                    </select>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        checked
-                                        class="form-check-input"
-                                        id="renderoptionsremoveComments"
-                                        name="renderoptions[removeComments]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="renderoptionsremoveComments">
-                                        Remove comments
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input"
-                                        id="renderoptionspreserveLicense"
-                                        name="renderoptions[preserveLicense]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="renderoptionspreserveLicense">
-                                        Preserve license
-                                    </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input"
-                                        id="renderoptionssourcemap"
-                                        name="renderoptions[sourcemap]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="renderoptionssourcemap"> Sourcemap </label>
-                                </div>
-                                <div class="form-check">
-                                    <input
-                                        class="form-check-input"
-                                        id="renderoptionsexpandNestingRules"
-                                        name="renderoptions[expandNestingRules]"
-                                        type="checkbox"
-                                        value=""
-                                    />
-                                    <label class="form-check-label" for="renderoptionsexpandNestingRules">
-                                        Expand nesting rules
-                                    </label>
-                                </div>
-                                <hr />
                             </div>
                         </div>
                     </div>
-                </div>
-                <div class="col-md-10" id="zone">
-                    <div class="row">
-                        <div class="col-sm-12 col-md-6">
-                            <div class="mb-3">
-                                <div class="row">
-                                    <div class="col-sm-9">
-                                        <div class="input-group mb-3" data-type="preset-group">
-                                            <label class="input-group-text" for="css">CSS Preset </label>
-                                            <select class="form-select form-control" name="preset">
-                                                <option value="">None</option>
-                                                <option selected value="calc">Calc()</option>
-                                                <option value="if">If()</option>
-                                                <option value="mixins">Mixins</option>
-                                                <option value="custom-media">Custom Media</option>
-                                                <option value="validation">Validation</option>
-                                                <option value="prefix">Remove Prefixes</option>
-                                                <option value="bootstrap">Import Bootstrap</option>
-                                                <option value="tailwind">Import Tailwind CSS</option>
-                                            </select>
+                    <div class="col-md-10" id="zone">
+                        <div class="row">
+                            <div class="col-sm-12 col-md-6">
+                                <div class="mb-3">
+                                    <div class="row">
+                                        <div class="col-sm-9">
+                                            <div class="input-group mb-3" data-type="preset-group">
+                                                <label class="input-group-text" for="css">CSS Preset </label>
+                                                <select class="form-select form-control" name="preset">
+                                                    <option value="">None</option>
+                                                    <option selected value="calc">Calc()</option>
+                                                    <option value="if">If()</option>
+                                                    <option value="mixins">Mixins</option>
+                                                    <option value="custom-media">Custom Media</option>
+                                                    <option value="validation">Validation</option>
+                                                    <option value="prefix">Remove Prefixes</option>
+                                                    <option value="bootstrap">Import Bootstrap</option>
+                                                    <option value="tailwind">Import Tailwind CSS</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm-3">
+                                            <div class="input-group mb-3">
+                                                <button
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-copy="css"
+                                                    type="button"
+                                                >
+                                                    <i class="bi bi-copy"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div class="col-sm-3">
-                                        <div class="input-group mb-3">
-                                            <button class="btn btn-outline-secondary" data-bs-copy="css" type="button">
-                                                <i class="bi bi-copy"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                                <textarea class="form-control" id="css" name="css" rows="10">
+                                    <textarea class="form-control" id="css" name="css" rows="10">
 :root {
 --color: green;
 }
@@ -560,174 +573,199 @@
     height: calc(100% / 4);
     transform: scaleX(1.5)  scaleY(2);
 }}</textarea
-                                >
-                            </div>
-                        </div>
-                        <div class="col-sm-12 col-md-6">
-                            <div class="mb-3">
-                                <div class="row">
-                                    <div class="col-sm-9">
-                                        <div class="input-group mb-3">
-                                            <label class="input-group-text" for="result">CSS</label>
-                                            <a class="btn btn-outline-secondary" download="result" href="#">
-                                                <i class="bi bi-download"></i>
-                                            </a>
-                                        </div>
-                                    </div>
-                                    <div class="col-sm-3">
-                                        <div class="input-group mb-3">
-                                            <button
-                                                class="btn btn-outline-secondary"
-                                                data-bs-copy="result"
-                                                type="button"
-                                            >
-                                                <i class="bi bi-copy"></i>
-                                            </button>
-                                        </div>
-                                    </div>
+                                    >
                                 </div>
-                                <textarea class="form-control" disabled id="result" name="result" rows="10"></textarea>
                             </div>
-                        </div>
-                        <div class="col-sm-12 col-md-6 css-parse-options-module-box">
-                            <div class="mb-3">
-                                <div class="row">
-                                    <div class="col-sm-9">
-                                        <div class="input-group mb-3">
-                                            <label class="input-group-text" for="mapping">CSS Modules Mapping</label>
-                                            <a class="btn btn-outline-secondary" download="mapping" href="#">
-                                                <i class="bi bi-download"></i>
-                                            </a>
+                            <div class="col-sm-12 col-md-6">
+                                <div class="mb-3">
+                                    <div class="row">
+                                        <div class="col-sm-9">
+                                            <div class="input-group mb-3">
+                                                <label class="input-group-text" for="result">CSS</label>
+                                                <a class="btn btn-outline-secondary" download="result" href="#">
+                                                    <i class="bi bi-download"></i>
+                                                </a>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm-3">
+                                            <div class="input-group mb-3">
+                                                <button
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-copy="result"
+                                                    type="button"
+                                                >
+                                                    <i class="bi bi-copy"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div class="col-sm-3">
-                                        <div class="input-group mb-3">
-                                            <button
-                                                class="btn btn-outline-secondary"
-                                                data-bs-copy="mapping"
-                                                type="button"
-                                            >
-                                                <i class="bi bi-copy"></i>
-                                            </button>
-                                        </div>
-                                    </div>
+                                    <textarea
+                                        class="form-control"
+                                        disabled
+                                        id="result"
+                                        name="result"
+                                        rows="10"
+                                    ></textarea>
                                 </div>
-                                <textarea
-                                    class="form-control"
-                                    disabled
-                                    id="mapping"
-                                    name="mapping"
-                                    rows="10"
-                                ></textarea>
                             </div>
-                        </div>
-                        <div class="col-sm-12 col-md-6">
-                            <div class="mb-3">
-                                <div class="row">
-                                    <div class="col-sm-9">
-                                        <div class="input-group mb-3">
-                                            <label class="input-group-text" for="render-stats">Stats</label>
+                            <div class="col-sm-12 col-md-6 css-parse-options-module-box">
+                                <div class="mb-3">
+                                    <div class="row">
+                                        <div class="col-sm-9">
+                                            <div class="input-group mb-3">
+                                                <label class="input-group-text" for="mapping"
+                                                    >CSS Modules Mapping</label
+                                                >
+                                                <a class="btn btn-outline-secondary" download="mapping" href="#">
+                                                    <i class="bi bi-download"></i>
+                                                </a>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm-3">
+                                            <div class="input-group mb-3">
+                                                <button
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-copy="mapping"
+                                                    type="button"
+                                                >
+                                                    <i class="bi bi-copy"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div class="col-sm-3">
-                                        <div class="input-group mb-3">
-                                            <button
-                                                class="btn btn-outline-secondary"
-                                                data-bs-copy="render-stats"
-                                                type="button"
-                                            >
-                                                <i class="bi bi-copy"></i>
-                                            </button>
-                                        </div>
-                                    </div>
+                                    <textarea
+                                        class="form-control"
+                                        disabled
+                                        id="mapping"
+                                        name="mapping"
+                                        rows="10"
+                                    ></textarea>
                                 </div>
-                                <textarea class="form-control" disabled id="render-stats" rows="10"></textarea>
                             </div>
-                        </div>
-                        <div class="col-sm-12 col-md-6">
-                            <div class="mb-3">
-                                <div class="row">
-                                    <div class="col-sm-9">
-                                        <div class="input-group mb-3">
-                                            <label class="input-group-text" for="errors">Errors</label>
-                                            <a class="btn btn-outline-secondary" download="errors" href="#">
-                                                <i class="bi bi-download"></i>
-                                            </a>
+                            <div class="col-sm-12 col-md-6">
+                                <div class="mb-3">
+                                    <div class="row">
+                                        <div class="col-sm-9">
+                                            <div class="input-group mb-3">
+                                                <label class="input-group-text" for="render-stats">Stats</label>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm-3">
+                                            <div class="input-group mb-3">
+                                                <button
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-copy="render-stats"
+                                                    type="button"
+                                                >
+                                                    <i class="bi bi-copy"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div class="col-sm-3">
-                                        <div class="input-group mb-3">
-                                            <button
-                                                class="btn btn-outline-secondary"
-                                                data-bs-copy="errors"
-                                                type="button"
-                                            >
-                                                <i class="bi bi-copy"></i>
-                                            </button>
-                                        </div>
-                                    </div>
+                                    <textarea class="form-control" disabled id="render-stats" rows="10"></textarea>
                                 </div>
-                                <textarea class="form-control" disabled id="errors" name="errors" rows="10"></textarea>
                             </div>
-                        </div>
-                        <div class="col-sm-12">
-                            <div class="mb-3">
-                                <div class="row">
-                                    <div class="col">
-                                        <div class="input-group mb-3">
-                                            <label class="input-group-text" for="ast">AST</label>
-                                            <button
-                                                class="btn btn-outline-secondary"
-                                                data-bs-tree="expand"
-                                                title="Expand"
-                                                type="button"
-                                            >
-                                                <i class="bi bi-arrows-expand-vertical"></i>
-                                            </button>
-                                            <button
-                                                class="btn btn-outline-secondary"
-                                                data-bs-tree="collapse"
-                                                title="Collapse"
-                                                type="button"
-                                            >
-                                                <i class="bi bi-arrows-collapse-vertical"></i>
-                                            </button>
-                                            <a class="btn btn-outline-secondary" download="ast" href="#">
-                                                <i class="bi bi-download"></i>
-                                            </a>
-                                            <button class="btn btn-outline-secondary" data-bs-copy="ast" type="button">
-                                                <i class="bi bi-copy"></i>
-                                            </button>
+                            <div class="col-sm-12 col-md-6">
+                                <div class="mb-3">
+                                    <div class="row">
+                                        <div class="col-sm-9">
+                                            <div class="input-group mb-3">
+                                                <label class="input-group-text" for="errors">Errors</label>
+                                                <a class="btn btn-outline-secondary" download="errors" href="#">
+                                                    <i class="bi bi-download"></i>
+                                                </a>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm-3">
+                                            <div class="input-group mb-3">
+                                                <button
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-copy="errors"
+                                                    type="button"
+                                                >
+                                                    <i class="bi bi-copy"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
+                                    <textarea
+                                        class="form-control"
+                                        disabled
+                                        id="errors"
+                                        name="errors"
+                                        rows="10"
+                                    ></textarea>
                                 </div>
+                            </div>
+                            <div class="col-sm-12">
+                                <div class="mb-3">
+                                    <div class="row">
+                                        <div class="col">
+                                            <div class="input-group mb-3">
+                                                <label class="input-group-text" for="ast">AST</label>
+                                                <button
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-tree="expand"
+                                                    title="Expand"
+                                                    type="button"
+                                                >
+                                                    <i class="bi bi-arrows-expand-vertical"></i>
+                                                </button>
+                                                <button
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-tree="collapse"
+                                                    title="Collapse"
+                                                    type="button"
+                                                >
+                                                    <i class="bi bi-arrows-collapse-vertical"></i>
+                                                </button>
+                                                <a class="btn btn-outline-secondary" download="ast" href="#">
+                                                    <i class="bi bi-download"></i>
+                                                </a>
+                                                <button
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-copy="ast"
+                                                    type="button"
+                                                >
+                                                    <i class="bi bi-copy"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
 
-                                <textarea class="form-control d-none" disabled id="ast" name="ast" rows="10"></textarea>
-                                <div class="nav flex-column css-tree" id="css-tree"></div>
+                                    <textarea
+                                        class="form-control d-none"
+                                        disabled
+                                        id="ast"
+                                        name="ast"
+                                        rows="10"
+                                    ></textarea>
+                                    <div class="nav flex-column css-tree" id="css-tree"></div>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                    <div class="row">
-                        <div class="col">
-                            <div class="mb-3">
-                                <ul class="navbar-nav">
-                                    <li class="nav-item">
-                                        <a
-                                            class="nav-link"
-                                            href="https://github.com/tbela99/css-parser"
-                                            target="_blank"
-                                        >
-                                            <i class="bi bi-github"></i>
-                                            GitHub</a
-                                        >
-                                    </li>
-                                </ul>
+                        <div class="row">
+                            <div class="col">
+                                <div class="mb-3">
+                                    <ul class="navbar-nav">
+                                        <li class="nav-item">
+                                            <a
+                                                class="nav-link"
+                                                href="https://github.com/tbela99/css-parser"
+                                                target="_blank"
+                                            >
+                                                <i class="bi bi-github"></i>
+                                                GitHub</a
+                                            >
+                                        </li>
+                                    </ul>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
-        </div>
+        </form>
         <script type="module">
             import {
                 transform,
@@ -737,6 +775,7 @@
                 version,
             } from "https://unpkg.com/@tbela99/rust-css-parser-wasm@2.7.0/dist/web.js";
             import { buildTree } from "./tree.js";
+            import { encode, decode } from "./state.js";
 
             document.title += " v" + version;
             document.querySelector(".navbar-brand small").textContent += " v" + version;
@@ -762,19 +801,13 @@
             }
 
             function setFlag(options, key, flag) {
+                if (!options[key]) {
+                    options.features &= ~Features[flag];
+                } else {
+                    options.features |= Features[flag];
+                }
 
-                    if (!options[key]) {
-
-                        options.features &= ~Features[flag]
-                    }
-
-                    else {
-
-                        options.features |= Features[flag]
-                    }
-
-                   delete options[key];
-
+                delete options[key];
             }
             css.addEventListener("change", async (e) => {
                 e.stopPropagation();
@@ -835,86 +868,36 @@
                         renderOptions.sourcemap = "inline";
                     }
 
-                    console.error({ parseOptions, renderOptions });
-                    console.debug("parsing");
+                    // console.error({ parseOptions, renderOptions });
+                    // console.debug("parsing");
 
-                    const options = { ...parseOptions, ...renderOptions, features: Features.DEFAULT };
+                    const options = { ...parseOptions, ...renderOptions, features: Features.DEFAULT, input: css.value };
 
-                    setFlag(options, 'expandNestingRules', 'EXPAND_NESTING_RULES');
-                    setFlag(options, 'expandIfSyntax', 'IF_SYNTAX');
-                    setFlag(options, 'evaluateMixins', 'MIXINS');
-                    setFlag(options, 'removePrefix', 'REMOVE_PREFIXES');
-                    setFlag(options, 'computeCalcExpression', 'COMPUTE_CALC_EXPRESSION');
-                    setFlag(options, 'computeShorthand', 'COMPUTE_SHORTHAND');
-                    setFlag(options, 'computeTransform', 'COMPUTE_TRANSFORM');
-                    setFlag(options, 'inlineCssVariables', 'INLINE_CSS_VARIABLES');
-                    setFlag(options, 'inlineCustomMedia', 'INLINE_CUSTOM_MEDIA');
-                    setFlag(options, 'nestingRules', 'EXPAND_NESTING_RULES');
-                    setFlag(options, 'removeEmpty', 'REMOVE_EMPTY');
-                    setFlag(options, 'removeCharset', 'REMOVE_CHARSET');
-                    setFlag(options, 'removeDuplicateDeclarations', 'REMOVE_DUPLICATE_DECLARATIONS');
+                    setFlag(options, "expandNestingRules", "EXPAND_NESTING_RULES");
+                    setFlag(options, "expandIfSyntax", "IF_SYNTAX");
+                    setFlag(options, "evaluateMixins", "MIXINS");
+                    setFlag(options, "removePrefix", "REMOVE_PREFIXES");
+                    setFlag(options, "computeCalcExpression", "COMPUTE_CALC_EXPRESSION");
+                    setFlag(options, "computeShorthand", "COMPUTE_SHORTHAND");
+                    setFlag(options, "computeTransform", "COMPUTE_TRANSFORM");
+                    setFlag(options, "inlineCssVariables", "INLINE_CSS_VARIABLES");
+                    setFlag(options, "inlineCustomMedia", "INLINE_CUSTOM_MEDIA");
+                    setFlag(options, "nestingRules", "EXPAND_NESTING_RULES");
+                    setFlag(options, "removeEmpty", "REMOVE_EMPTY");
+                    setFlag(options, "removeCharset", "REMOVE_CHARSET");
+                    setFlag(options, "removeDuplicateDeclarations", "REMOVE_DUPLICATE_DECLARATIONS");
 
-                    transform(css.value, options).then((transformResult) => {
-                        console.error({ transformResult });
+                    const uiState = {};
 
-                        mapping.value = transformResult.mapping ? JSON.stringify(transformResult.mapping, null, 1) : "";
-                        ast.value = JSON.stringify(transformResult.arena.toObject(transformResult.arena.root), null, 1);
+                    for (const element of Array.from(document.forms[0].elements)) {
+                        if (element.readonly || element.disabled || element.name === "") {
+                            continue;
+                        }
 
-                        errors.value =
-                            transformResult.errors.length === 0 ? "" : JSON.stringify(transformResult.errors, null, 1);
+                        uiState[element.name] = element.type == "checkbox" ? element.checked : element.value;
+                    }
 
-                        Array.from(errors.labels ?? []).forEach(
-                            (label) =>
-                                (label.textContent =
-                                    "Errors" +
-                                    (transformResult.errors.length === 0
-                                        ? ""
-                                        : " (" + transformResult.errors.length + ")")),
-                        );
-
-                        result.value = transformResult.code;
-                        renderStats.value = Object.entries(transformResult.stats)
-                            // .concat([
-                            //     [
-                            //         "Ratio",
-                            //         (100 * (1 - transformResult.code.length / transformResult.stats.bytesIn)).toFixed(
-                            //             2,
-                            //         ) + " %",
-                            //     ],
-                            //     ["Input", toFileSize(transformResult.stats.bytesIn)],
-                            //     ["Output", toFileSize(transformResult.code.length)],
-                            // ])
-                            .reduce(
-                                (acc, [key, value]) =>
-                                    acc +
-                                    (acc.length > 0 ? "\n" : "") +
-                                    `${key}: ${
-                                        typeof value === "number" && !key.includes("Count")
-                                            ? toFileSize(value)
-                                            : typeof value === "object"
-                                              ? JSON.stringify(value)
-                                              : value
-                                    }`,
-                                "",
-                            );
-
-                        console.error(transformResult.arena);
-
-                        const rootNode = transformResult.arena.toPlainObject(transformResult.arena.root);
-                        console.error({ rootNode });
-
-                        buildTree(tree, rootNode, {
-                            rootName: EnumToken[rootNode.typ],
-                            exclude: ["typ", "state", "raw", "optimized", "tokens", "loc"],
-                            transform: (name, value, object) =>
-                                Array.isArray(object)
-                                    ? {
-                                          name: name + " [" + EnumToken[value.typ] + "]",
-                                          value,
-                                      }
-                                    : { name, value: name == "typ" ? EnumToken[value] : value },
-                        });
-                    });
+                    encode({uiState, options}).then((result) => (window.location.hash = result));
                 }
 
                 /*
@@ -937,6 +920,75 @@
 
                 return URL.createObjectURL(new Blob([input], { type }));
             }
+
+            function run(options) {
+                transform(options).then((transformResult) => {
+                    // console.error({ transformResult });
+
+                    mapping.value = transformResult.mapping ? JSON.stringify(transformResult.mapping, null, 1) : "";
+                    ast.value = JSON.stringify(transformResult.arena.toObject(transformResult.arena.root), null, 1);
+
+                    errors.value =
+                        transformResult.errors.length === 0 ? "" : JSON.stringify(transformResult.errors, null, 1);
+
+                    Array.from(errors.labels ?? []).forEach(
+                        (label) =>
+                            (label.textContent =
+                                "Errors" +
+                                (transformResult.errors.length === 0
+                                    ? ""
+                                    : " (" + transformResult.errors.length + ")")),
+                    );
+
+                    result.value = transformResult.code;
+                    renderStats.value = Object.entries(transformResult.stats)
+                        // .concat([
+                        //     [
+                        //         "Ratio",
+                        //         (100 * (1 - transformResult.code.length / transformResult.stats.bytesIn)).toFixed(
+                        //             2,
+                        //         ) + " %",
+                        //     ],
+                        //     ["Input", toFileSize(transformResult.stats.bytesIn)],
+                        //     ["Output", toFileSize(transformResult.code.length)],
+                        // ])
+                        .reduce(
+                            (acc, [key, value]) =>
+                                acc +
+                                (acc.length > 0 ? "\n" : "") +
+                                `${key}: ${
+                                    typeof value === "number" && !key.includes("Count")
+                                        ? toFileSize(value)
+                                        : typeof value === "object"
+                                          ? JSON.stringify(value)
+                                          : value
+                                }`,
+                            "",
+                        );
+
+                    // console.error(transformResult.arena);
+
+                    const rootNode = transformResult.arena.toPlainObject(transformResult.arena.root);
+                    // console.error({ rootNode });
+
+                    buildTree(tree, rootNode, {
+                        rootName: EnumToken[rootNode.typ],
+                        exclude: ["typ", "state", "raw", "optimized", "tokens", "loc"],
+                        transform: (name, value, object) =>
+                            Array.isArray(object)
+                                ? {
+                                      name: name + " [" + EnumToken[value.typ] + "]",
+                                      value,
+                                  }
+                                : { name, value: name == "typ" ? EnumToken[value] : value },
+                    });
+                });
+            }
+
+            window.addEventListener("hashchange", (e) => {
+
+                decode(window.location.hash.slice(1)).then(options => run(options.options));
+            });
 
             document.documentElement.addEventListener("click", async (event) => {
                 const target = event.target.closest("[data-bs-copy]");
@@ -1329,7 +1381,33 @@ body {
                 setTimeout(() => event.target.classList.remove("btn-outline-danger"), 1000);
             });
 
-            css.dispatchEvent(new Event("change"));
+            if (window.location.hash.length === 0) {
+                css.dispatchEvent(new Event("change"));
+            } else {
+                // window.dispatchEvent(new Event("hashchange"));
+                decode(window.location.hash.slice(1)).then((options) => {
+
+                    const form = document.forms[0];
+                    let element;
+
+                    for (const [key, value] of Object.entries(options.uiState)) {
+
+                        element = form[key];
+
+                        if (element.type == 'checkbox') {
+
+                            element.checked = value
+                        }
+
+                        else {
+
+                            element.value = value;
+                        }
+                    }
+
+                    run(options.options);
+                });
+            }
         </script>
         <script>
             navigator.serviceWorker.register("./sw.js", { scope: "./", type: "module" }).then((registration) => {
