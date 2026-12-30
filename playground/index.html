@@ -1467,14 +1467,8 @@ body {
                     const form = document.forms[0];
                     let element;
 
-                    for (const [key, value] of Object.entries(options.uiState)) {
-                        element = form[key];
-
-                        if (element.type == "checkbox") {
-                            element.checked = value;
-                        } else {
-                            element.value = value;
-                        }
+                    if (options.sidebar) {
+                        setCollapsedState("sidebar");
                     }
 
                     if (options.parseOptions) {
@@ -1485,8 +1479,14 @@ body {
                         setCollapsedState("render-options");
                     }
 
-                    if (options.sidebar) {
-                        setCollapsedState("sidebar");
+                    for (const [key, value] of Object.entries(options.uiState)) {
+                        element = form[key];
+
+                        if (element.type == "checkbox") {
+                            element.checked = value;
+                        } else {
+                            element.value = value;
+                        }
                     }
 
                     run(options.options);
