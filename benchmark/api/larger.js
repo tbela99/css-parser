@@ -3,22 +3,31 @@
 //   npm run large                                     larger.css.txt and full.css.txt
 //   npm run large -- --files=my.css                   other css files
 //   npm run large -- --duration=2000                  milliseconds per case (default 1000)
+//   npm run large -- --warmup=0 --runs=1              calls before the measure (default 1), minimum measured calls
+//                                                     (default 3): a call takes more than a second on larger.css.txt
 //   npm run large -- --minifiers=ts,napi,lightningcss some minifiers
+//   npm run large -- --suites=walkers                 some suites of npm run api (default walkers,visitors)
+//   npm run large -- --suites=                        no suite
 //
 // The minifiers: the three builds of the library (typescript, napi, wasm), with the default settings and in fast mode,
 // yuku-css and lightningcss. The time is the median time of the minification of the css text, the size is the size of
 // the result in bytes. The results are written to results/large-results.json, `npm run report` adds them to the "Large"
 // tab of results/benchmark.html.
 //
+// The suites (api/suites) then compare the builds of the library on the same files, with npm run api. Their results are
+// written to results/large-api-results.json, and shown in the "Large" tab after the minifiers.
+//
 // Each minifier runs in its own process. The builds of the library must return the same size, the exit code is 1
 // otherwise.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { builds } from "./builds.js";
 import { measure } from "./measure.js";
+import { bar, callFraction, clear, draw, readProgress, report, terminal } from "./progress.js";
+import { printTable } from "./table.js";
 
 const fixtures = resolve(import.meta.dirname, "../fixtures");
 
@@ -105,8 +114,12 @@ const { values: options } = parseArgs({
             default: [resolve(fixtures, "larger.css.txt"), resolve(fixtures, "full.css.txt")],
         },
         duration: { type: "string", default: "1000" },
+        warmup: { type: "string", default: "1" },
+        runs: { type: "string", default: "3" },
         minifiers: { type: "string", default: Object.keys(minifiers).join() },
         output: { type: "string", default: "large-results.json" },
+        suites: { type: "string", default: "walkers,visitors" },
+        "suites-output": { type: "string", default: "large-api-results.json" },
         // internal: run one minifier on one file, print the results as json
         child: { type: "string" },
     },
@@ -119,9 +132,14 @@ if (options.child != null) {
         : await minifiers[options.child].load();
     const results = {};
 
-    for (const [variant, fn] of Object.entries(cases)) {
+    for (const [index, [variant, fn]] of Object.entries(cases).entries()) {
+        const event = { variant, index, variants: Object.keys(cases).length };
+
         try {
-            results[variant] = measure(() => fn(css), options.duration);
+            // the progress, on stderr (stdout is the result): before each call, out of the measured time
+            results[variant] = measure(() => fn(css), options.duration, options.warmup, options.runs, (phase, call, calls) =>
+                report({ ...event, phase, call, calls }),
+            );
         } catch (error) {
             // the minifier fails on this file: n/a in the report
             console.error(`${options.child} ${variant}: ${error.message}`);
@@ -161,13 +179,31 @@ const rows = new Map();
 for (const [index, file] of options.files.entries()) {
     const table = {};
 
-    for (const name of ran) {
+    for (const [position, name] of ran.entries()) {
         // one at a time: the processes do not share the cpu
-        const { stdout } = await promisify(execFile)(
+        const child = promisify(execFile)(
             process.execPath,
-            [import.meta.filename, `--child=${name}`, `--files=${resolve(file)}`, `--duration=${options.duration}`],
+            [import.meta.filename, `--child=${name}`, `--files=${resolve(file)}`, `--duration=${options.duration}`, `--warmup=${options.warmup}`, `--runs=${options.runs}`],
             { maxBuffer: 1 << 26 },
         );
+
+        // the progress: a bar of all the minifiers (files x minifiers) and a bar of the variants of the minifier
+        readProgress(child.child.stderr, ({ variant, index: variantIndex, variants, phase, call, calls }) => {
+            const total = options.files.length * ran.length;
+            const current = index * ran.length + position;
+            const done = (variantIndex + callFraction(phase, call, calls)) / variants;
+
+            if (terminal) {
+                draw(
+                    `${bar((current + done) / total)} minifier ${current + 1}/${total}: ${files[index].file} ${name}`,
+                    `${bar(done)} variant ${variantIndex + 1}/${variants}: ${variant}, ${phase} ${call}/${calls}`,
+                );
+            } else if (call === 1 && phase === (Number(options.warmup) > 0 ? "warm up" : "run")) {
+                console.error(`  ${files[index].file} ${name} ${variant}`);
+            }
+        });
+
+        const { stdout } = await child.finally(clear);
 
         for (const [variant, result] of Object.entries(JSON.parse(stdout.trim().split("\n").at(-1)))) {
             const label = typeof minifiers[name].label === "function" ? minifiers[name].label() : minifiers[name].label;
@@ -204,7 +240,7 @@ for (const [index, file] of options.files.entries()) {
     console.log(
         `\n${files[index].file} (${files[index].size.toLocaleString("en-US")} bytes), node ${process.version}, ${process.platform} ${process.arch}. median time`,
     );
-    console.table(table);
+    printTable(table);
 }
 
 const output = resolve(import.meta.dirname, "../results");
@@ -218,6 +254,8 @@ writeFileSync(
             node: process.version,
             platform: `${process.platform} ${process.arch}`,
             duration: Number(options.duration),
+            warmup: Number(options.warmup),
+            runs: Number(options.runs),
             files,
             rows: [...rows.values()].map(({ label, variant, results }) => ({ label, variant, results })),
         },
@@ -226,3 +264,36 @@ writeFileSync(
     ) + "\n",
 );
 console.log(`\nwrote results/${options.output}`);
+
+// the suites of npm run api, on the same files
+const suites = options.suites.split(",").filter((name) => name !== "");
+
+if (suites.length > 0) {
+    const builds = ran.filter((name) => minifiers[name].build);
+
+    if (builds.length > 0) {
+        console.log(`\nthe suites: ${suites.join(", ")}`);
+
+        // the output of npm run api is shown as it runs
+        const child = spawn(
+            process.execPath,
+            [
+                resolve(import.meta.dirname, "index.js"),
+                ...suites,
+                ...options.files.map((file) => `--files=${resolve(file)}`),
+                `--duration=${options.duration}`,
+                `--warmup=${options.warmup}`,
+                `--runs=${options.runs}`,
+                `--builds=${builds.join()}`,
+                `--output=${options["suites-output"]}`,
+            ],
+            { stdio: "inherit" },
+        );
+        const code = await new Promise((resolve) => child.on("close", resolve));
+
+        // the builds returned different results: index.js exits with 1 after it wrote the results
+        if (code !== 0) {
+            process.exitCode = 1;
+        }
+    }
+}

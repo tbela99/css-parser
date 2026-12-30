@@ -115,6 +115,29 @@ The output of the three builds is identical:
 `fastMode` halves the time. `larger.css.txt` is already minified: its reduction comes from the minification of the
 ast (merged and duplicate rules), which `fastMode` does not do.
 
+`npm run large` then runs the walkers and the visitors of `npm run api` on the same files. On `larger.css.txt`, the
+ast of `parseSync()` is walked:
+
+| Walker | TypeScript | N-API | WebAssembly |
+|--------|-----------:|------:|------------:|
+| `walk()` | 3.0 ms | 3.7 ms | 3.8 ms |
+| `walk()`, read the type of the nodes | 3.3 ms | 7.2 ms | 7.5 ms |
+| `walk({attributes: true})` | 9.6 ms | 17.2 ms | 18.1 ms |
+| `walkValues()` of every declaration | 14.9 ms | 17.3 ms | 17.3 ms |
+
+Time of `parseSync()` with a visitor:
+
+| Visitor | TypeScript | N-API | WebAssembly |
+|---------|-----------:|------:|------------:|
+| no visitor | 2,199 ms | 1,293 ms | 1,710 ms |
+| `Declaration`, compare the name (`stringEquals()`) | 2,265 ms | 1,294 ms | 1,654 ms |
+| `All`, every node and token | 2,367 ms | 1,351 ms | 1,781 ms |
+| `Rule`, append a declaration parsed with `parseDeclarations()` | 10,008 ms | 16,309 ms | 18,658 ms |
+| `Rule`, append a clone of a declaration parsed once | 2,509 ms | 1,534 ms | 1,987 ms |
+
+On a large file, a handler that reads or compares a name is lost in the time of the parse. A handler that parses css
+is not: parse the css once, out of the visitor, and append a clone of the result.
+
 For large files:
 
 - prefer the N-API build, then the WebAssembly build
@@ -171,6 +194,36 @@ With the Rust builds, a handler that reads only numbers (ids, flags) costs less 
 (`getName()`, `getSelector()`): the strings are copied from Rust to JavaScript. To test a name, compare it instead
 (`arena.stringEquals(arena.name[id], "color")`): the comparison reads views of the Rust memory and creates no string
 (see [Comparing strings without creating them](./arena.md#comparing-strings-without-creating-them)).
+
+### Strings in walkers and visitors
+
+This applies to every build. A string read in a handler (`getName()`, `getValue()`, `getSelector()`,
+`toObject().nam`) is created from the string table of the arena the first time it is read, and with the Rust builds it
+is also copied from Rust. The string helpers of the arena compare the strings without creating them: the TypeScript
+library reads its string table, the Rust builds read zero-copy views of the Rust string table:
+
+| Handler, on tailwind, time added | N-API | WebAssembly |
+|----------------------------------|------:|------------:|
+| visitor, `arena.stringEquals(arena.name[id], "color")` | +8.0 ms | +2.5 ms |
+| visitor, `arena.getName(id) === "color"` | +12.2 ms | +10.5 ms |
+| visitor, rename `color` with `arena.setNameString()` | +11.9 ms | +8.8 ms |
+| walker, `arena.stringEquals()` on every declaration | +2.4 ms | +0.9 ms |
+| walker, rename `color` with `arena.setNameString()` | +4.8 ms | +3.6 ms |
+
+Without the views, each comparison was a call into Rust: about 25 ms on this file, 4 times slower with N-API and 10
+times slower with WebAssembly.
+
+To create fewer strings:
+
+- filter by name in the visitor key (`{Declaration: {color(arena, id) {}}}`) rather than testing the name in the handler:
+  the handler is called only for the matching declarations
+- compare with `stringEquals()`, `stringEqualsIgnoreCase()`, `equalsIgnoreCase()`, `stringStartsWith()` and
+  `startsWith()`. read a character with `stringCodeAt()` or `stringIndexOf()`, and the length with `stringLength()`
+- read a string (`getName()`, `resolveString()`) only when the string itself is needed
+- intern a new name once, out of the handler, then set the id: `const id = arena.internString("background")`, and
+  `arena.setName(node, id)` in the handler. `setNameString()` interns the string on every call
+- prefer the arena methods (`arena.getType()`, `arena.name[id]`, `arena.firstChild[id]`, ...) to the object views:
+  `toObject()` and `toPlainObject()` create an object for every node, and `toPlainObject()` creates its strings
 
 ### Object views and plain objects
 

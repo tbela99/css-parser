@@ -19,6 +19,11 @@ function cell(times, build, reference) {
     return `<td data-time="${time}"><span class="time">${time.toFixed(2)} ms</span>${speedup}<div class="bar" style="width:${width.toFixed(1)}%"></div></td>`;
 }
 
+// the calls of a case, when the report has them
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const calls = ({ warmup, runs }) =>
+    runs == null ? "" : `, at least ${plural(runs, "measured call")} after ${plural(warmup, "warm up call")}`;
+
 // the button that sorts the rows of a table by its column: the name of the case, or the time of a build
 function sortButton(column, key) {
     return `<div class="sort"><button type="button" data-column="${column}" data-key="${key}" title="sort by ${key}">${key}</button></div>`;
@@ -60,9 +65,91 @@ ${tables}
 <div class="meta">Generated: ${new Date(fileReport.date).toUTCString()}
 Node: ${escape(fileReport.node)}
 Platform: ${escape(fileReport.platform)}
-Bench engine: ${fileReport.duration} ms per case, one process per build</div>`;
+Bench engine: ${fileReport.duration} ms per case${calls(fileReport)}, one process per build</div>`;
     })
     .join("\n");
+}
+
+/**
+ * the suites of several files, like the parsers table: one table per suite, a row per case and a group of columns per
+ * file, a column per build. null when the benchmark did not run
+ */
+export function suitesByFile(file) {
+    const input = resolve(import.meta.dirname, "../results", file);
+
+    if (!existsSync(input)) {
+        return null;
+    }
+
+    const report = JSON.parse(readFileSync(input, "utf8"));
+    const reports = report.files ?? [report];
+    const builds = reports[0].builds;
+    const reference = builds[0];
+    // the sort buttons of a column: one per build
+    const sortButtons = (column) =>
+        `<div class="sort">${builds.map((build) => `<button type="button" data-column="${column}" data-key="${build}" title="sort by ${escape(name(build))}">${escape(build)}</button>`).join("")}</div>`;
+    const header = [
+        `<th scope="col">Case${sortButton(0, "name")}</th>`,
+        `<th scope="col" class="total-col">Total<br><span class="orig-size">original: ${formatBytes(reports.reduce((sum, { size }) => sum + size, 0))}</span>${sortButtons(1)}</th>`,
+        ...reports.map(
+            ({ file, size }, index) =>
+                `<th scope="col">${escape(file)}<br><span class="orig-size">original: ${formatBytes(size)}</span>${sortButtons(index + 2)}</th>`,
+        ),
+    ].join("");
+    // a cell: a line per build, its time, its speedup and a bar relative to the slowest build of the cell
+    const buildsCell = (times, total = false) => {
+        const known = builds.filter((build) => times?.[build] != null);
+        const slowest = Math.max(...known.map((build) => times[build]));
+        const lines = builds.map((build) => {
+            if (times?.[build] == null) {
+                return `<div class="metric"><span class="metric-label">${escape(name(build))}:</span> n/a</div>`;
+            }
+
+            const time = times[build];
+            const ratio = times[reference] / time;
+            const speedup =
+                build === reference || times[reference] == null
+                    ? ""
+                    : ` <span class="${ratio >= 1 ? "faster" : "slower"}">${ratio >= 1 ? `${ratio.toFixed(2)}x faster` : `${(1 / ratio).toFixed(2)}x slower`}</span>`;
+
+            return `<div class="metric"><span class="metric-label">${escape(name(build))}:</span> <span class="time">${time.toFixed(2)} ms</span>${speedup}<div class="bar" style="width:${((time / slowest) * 100).toFixed(1)}%"></div></div>`;
+        });
+
+        return `<td${total ? ' class="total-col"' : ""} ${known.map((build) => `data-${build}="${times[build]}"`).join(" ")}>${lines.join("")}</td>`;
+    };
+    const tables = reports[0].suites
+        .map(({ name: suite, title, cases }) => {
+            const rows = cases.map(({ label }) => {
+                const perFile = reports.map(
+                    (fileReport) => fileReport.suites.find((entry) => entry.name === suite)?.cases.find((entry) => entry.label === label)?.times,
+                );
+                // the total of a build: the sum of its times, n/a when a file has no time
+                const total = Object.fromEntries(
+                    builds.map((build) => [build, perFile.every((times) => times?.[build] != null) ? perFile.reduce((sum, times) => sum + times[build], 0) : null]),
+                );
+
+                return `    <tr><th scope="row">${escape(label)}</th>${buildsCell(total, true)}${perFile.map((times) => buildsCell(times)).join("")}</tr>`;
+            });
+
+            return `<h2>${escape(title)}</h2>
+<div class="table-wrapper">
+<table class="by-file">
+  <thead><tr>${header}</tr></thead>
+  <tbody>
+${rows.join("\n")}
+  </tbody>
+</table>
+</div>`;
+        })
+        .join("\n");
+
+    return `<h2>Walkers and visitors</h2>
+<div class="subtitle">${builds.map((build) => escape(name(build))).join(" vs ")}. Median time, lower is better.${builds.length > 1 ? ` The ratios are relative to ${escape(name(reference))}.` : ""} The bars are relative to the slowest build of each cell.</div>
+${tables}
+<div class="meta">Generated: ${new Date(reports[0].date).toUTCString()}
+Node: ${escape(reports[0].node)}
+Platform: ${escape(reports[0].platform)}
+Bench engine: ${reports[0].duration} ms per case${calls(reports[0])}, one process per build</div>`;
 }
 
   function formatBytes(size) {
@@ -142,7 +229,8 @@ Bench engine: ${fileReport.duration} ms per case, one process per build</div>`;
   <div class="meta">Generated: ${new Date(report.date).toUTCString()}
 Node: ${escape(report.node)}
 Platform: ${escape(report.platform)}
-Bench engine: ${report.duration} ms per case, one process per minifier</div>`;
+Bench engine: ${report.duration} ms per case${calls(report)}, one process per minifier</div>
+${suitesByFile("large-api-results.json") ?? ""}`;
   }
 
 /**
@@ -153,6 +241,9 @@ export const apiStyle = `  .api-report h2 { font-size: 1.05rem; margin: 2rem 0 0
   /* columns of the same width: the bars of a row are comparable */
   .api-report table { table-layout: fixed; min-width: 60rem; }
   .api-report th:first-child { width: 28%; }
+  /* the tables of the files: a line per build in a cell */
+  .api-report table.by-file .metric + .metric { margin-top: 0.35rem; }
+  .api-report table.by-file .bar { margin-top: 0.15rem; }
   .api-report tbody th { background: #11161c; font-weight: 600; white-space: normal; }
   /* the headers of the rows follow the highlight of their row */
   .api-report tbody tr:hover th { background: #1c2430; }

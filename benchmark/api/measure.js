@@ -1,20 +1,27 @@
 /**
- * run a function repeatedly: 3 warm up calls, then at least 5 calls and until the duration is over
+ * run a function repeatedly: the warm up calls, then at least `runs` calls and until the duration is over
  * @param fn returns a number: the builds must return the same number
  * @param duration milliseconds
+ * @param warmup the calls that are not measured
+ * @param runs the minimum number of measured calls
+ * @param onCall called before each call, out of the measured time: `onCall("warm up" | "run", call, calls)`, `call` from
+ * 1. `calls` is the minimum number of calls: the duration may add runs
  * @returns the median time in milliseconds, and the number returned by the function
  */
-export function measure(fn, duration) {
+export function measure(fn, duration, warmup = 3, runs = 5, onCall = () => {}) {
     const times = [];
     const end = performance.now() + Number(duration);
     let value;
 
     // warm up
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < Number(warmup); i++) {
+        onCall("warm up", i + 1, Number(warmup));
         value = fn();
     }
 
-    while (times.length < 5 || performance.now() < end) {
+    while (times.length < Math.max(1, Number(runs)) || performance.now() < end) {
+        onCall("run", times.length + 1, Math.max(1, Number(runs)));
+
         const start = performance.now();
 
         value = fn();

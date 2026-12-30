@@ -7,10 +7,13 @@ import { fixtures } from "../src/fixtures.js";
 // while still giving Vitest/tinybench enough samples for a stable mean.
 const BENCH_OPTIONS = { time: 300, iterations: 5 };
 
-for (const fixture of fixtures) {
+for (const [fileIndex, fixture] of fixtures.entries()) {
     test(fixture.name, async ({ bench }) => {
-        for (const minifier of minifiers) {
-            console.error(`benchmarking ${fixture.name} with ${minifier.id}`);
+        for (const [index, minifier] of minifiers.entries()) {
+            // the progress, drawn by progress-reporter.js between the benchmarks
+            console.error(
+                `@progress ${JSON.stringify({ file: fixture.name, fileIndex, files: fixtures.length, minifier: minifier.id, index, minifiers: minifiers.length })}`,
+            );
 
             try {
                 await bench(minifier.id, async () => {

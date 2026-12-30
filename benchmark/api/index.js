@@ -4,6 +4,7 @@
 //   npm run api -- walkers visitors          some suites
 //   npm run api -- --file=my.css             another css file
 //   npm run api -- --duration=2000           milliseconds per case (default 1000)
+//   npm run api -- --warmup=1 --runs=3       calls before the measure (default 3), minimum measured calls (default 5)
 //   npm run api -- --builds=ts,napi          some builds
 //
 // The results are written to results/api-results.json, `npm run report` adds them to results/benchmark.html.
@@ -15,6 +16,8 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { builds, suites } from "./builds.js";
+import { bar, callFraction, clear, draw, readProgress, terminal } from "./progress.js";
+import { printTable } from "./table.js";
 
 const { values: options, positionals } = parseArgs({
     allowPositionals: true,
@@ -22,6 +25,8 @@ const { values: options, positionals } = parseArgs({
         file: { type: "string", default: resolve(import.meta.dirname, "../../test/files/css/tailwind-2.0.4.css") },
         files: { type: "string", multiple: true },
         duration: { type: "string", default: "1000" },
+        warmup: { type: "string", default: "3" },
+        runs: { type: "string", default: "5" },
         builds: { type: "string", default: Object.keys(builds).join() },
         output: { type: "string", default: "api-results.json" },
     },
@@ -40,6 +45,33 @@ if (unknown.length > 0) {
 const output = resolve(import.meta.dirname, "../results");
 const inputFiles = options.files?.length > 0 ? options.files : [options.file];
 const reports = [];
+const runs = inputFiles.length * options.builds.split(",").length;
+
+// the progress of the cases: on a terminal, a bar of all the suites (files x builds x suites) and a bar of the cases of
+// the current suite. a line per case otherwise
+function showProgress(run, file, build, { suite, name, index, cases, title, phase, call, calls, time }) {
+    if (!terminal) {
+        if (phase === "done") {
+            process.stderr.write(`  ${file} ${build} ${name}: ${title}, ${(time / 1000).toFixed(1)} s\n`);
+        }
+
+        return;
+    }
+
+    const suites = runs * names.length;
+    const current = run * names.length + suite;
+    // the fraction of the suite that is done: the cases done, and the calls of the current case
+    const done = phase === "prepare" ? 0 : phase === "done" ? (index + 1) / cases : (index + callFraction(phase, call, calls)) / cases;
+
+    draw(
+        `${bar((current + done) / suites)} suite ${current + 1}/${suites}: ${file} ${build} ${name}`,
+        phase === "prepare"
+            ? `${bar(0)} preparing the cases (parse)`
+            : `${bar(done)} case ${index + 1}/${cases}: ${title}${phase === "done" ? "" : `, ${phase} ${call}/${calls}`}`,
+    );
+}
+
+let run = 0;
 
 for (const file of inputFiles) {
     const results = {};
@@ -47,15 +79,27 @@ for (const file of inputFiles) {
     for (const build of options.builds.split(",")) {
         if (!existsSync(builds[build])) {
             console.error(`${build}: ${builds[build]} not found, the build is skipped`);
+            run++;
             continue;
         }
 
-        // one at a time: the processes do not share the cpu
-        const { stdout } = await promisify(execFile)(
+        if (!terminal) {
+            console.error(`${basename(file)}: ${build}`);
+        }
+
+        // one at a time: the processes do not share the cpu. the progress of run.js is shown as it runs
+        const child = promisify(execFile)(
             process.execPath,
-            [resolve(import.meta.dirname, "run.js"), build, resolve(file), options.duration, ...names],
+            [resolve(import.meta.dirname, "run.js"), build, resolve(file), options.duration, options.warmup, options.runs, ...names],
             { maxBuffer: 1 << 26 },
         );
+
+        readProgress(child.child.stderr, (event) => showProgress(run, basename(file), build, event));
+
+        const { stdout } = await child.finally(() => {
+            run++;
+            clear();
+        });
 
         results[build] = JSON.parse(stdout.trim().split("\n").at(-1));
     }
@@ -73,6 +117,8 @@ for (const file of inputFiles) {
         node: process.version,
         platform: `${process.platform} ${process.arch}`,
         duration: Number(options.duration),
+        warmup: Number(options.warmup),
+        runs: Number(options.runs),
         builds: ran,
         suites: [],
     };
@@ -113,7 +159,7 @@ for (const file of inputFiles) {
         }
 
         console.log(`\n${title}`);
-        console.table(table);
+        printTable(table);
     }
 
     reports.push(report);
