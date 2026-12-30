@@ -121,7 +121,7 @@ import type { Token } from "@tbela99/css-parser";
 
 function toBase64(arraybuffer: Uint8Array) {
     // @ts-ignore
-    if (typeof Uint8Array.prototype.toBase64 !== "function") {
+    if (typeof Uint8Array.prototype.toBase64 === "function") {
         // @ts-ignore
         return arraybuffer.toBase64();
     }
@@ -204,7 +204,7 @@ import type { Token } from "@tbela99/css-parser";
 
 function toBase64(arraybuffer: Uint8Array) {
     // @ts-ignore
-    if (typeof Uint8Array.prototype.toBase64 !== "function") {
+    if (typeof Uint8Array.prototype.toBase64 === "function") {
         // @ts-ignore
         return arraybuffer.toBase64();
     }
