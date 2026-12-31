@@ -2257,10 +2257,6 @@ type CodeUnits = Uint8Array | Uint16Array;
  */
 type CssInput = string | ArrayBuffer | ArrayBufferView;
 /**
- * the text of a source: the values of the tokens are ranges of the text. a string, or the bytes of a utf-8 css
- */
-type SourceText = string | Utf8Text;
-/**
  * the text of a utf-8 css that is not ascii, read from its bytes: the tokenizer reads the bytes, the offsets of the
  * tokens are byte offsets. the values of the tokens that are interned as ranges of the source are ascii (see
  * `Tokenizer.internValue()`): they are read from the bytes. the
@@ -2270,27 +2266,30 @@ declare class Utf8Text {
     readonly bytes: Uint8Array;
     private readonly positions;
     private readonly deltas;
-    private decoded;
     /**
      * @param bytes the valid utf-8 bytes of the css
      * @param positions the offsets of the non ascii characters, in increasing order
      * @param deltas the number of bytes minus the number of utf-16 code units of the non ascii characters, up to the
      * character at the same index in the positions (included)
-     * @param decoded the text of the css, null when it is decoded when it is read (see {@link content})
      */
-    constructor(bytes: Uint8Array, positions?: Int32Array, deltas?: Int32Array, decoded?: string | null);
+    constructor(bytes: Uint8Array, positions?: Int32Array, deltas?: Int32Array);
     /**
      * the text of the bytes of a utf-8 css (see `StringTable.import()`): the positions of the non ascii characters are
      * computed again
      * @param bytes
      */
-    static from(bytes: Uint8Array): Utf8Text;
+    static from(bytes: Uint8Array): Utf8Text | null;
+    /**
+     * the same positions over a copy of the bytes
+     * @param bytes
+     */
+    rebase(bytes: Uint8Array): Utf8Text;
     /**
      * true if the bytes are ascii
      */
     get isAscii(): boolean;
     /**
-     * the text of the css
+     * the text of the css, decoded on each read: it is not kept
      */
     get content(): string;
     /**
@@ -2475,6 +2474,7 @@ declare class LineMap {
  * Source file helper class
  */
 declare class SourceFile {
+    #private;
     /**
      * Source file ID
      */
@@ -2488,10 +2488,20 @@ declare class SourceFile {
      */
     readonly lineStarts: LineMap;
     /**
-     * the text the tokens are read from: the offsets of the tokens are offsets of the text. utf-8 css: the bytes of the
-     * css (a {@link Utf8Text}), the offsets are byte offsets
+     * the code units the tokens are read from, shared with the arena (no copy): the offsets of the tokens are offsets
+     * of the code units. utf-8 css ({@link utf8} is not null): the bytes of the css, the offsets are byte offsets.
+     * null when the text is the content given to the constructor
      */
-    text: SourceText;
+    codes: CodeUnits | null;
+    /**
+     * the positions of the non ascii characters of a utf-8 css, see {@link codes}
+     */
+    utf8: Utf8Text | null;
+    /**
+     * the content given to the constructor, until the code units are set (see {@link setCodes}): the css of a string
+     * input before it is tokenized, the content of a source of an input source map
+     */
+    private text;
     /**
      * the source map of the file, null when there is none
      */
@@ -2505,18 +2515,26 @@ declare class SourceFile {
      */
     constructor(content: string, lines: number[], file?: string | null, id?: number);
     /**
-     * Source file content
+     * Source file content: decoded from the code units on each read, it is not kept
      */
     get content(): string;
     /**
-     * replace the text: a chunk of the stream was appended
-     */
-    set content(content: string);
-    /**
-     * set the text the tokens are read from, see {@link text}
+     * true if the text equals a string: the code units are compared, the text is not decoded (a utf-8 css of the same
+     * length is decoded)
      * @param text
      */
-    setText(text: SourceText): void;
+    contentEquals(text: string | null | undefined): boolean;
+    /**
+     * code unit of the text, NaN after its end. no string is created
+     * @param offset an offset of the code units (a byte offset in a utf-8 css)
+     */
+    codeAt(offset: number): number;
+    /**
+     * set the code units the tokens are read from, see {@link codes}: the content given to the constructor is dropped
+     * @param codes
+     * @param utf8
+     */
+    setCodes(codes: CodeUnits, utf8: Utf8Text | null): void;
     /**
      * set input source map
      * @param inputSourceMap
@@ -2535,8 +2553,9 @@ declare class SourceFile {
  * The strings of the nodes (selectors, names, identifiers, strings, units, ...) are interned: a node stores a string id.
  * An interned string is not necessarily a string object, it is a range of a text:
  *
- * - a range of the content of a source file (`source.content`): the values of the tokens read by the tokenizer. the
- *   table stores the source index and the start and end offsets, no string is created
+ * - a range of the code units of a source (see {@link StringTable.setText}): the values of the tokens read by the
+ *   tokenizer. the table stores the source index and the start and end offsets, no string is created. the code units
+ *   are the only copy of the css that the arena keeps
  * - a range of the canonical text (see {@link canonicalText}): the spelling of the known units and function names
  * - a range of the pool: the code units of the strings that are not a range of a source (decoded escape sequences,
  *   the values parsed from a string by `parseString()`) are copied to the pool
@@ -2648,9 +2667,10 @@ interface StringTableData {
      */
     ends: Int32Array;
     /**
-     * text of each source, by source index
+     * the code units of each source, by source index (see `StringTable.setText()`): not copied, their buffers are
+     * transferred with the arena
      */
-    texts: Array<string | Uint8Array>;
+    texts: Array<CodeUnits | undefined>;
     /**
      * code units of the pool
      */
@@ -2751,23 +2771,14 @@ declare class StringTable {
      */
     private slots;
     /**
-     * text of the sources, by source index. utf-8 sources: an empty string, the text is read from the bytes (see
-     * {@link utf8})
+     * the code units of the sources, by source index: the bytes of an ascii or a utf-8 source, the utf-16 code units
+     * otherwise. they are the text of the source: the strings are read from them, no other copy of the css is kept
      */
-    private texts;
-    /**
-     * the utf-8 sources, by source index: the strings are read from the bytes. the strings and the utf-8 sources are
-     * not mixed in {@link texts}: the methods of the strings are called on strings only
-     */
-    private utf8;
+    private units;
     /**
      * the converters of the byte offsets of the utf-8 sources to utf-16 offsets, by source index
      */
     private utf8Texts;
-    /**
-     * code units of the sources being tokenized, by source index
-     */
-    private codes;
     /**
      * values derived from the strings, by slot and by id (see {@link derived})
      */
@@ -2801,18 +2812,28 @@ declare class StringTable {
      */
     private poolLength;
     /**
-     * set the text of a source: the strings of the source are ranges of the text
+     * set the code units of a source: the strings of the source are ranges of the code units. the table keeps them
+     * (no copy): they must not change
      * @param source source index
-     * @param text content of the source
-     * @param codes code units of the text, while the source is tokenized: the ranges are compared with the code units
-     * (faster than the text). see {@link releaseCodes}
+     * @param codes the code units of the source: the bytes of an ascii or a utf-8 css, the utf-16 code units otherwise
+     * @param utf8 the positions of the non ascii characters of a utf-8 css, null otherwise
      */
-    setText(source: number, text: SourceText, codes?: CodeUnits | null): void;
+    setText(source: number, codes: CodeUnits, utf8?: Utf8Text | null): void;
     /**
-     * the text of a source, see {@link setText}
+     * the code units of a source, see {@link setText}. undefined when the table has no text for the source
      * @param source source index
      */
-    sourceText(source: number): SourceText;
+    sourceCodes(source: number): CodeUnits | undefined;
+    /**
+     * the positions of the non ascii characters of a utf-8 source, see {@link setText}
+     * @param source source index
+     */
+    sourceUtf8(source: number): Utf8Text | null;
+    /**
+     * the whole text of a source as a string, null when the text of the source is not kept. it is decoded on each call
+     * @param source source index
+     */
+    sourceContent(source: number): string | null;
     /**
      * the text of a range of a source, null when the text of the source is not kept
      * @param source source index
@@ -2832,11 +2853,6 @@ declare class StringTable {
      * @param offset
      */
     sourceCodeAt(source: number, offset: number): number;
-    /**
-     * drop the code units of a source: the source is no longer tokenized, see {@link setText}
-     * @param source
-     */
-    releaseCodes(source: number): void;
     /**
      * intern a string
      * @param str
@@ -3089,6 +3105,11 @@ interface ArenaProperties {
      */
     strings: StringTableData;
     /**
+     * the number of buffers of the code units of the sources at the end of the transferables, after the buffers of the
+     * columns: the code units in {@link strings} are views of them, they are transferred without a copy
+     */
+    sourceBuffers?: number;
+    /**
      * validation errors by node id
      */
     errors: Array<[number, ErrorDescription[]]>;
@@ -3305,8 +3326,9 @@ declare class Arena {
      * Export the arena as a structured-cloneable object and the list of its column buffers, to send an arena
      * to a worker (or back to the main thread) without copying the node data.
      *
-     * The properties (strings, errors, ...) are cloned by `postMessage()`, the column buffers are moved when they are
-     * passed as the transfer list: the source arena must not be used afterwards (its columns are detached).
+     * The properties (strings, errors, ...) are cloned by `postMessage()`, the column buffers and the buffers of the
+     * code units of the sources are moved when they are passed as the transfer list: the source arena must not be used
+     * afterwards (its columns are detached).
      * The buffers are copied instead when the transfer list is omitted.
      *
      * ```ts
@@ -3367,12 +3389,15 @@ declare class Arena {
      */
     internRange(codes: CodeUnits, start: number, end: number, source: number): number;
     /**
-     * set the text of a source: the strings interned from the source are ranges of the text, see {@link internRange}
+     * set the code units of a source: the strings interned from the source are ranges of the code units, see
+     * {@link internRange}. the arena keeps them without a copy, they are the only copy of the css it keeps: they must not
+     * change, the parser gives the arena a buffer that it owns
      * @param source source index
-     * @param text content of the source
-     * @param codes code units of the text while the source is tokenized (faster comparisons)
+     * @param codes the bytes of an ascii or a utf-8 css, the utf-16 code units otherwise. a string is converted to code
+     * units at the offsets of the string (its bytes when it is ascii, its utf-16 code units otherwise)
+     * @param utf8 the positions of the non ascii characters of a utf-8 css, null otherwise
      */
-    setSourceText(source: number, text: SourceText, codes?: CodeUnits | null): void;
+    setSourceText(source: number, codes: CodeUnits | string, utf8?: Utf8Text | null): void;
     /**
      * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
      * @param source source index (see {@link getSourceId})
@@ -3390,6 +3415,9 @@ declare class Arena {
      * arena.text(arena.getFirstChild(arena.getFirstChild(ast))); // 'color : RED'
      * ```
      *
+     * the text of the stylesheet is its css. a stylesheet made of several inputs (a list of files) is located in the
+     * first one: its text is the first input
+     *
      * the text of a node is not its rendering: `render()` writes the node as it is now, normalized and minified
      * @param id node or token id
      */
@@ -3401,8 +3429,9 @@ declare class Arena {
      */
     sourceCodeAt(source: number, offset: number): number;
     /**
-     * drop the code units of a source set by {@link setSourceText}: the source is no longer tokenized
+     * does nothing: the code units of a source are its text, they are kept, see {@link setSourceText}
      * @param source source index
+     * @deprecated the code units are no longer released after the parse
      */
     releaseSourceCodes(source: number): void;
     /**
@@ -4498,6 +4527,19 @@ declare class AstArena extends Arena {
      */
     getSource(id: number): number;
     /**
+     * the sources of the arena, in the order they were added: the css of the parse, the inputs, the imported files and
+     * the texts appended with {@link appendText}. `id` is the `srcId` of the locations ({@link getSource}). `content`
+     * is decoded the first time it is read: reading `id` and `src` creates no string from the css
+     *
+     * ```ts
+     * const {arena, ast} = await parse({file: ['reset.css', 'app.css']});
+     * const files = new Map(arena.getSources().map((source) => [source.id, source]));
+     *
+     * files.get(arena.getSource(arena.getLastChild(ast)))?.src; // 'app.css'
+     * ```
+     */
+    getSources(): ArenaSource[];
+    /**
      * allocate a stylesheet node
      */
     createStyleSheet(): number;
@@ -4845,6 +4887,26 @@ export declare interface SourceLocation {
      * source file
      */
     srcId: number;
+}
+
+/**
+ * a source of an arena, see {@link AstArena.getSources}: the css of a parse, an input, an imported file or a text
+ * appended with `arena.appendText()`
+ */
+export declare interface ArenaSource {
+    /**
+     * the source id: the `srcId` of the locations, see {@link AstArena.getSource}
+     */
+    readonly id: number;
+    /**
+     * the path or the url of the file, null when the css is not read from a file
+     */
+    readonly src: string | null;
+    /**
+     * the css of the source, decoded on first read and cached. null when the arena does not hold the text of the source
+     * (an arena imported without its sources)
+     */
+    readonly content: string | null;
 }
 
 /**

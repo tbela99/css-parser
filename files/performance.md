@@ -195,25 +195,66 @@ With the Rust builds, a handler that reads only numbers (ids, flags) costs less 
 (`arena.stringEquals(arena.name[id], "color")`): the comparison reads views of the Rust memory and creates no string
 (see [Comparing strings without creating them](./arena.md#comparing-strings-without-creating-them)).
 
-### Strings in walkers and visitors
+### Avoid allocation in walkers and visitors
 
 This applies to every build. A string read in a handler (`getName()`, `getValue()`, `getSelector()`,
 `toObject().nam`) is created from the string table of the arena the first time it is read, and with the Rust builds it
 is also copied from Rust. The string helpers of the arena compare the strings without creating them: the TypeScript
-library reads its string table, the Rust builds read zero-copy views of the Rust string table:
+library reads its string table, the Rust builds read zero-copy views of the Rust string table.
 
-| Handler, on tailwind, time added | N-API | WebAssembly |
-|----------------------------------|------:|------------:|
-| visitor, `arena.stringEquals(arena.name[id], "color")` | +8.0 ms | +2.5 ms |
-| visitor, `arena.getName(id) === "color"` | +12.2 ms | +10.5 ms |
-| visitor, rename `color` with `arena.setNameString()` | +11.9 ms | +8.8 ms |
-| walker, `arena.stringEquals()` on every declaration | +2.4 ms | +0.9 ms |
-| walker, rename `color` with `arena.setNameString()` | +4.8 ms | +3.6 ms |
+A `Declaration` visitor that tests if the name of each declaration is `color`, on tailwind (3.6 MB). The times are
+the times the handler adds to `parseSync()`:
+
+| Test of the name | N-API | WebAssembly |
+|------------------|------:|------------:|
+| `arena.stringEquals(arena.name[id], "color")`: no string is created | +8.0 ms | +2.5 ms |
+| `arena.getName(id) === "color"`: a string is created for each name | +12.2 ms | +10.5 ms |
+
+The same test in a walker, `arena.stringEquals()` on every declaration, adds 2.4 ms with N-API and 0.9 ms with
+WebAssembly. Renaming `color` with `arena.setNameString()` adds:
+
+| Rename of `color` | N-API | WebAssembly |
+|-------------------|------:|------------:|
+| in a visitor | +11.9 ms | +8.8 ms |
+| in a walker | +4.8 ms | +3.6 ms |
 
 Without the views, each comparison was a call into Rust: about 25 ms on this file, 4 times slower with N-API and 10
 times slower with WebAssembly.
 
-To create fewer strings:
+#### Clone the nodes instead of parsing them again
+
+To add the same nodes to many rules, parse the css once and clone the nodes, rather than parsing it in each call of the
+handler. On tailwind, a `Rule` visitor that appends `width: 3px` to every rule:
+
+| Append a declaration to every rule | TypeScript | N-API | WebAssembly |
+|------------------------------------|-----------:|------:|------------:|
+| no visitor | 249 ms | 115 ms | 143 ms |
+| `parseDeclarations()` in every call | 904 ms | 1,130 ms | 1,258 ms |
+| parsed once, `arena.clone(node, true)` in every call | 349 ms | 177 ms | 215 ms |
+
+```ts
+import {parseSync, parseDeclarations} from '@tbela99/css-parser';
+
+let template = null;
+
+parseSync(css, {
+    visitor: {
+        Rule(arena, id) {
+            // parsed once per arena, the nodes belong to the arena of the visitor
+            template ??= parseDeclarations(arena, 'width: 3px').nodes;
+            // a deep copy: the declaration and its values
+            arena.appendChildren(id, ...template.map((node) => arena.clone(node, true)));
+        }
+    }
+});
+```
+
+`arena.clone(node, true)` copies the node with its values and its children. On the other hand, `arena.cloneNode(id)`
+copies only the node itself (its type, its name, its flags and its location): a declaration copied with `cloneNode()`
+has no value. On `larger.css.txt`, cloning is 4 to 11 times faster than parsing (see [Large files](#large-files)).
+
+#### Create fewer strings
+
 
 - filter by name in the visitor key (`{Declaration: {color(arena, id) {}}}`) rather than testing the name in the handler:
   the handler is called only for the matching declarations
@@ -229,14 +270,16 @@ To create fewer strings:
 
 | Object | TypeScript | N-API | WebAssembly |
 |--------|-----------:|------:|------------:|
-| `toObject()`, read the name of every declaration | 1.5 ms | 5.5 ms | 8.2 ms |
-| `toObject()`, read the selector of every rule | 0.5 ms | 3.4 ms | 10.2 ms |
-| `toPlainObject()` of every declaration | 11.9 ms | 27.9 ms | 29.1 ms |
-| `toPlainObject()` of every rule | 18.2 ms | 55.1 ms | 57.6 ms |
-| `toPlainObject()` of the stylesheet | 33.6 ms | 64.6 ms | 68.6 ms |
+| `toObject()`, read the name of every declaration | 1.5 ms | 2.4 ms | 2.4 ms |
+| `toObject()`, read the selector of every rule | 0.5 ms | 1.3 ms | 1.4 ms |
+| `toPlainObject()` of every declaration | 12.1 ms | 14.0 ms | 14.6 ms |
+| `toPlainObject()` of every rule | 18.4 ms | 27.2 ms | 28.9 ms |
+| `toPlainObject()` of the stylesheet | 35.0 ms | 40.8 ms | 47.4 ms |
 
-The TypeScript library is faster here: its objects read the arena directly, the objects of the Rust builds read their
-strings from Rust.
+With the Rust builds, `toObject()` and `toPlainObject()` run in JavaScript: they read the columns of the arena and
+their strings from the string views, without copying them from Rust. Rust is called only for the locations of a UTF-8
+css that has non-ASCII characters and for the errors and the selectors kept by the minifier (`raw`, `optimized`).
+`toPlainObject()` is about twice as fast as when it was built by Rust and copied to JavaScript.
 
 ------
 [← Rust crate](./rust.md) | [Usage →](./usage.md)

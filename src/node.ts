@@ -24,7 +24,7 @@ import { Buffer } from "node:buffer";
 import type { AstArena } from "./ast/arena.ts";
 import { ModuleScopeEnumOptions } from "./ast/types.ts";
 import { createParseInfo, Tokenizer } from "./parser/tokenize.ts";
-import { checkContentType, type CssInput, DEFAULT_USER_AGENT, isCssInput, responseSize, setStreamSize } from "./parser/input.ts";
+import { adoptBuffer, checkContentType, type CssInput, DEFAULT_USER_AGENT, isCssInput, responseSize, setStreamSize } from "./parser/input.ts";
 import { dirname, matchUrl, resolve } from "./fs/resolve.ts";
 import { ResponseType } from "./types.ts";
 import { resolve as resolvePath } from "node:path";
@@ -155,7 +155,8 @@ export async function load(
                 checkContentType(response, responseType === ResponseType.JSON);
 
                 if (responseType === ResponseType.ArrayBuffer) {
-                    return response.arrayBuffer();
+                    // the buffer belongs to the library: the arena keeps it without a copy
+                    return response.arrayBuffer().then(adoptBuffer);
                 }
 
                 if (responseType === ResponseType.JSON) {
@@ -181,14 +182,17 @@ export async function load(
             }
 
             if (responseType === ResponseType.ArrayBuffer) {
-                // the buffer of the file, without copy. a buffer that is a part of a larger buffer is copied
+                // the buffer of the file, without copy. a buffer that is a part of a larger buffer is copied. it belongs to
+                // the library: the arena keeps it without a copy
                 return readFile(resolved.absolute).then((buffer) =>
-                    buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
-                        ? (buffer.buffer as ArrayBuffer)
-                        : (buffer.buffer.slice(
-                              buffer.byteOffset,
-                              buffer.byteOffset + buffer.byteLength,
-                          ) as ArrayBuffer),
+                    adoptBuffer(
+                        buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
+                            ? (buffer.buffer as ArrayBuffer)
+                            : (buffer.buffer.slice(
+                                  buffer.byteOffset,
+                                  buffer.byteOffset + buffer.byteLength,
+                              ) as ArrayBuffer),
+                    ),
                 );
             }
 

@@ -40,7 +40,7 @@ import {
     normalizeName,
 } from "../syntax/syntax.ts";
 import { SourceFile } from "./source.ts";
-import { type CssInput, getStreamSize, isCssInput, type SourceText, toCodeUnits, type Utf8Text } from "./input.ts";
+import { type CssInput, getStreamSize, isCssInput, toCodeUnits, type Utf8Text } from "./input.ts";
 import { type CodeUnits, fromCodes, hashRangeLower, lowerAscii } from "./utils/codes.ts";
 import { canonicalCodes, canonicalEnd, canonicalStart, registerCanonical } from "./utils/canonical.ts";
 import type { AstArena } from "../ast/arena.ts";
@@ -1168,18 +1168,18 @@ export class Tokenizer {
     }
 
     /**
-     * set the css read by the tokenizer: the code units of the css (an ascii ArrayBuffer is read without copy). the
-     * text of the css is the content of the source file: the offsets of the tokens are offsets of the content
+     * set the css read by the tokenizer: its code units, in a buffer that the arena owns (see `toCodeUnits()`). they
+     * are the text of the source file: the offsets of the tokens are offsets of the code units
      * @param parseInfo
      * @param input
      */
     static load(parseInfo: ParseInfo, input: CssInput | null | undefined): void {
-        const { codes, text } = toCodeUnits(input);
+        const { codes, utf8 } = toCodeUnits(input);
 
         parseInfo.codes = codes;
         parseInfo.length = codes.length;
-        parseInfo.utf8 = typeof text === "string" ? null : text;
-        parseInfo.source.setText(text);
+        parseInfo.utf8 = utf8;
+        parseInfo.source.setCodes(codes, utf8);
     }
 
     /**
@@ -2115,8 +2115,8 @@ export class Tokenizer {
      * text of the source being tokenized: the offsets of the tokens are offsets of the text (utf-8 css: the bytes, see
      * {@link Utf8Text})
      */
-    get content(): SourceText {
-        return this.parseInfo.source.text;
+    get utf8(): Utf8Text | null {
+        return this.parseInfo.utf8;
     }
 
     /**
@@ -3156,6 +3156,10 @@ export class Tokenizer {
             this.append(text);
         }
 
+        if (this.streamDone) {
+            this.trimBuffer();
+        }
+
         this.waiting = false;
     }
 
@@ -3168,7 +3172,6 @@ export class Tokenizer {
         const length: number = parseInfo.length;
         const required: number = length + text.length;
 
-        parseInfo.source.content += text;
 
         if (required > this.buffer.length) {
             let capacity: number = this.buffer.length > 0 ? this.buffer.length * 2 : 1 << 16;
@@ -3211,6 +3214,22 @@ export class Tokenizer {
 
         parseInfo.length = required;
         parseInfo.codes = this.buffer.subarray(0, required);
+        parseInfo.source.setCodes(parseInfo.codes, null);
+    }
+
+    /**
+     * the end of the stream: the code units are the text of the source, the unused capacity of the buffer is released
+     * when it is large
+     */
+    private trimBuffer(): void {
+        const parseInfo: ParseInfo = this.parseInfo;
+        const length: number = parseInfo.length;
+
+        if (this.buffer.length - length > Math.max(STREAM_BATCH, length >>> 4)) {
+            this.buffer = this.buffer.slice(0, length);
+            parseInfo.codes = this.buffer;
+            parseInfo.source.setCodes(parseInfo.codes, null);
+        }
     }
 }
 

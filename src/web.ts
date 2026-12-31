@@ -20,7 +20,7 @@ import { RenderResult, TransformResult } from "./printer/result.ts";
 import type { AstArena } from "./ast/arena.ts";
 import { ModuleScopeEnumOptions } from "./ast/types.ts";
 import { createParseInfo, Tokenizer } from "./parser/tokenize.ts";
-import { checkContentType, type CssInput, isCssInput, responseSize, setStreamSize } from "./parser/input.ts";
+import { adoptBuffer, checkContentType, type CssInput, isCssInput, responseSize, setStreamSize } from "./parser/input.ts";
 import { dirname, matchUrl, resolve } from "./fs/resolve.ts";
 import { ResponseType } from "./types.ts";
 import { SourceFile } from "./parser/source.ts";
@@ -161,7 +161,8 @@ export async function load(
         checkContentType(response, responseType === ResponseType.JSON);
 
         if (responseType === ResponseType.ArrayBuffer) {
-            return response.arrayBuffer();
+            // the buffer belongs to the library: the arena keeps it without a copy
+            return response.arrayBuffer().then(adoptBuffer);
         }
 
         if (responseType === ResponseType.JSON) {

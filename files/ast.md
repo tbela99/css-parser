@@ -177,9 +177,9 @@ console.debug(render(arena, result.ast).code);
 The node data lives in typed arrays, so an arena can be moved from a worker to the main thread (and back) without copying the nodes.
 [`AstArena.toTransferableArenaObject(arena)`](../docs/classes/node.AstArena.html#totransferablearenaobject) returns the
 structured-cloneable properties of the arena (interned strings, validation errors, sources, ...) and the list of its
-column buffers ([ArenaProperties](../docs/interfaces/node.ArenaProperties.html) and [ArenaTransferables](../docs/types/node.ArenaTransferables.html)).
-Pass the buffers as the transfer list of `postMessage()` to move them (zero copy): the source arena is detached and must not
-be used afterwards (`arena.transferred` is `true`). The buffers are copied when the transfer list is omitted.
+buffers: the buffer of the columns, then the buffers of the code units of the sources ([ArenaProperties](../docs/interfaces/node.ArenaProperties.html) and [ArenaTransferables](../docs/types/node.ArenaTransferables.html)).
+Pass the buffers as the transfer list of `postMessage()` to move them (zero copy, the css included): the source arena is
+detached and must not be used afterwards (`arena.transferred` is `true`). The buffers are copied when the transfer list is omitted.
 
 [`AstArena.fromTransferableArenaObjects(properties, transferables)`](../docs/classes/node.AstArena.html#fromtransferablearenaobjects)
 creates an arena whose columns are views on the received buffers. Node ids are unchanged: the `ast` id can be sent along.
@@ -190,7 +190,7 @@ import {AstArena, parse} from '@tbela99/css-parser';
 
 self.onmessage = async (event) => {
 
-    // the UTF-8 bytes of the css are tokenized without copy or decoding
+    // the UTF-8 bytes of the css are copied once into the arena (the arena owns its sources), they are not decoded
     const result = await parse(event.data);
     const [properties, transferables] = AstArena.toTransferableArenaObject(result.arena);
 
@@ -228,7 +228,9 @@ const css = new TextEncoder().encode('.foo { color: red }');
 worker.postMessage(css, [css.buffer]);
 ```
 
-The columns (`arenaColumns`) are typed array views of one buffer: `transferables` holds that buffer (62 bytes per node).
+The columns (`arenaColumns`) are typed array views of one buffer: `transferables` holds that buffer (62 bytes per node),
+followed by the buffers of the code units of the sources (`properties.sourceBuffers` of them). The code units in
+`properties.strings` are views of those buffers: the css is moved with the arena, not copied.
 `fromTransferableArenaObjects()` also accepts one buffer per column, in the order of `arenaColumns` (`dataTypes`,
 `parents`, `nextSibling`, `previousSibling`, `firstToken`, `lastToken`, `firstChild`, `lastChild`, `name`, `stringValue`,
 `numericValue`, `unit`, `flags`, `colorType`, `spans`): they are copied into one buffer.

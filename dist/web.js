@@ -13,7 +13,7 @@ import { TransformResult, RenderResult } from './printer/result.js';
 import { ModuleScopeEnumOptions } from './ast/types.js';
 export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, WalkerEvent, WalkerOptionEnum } from './ast/types.js';
 import { createParseInfo, Tokenizer } from './parser/tokenize.js';
-import { checkContentType, setStreamSize, responseSize, isCssInput } from './parser/input.js';
+import { checkContentType, adoptBuffer, setStreamSize, responseSize, isCssInput } from './parser/input.js';
 export { DEFAULT_USER_AGENT } from './parser/input.js';
 import { matchUrl, resolve, dirname } from './fs/resolve.js';
 import { ResponseType } from './types.js';
@@ -82,7 +82,8 @@ async function load(url, currentDirectory = ".", responseType = false, userAgent
         }
         checkContentType(response, responseType === ResponseType.JSON);
         if (responseType === ResponseType.ArrayBuffer) {
-            return response.arrayBuffer();
+            // the buffer belongs to the library: the arena keeps it without a copy
+            return response.arrayBuffer().then(adoptBuffer);
         }
         if (responseType === ResponseType.JSON) {
             return response.json();

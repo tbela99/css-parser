@@ -7,29 +7,49 @@ import { type NativeBufferClass, nativeBufferClass } from "../printer/writer.ts"
 export type CssInput = string | ArrayBuffer | ArrayBufferView;
 
 /**
- * the css read by the tokenizer: the code units of the css and its text
+ * the css read by the tokenizer: its code units. they are owned by the arena: they are the text of the source after
+ * the parse, no other copy of the css is kept
  */
 export interface CssCodeUnits {
     /**
-     * the code units read by the tokenizer:
+     * the code units read by the tokenizer, in a buffer that the arena owns (see {@link adoptBuffer}):
      *
-     * - ascii css: the bytes of the input, without copy
-     * - utf-8 css (the {@link text} is a {@link Utf8Text}): the utf-8 bytes of the input, without copy. the offsets of
-     *   the tokens are byte offsets
-     * - otherwise: the utf-16 code units of the text
+     * - ascii css: the bytes of the input
+     * - utf-8 css ({@link utf8} is not null): the utf-8 bytes of the input. the offsets of the tokens are byte offsets
+     * - otherwise: the utf-16 code units of the css
      */
     codes: Uint8Array | Uint16Array;
     /**
-     * the text the values of the tokens are read from, at the offsets of the code units: the css, or the bytes of a
-     * utf-8 css
+     * the positions of the non ascii characters of a utf-8 css, null when the code units are ascii or utf-16
      */
-    text: SourceText;
+    utf8: Utf8Text | null;
 }
 
 /**
- * the text of a source: the values of the tokens are ranges of the text. a string, or the bytes of a utf-8 css
+ * the buffers created by the library for the css it reads (the files, the responses, the streams): the arena keeps
+ * them without a copy. the other buffers belong to the caller: they are copied, a change of the caller's buffer does
+ * not change the arena
  */
-export type SourceText = string | Utf8Text;
+const adoptedBuffers: WeakSet<ArrayBufferLike> = new WeakSet();
+
+/**
+ * mark a buffer created by the library for the css it reads: it is not copied by the parser, see {@link toCodeUnits}
+ * @param buffer
+ * @internal
+ */
+export function adoptBuffer<T extends ArrayBufferLike>(buffer: T): T {
+    adoptedBuffers.add(buffer);
+    return buffer;
+}
+
+/**
+ * the bytes of a binary input in a buffer that the arena owns: the bytes are copied unless the library created the
+ * buffer
+ * @param bytes
+ */
+function ownBytes(bytes: Uint8Array): Uint8Array {
+    return adoptedBuffers.has(bytes.buffer) ? bytes : bytes.slice();
+}
 
 /**
  * encodes the strings to utf-8
@@ -77,6 +97,16 @@ function bytesOf(input: ArrayBuffer | ArrayBufferView): Uint8Array {
 }
 
 /**
+ * the code units of a text, at the offsets of the text: its bytes when it is ascii, its utf-16 code units otherwise
+ * @param text
+ */
+export function stringCodeUnits(text: string): Uint8Array | Uint16Array {
+    const bytes: Uint8Array = encoder.encode(text);
+
+    return bytes.length === text.length ? bytes : codeUnitsOf(text);
+}
+
+/**
  * the utf-16 code units of a text
  * @param text
  */
@@ -117,7 +147,7 @@ const DENSE_SHIFT: number = 4;
  * @param bytes
  * @param content the decoded text, when it is known
  */
-function scanUtf8(bytes: Uint8Array, content: string | null): Utf8Text | null {
+function scanUtf8(bytes: Uint8Array): Utf8Text | null {
     const length: number = bytes.length;
     // the bytes before the first word aligned on 4 bytes are read one at a time
     const base: number = (4 - (bytes.byteOffset & 3)) & 3;
@@ -208,7 +238,7 @@ function scanUtf8(bytes: Uint8Array, content: string | null): Utf8Text | null {
         i += size;
     }
 
-    return new Utf8Text(bytes, new Int32Array(positions), new Int32Array(deltas), content);
+    return new Utf8Text(bytes, new Int32Array(positions), new Int32Array(deltas));
 }
 
 /**
@@ -223,13 +253,11 @@ export class Utf8Text {
      * @param positions the offsets of the non ascii characters, in increasing order
      * @param deltas the number of bytes minus the number of utf-16 code units of the non ascii characters, up to the
      * character at the same index in the positions (included)
-     * @param decoded the text of the css, null when it is decoded when it is read (see {@link content})
      */
     constructor(
         readonly bytes: Uint8Array,
         private readonly positions: Int32Array = new Int32Array(0),
         private readonly deltas: Int32Array = new Int32Array(0),
-        private decoded: string | null = null,
     ) {}
 
     /**
@@ -237,8 +265,18 @@ export class Utf8Text {
      * computed again
      * @param bytes
      */
-    static from(bytes: Uint8Array): Utf8Text {
-        return scanUtf8(bytes, null) ?? new Utf8Text(bytes);
+    static from(bytes: Uint8Array): Utf8Text | null {
+        const text: Utf8Text | null = scanUtf8(bytes);
+
+        return text === null || text.isAscii ? null : text;
+    }
+
+    /**
+     * the same positions over a copy of the bytes
+     * @param bytes
+     */
+    rebase(bytes: Uint8Array): Utf8Text {
+        return new Utf8Text(bytes, this.positions, this.deltas);
     }
 
     /**
@@ -249,10 +287,10 @@ export class Utf8Text {
     }
 
     /**
-     * the text of the css
+     * the text of the css, decoded on each read: it is not kept
      */
     get content(): string {
-        return (this.decoded ??= decoder.decode(this.bytes));
+        return decoder.decode(this.bytes);
     }
 
     /**
@@ -294,9 +332,7 @@ export class Utf8Text {
      * @param end byte offset after the last character
      */
     slice(start: number, end: number): string {
-        return this.decoded !== null && this.isAscii
-            ? this.decoded.slice(start, end)
-            : decoder.decode(this.bytes.subarray(start, end));
+        return decoder.decode(this.bytes.subarray(start, end));
     }
 
     /**
@@ -322,20 +358,21 @@ export class Utf8Text {
  */
 export function toCodeUnits(input: CssInput | null | undefined): CssCodeUnits {
     if (input == null || input === "") {
-        return { codes: empty, text: "" };
+        return { codes: empty, utf8: null };
     }
 
     if (typeof input === "string") {
-        // an ascii string has a byte for each code unit: the encoded string is the code units
+        // the encoded string is a new buffer: the string is not kept
         const bytes: Uint8Array = encoder.encode(input);
 
+        // an ascii string has a byte for each code unit: the encoded string is the code units
         if (bytes.length === input.length) {
-            return { codes: bytes, text: input };
+            return { codes: bytes, utf8: null };
         }
 
-        const text: Utf8Text | null = scanUtf8(bytes, input);
+        const utf8: Utf8Text | null = scanUtf8(bytes);
 
-        return text !== null ? { codes: bytes, text } : { codes: codeUnitsOf(input), text: input };
+        return utf8 !== null ? { codes: bytes, utf8 } : { codes: codeUnitsOf(input), utf8: null };
     }
 
     let bytes: Uint8Array = bytesOf(input);
@@ -345,20 +382,19 @@ export function toCodeUnits(input: CssInput | null | undefined): CssCodeUnits {
         bytes = bytes.subarray(3);
     }
 
-    const text: Utf8Text | null = scanUtf8(bytes, null);
+    const utf8: Utf8Text | null = scanUtf8(bytes);
 
-    if (text === null) {
-        const decoded: string = decoder.decode(bytes);
-
-        return { codes: codeUnitsOf(decoded), text: decoded };
+    if (utf8 === null) {
+        // not valid utf-8, or dense: the utf-16 code units are a new buffer
+        return { codes: codeUnitsOf(decoder.decode(bytes)), utf8: null };
     }
 
-    // ascii
-    if (text.isAscii) {
-        return { codes: bytes, text: decoder.decode(bytes) };
-    }
+    const codes: Uint8Array = ownBytes(bytes);
 
-    return { codes: bytes, text };
+    return {
+        codes,
+        utf8: utf8.isAscii ? null : codes === bytes ? utf8 : utf8.rebase(codes),
+    };
 }
 
 

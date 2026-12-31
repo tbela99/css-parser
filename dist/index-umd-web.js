@@ -34853,13 +34853,158 @@
     }
 
     /**
-     * Source file ID
+     * Hashing and comparison of strings and of ranges of code units, without creating strings.
+     *
+     * The tokenizer reads the code units of the css source (see `toCodeUnits()`): the values of the tokens are ranges of
+     * the code units. The tables of the tokenizer and the string table of the arena are keyed by the hash of the code units:
+     * a string and a range of code units with the same content have the same hash. When the hashes are equal, the code
+     * units are compared: the hash is 30 bits, different strings may have the same hash.
+     *
+     * @module
+     * @internal
      */
-    let sourceId = 0;
+    /**
+     * FNV-1a offset basis
+     */
+    const FNV_OFFSET = 0x811c9dc5 | 0;
+    /**
+     * FNV-1a prime
+     */
+    const FNV_PRIME = 0x01000193;
+    /**
+     * the hashes are 30 bits integers: small integers are not boxed
+     */
+    const HASH_MASK = 0x3fffffff;
+    /**
+     * KELVIN SIGN: the only code unit, other than the ascii uppercase letters, lowercased to an ascii letter by
+     * `toLowerCase()` (`k`)
+     */
+    const KELVIN_SIGN = 0x212a;
+    /**
+     * hash of a string (case sensitive). same value as {@link hashRange} for the same code units
+     * @param str
+     */
+    function hashString(str) {
+        let hash = FNV_OFFSET;
+        for (let i = 0; i < str.length; i++) {
+            hash = Math.imul(hash ^ str.charCodeAt(i), FNV_PRIME);
+        }
+        return hash & HASH_MASK;
+    }
+    /**
+     * hash of a range of code units (case sensitive). same value as {@link hashString} for the same code units
+     * @param codes
+     * @param start
+     * @param end
+     */
+    function hashRange(codes, start, end) {
+        let hash = FNV_OFFSET;
+        for (let i = start; i < end; i++) {
+            hash = Math.imul(hash ^ codes[i], FNV_PRIME);
+        }
+        return hash & HASH_MASK;
+    }
+    /**
+     * lowercase ascii code of a code unit, like `toLowerCase()` for the keys of the tokenizer tables: the ascii uppercase
+     * letters and the kelvin sign are lowercased. -1 for the other non ascii code units: they do not match an ascii key
+     * @param code
+     */
+    function lowerAscii(code) {
+        if (code >= 0x41 && code <= 0x5a) {
+            return code + 32;
+        }
+        if (code > 0x7f) {
+            return code === KELVIN_SIGN ? 0x6b : -1;
+        }
+        return code;
+    }
+    /**
+     * hash of a range of code units, ignoring the case (see {@link lowerAscii}). -1 when the range contains a non ascii
+     * character that cannot match an ascii key
+     * @param codes
+     * @param start
+     * @param end
+     */
+    function hashRangeLower(codes, start, end) {
+        let hash = FNV_OFFSET;
+        for (let i = start; i < end; i++) {
+            const code = lowerAscii(codes[i]);
+            if (code === -1) {
+                return -1;
+            }
+            hash = Math.imul(hash ^ code, FNV_PRIME);
+        }
+        return hash & HASH_MASK;
+    }
+    /**
+     * decodes the long ascii ranges, see {@link fromCodes}
+     */
+    const asciiDecoder = new TextDecoder();
+    /**
+     * decodes the long utf-16 ranges, see {@link fromCodes}
+     */
+    const utf16Decoder = new TextDecoder("utf-16le");
+    /**
+     * the code units of a Uint16Array are stored in the platform byte order
+     */
+    const littleEndian$2 = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+    /**
+     * true if a range of bytes is ascii: a byte above 0x7f is not decoded as utf-8 by {@link fromCodes}
+     * @param bytes
+     * @param start
+     * @param end
+     */
+    function isAsciiRange(bytes, start, end) {
+        for (let i = start; i < end; i++) {
+            if (bytes[i] > 0x7f) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * code units of a short string, see {@link fromCodes}
+     */
+    const shortCodes = [];
+    /**
+     * string of a range of code units
+     * @param codes
+     * @param start
+     * @param end
+     */
+    function fromCodes(codes, start, end) {
+        const length = end - start;
+        // a short string: the code units are copied to an array, a subarray is slower to create
+        if (length <= 256) {
+            shortCodes.length = length;
+            for (let i = 0; i < length; i++) {
+                shortCodes[i] = codes[start + i];
+            }
+            return String.fromCharCode.apply(null, shortCodes);
+        }
+        // a long range: decoded natively. the bytes of a source that is not utf-8 are ascii, the utf-16 code units are in
+        // the platform byte order
+        if (length > 4096 && (codes instanceof Uint8Array ? isAsciiRange(codes, start, end) : littleEndian$2)) {
+            return (codes instanceof Uint8Array ? asciiDecoder : utf16Decoder).decode(codes.subarray(start, end));
+        }
+        let result = "";
+        // String.fromCharCode() with a limited number of arguments
+        while (start < end) {
+            const next = end - start > 4096 ? start + 4096 : end;
+            result += String.fromCharCode.apply(null, codes.subarray(start, next));
+            start = next;
+        }
+        return result;
+    }
+
     /**
      * Source file helper class
      */
     class SourceFile {
+        /**
+         * Source file ID
+         */
+        static #sourceId = 0;
         /**
          * Source file ID
          */
@@ -34873,8 +35018,18 @@
          */
         lineStarts;
         /**
-         * the text the tokens are read from: the offsets of the tokens are offsets of the text. utf-8 css: the bytes of the
-         * css (a {@link Utf8Text}), the offsets are byte offsets
+         * the code units the tokens are read from, shared with the arena (no copy): the offsets of the tokens are offsets
+         * of the code units. utf-8 css ({@link utf8} is not null): the bytes of the css, the offsets are byte offsets.
+         * null when the text is the content given to the constructor
+         */
+        codes = null;
+        /**
+         * the positions of the non ascii characters of a utf-8 css, see {@link codes}
+         */
+        utf8 = null;
+        /**
+         * the content given to the constructor, until the code units are set (see {@link setCodes}): the css of a string
+         * input before it is tokenized, the content of a source of an input source map
          */
         text;
         /**
@@ -34890,12 +35045,12 @@
          */
         constructor(content, lines, file = null, id) {
             if (id == null) {
-                this.id = sourceId++;
+                this.id = SourceFile.#sourceId++;
             }
             else {
                 this.id = id;
-                if (id >= sourceId) {
-                    sourceId = id + 1;
+                if (id >= SourceFile.#sourceId) {
+                    SourceFile.#sourceId = id + 1;
                 }
             }
             this.text = content;
@@ -34903,25 +35058,56 @@
             this.lineStarts = new LineMap(lines);
         }
         /**
-         * Source file content
+         * Source file content: decoded from the code units on each read, it is not kept
          */
         get content() {
-            // the sources of an input source map without content (`sourcesContent` null) have no text
-            return typeof this.text === "string" || this.text == null ? this.text : this.text.content;
+            const codes = this.codes;
+            if (codes === null) {
+                // the sources of an input source map without content (`sourcesContent` null) have no text
+                return this.text;
+            }
+            return this.utf8 !== null ? this.utf8.content : fromCodes(codes, 0, codes.length);
         }
         /**
-         * replace the text: a chunk of the stream was appended
-         */
-        set content(content) {
-            this.setText(content);
-        }
-        /**
-         * set the text the tokens are read from, see {@link text}
+         * true if the text equals a string: the code units are compared, the text is not decoded (a utf-8 css of the same
+         * length is decoded)
          * @param text
          */
-        setText(text) {
-            this.text = text;
-            this.lineStarts.utf8 = typeof text === "string" ? null : text;
+        contentEquals(text) {
+            const codes = this.codes;
+            if (text == null || codes === null) {
+                return text === (codes === null ? this.text : undefined);
+            }
+            if (this.utf8 !== null) {
+                return this.utf8.utf16(codes.length) === text.length && this.utf8.content === text;
+            }
+            if (codes.length !== text.length) {
+                return false;
+            }
+            for (let i = 0; i < codes.length; i++) {
+                if (codes[i] !== text.charCodeAt(i)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        /**
+         * code unit of the text, NaN after its end. no string is created
+         * @param offset an offset of the code units (a byte offset in a utf-8 css)
+         */
+        codeAt(offset) {
+            return (this.codes === null ? this.text?.charCodeAt(offset) : this.codes[offset]) ?? NaN;
+        }
+        /**
+         * set the code units the tokens are read from, see {@link codes}: the content given to the constructor is dropped
+         * @param codes
+         * @param utf8
+         */
+        setCodes(codes, utf8) {
+            this.codes = codes;
+            this.utf8 = utf8;
+            this.text = "";
+            this.lineStarts.utf8 = utf8;
         }
         /**
          * set input source map
@@ -35875,11 +36061,9 @@
             let start = arena.getSpanStart(node);
             // the location of an at-rule follows `@`
             if (start > 0 &&
-                source.text != null &&
                 (arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType ||
                     arena.dataTypes[node] === exports.EnumToken.KeyframesAtRuleNodeType) &&
-                (typeof source.text === "string" ? source.text.charCodeAt(start - 1) : source.text.bytes[start - 1]) ===
-                    0x40) {
+                source.codeAt(start - 1) === 0x40) {
                 start--;
             }
             // inlined: source.getOffsets(start)
@@ -35918,8 +36102,8 @@
                             newId = id;
                             break;
                         }
-                        // inlined: file.getContent()
-                        if (sourceFileName == null && file.content === sourceContent) {
+                        // the code units are compared: the content of the source file is not decoded
+                        if (sourceFileName == null && file.contentEquals(sourceContent)) {
                             newId = id;
                             break;
                         }
@@ -47765,120 +47949,6 @@
     });
 
     /**
-     * Hashing and comparison of strings and of ranges of code units, without creating strings.
-     *
-     * The tokenizer reads the code units of the css source (see `toCodeUnits()`): the values of the tokens are ranges of
-     * the code units. The tables of the tokenizer and the string table of the arena are keyed by the hash of the code units:
-     * a string and a range of code units with the same content have the same hash. When the hashes are equal, the code
-     * units are compared: the hash is 30 bits, different strings may have the same hash.
-     *
-     * @module
-     * @internal
-     */
-    /**
-     * FNV-1a offset basis
-     */
-    const FNV_OFFSET = 0x811c9dc5 | 0;
-    /**
-     * FNV-1a prime
-     */
-    const FNV_PRIME = 0x01000193;
-    /**
-     * the hashes are 30 bits integers: small integers are not boxed
-     */
-    const HASH_MASK = 0x3fffffff;
-    /**
-     * KELVIN SIGN: the only code unit, other than the ascii uppercase letters, lowercased to an ascii letter by
-     * `toLowerCase()` (`k`)
-     */
-    const KELVIN_SIGN = 0x212a;
-    /**
-     * hash of a string (case sensitive). same value as {@link hashRange} for the same code units
-     * @param str
-     */
-    function hashString(str) {
-        let hash = FNV_OFFSET;
-        for (let i = 0; i < str.length; i++) {
-            hash = Math.imul(hash ^ str.charCodeAt(i), FNV_PRIME);
-        }
-        return hash & HASH_MASK;
-    }
-    /**
-     * hash of a range of code units (case sensitive). same value as {@link hashString} for the same code units
-     * @param codes
-     * @param start
-     * @param end
-     */
-    function hashRange(codes, start, end) {
-        let hash = FNV_OFFSET;
-        for (let i = start; i < end; i++) {
-            hash = Math.imul(hash ^ codes[i], FNV_PRIME);
-        }
-        return hash & HASH_MASK;
-    }
-    /**
-     * lowercase ascii code of a code unit, like `toLowerCase()` for the keys of the tokenizer tables: the ascii uppercase
-     * letters and the kelvin sign are lowercased. -1 for the other non ascii code units: they do not match an ascii key
-     * @param code
-     */
-    function lowerAscii(code) {
-        if (code >= 0x41 && code <= 0x5a) {
-            return code + 32;
-        }
-        if (code > 0x7f) {
-            return code === KELVIN_SIGN ? 0x6b : -1;
-        }
-        return code;
-    }
-    /**
-     * hash of a range of code units, ignoring the case (see {@link lowerAscii}). -1 when the range contains a non ascii
-     * character that cannot match an ascii key
-     * @param codes
-     * @param start
-     * @param end
-     */
-    function hashRangeLower(codes, start, end) {
-        let hash = FNV_OFFSET;
-        for (let i = start; i < end; i++) {
-            const code = lowerAscii(codes[i]);
-            if (code === -1) {
-                return -1;
-            }
-            hash = Math.imul(hash ^ code, FNV_PRIME);
-        }
-        return hash & HASH_MASK;
-    }
-    /**
-     * code units of a short string, see {@link fromCodes}
-     */
-    const shortCodes = [];
-    /**
-     * string of a range of code units
-     * @param codes
-     * @param start
-     * @param end
-     */
-    function fromCodes(codes, start, end) {
-        const length = end - start;
-        // a short string: the code units are copied to an array, a subarray is slower to create
-        if (length <= 256) {
-            shortCodes.length = length;
-            for (let i = 0; i < length; i++) {
-                shortCodes[i] = codes[start + i];
-            }
-            return String.fromCharCode.apply(null, shortCodes);
-        }
-        let result = "";
-        // String.fromCharCode() with a limited number of arguments
-        while (start < end) {
-            const next = end - start > 4096 ? start + 4096 : end;
-            result += String.fromCharCode.apply(null, codes.subarray(start, next));
-            start = next;
-        }
-        return result;
-    }
-
-    /**
      * Canonical strings: the spellings of the known units and function names (`dB`, `translateX`, ...).
      *
      * The canonical strings are registered once, when the tables of the tokenizer are built: they are stored in a single
@@ -47949,6 +48019,29 @@
     }
 
     /**
+     * the buffers created by the library for the css it reads (the files, the responses, the streams): the arena keeps
+     * them without a copy. the other buffers belong to the caller: they are copied, a change of the caller's buffer does
+     * not change the arena
+     */
+    const adoptedBuffers = new WeakSet();
+    /**
+     * mark a buffer created by the library for the css it reads: it is not copied by the parser, see {@link toCodeUnits}
+     * @param buffer
+     * @internal
+     */
+    function adoptBuffer(buffer) {
+        adoptedBuffers.add(buffer);
+        return buffer;
+    }
+    /**
+     * the bytes of a binary input in a buffer that the arena owns: the bytes are copied unless the library created the
+     * buffer
+     * @param bytes
+     */
+    function ownBytes(bytes) {
+        return adoptedBuffers.has(bytes.buffer) ? bytes : bytes.slice();
+    }
+    /**
      * encodes the strings to utf-8
      */
     const encoder = new TextEncoder();
@@ -47990,6 +48083,14 @@
                 : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
     }
     /**
+     * the code units of a text, at the offsets of the text: its bytes when it is ascii, its utf-16 code units otherwise
+     * @param text
+     */
+    function stringCodeUnits(text) {
+        const bytes = encoder.encode(text);
+        return bytes.length === text.length ? bytes : codeUnitsOf(text);
+    }
+    /**
      * the utf-16 code units of a text
      * @param text
      */
@@ -48023,7 +48124,7 @@
      * @param bytes
      * @param content the decoded text, when it is known
      */
-    function scanUtf8(bytes, content) {
+    function scanUtf8(bytes) {
         const length = bytes.length;
         // the bytes before the first word aligned on 4 bytes are read one at a time
         const base = (4 - (bytes.byteOffset & 3)) & 3;
@@ -48096,7 +48197,7 @@
             deltas.push(delta);
             i += size;
         }
-        return new Utf8Text(bytes, new Int32Array(positions), new Int32Array(deltas), content);
+        return new Utf8Text(bytes, new Int32Array(positions), new Int32Array(deltas));
     }
     /**
      * the text of a utf-8 css that is not ascii, read from its bytes: the tokenizer reads the bytes, the offsets of the
@@ -48108,19 +48209,16 @@
         bytes;
         positions;
         deltas;
-        decoded;
         /**
          * @param bytes the valid utf-8 bytes of the css
          * @param positions the offsets of the non ascii characters, in increasing order
          * @param deltas the number of bytes minus the number of utf-16 code units of the non ascii characters, up to the
          * character at the same index in the positions (included)
-         * @param decoded the text of the css, null when it is decoded when it is read (see {@link content})
          */
-        constructor(bytes, positions = new Int32Array(0), deltas = new Int32Array(0), decoded = null) {
+        constructor(bytes, positions = new Int32Array(0), deltas = new Int32Array(0)) {
             this.bytes = bytes;
             this.positions = positions;
             this.deltas = deltas;
-            this.decoded = decoded;
         }
         /**
          * the text of the bytes of a utf-8 css (see `StringTable.import()`): the positions of the non ascii characters are
@@ -48128,7 +48226,15 @@
          * @param bytes
          */
         static from(bytes) {
-            return scanUtf8(bytes, null) ?? new Utf8Text(bytes);
+            const text = scanUtf8(bytes);
+            return text === null || text.isAscii ? null : text;
+        }
+        /**
+         * the same positions over a copy of the bytes
+         * @param bytes
+         */
+        rebase(bytes) {
+            return new Utf8Text(bytes, this.positions, this.deltas);
         }
         /**
          * true if the bytes are ascii
@@ -48137,10 +48243,10 @@
             return this.positions.length === 0;
         }
         /**
-         * the text of the css
+         * the text of the css, decoded on each read: it is not kept
          */
         get content() {
-            return (this.decoded ??= decoder.decode(this.bytes));
+            return decoder.decode(this.bytes);
         }
         /**
          * index of the first non ascii character at or after an offset (the number of non ascii characters before it)
@@ -48176,9 +48282,7 @@
          * @param end byte offset after the last character
          */
         slice(start, end) {
-            return this.decoded !== null && this.isAscii
-                ? this.decoded.slice(start, end)
-                : decoder.decode(this.bytes.subarray(start, end));
+            return decoder.decode(this.bytes.subarray(start, end));
         }
         /**
          * the utf-16 offset of a byte offset (the offset of a character)
@@ -48201,32 +48305,33 @@
      */
     function toCodeUnits(input) {
         if (input == null || input === "") {
-            return { codes: empty, text: "" };
+            return { codes: empty, utf8: null };
         }
         if (typeof input === "string") {
-            // an ascii string has a byte for each code unit: the encoded string is the code units
+            // the encoded string is a new buffer: the string is not kept
             const bytes = encoder.encode(input);
+            // an ascii string has a byte for each code unit: the encoded string is the code units
             if (bytes.length === input.length) {
-                return { codes: bytes, text: input };
+                return { codes: bytes, utf8: null };
             }
-            const text = scanUtf8(bytes, input);
-            return text !== null ? { codes: bytes, text } : { codes: codeUnitsOf(input), text: input };
+            const utf8 = scanUtf8(bytes);
+            return utf8 !== null ? { codes: bytes, utf8 } : { codes: codeUnitsOf(input), utf8: null };
         }
         let bytes = bytesOf(input);
         // the byte order mark is removed, like the decoder does
         if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
             bytes = bytes.subarray(3);
         }
-        const text = scanUtf8(bytes, null);
-        if (text === null) {
-            const decoded = decoder.decode(bytes);
-            return { codes: codeUnitsOf(decoded), text: decoded };
+        const utf8 = scanUtf8(bytes);
+        if (utf8 === null) {
+            // not valid utf-8, or dense: the utf-16 code units are a new buffer
+            return { codes: codeUnitsOf(decoder.decode(bytes)), utf8: null };
         }
-        // ascii
-        if (text.isAscii) {
-            return { codes: bytes, text: decoder.decode(bytes) };
-        }
-        return { codes: bytes, text };
+        const codes = ownBytes(bytes);
+        return {
+            codes,
+            utf8: utf8.isAscii ? null : codes === bytes ? utf8 : utf8.rebase(codes),
+        };
     }
     /**
      * the size of the css of the streams, in bytes, when it is known (a file, a response with a content length)
@@ -48292,8 +48397,9 @@
      * The strings of the nodes (selectors, names, identifiers, strings, units, ...) are interned: a node stores a string id.
      * An interned string is not necessarily a string object, it is a range of a text:
      *
-     * - a range of the content of a source file (`source.content`): the values of the tokens read by the tokenizer. the
-     *   table stores the source index and the start and end offsets, no string is created
+     * - a range of the code units of a source (see {@link StringTable.setText}): the values of the tokens read by the
+     *   tokenizer. the table stores the source index and the start and end offsets, no string is created. the code units
+     *   are the only copy of the css that the arena keeps
      * - a range of the canonical text (see {@link canonicalText}): the spelling of the known units and function names
      * - a range of the pool: the code units of the strings that are not a range of a source (decoded escape sequences,
      *   the values parsed from a string by `parseString()`) are copied to the pool
@@ -48533,23 +48639,14 @@
          */
         slots = new Int32Array(512);
         /**
-         * text of the sources, by source index. utf-8 sources: an empty string, the text is read from the bytes (see
-         * {@link utf8})
+         * the code units of the sources, by source index: the bytes of an ascii or a utf-8 source, the utf-16 code units
+         * otherwise. they are the text of the source: the strings are read from them, no other copy of the css is kept
          */
-        texts = [];
-        /**
-         * the utf-8 sources, by source index: the strings are read from the bytes. the strings and the utf-8 sources are
-         * not mixed in {@link texts}: the methods of the strings are called on strings only
-         */
-        utf8 = [];
+        units = [];
         /**
          * the converters of the byte offsets of the utf-8 sources to utf-16 offsets, by source index
          */
         utf8Texts = [];
-        /**
-         * code units of the sources being tokenized, by source index
-         */
-        codes = [];
         /**
          * values derived from the strings, by slot and by id (see {@link derived})
          */
@@ -48583,31 +48680,37 @@
          */
         poolLength = 0;
         /**
-         * set the text of a source: the strings of the source are ranges of the text
+         * set the code units of a source: the strings of the source are ranges of the code units. the table keeps them
+         * (no copy): they must not change
          * @param source source index
-         * @param text content of the source
-         * @param codes code units of the text, while the source is tokenized: the ranges are compared with the code units
-         * (faster than the text). see {@link releaseCodes}
+         * @param codes the code units of the source: the bytes of an ascii or a utf-8 css, the utf-16 code units otherwise
+         * @param utf8 the positions of the non ascii characters of a utf-8 css, null otherwise
          */
-        setText(source, text, codes = null) {
-            if (typeof text === "string") {
-                this.texts[source] = text;
-                this.utf8[source] = undefined;
-                this.utf8Texts[source] = undefined;
-            }
-            else {
-                this.texts[source] = "";
-                this.utf8[source] = text.bytes;
-                this.utf8Texts[source] = text;
-            }
-            this.codes[source] = codes ?? undefined;
+        setText(source, codes, utf8 = null) {
+            this.units[source] = codes;
+            this.utf8Texts[source] = utf8 ?? undefined;
         }
         /**
-         * the text of a source, see {@link setText}
+         * the code units of a source, see {@link setText}. undefined when the table has no text for the source
          * @param source source index
          */
-        sourceText(source) {
-            return this.utf8Texts[source] ?? this.texts[source] ?? "";
+        sourceCodes(source) {
+            return this.units[source];
+        }
+        /**
+         * the positions of the non ascii characters of a utf-8 source, see {@link setText}
+         * @param source source index
+         */
+        sourceUtf8(source) {
+            return this.utf8Texts[source] ?? null;
+        }
+        /**
+         * the whole text of a source as a string, null when the text of the source is not kept. it is decoded on each call
+         * @param source source index
+         */
+        sourceContent(source) {
+            const codes = this.units[source];
+            return codes === undefined ? null : this.sourceSlice(source, 0, codes.length);
         }
         /**
          * the text of a range of a source, null when the text of the source is not kept
@@ -48616,12 +48719,12 @@
          * @param end offset after the last character
          */
         sourceSlice(source, start, end) {
-            const utf8 = this.utf8Texts[source];
-            if (utf8 !== undefined) {
-                return end <= utf8.bytes.length ? utf8.slice(start, end) : null;
+            const codes = this.units[source];
+            if (codes === undefined || end > codes.length) {
+                return null;
             }
-            const text = this.texts[source];
-            return text === undefined || end > text.length ? null : text.slice(start, end);
+            const utf8 = this.utf8Texts[source];
+            return utf8 !== undefined ? utf8.slice(start, end) : fromCodes(codes, start, end);
         }
         /**
          * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
@@ -48638,22 +48741,7 @@
          * @param offset
          */
         sourceCodeAt(source, offset) {
-            const bytes = this.utf8[source];
-            if (bytes !== undefined) {
-                return bytes[offset] ?? NaN;
-            }
-            const text = this.texts[source];
-            if (text !== undefined && offset < text.length) {
-                return text.charCodeAt(offset);
-            }
-            return this.codes[source]?.[offset] ?? NaN;
-        }
-        /**
-         * drop the code units of a source: the source is no longer tokenized, see {@link setText}
-         * @param source
-         */
-        releaseCodes(source) {
-            this.codes[source] = undefined;
+            return this.units[source]?.[offset] ?? NaN;
         }
         /**
          * intern a string
@@ -48747,13 +48835,15 @@
             let str = this.cache[id];
             if (str === undefined && id < this.count) {
                 const source = this.sources[id];
-                const bytes = source >= 0 ? this.utf8[source] : undefined;
+                const codes = source >= 0 ? this.units[source] : undefined;
                 str =
                     source === -1 /* StringSource.Pool */
                         ? fromCodes(this.pool, this.starts[id], this.ends[id])
-                        : bytes !== undefined
-                            ? fromCodes(bytes, this.starts[id], this.ends[id])
-                            : (source === -2 /* StringSource.Canonical */ ? canonicalText() : this.texts[source]).slice(this.starts[id], this.ends[id]);
+                        : codes !== undefined
+                            ? fromCodes(codes, this.starts[id], this.ends[id])
+                            : source === -2 /* StringSource.Canonical */
+                                ? canonicalText().slice(this.starts[id], this.ends[id])
+                                : "";
                 this.cache[id] = str;
             }
             return str;
@@ -48774,8 +48864,7 @@
             const source = this.sources[id];
             const offset = this.starts[id] + index;
             if (source >= 0) {
-                const bytes = this.utf8[source];
-                return bytes === undefined ? this.texts[source].charCodeAt(offset) : bytes[offset];
+                return this.units[source]?.[offset] ?? NaN;
             }
             switch (source) {
                 case -1 /* StringSource.Pool */:
@@ -48803,11 +48892,14 @@
             else if (source === -2 /* StringSource.Canonical */) {
                 target.set(canonicalCodes().subarray(start, start + length), offset);
             }
-            else if (source >= 0 && this.utf8[source] !== undefined) {
-                target.set(this.utf8[source].subarray(start, start + length), offset);
+            else if (source >= 0) {
+                const codes = this.units[source];
+                if (codes !== undefined) {
+                    target.set(codes.subarray(start, start + length), offset);
+                }
             }
             else {
-                const text = source === -3 /* StringSource.Value */ ? this.cache[id] : this.texts[source];
+                const text = source === -3 /* StringSource.Value */ ? this.cache[id] : "";
                 const base = source === -3 /* StringSource.Value */ ? 0 : start;
                 for (let i = 0; i < length; i++) {
                     target[offset + i] = text.charCodeAt(base + i);
@@ -48901,8 +48993,8 @@
                     target[offset + i] = code;
                 }
             }
-            else if (source >= 0 && this.utf8[source] !== undefined) {
-                const bytes = this.utf8[source];
+            else if (source >= 0 && this.units[source] !== undefined) {
+                const bytes = this.units[source];
                 for (let i = 0; i < length; i++) {
                     if ((code = bytes[start + i]) > 0x7f) {
                         return -1;
@@ -48911,7 +49003,7 @@
                 }
             }
             else {
-                const text = source === -3 /* StringSource.Value */ ? this.cache[id] : this.texts[source];
+                const text = source === -3 /* StringSource.Value */ ? this.cache[id] : "";
                 const base = source === -3 /* StringSource.Value */ ? 0 : start;
                 for (let i = 0; i < length; i++) {
                     if ((code = text.charCodeAt(base + i)) > 0x7f) {
@@ -48940,8 +49032,8 @@
                 }
                 return -1;
             }
-            if (source >= 0 && this.utf8[source] !== undefined) {
-                const bytes = this.utf8[source];
+            if (source >= 0 && this.units[source] !== undefined) {
+                const bytes = this.units[source];
                 for (let i = 0; i < length; i++) {
                     if (bytes[start + i] === code) {
                         return i;
@@ -48949,7 +49041,7 @@
                 }
                 return -1;
             }
-            const text = source === -3 /* StringSource.Value */ ? this.cache[id] : this.texts[source];
+            const text = source === -3 /* StringSource.Value */ ? this.cache[id] : "";
             const base = source === -3 /* StringSource.Value */ ? 0 : start;
             for (let i = 0; i < length; i++) {
                 if (text.charCodeAt(base + i) === code) {
@@ -49143,8 +49235,7 @@
             }
             this.pool = pool;
             this.poolLength = poolLength;
-            this.texts = previous.texts;
-            this.utf8 = previous.utf8;
+            this.units = previous.units;
             this.utf8Texts = previous.utf8Texts;
             this.rehash();
             return mapping;
@@ -49165,7 +49256,9 @@
                 sources: this.sources.slice(0, this.count),
                 starts: this.starts.slice(0, this.count),
                 ends: this.ends.slice(0, this.count),
-                texts: this.texts.map((text, source) => this.utf8[source] === undefined ? text : this.utf8[source].slice()),
+                // the code units are not copied: they do not change. the arena transfers their buffers (see
+                // `Arena.exportTransferables()`)
+                texts: this.units.slice(),
                 pool: this.pool.slice(0, this.poolLength),
                 values,
             };
@@ -49180,10 +49273,13 @@
             this.sources.set(data.sources);
             this.starts.set(data.starts);
             this.ends.set(data.ends);
-            this.texts = [];
-            this.utf8 = [];
+            this.units = [];
             this.utf8Texts = [];
-            data.texts.forEach((text, source) => this.setText(source, typeof text === "string" ? text : Utf8Text.from(text)));
+            data.texts.forEach((codes, source) => {
+                if (codes != null) {
+                    this.setText(source, codes, codes instanceof Uint8Array ? Utf8Text.from(codes) : null);
+                }
+            });
             this.pool = data.pool.length > 0 ? data.pool.slice() : new Uint16Array(1024);
             this.poolLength = data.pool.length;
             for (let id = 0; id < data.count; id++) {
@@ -49248,9 +49344,8 @@
                 }
                 return true;
             }
-            // the source being tokenized (its code units are compared), or a utf-8 source (its bytes are compared)
-            const sourceCodes = source >= 0 ? (this.codes[source] ?? this.utf8[source]) : undefined;
-            // the source being tokenized: the code units are compared
+            // a source: its code units are compared
+            const sourceCodes = source >= 0 ? this.units[source] : undefined;
             if (sourceCodes !== undefined) {
                 for (let i = 0; i < length; i++) {
                     if (sourceCodes[offset + i] !== codes[start + i]) {
@@ -49259,7 +49354,7 @@
                 }
                 return true;
             }
-            const text = source === -3 /* StringSource.Value */ ? this.cache[id] : this.texts[source];
+            const text = source === -3 /* StringSource.Value */ ? this.cache[id] : "";
             for (let i = 0; i < length; i++) {
                 if (text.charCodeAt(offset + i) !== codes[start + i]) {
                     return false;
@@ -49291,7 +49386,7 @@
                 }
                 return true;
             }
-            const bytes = source >= 0 ? this.utf8[source] : undefined;
+            const bytes = source >= 0 ? this.units[source] : undefined;
             if (bytes !== undefined) {
                 for (let i = 0; i < length; i++) {
                     if (bytes[offset + i] !== str.charCodeAt(i)) {
@@ -49300,7 +49395,7 @@
                 }
                 return true;
             }
-            const text = source === -2 /* StringSource.Canonical */ ? canonicalText() : this.texts[source];
+            const text = source === -2 /* StringSource.Canonical */ ? canonicalText() : "";
             for (let i = 0; i < length; i++) {
                 if (text.charCodeAt(offset + i) !== str.charCodeAt(i)) {
                     return false;
@@ -49371,8 +49466,7 @@
             table.sources = this.sources;
             table.starts = this.starts;
             table.ends = this.ends;
-            table.texts = this.texts;
-            table.utf8 = this.utf8;
+            table.units = this.units;
             table.utf8Texts = this.utf8Texts;
             table.pool = this.pool;
             table.poolLength = this.poolLength;
@@ -52081,6 +52175,20 @@
      */
     const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
     /**
+     * the buffers of the code units of the sources of a string table, without duplicates: the arena owns them, they are
+     * transferred with its columns (see {@link Arena.toTransferableArenaObject}). the empty buffers are not transferred
+     * @param strings
+     */
+    function sourceBuffers(strings) {
+        const buffers = new Set();
+        for (const codes of strings.texts) {
+            if (codes != null && codes.buffer.byteLength > 0) {
+                buffers.add(codes.buffer);
+            }
+        }
+        return [...buffers];
+    }
+    /**
      * arena columns stored as typed arrays, in the order of the transferable buffers
      */
     const arenaColumns = [
@@ -52373,8 +52481,9 @@
          * Export the arena as a structured-cloneable object and the list of its column buffers, to send an arena
          * to a worker (or back to the main thread) without copying the node data.
          *
-         * The properties (strings, errors, ...) are cloned by `postMessage()`, the column buffers are moved when they are
-         * passed as the transfer list: the source arena must not be used afterwards (its columns are detached).
+         * The properties (strings, errors, ...) are cloned by `postMessage()`, the column buffers and the buffers of the
+         * code units of the sources are moved when they are passed as the transfer list: the source arena must not be used
+         * afterwards (its columns are detached).
          * The buffers are copied instead when the transfer list is omitted.
          *
          * ```ts
@@ -52392,7 +52501,9 @@
          * @returns the arena properties and the column buffers, see {@link ArenaProperties} and {@link ArenaTransferables}
          */
         static toTransferableArenaObject(arena) {
-            return [arena.exportProperties(), arena.exportTransferables()];
+            const properties = arena.exportProperties();
+            // the buffers of the code units of the sources follow the buffer of the columns: they are transferred too
+            return [properties, [...arena.exportTransferables(), ...sourceBuffers(properties.strings)]];
         }
         /**
          * Create an arena from the objects produced by {@link Arena.toTransferableArenaObject}. The column buffers are
@@ -52482,13 +52593,21 @@
             return this.stringTable.internRange(codes, start, end, source);
         }
         /**
-         * set the text of a source: the strings interned from the source are ranges of the text, see {@link internRange}
+         * set the code units of a source: the strings interned from the source are ranges of the code units, see
+         * {@link internRange}. the arena keeps them without a copy, they are the only copy of the css it keeps: they must not
+         * change, the parser gives the arena a buffer that it owns
          * @param source source index
-         * @param text content of the source
-         * @param codes code units of the text while the source is tokenized (faster comparisons)
+         * @param codes the bytes of an ascii or a utf-8 css, the utf-16 code units otherwise. a string is converted to code
+         * units at the offsets of the string (its bytes when it is ascii, its utf-16 code units otherwise)
+         * @param utf8 the positions of the non ascii characters of a utf-8 css, null otherwise
          */
-        setSourceText(source, text, codes = null) {
-            this.stringTable.setText(source, text, codes);
+        setSourceText(source, codes, utf8 = null) {
+            if (typeof codes === "string") {
+                this.stringTable.setText(source, stringCodeUnits(codes), null);
+            }
+            else {
+                this.stringTable.setText(source, codes, utf8);
+            }
         }
         /**
          * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
@@ -52508,6 +52627,9 @@
          *
          * arena.text(arena.getFirstChild(arena.getFirstChild(ast))); // 'color : RED'
          * ```
+         *
+         * the text of the stylesheet is its css. a stylesheet made of several inputs (a list of files) is located in the
+         * first one: its text is the first input
          *
          * the text of a node is not its rendering: `render()` writes the node as it is now, normalized and minified
          * @param id node or token id
@@ -52538,12 +52660,12 @@
             return this.stringTable.sourceCodeAt(source, offset);
         }
         /**
-         * drop the code units of a source set by {@link setSourceText}: the source is no longer tokenized
+         * does nothing: the code units of a source are its text, they are kept, see {@link setSourceText}
          * @param source source index
+         * @deprecated the code units are no longer released after the parse
          */
-        releaseSourceCodes(source) {
-            this.stringTable.releaseCodes(source);
-        }
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        releaseSourceCodes(source) { }
         /**
          * id of an interned string, -1 when the string is not interned
          * @param str
@@ -54347,10 +54469,12 @@
          * structured-cloneable properties of the arena
          */
         exportProperties() {
+            const strings = this.stringTable.export();
             return {
                 kind: "Arena",
                 current: this.current,
-                strings: this.stringTable.export(),
+                strings,
+                sourceBuffers: sourceBuffers(strings).length,
                 errors: [...this.errors.entries()],
                 ...(this.traces === null ? {} : { traces: [...this.traces.entries()] }),
             };
@@ -54367,6 +54491,12 @@
          * @param transferables
          */
         importProperties(properties, transferables) {
+            // the buffers of the sources follow the buffers of the columns (see toTransferableArenaObject()): the code units
+            // of the sources are views of them in the properties. a list of column buffers made by the caller has none
+            const sources = properties.sourceBuffers ?? 0;
+            if (sources > 0 && (transferables.length === 1 + sources || transferables.length === arenaColumns.length + sources)) {
+                transferables = transferables.slice(0, transferables.length - sources);
+            }
             if (transferables.length === 1) {
                 // the buffer of the columns (see exportTransferables)
                 this.setColumns(createColumns(transferables[0].byteLength / NODE_SIZE, transferables[0]));
@@ -54674,6 +54804,31 @@
          */
         getSource(id) {
             return this.sources[this.getSourceId(id)] ?? 0;
+        }
+        /**
+         * the sources of the arena, in the order they were added: the css of the parse, the inputs, the imported files and
+         * the texts appended with {@link appendText}. `id` is the `srcId` of the locations ({@link getSource}). `content`
+         * is decoded the first time it is read: reading `id` and `src` creates no string from the css
+         *
+         * ```ts
+         * const {arena, ast} = await parse({file: ['reset.css', 'app.css']});
+         * const files = new Map(arena.getSources().map((source) => [source.id, source]));
+         *
+         * files.get(arena.getSource(arena.getLastChild(ast)))?.src; // 'app.css'
+         * ```
+         */
+        getSources() {
+            const strings = this.stringTable;
+            return this.sources.map((id, index) => {
+                let content;
+                return {
+                    id,
+                    src: this.sourceFiles.get(id)?.file || null,
+                    get content() {
+                        return content === undefined ? (content = strings.sourceContent(index)) : content;
+                    },
+                };
+            });
         }
         /**
          * allocate a stylesheet node
@@ -55517,7 +55672,11 @@
                     continue;
                 }
                 const source = new SourceFile("", exported.lines.slice(), exported.file, exported.id);
-                source.setText(this.stringTable.sourceText(index));
+                const codes = this.stringTable.sourceCodes(index);
+                // the source file shares the code units of the arena
+                if (codes !== undefined) {
+                    source.setCodes(codes, this.stringTable.sourceUtf8(index));
+                }
                 if (exported.map != null) {
                     source.setInputSourceMap(exported.map);
                 }
@@ -58690,17 +58849,17 @@
             }
         }
         /**
-         * set the css read by the tokenizer: the code units of the css (an ascii ArrayBuffer is read without copy). the
-         * text of the css is the content of the source file: the offsets of the tokens are offsets of the content
+         * set the css read by the tokenizer: its code units, in a buffer that the arena owns (see `toCodeUnits()`). they
+         * are the text of the source file: the offsets of the tokens are offsets of the code units
          * @param parseInfo
          * @param input
          */
         static load(parseInfo, input) {
-            const { codes, text } = toCodeUnits(input);
+            const { codes, utf8 } = toCodeUnits(input);
             parseInfo.codes = codes;
             parseInfo.length = codes.length;
-            parseInfo.utf8 = typeof text === "string" ? null : text;
-            parseInfo.source.setText(text);
+            parseInfo.utf8 = utf8;
+            parseInfo.source.setCodes(codes, utf8);
         }
         /**
          * id of the source file being tokenized
@@ -59456,8 +59615,8 @@
          * text of the source being tokenized: the offsets of the tokens are offsets of the text (utf-8 css: the bytes, see
          * {@link Utf8Text})
          */
-        get content() {
-            return this.parseInfo.source.text;
+        get utf8() {
+            return this.parseInfo.utf8;
         }
         /**
          * code units of the source being tokenized
@@ -60270,6 +60429,9 @@
             if (text.length > 0) {
                 this.append(text);
             }
+            if (this.streamDone) {
+                this.trimBuffer();
+            }
             this.waiting = false;
         }
         /**
@@ -60280,7 +60442,6 @@
             const parseInfo = this.parseInfo;
             const length = parseInfo.length;
             const required = length + text.length;
-            parseInfo.source.content += text;
             if (required > this.buffer.length) {
                 let capacity = this.buffer.length > 0 ? this.buffer.length * 2 : 1 << 16;
                 while (capacity < required) {
@@ -60310,6 +60471,20 @@
             }
             parseInfo.length = required;
             parseInfo.codes = this.buffer.subarray(0, required);
+            parseInfo.source.setCodes(parseInfo.codes, null);
+        }
+        /**
+         * the end of the stream: the code units are the text of the source, the unused capacity of the buffer is released
+         * when it is large
+         */
+        trimBuffer() {
+            const parseInfo = this.parseInfo;
+            const length = parseInfo.length;
+            if (this.buffer.length - length > Math.max(STREAM_BATCH, length >>> 4)) {
+                this.buffer = this.buffer.slice(0, length);
+                parseInfo.codes = this.buffer;
+                parseInfo.source.setCodes(parseInfo.codes, null);
+            }
         }
     }
     /**
@@ -66592,7 +66767,7 @@
             // the source maps of the nodes are rendered from the source files of the arena
             arena.sourceFiles.set(tokenizer.sourceId, tokenizer.sourceFile);
             // the strings of the tokens are ranges of the content of the source
-            arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
+            arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
             // whitespace outside of parentheses, at the start of a statement or before ';', '{' and '}' is not
             // significant: it is not allocated. the whitespace that follows a token is allocated when the next token is
             // read
@@ -66798,14 +66973,16 @@
                 arena.setErrors(stack[0], [errors[errors.length - 1]]);
                 invalidNodes.push(stack[0]);
             }
+            // the location of the stylesheet is its first input: its text is the whole css (see AstArena.text())
+            if (inputIndex === 0) {
+                arena.setSpanEnd(ast, tokenizer.bytesIn);
+            }
             // the inputs that follow the first one: their imports are dropped, the imports are not resolved
             if (inputIndex > 0) {
                 dropInputImports(arena, imports, options.source, errors);
                 const length = inputStats.bytesIn + inputStats.importedBytesIn;
                 // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
                 inputStats.bytesIn = arena.utf16Offset(sourceIndex, inputStats.bytesIn) + inputStats.importedBytesIn;
-                // the source is no longer tokenized: the code units are not kept
-                arena.releaseSourceCodes(sourceIndex);
                 mergedLength += length;
                 mergedBytesIn += inputStats.bytesIn;
                 stats.nodesCount += inputStats.nodesCount;
@@ -67026,8 +67203,6 @@
         arena.inputLengths[ast] = stats.bytesIn + stats.importedBytesIn + mergedLength;
         // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
         stats.bytesIn = arena.utf16Offset(firstSourceIndex, stats.bytesIn) + stats.importedBytesIn + mergedBytesIn;
-        // the source is no longer tokenized: the code units are not kept
-        arena.releaseSourceCodes(firstSourceIndex);
         let endTime = performance.now();
         const result = {
             ast,
@@ -67663,7 +67838,7 @@
             // the source maps of the nodes are rendered from the source files of the arena
             arena.sourceFiles.set(tokenizer.sourceId, tokenizer.sourceFile);
             // the strings of the tokens are ranges of the content of the source
-            arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
+            arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
             // whitespace outside of parentheses, at the start of a statement or before ';', '{' and '}' is not
             // significant: it is not allocated. the whitespace that follows a token is allocated when the next token is
             // read
@@ -67679,7 +67854,7 @@
                         return Promise.reject(options.signal.reason);
                     }
                     // the strings of the tokens are ranges of the content read so far
-                    arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
+                    arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
                     continue;
                 }
                 itemType = tokenizer.typ;
@@ -67788,7 +67963,7 @@
                                 if (options.signal?.aborted) {
                                     return Promise.reject(options.signal.reason);
                                 }
-                                arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
+                                arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
                                 continue;
                             }
                             item = allocateToken(arena, tokenizer, sourceIndex);
@@ -67887,6 +68062,10 @@
                 arena.setErrors(stack[0], [errors[errors.length - 1]]);
                 invalidNodes.push(stack[0]);
             }
+            // the location of the stylesheet is its first input: its text is the whole css (see AstArena.text())
+            if (inputIndex === 0) {
+                arena.setSpanEnd(ast, tokenizer.bytesIn);
+            }
             if (imports.length > 0 && options.resolveImport) {
                 await Promise.all(imports.map(async (node) => {
                     if ((arena.flags[node] & exports.EnumAstNodeStatus.StateMask) !== exports.EnumAstNodeStatus.Validated) {
@@ -67961,8 +68140,6 @@
                 const length = inputStats.bytesIn + inputStats.importedBytesIn;
                 // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
                 inputStats.bytesIn = arena.utf16Offset(sourceIndex, inputStats.bytesIn) + inputStats.importedBytesIn;
-                // the source is no longer tokenized: the code units are not kept
-                arena.releaseSourceCodes(sourceIndex);
                 mergedLength += length;
                 mergedBytesIn += inputStats.bytesIn;
                 stats.nodesCount += inputStats.nodesCount;
@@ -68187,8 +68364,6 @@
         arena.inputLengths[ast] = stats.bytesIn + stats.importedBytesIn + mergedLength;
         // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
         stats.bytesIn = arena.utf16Offset(firstSourceIndex, stats.bytesIn) + stats.importedBytesIn + mergedBytesIn;
-        // the source is no longer tokenized: the code units are not kept
-        arena.releaseSourceCodes(firstSourceIndex);
         let endTime = performance.now();
         const result = {
             ast,
@@ -72278,7 +72453,8 @@
             }
             checkContentType(response, responseType === exports.ResponseType.JSON);
             if (responseType === exports.ResponseType.ArrayBuffer) {
-                return response.arrayBuffer();
+                // the buffer belongs to the library: the arena keeps it without a copy
+                return response.arrayBuffer().then(adoptBuffer);
             }
             if (responseType === exports.ResponseType.JSON) {
                 return response.json();

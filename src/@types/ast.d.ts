@@ -22,6 +22,26 @@ export declare interface SourceLocation {
 }
 
 /**
+ * a source of an arena, see {@link AstArena.getSources}: the css of a parse, an input, an imported file or a text
+ * appended with `arena.appendText()`
+ */
+export declare interface ArenaSource {
+    /**
+     * the source id: the `srcId` of the locations, see {@link AstArena.getSource}
+     */
+    readonly id: number;
+    /**
+     * the path or the url of the file, null when the css is not read from a file
+     */
+    readonly src: string | null;
+    /**
+     * the css of the source, decoded on first read and cached. null when the arena does not hold the text of the source
+     * (an arena imported without its sources)
+     */
+    readonly content: string | null;
+}
+
+/**
  * Common plain token interface. Plain tokens are the object representation of the arena tokens
  * returned by `arena.toPlainObject()`. `arena.toObject()` returns an {@link AstArenaNode} view with the same properties
  */

@@ -18,7 +18,7 @@ import { Buffer } from 'node:buffer';
 import { ModuleScopeEnumOptions } from './ast/types.js';
 export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, WalkerEvent, WalkerOptionEnum } from './ast/types.js';
 import { createParseInfo, Tokenizer } from './parser/tokenize.js';
-import { DEFAULT_USER_AGENT, checkContentType, setStreamSize, responseSize, isCssInput } from './parser/input.js';
+import { DEFAULT_USER_AGENT, checkContentType, adoptBuffer, setStreamSize, responseSize, isCssInput } from './parser/input.js';
 import { resolve, matchUrl, dirname } from './fs/resolve.js';
 import { ResponseType } from './types.js';
 import { resolve as resolve$1 } from 'node:path';
@@ -75,7 +75,8 @@ async function load(url, currentDirectory = ".", responseType = false, userAgent
             }
             checkContentType(response, responseType === ResponseType.JSON);
             if (responseType === ResponseType.ArrayBuffer) {
-                return response.arrayBuffer();
+                // the buffer belongs to the library: the arena keeps it without a copy
+                return response.arrayBuffer().then(adoptBuffer);
             }
             if (responseType === ResponseType.JSON) {
                 return response.json();
@@ -93,10 +94,11 @@ async function load(url, currentDirectory = ".", responseType = false, userAgent
                 return readFile(resolved.absolute, "utf-8").then((buffer) => responseType === ResponseType.JSON ? JSON.parse(buffer) : buffer);
             }
             if (responseType === ResponseType.ArrayBuffer) {
-                // the buffer of the file, without copy. a buffer that is a part of a larger buffer is copied
-                return readFile(resolved.absolute).then((buffer) => buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
+                // the buffer of the file, without copy. a buffer that is a part of a larger buffer is copied. it belongs to
+                // the library: the arena keeps it without a copy
+                return readFile(resolved.absolute).then((buffer) => adoptBuffer(buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
                     ? buffer.buffer
-                    : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
+                    : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)));
             }
             // the size of the file: the parser allocates its buffers once
             return setStreamSize(Readable.toWeb(createReadStream(resolved.absolute, {

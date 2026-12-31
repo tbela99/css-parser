@@ -5,7 +5,7 @@
 	Version: 2.8.0
 	License: MIT
  */
-import { hashString, fromCodes, hashRange } from '../parser/utils/codes.js';
+import { fromCodes, hashString, hashRange } from '../parser/utils/codes.js';
 import { canonicalText, canonicalCodes } from '../parser/utils/canonical.js';
 import { Utf8Text } from '../parser/input.js';
 import { normalizeName } from '../syntax/syntax.js';
@@ -17,8 +17,9 @@ import { canonicalAtRuleName } from '../validation/config.js';
  * The strings of the nodes (selectors, names, identifiers, strings, units, ...) are interned: a node stores a string id.
  * An interned string is not necessarily a string object, it is a range of a text:
  *
- * - a range of the content of a source file (`source.content`): the values of the tokens read by the tokenizer. the
- *   table stores the source index and the start and end offsets, no string is created
+ * - a range of the code units of a source (see {@link StringTable.setText}): the values of the tokens read by the
+ *   tokenizer. the table stores the source index and the start and end offsets, no string is created. the code units
+ *   are the only copy of the css that the arena keeps
  * - a range of the canonical text (see {@link canonicalText}): the spelling of the known units and function names
  * - a range of the pool: the code units of the strings that are not a range of a source (decoded escape sequences,
  *   the values parsed from a string by `parseString()`) are copied to the pool
@@ -258,23 +259,14 @@ class StringTable {
      */
     slots = new Int32Array(512);
     /**
-     * text of the sources, by source index. utf-8 sources: an empty string, the text is read from the bytes (see
-     * {@link utf8})
+     * the code units of the sources, by source index: the bytes of an ascii or a utf-8 source, the utf-16 code units
+     * otherwise. they are the text of the source: the strings are read from them, no other copy of the css is kept
      */
-    texts = [];
-    /**
-     * the utf-8 sources, by source index: the strings are read from the bytes. the strings and the utf-8 sources are
-     * not mixed in {@link texts}: the methods of the strings are called on strings only
-     */
-    utf8 = [];
+    units = [];
     /**
      * the converters of the byte offsets of the utf-8 sources to utf-16 offsets, by source index
      */
     utf8Texts = [];
-    /**
-     * code units of the sources being tokenized, by source index
-     */
-    codes = [];
     /**
      * values derived from the strings, by slot and by id (see {@link derived})
      */
@@ -308,31 +300,37 @@ class StringTable {
      */
     poolLength = 0;
     /**
-     * set the text of a source: the strings of the source are ranges of the text
+     * set the code units of a source: the strings of the source are ranges of the code units. the table keeps them
+     * (no copy): they must not change
      * @param source source index
-     * @param text content of the source
-     * @param codes code units of the text, while the source is tokenized: the ranges are compared with the code units
-     * (faster than the text). see {@link releaseCodes}
+     * @param codes the code units of the source: the bytes of an ascii or a utf-8 css, the utf-16 code units otherwise
+     * @param utf8 the positions of the non ascii characters of a utf-8 css, null otherwise
      */
-    setText(source, text, codes = null) {
-        if (typeof text === "string") {
-            this.texts[source] = text;
-            this.utf8[source] = undefined;
-            this.utf8Texts[source] = undefined;
-        }
-        else {
-            this.texts[source] = "";
-            this.utf8[source] = text.bytes;
-            this.utf8Texts[source] = text;
-        }
-        this.codes[source] = codes ?? undefined;
+    setText(source, codes, utf8 = null) {
+        this.units[source] = codes;
+        this.utf8Texts[source] = utf8 ?? undefined;
     }
     /**
-     * the text of a source, see {@link setText}
+     * the code units of a source, see {@link setText}. undefined when the table has no text for the source
      * @param source source index
      */
-    sourceText(source) {
-        return this.utf8Texts[source] ?? this.texts[source] ?? "";
+    sourceCodes(source) {
+        return this.units[source];
+    }
+    /**
+     * the positions of the non ascii characters of a utf-8 source, see {@link setText}
+     * @param source source index
+     */
+    sourceUtf8(source) {
+        return this.utf8Texts[source] ?? null;
+    }
+    /**
+     * the whole text of a source as a string, null when the text of the source is not kept. it is decoded on each call
+     * @param source source index
+     */
+    sourceContent(source) {
+        const codes = this.units[source];
+        return codes === undefined ? null : this.sourceSlice(source, 0, codes.length);
     }
     /**
      * the text of a range of a source, null when the text of the source is not kept
@@ -341,12 +339,12 @@ class StringTable {
      * @param end offset after the last character
      */
     sourceSlice(source, start, end) {
-        const utf8 = this.utf8Texts[source];
-        if (utf8 !== undefined) {
-            return end <= utf8.bytes.length ? utf8.slice(start, end) : null;
+        const codes = this.units[source];
+        if (codes === undefined || end > codes.length) {
+            return null;
         }
-        const text = this.texts[source];
-        return text === undefined || end > text.length ? null : text.slice(start, end);
+        const utf8 = this.utf8Texts[source];
+        return utf8 !== undefined ? utf8.slice(start, end) : fromCodes(codes, start, end);
     }
     /**
      * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
@@ -363,22 +361,7 @@ class StringTable {
      * @param offset
      */
     sourceCodeAt(source, offset) {
-        const bytes = this.utf8[source];
-        if (bytes !== undefined) {
-            return bytes[offset] ?? NaN;
-        }
-        const text = this.texts[source];
-        if (text !== undefined && offset < text.length) {
-            return text.charCodeAt(offset);
-        }
-        return this.codes[source]?.[offset] ?? NaN;
-    }
-    /**
-     * drop the code units of a source: the source is no longer tokenized, see {@link setText}
-     * @param source
-     */
-    releaseCodes(source) {
-        this.codes[source] = undefined;
+        return this.units[source]?.[offset] ?? NaN;
     }
     /**
      * intern a string
@@ -472,13 +455,15 @@ class StringTable {
         let str = this.cache[id];
         if (str === undefined && id < this.count) {
             const source = this.sources[id];
-            const bytes = source >= 0 ? this.utf8[source] : undefined;
+            const codes = source >= 0 ? this.units[source] : undefined;
             str =
                 source === -1 /* StringSource.Pool */
                     ? fromCodes(this.pool, this.starts[id], this.ends[id])
-                    : bytes !== undefined
-                        ? fromCodes(bytes, this.starts[id], this.ends[id])
-                        : (source === -2 /* StringSource.Canonical */ ? canonicalText() : this.texts[source]).slice(this.starts[id], this.ends[id]);
+                    : codes !== undefined
+                        ? fromCodes(codes, this.starts[id], this.ends[id])
+                        : source === -2 /* StringSource.Canonical */
+                            ? canonicalText().slice(this.starts[id], this.ends[id])
+                            : "";
             this.cache[id] = str;
         }
         return str;
@@ -499,8 +484,7 @@ class StringTable {
         const source = this.sources[id];
         const offset = this.starts[id] + index;
         if (source >= 0) {
-            const bytes = this.utf8[source];
-            return bytes === undefined ? this.texts[source].charCodeAt(offset) : bytes[offset];
+            return this.units[source]?.[offset] ?? NaN;
         }
         switch (source) {
             case -1 /* StringSource.Pool */:
@@ -528,11 +512,14 @@ class StringTable {
         else if (source === -2 /* StringSource.Canonical */) {
             target.set(canonicalCodes().subarray(start, start + length), offset);
         }
-        else if (source >= 0 && this.utf8[source] !== undefined) {
-            target.set(this.utf8[source].subarray(start, start + length), offset);
+        else if (source >= 0) {
+            const codes = this.units[source];
+            if (codes !== undefined) {
+                target.set(codes.subarray(start, start + length), offset);
+            }
         }
         else {
-            const text = source === -3 /* StringSource.Value */ ? this.cache[id] : this.texts[source];
+            const text = source === -3 /* StringSource.Value */ ? this.cache[id] : "";
             const base = source === -3 /* StringSource.Value */ ? 0 : start;
             for (let i = 0; i < length; i++) {
                 target[offset + i] = text.charCodeAt(base + i);
@@ -626,8 +613,8 @@ class StringTable {
                 target[offset + i] = code;
             }
         }
-        else if (source >= 0 && this.utf8[source] !== undefined) {
-            const bytes = this.utf8[source];
+        else if (source >= 0 && this.units[source] !== undefined) {
+            const bytes = this.units[source];
             for (let i = 0; i < length; i++) {
                 if ((code = bytes[start + i]) > 0x7f) {
                     return -1;
@@ -636,7 +623,7 @@ class StringTable {
             }
         }
         else {
-            const text = source === -3 /* StringSource.Value */ ? this.cache[id] : this.texts[source];
+            const text = source === -3 /* StringSource.Value */ ? this.cache[id] : "";
             const base = source === -3 /* StringSource.Value */ ? 0 : start;
             for (let i = 0; i < length; i++) {
                 if ((code = text.charCodeAt(base + i)) > 0x7f) {
@@ -665,8 +652,8 @@ class StringTable {
             }
             return -1;
         }
-        if (source >= 0 && this.utf8[source] !== undefined) {
-            const bytes = this.utf8[source];
+        if (source >= 0 && this.units[source] !== undefined) {
+            const bytes = this.units[source];
             for (let i = 0; i < length; i++) {
                 if (bytes[start + i] === code) {
                     return i;
@@ -674,7 +661,7 @@ class StringTable {
             }
             return -1;
         }
-        const text = source === -3 /* StringSource.Value */ ? this.cache[id] : this.texts[source];
+        const text = source === -3 /* StringSource.Value */ ? this.cache[id] : "";
         const base = source === -3 /* StringSource.Value */ ? 0 : start;
         for (let i = 0; i < length; i++) {
             if (text.charCodeAt(base + i) === code) {
@@ -868,8 +855,7 @@ class StringTable {
         }
         this.pool = pool;
         this.poolLength = poolLength;
-        this.texts = previous.texts;
-        this.utf8 = previous.utf8;
+        this.units = previous.units;
         this.utf8Texts = previous.utf8Texts;
         this.rehash();
         return mapping;
@@ -890,7 +876,9 @@ class StringTable {
             sources: this.sources.slice(0, this.count),
             starts: this.starts.slice(0, this.count),
             ends: this.ends.slice(0, this.count),
-            texts: this.texts.map((text, source) => this.utf8[source] === undefined ? text : this.utf8[source].slice()),
+            // the code units are not copied: they do not change. the arena transfers their buffers (see
+            // `Arena.exportTransferables()`)
+            texts: this.units.slice(),
             pool: this.pool.slice(0, this.poolLength),
             values,
         };
@@ -905,10 +893,13 @@ class StringTable {
         this.sources.set(data.sources);
         this.starts.set(data.starts);
         this.ends.set(data.ends);
-        this.texts = [];
-        this.utf8 = [];
+        this.units = [];
         this.utf8Texts = [];
-        data.texts.forEach((text, source) => this.setText(source, typeof text === "string" ? text : Utf8Text.from(text)));
+        data.texts.forEach((codes, source) => {
+            if (codes != null) {
+                this.setText(source, codes, codes instanceof Uint8Array ? Utf8Text.from(codes) : null);
+            }
+        });
         this.pool = data.pool.length > 0 ? data.pool.slice() : new Uint16Array(1024);
         this.poolLength = data.pool.length;
         for (let id = 0; id < data.count; id++) {
@@ -973,9 +964,8 @@ class StringTable {
             }
             return true;
         }
-        // the source being tokenized (its code units are compared), or a utf-8 source (its bytes are compared)
-        const sourceCodes = source >= 0 ? (this.codes[source] ?? this.utf8[source]) : undefined;
-        // the source being tokenized: the code units are compared
+        // a source: its code units are compared
+        const sourceCodes = source >= 0 ? this.units[source] : undefined;
         if (sourceCodes !== undefined) {
             for (let i = 0; i < length; i++) {
                 if (sourceCodes[offset + i] !== codes[start + i]) {
@@ -984,7 +974,7 @@ class StringTable {
             }
             return true;
         }
-        const text = source === -3 /* StringSource.Value */ ? this.cache[id] : this.texts[source];
+        const text = source === -3 /* StringSource.Value */ ? this.cache[id] : "";
         for (let i = 0; i < length; i++) {
             if (text.charCodeAt(offset + i) !== codes[start + i]) {
                 return false;
@@ -1016,7 +1006,7 @@ class StringTable {
             }
             return true;
         }
-        const bytes = source >= 0 ? this.utf8[source] : undefined;
+        const bytes = source >= 0 ? this.units[source] : undefined;
         if (bytes !== undefined) {
             for (let i = 0; i < length; i++) {
                 if (bytes[offset + i] !== str.charCodeAt(i)) {
@@ -1025,7 +1015,7 @@ class StringTable {
             }
             return true;
         }
-        const text = source === -2 /* StringSource.Canonical */ ? canonicalText() : this.texts[source];
+        const text = source === -2 /* StringSource.Canonical */ ? canonicalText() : "";
         for (let i = 0; i < length; i++) {
             if (text.charCodeAt(offset + i) !== str.charCodeAt(i)) {
                 return false;
@@ -1096,8 +1086,7 @@ class StringTable {
         table.sources = this.sources;
         table.starts = this.starts;
         table.ends = this.ends;
-        table.texts = this.texts;
-        table.utf8 = this.utf8;
+        table.units = this.units;
         table.utf8Texts = this.utf8Texts;
         table.pool = this.pool;
         table.poolLength = this.poolLength;

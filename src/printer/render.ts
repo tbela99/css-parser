@@ -777,11 +777,9 @@ function updateSourceMap(
         // the location of an at-rule follows `@`
         if (
             start > 0 &&
-            source.text != null &&
             (arena.dataTypes[node] === EnumToken.AtRuleNodeType ||
                 arena.dataTypes[node] === EnumToken.KeyframesAtRuleNodeType) &&
-            (typeof source.text === "string" ? source.text.charCodeAt(start - 1) : source.text.bytes[start - 1]) ===
-                0x40
+            source.codeAt(start - 1) === 0x40
         ) {
             start--;
         }
@@ -834,8 +832,8 @@ function updateSourceMap(
                         break;
                     }
 
-                    // inlined: file.getContent()
-                    if (sourceFileName == null && file.content === sourceContent) {
+                    // the code units are compared: the content of the source file is not decoded
+                    if (sourceFileName == null && file.contentEquals(sourceContent)) {
                         newId = id;
                         break;
                     }

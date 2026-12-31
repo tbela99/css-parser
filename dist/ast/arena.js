@@ -12,6 +12,7 @@ import { ARENAID, ARENA, isNodeObjectType, AstArenaNode } from './arena-node.js'
 import { splitRule, expandSelector } from './minify.js';
 import { parseString } from '../parser/parse.js';
 import { renderValue } from '../printer/render.js';
+import { stringCodeUnits } from '../parser/input.js';
 import { SourceFile } from '../parser/source.js';
 import { StringTable } from './strings.js';
 
@@ -128,6 +129,20 @@ function structuredFields(typ) {
  * little endian platform
  */
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+/**
+ * the buffers of the code units of the sources of a string table, without duplicates: the arena owns them, they are
+ * transferred with its columns (see {@link Arena.toTransferableArenaObject}). the empty buffers are not transferred
+ * @param strings
+ */
+function sourceBuffers(strings) {
+    const buffers = new Set();
+    for (const codes of strings.texts) {
+        if (codes != null && codes.buffer.byteLength > 0) {
+            buffers.add(codes.buffer);
+        }
+    }
+    return [...buffers];
+}
 /**
  * arena columns stored as typed arrays, in the order of the transferable buffers
  */
@@ -421,8 +436,9 @@ class Arena {
      * Export the arena as a structured-cloneable object and the list of its column buffers, to send an arena
      * to a worker (or back to the main thread) without copying the node data.
      *
-     * The properties (strings, errors, ...) are cloned by `postMessage()`, the column buffers are moved when they are
-     * passed as the transfer list: the source arena must not be used afterwards (its columns are detached).
+     * The properties (strings, errors, ...) are cloned by `postMessage()`, the column buffers and the buffers of the
+     * code units of the sources are moved when they are passed as the transfer list: the source arena must not be used
+     * afterwards (its columns are detached).
      * The buffers are copied instead when the transfer list is omitted.
      *
      * ```ts
@@ -440,7 +456,9 @@ class Arena {
      * @returns the arena properties and the column buffers, see {@link ArenaProperties} and {@link ArenaTransferables}
      */
     static toTransferableArenaObject(arena) {
-        return [arena.exportProperties(), arena.exportTransferables()];
+        const properties = arena.exportProperties();
+        // the buffers of the code units of the sources follow the buffer of the columns: they are transferred too
+        return [properties, [...arena.exportTransferables(), ...sourceBuffers(properties.strings)]];
     }
     /**
      * Create an arena from the objects produced by {@link Arena.toTransferableArenaObject}. The column buffers are
@@ -530,13 +548,21 @@ class Arena {
         return this.stringTable.internRange(codes, start, end, source);
     }
     /**
-     * set the text of a source: the strings interned from the source are ranges of the text, see {@link internRange}
+     * set the code units of a source: the strings interned from the source are ranges of the code units, see
+     * {@link internRange}. the arena keeps them without a copy, they are the only copy of the css it keeps: they must not
+     * change, the parser gives the arena a buffer that it owns
      * @param source source index
-     * @param text content of the source
-     * @param codes code units of the text while the source is tokenized (faster comparisons)
+     * @param codes the bytes of an ascii or a utf-8 css, the utf-16 code units otherwise. a string is converted to code
+     * units at the offsets of the string (its bytes when it is ascii, its utf-16 code units otherwise)
+     * @param utf8 the positions of the non ascii characters of a utf-8 css, null otherwise
      */
-    setSourceText(source, text, codes = null) {
-        this.stringTable.setText(source, text, codes);
+    setSourceText(source, codes, utf8 = null) {
+        if (typeof codes === "string") {
+            this.stringTable.setText(source, stringCodeUnits(codes), null);
+        }
+        else {
+            this.stringTable.setText(source, codes, utf8);
+        }
     }
     /**
      * the utf-16 offset of an offset of a source: the offsets of the utf-8 sources are byte offsets
@@ -556,6 +582,9 @@ class Arena {
      *
      * arena.text(arena.getFirstChild(arena.getFirstChild(ast))); // 'color : RED'
      * ```
+     *
+     * the text of the stylesheet is its css. a stylesheet made of several inputs (a list of files) is located in the
+     * first one: its text is the first input
      *
      * the text of a node is not its rendering: `render()` writes the node as it is now, normalized and minified
      * @param id node or token id
@@ -586,12 +615,12 @@ class Arena {
         return this.stringTable.sourceCodeAt(source, offset);
     }
     /**
-     * drop the code units of a source set by {@link setSourceText}: the source is no longer tokenized
+     * does nothing: the code units of a source are its text, they are kept, see {@link setSourceText}
      * @param source source index
+     * @deprecated the code units are no longer released after the parse
      */
-    releaseSourceCodes(source) {
-        this.stringTable.releaseCodes(source);
-    }
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    releaseSourceCodes(source) { }
     /**
      * id of an interned string, -1 when the string is not interned
      * @param str
@@ -2395,10 +2424,12 @@ class Arena {
      * structured-cloneable properties of the arena
      */
     exportProperties() {
+        const strings = this.stringTable.export();
         return {
             kind: "Arena",
             current: this.current,
-            strings: this.stringTable.export(),
+            strings,
+            sourceBuffers: sourceBuffers(strings).length,
             errors: [...this.errors.entries()],
             ...(this.traces === null ? {} : { traces: [...this.traces.entries()] }),
         };
@@ -2415,6 +2446,12 @@ class Arena {
      * @param transferables
      */
     importProperties(properties, transferables) {
+        // the buffers of the sources follow the buffers of the columns (see toTransferableArenaObject()): the code units
+        // of the sources are views of them in the properties. a list of column buffers made by the caller has none
+        const sources = properties.sourceBuffers ?? 0;
+        if (sources > 0 && (transferables.length === 1 + sources || transferables.length === arenaColumns.length + sources)) {
+            transferables = transferables.slice(0, transferables.length - sources);
+        }
         if (transferables.length === 1) {
             // the buffer of the columns (see exportTransferables)
             this.setColumns(createColumns(transferables[0].byteLength / NODE_SIZE, transferables[0]));
@@ -2722,6 +2759,31 @@ class AstArena extends Arena {
      */
     getSource(id) {
         return this.sources[this.getSourceId(id)] ?? 0;
+    }
+    /**
+     * the sources of the arena, in the order they were added: the css of the parse, the inputs, the imported files and
+     * the texts appended with {@link appendText}. `id` is the `srcId` of the locations ({@link getSource}). `content`
+     * is decoded the first time it is read: reading `id` and `src` creates no string from the css
+     *
+     * ```ts
+     * const {arena, ast} = await parse({file: ['reset.css', 'app.css']});
+     * const files = new Map(arena.getSources().map((source) => [source.id, source]));
+     *
+     * files.get(arena.getSource(arena.getLastChild(ast)))?.src; // 'app.css'
+     * ```
+     */
+    getSources() {
+        const strings = this.stringTable;
+        return this.sources.map((id, index) => {
+            let content;
+            return {
+                id,
+                src: this.sourceFiles.get(id)?.file || null,
+                get content() {
+                    return content === undefined ? (content = strings.sourceContent(index)) : content;
+                },
+            };
+        });
     }
     /**
      * allocate a stylesheet node
@@ -3565,7 +3627,11 @@ class AstArena extends Arena {
                 continue;
             }
             const source = new SourceFile("", exported.lines.slice(), exported.file, exported.id);
-            source.setText(this.stringTable.sourceText(index));
+            const codes = this.stringTable.sourceCodes(index);
+            // the source file shares the code units of the arena
+            if (codes !== undefined) {
+                source.setCodes(codes, this.stringTable.sourceUtf8(index));
+            }
             if (exported.map != null) {
                 source.setInputSourceMap(exported.map);
             }

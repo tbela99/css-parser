@@ -37,6 +37,11 @@ This release adds thirteen features and fixes 10 bugs. new features include a sy
 - [x] a statement that is not parsed (`color red`, a stray `}`, an invalid block) is a raw node
   (`EnumToken.RawNodeTokenType`), rendered with its original text when it is kept
 - [x] `arena.text(node)` and `node.text()` return the original text of a node
+- [x] `arena.getSources()` lists the sources of an arena: their id (the `srcId` of the locations), their file and their
+  css, decoded when it is read
+- [x] the arena owns the code units of its sources and keeps no other copy of the css: a buffer given by the caller is
+  copied once, a string input is not kept, the whole css is decoded only when it is read. the sources are transferred
+  with the arena (`toTransferableArenaObject()`) instead of being copied
 - [x] the built-in type `<lang-ident>` validates a language tag: a language of the `languages` list, followed by
   subtags of letters and digits separated by `-` (`en`, `en-US`, `en-Latn-US`, `es-419`). `<language-code>` is `<lang-ident>#`: `:lang()` accepts a list. the languages of
   `:lang()` take the case of the configuration (`EN-US` is `en-US`) and the duplicates are removed

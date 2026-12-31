@@ -11,11 +11,15 @@
 - npm: npm install @tbela99/css-parser
 - jsr: deno add @tbela99/css-parser
 - Main entry points:
-  - @tbela99/css-parser or @tbela99/css-parser/node
-  - @tbela99/css-parser/web
+  - @tbela99/css-parser or @tbela99/css-parser/node (reads files with node:fs)
+  - @tbela99/css-parser/web (reads files with fetch())
+- UMD build for a classic `<script>`: dist/index-umd-web.js, the web entry point exposed as the global `CSSParser`:
+  `<script src="https://unpkg.com/@tbela99/css-parser@2.8.0/dist/index-umd-web.js"></script>` then
+  `CSSParser.transformSync(css).code`. As an ES module from a CDN: `import {transformSync} from "https://unpkg.com/@tbela99/css-parser@2.8.0/web"`.
 - Native build (Node.js on macOS, Linux and Windows): npm install @tbela99/rust-css-parser-napi
 - WebAssembly build (Node.js, Deno, browsers): npm install @tbela99/rust-css-parser-wasm, or deno add jsr:@tbela99/rust-css-parser-wasm
 - Switching builds only changes the package name in the imports.
+- Command line (native executable of the Rust port, no Node.js needed at run time): npm install -g @tbela99/rust-css-parser-cli, then `css-parser style.css -o style.min.css`, or `npx @tbela99/rust-css-parser-cli ...`. It transforms, bundles, minifies and validates css from files, urls, the standard input or the command line; `css-parser --help` lists the flags.
 
 ## Native (N-API) and WebAssembly builds
 - @tbela99/rust-css-parser-napi: the fastest build (up to 2.4x faster than TypeScript). Node.js 22+ on macOS, Linux (glibc or musl) or Windows, x64 or arm64. Entry points: @tbela99/rust-css-parser-napi and @tbela99/rust-css-parser-napi/node; no browser entry point, no UMD build.
@@ -40,17 +44,31 @@
 - parse() and transform() also accept input objects for files and readable streams.
 - `input` and `file` accept arrays: the inputs are parsed in order and merged into one stylesheet (`transform({file: ['a.css', 'b.css']})`, `transformSync({input: [css1, css2]})`). Each input keeps its own source; `stats.inputs` holds the stats of the inputs after the first. An `@import` is only valid in the first input unless `resolveImport` is set.
 - `arena.appendText(css)` / `arena.appendFile(file)`: parses css with the options of the arena's stylesheet (the arena keeps a copy of the options of the last parse/transform call) and appends its nodes to the stylesheet. The css is processed on its own, like a separate `parse()` call. Both return a promise of a `ParseResult` whose `ast` is the stylesheet.
-- The package is ES module only. Entry points are @tbela99/css-parser, @tbela99/css-parser/node, and @tbela99/css-parser/web.
+- The package is an ES module (entry points @tbela99/css-parser, @tbela99/css-parser/node and @tbela99/css-parser/web), plus the UMD browser build dist/index-umd-web.js (global `CSSParser`). The napi and wasm packages are ES modules only, without a UMD build.
+
+## Syntax matcher (files/syntax.md)
+- Validate without parsing a stylesheet: `matchSyntax(syntax, value)`, `isType(type, value)` (boolean) and `matchDeclaration(name, value, context?)` return `{valid, errors, ...}`; a string is parsed in a new arena returned in the result, or pass `(arena, id)` to match a node of an arena: `matchSyntax("<length>{2}", "1px 2px").valid`, `isType("<color>", "color-mix(in srgb, red, blue)")`, `matchDeclaration("src", "url(a.woff2)", "@font-face").valid`.
+- `matchSelector(selector)` and `matchAtRule(name, prelude)` validate a selector and an at-rule: `matchSelector("a:foo").errors[0].message` is 'unknown pseudo-class'.
+- Syntaxes use the CSS value definition syntax (`<length> | auto`, `<color>#`, `<integer [1,9]>`, `<'width'>` for what a property accepts). Built-in types include `<lang-ident>` (a language tag: a language of the configuration followed by subtags, `en-US`, `en-Latn-US`, `es-419`) and `<language-code>` (`<lang-ident>#`, the argument of `:lang()`).
+- A last `strict` argument rejects input that needs CSS error recovery: `matchSyntax("<color>", "rgb(1 2 3", true).valid` is false.
+- `validateSyntax(arena, id, {trace, recursive})` validates a declaration, rule or at-rule of an arena again (after a visitor changed it) and updates its state and errors; a declaration changed by a visitor becomes EnumAstNodeStatus.Unvalidated without a new parse.
+- `Features.TRACE_VALIDATION` (not part of Features.ALL) records the syntaxes that matched each declaration value; read them with `arena.getTrace(id)`.
+- User syntaxes: `addUserSyntax({[ValidationSyntaxGroupEnum.Declarations]: {"tint": {syntax: "none | <color>"}}})`, `setUserSyntax()`, `removeUserSyntax()`; groups Declarations, Syntaxes (functions and types), Types, Selectors, AtRules. They augment the library syntaxes, which are always matched first and never replaced; they are global. A malformed syntax throws a TypeError.
+- User media features: `defineMediaFeature("foldable", {type: MediaFeatureType.BooleanType})` (keys type, values, range, prefixes) and `removeMediaFeature(name)`.
+- `clearUserSyntax()` removes every user syntax and media feature and returns their number; call it when a long-running task that defined them ends.
 
 ## Arena-based AST
 - Node aliases such as AstRule, AstDeclaration, and Token are numbers, not objects.
 - Parse results expose both arena and ast. Use arena methods such as getType(id), getName(id), getSelector(id), getFirstChild(id), and getNextSibling(id) to inspect data.
 - Use arena.createRule(), arena.createDeclaration(), arena.createToken(), and related methods to create nodes and tokens.
 - arena.toObject(id) returns a live getter/setter view; arena.toPlainObject(id) returns a plain copy.
+- arena.text(id) / node.text() return the original source text of a node or token (whitespace and comments included), or null when it has no location (created by a visitor or the minifier). The text of the stylesheet is its css (the first input when several inputs are merged). It is not the rendering: render() writes the node as it is now.
+- Avoid creating strings in walkers and visitors (files/performance.md): compare with arena.stringEquals(arena.name[id], "color"), stringEqualsIgnoreCase(), equalsIgnoreCase(id, "nam", str), stringStartsWith(), startsWith(); read characters with stringCodeAt(), stringIndexOf(), stringLength(); call getName()/resolveString() only when the string itself is needed; intern a new name once (`arena.internString("background")`) and set it with arena.setName(id, nameId); filter by name in the visitor key (`{Declaration: {color(arena, id) {}}}`); prefer arena methods and columns (arena.name[id], arena.firstChild[id]) to toObject()/toPlainObject(). These apply to every build.
+- To add the same nodes to many rules, parse them once (`template ??= parseDeclarations(arena, "width: 3px").nodes`) and copy them with arena.clone(node, true) (a deep copy: the node with its values and children) rather than calling parseDeclarations() in every visitor call: cloning is 4 to 11 times faster than parsing. arena.cloneNode(id) copies only the node itself (type, name, flags, location): a declaration copied with cloneNode() has no value.
 - AST operations take the arena explicitly: render(arena, ast); use arena.replaceToken(id, ...tokens) to replace a value token.
 - Visitors and traversal callbacks receive (arena, id); parent and value data are retrieved through arena methods.
 - Detached nodes remain allocated until released or the arena is compacted.
-- Transfer an arena from a worker to the main thread (or the other way) with AstArena.toTransferableArenaObject() and AstArena.fromTransferableArenaObjects(). The 15 arena columns are typed-array views of one ArrayBuffer; this is a zero-copy transfer of node data.
+- Transfer an arena from a worker to the main thread (or the other way) with AstArena.toTransferableArenaObject() and AstArena.fromTransferableArenaObjects(). The 15 arena columns are typed-array views of one ArrayBuffer, followed in the transfer list by the buffers of the code units of the sources (`properties.sourceBuffers` of them); this is a zero-copy transfer of the node data and of the css.
 
 ```ts
 import {AstArena, parseSync} from '@tbela99/css-parser';
@@ -66,6 +84,7 @@ worker.onmessage = ({data}) => {
 };
 ```
 
+- The arena owns the code units of its sources (the only copy of the css it keeps): an ArrayBuffer or a view given to the parser is copied once (about 1 ms for 23 MB), so changing or reusing it afterwards does not affect the arena; files and responses read by the library are not copied; a string input is encoded and the string is not kept. The whole text of a source is decoded only when read (`arena.getSources()[i].content`, source maps), and not cached.
 - Properties such as strings and errors are structured-cloned. Zero-copy transfer of the column buffers detaches the source arena; omit the transfer list to copy the buffers instead.
 
 ## Common capabilities
@@ -80,8 +99,8 @@ worker.onmessage = ({data}) => {
 
 ## Feature flags
 - The features are the flags of the `features` option (the `Features` enum), combined with `|` and removed with `& ~`: `features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES`, `features: Features.ALL & ~Features.EXPAND_NESTING_RULES`.
-- `Features.DEFAULT`: COMPUTE_CALC_EXPRESSION, COMPUTE_SHORTHAND, COMPUTE_TRANSFORM, OPTIMIZE_SELECTORS, MINIFY_AST, REMOVE_EMPTY_RULES (deprecated alias REMOVE_EMPTY), REMOVE_CHARSET, REMOVE_DUPLICATE_DECLARATIONS. `Features.ALL` sets every flag except LOWER_HDR_COLORS and KEEP_MIXINS, `Features.NONE` none.
-- Other flags: EXPAND_NESTING_RULES, EXPAND_IF_SYNTAX (deprecated alias IF_SYNTAX), MIXINS, REMOVE_PREFIXES, LOWER_HDR_COLORS (opt-in, not part of DEFAULT nor ALL: renders a fallback declaration converted to `hdrColorType` before each declaration that contains an HDR color), INLINE_CSS_VARIABLES, INLINE_CUSTOM_MEDIA (replaces the `@custom-media` queries used by `@media` with their definition: `@custom-media --modern (color), (hover); @media (--modern) and (width > 1024px)` is `@media ((color) or (hover)) and (width>1024px)`; the definitions in scope are the ones before the rule in its first ancestor at-rule or the stylesheet; circular references are invalid; the inlined definitions are replaced with a comment), KEEP_MIXINS.
+- `Features.DEFAULT`: COMPUTE_CALC_EXPRESSION, COMPUTE_SHORTHAND, COMPUTE_TRANSFORM, OPTIMIZE_SELECTORS, MINIFY_AST, REMOVE_EMPTY_RULES (deprecated alias REMOVE_EMPTY), REMOVE_CHARSET, REMOVE_DUPLICATE_DECLARATIONS. `Features.ALL` sets every flag except LOWER_HDR_COLORS, KEEP_MIXINS and TRACE_VALIDATION, `Features.NONE` none.
+- Other flags: EXPAND_NESTING_RULES, EXPAND_IF_SYNTAX (deprecated alias IF_SYNTAX), MIXINS, REMOVE_PREFIXES, LOWER_HDR_COLORS (opt-in, not part of DEFAULT nor ALL: renders a fallback declaration converted to `hdrColorType` before each declaration that contains an HDR color), INLINE_CSS_VARIABLES, TRACE_VALIDATION (opt-in: records the syntaxes that matched each declaration, see arena.getTrace(id)), INLINE_CUSTOM_MEDIA (replaces the `@custom-media` queries used by `@media` with their definition: `@custom-media --modern (color), (hover); @media (--modern) and (width > 1024px)` is `@media ((color) or (hover)) and (width>1024px)`; the definitions in scope are the ones before the rule in its first ancestor at-rule or the stylesheet; circular references are invalid; the inlined definitions are replaced with a comment), KEEP_MIXINS.
 - The minifier features (calc, shorthand, transform, inline variables, if(), prefix removal, ...) only run with `minify: true`.
 - The boolean options they replace are deprecated but still work, with a warning in the errors of the result: expandNestingRules, nestingRules (inverse of EXPAND_NESTING_RULES), expandIfSyntax, evaluateMixins, removePrefix, computeCalcExpression, computeShorthand, computeTransform, inlineCssVariables, optimizeSelectors, minifyAST, removeEmpty, removeCharset, keepMixins, and the boolean values of removeDuplicateDeclarations. Use the flags in new code.
 
@@ -108,6 +127,12 @@ For one-step parsing and output generation, use `transform()` or `transformSync(
 ## Important behavior notes
 - parse(), parseSync(), transform() and transformSync() are lenient by default and preserve unknown constructs unless configured otherwise (see "Validation and lenient options").
 - Comments are removed by default; preserve them with removeComments: false or preserveLicense: true.
+- `strict: true` parser option: the input is not patched by CSS error recovery; a statement or node still open at the end of the input is dropped with an `unexpected end of input` error (`.a { color: rgb(1 2 3` renders nothing instead of `.a{color:#010203}`).
+- `events.invalid(arena, node)` parser option: called before each invalid, malformed, unparsed or unknown node is dropped (read arena.getErrors(node) and arena.text(node)). Return an EnumAstNodeStatus to replace its validation state (ValidationFailed or Validated keeps it; !important and the other flags are unchanged) or null to drop it. The dropped nodes and bad tokens stay in the tree until the end of the parse, so a visitor or the handler can keep them.
+- A statement that cannot be parsed (`color red`, garbage such as `foo` or `"abc"`, a stray `}`, an invalid block) is a raw node (EnumToken.RawNodeTokenType), reported (`invalid statement`, `unexpected token '}'`) and rendered with its original text when it is kept. `@charset` is removed by the minifier, it is not an invalid node.
+- Selectors are validated: `.a..b`, `.a > > .b`, `a>>b`, a combinator not followed by a compound selector, a string or `=` outside of an attribute selector are invalid. `:lang()` takes a list of language tags: `a:lang(en)` is valid, `a:lang("en")` is not; the tags take the case of the configuration and duplicates are removed (`:lang(EN-US, en-us)` is `:lang(en-US)`).
+- Parse stats count the nodes: `dropped`, `invalid`, `unparsed`, `malformed` (dropped by the parser) and `validationFailed` (kept), with their file and location in `droppedNodes` and `validationFailedNodes` (reason malformed, unparsed, invalid, disallowed, unknown or validationFailed). Each input and import has its own stats.
+- The url loader (files and @import over http) rejects a response whose content type is not text/css or text/plain (application/json, +json or text/plain for source maps). The `userAgent` option sets the user agent of the requests; Node.js sends `DEFAULT_USER_AGENT` (the latest Firefox) by default, browsers send their own.
 - Validation errors are available through the parse/transform result and through arena.getState(id) (EnumAstNodeStatus: Validated, Unvalidated, ValidationFailed, Invalid, Unknown, ...) and arena.getErrors(id).
 - The `node` and `location` of an error are the token that is not valid, not the declaration, so a linter can point to it: `hsl(from red h s l / max(alpha, 50%))` points to `50%`, `width: calc(1px + 2deg)` to `2deg`, `@keyframes a b {}` to `b`. A missing argument points to the color (`rgb(1 2)`).
 - The library prioritizes compact output while preserving semantics.
@@ -165,6 +190,7 @@ transformSync(css, {validation: true, lenient: false}).code; // .s{color:#321}
 - files/performance.md
 - files/usage.md
 - files/validation.md
+- files/syntax.md
 - files/css-module.md
 - files/minification.md
 - files/transform.md

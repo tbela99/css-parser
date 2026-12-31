@@ -735,9 +735,11 @@ h1 { font-size: 2em }
 
             expect(properties.kind).equals("AstArena");
             expect(properties.current).equals(arena.current);
-            // the columns are views of one buffer
-            expect(transferables.length).equals(1);
+            // the columns are views of one buffer, followed by the buffers of the code units of the sources
+            expect(properties.sourceBuffers).equals(1);
+            expect(transferables.length).equals(1 + properties.sourceBuffers);
             expect(transferables[0]).equals(arena.dataTypes.buffer);
+            expect(transferables[1]).equals(properties.strings.texts[0].buffer);
             expect(arenaColumns.every((column) => arena[column].buffer === transferables[0])).equals(true);
             expect(transferables.every((buffer) => buffer instanceof ArrayBuffer)).equals(true);
 
@@ -747,6 +749,9 @@ h1 { font-size: 2em }
             expect(arena.transferred).equals(true);
             expect(arena.dataTypes.length).equals(0);
             expect(message.transferables[0].byteLength).to.be.above(0);
+            // the code units of the sources are moved too: they are views of the transferred buffers
+            expect(properties.strings.texts[0].byteLength).equals(0);
+            expect(message.properties.strings.texts[0].buffer).equals(message.transferables[1]);
 
             const copy = AstArena.fromTransferableArenaObjects(message.properties, message.transferables);
 

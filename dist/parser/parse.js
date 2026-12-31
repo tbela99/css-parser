@@ -1192,7 +1192,7 @@ function doParseSync(tokenizer, options = {}) {
         // the source maps of the nodes are rendered from the source files of the arena
         arena.sourceFiles.set(tokenizer.sourceId, tokenizer.sourceFile);
         // the strings of the tokens are ranges of the content of the source
-        arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
+        arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
         // whitespace outside of parentheses, at the start of a statement or before ';', '{' and '}' is not
         // significant: it is not allocated. the whitespace that follows a token is allocated when the next token is
         // read
@@ -1398,14 +1398,16 @@ function doParseSync(tokenizer, options = {}) {
             arena.setErrors(stack[0], [errors[errors.length - 1]]);
             invalidNodes.push(stack[0]);
         }
+        // the location of the stylesheet is its first input: its text is the whole css (see AstArena.text())
+        if (inputIndex === 0) {
+            arena.setSpanEnd(ast, tokenizer.bytesIn);
+        }
         // the inputs that follow the first one: their imports are dropped, the imports are not resolved
         if (inputIndex > 0) {
             dropInputImports(arena, imports, options.source, errors);
             const length = inputStats.bytesIn + inputStats.importedBytesIn;
             // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
             inputStats.bytesIn = arena.utf16Offset(sourceIndex, inputStats.bytesIn) + inputStats.importedBytesIn;
-            // the source is no longer tokenized: the code units are not kept
-            arena.releaseSourceCodes(sourceIndex);
             mergedLength += length;
             mergedBytesIn += inputStats.bytesIn;
             stats.nodesCount += inputStats.nodesCount;
@@ -1626,8 +1628,6 @@ function doParseSync(tokenizer, options = {}) {
     arena.inputLengths[ast] = stats.bytesIn + stats.importedBytesIn + mergedLength;
     // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
     stats.bytesIn = arena.utf16Offset(firstSourceIndex, stats.bytesIn) + stats.importedBytesIn + mergedBytesIn;
-    // the source is no longer tokenized: the code units are not kept
-    arena.releaseSourceCodes(firstSourceIndex);
     let endTime = performance.now();
     const result = {
         ast,
@@ -2263,7 +2263,7 @@ async function doParse(iter, options = {}) {
         // the source maps of the nodes are rendered from the source files of the arena
         arena.sourceFiles.set(tokenizer.sourceId, tokenizer.sourceFile);
         // the strings of the tokens are ranges of the content of the source
-        arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
+        arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
         // whitespace outside of parentheses, at the start of a statement or before ';', '{' and '}' is not
         // significant: it is not allocated. the whitespace that follows a token is allocated when the next token is
         // read
@@ -2279,7 +2279,7 @@ async function doParse(iter, options = {}) {
                     return Promise.reject(options.signal.reason);
                 }
                 // the strings of the tokens are ranges of the content read so far
-                arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
+                arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
                 continue;
             }
             itemType = tokenizer.typ;
@@ -2388,7 +2388,7 @@ async function doParse(iter, options = {}) {
                             if (options.signal?.aborted) {
                                 return Promise.reject(options.signal.reason);
                             }
-                            arena.setSourceText(sourceIndex, tokenizer.content, tokenizer.codes);
+                            arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
                             continue;
                         }
                         item = allocateToken(arena, tokenizer, sourceIndex);
@@ -2487,6 +2487,10 @@ async function doParse(iter, options = {}) {
             arena.setErrors(stack[0], [errors[errors.length - 1]]);
             invalidNodes.push(stack[0]);
         }
+        // the location of the stylesheet is its first input: its text is the whole css (see AstArena.text())
+        if (inputIndex === 0) {
+            arena.setSpanEnd(ast, tokenizer.bytesIn);
+        }
         if (imports.length > 0 && options.resolveImport) {
             await Promise.all(imports.map(async (node) => {
                 if ((arena.flags[node] & EnumAstNodeStatus.StateMask) !== EnumAstNodeStatus.Validated) {
@@ -2561,8 +2565,6 @@ async function doParse(iter, options = {}) {
             const length = inputStats.bytesIn + inputStats.importedBytesIn;
             // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
             inputStats.bytesIn = arena.utf16Offset(sourceIndex, inputStats.bytesIn) + inputStats.importedBytesIn;
-            // the source is no longer tokenized: the code units are not kept
-            arena.releaseSourceCodes(sourceIndex);
             mergedLength += length;
             mergedBytesIn += inputStats.bytesIn;
             stats.nodesCount += inputStats.nodesCount;
@@ -2787,8 +2789,6 @@ async function doParse(iter, options = {}) {
     arena.inputLengths[ast] = stats.bytesIn + stats.importedBytesIn + mergedLength;
     // utf-8 css: the offsets are byte offsets, the length of the css is reported in utf-16 code units
     stats.bytesIn = arena.utf16Offset(firstSourceIndex, stats.bytesIn) + stats.importedBytesIn + mergedBytesIn;
-    // the source is no longer tokenized: the code units are not kept
-    arena.releaseSourceCodes(firstSourceIndex);
     let endTime = performance.now();
     const result = {
         ast,

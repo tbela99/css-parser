@@ -1000,17 +1000,17 @@ class Tokenizer {
         }
     }
     /**
-     * set the css read by the tokenizer: the code units of the css (an ascii ArrayBuffer is read without copy). the
-     * text of the css is the content of the source file: the offsets of the tokens are offsets of the content
+     * set the css read by the tokenizer: its code units, in a buffer that the arena owns (see `toCodeUnits()`). they
+     * are the text of the source file: the offsets of the tokens are offsets of the code units
      * @param parseInfo
      * @param input
      */
     static load(parseInfo, input) {
-        const { codes, text } = toCodeUnits(input);
+        const { codes, utf8 } = toCodeUnits(input);
         parseInfo.codes = codes;
         parseInfo.length = codes.length;
-        parseInfo.utf8 = typeof text === "string" ? null : text;
-        parseInfo.source.setText(text);
+        parseInfo.utf8 = utf8;
+        parseInfo.source.setCodes(codes, utf8);
     }
     /**
      * id of the source file being tokenized
@@ -1766,8 +1766,8 @@ class Tokenizer {
      * text of the source being tokenized: the offsets of the tokens are offsets of the text (utf-8 css: the bytes, see
      * {@link Utf8Text})
      */
-    get content() {
-        return this.parseInfo.source.text;
+    get utf8() {
+        return this.parseInfo.utf8;
     }
     /**
      * code units of the source being tokenized
@@ -2580,6 +2580,9 @@ class Tokenizer {
         if (text.length > 0) {
             this.append(text);
         }
+        if (this.streamDone) {
+            this.trimBuffer();
+        }
         this.waiting = false;
     }
     /**
@@ -2590,7 +2593,6 @@ class Tokenizer {
         const parseInfo = this.parseInfo;
         const length = parseInfo.length;
         const required = length + text.length;
-        parseInfo.source.content += text;
         if (required > this.buffer.length) {
             let capacity = this.buffer.length > 0 ? this.buffer.length * 2 : 1 << 16;
             while (capacity < required) {
@@ -2620,6 +2622,20 @@ class Tokenizer {
         }
         parseInfo.length = required;
         parseInfo.codes = this.buffer.subarray(0, required);
+        parseInfo.source.setCodes(parseInfo.codes, null);
+    }
+    /**
+     * the end of the stream: the code units are the text of the source, the unused capacity of the buffer is released
+     * when it is large
+     */
+    trimBuffer() {
+        const parseInfo = this.parseInfo;
+        const length = parseInfo.length;
+        if (this.buffer.length - length > Math.max(STREAM_BATCH, length >>> 4)) {
+            this.buffer = this.buffer.slice(0, length);
+            parseInfo.codes = this.buffer;
+            parseInfo.source.setCodes(parseInfo.codes, null);
+        }
     }
 }
 /**

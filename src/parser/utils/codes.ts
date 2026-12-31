@@ -107,6 +107,35 @@ export function hashRangeLower(codes: ArrayLike<number>, start: number, end: num
 }
 
 /**
+ * decodes the long ascii ranges, see {@link fromCodes}
+ */
+const asciiDecoder: TextDecoder = new TextDecoder();
+/**
+ * decodes the long utf-16 ranges, see {@link fromCodes}
+ */
+const utf16Decoder: TextDecoder = new TextDecoder("utf-16le");
+/**
+ * the code units of a Uint16Array are stored in the platform byte order
+ */
+const littleEndian: boolean = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+/**
+ * true if a range of bytes is ascii: a byte above 0x7f is not decoded as utf-8 by {@link fromCodes}
+ * @param bytes
+ * @param start
+ * @param end
+ */
+function isAsciiRange(bytes: Uint8Array, start: number, end: number): boolean {
+    for (let i: number = start; i < end; i++) {
+        if (bytes[i] > 0x7f) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
  * code units of a short string, see {@link fromCodes}
  */
 const shortCodes: number[] = [];
@@ -129,6 +158,12 @@ export function fromCodes(codes: CodeUnits, start: number, end: number): string 
         }
 
         return String.fromCharCode.apply(null, shortCodes);
+    }
+
+    // a long range: decoded natively. the bytes of a source that is not utf-8 are ascii, the utf-16 code units are in
+    // the platform byte order
+    if (length > 4096 && (codes instanceof Uint8Array ? isAsciiRange(codes, start, end) : littleEndian)) {
+        return (codes instanceof Uint8Array ? asciiDecoder : utf16Decoder).decode(codes.subarray(start, end));
     }
 
     let result: string = "";

@@ -1,17 +1,18 @@
 import type { SourceMapObject } from "../@types/index.d.ts";
 import { SourceMap } from "../printer/sourcemap.ts";
 import { LineMap } from "./linesmap.ts";
-import type { SourceText } from "./input.ts";
-
-/**
- * Source file ID
- */
-let sourceId: number = 0;
+import type { Utf8Text } from "./input.ts";
+import { type CodeUnits, fromCodes } from "./utils/codes.ts";
 
 /**
  * Source file helper class
  */
 export class SourceFile {
+    /**
+     * Source file ID
+     */
+    static #sourceId: number = 0;
+
     /**
      * Source file ID
      */
@@ -25,10 +26,20 @@ export class SourceFile {
      */
     readonly lineStarts: LineMap;
     /**
-     * the text the tokens are read from: the offsets of the tokens are offsets of the text. utf-8 css: the bytes of the
-     * css (a {@link Utf8Text}), the offsets are byte offsets
+     * the code units the tokens are read from, shared with the arena (no copy): the offsets of the tokens are offsets
+     * of the code units. utf-8 css ({@link utf8} is not null): the bytes of the css, the offsets are byte offsets.
+     * null when the text is the content given to the constructor
      */
-    text: SourceText;
+    codes: CodeUnits | null = null;
+    /**
+     * the positions of the non ascii characters of a utf-8 css, see {@link codes}
+     */
+    utf8: Utf8Text | null = null;
+    /**
+     * the content given to the constructor, until the code units are set (see {@link setCodes}): the css of a string
+     * input before it is tokenized, the content of a source of an input source map
+     */
+    private text: string;
     /**
      * the source map of the file, null when there is none
      */
@@ -43,12 +54,12 @@ export class SourceFile {
      */
     constructor(content: string, lines: number[], file: string | null = null, id?: number) {
         if (id == null) {
-            this.id = sourceId++;
+            this.id = SourceFile.#sourceId++;
         } else {
             this.id = id;
 
-            if (id >= sourceId) {
-                sourceId = id + 1;
+            if (id >= SourceFile.#sourceId) {
+                SourceFile.#sourceId = id + 1;
             }
         }
 
@@ -58,27 +69,66 @@ export class SourceFile {
     }
 
     /**
-     * Source file content
+     * Source file content: decoded from the code units on each read, it is not kept
      */
     get content(): string {
-        // the sources of an input source map without content (`sourcesContent` null) have no text
-        return typeof this.text === "string" || this.text == null ? (this.text as string) : this.text.content;
+        const codes: CodeUnits | null = this.codes;
+
+        if (codes === null) {
+            // the sources of an input source map without content (`sourcesContent` null) have no text
+            return this.text;
+        }
+
+        return this.utf8 !== null ? this.utf8.content : fromCodes(codes, 0, codes.length);
     }
 
     /**
-     * replace the text: a chunk of the stream was appended
-     */
-    set content(content: string) {
-        this.setText(content);
-    }
-
-    /**
-     * set the text the tokens are read from, see {@link text}
+     * true if the text equals a string: the code units are compared, the text is not decoded (a utf-8 css of the same
+     * length is decoded)
      * @param text
      */
-    setText(text: SourceText): void {
-        this.text = text;
-        this.lineStarts.utf8 = typeof text === "string" ? null : text;
+    contentEquals(text: string | null | undefined): boolean {
+        const codes: CodeUnits | null = this.codes;
+
+        if (text == null || codes === null) {
+            return text === (codes === null ? this.text : undefined);
+        }
+
+        if (this.utf8 !== null) {
+            return this.utf8.utf16(codes.length) === text.length && this.utf8.content === text;
+        }
+
+        if (codes.length !== text.length) {
+            return false;
+        }
+
+        for (let i: number = 0; i < codes.length; i++) {
+            if (codes[i] !== text.charCodeAt(i)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * code unit of the text, NaN after its end. no string is created
+     * @param offset an offset of the code units (a byte offset in a utf-8 css)
+     */
+    codeAt(offset: number): number {
+        return (this.codes === null ? this.text?.charCodeAt(offset) : this.codes[offset]) ?? NaN;
+    }
+
+    /**
+     * set the code units the tokens are read from, see {@link codes}: the content given to the constructor is dropped
+     * @param codes
+     * @param utf8
+     */
+    setCodes(codes: CodeUnits, utf8: Utf8Text | null): void {
+        this.codes = codes;
+        this.utf8 = utf8;
+        this.text = "";
+        this.lineStarts.utf8 = utf8;
     }
 
     /**
