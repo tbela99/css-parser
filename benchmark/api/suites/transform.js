@@ -25,13 +25,6 @@ export function cases({ parseSync, transformSync, render }, css) {
         "transformSync()": () => use(transformSync(css), (result) => result.write.length),
         "transformSync(), fast mode": () => use(transformSync(css, { mode: ParseMode.FAST }), (result) => result.write.length),
         "transformSync(), white space mode": () => use(transformSync(css, { mode: ParseMode.WHITE_SPACE }), (result) => result.write.length),
-        "transformSync(), white space mode, parsed": () =>
-            use(
-                transformSync(css, {
-                    mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-                }),
-                (result) => result.write.length,
-            ),
         "render()": () => render(arena, ast, { minify: true }).write.length,
     };
 }

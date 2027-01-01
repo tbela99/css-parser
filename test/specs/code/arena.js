@@ -419,12 +419,20 @@ h1 { font-size: 2em }
         it("an arena holds more than 256 sources: the source index of a location is 32 bits #12e", async function () {
             const css = Array.from({ length: 300 }, (_, i) => `.r${i}{a:b}`).join("");
 
-            for (const mode of [ParseMode.WHITE_SPACE, ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES, ParseMode.DEFAULT]) {
+            // the white space mode, the values parsed by a `Value` visitor, the default mode
+            for (const [mode, values] of [
+                [ParseMode.WHITE_SPACE, null],
+                [ParseMode.WHITE_SPACE, { Value() {} }],
+                [ParseMode.DEFAULT, null],
+            ]) {
                 let n = 0;
                 const { arena, ast } = await parse(css, {
                     mode,
                     // a new string for each rule: a source for each call
-                    visitor: { Rule: (arena, id) => void arena.appendChildren(id, ...parseDeclarations(arena, `width: ${n++}px`).nodes) },
+                    visitor: {
+                        Rule: (arena, id) => void arena.appendChildren(id, ...parseDeclarations(arena, `width: ${n++}px`).nodes),
+                        ...values,
+                    },
                 });
                 const code = render(arena, ast, { mode }).code;
 
@@ -463,8 +471,8 @@ h1 { font-size: 2em }
 
         it("parseDeclarations() parses with the mode of the arena #12d", async function () {
             const css = "color : #ff0000 ; margin : 0px  0px ; b: ; --c: ; width: calc( 1px + 2px";
-            const append = async (mode) => {
-                const { arena, ast } = await parse(".a{x:y}", { mode });
+            const append = async (mode, visitor) => {
+                const { arena, ast } = await parse(".a{x:y}", { mode, visitor });
                 const { nodes } = parseDeclarations(arena, css);
 
                 arena.appendChildren(arena.getFirstChild(ast), ...nodes);
@@ -476,13 +484,9 @@ h1 { font-size: 2em }
                 [true, true, true, true],
                 ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px}",
             ]);
-            // the custom properties are not parsed unless PARSE_CUSTOM_PROPERTIES is set
-            expect(await append(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES)).deep.equals([
+            // a `Value` visitor parses the values, the custom properties stay raw
+            expect(await append(ParseMode.WHITE_SPACE, { Value() {} })).deep.equals([
                 [false, false, true, false],
-                ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px)}",
-            ]);
-            expect(await append(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_CUSTOM_PROPERTIES)).deep.equals([
-                [false, false, false, false],
                 ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px)}",
             ]);
             expect(await append(ParseMode.DEFAULT)).deep.equals([

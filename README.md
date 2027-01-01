@@ -16,11 +16,10 @@ runtime dependencies. Every stylesheet is parsed into a typed AST, a reliable ba
 
 ## Why css-parser
 
-- **Smaller output**: on the 12 stylesheets of the
-  [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), the output is 11.3% smaller than
-  lightningcss and 15.4% smaller than esbuild.
-- **As fast as lightningcss when speed matters**: in fast mode (`mode: ParseMode.FAST`), the native build processes the benchmark in 57.9 ms,
-  lightningcss in 55.9 ms and esbuild in 112.5 ms. Its output is 4.2% smaller than lightningcss.
+- **The smallest output**: 11.3% smaller than lightningcss and 15.5% smaller than esbuild on the
+  [benchmark](#benchmark).
+- **Faster when speed matters**: removing the whitespace is 4.4 times faster than lightningcss, and fast mode minifies
+  about as fast as lightningcss with a 4.2% smaller output.
 - **Complete color support**: CSS Color 4 and 5 (`oklch()`, `lab()`, `color()`, `color-mix()`, relative
   colors, `light-dark()`), and the HDR colors of CSS Color HDR 1, converted without loss and lowered with a
   fallback.
@@ -32,7 +31,7 @@ runtime dependencies. Every stylesheet is parsed into a typed AST, a reliable ba
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
   remove them.
 - **Tailor parse speed to fit your needs**: three [parsing modes](#parsing-modes), default (the smallest output), fast
-  (about 2x faster) and white space only (about 11x faster).
+  (about 2x faster) and white space only (about 9x faster).
 - **Built for tooling**: no runtime dependencies, ESM and TypeScript types. In the N-API and WebAssembly builds,
   visitors and walkers run close to the speed of the TypeScript library.
 
@@ -56,8 +55,8 @@ The library is also ported to Rust, with the same API and the same output, faste
 
 | Package | Runs in | Speed |
 |---------|---------|-------|
-| [`@tbela99/rust-css-parser-napi`](https://tbela99.github.io/css-parser/docs/documents/Guide.Native_build_%28N-API%29.html) | Node.js on macOS, Linux and Windows | up to 2.4x faster |
-| [`@tbela99/rust-css-parser-wasm`](https://tbela99.github.io/css-parser/docs/documents/Guide.WebAssembly_build.html) | Node.js and the browsers, 1 MB gzipped | up to 1.9x faster |
+| [`@tbela99/rust-css-parser-napi`](https://tbela99.github.io/css-parser/docs/documents/Guide.Native_build_%28N-API%29.html) | Node.js on macOS, Linux and Windows | up to 2.5x faster |
+| [`@tbela99/rust-css-parser-wasm`](https://tbela99.github.io/css-parser/docs/documents/Guide.WebAssembly_build.html) | Node.js and the browsers, 1 MB gzipped | up to 2.1x faster |
 | [`rust-css-parser`](https://crates.io/crates/rust-css-parser) | Rust (`cargo add rust-css-parser`) | |
 | [`tbela99/css`](https://github.com/tbela99/css) | PHP 8.1+, native extension (`pie install tbela99/css`) | |
 | [`@tbela99/rust-css-parser-cli`](https://github.com/tbela99/rust-css-parser/tree/master/extensions/css-parser-cli) | Command line on macOS, Linux and Windows, from npm or as a standalone executable | |
@@ -95,15 +94,19 @@ The `mode` option trades the size of the output for speed:
 
 | Mode | Output | Speed |
 |------|--------|------:|
-| `ParseMode.DEFAULT` | validated with `validation: true` and minified: the smallest output | 1x |
+| `ParseMode.WHITE_SPACE` | the comments and the whitespace are removed, the values are not parsed | about 9x |
 | `ParseMode.FAST` | the inexpensive minifications only: the AST is not minified, the rules are not merged | about 2x |
-| `ParseMode.WHITE_SPACE` | the comments and the whitespace are removed, the values are not parsed | about 11x |
+| `ParseMode.DEFAULT` | validated with `validation: true` and minified: the smallest output | 1x |
 
 ```javascript
 import { transformSync, ParseMode } from "@tbela99/css-parser";
 
 const result = transformSync(css, { mode: ParseMode.WHITE_SPACE });
 ```
+
+In `ParseMode.WHITE_SPACE`, a visitor parses what it visits: a `Value` handler parses the values, a token handler or
+`All` the values, the selectors and the preludes, still without validation or minification. The custom properties stay
+raw.
 
 `ParseMode.WHITE_SPACE` does not resolve the imports. See
 [Parsing modes](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html#parsing-modes) for what
@@ -137,64 +140,32 @@ each mode does.
 
 ## Benchmark
 
-Measured on Apple M2 with Node.js 27, median time across 12 stylesheet files totaling 3 MB. The full benchmark
-includes the setup and configuration: [open the full benchmark](https://tbela99.github.io/css-parser/benchmark/index.html).
+The 12 stylesheets of the [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html) (3 MB), total of the
+median times, from the fastest to the slowest (Apple M2, Node.js 27):
 
-The output is the smallest of the benchmarked tools (lightningcss, esbuild, cssnano, csso, clean-css, css-tree):
+| Library | Build, mode | Time | Output vs lightningcss |
+|---------|-------------|-----:|-----------------------:|
+| **css-parser** | N-API, white space only | **13.1 ms** | +3.9% |
+| yuku-css | | 13.5 ms | +5.6% |
+| **css-parser** | TypeScript, white space only | **31.5 ms** | +3.9% |
+| lightningcss | | 57.3 ms | |
+| **css-parser** | N-API, fast mode | **60.2 ms** | **-4.2%** |
+| esbuild | | 109.7 ms | +4.9% |
+| css-tree | | 124.4 ms | +5.6% |
+| **css-parser** | N-API, default | **129.1 ms** | **-11.3%** |
+| **css-parser** | TypeScript, fast mode | **146.3 ms** | **-4.2%** |
+| **css-parser** | TypeScript, default | **284.5 ms** | **-11.3%** |
 
-| File | lightningcss | esbuild | css-parser |
-|------|-------------:|--------:|-----------:|
-| tailwind.css (2,380,419 bytes) | 1,864,728 | 1,961,145 | 1,623,595 |
-| bootstrap-4.css (200,078 bytes) | 153,616 | 160,755 | 140,377 |
-| bootstrap-5.css (205,484 bytes) | 159,987 | 162,024 | 150,944 |
+The TypeScript library removes the whitespace 1.8 times faster than lightningcss. The default output is the smallest of the benchmarked tools (lightningcss, esbuild,
+cssnano, csso, clean-css, css-tree, yuku-css).
 
-The [parsing modes](#parsing-modes) on tailwind.css (2,380,419 bytes):
-
-| Mode | N-API | WebAssembly | TypeScript | Output |
-|------|------:|------------:|-----------:|-------:|
-| `ParseMode.DEFAULT` | 83.8 ms | 109.4 ms | 179.7 ms | 1,623,595 bytes (**-31.8%**) |
-| `ParseMode.FAST` | 40.7 ms | 50.4 ms | 93.6 ms | 1,750,957 bytes (-26.4%) |
-| `ParseMode.WHITE_SPACE` | 7.5 ms | 9.9 ms | 15.1 ms | 1,974,837 bytes (-17.0%) |
-
-The 12 files of the benchmark (3.0 MB), total of the median times (Apple M2, Node.js 27):
-
-| Library | Time | Output vs lightningcss |
-|---------|-----:|-----------------------:|
-| N-API, white space only | 11.0 ms | +6.4% |
-| WebAssembly, white space only | 14.0 ms | +6.4% |
-| yuku-css | 14.1 ms | +5.6% |
-| TypeScript, white space only | 25.3 ms | +6.4% |
-| lightningcss | 55.9 ms |  |
-| N-API, fast mode | 57.9 ms | -4.2% |
-| WebAssembly, fast mode | 73.5 ms | -4.2% |
-| esbuild | 112.5 ms | +4.9% |
-| N-API | 130.2 ms | **-11.3%** |
-| TypeScript, fast mode | 143.2 ms | -4.2% |
-| WebAssembly | 171.5 ms | **-11.3%** |
-| TypeScript | 286.4 ms | **-11.3%** |
-
-See [Performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) and the
-[full benchmark](https://tbela99.github.io/css-parser/benchmark/index.html).
+See [Performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) for the WebAssembly build.
 
 ## Large files handling
 
-The library can handle stylesheets of tens of megabytes. On `larger.css.txt` (23.5 MB) and `full.css.txt` (3.2 MB),
-median time of `transformSync()` (Apple M2, Node.js 27):
-
-| Build | larger.css.txt | fast mode | white space only | full.css.txt | fast mode | white space only |
-|-------|---------------:|----------:|-----------------:|-------------:|----------:|-----------------:|
-| N-API | 1,286 ms | 552 ms | 76 ms | 124 ms | 61 ms | 9.4 ms |
-| WebAssembly | 1,697 ms | 698 ms | 97 ms | 155 ms | 75 ms | 12.2 ms |
-| TypeScript | 2,197 ms | 1,175 ms | 137 ms | 303 ms | 141 ms | 20.5 ms |
-
-The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.1%. `ParseMode.FAST` halves
-the time, with a smaller reduction: 0.8% on `larger.css.txt` and 11.6% on `full.css.txt`. `ParseMode.WHITE_SPACE` is 13
-to 17 times faster than the default settings: it removes the whitespace and the comments only, and shrinks
-`full.css.txt` by 9.0% (`larger.css.txt` is already minified).
-
-For large files, prefer the N-API build and pass the CSS as UTF-8 bytes (tokenized without copy or decoding). In the
-N-API and WebAssembly builds, call `result.arena.dispose()` once the result is read: the Rust memory is released at
-once instead of when the garbage collector runs. See
+The library handles stylesheets of tens of megabytes: the N-API build minifies a 23.5 MB stylesheet in 1.27 s
+(-62.1%), and removes its whitespace in 72 ms. Pass the CSS as UTF-8 bytes (tokenized without copy or decoding), and
+call `result.arena.dispose()` once the result is read, see
 [Arena memory](https://tbela99.github.io/css-parser/docs/documents/Guide.Arena_Memory.html) and the
 [large files benchmark](https://tbela99.github.io/css-parser/benchmark/results/benchmark.html#large).
 

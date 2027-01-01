@@ -765,7 +765,7 @@ export function parseMediaqueryList(
                             }
 
                             // inlined: arena.typeOf(stack.at(-1))
-                            // the skip modes (see ParseMode.PARSE_PRELUDES_AND_SELECTORS): the prelude is kept as it is
+                            // the skip modes (see ParseMode.WHITE_SPACE): the prelude is kept as it is
                             // written
                             if (
                                 arena.dataTypes[stack.at(-1) as number] === EnumToken.ColonTokenType &&

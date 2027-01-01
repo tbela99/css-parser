@@ -6,9 +6,8 @@ output size, merged into a self-contained dark-themed HTML report.
 
 The libraries: `clean-css`, `cssnano`, `csso`, `css-tree`, `esbuild`, `lightningcss`, `yuku-css`, `@stacksjs/ts-css`,
 and `@tbela99/css-parser` with its two Rust builds (`@tbela99/rust-css-parser-napi` and `@tbela99/rust-css-parser-wasm`).
-Each `@tbela99` build runs four times: with the default settings, in fast mode (marked "fast": `mode: ParseMode.FAST`),
-in white space mode (marked "white space": `mode: ParseMode.WHITE_SPACE`) and in white space mode with the css parsed
-(marked "white space, parsed": `ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS`).
+Each `@tbela99` build runs in the three parsing modes: with the default settings, in fast mode (marked "fast":
+`mode: ParseMode.FAST`) and in white space mode (marked "white space": `mode: ParseMode.WHITE_SPACE`).
 
 ## Layout
 
@@ -100,7 +99,7 @@ npm run api -- --builds=ts,napi     # some builds
 ## Compare the minifiers on large files
 
 `npm run large` (`api/larger.js`) minifies `fixtures/larger.css.txt` and `fixtures/full.css.txt` with the three builds of
-`@tbela99/css-parser` (default settings, fast mode, white space mode with and without the css parsed), `yuku-css` and
+`@tbela99/css-parser` (default settings, fast mode and white space mode), `yuku-css` and
 `@stacksjs/ts-css`. It prints the median time and the
 size of the result of each minifier, and writes `results/large-results.json` for the "Large" tab of the report.
 `yuku-css` is not run on the files larger than 16 MiB (`larger.css.txt`): its tokens pack their end offset in 24 bits,

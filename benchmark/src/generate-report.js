@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { minifiers } from "./minifiers.js";
 import { fixtures } from "./fixtures.js";
-import { apiScript, apiSection, apiStyle, largeSection } from "../api/report.js";
+import { apiScript, apiSection, apiStyle, largeSection, modeBadge } from "../api/report.js";
 
 const resultsDir = fileURLToPath(new URL("../results/", import.meta.url));
 
@@ -95,7 +95,10 @@ const ranked = [...minifiers].sort(
 // one row per minifier: more minifiers can be added without scrolling right
 let bodyRows = "";
 for (const m of ranked) {
-    const label = m.url != null ? `<a href="${m.url}" target="_top"${m.title != null ? ` title="${m.title}"` : ""}>${m.label}</a>` : m.label;
+    // the mode of a build of the library: `(fast)` and `(white space)` are shown as a badge, the default mode too
+    const mode = /^@tbela99\//.test(m.label) ? (/ \((fast|white space)\)/.exec(m.label)?.[1] ?? "default") : null;
+    const text = mode == null ? m.label : m.label.replace(/ \((fast|white space)\)/, "").replace(/  +/g, " ");
+    const label = `${m.url != null ? `<a href="${m.url}" target="_top"${m.title != null ? ` title="${m.title}"` : ""}>${text}</a>` : text}${mode == null ? "" : modeBadge(mode)}`;
     const size = totalSize(m);
     const anyMissing = fixtures.some((f) => sizes[f.name]?.[m.id] == null);
     const totalMs = fixtures.reduce((sum, f) => sum + (timings[f.name]?.[m.id] ?? 0), 0);

@@ -1,6 +1,9 @@
 import { MergeRulesEnum, Features, ParseMode, EnumAstNodeStatus } from "../../../dist/ast/types.js";
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync, parseSync) {
+    // ParseMode.WHITE_SPACE parses what the visitor visits: the values with a `Value` visitor, the css with `All`
+    const wsValues = { mode: ParseMode.WHITE_SPACE, visitor: { Value() {} } };
+    const wsParsed = { mode: ParseMode.WHITE_SPACE, visitor: { All() {} } };
     const css = `
 :root {
 --color: green;
@@ -1135,12 +1138,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             );
 
             // the white space modes, the fast mode: a block that only holds a removed comment is empty
-            for (const mode of [
-                ParseMode.FAST,
-                ParseMode.WHITE_SPACE,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-            ]) {
-                expect(transformSync(".a{} .b{c:d} @media x{} @media y{.e{}} .f{/* c */}", { mode }).code, mode).equals(".b{c:d}");
+            for (const options of [{ mode: ParseMode.FAST }, { mode: ParseMode.WHITE_SPACE }, wsParsed]) {
+                expect(transformSync(".a{} .b{c:d} @media x{} @media y{.e{}} .f{/* c */}", options).code).equals(".b{c:d}");
             }
         });
 
@@ -1187,6 +1186,12 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             // a declaration that follows an !important declaration is dropped unless it is !important
             expect(fast("a{color:red!important;color:blue}")).equals("a{color:red!important}");
             expect(fast("a{color:red;color:blue!important;color:green}")).equals("a{color:blue!important}");
+            // a duplicate is dropped when the declaration that wins is valid, it is validated on demand
+            expect(fast("a{color:red;color:foo}")).equals("a{color:red;color:foo}");
+            expect(fast("a{color:red;color:foo;color:blue}")).equals("a{color:blue}");
+            expect(fast("a{color:foo!important;color:blue}")).equals("a{color:blue}");
+            expect(fast("a{color:red!important;color:foo;color:blue}")).equals("a{color:red!important}");
+            expect(fast("a{display:-webkit-box;display:flex}")).equals("a{display:flex}");
             // the custom properties are kept
             expect(fast("a{--a:1;--a:2}")).equals("a{--a:1;--a:2}");
             // `all` resets the properties
@@ -1232,19 +1237,18 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             expect(transformSync(css, { fastMode: true, mode: ParseMode.DEFAULT }).code).equals(transformSync(css).code);
         });
 
-        it("the modes are exclusive: DEFAULT wins over the other modes, FAST wins over the skip modes", function () {
+        it("the modes are exclusive: DEFAULT wins over the other modes, FAST wins over WHITE_SPACE", function () {
             expect(transformSync(css, { mode: ParseMode.DEFAULT | ParseMode.FAST | ParseMode.WHITE_SPACE }).code).equals(transformSync(css).code);
             expect(transformSync(css, { mode: ParseMode.FAST | ParseMode.WHITE_SPACE }).code).equals(transformSync(css, { mode: ParseMode.FAST }).code);
-            expect(messages(transformSync(css, { mode: ParseMode.FAST | ParseMode.SKIP_VALUES }))).deep.equals([]);
+            expect(messages(transformSync(css, { mode: ParseMode.FAST | ParseMode.WHITE_SPACE }))).deep.equals([]);
 
-            for (const mode of [0, 128, ParseMode.FAST | 128, 1.5]) {
+            // the bits of ParseMode.WHITE_SPACE are set together, the former flags are not modes
+            for (const mode of [0, 1, 2, 16, 128, ParseMode.FAST | 1, ParseMode.WHITE_SPACE | 16, 1.5]) {
                 const result = transformSync(css, { mode });
 
                 expect(result.code).equals(transformSync(css).code);
                 expect(messages(result)).deep.equals([`invalid option 'mode': ${mode}. ParseMode.DEFAULT is used`]);
             }
-
-            expect(ParseMode.WHITE_SPACE).equals(ParseMode.SKIP_VALUES | ParseMode.SKIP_PRELUDES_AND_SELECTORS);
         });
 
         it("ParseMode.WHITE_SPACE removes the whitespace and the comments, the tokens are not optimized", function () {
@@ -1267,20 +1271,18 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
                 }).code,
             ).equals("/* a */.a /* s */ >.b{color:red /* v */;/* d */margin:0 1px}@media /* p */ screen{.c{d:e}}");
             // @import and @charset are not parsed. @charset is followed by a single space and a double quoted string
-            for (const mode of [ParseMode.WHITE_SPACE, ParseMode.SKIP_PRELUDES_AND_SELECTORS]) {
-                expect(
-                    transformSync(`@charset "utf-8";@charset  "a";@charset 'a';@CHARSET "a";@charset "a" ;@charset "a" b;@import  url( a.css )  screen ;`, { mode }).code,
-                ).equals('@charset "utf-8";@import url(a.css) screen;');
-            }
+            expect(
+                transformSync(`@charset "utf-8";@charset  "a";@charset 'a';@CHARSET "a";@charset "a" ;@charset "a" b;@import  url( a.css )  screen ;`, {
+                    mode: ParseMode.WHITE_SPACE,
+                }).code,
+            ).equals('@charset "utf-8";@import url(a.css) screen;');
             // the source map: the line starts are recorded without the tokenizer, utf-8 is decoded
             const map = (mode) => transformSync({ input: new TextEncoder().encode(".a { color : red }\n.é{x:é}\r\n.c{--v: { é }}"), mode, sourcemap: true, src: "a.css" });
 
             expect(map(ParseMode.WHITE_SPACE).map.toJSON().mappings).equals(map(ParseMode.DEFAULT).map.toJSON().mappings);
             expect(map(ParseMode.WHITE_SPACE).code).equals(".a{color:red}.é{x:é}.c{--v:{é}}");
             // a declaration without a value is not valid, a custom property is
-            for (const mode of [ParseMode.WHITE_SPACE, ParseMode.SKIP_VALUES]) {
-                expect(transformSync(".a{b:;c: /* d */ ;--e:;--f: ;g:h}", { mode }).code).equals(".a{--e:;--f:;g:h}");
-            }
+            expect(transformSync(".a{b:;c: /* d */ ;--e:;--f: ;g:h}", { mode: ParseMode.WHITE_SPACE }).code).equals(".a{--e:;--f:;g:h}");
 
             // the whitespace that separates no tokens is removed: `+` and `-` keep their whitespace, a space after `)` is a
             // descendant combinator in a selector, it separates the keywords of a prelude. the value of an attribute is not
@@ -1308,27 +1310,28 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             expect(messages(result)).deep.equals(["option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved"]);
         });
 
-        it("ParseMode.PARSE_VALUES and ParseMode.PARSE_PRELUDES_AND_SELECTORS parse the css in ParseMode.WHITE_SPACE", function () {
+        it("ParseMode.WHITE_SPACE parses what the visitor visits", function () {
             const source = ".a  >  .b { color : #ff0000 ; margin : 0px  0px 0px 0px ; width: calc( 1px + 2px ) }";
-            const raw = (mode) => {
-                const { arena, ast } = parseSync(source, { mode });
+            const raw = (options) => {
+                const { arena, ast } = parseSync(source, options);
                 const rule = arena.getFirstChild(ast);
 
                 return [!!(arena.getState(rule) & EnumAstNodeStatus.Raw), !!(arena.getState(arena.getFirstChild(rule)) & EnumAstNodeStatus.Raw)];
             };
 
-            expect(raw(ParseMode.WHITE_SPACE)).deep.equals([true, true]);
-            expect(raw(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES)).deep.equals([true, false]);
-            expect(raw(ParseMode.WHITE_SPACE | ParseMode.PARSE_PRELUDES_AND_SELECTORS)).deep.equals([false, true]);
-            expect(raw(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS)).deep.equals([false, false]);
+            expect(raw({ mode: ParseMode.WHITE_SPACE })).deep.equals([true, true]);
+            // the node handlers receive the raw nodes
+            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: { Declaration() {}, Rule() {} } })).deep.equals([true, true]);
+            expect(raw(wsValues)).deep.equals([true, false]);
+            // a token handler, All and a function visitor parse the values, the selectors and the preludes
+            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: { ColorTokenType() {} } })).deep.equals([false, false]);
+            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: function visitor() {} })).deep.equals([false, false]);
+            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: [{ Rule() {} }, { Value() {} }] })).deep.equals([true, false]);
+            expect(raw(wsParsed)).deep.equals([false, false]);
 
             // nothing is validated or minified
-            for (const mode of [
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-            ]) {
-                const result = transformSync(source + ".c{unknown:10foo}", { mode });
+            for (const options of [wsValues, wsParsed]) {
+                const result = transformSync(source + ".c{unknown:10foo}", options);
 
                 expect(result.code).equals(".a>.b{color:#ff0000;margin:0px 0px 0px 0px;width:calc(1px + 2px)}.c{unknown:10foo}");
                 expect(messages(result)).deep.equals([]);
@@ -1337,16 +1340,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             // the names and the media features are kept as they are written
             const written = "@media (min-width:100px){.a{grid-gap:1px;-ms-flex-pack:justify}}@container (max-width:100px){.b{word-wrap:normal}}";
 
-            expect(
-                transformSync(written, { mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS }).code,
-            ).equals(written);
-
-            // without ParseMode.WHITE_SPACE, the flags have no effect
-            for (const options of [{}, { mode: ParseMode.FAST }]) {
-                for (const flag of [ParseMode.PARSE_VALUES, ParseMode.PARSE_PRELUDES_AND_SELECTORS]) {
-                    expect(transformSync(source, { mode: (options.mode ?? 0) | flag }).code).equals(transformSync(source, options).code);
-                }
-            }
+            expect(transformSync(written, wsParsed).code).equals(written);
         });
 
         it("ParseMode.WHITE_SPACE converts the colors of the parsed values on request", function () {
@@ -1354,47 +1348,37 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
 
             // the raw values are rendered as they are written
             expect(transformSync(source, { mode: ParseMode.WHITE_SPACE, convertColor: true }).code).equals(source);
-            expect(transformSync(source, { mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES }).code).equals(source);
+            expect(transformSync(source, wsValues).code).equals(source);
             // the colors of supports() and @supports are not converted
-            for (const mode of [
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-            ]) {
-                expect(transformSync(source, { mode, convertColor: true }).code).equals(
+            for (const options of [wsValues, wsParsed]) {
+                expect(transformSync(source, { ...options, convertColor: true }).code).equals(
                     ".a{color:red;b:if(supports(color:#ff0000):red)}@supports (color:#ff0000){.b{color:red}}",
                 );
             }
         });
 
         it("ParseMode.WHITE_SPACE drops the identical declarations only", function () {
-            const source = ".a{margin:0;margin-top:1px;margin : 0 }.b{color:red;color:blue}.c{color:red;color:red!important}";
+            const source =
+                ".a{margin:0;margin-top:1px;margin : 0 }.b{color:red;color:blue}.c{color:red;color:red!important}.d{color: red;color:red/* c */;--x: 1;--x:1;--X:1}.e{color:red;.f{}color:red}";
 
-            for (const mode of [
-                ParseMode.WHITE_SPACE,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-            ]) {
-                expect(transformSync(source, { mode }).code).equals(
-                    ".a{margin-top:1px;margin:0}.b{color:red;color:blue}.c{color:red;color:red!important}",
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsValues, wsParsed]) {
+                expect(transformSync(source, options).code).equals(
+                    ".a{margin-top:1px;margin:0}.b{color:red;color:blue}.c{color:red;color:red!important}.d{color:red;--x:1;--X:1}.e{color:red;color:red}",
                 );
             }
         });
 
         it("the parsed white space modes write the tokens as they are written, the units and the function names are normalized", function () {
-            const mode = ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS;
-
             expect(
-                transformSync(".a{margin:0.50PX  1E1px;color:RGBA( 0 , 0 , 0 , 0 );b:#FFFFFF url( a.png )  no-repeat;width:calc( 1px + 2% )}", { mode }).code,
+                transformSync(".a{margin:0.50PX  1E1px;color:RGBA( 0 , 0 , 0 , 0 );b:#FFFFFF url( a.png )  no-repeat;width:calc( 1px + 2% )}", wsParsed).code,
             ).equals(".a{margin:.50px 1E1px;color:rgba(0,0,0,0);b:#FFFFFF url(a.png)no-repeat;width:calc(1px + 2%)}");
         });
 
         it("the parsed white space modes normalize the units, the function names and the languages", function () {
-            const mode = ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS;
-
             expect(
                 transformSync(
                     '@import url( a.css ) screen;@media (MIN-WIDTH:1PX){.a:lang(EN-us) .b:not(:LANG( fr-ca , EN-US )){width:CALC(1PX + 2Q);x:--Foo(a) Translate(1PX)}}@supports (position: sticky){.c{d:e}}',
-                    { mode },
+                    wsParsed,
                 ).code,
             ).equals(
                 '@import "a.css" screen;@media (MIN-WIDTH:1px){.a:lang(en-us) .b:not(:LANG(fr-ca,en-US)){width:calc(1px + 2Q);x:--Foo(a)translate(1px)}}@supports (position:sticky){.c{d:e}}',
@@ -1402,25 +1386,17 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         });
 
         it("the white space modes write the declaration names in lowercase, except the custom properties", function () {
-            for (const mode of [
-                ParseMode.WHITE_SPACE,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-            ]) {
-                expect(transformSync(".a{COLOR:red;Margin-Top:0;--Foo:1}", { mode }).code, mode).equals(
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsValues, wsParsed]) {
+                expect(transformSync(".a{COLOR:red;Margin-Top:0;--Foo:1}", options).code).equals(
                     ".a{color:red;margin-top:0;--Foo:1}",
                 );
             }
         });
 
         it("the white space modes drop the leading zero of the numbers", function () {
-            for (const mode of [
-                ParseMode.WHITE_SPACE,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-            ]) {
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsParsed]) {
                 expect(
-                    transformSync('.a0\\.5{padding:0.5em -0.5em 10.5px;x:"0.5" url(0.5.png)}@media (min-width:0.5em){.c{o:0.5}}', { mode }).code,
-                    mode,
+                    transformSync('.a0\\.5{padding:0.5em -0.5em 10.5px;x:"0.5" url(0.5.png)}@media (min-width:0.5em){.c{o:0.5}}', options).code,
                 ).equals('.a0\\.5{padding:.5em -.5em 10.5px;x:"0.5" url(0.5.png)}@media (min-width:.5em){.c{o:.5}}');
             }
         });
@@ -1428,11 +1404,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         it("the white space modes do not validate the selectors and the preludes of the at-rules", function () {
             const css = "@media foo bar baz { .a..b { c: d } } @container 1px { .x:unknown-pseudo { y: z } } @keyframes k { 150% { e: f } }";
 
-            for (const mode of [
-                ParseMode.WHITE_SPACE,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-            ]) {
-                expect(transformSync(css, { mode }).code, mode).equals(
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsParsed]) {
+                expect(transformSync(css, options).code).equals(
                     "@media foo bar baz{.a..b{c:d}}@container 1px{.x:unknown-pseudo{y:z}}@keyframes k{150%{e:f}}",
                 );
             }
@@ -1441,30 +1414,30 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         });
 
         it("the whitespace around `)` is trimmed in all the modes, it is kept in the custom properties", function () {
-            for (const mode of [ParseMode.DEFAULT, ParseMode.FAST, ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES]) {
-                expect(transformSync(".a{background:url(a.png) no-repeat;--b:foo(a) b}", { mode }).code, mode).equals(
+            for (const options of [{ mode: ParseMode.DEFAULT }, { mode: ParseMode.FAST }, wsValues]) {
+                expect(transformSync(".a{background:url(a.png) no-repeat;--b:foo(a) b}", options).code).equals(
                     ".a{background:url(a.png)no-repeat;--b:foo(a) b}",
                 );
             }
         });
 
-        it("ParseMode.PARSE_VALUES keeps the custom properties raw, ParseMode.PARSE_CUSTOM_PROPERTIES parses them", function () {
+        it("ParseMode.WHITE_SPACE keeps the custom properties raw when a visitor parses the values", function () {
             const css = ".a{--b:foo(a) b;width:calc( 1px + 2px )}";
-            const raw = (mode) => {
-                const { arena, ast } = parseSync(css, { mode });
+            const raw = (options) => {
+                const { arena, ast } = parseSync(css, options);
                 const rule = arena.getFirstChild(ast);
 
                 return arena.children(rule).map((node) => !!(arena.getState(node) & EnumAstNodeStatus.Raw));
             };
 
-            expect(raw(ParseMode.WHITE_SPACE)).deep.equals([true, true]);
-            expect(raw(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES)).deep.equals([true, false]);
-            expect(raw(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_CUSTOM_PROPERTIES)).deep.equals([false, false]);
-            // PARSE_CUSTOM_PROPERTIES needs PARSE_VALUES
-            expect(raw(ParseMode.WHITE_SPACE | ParseMode.PARSE_CUSTOM_PROPERTIES)).deep.equals([true, true]);
+            expect(raw({ mode: ParseMode.WHITE_SPACE })).deep.equals([true, true]);
+            expect(raw(wsValues)).deep.equals([true, false]);
+            expect(raw(wsParsed)).deep.equals([true, false]);
+            // css modules and the validation parse them
+            expect(raw({ mode: ParseMode.WHITE_SPACE, validation: true })).deep.equals([false, false]);
 
-            for (const mode of [ParseMode.WHITE_SPACE, ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES, ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_CUSTOM_PROPERTIES]) {
-                expect(transformSync(css, { mode }).code, mode).equals(".a{--b:foo(a) b;width:calc(1px + 2px)}");
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsValues, wsParsed]) {
+                expect(transformSync(css, options).code).equals(".a{--b:foo(a) b;width:calc(1px + 2px)}");
             }
         });
 
@@ -1512,18 +1485,9 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             ).equals(".a{color:red blue}");
             expect(states).deep.equals([EnumAstNodeStatus.Raw]);
 
-            // the values are not parsed: a visitor of the tokens visits the raw value, it is not parsed again
+            // a visitor of the tokens parses the values: red, whitespace, blue
             transformSync(".a { color : red  blue }", {
                 mode: ParseMode.WHITE_SPACE,
-                visitor: { Value: (arena, token) => void values.push(arena.dataTypes[token]) },
-            });
-
-            expect(values.length).equals(1);
-            values.length = 0;
-
-            // the values are parsed: red, whitespace, blue
-            transformSync(".a { color : red  blue }", {
-                mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES,
                 visitor: { Value: (arena, token) => void values.push(arena.dataTypes[token]) },
             });
 
@@ -1531,9 +1495,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         });
 
         it("render() renders an ast with the mode of its parse: the values are not minified, the colors are not converted", function () {
-            const { arena, ast } = parseSync(".a { color : #ff0000 ; margin : 0px 0px }", {
-                mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-            });
+            const { arena, ast } = parseSync(".a { color : #ff0000 ; margin : 0px 0px }", wsParsed);
 
             expect(render(arena, ast).code).equals(".a{color:#ff0000;margin:0px 0px}");
             // the parsed tokens are written from their source, see EnumAstNodeStatus.SourceText
@@ -1544,23 +1506,20 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             const { minify } = await import("../../../dist/ast/minify.js");
             const css = ".a { color : #ff0000 } .b { color : #ff0000 }";
 
-            for (const mode of [ParseMode.WHITE_SPACE, ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS]) {
-                const { arena, ast } = parseSync(css, { mode });
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsParsed]) {
+                const { arena, ast } = parseSync(css, options);
 
                 minify(arena, ast, { minify: true }, true);
-                expect(render(arena, ast).code, mode).equals(".a{color:#ff0000}.b{color:#ff0000}");
+                expect(render(arena, ast).code).equals(".a{color:#ff0000}.b{color:#ff0000}");
             }
         });
 
         it("an explicit `validation: true` validates the css in the white space modes", function () {
             const css = "@media foo bar baz { .a..b { c: d } } .e { f: g }";
 
-            for (const mode of [
-                ParseMode.WHITE_SPACE,
-                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-            ]) {
-                expect(transformSync(css, { mode, validation: true }).code, mode).equals(".e{f:g}");
-                expect(transformSync(css, { mode }).code, mode).equals("@media foo bar baz{.a..b{c:d}}.e{f:g}");
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsParsed]) {
+                expect(transformSync(css, { ...options, validation: true }).code).equals(".e{f:g}");
+                expect(transformSync(css, options).code).equals("@media foo bar baz{.a..b{c:d}}.e{f:g}");
             }
         });
     });
@@ -1689,7 +1648,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         const state = (arena, id) => arena.flags[id] & (EnumAstNodeStatus.Raw | EnumAstNodeStatus.StateMask);
 
         it("the parsed nodes are unvalidated, the raw nodes are raw and unvalidated", function () {
-            const values = parseSync(css, { mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES });
+            const values = parseSync(css, wsValues);
             let arena = values.arena;
             let media = arena.firstChild[values.ast];
             let rule = arena.firstChild[media];
@@ -1698,15 +1657,15 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             expect(state(arena, rule)).equals(EnumAstNodeStatus.Raw | EnumAstNodeStatus.Unvalidated);
             expect(state(arena, arena.firstChild[rule])).equals(EnumAstNodeStatus.Unvalidated);
 
-            const selectors = parseSync(css, { mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_PRELUDES_AND_SELECTORS });
+            const parsed = parseSync(css, wsParsed);
 
-            arena = selectors.arena;
-            media = arena.firstChild[selectors.ast];
+            arena = parsed.arena;
+            media = arena.firstChild[parsed.ast];
             rule = arena.firstChild[media];
 
             expect(state(arena, media)).equals(EnumAstNodeStatus.Unvalidated);
             expect(state(arena, rule)).equals(EnumAstNodeStatus.Unvalidated);
-            expect(state(arena, arena.firstChild[rule])).equals(EnumAstNodeStatus.Raw | EnumAstNodeStatus.Unvalidated);
+            expect(state(arena, arena.firstChild[rule])).equals(EnumAstNodeStatus.Unvalidated);
         });
 
         it("the parsed white space modes scan the css, the parsed parts are normalized", function () {
@@ -1719,13 +1678,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             const parsed = raw.replace(".5PX", ".5px");
 
             expect(transformSync(input, { mode: ParseMode.WHITE_SPACE }).code).equals(raw);
-            expect(transformSync(input, { mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES }).code).equals(parsed);
-            expect(transformSync(input, { mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_PRELUDES_AND_SELECTORS }).code).equals(raw);
-            expect(
-                transformSync(input, {
-                    mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-                }).code,
-            ).equals(parsed);
+            expect(transformSync(input, wsValues).code).equals(parsed);
+            expect(transformSync(input, wsParsed).code).equals(parsed);
         });
     });
 

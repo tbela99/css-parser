@@ -5,12 +5,11 @@
 	Version: 2.8.0
 	License: MIT
  */
-import { ParseMode, EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
+import { EnumToken, EnumAstNodeStatus, ParseMode } from '../../ast/types.js';
 import { stringCodeUnits } from '../input.js';
-import { isWhiteSpace, commentEnd, isNameCode, stringEnd, RAW_PRELUDE, RAW_SELECTOR, RAW_CUSTOM_VALUE, RAW_VALUE } from './trim.js';
-import { dropIdenticalDeclaration } from './duplicates.js';
+import { isWhiteSpace, commentEnd, isNameCode, stringEnd, RAW_PRELUDE, RAW_SELECTOR, RAW_CUSTOM_VALUE, RAW_VALUE, trimRange } from './trim.js';
 
-// the skip modes of the parser (see ParseMode.SKIP_VALUES, ParseMode.SKIP_PRELUDES_AND_SELECTORS): the selectors, the
+// the skip flags of the parser (see ParseMode.WHITE_SPACE, SKIP_VALUES, SKIP_PRELUDES_AND_SELECTORS): the selectors, the
 // preludes of the at-rules and the values of the declarations are not parsed, they are kept as the text of their
 // source with the whitespace and the comments removed. the node has the flag EnumAstNodeStatus.Raw
 /**
@@ -20,6 +19,171 @@ import { dropIdenticalDeclaration } from './duplicates.js';
 const scanned = new Uint8Array(256);
 for (const code of [0x22, 0x27, 0x5c, 0x2f, 0x28, 0x29, 0x5b, 0x5d, 0x3a, 0x3b, 0x7b, 0x7d]) {
     scanned[code] = 1;
+}
+/**
+ * the last declaration of each name in the rule that is parsed (see {@link dropIdenticalDeclaration}), by name id: the
+ * declaration, its rule and the number of the run of declarations. the arrays are reused by the parses
+ */
+let lastDeclaration = new Int32Array(1024);
+let lastRule = new Int32Array(1024);
+let lastRun = new Int32Array(1024);
+/**
+ * the number of the run of declarations: it changes with the arena, and when a declaration does not follow a
+ * declaration or a comment (the first declaration of a rule, a declaration after a nested rule). 0 is no run
+ */
+let runNumber = 0;
+/**
+ * the arena of the declarations that are tracked
+ */
+let trackedArena = null;
+/**
+ * the buffers the declarations are trimmed to, see {@link sameValue}. reused
+ */
+let previousValue = new Uint16Array(256);
+let currentValue = new Uint16Array(256);
+/**
+ * the offset of the next code unit of a value that is rendered: the whitespace, the comments and the leading zero of a
+ * number (`0.5` is `.5`) are skipped
+ * @param codes
+ * @param i
+ * @param end
+ */
+function nextSignificant(codes, i, end) {
+    while (i < end) {
+        const code = codes[i];
+        if (isWhiteSpace(code)) {
+            i++;
+        }
+        else if (code === 0x2f && i + 1 < end && codes[i + 1] === 0x2a) {
+            i = commentEnd(codes, i, end);
+        }
+        else if (code === 0x30 && i + 1 < end && codes[i + 1] === 0x2e && (i === 0 || !(codes[i - 1] >= 0x30 && codes[i - 1] <= 0x39))) {
+            i++;
+        }
+        else {
+            break;
+        }
+    }
+    return i;
+}
+/**
+ * false if two values cannot be rendered the same: their code units differ once the whitespace, the comments and the
+ * leading zeros are skipped. the values that may be the same are compared trimmed, see {@link sameValue}
+ * @param codes
+ * @param a
+ * @param aEnd
+ * @param b
+ * @param bEnd
+ */
+function sameSignificantCodes(codes, a, aEnd, b, bEnd) {
+    // the code units that are the same, like the names of the declarations: they are not read one by one. a comment
+    // that the prefix ends in is compared as text, the values are not the same
+    while (a < aEnd && b < bEnd && codes[a] === codes[b]) {
+        a++;
+        b++;
+    }
+    for (;;) {
+        a = nextSignificant(codes, a, aEnd);
+        b = nextSignificant(codes, b, bEnd);
+        if (a === aEnd || b === bEnd) {
+            return a === aEnd && b === bEnd;
+        }
+        if (codes[a] !== codes[b]) {
+            return false;
+        }
+        a++;
+        b++;
+    }
+}
+/**
+ * true if two values are rendered the same: the same code units, or the same text once trimmed (see {@link trimRange}):
+ * the whitespace is collapsed, the comments are ignored. `color: red` and `color:red` are the same
+ * @param codes
+ * @param a the offset of the first value
+ * @param aEnd
+ * @param b the offset of the second value
+ * @param bEnd
+ */
+function sameValue(codes, a, aEnd, b, bEnd) {
+    // the same code units: most of the identical values
+    if (aEnd - a === bEnd - b) {
+        let i = 0;
+        while (b + i < bEnd && codes[a + i] === codes[b + i]) {
+            i++;
+        }
+        if (b + i === bEnd) {
+            return true;
+        }
+    }
+    // most of the values differ at their first significant code unit: they are not trimmed
+    if (!sameSignificantCodes(codes, a, aEnd, b, bEnd)) {
+        return false;
+    }
+    if (previousValue.length < aEnd - a) {
+        previousValue = new Uint16Array(Math.max(aEnd - a, previousValue.length * 2));
+    }
+    if (currentValue.length < bEnd - b) {
+        currentValue = new Uint16Array(Math.max(bEnd - b, currentValue.length * 2));
+    }
+    // the comments are not compared
+    const length = trimRange(codes, a, aEnd, false, true, previousValue, 0, false, RAW_VALUE);
+    if (length !== trimRange(codes, b, bEnd, false, true, currentValue, 0, false, RAW_VALUE)) {
+        return false;
+    }
+    for (let i = 0; i < length; i++) {
+        if (previousValue[i] !== currentValue[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+/**
+ * the white space modes do not validate the css: a declaration is dropped when the declaration that follows it in the
+ * rule is rendered the same, see {@link sameValue}: `color:red;color: red` is `color:red`. the declaration that
+ * follows wins: `margin:0;margin-top:1px;margin:0` is `margin-top:1px;margin:0`. a declaration is compared with the
+ * last declaration of its name (the lowercase name id, the name of a custom property as it is written), the names are
+ * tracked again after a nested rule. the source text of the declarations is compared: their name, their value and
+ * `!important`
+ * @param arena
+ * @param rule the rule of the declaration
+ * @param declaration the declaration appended to the rule
+ * @internal
+ */
+function dropIdenticalDeclaration(arena, rule, declaration) {
+    const name = arena.name[declaration];
+    const previousSibling = arena.previousSibling[declaration];
+    // another arena, the first declaration of the rule, a declaration after a nested rule: a new run
+    if (arena !== trackedArena ||
+        previousSibling === 0 ||
+        (arena.dataTypes[previousSibling] !== EnumToken.DeclarationNodeType &&
+            arena.dataTypes[previousSibling] !== EnumToken.CommentNodeType)) {
+        trackedArena = arena;
+        runNumber++;
+    }
+    if (name >= lastDeclaration.length) {
+        const size = Math.max(name + 1, lastDeclaration.length * 2);
+        const grow = (array) => {
+            const grown = new Int32Array(size);
+            grown.set(array);
+            return grown;
+        };
+        lastDeclaration = grow(lastDeclaration);
+        lastRule = grow(lastRule);
+        lastRun = grow(lastRun);
+    }
+    if (lastRun[name] === runNumber && lastRule[name] === rule) {
+        const previous = lastDeclaration[name];
+        const codes = arena.sourceCodes(arena.getSourceId(declaration));
+        if (codes !== undefined &&
+            arena.parents[previous] === rule &&
+            arena.getSourceId(previous) === arena.getSourceId(declaration) &&
+            sameValue(codes, arena.getSpanStart(previous), arena.getSpanEnd(previous), arena.getSpanStart(declaration), arena.getSpanEnd(declaration))) {
+            arena.detach(previous);
+        }
+    }
+    lastDeclaration[name] = declaration;
+    lastRule[name] = rule;
+    lastRun[name] = runNumber;
 }
 /**
  * the string id of a range of a source: a raw string (see `AstArena.storeRaw()`), trimmed when it is rendered or read
@@ -70,38 +234,73 @@ function sourceRange(arena, codes, source, start, end) {
     return arena.internRange(codes, start, end, source);
 }
 /**
- * the skip flag of the values of the custom properties: the values are parsed (see {@link ParseMode.PARSE_VALUES}),
- * not the values of the custom properties, see {@link ParseMode.PARSE_CUSTOM_PROPERTIES}. a flag of the skip flags
- * only, see {@link skipFlags}
+ * the skip flag of the values: a value is the text of its source, see {@link skipFlags}
+ * @internal
+ */
+const SKIP_VALUES = 0x1;
+/**
+ * the skip flag of the selectors and the at-rule preludes, see {@link skipFlags}. `@import` and `@charset` are not
+ * parsed either: only the whitespace and the balanced tokens are checked, `@charset` requires a single space and a
+ * double quoted string
+ * @internal
+ */
+const SKIP_PRELUDES_AND_SELECTORS = 0x2;
+/**
+ * the skip flag of the values of the custom properties: they stay raw when the other values are parsed, see
+ * {@link skipFlags}
  * @internal
  */
 const SKIP_CUSTOM_PROPERTIES = 0x40;
 /**
- * the skip flags of the mode of the options that apply: without the flags that `ParseMode.PARSE_VALUES` and
- * `ParseMode.PARSE_PRELUDES_AND_SELECTORS` cancel, 0 when the css must be parsed: css modules rename the selectors,
- * `validation: true` validates the css. the visitors read the nodes as they are parsed: a part of the css that is not
- * parsed is a raw node, it has no tokens
+ * the node keys of a visitor: their handlers receive the nodes, a raw node is parsed on demand with `validateSyntax()`
+ */
+const nodeVisitorKeys = new Set(["Declaration", "Rule", "AtRule", "KeyframesRule", "KeyframesAtRule"]);
+/**
+ * the skip flags that a visitor cancels: it parses what it visits. a `Value` handler parses the values, a token
+ * handler, `All` or a function visitor parse the values, the selectors and the preludes. the node handlers parse
+ * nothing
+ * @param visitor a visitor, a function or an array of visitors
+ */
+function visitedFlags(visitor) {
+    if (typeof visitor === "function") {
+        return visitor.name === "" || !nodeVisitorKeys.has(visitor.name)
+            ? SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS
+            : 0;
+    }
+    if (visitor == null || typeof visitor !== "object") {
+        return 0;
+    }
+    let flags = 0;
+    for (const [key, value] of Object.entries(visitor)) {
+        if (Array.isArray(visitor)) {
+            flags |= visitedFlags(value);
+        }
+        else if (key === "Value") {
+            flags |= SKIP_VALUES;
+        }
+        else if (!nodeVisitorKeys.has(key)) {
+            flags |= SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS;
+        }
+    }
+    return flags;
+}
+/**
+ * the skip flags of the mode of the options, 0 when the css must be parsed: css modules rename the selectors,
+ * `validation: true` validates the css. in {@link ParseMode.WHITE_SPACE}, the values, the selectors and the preludes
+ * are raw nodes, a visitor parses what it visits (see {@link visitedFlags}): the values of the custom properties stay
+ * raw
  * @param mode the resolved mode, see `parseMode()`
  * @param options
  * @internal
  */
 function skipFlags(mode, options) {
-    if ((mode & ParseMode.WHITE_SPACE) === 0 || options.module || options.validation === true) {
+    if (mode !== ParseMode.WHITE_SPACE || options.module || options.validation === true) {
         return 0;
     }
-    // the parse flags cancel the skip flags: the css is parsed, the options of the skip modes still apply
-    let skip = mode & ParseMode.WHITE_SPACE;
-    if (mode & ParseMode.PARSE_VALUES) {
-        skip &= ~ParseMode.SKIP_VALUES;
-        // the values of the custom properties are raw, like css-tree
-        if (!(mode & ParseMode.PARSE_CUSTOM_PROPERTIES)) {
-            skip |= SKIP_CUSTOM_PROPERTIES;
-        }
-    }
-    if (mode & ParseMode.PARSE_PRELUDES_AND_SELECTORS) {
-        skip &= ~ParseMode.SKIP_PRELUDES_AND_SELECTORS;
-    }
-    return skip;
+    const visited = visitedFlags(options.visitor);
+    return visited === 0
+        ? SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS
+        : ((SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS) & ~visited) | SKIP_CUSTOM_PROPERTIES;
 }
 /**
  * the status of a raw node: its selector, its prelude or its value is not parsed, the node is not validated
@@ -126,7 +325,7 @@ function parseRawNode(arena, tokens, contextType, block, skip, delimiter, delimi
     const first = tokens[start];
     const last = tokens[end - 1];
     if (arena.dataTypes[first] === EnumToken.AtRuleTokenType) {
-        if (!(skip & ParseMode.SKIP_PRELUDES_AND_SELECTORS)) {
+        if (!(skip & SKIP_PRELUDES_AND_SELECTORS)) {
             return 0;
         }
         const source = arena.getSourceId(first);
@@ -144,7 +343,7 @@ function parseRawNode(arena, tokens, contextType, block, skip, delimiter, delimi
         return node;
     }
     if (block) {
-        if (!(skip & ParseMode.SKIP_PRELUDES_AND_SELECTORS)) {
+        if (!(skip & SKIP_PRELUDES_AND_SELECTORS)) {
             return 0;
         }
         const node = arena.createRule(EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR), null, RAW_NODE_STATUS, null);
@@ -152,8 +351,8 @@ function parseRawNode(arena, tokens, contextType, block, skip, delimiter, delimi
         return node;
     }
     // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported. the value of
-    // a custom property is raw unless they are parsed, see ParseMode.PARSE_CUSTOM_PROPERTIES
-    if ((!(skip & ParseMode.SKIP_VALUES) &&
+    // a custom property stays raw when the other values are parsed, see SKIP_CUSTOM_PROPERTIES
+    if ((!(skip & SKIP_VALUES) &&
         !(skip & SKIP_CUSTOM_PROPERTIES && arena.dataTypes[first] === EnumToken.DashedIdenTokenType)) ||
         contextType === EnumToken.StyleSheetNodeType ||
         (arena.dataTypes[first] !== EnumToken.IdenTokenType && arena.dataTypes[first] !== EnumToken.DashedIdenTokenType)) {
@@ -250,17 +449,17 @@ function trimEnd(codes, start, end) {
  * @param preserveLicense the license comments (`/*!`) are kept
  * @param removeComments the comments are removed
  * @param skip the skip flags (see {@link skipFlags}): the selectors and the preludes are parsed without
- * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, the values without {@link ParseMode.SKIP_VALUES}
+ * {@link SKIP_PRELUDES_AND_SELECTORS}, the values without {@link SKIP_VALUES}
  * @param parse parses the statements whose selector, prelude or value is parsed, see {@link RawStatementParser}. with
  * no skip flag, every statement is parsed: the text is parsed by the sub-parsers, see `parseTextStatements()`
  * @param open the blocks that the end of the input leaves open are added to it
  * @returns the number of raw nodes created
  * @internal
  */
-function parseRawInput(arena, source, start, end, root, preserveLicense, removeComments, skip = ParseMode.WHITE_SPACE, parse = null, open = null) {
+function parseRawInput(arena, source, start, end, root, preserveLicense, removeComments, skip = SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS, parse = null, open = null) {
     // the statements that are parsed: their selector or their prelude, their value. no skip flag: every statement
-    const parsePreludes = parse !== null && (skip & ParseMode.SKIP_PRELUDES_AND_SELECTORS) === 0;
-    const parseValues = parse !== null && (skip & ParseMode.SKIP_VALUES) === 0;
+    const parsePreludes = parse !== null && (skip & SKIP_PRELUDES_AND_SELECTORS) === 0;
+    const parseValues = parse !== null && (skip & SKIP_VALUES) === 0;
     const parseAll = parse !== null && skip === 0;
     const codes = arena.sourceCodes(source);
     if (codes === undefined) {
@@ -460,6 +659,12 @@ function parseRawInput(arena, source, start, end, root, preserveLicense, removeC
                 custom ? name : arena.lowerStringId(name), null, RAW_NODE_STATUS, null);
                 arena.appendNewToken(node, value);
                 arena.setTokenLocation(node, source, statement, valueEnd);
+                arena.appendNewChild(context, node);
+                count++;
+                if (arena.dataTypes[context] === EnumToken.RuleNodeType) {
+                    dropIdenticalDeclaration(arena, context, node);
+                }
+                node = 0;
             }
         }
         if (parsed) {
@@ -475,10 +680,6 @@ function parseRawInput(arena, source, start, end, root, preserveLicense, removeC
         else if (node !== 0) {
             arena.appendNewChild(context, node);
             count++;
-            if (arena.dataTypes[node] === EnumToken.DeclarationNodeType &&
-                arena.dataTypes[context] === EnumToken.RuleNodeType) {
-                dropIdenticalDeclaration(arena, context, node);
-            }
             if (arena.flags[node] & EnumAstNodeStatus.HasChildren) {
                 stack.push(node);
                 context = node;
@@ -495,4 +696,4 @@ function parseRawInput(arena, source, start, end, root, preserveLicense, removeC
     return count;
 }
 
-export { SKIP_CUSTOM_PROPERTIES, parseRawInput, parseRawNode, rawString, skipFlags };
+export { SKIP_CUSTOM_PROPERTIES, SKIP_PRELUDES_AND_SELECTORS, SKIP_VALUES, dropIdenticalDeclaration, parseRawInput, parseRawNode, rawString, skipFlags };

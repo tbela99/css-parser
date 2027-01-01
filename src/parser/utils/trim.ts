@@ -99,13 +99,49 @@ export function stringEnd(codes: CodeUnits, i: number, end: number): number {
         const code: number = codes[i];
 
         if (code === 0x5c) {
-            i++;
+            i = escapeEnd(codes, i, end) - 1;
         } else if (code === quote || code === 0x0a) {
             return i + 1;
         }
     }
 
     return end;
+}
+
+/**
+ * true if a code unit is a hexadecimal digit
+ * @param code
+ */
+function isHexDigit(code: number): boolean {
+    return (code >= 0x30 && code <= 0x39) || ((code | 0x20) >= 0x61 && (code | 0x20) <= 0x66);
+}
+
+/**
+ * the offset after an escape sequence, like the tokenizer reads it: up to 6 hexadecimal digits and the whitespace that
+ * follows them (`\r\n` is one whitespace), a new line (`\r\n` is one new line), or one code unit
+ * @param codes
+ * @param i the offset of the `\`
+ * @param end
+ */
+function escapeEnd(codes: CodeUnits, i: number, end: number): number {
+    let j: number = i + 1;
+
+    if (j < end && isHexDigit(codes[j])) {
+        const last: number = Math.min(end, j + 6);
+
+        while (j < last && isHexDigit(codes[j])) {
+            j++;
+        }
+
+        if (j < end && (codes[j] === 0x20 || codes[j] === 0x09 || codes[j] === 0x0a || codes[j] === 0x0c || codes[j] === 0x0d)) {
+            j += codes[j] === 0x0d && j + 1 < end && codes[j + 1] === 0x0a ? 2 : 1;
+        }
+
+        return j;
+    }
+
+    // `\r\n` is one new line
+    return j < end && codes[j] === 0x0d && j + 1 < end && codes[j + 1] === 0x0a ? j + 2 : Math.min(end, j + 1);
 }
 
 /**

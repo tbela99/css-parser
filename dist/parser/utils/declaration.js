@@ -672,7 +672,7 @@ function unclosedToken(arena, tokens) {
     return open.length > 0 ? open[open.length - 1] : 0;
 }
 /**
- * map the tokens of a value parsed in a skip mode (see {@link ParseMode.PARSE_VALUES}) in one pass: the functions and
+ * map the tokens of a value parsed in a skip mode (see {@link ParseMode.WHITE_SPACE}) in one pass: the functions and
  * the parentheses take their types and their arguments (`FunctionTokenDefType` is `FunctionTokenType`), the blocks are
  * wrapped values, `*` and `+` are operators. nothing else is done: the expressions are not built, the colors are not
  * checked, the values are not validated, the tokens are written as they are in the source. the whitespace around `*`,
@@ -777,7 +777,7 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
     let malformedValue = false;
     let hasImportantFlag = false;
     let validate = !!options.validation;
-    // the skip modes (see ParseMode.PARSE_VALUES): the names are kept as they are written
+    // the skip modes (see ParseMode.WHITE_SPACE): the names are kept as they are written
     const rename = !(parseMode(options) & ParseMode.WHITE_SPACE);
     if (rename && renamedStandardProperties.has(nam)) {
         nam = renamedStandardProperties.get(nam);
@@ -939,7 +939,7 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
             }
         }
     }
-    // the skip modes (see ParseMode.PARSE_VALUES): the tokens are written as they are in the source, the functions are
+    // the skip modes (see ParseMode.WHITE_SPACE): the tokens are written as they are in the source, the functions are
     // only mapped to their types, see mapValueTokens()
     const mapOnly = !rename && result == null && options.parseColor === false;
     if (mapOnly) {
@@ -1122,7 +1122,7 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
                         }
                     }
                     i = index;
-                    // the skip modes: the expression is kept as it is written, it is not built (see ParseMode.PARSE_VALUES)
+                    // the skip modes: the expression is kept as it is written, it is not built (see ParseMode.WHITE_SPACE)
                     if (expression && (calcMalformed || rename)) {
                         // the expression is checked while its tokens are read
                         const expression = calcMalformed

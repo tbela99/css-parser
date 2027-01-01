@@ -50,30 +50,26 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
 - [x] the built-in type `<lang-ident>` validates a language tag: a language of the `languages` list, followed by
   subtags of letters and digits separated by `-` (`en`, `en-US`, `en-Latn-US`, `es-419`). `<language-code>` is `<lang-ident>#`: `:lang()` accepts a list. the languages of
   `:lang()` take the case of the configuration (`EN-US` is `en-US`) and the duplicates are removed
-- [x] `mode` option (`ParseMode`): `DEFAULT`, `FAST`, `WHITE_SPACE` (`SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS`).
-  combined flags: `DEFAULT` wins, then `FAST`. `fastMode` is deprecated: `mode: ParseMode.FAST`
+- [x] `mode` option (`ParseMode`): `DEFAULT`, `FAST`, `WHITE_SPACE`. combined modes: `DEFAULT` wins, then `FAST`. `fastMode` is deprecated: `mode: ParseMode.FAST`
+- [x] fast mode: a duplicate declaration is dropped only when a valid declaration of the property follows it: `color:red;color:foo` is kept, `color:red;color:foo;color:blue` is `color:blue`
 - [x] `ParseMode.WHITE_SPACE`: the css is scanned without the tokenizer, the selectors, preludes and values are not
   parsed: the comments are removed (kept with `removeComments: false`), the whitespace is trimmed, the tokens are not optimized, nothing is validated or
-  minified (`render()` included: `minify`, `minifyValues` and `convertColor` are `false`). the values are parsed with a visitor or css modules, `resolveImport` is not
+  minified (`render()` included: `minify`, `minifyValues` and `convertColor` are `false`). css modules parse the css, `resolveImport` is not
   supported. `@charset` requires a single space and a double quoted string. the unparsed nodes have `EnumAstNodeStatus.Raw`
-- [x] `ParseMode.PARSE_VALUES` and `ParseMode.PARSE_PRELUDES_AND_SELECTORS` parse the values, or the selectors and the
-  at-rule preludes, in `ParseMode.WHITE_SPACE`: still no validation or minification, the property names and the
-  media features are kept as they are written. the parsed tokens are written from their source, the whitespace trimmed:
+- [x] `ParseMode.WHITE_SPACE` parses what the visitor visits: the values for a `Value` handler, the values, the
+  selectors and the preludes for a token handler, `All` or a function visitor, nothing for the node handlers. still no
+  validation or minification, the custom properties stay raw, the property names and the media features are kept as
+  they are written. the parsed tokens are written from their source, the whitespace trimmed:
   the units, the function names and the languages of `:lang()` are normalized
 - [x] the white space modes drop the leading zero of the numbers (`0.5em` is `.5em`) and write the declaration names
   in lowercase, the case of the custom properties is kept
-- [x] the white space modes do not validate the selectors and the at-rule preludes, also when they are parsed:
-  `ParseMode.WHITE_SPACE | ParseMode.PARSE_PRELUDES_AND_SELECTORS` parses faster than `ParseMode.FAST`
+- [x] the white space modes do not validate the selectors and the at-rule preludes, also when they are parsed
 - [x] an explicit `validation: true` validates the css in the white space modes: the css is parsed
-- [x] a visitor does not parse the css in the white space modes: it reads the raw nodes. the values are parsed with
-  `ParseMode.PARSE_VALUES` only
 - [x] `parseDeclarations()` parses a string once per arena and returns copies: the same string costs a clone
 - [x] `render()` renders an ast with the mode of its parse, unless the options set one
-- [x] `ParseMode.PARSE_VALUES` and `ParseMode.PARSE_PRELUDES_AND_SELECTORS` scan the css like
-  `ParseMode.WHITE_SPACE` and tokenize only the parts they parse. the parsed nodes are `Unvalidated`, the raw nodes
-  `Raw` and `Unvalidated`
+- [x] the visitors of `ParseMode.WHITE_SPACE` scan the css like `ParseMode.WHITE_SPACE` and tokenize only the parts
+  they visit. the parsed nodes are `Unvalidated`, the raw nodes `Raw` and `Unvalidated`
 - [x] `validateSyntax()` parses a raw node on demand: its tokens are created and the `Raw` flag is removed
-- [x] `ParseMode.PARSE_VALUES` keeps the custom properties raw, `ParseMode.PARSE_CUSTOM_PROPERTIES` parses them
 - [x] the compiled syntax matchers validate the values that contain `var()`, `env()`, `attr()`, `if()` or a custom
   function call: a substitution function stands for one value, its arguments are validated like the interpreter does
 - [x] the arguments of `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()` and `color-mix()`
@@ -83,8 +79,10 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
 - [x] the empty rules and at-rules are removed in all the modes, also when the output is not minified
 - [x] the whitespace before and after `)` is removed in all the modes, except in the custom properties and the
   beautified output
-- [x] `ParseMode.WHITE_SPACE` drops the identical declarations of a rule, and converts the colors of the parsed values
-  with `convertColor`
+- [x] `ParseMode.WHITE_SPACE` converts the colors of the parsed values with `convertColor`, and drops only the
+  identical declarations, found by name without creating strings: `color:red;color: red` is `color:red`
+- [x] `ParseMode.WHITE_SPACE`: the errors were located on the first line, a string was cut at the new line that follows
+  an escape sequence (`"\61\nb"`)
 - [x] `parseDeclarations()` parses the declarations without with a sub-parser, with the mode of the arena
   (`arena.parseSettings`): raw declarations in a skip mode. the other internal parses follow the same mode
 - [x] the playground uses shareable urls

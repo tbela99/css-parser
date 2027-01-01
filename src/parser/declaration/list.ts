@@ -2,6 +2,7 @@ import { isGenericLightDark, isImageConstant, isWildCardType } from "../../synta
 import type {
     AstDeclaration,
     AstNode,
+    ParserOptions,
     PropertyListOptions,
     ShorthandMapType,
     ShorthandPropertyType,
@@ -45,6 +46,45 @@ for (const [group, properties] of Object.entries(config.overrides)) {
  * of the configuration: the keys are created once
  */
 const importantKeys: Map<string, string> = new Map();
+
+/**
+ * validate a declaration that the parser did not validate (see {@link EnumAstNodeStatus.Unvalidated}), with the syntax
+ * of the property or of the descriptor: the result replaces `Unvalidated` (`Validated` or `ValidationFailed`), the
+ * declaration is not validated again. called when a decision needs it: a duplicate is dropped, a shorthand is
+ * computed. true if the declaration is valid
+ * @param arena
+ * @param declaration
+ * @param name the name of the declaration, read when its name is not a string id
+ * @param options
+ * @param descriptors the syntaxes of the descriptors of the at-rule that contains the declaration
+ * @internal
+ */
+export function validateOnDemand(
+    arena: AstArena,
+    declaration: AstNode,
+    name: string,
+    options: ParserOptions,
+    descriptors: Record<string, ValidationToken[]> | null = null,
+): boolean {
+    if (arena.flags[declaration] & EnumAstNodeStatus.Unvalidated) {
+        // the lowercase name of the declaration: the cached lowercase id, the name is not read
+        const lower: string =
+            arena.name[declaration] !== 0 ? arena.resolveString(arena.lowerStringId(arena.name[declaration])) : lowercase(name);
+        const syntaxRules: ValidationToken[] | null =
+            descriptors?.[lower] ?? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lower);
+
+        if (syntaxRules != null) {
+            // the state replaces `Unvalidated`: `ValidationFailed`, not `Unvalidated | ValidationFailed`
+            arena.flags[declaration] =
+                (arena.flags[declaration] & ~EnumAstNodeStatus.Unvalidated) |
+                (isValidDeclarationValue(arena, syntaxRules, declaration, options)
+                    ? EnumAstNodeStatus.Validated
+                    : EnumAstNodeStatus.ValidationFailed);
+        }
+    }
+
+    return (arena.flags[declaration] & EnumAstNodeStatus.Validated) !== 0;
+}
 
 /**
  * the key of the group of the `!important` declarations of a group
@@ -1181,28 +1221,7 @@ export class PropertyList {
      * @param name the name of the declaration
      */
     protected validate(declaration: AstNode, name: string): boolean {
-        const arena: AstArena = this.arena;
-
-        if (arena.flags[declaration] & EnumAstNodeStatus.Unvalidated) {
-            // the lowercase name of the declaration: the cached lowercase id, the name is not read
-            const lower: string =
-                arena.name[declaration] !== 0
-                    ? arena.resolveString(arena.lowerStringId(arena.name[declaration]))
-                    : lowercase(name);
-            const syntaxRules: ValidationToken[] | null =
-                this.descriptors?.[lower] ?? getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, lower);
-
-            if (syntaxRules != null) {
-                // the state replaces `Unvalidated`: `ValidationFailed`, not `Unvalidated | ValidationFailed`
-                arena.flags[declaration] =
-                    (arena.flags[declaration] & ~EnumAstNodeStatus.Unvalidated) |
-                    (isValidDeclarationValue(arena, syntaxRules, declaration, this.options)
-                        ? EnumAstNodeStatus.Validated
-                        : EnumAstNodeStatus.ValidationFailed);
-            }
-        }
-
-        return (arena.flags[declaration] & EnumAstNodeStatus.Validated) !== 0;
+        return validateOnDemand(this.arena, declaration, name, this.options, this.descriptors);
     }
 
     /**

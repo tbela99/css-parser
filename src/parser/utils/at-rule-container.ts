@@ -419,7 +419,7 @@ export function parseAtRuleContainerQueryList(
 
                             tokens.splice(index3 + 1, tokens.length - index3 - 2, token);
 
-                            // the skip modes (see ParseMode.PARSE_PRELUDES_AND_SELECTORS): the prelude is kept as it is
+                            // the skip modes (see ParseMode.WHITE_SPACE): the prelude is kept as it is
                             // written
                             if (arena.dataTypes[op] === EnumToken.ColonTokenType && !(parseMode(options) & ParseMode.WHITE_SPACE)) {
                                 const name: Token | undefined = names.find(

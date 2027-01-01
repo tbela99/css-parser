@@ -6,10 +6,9 @@
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
-import { trimRange, RAW_VALUE } from './trim.js';
 
 // the declarations of the rule being parsed, tracked to drop the duplicate declarations while the rule is parsed: see
-// `dropFastDuplicate()` (ParseMode.FAST) and dropIdenticalDeclaration() (the skip modes)
+// `dropFastDuplicate()` (ParseMode.FAST)
 /**
  * the tracked declarations, by key (a string id of their name). an entry is set when its generation is the current
  * one: the declarations are forgotten without clearing the arrays
@@ -42,6 +41,12 @@ const msAliases = new Map();
  */
 const msStandards = new Set();
 /**
+ * the invalid declarations of the rule being parsed that follow the tracked declaration of their key: they are kept
+ * until a valid declaration of the key follows, see `dropFastDuplicate()`
+ * @internal
+ */
+const keptDeclarations = new Map();
+/**
  * forget the tracked declarations
  * @internal
  */
@@ -56,6 +61,9 @@ function clearDeclarations() {
     }
     if (msStandards.size > 0) {
         msStandards.clear();
+    }
+    if (keptDeclarations.size > 0) {
+        keptDeclarations.clear();
     }
     trackedArena = null;
 }
@@ -114,64 +122,5 @@ function trackDeclaration(key, declaration) {
     declarationNodes[key] = declaration;
     declarationGenerations[key] = generation;
 }
-/**
- * the trimmed text of the two declarations compared by {@link dropIdenticalDeclaration}
- */
-let leftText = new Uint16Array(256);
-let rightText = new Uint16Array(256);
-/**
- * the skip modes (see `ParseMode.WHITE_SPACE`) do not validate the css: a declaration is dropped only when the
- * declaration that follows it in the rule is identical, the same name and the same value once trimmed (`color: red`
- * is `color:red`). the declaration that follows wins: `margin: 0; margin-top: 1px; margin: 0` is
- * `margin-top: 1px; margin: 0`. a declaration is compared with the last declaration of its name, the names are tracked
- * again after a nested rule
- * @param arena
- * @param rule the rule of the declaration
- * @param declaration the declaration appended to the rule
- * @internal
- */
-function dropIdenticalDeclaration(arena, rule, declaration) {
-    resetDeclarations(arena, rule, declaration);
-    startDeclarations(arena, rule);
-    const name = arena.name[declaration];
-    const previous = trackedDeclaration(name);
-    if (previous !== 0 && arena.parents[previous] === rule && sameText(arena, previous, declaration)) {
-        arena.detach(previous);
-    }
-    trackDeclaration(name, declaration);
-}
-/**
- * true if the source text of two nodes is the same once trimmed (see `trimRange()`)
- * @param arena
- * @param left
- * @param right
- */
-function sameText(arena, left, right) {
-    const leftCodes = arena.sourceCodes(arena.getSourceId(left));
-    const rightCodes = arena.sourceCodes(arena.getSourceId(right));
-    if (leftCodes === undefined || rightCodes === undefined) {
-        return false;
-    }
-    const leftStart = arena.getSpanStart(left);
-    const leftEnd = arena.getSpanEnd(left);
-    const rightStart = arena.getSpanStart(right);
-    const rightEnd = arena.getSpanEnd(right);
-    if (leftText.length < leftEnd - leftStart) {
-        leftText = new Uint16Array(Math.max(leftText.length * 2, leftEnd - leftStart));
-    }
-    if (rightText.length < rightEnd - rightStart) {
-        rightText = new Uint16Array(Math.max(rightText.length * 2, rightEnd - rightStart));
-    }
-    const length = trimRange(leftCodes, leftStart, leftEnd, false, true, leftText, 0, false, RAW_VALUE);
-    if (length !== trimRange(rightCodes, rightStart, rightEnd, false, true, rightText, 0, false, RAW_VALUE)) {
-        return false;
-    }
-    for (let i = 0; i < length; i++) {
-        if (leftText[i] !== rightText[i]) {
-            return false;
-        }
-    }
-    return true;
-}
 
-export { clearDeclarations, dropIdenticalDeclaration, msAliases, msStandards, resetDeclarations, startDeclarations, trackDeclaration, trackedDeclaration };
+export { clearDeclarations, keptDeclarations, msAliases, msStandards, resetDeclarations, startDeclarations, trackDeclaration, trackedDeclaration };

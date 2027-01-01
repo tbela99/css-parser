@@ -6,8 +6,56 @@ const labels = { ts: "TypeScript", napi: "Rust, N-API", wasm: "Rust, WebAssembly
 const name = (build) => labels[build] ?? build;
 const escape = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// the time of a build: the bar is relative to the slowest build of the case
-function cell(times, build, reference) {
+// the parse modes of the labels: the suffix of a case, the variant of a large file row, the suffix of a minifier
+const modeNames = { default: "default", "fast mode": "fast", fast: "fast", "white space mode": "white space", "white space": "white space" };
+
+/**
+ * the badge of a parse mode: the mode is shown apart from the label of the test. empty for an unknown mode
+ * @param mode the mode: `default`, `fast` or `white space`, or a variant (`fast mode`, `white space mode`)
+ */
+export function modeBadge(mode) {
+    const name = modeNames[mode];
+
+    return name == null ? "" : ` <span class="mode mode-${name.replace(" ", "-")}">${name}</span>`;
+}
+
+/**
+ * the label of a case of a suite and its mode: `parseSync(), white space mode` is `parseSync()` in white space mode. a
+ * case is in the default mode when the suite has the same case in white space mode
+ * @param label the label of the case
+ * @param labels the labels of the cases of the suite
+ */
+function caseLabel(label, labels) {
+    const suffix = ", white space mode";
+
+    if (label.endsWith(suffix)) {
+        return `${escape(label.slice(0, -suffix.length))}${modeBadge("white space")}`;
+    }
+
+    return `${escape(label)}${labels.includes(label + suffix) ? modeBadge("default") : ""}`;
+}
+
+// the visitors suite: the time a visitor adds to the parse, relative to the case without a visitor of the same mode
+const baselines = { visitors: (label) => (label.endsWith(", white space mode") ? "no visitor, white space mode" : "no visitor") };
+
+/**
+ * the times of the case without a visitor of a case of the visitors suite, null for the other suites and for that case
+ * @param suite the name of the suite
+ * @param cases the cases of the suite
+ * @param label the label of the case
+ */
+function baselineTimes(suite, cases, label) {
+    const baseline = baselines[suite]?.(label);
+
+    return baseline == null || baseline === label ? null : (cases.find((entry) => entry.label === baseline)?.times ?? null);
+}
+
+// the time added to the time of the case without a visitor
+const added = (time, baseline) => (baseline == null ? "" : ` <span class="added">(${time >= baseline ? "+" : "-"}${Math.abs(time - baseline).toFixed(2)} ms)</span>`);
+
+// the time of a build: the bar is relative to the slowest build of the case. `baseline`: the times of the case without
+// a visitor
+function cell(times, build, reference, baseline = null) {
     const time = times[build];
     const width = (time / Math.max(...Object.values(times))) * 100;
     const ratio = times[reference] / time;
@@ -16,7 +64,7 @@ function cell(times, build, reference) {
             ? ""
             : ` <span class="${ratio >= 1 ? "faster" : "slower"}">${ratio >= 1 ? `${ratio.toFixed(2)}x faster` : `${(1 / ratio).toFixed(2)}x slower`}</span>`;
 
-    return `<td data-time="${time}"><span class="time">${time.toFixed(2)} ms</span>${speedup}<div class="bar" style="width:${width.toFixed(1)}%"></div></td>`;
+    return `<td data-time="${time}"><span class="time">${time.toFixed(2)} ms</span>${added(time, baseline?.[build])}${speedup}<div class="bar" style="width:${width.toFixed(1)}%"></div></td>`;
 }
 
 // the calls of a case, when the report has them
@@ -24,10 +72,14 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const calls = ({ warmup, runs }) =>
     runs == null ? "" : `, at least ${plural(runs, "measured call")} after ${plural(warmup, "warm up call")}`;
 
-// the button that sorts the rows of a table by its column: the name of the case, or the time of a build
-function sortButton(column, key) {
-    return `<div class="sort"><button type="button" data-column="${column}" data-key="${key}" title="sort by ${key}">${key}</button></div>`;
+// the button that sorts the rows of a table by its column: the name of the case, or the time of a build. `active`: the
+// rows are sorted by this button, the fastest first
+function sortButton(column, key, active = false) {
+    return `<div class="sort"><button type="button" data-column="${column}" data-key="${key}"${active ? ' class="active asc"' : ""} title="sort by ${key}">${key}</button></div>`;
 }
+
+// the time of the reference build first, the fastest first: the rows without a time stay last
+const byTime = (x, y) => (x == null || y == null ? (x == null) - (y == null) : x - y);
 
 /**
  * the html of the section, null when the benchmark did not run
@@ -48,12 +100,12 @@ export function apiSection(file = "api-results.json") {
         const reference = builds[0];
         const tables = fileReport.suites
           .map(
-            ({ title, cases }) => `<h2>${escape(title)}</h2>
+            ({ name: suite, title, cases }) => `<h2>${escape(title)}</h2>
 <div class="table-wrapper">
 <table>
-  <thead><tr><th scope="col">Case${sortButton(0, "name")}</th>${builds.map((build, index) => `<th scope="col">${escape(name(build))}${sortButton(index + 1, "time")}</th>`).join("")}</tr></thead>
+  <thead><tr><th scope="col">Case${sortButton(0, "name")}</th>${builds.map((build, index) => `<th scope="col">${escape(name(build))}${sortButton(index + 1, "time", index === 0)}</th>`).join("")}</tr></thead>
   <tbody>
-${cases.map(({ label, times }) => `    <tr><th scope="row">${escape(label)}</th>${builds.map((build) => cell(times, build, reference)).join("")}</tr>`).join("\n")}
+${cases.toSorted((a, b) => byTime(a.times[reference], b.times[reference])).map(({ label, times }) => `    <tr><th scope="row">${caseLabel(label, cases.map((entry) => entry.label))}</th>${builds.map((build) => cell(times, build, reference, baselineTimes(suite, cases, label))).join("")}</tr>`).join("\n")}
   </tbody>
 </table>
 </div>`,
@@ -87,7 +139,7 @@ export function suitesByFile(file) {
     const reference = builds[0];
     // the sort buttons of a column: one per build
     const sortButtons = (column) =>
-        `<div class="sort">${builds.map((build) => `<button type="button" data-column="${column}" data-key="${build}" title="sort by ${escape(name(build))}">${escape(build)}</button>`).join("")}</div>`;
+        `<div class="sort">${builds.map((build) => `<button type="button" data-column="${column}" data-key="${build}"${column === 1 && build === reference ? ' class="active asc"' : ""} title="sort by ${escape(name(build))}">${escape(build)}</button>`).join("")}</div>`;
     const header = [
         `<th scope="col">Case${sortButton(0, "name")}</th>`,
         `<th scope="col" class="total-col">Total<br><span class="orig-size">original: ${formatBytes(reports.reduce((sum, { size }) => sum + size, 0))}</span>${sortButtons(1)}</th>`,
@@ -97,7 +149,7 @@ export function suitesByFile(file) {
         ),
     ].join("");
     // a cell: a line per build, its time, its speedup and a bar relative to the slowest build of the cell
-    const buildsCell = (times, total = false) => {
+    const buildsCell = (times, total = false, baseline = null) => {
         const known = builds.filter((build) => times?.[build] != null);
         const slowest = Math.max(...known.map((build) => times[build]));
         const lines = builds.map((build) => {
@@ -112,14 +164,15 @@ export function suitesByFile(file) {
                     ? ""
                     : ` <span class="${ratio >= 1 ? "faster" : "slower"}">${ratio >= 1 ? `${ratio.toFixed(2)}x faster` : `${(1 / ratio).toFixed(2)}x slower`}</span>`;
 
-            return `<div class="metric"><span class="metric-label">${escape(name(build))}:</span> <span class="time">${time.toFixed(2)} ms</span>${speedup}<div class="bar" style="width:${((time / slowest) * 100).toFixed(1)}%"></div></div>`;
+            return `<div class="metric"><span class="metric-label">${escape(name(build))}:</span> <span class="time">${time.toFixed(2)} ms</span>${added(time, baseline?.[build])}${speedup}<div class="bar" style="width:${((time / slowest) * 100).toFixed(1)}%"></div></div>`;
         });
 
         return `<td${total ? ' class="total-col"' : ""} ${known.map((build) => `data-${build}="${times[build]}"`).join(" ")}>${lines.join("")}</td>`;
     };
     const tables = reports[0].suites
         .map(({ name: suite, title, cases }) => {
-            const rows = cases.map(({ label }) => {
+            // the times of a case: per file and their total
+            const timesOf = (label) => {
                 const perFile = reports.map(
                     (fileReport) => fileReport.suites.find((entry) => entry.name === suite)?.cases.find((entry) => entry.label === label)?.times,
                 );
@@ -128,8 +181,22 @@ export function suitesByFile(file) {
                     builds.map((build) => [build, perFile.every((times) => times?.[build] != null) ? perFile.reduce((sum, times) => sum + times[build], 0) : null]),
                 );
 
-                return `    <tr><th scope="row">${escape(label)}</th>${buildsCell(total, true)}${perFile.map((times) => buildsCell(times)).join("")}</tr>`;
-            });
+                return { perFile, total };
+            };
+            const rows = cases
+                .map(({ label }) => {
+                    const { perFile, total } = timesOf(label);
+                    // the times of the case without a visitor, for the visitors suite
+                    const baseline = baselineTimes(suite, cases, label) == null ? null : timesOf(baselines[suite](label));
+
+                    return {
+                        time: total[reference],
+                        html: `    <tr><th scope="row">${caseLabel(label, cases.map((entry) => entry.label))}</th>${buildsCell(total, true, baseline?.total)}${perFile.map((times, index) => buildsCell(times, false, baseline?.perFile[index])).join("")}</tr>`,
+                    };
+                })
+                // the fastest total of the reference build first
+                .sort((a, b) => byTime(a.time, b.time))
+                .map(({ html }) => html);
 
             return `<h2>${escape(title)}</h2>
 <div class="table-wrapper">
@@ -210,7 +277,7 @@ Bench engine: ${reports[0].duration} ms per case${calls(reports[0])}, one proces
         ? measurements.reduce((total, { time }) => total + time, 0)
         : null;
 
-      return { totalTime, totalSize, html: `<tr><th class="minifier-cell" scope="row">${escape(label)} (${escape(variant)})</th>${largeCell(originalTotal, totalSize, totalTime).replace("<td ", '<td class="total-col" ')}${measurements.map(({ size, time }, index) => largeCell(files[index].size, size, time)).join("")}</tr>` };
+      return { totalTime, totalSize, html: `<tr><th class="minifier-cell" scope="row">${escape(label)}${Object.values(labels).includes(label) ? modeBadge(variant) : ""}</th>${largeCell(originalTotal, totalSize, totalTime).replace("<td ", '<td class="total-col" ')}${measurements.map(({ size, time }, index) => largeCell(files[index].size, size, time)).join("")}</tr>` };
     });
 
     // the total time, then the total size, from the smallest. the rows without a value stay last
@@ -257,6 +324,11 @@ export const apiStyle = `  .api-report h2 { font-size: 1.05rem; margin: 2rem 0 0
   .api-report .faster, .api-report .slower { font-size: 0.75rem; margin-left: 0.4rem; }
   .api-report .faster { color: #7ee787; }
   .api-report .slower { color: #f0883e; }
+  .api-report .added { color: #8b949e; }
+  .mode { border: 1px solid; border-radius: 999px; display: inline-block; font-size: 0.75em; font-weight: 600; margin-left: 0.4rem; padding: 0 0.5rem; white-space: nowrap; }
+  .mode-default { color: #8b949e; }
+  .mode-fast { color: #d29922; }
+  .mode-white-space { color: #3fb950; }
   .api-report .bar { background: #388bfd; border-radius: 2px; height: 4px; margin-top: 0.4rem; min-width: 1px; }
 `;
 

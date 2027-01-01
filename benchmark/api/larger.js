@@ -10,7 +10,7 @@
 //   npm run large -- --suites=                        no suite
 //
 // The minifiers: the three builds of the library (typescript, napi, wasm), with the default settings, in fast mode and
-// in white space mode (skipped and parsed), yuku-css and stacksjs/ts-css. The time is the median time of the minification of the css text, the size is the size of
+// in white space mode, yuku-css and stacksjs/ts-css. The time is the median time of the minification of the css text, the size is the size of
 // the result in bytes. The results are written to results/large-results.json, `npm run report` adds them to the "Large"
 // tab of results/benchmark.html.
 //
@@ -117,9 +117,6 @@ async function loadBuild(name) {
         default: run(),
         "fast mode": run({ mode: ParseMode.FAST }),
         "white space mode": run({ mode: ParseMode.WHITE_SPACE }),
-        "white space mode, parsed": run({
-            mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-        }),
     };
 }
 

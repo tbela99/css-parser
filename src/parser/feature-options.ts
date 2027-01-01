@@ -93,13 +93,7 @@ export function resolveFeatures(
 /**
  * the flags of {@link ParseMode}: a mode with another bit is not valid
  */
-const parseModeFlags: number =
-    ParseMode.WHITE_SPACE |
-    ParseMode.FAST |
-    ParseMode.DEFAULT |
-    ParseMode.PARSE_VALUES |
-    ParseMode.PARSE_PRELUDES_AND_SELECTORS |
-    ParseMode.PARSE_CUSTOM_PROPERTIES;
+const parseModeFlags: number = ParseMode.WHITE_SPACE | ParseMode.FAST | ParseMode.DEFAULT;
 
 /**
  * the settings of the skip modes (see {@link ParseMode.WHITE_SPACE}): the css is not validated nor minified, the colors
@@ -136,11 +130,18 @@ export function applySkipModeOptions(options: Omit<ParserSyncOptions, "visitor">
 }
 
 /**
- * true if a mode is a combination of the flags of {@link ParseMode}
+ * true if a mode is a combination of the modes of {@link ParseMode}: the bits of {@link ParseMode.WHITE_SPACE} are set
+ * together
  * @param mode
  */
 function isValidMode(mode: number): boolean {
-    return typeof mode === "number" && mode > 0 && (mode & ~parseModeFlags) === 0 && Number.isInteger(mode);
+    return (
+        typeof mode === "number" &&
+        Number.isInteger(mode) &&
+        mode > 0 &&
+        (mode & ~parseModeFlags) === 0 &&
+        ((mode & ParseMode.WHITE_SPACE) === 0 || (mode & ParseMode.WHITE_SPACE) === ParseMode.WHITE_SPACE)
+    );
 }
 
 /**
@@ -152,23 +153,12 @@ export function parseMode(options: Pick<ParserSyncOptions, "mode" | "fastMode"> 
     if (options?.mode != null) {
         const mode: number = options.mode;
 
-        // the flags are combined: DEFAULT wins over the other modes, FAST wins over the skip modes
+        // the modes are combined: DEFAULT wins over the other modes, FAST wins over WHITE_SPACE
         if (!isValidMode(mode) || mode & ParseMode.DEFAULT) {
             return ParseMode.DEFAULT;
         }
 
-        if (mode & ParseMode.FAST) {
-            return ParseMode.FAST;
-        }
-
-        // the parse flags apply to the skip modes only
-        return mode & ParseMode.WHITE_SPACE
-            ? mode &
-                  (ParseMode.WHITE_SPACE |
-                      ParseMode.PARSE_VALUES |
-                      ParseMode.PARSE_PRELUDES_AND_SELECTORS |
-                      ParseMode.PARSE_CUSTOM_PROPERTIES)
-            : ParseMode.DEFAULT;
+        return mode & ParseMode.FAST ? ParseMode.FAST : ParseMode.WHITE_SPACE;
     }
 
     return options?.fastMode ? ParseMode.FAST : ParseMode.DEFAULT;
@@ -176,9 +166,9 @@ export function parseMode(options: Pick<ParserSyncOptions, "mode" | "fastMode"> 
 
 /**
  * set {@link ParserSyncOptions.mode} when it or `fastMode` is set: the deprecated `fastMode` is replaced by the mode (the mode takes precedence when
- * both are set) and removed, a warning with the fix is returned. the flags of a mode are combined:
- * {@link ParseMode.DEFAULT} wins over the other modes, {@link ParseMode.FAST} wins over the skip modes. a mode that is
- * not a combination of the flags is reported and replaced by {@link ParseMode.DEFAULT}
+ * both are set) and removed, a warning with the fix is returned. the modes are combined:
+ * {@link ParseMode.DEFAULT} wins over the other modes, {@link ParseMode.FAST} wins over {@link ParseMode.WHITE_SPACE}. a
+ * mode that is not a combination of the modes is reported and replaced by {@link ParseMode.DEFAULT}
  * @param options
  * @returns the warnings
  */

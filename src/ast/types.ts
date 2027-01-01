@@ -47,8 +47,7 @@ export enum EnumAstNodeStatus {
 
     /**
      * the selector, the prelude or the value of the node is not parsed: it is the text of its source without the
-     * whitespace and the comments that are not significant, see {@link ParseMode.SKIP_VALUES} and
-     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}. the value of a raw declaration is a single literal token
+     * whitespace and the comments that are not significant, see {@link ParseMode.WHITE_SPACE}. the value of a raw declaration is a single literal token
      */
     Raw = 1 << 10,
 
@@ -1179,11 +1178,9 @@ export enum MergeRulesEnum {
 }
 
 /**
- * the mode of the parser, see {@link ParserOptions.mode}. the modes are exclusive: when the flags are combined,
- * {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
- * ({@link ParseMode.SKIP_VALUES}, {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, {@link ParseMode.WHITE_SPACE}).
- * {@link ParseMode.PARSE_VALUES} and {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS} parse what a skip mode skips, they
- * have no effect without a skip mode
+ * the mode of the parser, see {@link ParserOptions.mode}: {@link ParseMode.DEFAULT}, {@link ParseMode.FAST} or
+ * {@link ParseMode.WHITE_SPACE}. when the modes are combined, {@link ParseMode.DEFAULT} wins over the other modes and
+ * {@link ParseMode.FAST} wins over {@link ParseMode.WHITE_SPACE}
  *
  * ```ts
  * import {transformSync, ParseMode} from '@tbela99/css-parser';
@@ -1196,25 +1193,14 @@ export enum MergeRulesEnum {
  */
 export enum ParseMode {
     /**
-     * the declaration values are not parsed: a value is the text of its source without the whitespace and the comments
-     * that are not significant (a node with {@link EnumAstNodeStatus.Raw} and {@link EnumAstNodeStatus.Unvalidated}).
-     * they are parsed with {@link ParseMode.PARSE_VALUES} or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
-     * `convertColor` are `false`
-     */
-    SKIP_VALUES = 0x1,
-    /**
-     * the at-rule preludes and the selectors are not parsed, like the values of {@link ParseMode.SKIP_VALUES}.
-     * `@import` and `@charset` are not parsed either: only the whitespace and the balanced tokens are checked,
-     * `@charset` requires a single space and a double quoted string
-     */
-    SKIP_PRELUDES_AND_SELECTORS = 0x2,
-    /**
-     * the values, the at-rule preludes and the selectors are not parsed ({@link ParseMode.SKIP_VALUES} and
-     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments (they
-     * are kept with `removeComments: false`),
-     * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
-     * `false`. the values, the preludes and the selectors are parsed with {@link ParseMode.PARSE_VALUES} and
-     * {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS}
+     * the css is scanned without the tokenizer: the values, the at-rule preludes and the selectors are not parsed, the
+     * output is the css without the whitespace and the comments (they are kept with `removeComments: false`). the css is
+     * not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are `false`.
+     * the unparsed nodes have {@link EnumAstNodeStatus.Raw} and {@link EnumAstNodeStatus.Unvalidated}.
+     *
+     * a visitor parses what it visits: the values with a `Value` handler, the values, the selectors and the preludes
+     * with a token handler, `All` or a function visitor. the values of the custom properties are not parsed. the node
+     * handlers (`Declaration`, `Rule`, `AtRule`, ...) receive raw nodes, parsed on demand with `validateSyntax()`
      */
     WHITE_SPACE = 0x3,
     /**
@@ -1226,40 +1212,6 @@ export enum ParseMode {
      * the css is parsed, validated and minified as set by the other options
      */
     DEFAULT = 0x8,
-    /**
-     * the values are parsed in a skip mode ({@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES}): the css is
-     * scanned like {@link ParseMode.WHITE_SPACE}, the declarations are tokenized from their source and parsed. the css is
-     * still not validated nor minified, the declarations have {@link EnumAstNodeStatus.Unvalidated}. no effect without
-     * a skip mode. the values of the custom properties are not parsed, like css-tree: they are raw nodes, see
-     * {@link ParseMode.PARSE_CUSTOM_PROPERTIES}
-     *
-     * ```ts
-     * // the values are parsed, the selectors and the preludes are not
-     * const result = transformSync(css, {mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES});
-     * ```
-     */
-    PARSE_VALUES = 0x10,
-    /**
-     * the at-rule preludes and the selectors are parsed in a skip mode ({@link ParseMode.WHITE_SPACE},
-     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the css is scanned like {@link ParseMode.WHITE_SPACE}, the rules and
-     * the at-rules are tokenized from their source and parsed. the css is still not validated nor minified, the rules
-     * and the at-rules have {@link EnumAstNodeStatus.Unvalidated}. no effect without a skip mode. with
-     * {@link ParseMode.PARSE_VALUES}, the css is fully parsed
-     */
-    PARSE_PRELUDES_AND_SELECTORS = 0x20,
-    /**
-     * the values of the custom properties are parsed with {@link ParseMode.PARSE_VALUES}: without it, they are raw
-     * nodes (see {@link EnumAstNodeStatus.Raw}), like the values of a skip mode. no effect without
-     * {@link ParseMode.PARSE_VALUES}
-     *
-     * ```ts
-     * // the values are parsed, the custom properties included
-     * const result = transformSync(css, {
-     *     mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_CUSTOM_PROPERTIES,
-     * });
-     * ```
-     */
-    PARSE_CUSTOM_PROPERTIES = 0x40,
 }
 
 /**

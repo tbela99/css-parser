@@ -11,10 +11,11 @@ import { renderValue } from '../printer/render.js';
 import { EnumToken, EnumAstNodeStatus, ParseMode, Features, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, ColorType, WalkerEvent } from '../ast/types.js';
 import { minify, mergeRules } from '../ast/minify.js';
 import { resolveFeatures, parseMode, applySkipModeOptions } from './feature-options.js';
-import { parseRawInput, skipFlags, parseRawNode, rawString } from './utils/raw.js';
+import { parseRawInput, skipFlags, SKIP_VALUES, SKIP_PRELUDES_AND_SELECTORS, parseRawNode, dropIdenticalDeclaration, rawString } from './utils/raw.js';
 import { RAW_SELECTOR } from './utils/trim.js';
-import { dropIdenticalDeclaration, resetDeclarations, clearDeclarations, msStandards, msAliases, trackDeclaration, trackedDeclaration, startDeclarations } from './utils/duplicates.js';
+import { clearDeclarations, msStandards, msAliases, keptDeclarations, trackDeclaration, trackedDeclaration, resetDeclarations, startDeclarations } from './utils/duplicates.js';
 import { Tokenizer, createParseInfo } from './tokenize.js';
+import { validateOnDemand } from './declaration/list.js';
 import { ResponseType } from '../types.js';
 import { AstArena, TokenField } from '../ast/arena.js';
 import { AstArenaNode, ARENAID } from '../ast/arena-node.js';
@@ -1339,7 +1340,7 @@ function doParseSync(tokenizer, options = {}) {
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations = resolveFeatures(options);
-    // the skip modes: no validation, no minification. the values are parsed with ParseMode.PARSE_VALUES only
+    // the skip modes: no validation, no minification. a visitor parses what it visits, see skipFlags()
     if (parseMode(options) & ParseMode.WHITE_SPACE) {
         // the imports are not resolved: the preludes are not parsed
         if (options.resolveImport) {
@@ -1367,7 +1368,7 @@ function doParseSync(tokenizer, options = {}) {
     let errorStart = errors.length;
     let invalidStart = 0;
     // nested parses share the arena of the parent
-    const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === ParseMode.WHITE_SPACE)));
+    const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS))));
     // the comments that the raw strings keep when they are read
     if (options.skip) {
         arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
@@ -1440,10 +1441,12 @@ function doParseSync(tokenizer, options = {}) {
         // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
         if (options.skip && !tokenizer.isStreaming) {
             const start = tokenizer.position;
-            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === ParseMode.WHITE_SPACE
+            const end = tokenizer.streamLength;
+            // the line starts are recorded when they are read: the errors of the statements are located
+            tokenizer.finish();
+            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS)
                 ? null
                 : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
-            tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn;
         }
         // inlined: tokenizer.done()
@@ -2421,7 +2424,7 @@ async function doParse(iter, options = {}) {
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations = resolveFeatures(options);
-    // the skip modes: no validation, no minification. the values are parsed with ParseMode.PARSE_VALUES only
+    // the skip modes: no validation, no minification. a visitor parses what it visits, see skipFlags()
     if (parseMode(options) & ParseMode.WHITE_SPACE) {
         // the imports are not resolved: the preludes are not parsed
         if (options.resolveImport) {
@@ -2456,7 +2459,7 @@ async function doParse(iter, options = {}) {
         return Promise.reject(options.signal.reason);
     }
     // nested parses share the arena of the parent
-    const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === ParseMode.WHITE_SPACE)));
+    const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS))));
     // the comments that the raw strings keep when they are read
     if (options.skip) {
         arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
@@ -2536,10 +2539,12 @@ async function doParse(iter, options = {}) {
         // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
         if (options.skip && !tokenizer.isStreaming) {
             const start = tokenizer.position;
-            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === ParseMode.WHITE_SPACE
+            const end = tokenizer.streamLength;
+            // the line starts are recorded when they are read: the errors of the statements are located
+            tokenizer.finish();
+            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS)
                 ? null
                 : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
-            tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn;
         }
         // inlined: tokenizer.done()
@@ -3866,6 +3871,7 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
             // inlined: arena.appendChildren(context, node)
             appendNode(arena, context, node);
             if (arena.dataTypes[node] === EnumToken.DeclarationNodeType) {
+                // the identical declarations are dropped, see dropIdenticalDeclaration()
                 if (contextType === EnumToken.RuleNodeType) {
                     dropIdenticalDeclaration(arena, context, node);
                 }
@@ -3948,7 +3954,8 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
             else if (arena.dataTypes[node] === EnumToken.DeclarationNodeType) {
                 appendNode(arena, context, node);
                 if (contextType === EnumToken.RuleNodeType) {
-                    // the skip modes, the css is parsed (see ParseMode.PARSE_VALUES): the identical declarations only
+                    // the white space modes, the css is parsed (see ParseMode.WHITE_SPACE): the identical declarations
+                    // only
                     if (parseMode(options) & ParseMode.WHITE_SPACE) {
                         dropIdenticalDeclaration(arena, context, node);
                     }
@@ -4101,13 +4108,36 @@ function dropFastDuplicate(arena, rule, declaration, options) {
         return;
     }
     const previous = trackedDeclaration(key);
+    // the last valid declaration wins: the declarations are validated on demand (see validateOnDemand()), when a
+    // duplicate follows. a valid declaration drops the declarations of its name that precede it, an invalid one is
+    // kept: `color: red; color: foo` is kept, `color: red; color: foo; color: blue` is `color: blue`
     if (previous !== 0 && arena.parents[previous] === rule) {
+        // a valid !important declaration wins over the declarations that follow it
         if (arena.flags[previous] & EnumAstNodeStatus.ImportantDeclaration &&
-            !(arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration)) {
+            !(arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration) &&
+            validateOnDemand(arena, previous, lower, options)) {
             arena.detach(declaration);
             return;
         }
+        if (!validateOnDemand(arena, declaration, lower, options)) {
+            let kept = keptDeclarations.get(key);
+            if (kept === undefined) {
+                kept = [];
+                keptDeclarations.set(key, kept);
+            }
+            kept.push(declaration);
+            return;
+        }
         arena.detach(previous);
+        const kept = keptDeclarations.get(key);
+        if (kept !== undefined) {
+            for (const node of kept) {
+                if (arena.parents[node] === rule) {
+                    arena.detach(node);
+                }
+            }
+            keptDeclarations.delete(key);
+        }
     }
     trackDeclaration(key, declaration);
 }
@@ -5681,7 +5711,7 @@ function parseRawText(arena, node) {
     // not validated
     const parsedSettings = {
         ...settings,
-        mode: settings.mode | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+        mode: settings.mode,
         skip: 0,
     };
     let parsed = null;
@@ -5742,7 +5772,7 @@ function parseRawText(arena, node) {
         if (atRule) {
             arena.stringValue[node] = arena.stringValue[parsed];
         }
-        // like ParseMode.PARSE_VALUES: `!important` is a token of the value, written as it is in the source
+        // like the values of ParseMode.WHITE_SPACE that a visitor parses: `!important` is a token of the value, written as it is in the source
         arena.flags[node] =
             (arena.flags[node] & ~EnumAstNodeStatus.Raw) |
                 (arena.flags[parsed] & (EnumAstNodeStatus.ImportantDeclaration | EnumAstNodeStatus.SourceText));

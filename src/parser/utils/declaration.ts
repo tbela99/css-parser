@@ -904,7 +904,7 @@ export function unclosedToken(arena: AstArena, tokens: Token[]): Token {
 }
 
 /**
- * map the tokens of a value parsed in a skip mode (see {@link ParseMode.PARSE_VALUES}) in one pass: the functions and
+ * map the tokens of a value parsed in a skip mode (see {@link ParseMode.WHITE_SPACE}) in one pass: the functions and
  * the parentheses take their types and their arguments (`FunctionTokenDefType` is `FunctionTokenType`), the blocks are
  * wrapped values, `*` and `+` are operators. nothing else is done: the expressions are not built, the colors are not
  * checked, the values are not validated, the tokens are written as they are in the source. the whitespace around `*`,
@@ -1034,7 +1034,7 @@ export function parseDeclaration(
 
     let validate: boolean = !!options.validation;
 
-    // the skip modes (see ParseMode.PARSE_VALUES): the names are kept as they are written
+    // the skip modes (see ParseMode.WHITE_SPACE): the names are kept as they are written
     const rename: boolean = !(parseMode(options) & ParseMode.WHITE_SPACE);
 
     if (rename && renamedStandardProperties.has(nam)) {
@@ -1247,7 +1247,7 @@ export function parseDeclaration(
         }
     }
 
-    // the skip modes (see ParseMode.PARSE_VALUES): the tokens are written as they are in the source, the functions are
+    // the skip modes (see ParseMode.WHITE_SPACE): the tokens are written as they are in the source, the functions are
     // only mapped to their types, see mapValueTokens()
     const mapOnly: boolean = !rename && result == null && options.parseColor === false;
 
@@ -1519,7 +1519,7 @@ export function parseDeclaration(
 
                     i = index;
 
-                    // the skip modes: the expression is kept as it is written, it is not built (see ParseMode.PARSE_VALUES)
+                    // the skip modes: the expression is kept as it is written, it is not built (see ParseMode.WHITE_SPACE)
                     if (expression && (calcMalformed || rename)) {
                         // the expression is checked while its tokens are read
                         const expression: Token | null = calcMalformed

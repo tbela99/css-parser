@@ -305,7 +305,7 @@ result.errors.map((error) => error.message); // ['could not match syntax', 'unkn
 
 ### Parsing the raw nodes on demand
 
-The skip modes (`ParseMode.WHITE_SPACE`, `ParseMode.SKIP_VALUES`, `ParseMode.SKIP_PRELUDES_AND_SELECTORS`) do not parse
+`ParseMode.WHITE_SPACE` does not parse
 the values, the selectors or the preludes: these nodes have the flags `EnumAstNodeStatus.Raw` and
 `EnumAstNodeStatus.Unvalidated`, and a raw value is one `Literal` token, its text. `validateSyntax()` parses a raw node
 first with the sub-parsers, not the parser (no visitor runs): its tokens are created from its text, the `Raw` flag is removed, then the node is validated. The library never does it: only
@@ -361,8 +361,8 @@ const result = await transform(`.a { color: red; width: calc(1px + 2px) } @media
 });
 ```
 
-A raw node that `validateSyntax()` parses is written from its tokens, like the nodes of `ParseMode.PARSE_VALUES` and
-`ParseMode.PARSE_PRELUDES_AND_SELECTORS`.
+A raw node that `validateSyntax()` parses is written from its tokens, like the nodes that a visitor parses in
+`ParseMode.WHITE_SPACE`. A custom property is parsed too.
 
 ## User syntaxes
 

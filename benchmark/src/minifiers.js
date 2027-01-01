@@ -89,14 +89,6 @@ const fastSettings = { mode: ParseMode.FAST };
  */
 const whiteSpaceSettings = { mode: ParseMode.WHITE_SPACE };
 
-/**
- * the white space mode of css-parser with the selectors, the preludes and the values parsed
- * (`ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS`): nothing is validated or
- * minified. requires a version that supports the `PARSE_*` flags (2.8.0 or later)
- */
-const whiteSpaceParsedSettings = {
-    mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
-};
 
 const cleanCssInstance = new CleanCSS();
 const cssnanoProcessor = postcss([cssnano]);
@@ -163,28 +155,6 @@ export const minifiers = [
             }).code,
     },
     {
-        id: "css-parser-napi-wsp",
-        url: versions["css-parser-napi"].url,
-        label: `@tbela99/css-parser-napi (white space, parsed) - ${versions["css-parser-napi"].version}`,
-        title: `settings: ${JSON.stringify(whiteSpaceParsedSettings)}`,
-        minify: (css) =>
-            tbelaDevNApiTransform({
-                input: Buffer.from(css),
-                ...whiteSpaceParsedSettings,
-            }).code,
-    },
-    {
-        id: "css-parser-wasm-wsp",
-        url: versions["css-parser-wasm"].url,
-        label: `@tbela99/css-parser-wasm (white space, parsed) - ${versions["css-parser-wasm"].version}`,
-        title: `settings: ${JSON.stringify(whiteSpaceParsedSettings)}`,
-        minify: (css) =>
-            tbelaDevWasmTransform({
-                input: Buffer.from(css),
-                ...whiteSpaceParsedSettings,
-            }).code,
-    },
-    {
         id: "esbuild",
         url: versions.esbuild.url,
         label: `esbuild - ${versions.esbuild.version}`,
@@ -214,7 +184,7 @@ export const minifiers = [
     {
         id: "css-parser-dev-speed",
         url: versions["css-parser-dev"].url,
-        label: `@tbela99/css-parser-dev (fast) - ${versions["css-parser-dev"].version}`,
+        label: `@tbela99/css-parser-ts (fast) - ${versions["css-parser-dev"].version}`,
         title: `settings: ${JSON.stringify(fastSettings)}`,
         minify: (css) =>
             tbelaDevTransform({
@@ -225,7 +195,7 @@ export const minifiers = [
     {
         id: "css-parser-dev-ws",
         url: versions["css-parser-dev"].url,
-        label: `@tbela99/css-parser-dev (white space) - ${versions["css-parser-dev"].version}`,
+        label: `@tbela99/css-parser-ts (white space) - ${versions["css-parser-dev"].version}`,
         title: `settings: ${JSON.stringify(whiteSpaceSettings)}`,
         minify: (css) =>
             tbelaDevTransform({
@@ -234,20 +204,9 @@ export const minifiers = [
             }).code,
     },
     {
-        id: "css-parser-dev-wsp",
-        url: versions["css-parser-dev"].url,
-        label: `@tbela99/css-parser-dev (white space, parsed) - ${versions["css-parser-dev"].version}`,
-        title: `settings: ${JSON.stringify(whiteSpaceParsedSettings)}`,
-        minify: (css) =>
-            tbelaDevTransform({
-                input: Buffer.from(css),
-                ...whiteSpaceParsedSettings,
-            }).code,
-    },
-    {
         id: "css-parser-dev",
         url: versions["css-parser-dev"].url,
-        label: `@tbela99/css-parser-dev - ${versions["css-parser-dev"].version}`,
+        label: `@tbela99/css-parser-ts - ${versions["css-parser-dev"].version}`,
         minify: (css) => tbelaDevTransform({ input: Buffer.from(css) }).code,
     },
     {

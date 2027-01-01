@@ -24,11 +24,20 @@ import {
 } from "../ast/types.ts";
 import { mergeRules, minify } from "../ast/minify.ts";
 import { applySkipModeOptions, parseMode, resolveFeatures } from "./feature-options.ts";
-import { parseRawInput, parseRawNode, rawString, skipFlags, type RawStatementParser } from "./utils/raw.ts";
+import {
+    dropIdenticalDeclaration,
+    parseRawInput,
+    parseRawNode,
+    rawString,
+    SKIP_PRELUDES_AND_SELECTORS,
+    SKIP_VALUES,
+    skipFlags,
+    type RawStatementParser,
+} from "./utils/raw.ts";
 import { RAW_SELECTOR } from "./utils/trim.ts";
 import {
     clearDeclarations,
-    dropIdenticalDeclaration,
+    keptDeclarations,
     msAliases,
     msStandards,
     resetDeclarations,
@@ -37,6 +46,7 @@ import {
     trackedDeclaration,
 } from "./utils/duplicates.ts";
 import { createParseInfo, Tokenizer, TokenValueField } from "./tokenize.ts";
+import { validateOnDemand } from "./declaration/list.ts";
 import type { CssInput } from "./input.ts";
 import { ResponseType } from "../types.ts";
 import { type ArenaParseSettings, AstArena, TokenField } from "../ast/arena.ts";
@@ -1776,7 +1786,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations: ErrorDescription[] = resolveFeatures(options);
 
-    // the skip modes: no validation, no minification. the values are parsed with ParseMode.PARSE_VALUES only
+    // the skip modes: no validation, no minification. a visitor parses what it visits, see skipFlags()
     if (parseMode(options) & ParseMode.WHITE_SPACE) {
         // the imports are not resolved: the preludes are not parsed
         if ((options as ParserOptions).resolveImport) {
@@ -1810,7 +1820,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
 
     // nested parses share the arena of the parent
     const arena: AstArena =
-        options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === ParseMode.WHITE_SPACE)));
+        options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS))));
 
     // the comments that the raw strings keep when they are read
     if (options.skip) {
@@ -1906,21 +1916,23 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
         // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
         if (options.skip && !tokenizer.isStreaming) {
             const start: number = tokenizer.position;
+            const end: number = tokenizer.streamLength;
 
+            // the line starts are recorded when they are read: the errors of the statements are located
+            tokenizer.finish();
             inputStats.nodesCount += parseRawInput(
                 arena,
                 sourceIndex,
                 start,
-                tokenizer.streamLength,
+                end,
                 ast,
                 !!(options as RenderOptions).preserveLicense,
                 (options as RenderOptions).removeComments !== false,
                 options.skip,
-                options.skip === ParseMode.WHITE_SPACE
+                options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS)
                     ? null
                     : rawStatementParser(arena, tokenizer, sourceIndex, options as ParserOptions, errors, inputStats, invalidNodes, imports),
             );
-            tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn as number;
         }
 
@@ -3219,7 +3231,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations: ErrorDescription[] = resolveFeatures(options);
 
-    // the skip modes: no validation, no minification. the values are parsed with ParseMode.PARSE_VALUES only
+    // the skip modes: no validation, no minification. a visitor parses what it visits, see skipFlags()
     if (parseMode(options) & ParseMode.WHITE_SPACE) {
         // the imports are not resolved: the preludes are not parsed
         if ((options as ParserOptions).resolveImport) {
@@ -3263,7 +3275,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
 
     // nested parses share the arena of the parent
     const arena: AstArena =
-        options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === ParseMode.WHITE_SPACE)));
+        options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS))));
 
     // the comments that the raw strings keep when they are read
     if (options.skip) {
@@ -3373,21 +3385,23 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
         // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
         if (options.skip && !tokenizer.isStreaming) {
             const start: number = tokenizer.position;
+            const end: number = tokenizer.streamLength;
 
+            // the line starts are recorded when they are read: the errors of the statements are located
+            tokenizer.finish();
             inputStats.nodesCount += parseRawInput(
                 arena,
                 sourceIndex,
                 start,
-                tokenizer.streamLength,
+                end,
                 ast,
                 !!(options as RenderOptions).preserveLicense,
                 (options as RenderOptions).removeComments !== false,
                 options.skip,
-                options.skip === ParseMode.WHITE_SPACE
+                options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS)
                     ? null
                     : rawStatementParser(arena, tokenizer, sourceIndex, options as ParserOptions, errors, inputStats, invalidNodes, imports),
             );
-            tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn as number;
         }
 
@@ -5162,6 +5176,7 @@ function parseNode(
             appendNode(arena, context, node);
 
             if (arena.dataTypes[node] === EnumToken.DeclarationNodeType) {
+                // the identical declarations are dropped, see dropIdenticalDeclaration()
                 if (contextType === EnumToken.RuleNodeType) {
                     dropIdenticalDeclaration(arena, context, node);
                 }
@@ -5287,7 +5302,8 @@ function parseNode(
                 appendNode(arena, context, node);
 
                 if (contextType === EnumToken.RuleNodeType) {
-                    // the skip modes, the css is parsed (see ParseMode.PARSE_VALUES): the identical declarations only
+                    // the white space modes, the css is parsed (see ParseMode.WHITE_SPACE): the identical declarations
+                    // only
                     if (parseMode(options) & ParseMode.WHITE_SPACE) {
                         dropIdenticalDeclaration(arena, context, node);
                     } else {
@@ -5480,16 +5496,45 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
 
     const previous: AstNode = trackedDeclaration(key);
 
+    // the last valid declaration wins: the declarations are validated on demand (see validateOnDemand()), when a
+    // duplicate follows. a valid declaration drops the declarations of its name that precede it, an invalid one is
+    // kept: `color: red; color: foo` is kept, `color: red; color: foo; color: blue` is `color: blue`
     if (previous !== 0 && arena.parents[previous] === rule) {
+        // a valid !important declaration wins over the declarations that follow it
         if (
             arena.flags[previous] & EnumAstNodeStatus.ImportantDeclaration &&
-            !(arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration)
+            !(arena.flags[declaration] & EnumAstNodeStatus.ImportantDeclaration) &&
+            validateOnDemand(arena, previous, lower, options)
         ) {
             arena.detach(declaration);
             return;
         }
 
+        if (!validateOnDemand(arena, declaration, lower, options)) {
+            let kept: AstNode[] | undefined = keptDeclarations.get(key);
+
+            if (kept === undefined) {
+                kept = [];
+                keptDeclarations.set(key, kept);
+            }
+
+            kept.push(declaration);
+            return;
+        }
+
         arena.detach(previous);
+
+        const kept: AstNode[] | undefined = keptDeclarations.get(key);
+
+        if (kept !== undefined) {
+            for (const node of kept) {
+                if (arena.parents[node] === rule) {
+                    arena.detach(node);
+                }
+            }
+
+            keptDeclarations.delete(key);
+        }
     }
 
     trackDeclaration(key, declaration);
@@ -7779,7 +7824,7 @@ export function parseRawText(arena: AstArena, node: AstNode): boolean {
     // not validated
     const parsedSettings: ArenaParseSettings = {
         ...settings,
-        mode: settings.mode | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+        mode: settings.mode,
         skip: 0,
     };
     let parsed: AstNode | null = null;
@@ -7856,7 +7901,7 @@ export function parseRawText(arena: AstArena, node: AstNode): boolean {
             arena.stringValue[node] = arena.stringValue[parsed];
         }
 
-        // like ParseMode.PARSE_VALUES: `!important` is a token of the value, written as it is in the source
+        // like the values of ParseMode.WHITE_SPACE that a visitor parses: `!important` is a token of the value, written as it is in the source
         arena.flags[node] =
             (arena.flags[node] & ~EnumAstNodeStatus.Raw) |
             (arena.flags[parsed] & (EnumAstNodeStatus.ImportantDeclaration | EnumAstNodeStatus.SourceText));

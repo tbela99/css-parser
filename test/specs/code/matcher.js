@@ -729,7 +729,7 @@ print`).valid).equals(true);
                 expect(validateSyntax(arena, width).valid).equals(true);
                 expect(arena.flags[width] & EnumAstNodeStatus.Raw).equals(0);
                 expect(arena.flags[width] & EnumAstNodeStatus.Validated).not.equals(0);
-                // like ParseMode.PARSE_VALUES: `!important` is a token, written as it is in the source
+                // like the values that a visitor parses in ParseMode.WHITE_SPACE: `!important` is a token, written as it is in the source
                 expect(arena.tokens(width).map((token) => arena.getType(token))).deep.equals([
                     EnumToken.MathFunctionTokenType,
                     EnumToken.ImportantTokenType,
