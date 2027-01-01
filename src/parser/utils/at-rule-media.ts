@@ -1,6 +1,7 @@
+import { parseMode } from "../feature-options.ts";
 import type { ErrorDescription, ParserOptions, Token } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
-import { EnumToken, Features } from "../../ast/types.ts";
+import { EnumToken, Features, ParseMode } from "../../ast/types.ts";
 import { buildExpression, evaluate } from "../../ast/math/expression.ts";
 import { gcd } from "../../ast/math/math.ts";
 import { mediaTypes, mFGT, mFLT, tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
@@ -764,7 +765,12 @@ export function parseMediaqueryList(
                             }
 
                             // inlined: arena.typeOf(stack.at(-1))
-                            if (arena.dataTypes[stack.at(-1) as number] === EnumToken.ColonTokenType) {
+                            // the skip modes (see ParseMode.PARSE_PRELUDES_AND_SELECTORS): the prelude is kept as it is
+                            // written
+                            if (
+                                arena.dataTypes[stack.at(-1) as number] === EnumToken.ColonTokenType &&
+                                !(parseMode(options) & ParseMode.WHITE_SPACE)
+                            ) {
                                 if (name.startsWith("min-")) {
                                     // inlined: arena.setStr(filteredNames[0], name.substring(4))
                                     arena.stringValue[filteredNames[0]] = arena.internString(name.substring(4));

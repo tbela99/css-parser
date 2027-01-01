@@ -30,8 +30,7 @@ It follows [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/), validates 
   lowered for the browsers that do not support them yet. The transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
   remove them.
-- **Built for tooling**: Zero
-  dependencies, ESM, with TypeScript types.
+- **Built for tooling**: no runtime dependencies, ESM and TypeScript types.
 
 ## Parsing modes
 
@@ -41,7 +40,7 @@ The `mode` option trades the size of the output for speed. tailwind.css (2,380,4
 |------|--------|-----:|-----:|
 | `ParseMode.DEFAULT` | validated with `validation: true` and minified: the smallest output | 179.7 ms | 1,623,595 bytes |
 | `ParseMode.FAST` | the inexpensive minifications only: the AST is not minified, the rules are not merged | 93.6 ms (1.9x) | 1,750,957 bytes |
-| `ParseMode.WHITE_SPACE` | the comments and the whitespace removed: the selectors, the preludes and the values are not parsed, nothing is minified | 15.1 ms (12x) | 1,974,837 bytes |
+| `ParseMode.WHITE_SPACE` | the comments and the whitespace are removed: the selectors, the preludes and the values are not parsed, nothing is minified | 15.1 ms (12x) | 1,974,837 bytes |
 
 ```ts
 import {transformSync, ParseMode} from '@tbela99/css-parser';
@@ -66,8 +65,8 @@ median time of `transformSync()` (Apple M2, Node.js 27):
 
 The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.1%. `ParseMode.FAST` halves
 the time, with a smaller reduction: 0.8% on `larger.css.txt` and 11.6% on `full.css.txt`. `ParseMode.WHITE_SPACE` is 13
-to 17 times faster than the default settings: it removes the whitespace and the comments only, 9.0% of `full.css.txt`
-(`larger.css.txt` is already minified).
+to 17 times faster than the default settings: it removes the whitespace and the comments only, and shrinks
+`full.css.txt` by 9.0% (`larger.css.txt` is already minified).
 
 For large files, prefer the N-API build and pass the CSS as UTF-8 bytes (tokenized without copy or decoding). In the
 N-API and WebAssembly builds, call `result.arena.dispose()` once the result is read: the Rust memory is released at
@@ -84,7 +83,7 @@ once instead of when the garbage collector runs. See
   [Parsing modes](#parsing-modes)
 - **Syntax matcher**: `matchSyntax()`, `isType()`, `matchDeclaration()`, `matchSelector()` and `matchAtRule()` test
   values, declarations, selectors and at-rules against the CSS syntaxes, `Features.TRACE_VALIDATION` traces the
-  syntaxes that matched each declaration, `validateSyntax()` validates again a declaration, a rule or an at-rule that
+  syntaxes that matched each declaration, `validateSyntax()` revalidates a declaration, a rule or an at-rule that
   a visitor changed, and `addUserSyntax()` and `defineMediaFeature()` augment the syntaxes and the media features with
   your own, see [Syntax Matcher](./syntax.md)
 - **Minification**: math functions (`calc()`, `clamp()`, `min()`...), 77 shorthands, transform functions, colors,

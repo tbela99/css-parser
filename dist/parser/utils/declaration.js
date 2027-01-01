@@ -5,7 +5,8 @@
 	Version: 2.8.0
 	License: MIT
  */
-import { EnumToken, EnumAstNodeStatus, ColorType } from '../../ast/types.js';
+import { parseMode } from '../feature-options.js';
+import { EnumToken, EnumAstNodeStatus, ColorType, ParseMode } from '../../ast/types.js';
 import { TokenField } from '../../ast/arena.js';
 import { isSubstitutionType, isFunctionDefType, COLORS_NAMES, nonStandardColors, systemColors, deprecatedSystemColors, tokensfuncDefMap, tokensMap, trimTokenSpace, isFunctionType } from '../../syntax/constants.js';
 import { getColorStatus, renamedStandardProperties, renamedPrefixedProperties, findUnknownUnit, isColorName, parseColor, isHexColor, isColor, isValidColor, isWhiteSpace } from '../../syntax/syntax.js';
@@ -671,10 +672,18 @@ function unclosedToken(arena, tokens) {
     return open.length > 0 ? open[open.length - 1] : 0;
 }
 /**
- * parse a declaration and validate its value
+ * parse a declaration and validate its value. the statement is `tokens[first]` to `tokens[last - 1]`: the array is not
+ * changed, the value is copied
+ * @param arena
+ * @param tokens
+ * @param parent
+ * @param options
+ * @param errors
+ * @param first the index of the name
+ * @param last the index after the last token of the statement
  */
-function parseDeclaration(arena, tokens, parent, options, errors) {
-    const name = tokens.shift();
+function parseDeclaration(arena, tokens, parent, options, errors, first = 0, last = tokens.length) {
+    const name = tokens[first];
     let i;
     if (arena.dataTypes[name] == EnumToken.IdenTokenType) {
         // force lower case
@@ -697,12 +706,14 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     let malformedValue = false;
     let hasImportantFlag = false;
     let validate = !!options.validation;
-    if (renamedStandardProperties.has(nam)) {
+    // the skip modes (see ParseMode.PARSE_VALUES): the names are kept as they are written
+    const rename = !(parseMode(options) & ParseMode.WHITE_SPACE);
+    if (rename && renamedStandardProperties.has(nam)) {
         nam = renamedStandardProperties.get(nam);
         // inlined: arena.setStr(name, nam)
         arena.stringValue[name] = arena.internString(nam);
     }
-    for (i = 0; i < tokens.length; i++) {
+    for (i = first + 1; i < last; i++) {
         const token = tokens[i];
         if (arena.dataTypes[token] === EnumToken.WhitespaceTokenType ||
             arena.dataTypes[token] === EnumToken.CommentTokenType ||
@@ -715,7 +726,10 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     // inlined: arena.typeOf(name)
     (arena.dataTypes[name] !== EnumToken.IdenTokenType &&
         arena.dataTypes[name] !== EnumToken.DashedIdenTokenType) ||
+        i >= last ||
         arena.dataTypes[tokens[i]] !== EnumToken.ColonTokenType) {
+        // the tokens after the name: a copy, the statement is not a declaration
+        tokens = tokens.slice(first + 1, last);
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
@@ -743,7 +757,7 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     }
     // value tokens, without the leading and trailing whitespace: a single copy
     let start = i + 1;
-    let end = tokens.length;
+    let end = last;
     while (start < end && arena.dataTypes[tokens[start]] === EnumToken.WhitespaceTokenType) {
         start++;
     }
@@ -760,7 +774,8 @@ function parseDeclaration(arena, tokens, parent, options, errors) {
     // a duplicate. with the validation, the renamed value matches the syntax of the standard property
     const prefixed = 
     // `-m`: the custom properties are not read
-    nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
+    rename &&
+        nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
         ? renamedPrefixedProperties.get(nam)
         : undefined;
     if (prefixed !== undefined &&

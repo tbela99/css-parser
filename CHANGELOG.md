@@ -2,7 +2,7 @@
 
 # v2.8.0
 
-This release adds thirteen features and fixes 10 bugs. new features include a syntax matcher allows users to extend supported syntaxes and media features at runtime, strict mode to reject malformed tokens instead of recovering them and validation of files retrieved using fetch().
+This release adds 13 features and fixes 10 bugs. New features include a syntax matcher that lets users extend the supported syntaxes and media features at runtime, a strict mode that rejects malformed tokens instead of recovering them, and the validation of files retrieved with fetch().
 
 ## Feature
 
@@ -56,7 +56,16 @@ This release adds thirteen features and fixes 10 bugs. new features include a sy
   parsed: the comments are removed (kept with `removeComments: false`), the whitespace is trimmed, the tokens are not optimized, nothing is validated or
   minified (`render()` included: `minify`, `minifyValues` and `convertColor` are `false`). the values are parsed with a visitor or css modules, `resolveImport` is not
   supported. `@charset` requires a single space and a double quoted string. the unparsed nodes have `EnumAstNodeStatus.Raw`
+- [x] `ParseMode.PARSE_VALUES` and `ParseMode.PARSE_PRELUDES_AND_SELECTORS` parse the values, or the selectors and the
+  at-rule preludes, in `ParseMode.WHITE_SPACE`: still no validation or minification, the property names and the
+  media features are kept as they are written
+- [x] `ParseMode.WHITE_SPACE` drops the identical declarations of a rule, and converts the colors of the parsed values
+  with `convertColor`
+- [x] `parseDeclarations()` parses the declarations without the parser, with the mode of the arena
+  (`arena.parseSettings`): raw declarations in a skip mode. the other internal parses follow the same mode
 - [x] the playground uses shareable urls
+- [x] the benchmarks measure `ParseMode.WHITE_SPACE`, with and without the values parsed: the minifiers, the large
+  files, `parseSync()`, the walkers and the visitors. the large files include yuku-css
 
 ## Bug Fixes
 

@@ -23,12 +23,22 @@ import {
     WalkerEvent,
 } from "../ast/types.ts";
 import { mergeRules, minify } from "../ast/minify.ts";
-import { parseMode, resolveFeatures, skipModeOptions } from "./feature-options.ts";
+import { applySkipModeOptions, parseMode, resolveFeatures } from "./feature-options.ts";
 import { parseRawInput, parseRawNode, skipFlags } from "./utils/raw.ts";
+import {
+    clearDeclarations,
+    dropIdenticalDeclaration,
+    msAliases,
+    msStandards,
+    resetDeclarations,
+    startDeclarations,
+    trackDeclaration,
+    trackedDeclaration,
+} from "./utils/duplicates.ts";
 import { createParseInfo, Tokenizer, TokenValueField } from "./tokenize.ts";
 import type { CssInput } from "./input.ts";
 import { ResponseType } from "../types.ts";
-import { AstArena, TokenField } from "../ast/arena.ts";
+import { type ArenaParseSettings, AstArena, TokenField } from "../ast/arena.ts";
 import { ARENAID, AstArenaNode } from "../ast/arena-node.ts";
 import type {
     AstAtRule,
@@ -298,6 +308,20 @@ function isImportPosition(arena: AstArena, context: AstNode, inputStart: AstNode
 }
 
 /**
+ * record the settings of a parse in its arena, see {@link parseDeclarations}
+ * @param arena
+ * @param options the resolved options of the parse
+ */
+function recordParseSettings(arena: AstArena, options: ParserOptions): void {
+    arena.parseSettings = {
+        mode: parseMode(options),
+        skip: options.skip ?? 0,
+        parseColor: options.parseColor !== false,
+        features: options.features ?? Features.DEFAULT,
+    };
+}
+
+/**
  * allocate a comment node from a comment token
  * @param arena
  * @param token
@@ -479,17 +503,23 @@ function allocateWhitespace(arena: AstArena, sourceIndex: number, start: number,
  * @param arena
  * @param tokens the tokens of the statement
  * @param context
+ * @param index the index of the first token of the statement
+ * @param end the index after the last token of the statement
  */
-function isCustomPropertyStatement(arena: AstArena, tokens: Token[], context: AstNode): boolean {
+function isCustomPropertyStatement(
+    arena: AstArena,
+    tokens: Token[],
+    context: AstNode,
+    index: number = 0,
+    end: number = tokens.length,
+): boolean {
     if (arena.dataTypes[context] === EnumToken.StyleSheetNodeType) {
         return false;
     }
 
-    let index: number = 0;
-
     const skip = (): void => {
         while (
-            index < tokens.length &&
+            index < end &&
             (arena.dataTypes[tokens[index]] === EnumToken.WhitespaceTokenType ||
                 arena.dataTypes[tokens[index]] === EnumToken.CommentTokenType)
         ) {
@@ -499,14 +529,14 @@ function isCustomPropertyStatement(arena: AstArena, tokens: Token[], context: As
 
     skip();
 
-    if (index >= tokens.length || arena.dataTypes[tokens[index]] !== EnumToken.DashedIdenTokenType) {
+    if (index >= end || arena.dataTypes[tokens[index]] !== EnumToken.DashedIdenTokenType) {
         return false;
     }
 
     index++;
     skip();
 
-    return index < tokens.length && arena.dataTypes[tokens[index]] === EnumToken.ColonTokenType;
+    return index < end && arena.dataTypes[tokens[index]] === EnumToken.ColonTokenType;
 }
 
 /**
@@ -1475,6 +1505,22 @@ function dropInputImports(
 }
 
 /**
+ * the default values of the options of the parser, see {@link doParseSync}
+ */
+const parserDefaults: Readonly<ParserSyncOptions> = Object.freeze({
+    src: "",
+    sourcemap: false,
+    minify: true,
+    pass: 1,
+    features: Features.DEFAULT,
+    parseColor: true,
+    resolveUrls: false,
+    setParent: true,
+    validation: false,
+    lenient: true,
+});
+
+/**
  * Parse css string
  * @param tokenizer
  * @param options
@@ -1484,16 +1530,7 @@ function dropInputImports(
  */
 export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {}): ParseResult {
     options = {
-        src: "",
-        sourcemap: false,
-        minify: true,
-        pass: 1,
-        features: Features.DEFAULT,
-        parseColor: true,
-        resolveUrls: false,
-        setParent: true,
-        validation: false,
-        lenient: true,
+        ...parserDefaults,
         ...(parseMode(options) === ParseMode.FAST ? fastModeOptions : null),
         ...options,
     };
@@ -1512,7 +1549,7 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
             });
         }
 
-        Object.assign(options, skipModeOptions);
+        applySkipModeOptions(options);
         options.skip = skipFlags(parseMode(options), options);
     }
     // the validation trace, see Features.TRACE_VALIDATION
@@ -1542,6 +1579,8 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
     if (options.skip) {
         arena.setRawComments(!!(options as RenderOptions).preserveLicense, (options as RenderOptions).removeComments !== false);
     }
+
+    recordParseSettings(arena, options);
 
     let ast: AstStyleSheet = arena.current === 1 ? arena.root : arena.createStyleSheet();
 
@@ -2951,7 +2990,7 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
             });
         }
 
-        Object.assign(options, skipModeOptions);
+        applySkipModeOptions(options);
         options.skip = skipFlags(parseMode(options), options);
     }
     // the validation trace, see Features.TRACE_VALIDATION
@@ -2991,6 +3030,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     if (options.skip) {
         arena.setRawComments(!!(options as RenderOptions).preserveLicense, (options as RenderOptions).removeComments !== false);
     }
+
+    recordParseSettings(arena, options);
 
     let ast: AstStyleSheet = arena.current === 1 ? arena.root : arena.createStyleSheet();
 
@@ -4879,7 +4920,15 @@ function parseNode(
             // inlined: arena.appendChildren(context, node)
             appendNode(arena, context, node);
 
-            return arena.dataTypes[node] === EnumToken.DeclarationNodeType ? null : node;
+            if (arena.dataTypes[node] === EnumToken.DeclarationNodeType) {
+                if (contextType === EnumToken.RuleNodeType) {
+                    dropIdenticalDeclaration(arena, context, node);
+                }
+
+                return null;
+            }
+
+            return node;
         }
     }
 
@@ -4953,7 +5002,7 @@ function parseNode(
 
             return node;
         } else {
-            const node: AstNode = parseDeclaration(arena, tokens, context, options, errors) as AstNode;
+            const node: AstNode = parseDeclaration(arena, tokens, context, options, errors, 0, tokens.length) as AstNode;
 
             if (node != null) {
                 extendLocation(arena, node, statementEnd);
@@ -4985,7 +5034,12 @@ function parseNode(
                 appendNode(arena, context, node);
 
                 if (contextType === EnumToken.RuleNodeType) {
-                    dropFastDuplicate(arena, context, node, options);
+                    // the skip modes, the css is parsed (see ParseMode.PARSE_VALUES): the identical declarations only
+                    if (parseMode(options) & ParseMode.WHITE_SPACE) {
+                        dropIdenticalDeclaration(arena, context, node);
+                    } else {
+                        dropFastDuplicate(arena, context, node, options);
+                    }
                 }
             } else if (node != null) {
                 // a statement that is not a declaration: `color red`, `: red`. kept as a raw node until the invalid
@@ -5019,57 +5073,6 @@ function parseNode(
     }
 
     return null;
-}
-
-/**
- * the declarations of the rule being parsed, by lowercase name id: see {@link dropFastDuplicate}. an entry is set when
- * its generation is the current one: the declarations are forgotten without clearing the arrays
- */
-let fastDeclarationNodes: Int32Array = new Int32Array(1024);
-/**
- * the generation of the rule that declared each property, by string id of the property
- */
-let fastDeclarationGenerations: Uint32Array = new Uint32Array(1024);
-/**
- * the generation of the rule being parsed: the tracked declarations are forgotten when it is incremented
- */
-let fastGeneration: number = 1;
-/**
- * the `-ms-` aliases of the rule being parsed that are not renamed, by lowercase id of the standard property
- */
-const msAliases: Map<number, AstNode[]> = new Map();
-/**
- * the standard properties of the rule being parsed that have `-ms-` aliases, by lowercase id
- */
-const msStandards: Set<number> = new Set();
-/**
- * the arena of the rule that has tracked declarations, null when no declaration is tracked
- */
-let fastDeclarationsArena: AstArena | null = null;
-/**
- * the rule that has tracked declarations, 0 when no declaration is tracked
- */
-let fastDeclarationsRule: AstNode = 0;
-
-/**
- * forget the tracked declarations
- */
-function clearFastDeclarations(): void {
-    if (++fastGeneration === 0xffffffff) {
-        fastDeclarationGenerations.fill(0);
-        fastGeneration = 1;
-    }
-
-    // clearing a map that has entries allocates its table again
-    if (msAliases.size > 0) {
-        msAliases.clear();
-    }
-
-    if (msStandards.size > 0) {
-        msStandards.clear();
-    }
-
-    fastDeclarationsArena = null;
 }
 
 /**
@@ -5128,16 +5131,7 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
     }
 
     // the first child of the rule, or a nested rule precedes the declaration: the names are tracked again
-    if (
-        fastDeclarationsArena !== null &&
-        (fastDeclarationsArena !== arena ||
-            fastDeclarationsRule !== rule ||
-            arena.previousSibling[declaration] === 0 ||
-            (arena.dataTypes[arena.previousSibling[declaration]] !== EnumToken.DeclarationNodeType &&
-                arena.dataTypes[arena.previousSibling[declaration]] !== EnumToken.CommentNodeType))
-    ) {
-        clearFastDeclarations();
-    }
+    resetDeclarations(arena, rule, declaration);
 
     // the name of most of the declarations is not read
     const special: boolean = arena.stringFlag(
@@ -5159,13 +5153,12 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
     }
 
     if (lower === "all") {
-        clearFastDeclarations();
+        clearDeclarations();
         return;
     }
 
     // a name is tracked below
-    fastDeclarationsArena = arena;
-    fastDeclarationsRule = rule;
+    startDeclarations(arena, rule);
 
     // a `-ms-` alias that is not renamed
     const alias: [string, Map<string, string>] | undefined = special ? renamedPrefixedProperties.get(lower) : undefined;
@@ -5232,10 +5225,7 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
         return;
     }
 
-    const previous: AstNode =
-        key < fastDeclarationGenerations.length && fastDeclarationGenerations[key] === fastGeneration
-            ? fastDeclarationNodes[key]
-            : 0;
+    const previous: AstNode = trackedDeclaration(key);
 
     if (previous !== 0 && arena.parents[previous] === rule) {
         if (
@@ -5249,19 +5239,7 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
         arena.detach(previous);
     }
 
-    if (key >= fastDeclarationNodes.length) {
-        const length: number = Math.max(key + 1, fastDeclarationNodes.length * 2);
-        const nodes: Int32Array = new Int32Array(length);
-        const generations: Uint32Array = new Uint32Array(length);
-
-        nodes.set(fastDeclarationNodes);
-        generations.set(fastDeclarationGenerations);
-        fastDeclarationNodes = nodes;
-        fastDeclarationGenerations = generations;
-    }
-
-    fastDeclarationNodes[key] = declaration;
-    fastDeclarationGenerations[key] = fastGeneration;
+    trackDeclaration(key, declaration);
 }
 
 /**
@@ -7081,43 +7059,273 @@ export function parseDeclarations(first: AstArena | string, second?: AstArena | 
         AstArena | undefined,
         string,
     ];
-    const stream: string = `.x{${declaration}}`;
+
+    return parseDeclarationList(arena ?? new AstArena(), declaration);
+}
+
+/**
+ * parse the declarations of a string without the parser: the tokens of the string (see {@link allocateStringTokens})
+ * are split into statements at `;` (outside of the parentheses, the functions and the blocks of the custom property
+ * values), each statement is parsed by {@link parseStatement} (`parseDeclaration()`) in a detached rule: only the
+ * declarations and the comments are kept, the other statements are skipped, the nested rules and the at-rules with
+ * their block. the invalid declarations are dropped like the parser drops them, see
+ * {@link dropInvalidNodes}
+ * @param arena
+ * @param declaration the declarations, without the braces of a rule
+ */
+function parseDeclarationList(arena: AstArena, declaration: string): ParsedDeclarations {
     const source: SourceFile = new SourceFile("", [], "");
-    const result = doParseSync(new Tokenizer(createParseInfo(stream as CssInput, source)), {
+    const tokenizer: Tokenizer = new Tokenizer(createParseInfo(declaration as CssInput, source));
+    // the mode of the parse that allocated the arena: the values are not parsed in a skip mode
+    const settings: ArenaParseSettings = arena.parseSettings;
+    const options: ParserOptions = {
+        ...parserDefaults,
         setParent: false,
         minify: false,
-        validation: false,
+        mode: settings.mode,
+        skip: settings.skip,
+        parseColor: settings.parseColor,
+        features: settings.features,
         arena,
         source,
         sourcesMap: new Map([[source.id, source]]),
-    });
+    } as ParserOptions;
+    const sourceIndex: number = arena.sourceIndex(tokenizer.sourceId);
 
-    const rule: AstNode = result.arena.firstChild[result.ast];
+    // the source maps and the text of the nodes, see doParseSync()
+    arena.sourceFiles.set(tokenizer.sourceId, tokenizer.sourceFile);
+    arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
+
+    // not patched: the end of the input closes the blocks that are open, see parseStatement()
+    const all: Token[] = allocateStringTokens(arena, tokenizer, sourceIndex, true);
+    const dataTypes: Uint8Array = arena.dataTypes;
+    // the parent of the statements: detached, it is recycled
+    const rule: AstNode = arena.createRule(EnumToken.RuleNodeType, "", null, null, null);
+    const errors: ErrorDescription[] = [];
+    const stats: ParseResultStats = createStats("");
+    const invalidNodes: AstNode[] = [];
+    // the open parentheses and functions, the blocks opened in them, the blocks of a custom property value
+    let parensMatch: number = 0;
+    let parensBlockMatch: number = 0;
+    let valueBlockMatch: number = 0;
+    // the first token of the statement
+    let start: number = 0;
+
+    for (let i: number = 0; i < all.length; i++) {
+        const itemType: EnumToken = dataTypes[all[i]];
+
+        // the bad token is malformed: it is removed with the invalid nodes
+        if (isBadToken(itemType)) {
+            arena.flags[all[i]] |= EnumAstNodeStatus.Malformed;
+            invalidNodes.push(all[i]);
+            continue;
+        }
+
+        let valueBlock: boolean = false;
+
+        if (itemType === EnumToken.StartParensTokenType || isFunctionDefType(itemType)) {
+            parensMatch++;
+        } else if (itemType === EnumToken.EndParensTokenType && parensMatch > 0 && --parensMatch === 0) {
+            parensBlockMatch = 0;
+        }
+
+        if (parensMatch > 0 && itemType === EnumToken.BlockStartTokenType) {
+            parensBlockMatch++;
+            valueBlock = true;
+        } else if (parensMatch > 0 && parensBlockMatch > 0 && itemType === EnumToken.BlockEndTokenType) {
+            parensBlockMatch--;
+            valueBlock = true;
+        } else if (
+            itemType === EnumToken.BlockStartTokenType &&
+            (valueBlockMatch > 0 || isCustomPropertyStatement(arena, all, rule, start, i))
+        ) {
+            // the value of a custom property may contain blocks: `--a: {b: c}` is a declaration
+            valueBlockMatch++;
+            valueBlock = true;
+        } else if (valueBlockMatch > 0 && itemType === EnumToken.BlockEndTokenType) {
+            valueBlockMatch--;
+            valueBlock = true;
+        }
+
+        // the end of the input ends the statement: the blocks that are open are closed
+        if (itemType !== EnumToken.EOFTokenType && (parensMatch !== 0 || valueBlockMatch !== 0 || valueBlock)) {
+            continue;
+        }
+
+        if (itemType === EnumToken.SemiColonTokenType || itemType === EnumToken.EOFTokenType) {
+            // the whitespace before `;` is not significant, see doParseSync()
+            let end: number = i;
+
+            while (end > start && dataTypes[all[end - 1]] === EnumToken.WhitespaceTokenType) {
+                arena.recycle(all[--end]);
+            }
+
+            parseStatement(arena, all, start, end, all[i], rule, options, errors, invalidNodes, stats);
+            start = i + 1;
+        } else if (itemType === EnumToken.BlockStartTokenType || itemType === EnumToken.BlockEndTokenType) {
+            // a nested rule or an at-rule is skipped with its block, a `}` that closes no block is dropped
+            for (let depth: number = itemType === EnumToken.BlockStartTokenType ? 1 : 0; depth > 0 && i + 1 < all.length; ) {
+                const type: EnumToken = dataTypes[all[++i]];
+
+                if (type === EnumToken.BlockStartTokenType) {
+                    depth++;
+                } else if (type === EnumToken.BlockEndTokenType || type === EnumToken.EOFTokenType) {
+                    depth -= type === EnumToken.EOFTokenType ? depth : 1;
+                }
+            }
+
+            start = i + 1;
+        }
+    }
+
+    dropInvalidNodes(arena, invalidNodes, options, { root: stats, starts: [0], stats: [stats] });
+
     const nodes: Array<AstDeclaration | AstComment> = [];
 
-    for (let node: AstNode = rule === 0 ? 0 : result.arena.firstChild[rule]; node !== 0; ) {
-        const next: AstNode = result.arena.nextSibling[node];
+    for (let node: AstNode = arena.firstChild[rule]; node !== 0; ) {
+        const next: AstNode = arena.nextSibling[node];
+
+        arena.detach(node);
 
         if (
-            result.arena.dataTypes[node] === EnumToken.DeclarationNodeType ||
-            result.arena.dataTypes[node] === EnumToken.CommentNodeType
+            arena.dataTypes[node] === EnumToken.DeclarationNodeType ||
+            arena.dataTypes[node] === EnumToken.CommentNodeType
         ) {
-            result.arena.detach(node);
             nodes.push(node);
         }
 
         node = next;
     }
 
-    return { arena: result.arena, nodes };
+    arena.recycle(rule);
+
+    return { arena, nodes };
+}
+
+/**
+ * parse a statement of {@link parseDeclarations}: `tokens[start]` to `tokens[end - 1]`. the leading comments are
+ * appended to the rule, a declaration is appended to the rule, the other statements are skipped. the end of the input
+ * closes the blocks that are open, see parseNode()
+ * @param arena
+ * @param tokens
+ * @param start
+ * @param end
+ * @param delimiter the `;` or the end of the input
+ * @param rule
+ * @param options
+ * @param errors
+ * @param invalidNodes
+ * @param stats
+ */
+function parseStatement(
+    arena: AstArena,
+    tokens: Token[],
+    start: number,
+    end: number,
+    delimiter: Token,
+    rule: AstNode,
+    options: ParserOptions,
+    errors: ErrorDescription[],
+    invalidNodes: AstNode[],
+    stats: ParseResultStats,
+): void {
+    const dataTypes: Uint8Array = arena.dataTypes;
+
+    for (; start < end; start++) {
+        const type: EnumToken = dataTypes[tokens[start]];
+
+        if (type === EnumToken.CDOCOMMTokenType) {
+            // the misplaced CDO / CDC comment is malformed, see parseNode()
+            dataTypes[tokens[start]] = EnumToken.BadCdoTokenType;
+            arena.flags[tokens[start]] |= EnumAstNodeStatus.Malformed;
+            invalidNodes.push(tokens[start]);
+        } else if (type === EnumToken.CommentTokenType) {
+            appendNode(arena, rule, createCommentNode(arena, tokens[start]));
+        } else if (type !== EnumToken.WhitespaceTokenType) {
+            break;
+        }
+    }
+
+    // an at-rule is skipped
+    if (start === end || dataTypes[tokens[start]] === EnumToken.AtRuleTokenType) {
+        return;
+    }
+
+    // the skip modes: the value is not parsed, see parseNode()
+    if (options.skip) {
+        const eof: boolean = dataTypes[delimiter] === EnumToken.EOFTokenType;
+        const node: AstNode = parseRawNode(
+            arena,
+            tokens,
+            EnumToken.RuleNodeType,
+            false,
+            options.skip,
+            delimiterCode(arena, delimiter, eof),
+            eof ? arena.getSpanEnd(tokens[end - 1]) : arena.getSpanStart(delimiter),
+            start,
+            end,
+        );
+
+        // a declaration without a value is dropped
+        if (node !== 0) {
+            if (node !== -1) {
+                appendNode(arena, rule, node);
+            }
+
+            return;
+        }
+    }
+
+    let last: number = end;
+
+    if (dataTypes[delimiter] === EnumToken.EOFTokenType) {
+        const closing: EnumToken[] = openBlocks(arena, tokens.slice(start, end));
+
+        if (closing.length > 0) {
+            // a `;` ends the input in a parenthesis, a bracket or a function that is open: the statement is malformed
+            if (
+                dataTypes[tokens[end - 1]] === EnumToken.SemiColonTokenType &&
+                closing[closing.length - 1] !== EnumToken.BlockEndTokenType
+            ) {
+                return;
+            }
+
+            const location: Token = tokens[end - 1];
+
+            tokens = tokens.slice(start, end);
+            start = 0;
+
+            while (closing.length > 0) {
+                const token: Token = arena.createToken(closing.pop() as EnumToken);
+
+                arena.copyLocation(token, location);
+                tokens.push(token);
+            }
+
+            last = tokens.length;
+        }
+    }
+
+    const node: AstNode = parseDeclaration(arena, tokens, rule, options, errors, start, last);
+
+    // the other statements are skipped: the node is not referenced
+    if (arena.dataTypes[node] !== EnumToken.DeclarationNodeType) {
+        return;
+    }
+
+    // the end of the input is not a token of the statement
+    extendLocation(arena, node, dataTypes[delimiter] === EnumToken.EOFTokenType ? tokens[last - 1] : delimiter);
+    appendNode(arena, rule, node);
+    trackInvalidNode(arena, node, stats, invalidNodes);
 }
 
 /**
  * Parse a string as the content of a style rule: declarations, nested rules and at-rules. the nested rules are
- * relative to the style rule (`&`). the nodes are allocated in the arena and detached, the comments are dropped
+ * relative to the style rule (`&`). the nodes are allocated in the arena and detached, the comments are dropped. the
+ * css is parsed with the mode of the arena (see {@link AstArena.parseSettings}): the values are not parsed in a skip mode
  * @param content
  * @param arena
- * @param options parser options: `parseColor`
+ * @param options parser options: `parseColor`, the colors are parsed like the parse of the arena by default
  *
  * @internal
  */
@@ -7127,17 +7335,22 @@ export function parseRuleContent(
     options: Pick<ParserOptions, "parseColor"> = {},
 ): AstNode[] {
     const source: SourceFile = new SourceFile("", [], "");
+    const settings: ArenaParseSettings = arena.parseSettings;
     const result = doParseSync(new Tokenizer(createParseInfo(`.x{${content}}` as CssInput, source)), {
         setParent: false,
         minify: false,
         validation: false,
         lenient: true,
+        mode: settings.mode,
         features: Features.DEFAULT,
-        parseColor: options.parseColor ?? true,
+        parseColor: options.parseColor ?? settings.parseColor,
         arena,
         source,
         sourcesMap: new Map([[source.id, source]]),
     });
+
+    // the settings of the parse that allocated the arena
+    arena.parseSettings = settings;
 
     const rule: AstNode = arena.firstChild[result.ast];
     const nodes: AstNode[] = [];
@@ -7165,7 +7378,9 @@ export interface ParseStringOptions {
      */
     src?: string;
     /**
-     * parse the identifiers and the color functions as colors. the default is `true`
+     * parse the identifiers and the color functions as colors. the default is the setting of the parse of the arena
+     * (see {@link AstArena.parseSettings}): `true` for a new arena, `false` in a skip mode ({@link ParseMode.WHITE_SPACE})
+     * unless the colors are converted
      */
     parseColor?: boolean;
     /**
@@ -7295,23 +7510,52 @@ export function parseString(
     const offset: number = typeof args[0] === "string" ? 0 : 1;
     const arena: AstArena = offset === 0 ? new AstArena() : (args[0] as AstArena);
     const src: string = args[offset] as string;
-    // the colors are parsed when the options are not set, see parseTokens()
+    // the colors are parsed like the parse of the arena when the options are not set, see parseTokens()
     const options: ParseStringOptions | null = (args[offset + 1] as ParseStringOptions | null | undefined) ?? null;
     const errors: ErrorDescription[] | undefined = args[offset + 2] as ErrorDescription[] | undefined;
     const tokenizer: Tokenizer = new Tokenizer(createParseInfo(src, new SourceFile("", [], options?.src ?? "")));
+    // tokens parsed from a string have no location
+    const mapped: Token[] = allocateStringTokens(arena, tokenizer, -1, options?.strict === true);
+    const tokens: Token[] = parseTokens(arena, mapped, options, errors);
+
+    // remove the EOF token and the whitespace before it: their ids are recycled
+    const removed: Token[] = tokens.splice(
+        tokens.length - (arena.dataTypes[tokens[tokens.length - 2]] === EnumToken.WhitespaceTokenType ? 2 : 1),
+        2,
+    );
+
+    for (let i = 0; i < removed.length; i++) {
+        if (
+            arena.parents[removed[i]] === 0 &&
+            arena.firstToken[removed[i]] === 0 &&
+            arena.firstChild[removed[i]] === 0
+        ) {
+            arena.recycle(removed[i]);
+        }
+    }
+
+    return { arena, tokens };
+}
+
+/**
+ * allocate the tokens of a string, the EOF token included: see {@link parseString}. the end of the input closes the
+ * functions and the parentheses that are open, like parseNode(). strict: the input is not patched, parseTokens()
+ * reports the unbalanced tokens
+ * @param arena
+ * @param tokenizer
+ * @param sourceIndex the source index of the tokens, -1: the tokens have no location
+ * @param strict
+ */
+function allocateStringTokens(arena: AstArena, tokenizer: Tokenizer, sourceIndex: number, strict: boolean): Token[] {
     const mapped: Token[] = [];
 
     // inlined: tokenizer.done()
     while (!(tokenizer.typ === EnumToken.EOF)) {
         tokenizer.next();
-
-        // tokens parsed from a string have no location
-        mapped.push(allocateToken(arena, tokenizer, -1));
+        mapped.push(allocateToken(arena, tokenizer, sourceIndex));
     }
 
-    // the end of the input closes the functions and the parentheses that are open, like parseNode(). strict: the input
-    // is not patched, parseTokens() reports the unbalanced tokens
-    if (options?.strict !== true) {
+    if (!strict) {
         let open: number = 0;
 
         for (const token of mapped) {
@@ -7331,25 +7575,7 @@ export function parseString(
         }
     }
 
-    const tokens: Token[] = parseTokens(arena, mapped, options ?? { parseColor: true }, errors);
-
-    // remove the EOF token and the whitespace before it: their ids are recycled
-    const removed: Token[] = tokens.splice(
-        tokens.length - (arena.dataTypes[tokens[tokens.length - 2]] === EnumToken.WhitespaceTokenType ? 2 : 1),
-        2,
-    );
-
-    for (let i = 0; i < removed.length; i++) {
-        if (
-            arena.parents[removed[i]] === 0 &&
-            arena.firstToken[removed[i]] === 0 &&
-            arena.firstChild[removed[i]] === 0
-        ) {
-            arena.recycle(removed[i]);
-        }
-    }
-
-    return { arena, tokens };
+    return mapped;
 }
 
 /**
@@ -7376,7 +7602,8 @@ function errorLocation(
  * @param arena
  * @param tokens
  * @param options
- *    - parseColor: parse identifiers as colors
+ *    - parseColor: parse identifiers as colors. without options, the setting of the parse of the arena (see
+ *      {@link AstArena.parseSettings})
  * @param errors parse errors
  *
  * @private
@@ -7394,7 +7621,8 @@ export function parseTokens(
     let t: Token;
     let typ: EnumToken;
 
-    options ??= { parseColor: true };
+    // the colors are parsed like the parse of the arena, see AstArena.parseSettings
+    options ??= { parseColor: arena.parseSettings.parseColor };
 
     for (; i < tokens.length; i++) {
         t = tokens[i];

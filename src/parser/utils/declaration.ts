@@ -1,5 +1,6 @@
+import { parseMode } from "../feature-options.ts";
 import type { AstDeclaration, AstNode, ErrorDescription, ParserOptions, Token } from "../../@types/index.d.ts";
-import { ColorType, EnumAstNodeStatus, EnumToken } from "../../ast/types.ts";
+import { ColorType, EnumAstNodeStatus, EnumToken, ParseMode } from "../../ast/types.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
 import {
     COLORS_NAMES,
@@ -903,7 +904,15 @@ export function unclosedToken(arena: AstArena, tokens: Token[]): Token {
 }
 
 /**
- * parse a declaration and validate its value
+ * parse a declaration and validate its value. the statement is `tokens[first]` to `tokens[last - 1]`: the array is not
+ * changed, the value is copied
+ * @param arena
+ * @param tokens
+ * @param parent
+ * @param options
+ * @param errors
+ * @param first the index of the name
+ * @param last the index after the last token of the statement
  */
 export function parseDeclaration(
     arena: AstArena,
@@ -911,8 +920,10 @@ export function parseDeclaration(
     parent: AstNode | Token | null,
     options: ParserOptions,
     errors: ErrorDescription[],
+    first: number = 0,
+    last: number = tokens.length,
 ): AstDeclaration {
-    const name: Token = tokens.shift() as Token;
+    const name: Token = tokens[first];
 
     let i: number;
 
@@ -943,13 +954,16 @@ export function parseDeclaration(
 
     let validate: boolean = !!options.validation;
 
-    if (renamedStandardProperties.has(nam)) {
+    // the skip modes (see ParseMode.PARSE_VALUES): the names are kept as they are written
+    const rename: boolean = !(parseMode(options) & ParseMode.WHITE_SPACE);
+
+    if (rename && renamedStandardProperties.has(nam)) {
         nam = renamedStandardProperties.get(nam) as string;
         // inlined: arena.setStr(name, nam)
         arena.stringValue[name] = arena.internString(nam);
     }
 
-    for (i = 0; i < tokens.length; i++) {
+    for (i = first + 1; i < last; i++) {
         const token = tokens[i];
 
         if (
@@ -967,8 +981,12 @@ export function parseDeclaration(
         // inlined: arena.typeOf(name)
         (arena.dataTypes[name] !== EnumToken.IdenTokenType &&
             arena.dataTypes[name] !== EnumToken.DashedIdenTokenType) ||
+        i >= last ||
         arena.dataTypes[tokens[i]] !== EnumToken.ColonTokenType
     ) {
+        // the tokens after the name: a copy, the statement is not a declaration
+        tokens = tokens.slice(first + 1, last);
+
         if (tokens.length > 0) {
             arena.spanLocation(name, name, tokens[tokens.length - 1]);
         }
@@ -1008,7 +1026,7 @@ export function parseDeclaration(
 
     // value tokens, without the leading and trailing whitespace: a single copy
     let start: number = i + 1;
-    let end: number = tokens.length;
+    let end: number = last;
 
     while (start < end && arena.dataTypes[tokens[start]] === EnumToken.WhitespaceTokenType) {
         start++;
@@ -1031,6 +1049,7 @@ export function parseDeclaration(
     // a duplicate. with the validation, the renamed value matches the syntax of the standard property
     const prefixed: [string, Map<string, string>] | undefined =
         // `-m`: the custom properties are not read
+        rename &&
         nam.charCodeAt(0) === 0x2d && (nam.charCodeAt(1) | 0x20) === 0x6d
             ? renamedPrefixedProperties.get(nam)
             : undefined;

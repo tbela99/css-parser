@@ -230,8 +230,9 @@ export interface MinifyOptions {
     /**
      * the mode of the parser, {@link ParseMode.DEFAULT} when it is not set. the modes are exclusive: when the flags are
      * combined, {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
-     * ({@link ParseMode.WHITE_SPACE}). a value that is not a combination of the flags is reported as a warning,
-     * {@link ParseMode.DEFAULT} is used
+     * ({@link ParseMode.WHITE_SPACE}). {@link ParseMode.PARSE_VALUES} and {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS}
+     * parse what a skip mode skips, without validation nor minification. a value that is not a combination of the flags
+     * is reported as a warning, {@link ParseMode.DEFAULT} is used
      *
      * ```ts
      * import {transformSync, ParseMode} from '@tbela99/css-parser';
@@ -822,7 +823,8 @@ export declare interface ParserSyncOptions
      */
     traceValidation?: boolean;
     /**
-     * the skip flags of {@link mode} that apply (see {@link ParseMode.WHITE_SPACE}): set by the parser, 0 when a
+     * the skip flags of {@link mode} that apply (see {@link ParseMode.WHITE_SPACE}): set by the parser, without the
+     * flags that {@link ParseMode.PARSE_VALUES} and {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS} cancel, 0 when a
      * visitor or css modules need the parsed values
      *
      * @internal
@@ -1161,8 +1163,10 @@ export declare interface RenderOptions {
     /**
      * Convert color to the specified color space. 'true' will convert to HEX. the hdr colors (`jzazbz()`, `jzczhz()`,
      * `ictcp()`, `color(rec2100-pq …)`, …) are converted to {@link ColorType.XYZ_D65} and to the hdr color spaces only:
-     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}. `false` with
-     * {@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES} and {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}
+     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}. defaults to `false`
+     * with {@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES} and {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}:
+     * the colors of the parsed values are converted on request (see {@link ParseMode.PARSE_VALUES}), the colors in
+     * `@supports` and `supports()` are not
      */
     convertColor?: boolean | ColorType;
     /**

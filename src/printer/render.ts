@@ -334,7 +334,8 @@ function resolveRenderOptions(options: RenderOptions, warnings?: ErrorDescriptio
             ...options,
             minify: false,
             minifyValues: false,
-            convertColor: false,
+            // on request: the colors of the parsed values, see applySkipModeOptions()
+            convertColor: options.convertColor ?? false,
             features: Features.NONE,
             removeComments: options.removeComments ?? true,
         };

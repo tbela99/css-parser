@@ -1122,7 +1122,9 @@ var MergeRulesEnum;
 /**
  * the mode of the parser, see {@link ParserOptions.mode}. the modes are exclusive: when the flags are combined,
  * {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
- * ({@link ParseMode.SKIP_VALUES}, {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, {@link ParseMode.WHITE_SPACE})
+ * ({@link ParseMode.SKIP_VALUES}, {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, {@link ParseMode.WHITE_SPACE}).
+ * {@link ParseMode.PARSE_VALUES} and {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS} parse what a skip mode skips, they
+ * have no effect without a skip mode
  *
  * ```ts
  * import {transformSync, ParseMode} from '@tbela99/css-parser';
@@ -1153,7 +1155,8 @@ var ParseMode;
      * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments (they
      * are kept with `removeComments: false`),
      * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
-     * `false`
+     * `false`. the values, the preludes and the selectors are parsed with {@link ParseMode.PARSE_VALUES} and
+     * {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS}
      */
     ParseMode[ParseMode["WHITE_SPACE"] = 3] = "WHITE_SPACE";
     /**
@@ -1165,6 +1168,22 @@ var ParseMode;
      * the css is parsed, validated and minified as set by the other options
      */
     ParseMode[ParseMode["DEFAULT"] = 8] = "DEFAULT";
+    /**
+     * the values are parsed in a skip mode ({@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES}): the css is
+     * still not validated nor minified. no effect without a skip mode
+     *
+     * ```ts
+     * // the values are parsed, the selectors and the preludes are not
+     * const result = transformSync(css, {mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES});
+     * ```
+     */
+    ParseMode[ParseMode["PARSE_VALUES"] = 16] = "PARSE_VALUES";
+    /**
+     * the at-rule preludes and the selectors are parsed in a skip mode ({@link ParseMode.WHITE_SPACE},
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the css is still not validated nor minified. no effect without a
+     * skip mode. with {@link ParseMode.PARSE_VALUES}, the css is fully parsed
+     */
+    ParseMode[ParseMode["PARSE_PRELUDES_AND_SELECTORS"] = 32] = "PARSE_PRELUDES_AND_SELECTORS";
 })(ParseMode || (ParseMode = {}));
 /**
  * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern

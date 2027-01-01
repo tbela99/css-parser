@@ -10,7 +10,7 @@
 //   npm run large -- --suites=                        no suite
 //
 // The minifiers: the three builds of the library (typescript, napi, wasm), with the default settings, in fast mode and
-// in white space mode, yuku-css and lightningcss. The time is the median time of the minification of the css text, the size is the size of
+// in white space mode (skipped and parsed), yuku-css and stacksjs/ts-css. The time is the median time of the minification of the css text, the size is the size of
 // the result in bytes. The results are written to results/large-results.json, `npm run report` adds them to the "Large"
 // tab of results/benchmark.html.
 //
@@ -51,14 +51,14 @@ const minifiers = {
     //         return { default: (css) => generate(parse(css)) };
     //     },
     // },
-    // "yuku-css": {
-    //     label: () => `yuku-css ${version("yuku-css")}`,
-    //     async load() {
-    //         const { transform } = await import("yuku-css");
+    "yuku-css": {
+        label: () => `yuku-css ${version("yuku-css")}`,
+        async load() {
+            const { transform } = await import("yuku-css");
 
-    //         return { default: (css) => Buffer.byteLength(transform(css).code) };
-    //     },
-    // },
+            return { default: (css) => Buffer.byteLength(transform(css).code) };
+        },
+    },
     // lightningcss: {
     //     label: () => `lightningcss ${version("lightningcss")}`,
     //     async load() {
@@ -103,8 +103,14 @@ async function loadBuild(name) {
         return result.write.length;
     };
 
-    // mode 4 is ParseMode.FAST, 3 is ParseMode.WHITE_SPACE
-    return { default: run(), "fast mode": run({ mode: 4 }), "white space mode": run({ mode: 3 }) };
+    // mode 4 is ParseMode.FAST, 3 is ParseMode.WHITE_SPACE, 51 adds ParseMode.PARSE_VALUES and
+    // ParseMode.PARSE_PRELUDES_AND_SELECTORS
+    return {
+        default: run(),
+        "fast mode": run({ mode: 4 }),
+        "white space mode": run({ mode: 3 }),
+        "white space mode, parsed": run({ mode: 51 }),
+    };
 }
 
 const { values: options } = parseArgs({

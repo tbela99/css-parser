@@ -1,7 +1,8 @@
+import { parseMode } from "../feature-options.ts";
 import type { Token, ErrorDescription, ParserOptions } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
 import { buildExpression, evaluate } from "../../ast/math/expression.ts";
-import { EnumToken, Features } from "../../ast/types.ts";
+import { EnumToken, Features, ParseMode } from "../../ast/types.ts";
 import { mFGT, mFLT, tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
 
 import { createValidationContext, matchAllSyntaxes, trimArray, withoutCommaWhitespace } from "../../validation/match.ts";
@@ -418,7 +419,9 @@ export function parseAtRuleContainerQueryList(
 
                             tokens.splice(index3 + 1, tokens.length - index3 - 2, token);
 
-                            if (arena.dataTypes[op] === EnumToken.ColonTokenType) {
+                            // the skip modes (see ParseMode.PARSE_PRELUDES_AND_SELECTORS): the prelude is kept as it is
+                            // written
+                            if (arena.dataTypes[op] === EnumToken.ColonTokenType && !(parseMode(options) & ParseMode.WHITE_SPACE)) {
                                 const name: Token | undefined = names.find(
                                     (t: Token) => arena.dataTypes[t] === EnumToken.IdenTokenType,
                                 );

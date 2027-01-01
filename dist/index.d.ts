@@ -1101,7 +1101,9 @@ declare enum MergeRulesEnum {
 /**
  * the mode of the parser, see {@link ParserOptions.mode}. the modes are exclusive: when the flags are combined,
  * {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
- * ({@link ParseMode.SKIP_VALUES}, {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, {@link ParseMode.WHITE_SPACE})
+ * ({@link ParseMode.SKIP_VALUES}, {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, {@link ParseMode.WHITE_SPACE}).
+ * {@link ParseMode.PARSE_VALUES} and {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS} parse what a skip mode skips, they
+ * have no effect without a skip mode
  *
  * ```ts
  * import {transformSync, ParseMode} from '@tbela99/css-parser';
@@ -1131,7 +1133,8 @@ declare enum ParseMode {
      * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments (they
      * are kept with `removeComments: false`),
      * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
-     * `false`
+     * `false`. the values, the preludes and the selectors are parsed with {@link ParseMode.PARSE_VALUES} and
+     * {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS}
      */
     WHITE_SPACE = 3,
     /**
@@ -1142,7 +1145,23 @@ declare enum ParseMode {
     /**
      * the css is parsed, validated and minified as set by the other options
      */
-    DEFAULT = 8
+    DEFAULT = 8,
+    /**
+     * the values are parsed in a skip mode ({@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES}): the css is
+     * still not validated nor minified. no effect without a skip mode
+     *
+     * ```ts
+     * // the values are parsed, the selectors and the preludes are not
+     * const result = transformSync(css, {mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES});
+     * ```
+     */
+    PARSE_VALUES = 16,
+    /**
+     * the at-rule preludes and the selectors are parsed in a skip mode ({@link ParseMode.WHITE_SPACE},
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the css is still not validated nor minified. no effect without a
+     * skip mode. with {@link ParseMode.PARSE_VALUES}, the css is fully parsed
+     */
+    PARSE_PRELUDES_AND_SELECTORS = 32
 }
 /**
  * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern
@@ -3569,6 +3588,27 @@ interface CssAppender {
     file(file: string): Promise<ParseResult>;
 }
 /**
+ * the settings of the parse that allocated the nodes of an arena, see {@link Arena.parseSettings}
+ */
+interface ArenaParseSettings {
+    /**
+     * the resolved parse mode, see {@link ParseMode}
+     */
+    readonly mode: ParseMode;
+    /**
+     * the parts of the css that are not parsed: the skip flags of the mode, 0 when a visitor reads the values
+     */
+    readonly skip: number;
+    /**
+     * the colors are parsed
+     */
+    readonly parseColor: boolean;
+    /**
+     * the flags of the features, see {@link Features}
+     */
+    readonly features: Features;
+}
+/**
  * Arena memory manager.
  *
  * The node data is stored column-wise in typed arrays allocated for the capacity of the arena ({@link getCapacity},
@@ -3587,6 +3627,11 @@ declare class Arena {
      * @internal
      */
     hasEscapedHash: boolean;
+    /**
+     * the settings of the last parse that allocated nodes in the arena: {@link parseDeclarations} parses the
+     * declarations with the same mode, the values are not parsed in a skip mode (see {@link ParseMode.WHITE_SPACE})
+     */
+    parseSettings: ArenaParseSettings;
     /**
      * identity of the node ids, see {@link nodeEpoch}
      */
@@ -10533,8 +10578,9 @@ interface MinifyOptions {
     /**
      * the mode of the parser, {@link ParseMode.DEFAULT} when it is not set. the modes are exclusive: when the flags are
      * combined, {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
-     * ({@link ParseMode.WHITE_SPACE}). a value that is not a combination of the flags is reported as a warning,
-     * {@link ParseMode.DEFAULT} is used
+     * ({@link ParseMode.WHITE_SPACE}). {@link ParseMode.PARSE_VALUES} and {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS}
+     * parse what a skip mode skips, without validation nor minification. a value that is not a combination of the flags
+     * is reported as a warning, {@link ParseMode.DEFAULT} is used
      *
      * ```ts
      * import {transformSync, ParseMode} from '@tbela99/css-parser';
@@ -11125,7 +11171,8 @@ export declare interface ParserSyncOptions
      */
     traceValidation?: boolean;
     /**
-     * the skip flags of {@link mode} that apply (see {@link ParseMode.WHITE_SPACE}): set by the parser, 0 when a
+     * the skip flags of {@link mode} that apply (see {@link ParseMode.WHITE_SPACE}): set by the parser, without the
+     * flags that {@link ParseMode.PARSE_VALUES} and {@link ParseMode.PARSE_PRELUDES_AND_SELECTORS} cancel, 0 when a
      * visitor or css modules need the parsed values
      *
      * @internal
@@ -11464,8 +11511,10 @@ export declare interface RenderOptions {
     /**
      * Convert color to the specified color space. 'true' will convert to HEX. the hdr colors (`jzazbz()`, `jzczhz()`,
      * `ictcp()`, `color(rec2100-pq …)`, …) are converted to {@link ColorType.XYZ_D65} and to the hdr color spaces only:
-     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}. `false` with
-     * {@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES} and {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}
+     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}. defaults to `false`
+     * with {@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES} and {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}:
+     * the colors of the parsed values are converted on request (see {@link ParseMode.PARSE_VALUES}), the colors in
+     * `@supports` and `supports()` are not
      */
     convertColor?: boolean | ColorType;
     /**
@@ -11930,7 +11979,9 @@ interface ParseStringOptions {
      */
     src?: string;
     /**
-     * parse the identifiers and the color functions as colors. the default is `true`
+     * parse the identifiers and the color functions as colors. the default is the setting of the parse of the arena
+     * (see {@link AstArena.parseSettings}): `true` for a new arena, `false` in a skip mode ({@link ParseMode.WHITE_SPACE})
+     * unless the colors are converted
      */
     parseColor?: boolean;
     /**

@@ -1224,7 +1224,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             expect(transformSync(css, { mode: ParseMode.FAST | ParseMode.WHITE_SPACE }).code).equals(transformSync(css, { mode: ParseMode.FAST }).code);
             expect(messages(transformSync(css, { mode: ParseMode.FAST | ParseMode.SKIP_VALUES }))).deep.equals([]);
 
-            for (const mode of [0, 16, ParseMode.FAST | 16, 1.5]) {
+            for (const mode of [0, 64, ParseMode.FAST | 64, 1.5]) {
                 const result = transformSync(css, { mode });
 
                 expect(result.code).equals(transformSync(css).code);
@@ -1293,6 +1293,78 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
 
             expect(result.code).equals("@import url(a.css);.a{b:c}");
             expect(messages(result)).deep.equals(["option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved"]);
+        });
+
+        it("ParseMode.PARSE_VALUES and ParseMode.PARSE_PRELUDES_AND_SELECTORS parse the css in ParseMode.WHITE_SPACE", function () {
+            const source = ".a  >  .b { color : #ff0000 ; margin : 0px  0px 0px 0px ; width: calc( 1px + 2px ) }";
+            const raw = (mode) => {
+                const { arena, ast } = parseSync(source, { mode });
+                const rule = arena.getFirstChild(ast);
+
+                return [!!(arena.getState(rule) & EnumAstNodeStatus.Raw), !!(arena.getState(arena.getFirstChild(rule)) & EnumAstNodeStatus.Raw)];
+            };
+
+            expect(raw(ParseMode.WHITE_SPACE)).deep.equals([true, true]);
+            expect(raw(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES)).deep.equals([true, false]);
+            expect(raw(ParseMode.WHITE_SPACE | ParseMode.PARSE_PRELUDES_AND_SELECTORS)).deep.equals([false, true]);
+            expect(raw(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS)).deep.equals([false, false]);
+
+            // nothing is validated or minified
+            for (const mode of [
+                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES,
+                ParseMode.WHITE_SPACE | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+            ]) {
+                const result = transformSync(source + ".c{unknown:10foo}", { mode });
+
+                expect(result.code).equals(".a>.b{color:#ff0000;margin:0px 0px 0px 0px;width:calc(1px + 2px)}.c{unknown:10foo}");
+                expect(messages(result)).deep.equals([]);
+            }
+
+            // the names and the media features are kept as they are written
+            const written = "@media (min-width:100px){.a{grid-gap:1px;-ms-flex-pack:justify}}@container (max-width:100px){.b{word-wrap:normal}}";
+
+            expect(
+                transformSync(written, { mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS }).code,
+            ).equals(written);
+
+            // without ParseMode.WHITE_SPACE, the flags have no effect
+            for (const options of [{}, { mode: ParseMode.FAST }]) {
+                for (const flag of [ParseMode.PARSE_VALUES, ParseMode.PARSE_PRELUDES_AND_SELECTORS]) {
+                    expect(transformSync(source, { mode: (options.mode ?? 0) | flag }).code).equals(transformSync(source, options).code);
+                }
+            }
+        });
+
+        it("ParseMode.WHITE_SPACE converts the colors of the parsed values on request", function () {
+            const source = ".a{color:#ff0000;b:if(supports(color:#ff0000):#ff0000)}@supports (color:#ff0000){.b{color:#ff0000}}";
+
+            // the raw values are rendered as they are written
+            expect(transformSync(source, { mode: ParseMode.WHITE_SPACE, convertColor: true }).code).equals(source);
+            expect(transformSync(source, { mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES }).code).equals(source);
+            // the colors of supports() and @supports are not converted
+            for (const mode of [
+                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES,
+                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+            ]) {
+                expect(transformSync(source, { mode, convertColor: true }).code).equals(
+                    ".a{color:red;b:if(supports(color:#ff0000):red)}@supports (color:#ff0000){.b{color:red}}",
+                );
+            }
+        });
+
+        it("ParseMode.WHITE_SPACE drops the identical declarations only", function () {
+            const source = ".a{margin:0;margin-top:1px;margin : 0 }.b{color:red;color:blue}.c{color:red;color:red!important}";
+
+            for (const mode of [
+                ParseMode.WHITE_SPACE,
+                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES,
+                ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+            ]) {
+                expect(transformSync(source, { mode }).code).equals(
+                    ".a{margin-top:1px;margin:0}.b{color:red;color:blue}.c{color:red;color:red!important}",
+                );
+            }
         });
 
         it("the nodes that are not parsed are raw nodes, a visitor reads the parsed values", function () {

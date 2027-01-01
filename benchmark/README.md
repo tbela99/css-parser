@@ -6,8 +6,9 @@ output size, merged into a self-contained dark-themed HTML report.
 
 The libraries: `clean-css`, `cssnano`, `csso`, `css-tree`, `esbuild`, `lightningcss`, `yuku-css`, `@stacksjs/ts-css`,
 and `@tbela99/css-parser` with its two Rust builds (`@tbela99/rust-css-parser-napi` and `@tbela99/rust-css-parser-wasm`).
-Each `@tbela99` build runs three times: with the default settings, in fast mode (marked "fast": `mode: ParseMode.FAST`)
-and in white space mode (marked "white space": `mode: ParseMode.WHITE_SPACE`).
+Each `@tbela99` build runs four times: with the default settings, in fast mode (marked "fast": `mode: ParseMode.FAST`),
+in white space mode (marked "white space": `mode: ParseMode.WHITE_SPACE`) and in white space mode with the css parsed
+(marked "white space, parsed": `ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS`).
 
 ## Layout
 
@@ -76,7 +77,7 @@ Every table can be sorted, and a second click on a sort button reverses the orde
 
 `npm run api` measures the parser, the walkers, the visitors and the object views of `@tbela99/css-parser` and of its two
 Rust builds with Tailwind CSS 2.0.4. It prints the tables and writes `results/api-results.json`, the "Visitors" tab of
-the report. The cases that parse run in the default mode and in fast mode.
+the report. The cases that parse also run in white space mode.
 
 It uses the local builds, not the installed packages: run `npm run build` in this repository and in
 `../rust-css-parser` first.
@@ -99,13 +100,14 @@ npm run api -- --builds=ts,napi     # some builds
 ## Compare the minifiers on large files
 
 `npm run large` (`api/larger.js`) minifies `fixtures/larger.css.txt` and `fixtures/full.css.txt` with the three builds of
-`@tbela99/css-parser` (default settings, fast mode and white space mode), `yuku-css` and `lightningcss`. It prints the median time and the
+`@tbela99/css-parser` (default settings, fast mode, white space mode with and without the css parsed), `yuku-css` and
+`@stacksjs/ts-css`. It prints the median time and the
 size of the result of each minifier, and writes `results/large-results.json` for the "Large" tab of the report.
 
 ```bash
 npm run large -- --files=my.css --files=other.css        # other css files
 npm run large -- --duration=2000                         # milliseconds per case (default 1000)
-npm run large -- --minifiers=ts,napi,lightningcss        # some minifiers: ts, napi, wasm, yuku-css, lightningcss
+npm run large -- --minifiers=ts,napi,yuku-css            # some minifiers: ts, napi, wasm, yuku-css, stacksjs/ts-css
 npm run large -- --output=my-results.json                # another output file in results/
 ```
 

@@ -50,7 +50,7 @@ import type {
 import type { ValidationTraceEntry } from "../@types/validation.d.ts";
 import { resolveTrace } from "../validation/trace.ts";
 import type { DeclarationSnapshot, ValidationTrace } from "../validation/trace.ts";
-import { ColorType, EnumAstNodeStatus, EnumToken } from "./types.ts";
+import { ColorType, EnumAstNodeStatus, EnumToken, Features, ParseMode } from "./types.ts";
 import { NodeWalker, ValueWalker } from "./walk.ts";
 import { ARENA, ARENAID, AstArenaNode, isNodeObjectType } from "./arena-node.ts";
 import { expandSelector, splitRule } from "./minify.ts";
@@ -478,6 +478,38 @@ export interface CssAppender {
 }
 
 /**
+ * the settings of the parse that allocated the nodes of an arena, see {@link Arena.parseSettings}
+ */
+export interface ArenaParseSettings {
+    /**
+     * the resolved parse mode, see {@link ParseMode}
+     */
+    readonly mode: ParseMode;
+    /**
+     * the parts of the css that are not parsed: the skip flags of the mode, 0 when a visitor reads the values
+     */
+    readonly skip: number;
+    /**
+     * the colors are parsed
+     */
+    readonly parseColor: boolean;
+    /**
+     * the flags of the features, see {@link Features}
+     */
+    readonly features: Features;
+}
+
+/**
+ * the settings of an arena that no parse allocated: the default mode
+ */
+const defaultParseSettings: ArenaParseSettings = Object.freeze({
+    mode: ParseMode.DEFAULT,
+    skip: 0,
+    parseColor: true,
+    features: Features.DEFAULT,
+});
+
+/**
  * Arena memory manager.
  *
  * The node data is stored column-wise in typed arrays allocated for the capacity of the arena ({@link getCapacity},
@@ -496,6 +528,11 @@ export class Arena {
      * @internal
      */
     public hasEscapedHash: boolean = false;
+    /**
+     * the settings of the last parse that allocated nodes in the arena: {@link parseDeclarations} parses the
+     * declarations with the same mode, the values are not parsed in a skip mode (see {@link ParseMode.WHITE_SPACE})
+     */
+    public parseSettings: ArenaParseSettings = defaultParseSettings;
     /**
      * identity of the node ids, see {@link nodeEpoch}
      */

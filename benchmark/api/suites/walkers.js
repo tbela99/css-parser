@@ -36,7 +36,7 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
         return result;
     };
 
-    // a parse for each run: the walkers that change the nodes change the arena. mode 4 is ParseMode.FAST
+    // a parse for each run: the walkers that change the nodes change the arena. mode 3 is ParseMode.WHITE_SPACE
     const modify = (fn, options) => () => {
         const { arena, ast } = parseSync(css, options);
         let result = 0;
@@ -49,7 +49,7 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
         return result;
     };
 
-    // the cases that parse: in the default mode, then in fast mode
+    // the cases that parse: in the default mode, then in white space mode
     const parsed = {
         "parseSync(), walk()": () => 1,
         "parseSync(), walk(), compare the names (stringEquals)": (arena, id) =>
@@ -81,7 +81,7 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
         ...Object.fromEntries(
             Object.entries(parsed).flatMap(([name, fn]) => [
                 [name, modify(fn)],
-                [`${name}, fast mode`, modify(fn, { mode: 4 })],
+                [`${name}, white space mode`, modify(fn, { mode: 3 })],
             ]),
         ),
         "walk(), read the type of the nodes": () => {

@@ -5,9 +5,10 @@
 	Version: 2.8.0
 	License: MIT
  */
+import { parseMode } from '../feature-options.js';
 import { TokenField } from '../../ast/arena.js';
 import { evaluate, buildExpression } from '../../ast/math/expression.js';
-import { EnumToken, Features } from '../../ast/types.js';
+import { EnumToken, Features, ParseMode } from '../../ast/types.js';
 import { isFunctionDefType, mFGT, mFLT, tokensfuncDefMap } from '../../syntax/constants.js';
 import { matchAllSyntaxes, createValidationContext, trimArray, withoutCommaWhitespace } from '../../validation/match.js';
 import { getAtRuleSyntax } from '../../validation/config.js';
@@ -328,7 +329,9 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
                                 arena.spanLocation(token, names[0], values[values.length - 1]);
                             }
                             tokens.splice(index3 + 1, tokens.length - index3 - 2, token);
-                            if (arena.dataTypes[op] === EnumToken.ColonTokenType) {
+                            // the skip modes (see ParseMode.PARSE_PRELUDES_AND_SELECTORS): the prelude is kept as it is
+                            // written
+                            if (arena.dataTypes[op] === EnumToken.ColonTokenType && !(parseMode(options) & ParseMode.WHITE_SPACE)) {
                                 const name = names.find((t) => arena.dataTypes[t] === EnumToken.IdenTokenType);
                                 if (name != null) {
                                     const val = arena.resolveString(arena.stringValue[name]);

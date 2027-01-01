@@ -1,15 +1,15 @@
-// parseSync() with visitors, in the default mode and in fast mode: the cost of the visitors is the difference with the
-// first case of the mode
+// parseSync() with visitors, in the default mode and in white space mode: the cost of the visitors is the difference with
+// the first case of the mode. with a visitor, white space mode parses the values
 export const title = "Visitors (parseSync)";
 
 export function cases(library, css) {
-    const fast = modeCases(library, css, { mode: 4 });
+    const whiteSpace = modeCases(library, css, { mode: 3 });
 
-    // each case in the default mode, then in fast mode (mode 4 is ParseMode.FAST)
+    // each case in the default mode, then in white space mode (mode 3 is ParseMode.WHITE_SPACE)
     return Object.fromEntries(
         Object.entries(modeCases(library, css, {})).flatMap(([name, fn]) => [
             [name, fn],
-            [`${name}, fast mode`, fast[name]],
+            [`${name}, white space mode`, whiteSpace[name]],
         ]),
     );
 }

@@ -17,7 +17,7 @@ This page compares their speed, and compares them with [lightningcss](https://li
 [esbuild](https://esbuild.github.io/). The results of all the minifiers are on the
 [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html) page.
 
-The measures below are the median of several runs of `transformSync()`, on an Apple M2 with Node.js 27: the results
+The measurements below are the median of several runs of `transformSync()`, on an Apple M2 with Node.js 27: the results
 depend on the machine.
 
 ## The three builds
@@ -51,17 +51,19 @@ The `mode` option (`ParseMode`) sets how much of the css is parsed and minified.
 
 - `ParseMode.DEFAULT`, the default: the css is parsed, validated when `validation` is set, and minified as set by the
   other options. The output is the smallest.
-- `ParseMode.FAST`: the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the
+- `ParseMode.FAST`: the AST is not minified, the duplicate declarations of a rule are dropped while it is parsed, the
   rules are not merged and the values are minified when they are rendered. It replaces the deprecated
   `fastMode: true`. See [Minification vs execution speed](#minification-vs-execution-speed).
 - `ParseMode.WHITE_SPACE`: the css is scanned without the tokenizer. The selectors, the at-rule preludes and the values
   are not parsed: the comments are removed (kept with `removeComments: false`, the license comments with
   `preserveLicense`) and the whitespace is trimmed. The tokens are not optimized. Nothing is validated or minified,
   `render()` included (`minify`, `minifyValues` and `convertColor` are `false`). The unparsed nodes have the flag `EnumAstNodeStatus.Raw`.
-  - the values are parsed when a visitor reads them, and with css modules;
+  - the values are parsed with a visitor or with css modules;
   - `resolveImport` is not supported: the imports are kept;
   - `@charset` requires a single space before a double quoted string, it is dropped otherwise;
-  - a declaration without a value is dropped, unless it is a custom property: `--a:;` is kept.
+  - a declaration without a value is dropped, unless it is a custom property: `--a:;` is kept;
+  - `ParseMode.PARSE_VALUES` parses the values, `ParseMode.PARSE_PRELUDES_AND_SELECTORS` the selectors and the
+    preludes, both parse the whole css: still without validation or minification.
 
 `ParseMode.SKIP_VALUES` and `ParseMode.SKIP_PRELUDES_AND_SELECTORS` skip only the values, or only the selectors and the
 preludes. `ParseMode.WHITE_SPACE` is both flags. When the flags are combined, `DEFAULT` wins over the other modes and

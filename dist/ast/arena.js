@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { resolveTrace } from '../validation/trace.js';
-import { EnumToken, EnumAstNodeStatus, ColorType } from './types.js';
+import { EnumToken, EnumAstNodeStatus, ColorType, Features, ParseMode } from './types.js';
 import { NodeWalker, ValueWalker } from './walk.js';
 import { ARENAID, ARENA, isNodeObjectType, AstArenaNode } from './arena-node.js';
 import { splitRule, expandSelector } from './minify.js';
@@ -252,6 +252,15 @@ const visitStack = [];
  */
 let visitTop = 0;
 /**
+ * the settings of an arena that no parse allocated: the default mode
+ */
+const defaultParseSettings = Object.freeze({
+    mode: ParseMode.DEFAULT,
+    skip: 0,
+    parseColor: true,
+    features: Features.DEFAULT,
+});
+/**
  * Arena memory manager.
  *
  * The node data is stored column-wise in typed arrays allocated for the capacity of the arena ({@link getCapacity},
@@ -269,6 +278,11 @@ class Arena {
      * @internal
      */
     hasEscapedHash = false;
+    /**
+     * the settings of the last parse that allocated nodes in the arena: {@link parseDeclarations} parses the
+     * declarations with the same mode, the values are not parsed in a skip mode (see {@link ParseMode.WHITE_SPACE})
+     */
+    parseSettings = defaultParseSettings;
     /**
      * identity of the node ids, see {@link nodeEpoch}
      */

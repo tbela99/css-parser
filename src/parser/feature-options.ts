@@ -1,7 +1,7 @@
 // the options of the syntax lowering, see Features: the deprecated options set the flags. this module only
 // depends on the types: the parser and the renderer import it
-import type { ErrorDescription, ParserSyncOptions } from "../@types/index.d.ts";
-import { Features, MergeRulesEnum, ParseMode } from "../ast/types.ts";
+import type { ErrorDescription, ParserSyncOptions, RenderOptions } from "../@types/index.d.ts";
+import { type ColorType, Features, MergeRulesEnum, ParseMode } from "../ast/types.ts";
 
 /**
  * the deprecated boolean options of the features, replaced by the flags of {@link ParserSyncOptions.features}
@@ -93,11 +93,12 @@ export function resolveFeatures(
 /**
  * the flags of {@link ParseMode}: a mode with another bit is not valid
  */
-const parseModeFlags: number = ParseMode.WHITE_SPACE | ParseMode.FAST | ParseMode.DEFAULT;
+const parseModeFlags: number =
+    ParseMode.WHITE_SPACE | ParseMode.FAST | ParseMode.DEFAULT | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS;
 
 /**
  * the settings of the skip modes (see {@link ParseMode.WHITE_SPACE}): the css is not validated nor minified, the colors
- * are not parsed. they replace the options
+ * are not parsed unless they are converted (see {@link applySkipModeOptions}). they replace the options
  */
 export const skipModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
     minify: false,
@@ -109,6 +110,19 @@ export const skipModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
     mergeRules: MergeRulesEnum.None,
     features: Features.NONE,
 });
+
+/**
+ * apply the settings of the skip modes (see {@link skipModeOptions}). the colors are converted on request
+ * (`convertColor`): the colors of the parsed values are parsed, the raw nodes are rendered as they are written
+ * @param options
+ *
+ * @internal
+ */
+export function applySkipModeOptions(options: Omit<ParserSyncOptions, "visitor"> & Pick<RenderOptions, "convertColor">): void {
+    const convertColor: boolean | ColorType = options.convertColor ?? false;
+
+    Object.assign(options, skipModeOptions, { convertColor, parseColor: convertColor !== false });
+}
 
 /**
  * true if a mode is a combination of the flags of {@link ParseMode}
@@ -132,7 +146,14 @@ export function parseMode(options: Pick<ParserSyncOptions, "mode" | "fastMode"> 
             return ParseMode.DEFAULT;
         }
 
-        return mode & ParseMode.FAST ? ParseMode.FAST : mode & ParseMode.WHITE_SPACE;
+        if (mode & ParseMode.FAST) {
+            return ParseMode.FAST;
+        }
+
+        // the parse flags apply to the skip modes only
+        return mode & ParseMode.WHITE_SPACE
+            ? mode & (ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS)
+            : ParseMode.DEFAULT;
     }
 
     return options?.fastMode ? ParseMode.FAST : ParseMode.DEFAULT;

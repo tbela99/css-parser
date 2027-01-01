@@ -5,8 +5,9 @@
 	Version: 2.8.0
 	License: MIT
  */
+import { parseMode } from '../feature-options.js';
 import { TokenField } from '../../ast/arena.js';
-import { EnumToken, Features } from '../../ast/types.js';
+import { EnumToken, Features, ParseMode } from '../../ast/types.js';
 import { buildExpression, evaluate } from '../../ast/math/expression.js';
 import { gcd } from '../../ast/math/math.js';
 import { isFunctionDefType, mediaTypes, tokensfuncDefMap, mFLT, mFGT } from '../../syntax/constants.js';
@@ -554,7 +555,10 @@ function parseMediaqueryList(arena, stream, options, mixinOrFunctionBody) {
                                 }
                             }
                             // inlined: arena.typeOf(stack.at(-1))
-                            if (arena.dataTypes[stack.at(-1)] === EnumToken.ColonTokenType) {
+                            // the skip modes (see ParseMode.PARSE_PRELUDES_AND_SELECTORS): the prelude is kept as it is
+                            // written
+                            if (arena.dataTypes[stack.at(-1)] === EnumToken.ColonTokenType &&
+                                !(parseMode(options) & ParseMode.WHITE_SPACE)) {
                                 if (name.startsWith("min-")) {
                                     // inlined: arena.setStr(filteredNames[0], name.substring(4))
                                     arena.stringValue[filteredNames[0]] = arena.internString(name.substring(4));

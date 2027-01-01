@@ -1,4 +1,4 @@
-import { EnumToken, EnumAstNodeStatus, ColorType, Features } from "../../../dist/ast/types.js";
+import { EnumToken, EnumAstNodeStatus, ColorType, Features, ParseMode } from "../../../dist/ast/types.js";
 import { Arena, AstArena, TokenField, arenaColumns } from "../../../dist/ast/arena.js";
 import { ARENA, ARENAID, AstArenaNode } from "../../../dist/ast/arena-node.js";
 import { parseDeclarations, parseString } from "../../../dist/parser/parse.js";
@@ -392,6 +392,53 @@ h1 { font-size: 2em }
             expect(result.arena).equals(arena);
             expect(arena.getName(result.nodes[0])).equals("height");
             expect(parseDeclarations("color: red").arena).not.equals(arena);
+        });
+
+        it("parseDeclarations() keeps the declarations and the comments only #12c", function () {
+            const list = (css) => {
+                const { arena, nodes } = parseDeclarations(css);
+
+                return nodes.map((node) =>
+                    arena.dataTypes[node] === EnumToken.CommentNodeType ? arena.resolveString(arena.stringValue[node]) : render(arena, node).code,
+                );
+            };
+
+            expect(list("height: 3px; /* comment */ margin: 0")).deep.equals(["height:3px", "/* comment */", "margin:0"]);
+            // no space after the function name, a custom property that contains a block
+            expect(list("color:rgb(255 0 0);--a: {b: c}; d: e")).deep.equals(["color:red", "--a:{b:c}", "d:e"]);
+            // a malformed calc() expression is dropped
+            expect(list("width:calc(1px+);d: e")).deep.equals(["d:e"]);
+            // the nested rules, the at-rules and the statements that are not declarations are skipped
+            expect(list(".a{b:c} e: f; @media x {g:h} @import 'a.css'; i: j; foo; bar baz; k: l")).deep.equals(["e:f", "i:j", "k:l"]);
+            // the end of the input closes the blocks that are open, a `;` in a parenthesis that is open is malformed
+            expect(list("--x: {a: b")).deep.equals(["--x:{a:b}"]);
+            expect(list("a: calc(1px + (2px")).deep.equals(["a:calc(1px + 2px)"]);
+            expect(list("a:(b;")).deep.equals([]);
+        });
+
+        it("parseDeclarations() parses with the mode of the arena #12d", async function () {
+            const css = "color : #ff0000 ; margin : 0px  0px ; b: ; --c: ; width: calc( 1px + 2px";
+            const append = async (mode) => {
+                const { arena, ast } = await parse(".a{x:y}", { mode });
+                const { nodes } = parseDeclarations(arena, css);
+
+                arena.appendChildren(arena.getFirstChild(ast), ...nodes);
+                return [nodes.map((node) => !!(arena.getState(node) & EnumAstNodeStatus.Raw)), render(arena, ast, { mode }).code];
+            };
+
+            // the values are not parsed in a skip mode, a declaration without a value is dropped
+            expect(await append(ParseMode.WHITE_SPACE)).deep.equals([
+                [true, true, true, true],
+                ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px}",
+            ]);
+            expect(await append(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES)).deep.equals([
+                [false, false, false, false],
+                ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px)}",
+            ]);
+            expect(await append(ParseMode.DEFAULT)).deep.equals([
+                [false, false, false, false],
+                ".a{x:y;color:red;margin:0 0;--c:;width:calc(1px + 2px)}",
+            ]);
         });
 
         it("replaceChild() and release() #13", async function () {

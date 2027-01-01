@@ -9,7 +9,7 @@ import { TokenField } from '../ast/arena.js';
 import { matchesCalcType } from './calc-type.js';
 import { canonicalValue } from '../ast/math/expression.js';
 import { ArenaMemos } from '../ast/cache.js';
-import { userSyntaxCount, userSelectorSyntaxes, getParsedSyntax, userSyntax, syntaxKey, userTypeSyntax, mediaFeatureDefinitions, hasSyntax, normalizeLanguageTag, isMediaFeature, getSyntax, getSyntaxConfig } from './config.js';
+import { getParsedSyntax, userSyntaxCount, userSyntax, syntaxKey, userTypeSyntax, userSelectorSyntaxes, hasSyntax, normalizeLanguageTag, isMediaFeature, getSyntax, mediaFeatureDefinitions, getSyntaxConfig } from './config.js';
 import { EnumToken, ColorType } from '../ast/types.js';
 import { ValidationTokenEnum, ValidationSyntaxGroupEnum, MediaFeatureType } from './parser/typedef.js';
 import { isFunctionDefType, isFunctionType, funcLike, isImageConstant, tokensfuncDefMap, isWildCardType, mFLT, mFGT } from '../syntax/constants.js';

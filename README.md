@@ -97,7 +97,7 @@ The `mode` option trades the size of the output for speed:
 |------|--------|------:|
 | `ParseMode.DEFAULT` | validated with `validation: true` and minified: the smallest output | 1x |
 | `ParseMode.FAST` | the inexpensive minifications only: the AST is not minified, the rules are not merged | about 2x |
-| `ParseMode.WHITE_SPACE` | the comments and the whitespace removed, the values are not parsed | about 11x |
+| `ParseMode.WHITE_SPACE` | the comments and the whitespace are removed, the values are not parsed | about 11x |
 
 ```javascript
 import { transformSync, ParseMode } from "@tbela99/css-parser";
@@ -116,7 +116,7 @@ each mode does.
   source maps.
 - **Match syntaxes**: test values, declarations, selectors and at-rules against the CSS syntaxes with `matchSyntax()`,
   `isType()`, `matchDeclaration()`, `matchSelector()` and `matchAtRule()`, trace which syntaxes matched each
-  declaration, validate again the declarations, rules and at-rules that a visitor changed with `validateSyntax()`,
+  declaration, revalidate the declarations, rules and at-rules that a visitor changed with `validateSyntax()`,
   and add your own declarations, types, functions, selectors, at-rules and media features, removed at once with
   `clearUserSyntax()`. The syntaxes are written in the
   [CSS value definition syntax](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Values_and_units/Value_definition_syntax) used by mdn-data and
@@ -132,8 +132,8 @@ each mode does.
   [CSS Modules](https://tbela99.github.io/css-parser/docs/documents/Guide.CSS_Modules.html).
 - **Build tools**: use typed AST visitors, plugins, traversal and search, plus the arena API. See
   [Custom Transform](https://tbela99.github.io/css-parser/docs/documents/Guide.Custom_Transform.html).
-- **Choose a runtime**: use the TypeScript build, native N-API build or WebAssembly build with the same API, plus the
-  Rust crate.
+- **Choose a runtime**: use the TypeScript build, the native N-API build or the WebAssembly build with the same API,
+  or the Rust crate.
 
 ## Benchmark
 
@@ -189,8 +189,8 @@ median time of `transformSync()` (Apple M2, Node.js 27):
 
 The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.1%. `ParseMode.FAST` halves
 the time, with a smaller reduction: 0.8% on `larger.css.txt` and 11.6% on `full.css.txt`. `ParseMode.WHITE_SPACE` is 13
-to 17 times faster than the default settings: it removes the whitespace and the comments only, 9.0% of `full.css.txt`
-(`larger.css.txt` is already minified).
+to 17 times faster than the default settings: it removes the whitespace and the comments only, and shrinks
+`full.css.txt` by 9.0% (`larger.css.txt` is already minified).
 
 For large files, prefer the N-API build and pass the CSS as UTF-8 bytes (tokenized without copy or decoding). In the
 N-API and WebAssembly builds, call `result.arena.dispose()` once the result is read: the Rust memory is released at
