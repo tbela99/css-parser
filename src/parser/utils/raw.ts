@@ -5,8 +5,8 @@ import { EnumAstNodeStatus, EnumToken, ParseMode } from "../../ast/types.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import type { CodeUnits } from "./codes.ts";
 import { stringCodeUnits } from "../input.ts";
-import { commentEnd, isNameCode, isWhiteSpace, stringEnd } from "./trim.ts";
-import { RAW_VERBATIM, StringSource } from "../../ast/strings.ts";
+import { commentEnd, isNameCode, isWhiteSpace, RAW_PRELUDE, RAW_SELECTOR, RAW_VALUE, stringEnd } from "./trim.ts";
+import { StringSource } from "../../ast/strings.ts";
 import type { AstNode, Token } from "../../@types/index.d.ts";
 
 /**
@@ -25,10 +25,11 @@ for (const code of [0x22, 0x27, 0x5c, 0x2f, 0x28, 0x29, 0x5b, 0x5d, 0x3a, 0x3b, 
  * @param source the source index
  * @param start
  * @param end
+ * @param kind the kind of range: `RAW_PRELUDE`, `RAW_VALUE` or `RAW_SELECTOR` (see `trimRange()`)
  * @internal
  */
-export function rawString(arena: AstArena, source: number, start: number, end: number): number {
-    return arena.storeRaw(source, start, end, 0);
+export function rawString(arena: AstArena, source: number, start: number, end: number, kind: number): number {
+    return arena.storeRaw(source, start, end, kind);
 }
 
 /**
@@ -130,7 +131,7 @@ export function parseRawNode(
         const prelude: number =
             tokens.length === 1
                 ? arena.internString("")
-                : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last));
+                : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last), RAW_PRELUDE);
 
         const node: AstNode = arena.createAtRule(
             EnumToken.AtRuleNodeType,
@@ -153,7 +154,7 @@ export function parseRawNode(
 
         const node: AstNode = arena.createRule(
             EnumToken.RuleNodeType,
-            rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last)),
+            rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR),
             null,
             EnumAstNodeStatus.Raw,
             null,
@@ -201,10 +202,7 @@ export function parseRawNode(
         return -1;
     }
 
-    // the value of a custom property is its text: only its leading and trailing whitespace is removed
-    const text: number = custom
-        ? rawCustomValue(arena, first, valueStart, valueEnd)
-        : rawString(arena, arena.getSourceId(first), valueStart, valueEnd);
+    const text: number = rawString(arena, arena.getSourceId(first), valueStart, valueEnd, RAW_VALUE);
 
     const value: Token = arena.createToken(EnumToken.LiteralTokenType);
 
@@ -222,32 +220,6 @@ export function parseRawNode(
     arena.spanLocation(value, tokens[colon + 1] ?? last, last);
     arena.spanLocation(node, first, last);
     return node;
-}
-
-/**
- * the string id of the value of a custom property: the text of its source without its leading and trailing whitespace
- * @param arena
- * @param token a token of the source
- * @param start
- * @param end
- */
-function rawCustomValue(arena: AstArena, token: Token, start: number, end: number): number {
-    const source: number = arena.getSourceId(token);
-    const codes: CodeUnits | undefined = arena.sourceCodes(source);
-
-    if (codes === undefined) {
-        return arena.internString("");
-    }
-
-    while (start < end && isWhiteSpace(codes[start])) {
-        start++;
-    }
-
-    while (end > start && isWhiteSpace(codes[end - 1])) {
-        end--;
-    }
-
-    return arena.storeRaw(source, start, end, RAW_VERBATIM);
 }
 
 /**
@@ -522,7 +494,7 @@ export function parseRawInput(
             const block: boolean = delimiter === 0x7b;
             const preludeEnd: number = trimEnd(codes, name, t);
             const nameId: number = arena.atRuleNameId(sourceRange(arena, codes, source, statement + 1, name));
-            const prelude: number = rawString(arena, source, name, preludeEnd);
+            const prelude: number = rawString(arena, source, name, preludeEnd, RAW_PRELUDE);
 
             // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
             if (charsetStatus(codes, statement + 1, name, t, delimiter) !== -1) {
@@ -541,7 +513,7 @@ export function parseRawInput(
 
             node = arena.createRule(
                 EnumToken.RuleNodeType,
-                rawString(arena, source, statement, selectorEnd),
+                rawString(arena, source, statement, selectorEnd, RAW_SELECTOR),
                 null,
                 EnumAstNodeStatus.Raw,
                 null,
@@ -563,10 +535,7 @@ export function parseRawInput(
             if (nameEnd > statement && (custom || hasContent(codes, valueStart, valueEnd))) {
                 const value: Token = arena.createToken(EnumToken.LiteralTokenType);
 
-                // the value of a custom property is its text
-                arena.stringValue[value] = custom
-                    ? arena.storeRaw(source, valueStart, valueEnd, RAW_VERBATIM)
-                    : rawString(arena, source, valueStart, valueEnd);
+                arena.stringValue[value] = rawString(arena, source, valueStart, valueEnd, RAW_VALUE);
                 arena.flags[value] |= EnumAstNodeStatus.Raw;
                 arena.setTokenLocation(value, source, valueStart, valueEnd);
 

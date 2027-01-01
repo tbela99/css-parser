@@ -3332,10 +3332,10 @@ declare class StringTable {
      * @param source source index
      * @param start
      * @param end
-     * @param flags {@link RAW_VERBATIM}
+     * @param kind the kind of range: `RAW_PRELUDE`, `RAW_VALUE` or `RAW_SELECTOR` (see `trimRange()`)
      * @returns the string id
      */
-    storeRaw(source: number, start: number, end: number, flags: number): number;
+    storeRaw(source: number, start: number, end: number, kind: number): number;
     /**
      * the comments that the raw strings keep when they are read: the options of the parse (`preserveLicense`,
      * `removeComments`). a render uses its own options, see {@link writeRaw}
@@ -3780,10 +3780,10 @@ declare class Arena {
      * @param source source index
      * @param start start offset of the range
      * @param end end offset of the range
-     * @param flags `RAW_VERBATIM` (the range is not trimmed)
+     * @param kind the kind of range: `RAW_PRELUDE`, `RAW_VALUE` or `RAW_SELECTOR` (see `trimRange()`)
      * @internal
      */
-    storeRaw(source: number, start: number, end: number, flags: number): number;
+    storeRaw(source: number, start: number, end: number, kind: number): number;
     /**
      * true if a string is a raw string that is not read yet, see {@link storeRaw}
      * @param id

@@ -77,10 +77,10 @@ const versions = {
 };
 
 /**
- * the fast settings of css-parser: the inexpensive minifications only (see files/performance.md). `fastMode` requires a
- * version that supports it (2.3.2 or later): an older version ignores it and runs the default minification
+ * the fast mode of css-parser (`ParseMode.FAST`): the inexpensive minifications only (see files/performance.md). requires
+ * a version that supports `mode` (2.8.0 or later): an older version ignores it and runs the default minification
  */
-const fastSettings = { fastMode: true };
+const fastSettings = { mode: 4 };
 
 /**
  * the white space mode of css-parser (`ParseMode.WHITE_SPACE`): the selectors, the preludes and the values are not

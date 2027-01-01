@@ -550,11 +550,11 @@ class Arena {
      * @param source source index
      * @param start start offset of the range
      * @param end end offset of the range
-     * @param flags `RAW_VERBATIM` (the range is not trimmed)
+     * @param kind the kind of range: `RAW_PRELUDE`, `RAW_VALUE` or `RAW_SELECTOR` (see `trimRange()`)
      * @internal
      */
-    storeRaw(source, start, end, flags) {
-        return this.stringTable.storeRaw(source, start, end, flags);
+    storeRaw(source, start, end, kind) {
+        return this.stringTable.storeRaw(source, start, end, kind);
     }
     /**
      * true if a string is a raw string that is not read yet, see {@link storeRaw}

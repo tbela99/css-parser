@@ -6,8 +6,8 @@ output size, merged into a self-contained dark-themed HTML report.
 
 The libraries: `clean-css`, `cssnano`, `csso`, `css-tree`, `esbuild`, `lightningcss`, `yuku-css`, `@stacksjs/ts-css`,
 and `@tbela99/css-parser` with its two Rust builds (`@tbela99/rust-css-parser-napi` and `@tbela99/rust-css-parser-wasm`).
-Each `@tbela99` build runs three times: with the default settings, in fast mode (marked "fast": `fastMode: true`, deprecated but still read by the older
-versions, is `mode: ParseMode.FAST`) and in white space mode (marked "white space": `mode: ParseMode.WHITE_SPACE`).
+Each `@tbela99` build runs three times: with the default settings, in fast mode (marked "fast": `mode: ParseMode.FAST`)
+and in white space mode (marked "white space": `mode: ParseMode.WHITE_SPACE`).
 
 ## Layout
 
@@ -76,7 +76,7 @@ Every table can be sorted, and a second click on a sort button reverses the orde
 
 `npm run api` measures the parser, the walkers, the visitors and the object views of `@tbela99/css-parser` and of its two
 Rust builds with Tailwind CSS 2.0.4. It prints the tables and writes `results/api-results.json`, the "Visitors" tab of
-the report.
+the report. The cases that parse run in the default mode and in fast mode.
 
 It uses the local builds, not the installed packages: run `npm run build` in this repository and in
 `../rust-css-parser` first.
@@ -99,7 +99,7 @@ npm run api -- --builds=ts,napi     # some builds
 ## Compare the minifiers on large files
 
 `npm run large` (`api/larger.js`) minifies `fixtures/larger.css.txt` and `fixtures/full.css.txt` with the three builds of
-`@tbela99/css-parser` (default settings and fast mode), `yuku-css` and `lightningcss`. It prints the median time and the
+`@tbela99/css-parser` (default settings, fast mode and white space mode), `yuku-css` and `lightningcss`. It prints the median time and the
 size of the result of each minifier, and writes `results/large-results.json` for the "Large" tab of the report.
 
 ```bash

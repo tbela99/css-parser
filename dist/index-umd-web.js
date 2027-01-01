@@ -48228,6 +48228,41 @@
         return end;
     }
     /**
+     * true if a range of code units is an identifier without escape sequences: `a`, `-a`, `--a`, `_a`, not `1a`, `-1`
+     * or `-`
+     * @param codes
+     * @param start
+     * @param end
+     * @internal
+     */
+    function isIdentifier(codes, start, end) {
+        if (start >= end) {
+            return false;
+        }
+        let i = start;
+        if (codes[i] === 0x2d) {
+            i++;
+            if (i === end) {
+                return false;
+            }
+            if (codes[i] === 0x2d) {
+                i++;
+            }
+            else if (codes[i] >= 0x30 && codes[i] <= 0x39) {
+                return false;
+            }
+        }
+        else if (codes[i] >= 0x30 && codes[i] <= 0x39) {
+            return false;
+        }
+        for (; i < end; i++) {
+            if (!isNameCode(codes[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
      * the end of a string that starts at an offset: the offset after its closing quote, or after the new line or the end
      * of the input that ends it
      * @param codes
@@ -48257,13 +48292,86 @@
         trimmed[code] = 1;
     }
     /**
+     * the kind of a raw string (see `StringTable.storeRaw()`): a value. {@link trimRange} removes the whitespace that
+     * separates no tokens in it
+     */
+    const RAW_VALUE = 1;
+    /**
+     * the kind of a raw string: a selector, see {@link RAW_VALUE}
+     */
+    const RAW_SELECTOR = 2;
+    /**
+     * the kind of a raw string: an at-rule prelude, see {@link RAW_VALUE}
+     */
+    const RAW_PRELUDE = 0;
+    /**
+     * the ascii code units before which {@link trimRange} removes a space, by kind of raw string (`RAW_PRELUDE`,
+     * `RAW_VALUE`, `RAW_SELECTOR`)
+     */
+    const dropBefore = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
+    /**
+     * the ascii code units after which {@link trimRange} removes a space, by kind of raw string
+     */
+    const dropAfter = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
+    for (const kind of [RAW_PRELUDE, RAW_VALUE, RAW_SELECTOR]) {
+        // `a , b`, `( a )`, `[ a ]`
+        for (const char of ",)]{};") {
+            dropBefore[kind][char.charCodeAt(0)] = 1;
+        }
+        for (const char of ",([{};") {
+            dropAfter[kind][char.charCodeAt(0)] = 1;
+        }
+    }
+    // the combinators: `a > b`, `a ~ b`, `a + b`, the attributes: `[a = b]`. a space after `)` is a descendant
+    // combinator: `:not(a) b`
+    for (const char of ">~+=") {
+        dropBefore[RAW_SELECTOR][char.charCodeAt(0)] = 1;
+        dropAfter[RAW_SELECTOR][char.charCodeAt(0)] = 1;
+    }
+    // `(min-width: 1px)`, `(400px <= width < 700px)`, `selector(a > b)`. a space after `)` separates the keywords:
+    // `(a) and (b)`
+    dropAfter[RAW_PRELUDE][0x3a] = 1;
+    for (const char of "<>=") {
+        dropBefore[RAW_PRELUDE][char.charCodeAt(0)] = 1;
+        dropAfter[RAW_PRELUDE][char.charCodeAt(0)] = 1;
+    }
+    // `a : b`, `red !important`, `1px * 2`, `12px / 1.5`, `translate(1px) rotate(1deg)`. `+` and `-` are not:
+    // `calc(1px + 2px)`
+    for (const char of ":!*/") {
+        dropBefore[RAW_VALUE][char.charCodeAt(0)] = 1;
+    }
+    for (const char of ":!*/)") {
+        dropAfter[RAW_VALUE][char.charCodeAt(0)] = 1;
+    }
+    /**
+     * true if a space that separates the last code unit of the output and the next code unit is removed, see
+     * {@link dropBefore}: not after an escape sequence (`\, a`), a comment that is kept, or before `*` after `/`. in a prelude, a space
+     * before `:` is removed when whitespace follows it: `(min-width : 1px)`, not `selector(a :hover)`
+     * @param target
+     * @param length the length of the output
+     * @param kept the length of the output after the last escape sequence or comment
+     * @param next
+     * @param following the code unit after `next`, -1 at the end of the range
+     * @param kind
+     */
+    function dropSpace(target, length, kept, next, following, kind) {
+        const prev = target[length - 1];
+        if (length === kept || (prev === 0x2f && next === 0x2a)) {
+            return false;
+        }
+        return ((next < 0x80 && dropBefore[kind][next] === 1) ||
+            (prev < 0x80 && dropAfter[kind][prev] === 1) ||
+            (kind === RAW_PRELUDE && next === 0x3a && following !== -1 && isWhiteSpace$1(following)));
+    }
+    /**
      * the last {@link trimRange} changed its input: the output is not a copy of the input
      */
     let trimChanged = false;
     /**
      * trim a range of code units into a buffer: the comments are removed with `removeComments` (a `/*!` comment is kept
      * with `preserveLicense`), the whitespace is collapsed to a single space, the leading and trailing whitespace is removed.
-     * the tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
+     * the whitespace that separates no tokens is removed, by kind of range (see {@link dropBefore}): `a , b` is `a,b`. the
+     * tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
      * their leading and trailing whitespace. {@link trimChanged} is set when the output differs from the input
      * @param codes
      * @param start
@@ -48273,11 +48381,14 @@
      * @param target the buffer, it has room for `end - start` code units from `offset`
      * @param offset
      * @param ascii the target holds bytes: a code unit that is not ascii stops the copy
+     * @param kind {@link RAW_PRELUDE}, {@link RAW_VALUE} or {@link RAW_SELECTOR}
      * @returns the length of the output, -1 when `ascii` is set and a code unit is not ascii
      * @internal
      */
-    function trimRange(codes, start, end, preserveLicense, removeComments, target, offset, ascii) {
+    function trimRange(codes, start, end, preserveLicense, removeComments, target, offset, ascii, kind = RAW_PRELUDE) {
         let length = offset;
+        // the length of the output after the last escape sequence or comment: the space after it is kept
+        let kept = -1;
         // whitespace or a comment was read: a space is written before the next code unit
         let space = false;
         // the whitespace that was read is a single space
@@ -48289,7 +48400,7 @@
             // the code units that are copied as they are
             if (code >= 0x80 || trimmed[code] === 0) {
                 if (space) {
-                    if (length > offset) {
+                    if (length > offset && !dropSpace(target, length, kept, code, i + 1 < end ? codes[i + 1] : -1, kind)) {
                         target[length++] = 0x20;
                         changed ||= !single;
                     }
@@ -48342,10 +48453,11 @@
                     }
                     target[length++] = codes[i];
                 }
+                kept = length;
                 continue;
             }
             if (space) {
-                if (length > offset) {
+                if (length > offset && !dropSpace(target, length, kept, code, i + 1 < end ? codes[i + 1] : -1, kind)) {
                     target[length++] = 0x20;
                     changed ||= !single;
                 }
@@ -48354,9 +48466,21 @@
                 }
                 space = false;
             }
-            // a string: copied up to its closing quote
+            // a string: copied up to its closing quote. the value of an attribute is not quoted when it is an identifier:
+            // `[a="b"]` is `[a=b]`
             if (code === 0x22 || code === 0x27) {
                 const close = stringEnd(codes, i, end);
+                if (kind === RAW_SELECTOR && length > offset && target[length - 1] === 0x3d && isIdentifier(codes, i + 1, close - 1) && codes[close - 1] === code) {
+                    for (i++; i < close - 1; i++) {
+                        if (ascii && codes[i] >= 0x80) {
+                            return -1;
+                        }
+                        target[length++] = codes[i];
+                    }
+                    i = close;
+                    changed = true;
+                    continue;
+                }
                 for (; i < close; i++) {
                     if (ascii && codes[i] >= 0x80) {
                         return -1;
@@ -48374,6 +48498,7 @@
                     }
                     target[length++] = codes[i];
                 }
+                kept = length;
                 continue;
             }
             target[length++] = code;
@@ -48892,14 +49017,9 @@
      */
     const UNHASHED = -1;
     /**
-     * the sources of the raw strings (see {@link StringTable.storeRaw}) are `RAW_SOURCE - (source index << 2 | flags)`
+     * the sources of the raw strings (see {@link StringTable.storeRaw}) are `RAW_SOURCE - (source index << 2 | kind)`
      */
     const RAW_SOURCE = -16;
-    /**
-     * a raw string is the text of its range: it is not trimmed (the value of a custom property)
-     * @internal
-     */
-    const RAW_VERBATIM = 2;
     /**
      * the buffer a raw string is trimmed to when it is read, reused
      */
@@ -49828,16 +49948,16 @@
          * @param source source index
          * @param start
          * @param end
-         * @param flags {@link RAW_VERBATIM}
+         * @param kind the kind of range: `RAW_PRELUDE`, `RAW_VALUE` or `RAW_SELECTOR` (see `trimRange()`)
          * @returns the string id
          */
-        storeRaw(source, start, end, flags) {
+        storeRaw(source, start, end, kind) {
             const id = this.count++;
             if (id === this.hashes.length) {
                 this.grow(id * 2);
             }
             this.hashes[id] = UNHASHED;
-            this.sources[id] = RAW_SOURCE - ((source << 2) | flags);
+            this.sources[id] = RAW_SOURCE - ((source << 2) | kind);
             this.starts[id] = start;
             this.ends[id] = end;
             // the hash table has room for every string: a raw string is added to it when it is read
@@ -49882,16 +50002,7 @@
             if (codes === undefined || (this.utf8Texts[source] !== undefined && this.utf8Texts[source].hasNonAscii(start, end))) {
                 return -1;
             }
-            if (raw & RAW_VERBATIM) {
-                for (let i = start; i < end; i++) {
-                    if (codes[i] > 0x7f) {
-                        return -1;
-                    }
-                    target[offset + i - start] = codes[i];
-                }
-                return end - start;
-            }
-            return trimRange(codes, start, end, preserveLicense, removeComments, target, offset, !(codes instanceof Uint8Array));
+            return trimRange(codes, start, end, preserveLicense, removeComments, target, offset, !(codes instanceof Uint8Array), raw & 3);
         }
         /**
          * the length of the range of a raw string that is not read yet: the trimmed string is not longer
@@ -49928,15 +50039,13 @@
             let length = end - start;
             let output = codes;
             let outputStart = start;
-            if (!(raw & RAW_VERBATIM)) {
-                if (rawBuffer.length < length) {
-                    rawBuffer = new Uint16Array(Math.max(rawBuffer.length * 2, length));
-                }
-                length = trimRange(codes, start, end, this.rawPreserveLicense, this.rawRemoveComments, rawBuffer, 0, false);
-                if (trimChanged) {
-                    output = rawBuffer;
-                    outputStart = 0;
-                }
+            if (rawBuffer.length < length) {
+                rawBuffer = new Uint16Array(Math.max(rawBuffer.length * 2, length));
+            }
+            length = trimRange(codes, start, end, this.rawPreserveLicense, this.rawRemoveComments, rawBuffer, 0, false, raw & 3);
+            if (trimChanged) {
+                output = rawBuffer;
+                outputStart = 0;
             }
             if (output === codes && !decoded) {
                 // a range of the source
@@ -53997,11 +54106,11 @@
          * @param source source index
          * @param start start offset of the range
          * @param end end offset of the range
-         * @param flags `RAW_VERBATIM` (the range is not trimmed)
+         * @param kind the kind of range: `RAW_PRELUDE`, `RAW_VALUE` or `RAW_SELECTOR` (see `trimRange()`)
          * @internal
          */
-        storeRaw(source, start, end, flags) {
-            return this.stringTable.storeRaw(source, start, end, flags);
+        storeRaw(source, start, end, kind) {
+            return this.stringTable.storeRaw(source, start, end, kind);
         }
         /**
          * true if a string is a raw string that is not read yet, see {@link storeRaw}
@@ -59466,10 +59575,11 @@
      * @param source the source index
      * @param start
      * @param end
+     * @param kind the kind of range: `RAW_PRELUDE`, `RAW_VALUE` or `RAW_SELECTOR` (see `trimRange()`)
      * @internal
      */
-    function rawString(arena, source, start, end) {
-        return arena.storeRaw(source, start, end, 0);
+    function rawString(arena, source, start, end, kind) {
+        return arena.storeRaw(source, start, end, kind);
     }
     /**
      * true if a range has a code unit that is not whitespace or a comment: the trimmed range is not empty
@@ -59549,7 +59659,7 @@
             }
             const prelude = tokens.length === 1
                 ? arena.internString("")
-                : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last));
+                : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last), RAW_PRELUDE);
             const node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, arena.name[first], prelude, block, null, exports.EnumAstNodeStatus.Raw, null);
             arena.spanLocation(node, first, last);
             return node;
@@ -59558,7 +59668,7 @@
             if (!(skip & exports.ParseMode.SKIP_PRELUDES_AND_SELECTORS)) {
                 return 0;
             }
-            const node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last)), null, exports.EnumAstNodeStatus.Raw, null);
+            const node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR), null, exports.EnumAstNodeStatus.Raw, null);
             arena.spanLocation(node, first, last);
             return node;
         }
@@ -59589,10 +59699,7 @@
         if (!custom && valueCodes !== undefined && !hasContent(valueCodes, valueStart, valueEnd)) {
             return -1;
         }
-        // the value of a custom property is its text: only its leading and trailing whitespace is removed
-        const text = custom
-            ? rawCustomValue(arena, first, valueStart, valueEnd)
-            : rawString(arena, arena.getSourceId(first), valueStart, valueEnd);
+        const text = rawString(arena, arena.getSourceId(first), valueStart, valueEnd, RAW_VALUE);
         const value = arena.createToken(exports.EnumToken.LiteralTokenType);
         arena.stringValue[value] = text;
         arena.flags[value] |= exports.EnumAstNodeStatus.Raw;
@@ -59600,27 +59707,6 @@
         arena.spanLocation(value, tokens[colon + 1] ?? last, last);
         arena.spanLocation(node, first, last);
         return node;
-    }
-    /**
-     * the string id of the value of a custom property: the text of its source without its leading and trailing whitespace
-     * @param arena
-     * @param token a token of the source
-     * @param start
-     * @param end
-     */
-    function rawCustomValue(arena, token, start, end) {
-        const source = arena.getSourceId(token);
-        const codes = arena.sourceCodes(source);
-        if (codes === undefined) {
-            return arena.internString("");
-        }
-        while (start < end && isWhiteSpace$1(codes[start])) {
-            start++;
-        }
-        while (end > start && isWhiteSpace$1(codes[end - 1])) {
-            end--;
-        }
-        return arena.storeRaw(source, start, end, RAW_VERBATIM);
     }
     /**
      * the status of an at-rule statement that may be `@charset`: 0 when it is another at-rule, 1 when it is a valid
@@ -59833,7 +59919,7 @@
                 const block = delimiter === 0x7b;
                 const preludeEnd = trimEnd(codes, name, t);
                 const nameId = arena.atRuleNameId(sourceRange(arena, codes, source, statement + 1, name));
-                const prelude = rawString(arena, source, name, preludeEnd);
+                const prelude = rawString(arena, source, name, preludeEnd, RAW_PRELUDE);
                 // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
                 if (charsetStatus(codes, statement + 1, name, t, delimiter) !== -1) {
                     node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, nameId, prelude, block, null, exports.EnumAstNodeStatus.Raw, null);
@@ -59849,7 +59935,7 @@
             }
             else if (delimiter === 0x7b) {
                 const selectorEnd = trimEnd(codes, statement, t);
-                node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, source, statement, selectorEnd), null, exports.EnumAstNodeStatus.Raw, null);
+                node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, source, statement, selectorEnd, RAW_SELECTOR), null, exports.EnumAstNodeStatus.Raw, null);
                 arena.setTokenLocation(node, source, statement, selectorEnd);
             }
             else if (colon !== -1 && context !== root) {
@@ -59864,10 +59950,7 @@
                 // value: `a: /* b */;`
                 if (nameEnd > statement && (custom || hasContent(codes, valueStart, valueEnd))) {
                     const value = arena.createToken(exports.EnumToken.LiteralTokenType);
-                    // the value of a custom property is its text
-                    arena.stringValue[value] = custom
-                        ? arena.storeRaw(source, valueStart, valueEnd, RAW_VERBATIM)
-                        : rawString(arena, source, valueStart, valueEnd);
+                    arena.stringValue[value] = rawString(arena, source, valueStart, valueEnd, RAW_VALUE);
                     arena.flags[value] |= exports.EnumAstNodeStatus.Raw;
                     arena.setTokenLocation(value, source, valueStart, valueEnd);
                     node = arena.createDeclaration(exports.EnumToken.DeclarationNodeType, sourceRange(arena, codes, source, statement, nameEnd), null, exports.EnumAstNodeStatus.Raw, null);

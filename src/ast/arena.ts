@@ -806,11 +806,11 @@ export class Arena {
      * @param source source index
      * @param start start offset of the range
      * @param end end offset of the range
-     * @param flags `RAW_VERBATIM` (the range is not trimmed)
+     * @param kind the kind of range: `RAW_PRELUDE`, `RAW_VALUE` or `RAW_SELECTOR` (see `trimRange()`)
      * @internal
      */
-    public storeRaw(source: number, start: number, end: number, flags: number): number {
-        return this.stringTable.storeRaw(source, start, end, flags);
+    public storeRaw(source: number, start: number, end: number, kind: number): number {
+        return this.stringTable.storeRaw(source, start, end, kind);
     }
 
     /**

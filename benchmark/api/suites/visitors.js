@@ -1,12 +1,31 @@
-// parseSync() with visitors: the cost of the visitors is the difference with the first case
+// parseSync() with visitors, in the default mode and in fast mode: the cost of the visitors is the difference with the
+// first case of the mode
 export const title = "Visitors (parseSync)";
 
-export function cases({ parseSync, parseDeclarations, EnumToken }, css) {
+export function cases(library, css) {
+    const fast = modeCases(library, css, { mode: 4 });
+
+    // each case in the default mode, then in fast mode (mode 4 is ParseMode.FAST)
+    return Object.fromEntries(
+        Object.entries(modeCases(library, css, {})).flatMap(([name, fn]) => [
+            [name, fn],
+            [`${name}, fast mode`, fast[name]],
+        ]),
+    );
+}
+
+/**
+ * the cases of a parse mode
+ * @param library
+ * @param css
+ * @param options the options of the parse
+ */
+function modeCases({ parseSync, parseDeclarations, EnumToken }, css, options) {
     let calls = 0;
     const run = (visitor) => () => {
         calls = 0;
         // the memory of the rust arenas is released now: the garbage collector does not release it in a synchronous loop
-        parseSync(css, { visitor }).arena.dispose?.();
+        parseSync(css, { ...options, visitor }).arena.dispose?.();
         return calls;
     };
 

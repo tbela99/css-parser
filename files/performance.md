@@ -56,9 +56,8 @@ The `mode` option (`ParseMode`) sets how much of the css is parsed and minified.
   `fastMode: true`. See [Minification vs execution speed](#minification-vs-execution-speed).
 - `ParseMode.WHITE_SPACE`: the css is scanned without the tokenizer. The selectors, the at-rule preludes and the values
   are not parsed: the comments are removed (kept with `removeComments: false`, the license comments with
-  `preserveLicense`) and the whitespace
-  is collapsed, the tokens are not optimized. Nothing is validated or minified, `render()` included (`minify`,
-  `minifyValues` and `convertColor` are `false`). The unparsed nodes have the flag `EnumAstNodeStatus.Raw`.
+  `preserveLicense`) and the whitespace is trimmed. The tokens are not optimized. Nothing is validated or minified,
+  `render()` included (`minify`, `minifyValues` and `convertColor` are `false`). The unparsed nodes have the flag `EnumAstNodeStatus.Raw`.
   - the values are parsed when a visitor reads them, and with css modules;
   - `resolveImport` is not supported: the imports are kept;
   - `@charset` requires a single space before a double quoted string, it is dropped otherwise;

@@ -1242,7 +1242,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             const result = transformSync(source, { mode: ParseMode.WHITE_SPACE });
 
             expect(result.code).equals(
-                '@media screen and (min-width: 100px) , print{.a > .b + .c, e f :hover{color:RED !important;margin:0px 0px / 2;background:url(a/*b*/c.png);--x:{ a : b }}}.x::before{content:"a  /* b */  c";font:12px / 1.5 "A  B" , serif}@supports not (display : grid){a:nth-child( 2n + 1 ){width:calc( 1px + 2px * 3 )}}@layer a , b;',
+                '@media screen and (min-width:100px),print{.a>.b+.c,e f :hover{color:RED!important;margin:0px 0px/2;background:url(a/*b*/c.png);--x:{a:b}}}.x::before{content:"a  /* b */  c";font:12px/1.5 "A  B",serif}@supports not (display:grid){a:nth-child(2n+1){width:calc(1px + 2px*3)}}@layer a,b;',
             );
             expect(messages(result)).deep.equals([]);
             expect(transformSync(source, { mode: ParseMode.WHITE_SPACE, preserveLicense: true }).code.startsWith("/*! a */@media")).equals(true);
@@ -1252,7 +1252,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
                     mode: ParseMode.WHITE_SPACE,
                     removeComments: false,
                 }).code,
-            ).equals("/* a */.a /* s */ > .b{color:red /* v */;/* d */margin:0 1px}@media /* p */ screen{.c{d:e}}");
+            ).equals("/* a */.a /* s */ >.b{color:red /* v */;/* d */margin:0 1px}@media /* p */ screen{.c{d:e}}");
             // @import and @charset are not parsed. @charset is followed by a single space and a double quoted string
             for (const mode of [ParseMode.WHITE_SPACE, ParseMode.SKIP_PRELUDES_AND_SELECTORS]) {
                 expect(
@@ -1263,11 +1263,24 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             const map = (mode) => transformSync({ input: new TextEncoder().encode(".a { color : red }\n.é{x:é}\r\n.c{--v: { é }}"), mode, sourcemap: true, src: "a.css" });
 
             expect(map(ParseMode.WHITE_SPACE).map.toJSON().mappings).equals(map(ParseMode.DEFAULT).map.toJSON().mappings);
-            expect(map(ParseMode.WHITE_SPACE).code).equals(".a{color:red}.é{x:é}.c{--v:{ é }}");
+            expect(map(ParseMode.WHITE_SPACE).code).equals(".a{color:red}.é{x:é}.c{--v:{é}}");
             // a declaration without a value is not valid, a custom property is
             for (const mode of [ParseMode.WHITE_SPACE, ParseMode.SKIP_VALUES]) {
                 expect(transformSync(".a{b:;c: /* d */ ;--e:;--f: ;g:h}", { mode }).code).equals(".a{--e:;--f:;g:h}");
             }
+
+            // the whitespace that separates no tokens is removed: `+` and `-` keep their whitespace, a space after `)` is a
+            // descendant combinator in a selector, it separates the keywords of a prelude. the value of an attribute is not
+            // quoted when it is an identifier
+            expect(
+                transformSync(
+                    `:not( .a ) .b , [ a ~= "b" ] , [ a = "1" ] , [ a = "b c" ] , .\\, a { a : translate( 1px ) rotate( 2deg ) ; b : calc( 1px - 2px / 3 ) ; c : a / *b ; --d : [ a , b ] }
+@media screen and ( min-width : 100px ) and ( max-width : 200px ) { a { b : c } } @supports selector( a :hover ) { a { b : c } } @media ( 400px <= width < 700px ) , ( height = 1px ) { a { b : c } } @supports selector( a > b ) { a { b : c } }`,
+                    { mode: ParseMode.WHITE_SPACE },
+                ).code,
+            ).equals(
+                ':not(.a) .b,[a~=b],[a="1"],[a="b c"],.\\, a{a:translate(1px)rotate(2deg);b:calc(1px - 2px/3);c:a/ *b;--d:[a,b]}@media screen and (min-width:100px) and (max-width:200px){a{b:c}}@supports selector(a :hover){a{b:c}}@media (400px<=width<700px),(height=1px){a{b:c}}@supports selector(a>b){a{b:c}}',
+            );
 
             // render() does not minify either
             expect(transformSync(".a{color:#ff0000;margin:0px 0px 0px 0px}.a{color:#ff0000}", { mode: ParseMode.WHITE_SPACE, minify: true }).code).equals(

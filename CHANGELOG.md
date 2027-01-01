@@ -53,7 +53,7 @@ This release adds thirteen features and fixes 10 bugs. new features include a sy
 - [x] `mode` option (`ParseMode`): `DEFAULT`, `FAST`, `WHITE_SPACE` (`SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS`).
   combined flags: `DEFAULT` wins, then `FAST`. `fastMode` is deprecated: `mode: ParseMode.FAST`
 - [x] `ParseMode.WHITE_SPACE`: the css is scanned without the tokenizer, the selectors, preludes and values are not
-  parsed: the comments are removed (kept with `removeComments: false`), the whitespace is collapsed, the tokens are not optimized, nothing is validated or
+  parsed: the comments are removed (kept with `removeComments: false`), the whitespace is trimmed, the tokens are not optimized, nothing is validated or
   minified (`render()` included: `minify`, `minifyValues` and `convertColor` are `false`). the values are parsed with a visitor or css modules, `resolveImport` is not
   supported. `@charset` requires a single space and a double quoted string. the unparsed nodes have `EnumAstNodeStatus.Raw`
 - [x] the playground uses shareable urls

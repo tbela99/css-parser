@@ -223,7 +223,7 @@ for (const [index, file] of options.files.entries()) {
     }
 
     // the builds of the library return the same size
-    for (const variant of ["default", "fast mode"]) {
+    for (const variant of ["default", "fast mode", "white space mode"]) {
         const sizes = [...rows.values()]
             .filter((row) => row.build && row.variant === variant && row.results[index] != null)
             .map((row) => [row.minifier, row.results[index].size]);

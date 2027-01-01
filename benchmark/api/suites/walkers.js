@@ -36,9 +36,9 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
         return result;
     };
 
-    // a parse for each run: the walkers that change the nodes change the arena
-    const modify = (fn) => () => {
-        const { arena, ast } = parseSync(css);
+    // a parse for each run: the walkers that change the nodes change the arena. mode 4 is ParseMode.FAST
+    const modify = (fn, options) => () => {
+        const { arena, ast } = parseSync(css, options);
         let result = 0;
 
         for (const id of arena.walk(ast)) {
@@ -49,21 +49,20 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
         return result;
     };
 
-    return {
-        "walk()": () => count(arena.walk(ast)),
-        "parseSync(), walk()": modify(() => 1),
-        "parseSync(), walk(), compare the names (stringEquals)": modify((arena, id) =>
+    // the cases that parse: in the default mode, then in fast mode
+    const parsed = {
+        "parseSync(), walk()": () => 1,
+        "parseSync(), walk(), compare the names (stringEquals)": (arena, id) =>
             arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], "color") ? 1 : 0,
-        ),
-        "parseSync(), walk(), rename color (setNameString)": modify((arena, id) => {
+        "parseSync(), walk(), rename color (setNameString)": (arena, id) => {
             if (arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], "color")) {
                 arena.setNameString(id, "background-color");
                 return 1;
             }
 
             return 0;
-        }),
-        "parseSync(), walk(), rename color (toObject().nam)": modify((arena, id) => {
+        },
+        "parseSync(), walk(), rename color (toObject().nam)": (arena, id) => {
             if (arena.getType(id) === EnumToken.DeclarationNodeType) {
                 const node = arena.toObject(id);
 
@@ -74,7 +73,17 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
             }
 
             return 0;
-        }),
+        },
+    };
+
+    return {
+        "walk()": () => count(arena.walk(ast)),
+        ...Object.fromEntries(
+            Object.entries(parsed).flatMap(([name, fn]) => [
+                [name, modify(fn)],
+                [`${name}, fast mode`, modify(fn, { mode: 4 })],
+            ]),
+        ),
         "walk(), read the type of the nodes": () => {
             let result = 0;
 

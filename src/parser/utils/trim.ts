@@ -45,6 +45,46 @@ export function commentEnd(codes: CodeUnits, i: number, end: number): number {
 }
 
 /**
+ * true if a range of code units is an identifier without escape sequences: `a`, `-a`, `--a`, `_a`, not `1a`, `-1`
+ * or `-`
+ * @param codes
+ * @param start
+ * @param end
+ * @internal
+ */
+export function isIdentifier(codes: CodeUnits, start: number, end: number): boolean {
+    if (start >= end) {
+        return false;
+    }
+
+    let i: number = start;
+
+    if (codes[i] === 0x2d) {
+        i++;
+
+        if (i === end) {
+            return false;
+        }
+
+        if (codes[i] === 0x2d) {
+            i++;
+        } else if (codes[i] >= 0x30 && codes[i] <= 0x39) {
+            return false;
+        }
+    } else if (codes[i] >= 0x30 && codes[i] <= 0x39) {
+        return false;
+    }
+
+    for (; i < end; i++) {
+        if (!isNameCode(codes[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
  * the end of a string that starts at an offset: the offset after its closing quote, or after the new line or the end
  * of the input that ends it
  * @param codes
@@ -79,6 +119,102 @@ for (const code of [0x20, 0x09, 0x0a, 0x0c, 0x0d, 0x22, 0x27, 0x5c, 0x2f, 0x28])
 }
 
 /**
+ * the kind of a raw string (see `StringTable.storeRaw()`): a value. {@link trimRange} removes the whitespace that
+ * separates no tokens in it
+ */
+export const RAW_VALUE: number = 1;
+
+/**
+ * the kind of a raw string: a selector, see {@link RAW_VALUE}
+ */
+export const RAW_SELECTOR: number = 2;
+
+/**
+ * the kind of a raw string: an at-rule prelude, see {@link RAW_VALUE}
+ */
+export const RAW_PRELUDE: number = 0;
+
+/**
+ * the ascii code units before which {@link trimRange} removes a space, by kind of raw string (`RAW_PRELUDE`,
+ * `RAW_VALUE`, `RAW_SELECTOR`)
+ */
+const dropBefore: Uint8Array[] = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
+
+/**
+ * the ascii code units after which {@link trimRange} removes a space, by kind of raw string
+ */
+const dropAfter: Uint8Array[] = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
+
+for (const kind of [RAW_PRELUDE, RAW_VALUE, RAW_SELECTOR]) {
+    // `a , b`, `( a )`, `[ a ]`
+    for (const char of ",)]{};") {
+        dropBefore[kind][char.charCodeAt(0)] = 1;
+    }
+
+    for (const char of ",([{};") {
+        dropAfter[kind][char.charCodeAt(0)] = 1;
+    }
+}
+
+// the combinators: `a > b`, `a ~ b`, `a + b`, the attributes: `[a = b]`. a space after `)` is a descendant
+// combinator: `:not(a) b`
+for (const char of ">~+=") {
+    dropBefore[RAW_SELECTOR][char.charCodeAt(0)] = 1;
+    dropAfter[RAW_SELECTOR][char.charCodeAt(0)] = 1;
+}
+
+// `(min-width: 1px)`, `(400px <= width < 700px)`, `selector(a > b)`. a space after `)` separates the keywords:
+// `(a) and (b)`
+dropAfter[RAW_PRELUDE][0x3a] = 1;
+
+for (const char of "<>=") {
+    dropBefore[RAW_PRELUDE][char.charCodeAt(0)] = 1;
+    dropAfter[RAW_PRELUDE][char.charCodeAt(0)] = 1;
+}
+
+// `a : b`, `red !important`, `1px * 2`, `12px / 1.5`, `translate(1px) rotate(1deg)`. `+` and `-` are not:
+// `calc(1px + 2px)`
+for (const char of ":!*/") {
+    dropBefore[RAW_VALUE][char.charCodeAt(0)] = 1;
+}
+
+for (const char of ":!*/)") {
+    dropAfter[RAW_VALUE][char.charCodeAt(0)] = 1;
+}
+
+/**
+ * true if a space that separates the last code unit of the output and the next code unit is removed, see
+ * {@link dropBefore}: not after an escape sequence (`\, a`), a comment that is kept, or before `*` after `/`. in a prelude, a space
+ * before `:` is removed when whitespace follows it: `(min-width : 1px)`, not `selector(a :hover)`
+ * @param target
+ * @param length the length of the output
+ * @param kept the length of the output after the last escape sequence or comment
+ * @param next
+ * @param following the code unit after `next`, -1 at the end of the range
+ * @param kind
+ */
+function dropSpace(
+    target: Uint8Array | Uint16Array,
+    length: number,
+    kept: number,
+    next: number,
+    following: number,
+    kind: number,
+): boolean {
+    const prev: number = target[length - 1];
+
+    if (length === kept || (prev === 0x2f && next === 0x2a)) {
+        return false;
+    }
+
+    return (
+        (next < 0x80 && dropBefore[kind][next] === 1) ||
+        (prev < 0x80 && dropAfter[kind][prev] === 1) ||
+        (kind === RAW_PRELUDE && next === 0x3a && following !== -1 && isWhiteSpace(following))
+    );
+}
+
+/**
  * the last {@link trimRange} changed its input: the output is not a copy of the input
  */
 export let trimChanged: boolean = false;
@@ -86,7 +222,8 @@ export let trimChanged: boolean = false;
 /**
  * trim a range of code units into a buffer: the comments are removed with `removeComments` (a `/*!` comment is kept
  * with `preserveLicense`), the whitespace is collapsed to a single space, the leading and trailing whitespace is removed.
- * the tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
+ * the whitespace that separates no tokens is removed, by kind of range (see {@link dropBefore}): `a , b` is `a,b`. the
+ * tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
  * their leading and trailing whitespace. {@link trimChanged} is set when the output differs from the input
  * @param codes
  * @param start
@@ -96,6 +233,7 @@ export let trimChanged: boolean = false;
  * @param target the buffer, it has room for `end - start` code units from `offset`
  * @param offset
  * @param ascii the target holds bytes: a code unit that is not ascii stops the copy
+ * @param kind {@link RAW_PRELUDE}, {@link RAW_VALUE} or {@link RAW_SELECTOR}
  * @returns the length of the output, -1 when `ascii` is set and a code unit is not ascii
  * @internal
  */
@@ -108,8 +246,11 @@ export function trimRange(
     target: Uint8Array | Uint16Array,
     offset: number,
     ascii: boolean,
+    kind: number = RAW_PRELUDE,
 ): number {
     let length: number = offset;
+    // the length of the output after the last escape sequence or comment: the space after it is kept
+    let kept: number = -1;
     // whitespace or a comment was read: a space is written before the next code unit
     let space: boolean = false;
     // the whitespace that was read is a single space
@@ -123,7 +264,7 @@ export function trimRange(
         // the code units that are copied as they are
         if (code >= 0x80 || trimmed[code] === 0) {
             if (space) {
-                if (length > offset) {
+                if (length > offset && !dropSpace(target, length, kept, code, i + 1 < end ? codes[i + 1] : -1, kind)) {
                     target[length++] = 0x20;
                     changed ||= !single;
                 } else {
@@ -188,11 +329,12 @@ export function trimRange(
                 target[length++] = codes[i];
             }
 
+            kept = length;
             continue;
         }
 
         if (space) {
-            if (length > offset) {
+            if (length > offset && !dropSpace(target, length, kept, code, i + 1 < end ? codes[i + 1] : -1, kind)) {
                 target[length++] = 0x20;
                 changed ||= !single;
             } else {
@@ -202,9 +344,24 @@ export function trimRange(
             space = false;
         }
 
-        // a string: copied up to its closing quote
+        // a string: copied up to its closing quote. the value of an attribute is not quoted when it is an identifier:
+        // `[a="b"]` is `[a=b]`
         if (code === 0x22 || code === 0x27) {
             const close: number = stringEnd(codes, i, end);
+
+            if (kind === RAW_SELECTOR && length > offset && target[length - 1] === 0x3d && isIdentifier(codes, i + 1, close - 1) && codes[close - 1] === code) {
+                for (i++; i < close - 1; i++) {
+                    if (ascii && codes[i] >= 0x80) {
+                        return -1;
+                    }
+
+                    target[length++] = codes[i];
+                }
+
+                i = close;
+                changed = true;
+                continue;
+            }
 
             for (; i < close; i++) {
                 if (ascii && codes[i] >= 0x80) {
@@ -229,6 +386,7 @@ export function trimRange(
                 target[length++] = codes[i];
             }
 
+            kept = length;
             continue;
         }
 

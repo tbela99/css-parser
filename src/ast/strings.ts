@@ -34,15 +34,9 @@ import { canonicalAtRuleName } from "../validation/config.ts";
 const UNHASHED: number = -1;
 
 /**
- * the sources of the raw strings (see {@link StringTable.storeRaw}) are `RAW_SOURCE - (source index << 2 | flags)`
+ * the sources of the raw strings (see {@link StringTable.storeRaw}) are `RAW_SOURCE - (source index << 2 | kind)`
  */
 const RAW_SOURCE: number = -16;
-
-/**
- * a raw string is the text of its range: it is not trimmed (the value of a custom property)
- * @internal
- */
-export const RAW_VERBATIM: number = 2;
 
 /**
  * the buffer a raw string is trimmed to when it is read, reused
@@ -1173,10 +1167,10 @@ export class StringTable {
      * @param source source index
      * @param start
      * @param end
-     * @param flags {@link RAW_VERBATIM}
+     * @param kind the kind of range: `RAW_PRELUDE`, `RAW_VALUE` or `RAW_SELECTOR` (see `trimRange()`)
      * @returns the string id
      */
-    storeRaw(source: number, start: number, end: number, flags: number): number {
+    storeRaw(source: number, start: number, end: number, kind: number): number {
         const id: number = this.count++;
 
         if (id === this.hashes.length) {
@@ -1184,7 +1178,7 @@ export class StringTable {
         }
 
         this.hashes[id] = UNHASHED;
-        this.sources[id] = RAW_SOURCE - ((source << 2) | flags);
+        this.sources[id] = RAW_SOURCE - ((source << 2) | kind);
         this.starts[id] = start;
         this.ends[id] = end;
 
@@ -1242,19 +1236,7 @@ export class StringTable {
             return -1;
         }
 
-        if (raw & RAW_VERBATIM) {
-            for (let i: number = start; i < end; i++) {
-                if (codes[i] > 0x7f) {
-                    return -1;
-                }
-
-                target[offset + i - start] = codes[i];
-            }
-
-            return end - start;
-        }
-
-        return trimRange(codes, start, end, preserveLicense, removeComments, target, offset, !(codes instanceof Uint8Array));
+        return trimRange(codes, start, end, preserveLicense, removeComments, target, offset, !(codes instanceof Uint8Array), raw & 3);
     }
 
     /**
@@ -1298,17 +1280,15 @@ export class StringTable {
         let output: CodeUnits = codes;
         let outputStart: number = start;
 
-        if (!(raw & RAW_VERBATIM)) {
-            if (rawBuffer.length < length) {
-                rawBuffer = new Uint16Array(Math.max(rawBuffer.length * 2, length));
-            }
+        if (rawBuffer.length < length) {
+            rawBuffer = new Uint16Array(Math.max(rawBuffer.length * 2, length));
+        }
 
-            length = trimRange(codes, start, end, this.rawPreserveLicense, this.rawRemoveComments, rawBuffer, 0, false);
+        length = trimRange(codes, start, end, this.rawPreserveLicense, this.rawRemoveComments, rawBuffer, 0, false, raw & 3);
 
-            if (trimChanged) {
-                output = rawBuffer;
-                outputStart = 0;
-            }
+        if (trimChanged) {
+            output = rawBuffer;
+            outputStart = 0;
         }
 
         if (output === codes && !decoded) {
