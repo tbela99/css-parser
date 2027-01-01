@@ -84,14 +84,15 @@ for (const code of [0x20, 0x09, 0x0a, 0x0c, 0x0d, 0x22, 0x27, 0x5c, 0x2f, 0x28])
 export let trimChanged: boolean = false;
 
 /**
- * trim a range of code units into a buffer: the comments are removed (a `/*!` comment is kept with
- * `preserveLicense`), the whitespace is collapsed to a single space, the leading and trailing whitespace is removed.
+ * trim a range of code units into a buffer: the comments are removed with `removeComments` (a `/*!` comment is kept
+ * with `preserveLicense`), the whitespace is collapsed to a single space, the leading and trailing whitespace is removed.
  * the tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
  * their leading and trailing whitespace. {@link trimChanged} is set when the output differs from the input
  * @param codes
  * @param start
  * @param end
- * @param preserveLicense
+ * @param preserveLicense the license comments (`/*!`) are kept
+ * @param removeComments the comments are removed
  * @param target the buffer, it has room for `end - start` code units from `offset`
  * @param offset
  * @param ascii the target holds bytes: a code unit that is not ascii stops the copy
@@ -103,6 +104,7 @@ export function trimRange(
     start: number,
     end: number,
     preserveLicense: boolean,
+    removeComments: boolean,
     target: Uint8Array | Uint16Array,
     offset: number,
     ascii: boolean,
@@ -159,7 +161,7 @@ export function trimRange(
             const close: number = commentEnd(codes, i, end);
 
             // a comment separates two tokens: `a/**/b` is not `ab`
-            if (!(preserveLicense && i + 2 < end && codes[i + 2] === 0x21)) {
+            if (removeComments && !(preserveLicense && i + 2 < end && codes[i + 2] === 0x21)) {
                 changed = true;
                 space = true;
                 single = false;

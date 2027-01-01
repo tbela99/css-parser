@@ -806,7 +806,7 @@ export class Arena {
      * @param source source index
      * @param start start offset of the range
      * @param end end offset of the range
-     * @param flags `RAW_LICENSE` (the `/*!` comments are kept), `RAW_VERBATIM` (the range is not trimmed)
+     * @param flags `RAW_VERBATIM` (the range is not trimmed)
      * @internal
      */
     public storeRaw(source: number, start: number, end: number, flags: number): number {
@@ -828,11 +828,30 @@ export class Arena {
      * @param id
      * @param target
      * @param offset
+     * @param preserveLicense the license comments (`/*!`) are kept, the option of the parse by default
+     * @param removeComments the comments are removed, the option of the parse by default
      * @returns the number of bytes, -1 when the string is not ascii
      * @internal
      */
-    public writeRawString(id: number, target: Uint8Array, offset: number): number {
-        return this.stringTable.writeRaw(id, target, offset);
+    public writeRawString(
+        id: number,
+        target: Uint8Array,
+        offset: number,
+        preserveLicense?: boolean,
+        removeComments?: boolean,
+    ): number {
+        return this.stringTable.writeRaw(id, target, offset, preserveLicense, removeComments);
+    }
+
+    /**
+     * the comments that the raw strings keep when they are read: the options of the parse (`preserveLicense`,
+     * `removeComments`), see {@link storeRaw}
+     * @param preserveLicense
+     * @param removeComments
+     * @internal
+     */
+    public setRawComments(preserveLicense: boolean, removeComments: boolean): void {
+        this.stringTable.setRawComments(preserveLicense, removeComments);
     }
 
     /**

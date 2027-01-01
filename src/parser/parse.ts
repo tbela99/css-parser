@@ -57,6 +57,7 @@ import type {
     ParserSyncOptions,
     PlainAstNode,
     PlainToken,
+    RenderOptions,
     ResolvedPath,
     Token,
     VisitorNodeMap,
@@ -1537,6 +1538,11 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
     const arena: AstArena =
         options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === ParseMode.WHITE_SPACE)));
 
+    // the comments that the raw strings keep when they are read
+    if (options.skip) {
+        arena.setRawComments(!!(options as RenderOptions).preserveLicense, (options as RenderOptions).removeComments !== false);
+    }
+
     let ast: AstStyleSheet = arena.current === 1 ? arena.root : arena.createStyleSheet();
 
     let item: Token;
@@ -1631,7 +1637,8 @@ export function doParseSync(tokenizer: Tokenizer, options: ParserSyncOptions = {
                 start,
                 tokenizer.streamLength,
                 ast,
-                !!(options as { preserveLicense?: boolean }).preserveLicense,
+                !!(options as RenderOptions).preserveLicense,
+                (options as RenderOptions).removeComments !== false,
             );
             tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn as number;
@@ -2980,6 +2987,11 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
     const arena: AstArena =
         options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === ParseMode.WHITE_SPACE)));
 
+    // the comments that the raw strings keep when they are read
+    if (options.skip) {
+        arena.setRawComments(!!(options as RenderOptions).preserveLicense, (options as RenderOptions).removeComments !== false);
+    }
+
     let ast: AstStyleSheet = arena.current === 1 ? arena.root : arena.createStyleSheet();
 
     let item: Token;
@@ -3088,7 +3100,8 @@ export async function doParse(iter: Tokenizer | Promise<Tokenizer>, options: Par
                 start,
                 tokenizer.streamLength,
                 ast,
-                !!(options as { preserveLicense?: boolean }).preserveLicense,
+                !!(options as RenderOptions).preserveLicense,
+                (options as RenderOptions).removeComments !== false,
             );
             tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn as number;
@@ -4852,7 +4865,6 @@ function parseNode(
             contextType,
             arena.dataTypes[delim] === EnumToken.BlockStartTokenType,
             options.skip,
-            !!(options as { preserveLicense?: boolean }).preserveLicense,
             delimiterCode(arena, delim, eof),
             eof ? arena.getSpanEnd(tokens[tokens.length - 1]) : arena.getSpanStart(delim),
         );

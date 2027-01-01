@@ -550,7 +550,7 @@ class Arena {
      * @param source source index
      * @param start start offset of the range
      * @param end end offset of the range
-     * @param flags `RAW_LICENSE` (the `/*!` comments are kept), `RAW_VERBATIM` (the range is not trimmed)
+     * @param flags `RAW_VERBATIM` (the range is not trimmed)
      * @internal
      */
     storeRaw(source, start, end, flags) {
@@ -570,11 +570,23 @@ class Arena {
      * @param id
      * @param target
      * @param offset
+     * @param preserveLicense the license comments (`/*!`) are kept, the option of the parse by default
+     * @param removeComments the comments are removed, the option of the parse by default
      * @returns the number of bytes, -1 when the string is not ascii
      * @internal
      */
-    writeRawString(id, target, offset) {
-        return this.stringTable.writeRaw(id, target, offset);
+    writeRawString(id, target, offset, preserveLicense, removeComments) {
+        return this.stringTable.writeRaw(id, target, offset, preserveLicense, removeComments);
+    }
+    /**
+     * the comments that the raw strings keep when they are read: the options of the parse (`preserveLicense`,
+     * `removeComments`), see {@link storeRaw}
+     * @param preserveLicense
+     * @param removeComments
+     * @internal
+     */
+    setRawComments(preserveLicense, removeComments) {
+        this.stringTable.setRawComments(preserveLicense, removeComments);
     }
     /**
      * the length of the range of a raw string that is not read yet: the trimmed string is not longer

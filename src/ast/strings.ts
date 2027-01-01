@@ -39,12 +39,6 @@ const UNHASHED: number = -1;
 const RAW_SOURCE: number = -16;
 
 /**
- * a raw string keeps its `/*!` comments
- * @internal
- */
-export const RAW_LICENSE: number = 1;
-
-/**
  * a raw string is the text of its range: it is not trimmed (the value of a custom property)
  * @internal
  */
@@ -1164,13 +1158,22 @@ export class StringTable {
     }
 
     /**
+     * the license comments (`/*!`) of the raw strings are kept when they are read, see {@link setRawComments}
+     */
+    private rawPreserveLicense: boolean = false;
+    /**
+     * the comments of the raw strings are removed when they are read, see {@link setRawComments}
+     */
+    private rawRemoveComments: boolean = true;
+
+    /**
      * store the range of a source as a raw string: the range is trimmed (see `trimRange()`) when the string is read,
      * a render writes the trimmed range to its output (see {@link writeRaw}). the string is not looked up: another id
      * may have the same text. it is added to the hash table when it is read
      * @param source source index
      * @param start
      * @param end
-     * @param flags {@link RAW_LICENSE}, {@link RAW_VERBATIM}
+     * @param flags {@link RAW_VERBATIM}
      * @returns the string id
      */
     storeRaw(source: number, start: number, end: number, flags: number): number {
@@ -1194,6 +1197,17 @@ export class StringTable {
     }
 
     /**
+     * the comments that the raw strings keep when they are read: the options of the parse (`preserveLicense`,
+     * `removeComments`). a render uses its own options, see {@link writeRaw}
+     * @param preserveLicense
+     * @param removeComments
+     */
+    setRawComments(preserveLicense: boolean, removeComments: boolean): void {
+        this.rawPreserveLicense = preserveLicense;
+        this.rawRemoveComments = removeComments;
+    }
+
+    /**
      * true if a string is a raw string that is not read yet, see {@link storeRaw}
      * @param id
      */
@@ -1207,9 +1221,17 @@ export class StringTable {
      * @param id
      * @param target
      * @param offset
+     * @param preserveLicense the license comments (`/*!`) are kept, the option of the parse by default
+     * @param removeComments the comments are removed, the option of the parse by default
      * @returns the number of bytes, -1 when the string is not ascii: it is read, see {@link copyAscii}
      */
-    writeRaw(id: number, target: Uint8Array, offset: number): number {
+    writeRaw(
+        id: number,
+        target: Uint8Array,
+        offset: number,
+        preserveLicense: boolean = this.rawPreserveLicense,
+        removeComments: boolean = this.rawRemoveComments,
+    ): number {
         const raw: number = RAW_SOURCE - this.sources[id];
         const source: number = raw >> 2;
         const codes: CodeUnits | undefined = this.units[source];
@@ -1232,7 +1254,7 @@ export class StringTable {
             return end - start;
         }
 
-        return trimRange(codes, start, end, (raw & RAW_LICENSE) !== 0, target, offset, !(codes instanceof Uint8Array));
+        return trimRange(codes, start, end, preserveLicense, removeComments, target, offset, !(codes instanceof Uint8Array));
     }
 
     /**
@@ -1281,7 +1303,7 @@ export class StringTable {
                 rawBuffer = new Uint16Array(Math.max(rawBuffer.length * 2, length));
             }
 
-            length = trimRange(codes, start, end, (raw & RAW_LICENSE) !== 0, rawBuffer, 0, false);
+            length = trimRange(codes, start, end, this.rawPreserveLicense, this.rawRemoveComments, rawBuffer, 0, false);
 
             if (trimChanged) {
                 output = rawBuffer;

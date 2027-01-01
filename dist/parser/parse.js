@@ -1163,6 +1163,10 @@ function doParseSync(tokenizer, options = {}) {
     let invalidStart = 0;
     // nested parses share the arena of the parent
     const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === ParseMode.WHITE_SPACE)));
+    // the comments that the raw strings keep when they are read
+    if (options.skip) {
+        arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
+    }
     let ast = arena.current === 1 ? arena.root : arena.createStyleSheet();
     let item;
     let node;
@@ -1230,7 +1234,7 @@ function doParseSync(tokenizer, options = {}) {
         // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
         if (options.skip === ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
             const start = tokenizer.position;
-            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense);
+            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false);
             tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn;
         }
@@ -2246,6 +2250,10 @@ async function doParse(iter, options = {}) {
     }
     // nested parses share the arena of the parent
     const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === ParseMode.WHITE_SPACE)));
+    // the comments that the raw strings keep when they are read
+    if (options.skip) {
+        arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
+    }
     let ast = arena.current === 1 ? arena.root : arena.createStyleSheet();
     let item;
     let node;
@@ -2320,7 +2328,7 @@ async function doParse(iter, options = {}) {
         // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
         if (options.skip === ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
             const start = tokenizer.position;
-            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense);
+            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false);
             tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn;
         }
@@ -3639,7 +3647,7 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
     const statementErrors = errors.length;
     // the skip modes: the selector, the prelude or the value is not parsed
     if (options.skip) {
-        const node = parseRawNode(arena, tokens, contextType, arena.dataTypes[delim] === EnumToken.BlockStartTokenType, options.skip, !!options.preserveLicense, delimiterCode(arena, delim, eof), eof ? arena.getSpanEnd(tokens[tokens.length - 1]) : arena.getSpanStart(delim));
+        const node = parseRawNode(arena, tokens, contextType, arena.dataTypes[delim] === EnumToken.BlockStartTokenType, options.skip, delimiterCode(arena, delim, eof), eof ? arena.getSpanEnd(tokens[tokens.length - 1]) : arena.getSpanStart(delim));
         // a declaration without a value: the statement is dropped
         if (node === -1) {
             return null;

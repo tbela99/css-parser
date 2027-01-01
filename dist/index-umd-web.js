@@ -1156,7 +1156,8 @@
         ParseMode[ParseMode["SKIP_PRELUDES_AND_SELECTORS"] = 2] = "SKIP_PRELUDES_AND_SELECTORS";
         /**
          * the values, the at-rule preludes and the selectors are not parsed ({@link ParseMode.SKIP_VALUES} and
-         * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments,
+         * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments (they
+         * are kept with `removeComments: false`),
          * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
          * `false`
          */
@@ -36364,12 +36365,15 @@
      * @param arena
      * @param id
      * @param writer
+     * @param options the comments options of a raw string (`preserveLicense`, `removeComments`), the options of the parse
+     * when it is not set
      */
-    function writeString(arena, id, writer) {
-        // a raw string that is not read: its range is trimmed to the output, the string is not created
+    function writeString(arena, id, writer, options) {
+        // a raw string that is not read: its range is trimmed to the output with the comments options of the render, the
+        // string is not created
         if (arena.isRawString(id)) {
             writer.reserve(arena.rawStringLength(id));
-            const written = arena.writeRawString(id, writer.buffer, writer.length);
+            const written = arena.writeRawString(id, writer.buffer, writer.length, options?.preserveLicense, options === undefined ? undefined : options.removeComments !== false);
             if (written >= 0) {
                 writer.length += written;
                 return;
@@ -36438,7 +36442,7 @@
                 writer.write(options.indent || " ");
             }
             const start = writer.length;
-            writeString(arena, id, writer);
+            writeString(arena, id, writer, options);
             if (writer.length === start) {
                 writer.truncate(length, extra);
             }
@@ -37122,7 +37126,7 @@
             if (options.indent !== "") {
                 writer.write(options.indent);
             }
-            writeString(arena, arena.stringValue[first], writer);
+            writeString(arena, arena.stringValue[first], writer, options);
             return;
         }
         const memo = getRenderMemo(arena, cache, options);
@@ -48257,21 +48261,22 @@
      */
     let trimChanged = false;
     /**
-     * trim a range of code units into a buffer: the comments are removed (a `/*!` comment is kept with
-     * `preserveLicense`), the whitespace is collapsed to a single space, the leading and trailing whitespace is removed.
+     * trim a range of code units into a buffer: the comments are removed with `removeComments` (a `/*!` comment is kept
+     * with `preserveLicense`), the whitespace is collapsed to a single space, the leading and trailing whitespace is removed.
      * the tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
      * their leading and trailing whitespace. {@link trimChanged} is set when the output differs from the input
      * @param codes
      * @param start
      * @param end
-     * @param preserveLicense
+     * @param preserveLicense the license comments (`/*!`) are kept
+     * @param removeComments the comments are removed
      * @param target the buffer, it has room for `end - start` code units from `offset`
      * @param offset
      * @param ascii the target holds bytes: a code unit that is not ascii stops the copy
      * @returns the length of the output, -1 when `ascii` is set and a code unit is not ascii
      * @internal
      */
-    function trimRange(codes, start, end, preserveLicense, target, offset, ascii) {
+    function trimRange(codes, start, end, preserveLicense, removeComments, target, offset, ascii) {
         let length = offset;
         // whitespace or a comment was read: a space is written before the next code unit
         let space = false;
@@ -48314,7 +48319,7 @@
             if (code === 0x2f && i + 1 < end && codes[i + 1] === 0x2a) {
                 const close = commentEnd(codes, i, end);
                 // a comment separates two tokens: `a/**/b` is not `ab`
-                if (!(preserveLicense && i + 2 < end && codes[i + 2] === 0x21)) {
+                if (removeComments && !(preserveLicense && i + 2 < end && codes[i + 2] === 0x21)) {
                     changed = true;
                     space = true;
                     single = false;
@@ -48890,11 +48895,6 @@
      * the sources of the raw strings (see {@link StringTable.storeRaw}) are `RAW_SOURCE - (source index << 2 | flags)`
      */
     const RAW_SOURCE = -16;
-    /**
-     * a raw string keeps its `/*!` comments
-     * @internal
-     */
-    const RAW_LICENSE = 1;
     /**
      * a raw string is the text of its range: it is not trimmed (the value of a custom property)
      * @internal
@@ -49814,13 +49814,21 @@
             this.rehash();
         }
         /**
+         * the license comments (`/*!`) of the raw strings are kept when they are read, see {@link setRawComments}
+         */
+        rawPreserveLicense = false;
+        /**
+         * the comments of the raw strings are removed when they are read, see {@link setRawComments}
+         */
+        rawRemoveComments = true;
+        /**
          * store the range of a source as a raw string: the range is trimmed (see `trimRange()`) when the string is read,
          * a render writes the trimmed range to its output (see {@link writeRaw}). the string is not looked up: another id
          * may have the same text. it is added to the hash table when it is read
          * @param source source index
          * @param start
          * @param end
-         * @param flags {@link RAW_LICENSE}, {@link RAW_VERBATIM}
+         * @param flags {@link RAW_VERBATIM}
          * @returns the string id
          */
         storeRaw(source, start, end, flags) {
@@ -49839,6 +49847,16 @@
             return id;
         }
         /**
+         * the comments that the raw strings keep when they are read: the options of the parse (`preserveLicense`,
+         * `removeComments`). a render uses its own options, see {@link writeRaw}
+         * @param preserveLicense
+         * @param removeComments
+         */
+        setRawComments(preserveLicense, removeComments) {
+            this.rawPreserveLicense = preserveLicense;
+            this.rawRemoveComments = removeComments;
+        }
+        /**
          * true if a string is a raw string that is not read yet, see {@link storeRaw}
          * @param id
          */
@@ -49851,9 +49869,11 @@
          * @param id
          * @param target
          * @param offset
+         * @param preserveLicense the license comments (`/*!`) are kept, the option of the parse by default
+         * @param removeComments the comments are removed, the option of the parse by default
          * @returns the number of bytes, -1 when the string is not ascii: it is read, see {@link copyAscii}
          */
-        writeRaw(id, target, offset) {
+        writeRaw(id, target, offset, preserveLicense = this.rawPreserveLicense, removeComments = this.rawRemoveComments) {
             const raw = RAW_SOURCE - this.sources[id];
             const source = raw >> 2;
             const codes = this.units[source];
@@ -49871,7 +49891,7 @@
                 }
                 return end - start;
             }
-            return trimRange(codes, start, end, (raw & RAW_LICENSE) !== 0, target, offset, !(codes instanceof Uint8Array));
+            return trimRange(codes, start, end, preserveLicense, removeComments, target, offset, !(codes instanceof Uint8Array));
         }
         /**
          * the length of the range of a raw string that is not read yet: the trimmed string is not longer
@@ -49912,7 +49932,7 @@
                 if (rawBuffer.length < length) {
                     rawBuffer = new Uint16Array(Math.max(rawBuffer.length * 2, length));
                 }
-                length = trimRange(codes, start, end, (raw & RAW_LICENSE) !== 0, rawBuffer, 0, false);
+                length = trimRange(codes, start, end, this.rawPreserveLicense, this.rawRemoveComments, rawBuffer, 0, false);
                 if (trimChanged) {
                     output = rawBuffer;
                     outputStart = 0;
@@ -53977,7 +53997,7 @@
          * @param source source index
          * @param start start offset of the range
          * @param end end offset of the range
-         * @param flags `RAW_LICENSE` (the `/*!` comments are kept), `RAW_VERBATIM` (the range is not trimmed)
+         * @param flags `RAW_VERBATIM` (the range is not trimmed)
          * @internal
          */
         storeRaw(source, start, end, flags) {
@@ -53997,11 +54017,23 @@
          * @param id
          * @param target
          * @param offset
+         * @param preserveLicense the license comments (`/*!`) are kept, the option of the parse by default
+         * @param removeComments the comments are removed, the option of the parse by default
          * @returns the number of bytes, -1 when the string is not ascii
          * @internal
          */
-        writeRawString(id, target, offset) {
-            return this.stringTable.writeRaw(id, target, offset);
+        writeRawString(id, target, offset, preserveLicense, removeComments) {
+            return this.stringTable.writeRaw(id, target, offset, preserveLicense, removeComments);
+        }
+        /**
+         * the comments that the raw strings keep when they are read: the options of the parse (`preserveLicense`,
+         * `removeComments`), see {@link storeRaw}
+         * @param preserveLicense
+         * @param removeComments
+         * @internal
+         */
+        setRawComments(preserveLicense, removeComments) {
+            this.stringTable.setRawComments(preserveLicense, removeComments);
         }
         /**
          * the length of the range of a raw string that is not read yet: the trimmed string is not longer
@@ -59434,11 +59466,10 @@
      * @param source the source index
      * @param start
      * @param end
-     * @param preserveLicense the `/*!` comments are kept
      * @internal
      */
-    function rawString(arena, source, start, end, preserveLicense) {
-        return arena.storeRaw(source, start, end, preserveLicense ? RAW_LICENSE : 0);
+    function rawString(arena, source, start, end) {
+        return arena.storeRaw(source, start, end, 0);
     }
     /**
      * true if a range has a code unit that is not whitespace or a comment: the trimmed range is not empty
@@ -59497,13 +59528,12 @@
      * @param contextType the type of the parent node
      * @param block the statement is followed by a block
      * @param skip the skip flags, see {@link skipFlags}
-     * @param preserveLicense
      * @param delimiter the code unit of the delimiter of the statement (`;`, `{`, `}`), -1 at the end of the input
      * @param delimiterStart the offset of the delimiter, the end of the last token at the end of the input
      * @returns the node, 0 when the statement is parsed, -1 when it is dropped
      * @internal
      */
-    function parseRawNode(arena, tokens, contextType, block, skip, preserveLicense, delimiter, delimiterStart) {
+    function parseRawNode(arena, tokens, contextType, block, skip, delimiter, delimiterStart) {
         const first = tokens[0];
         const last = tokens[tokens.length - 1];
         if (arena.dataTypes[first] === exports.EnumToken.AtRuleTokenType) {
@@ -59519,7 +59549,7 @@
             }
             const prelude = tokens.length === 1
                 ? arena.internString("")
-                : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last), preserveLicense);
+                : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last));
             const node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, arena.name[first], prelude, block, null, exports.EnumAstNodeStatus.Raw, null);
             arena.spanLocation(node, first, last);
             return node;
@@ -59528,7 +59558,7 @@
             if (!(skip & exports.ParseMode.SKIP_PRELUDES_AND_SELECTORS)) {
                 return 0;
             }
-            const node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), preserveLicense), null, exports.EnumAstNodeStatus.Raw, null);
+            const node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last)), null, exports.EnumAstNodeStatus.Raw, null);
             arena.spanLocation(node, first, last);
             return node;
         }
@@ -59562,7 +59592,7 @@
         // the value of a custom property is its text: only its leading and trailing whitespace is removed
         const text = custom
             ? rawCustomValue(arena, first, valueStart, valueEnd)
-            : rawString(arena, arena.getSourceId(first), valueStart, valueEnd, preserveLicense);
+            : rawString(arena, arena.getSourceId(first), valueStart, valueEnd);
         const value = arena.createToken(exports.EnumToken.LiteralTokenType);
         arena.stringValue[value] = text;
         arena.flags[value] |= exports.EnumAstNodeStatus.Raw;
@@ -59642,17 +59672,18 @@
      * units of the source, their delimiters are found outside the strings, the comments, the escape sequences, the
      * unquoted urls, the parentheses and the brackets. the rules, the at-rules and the declarations are raw nodes (see
      * {@link parseRawNode}), the statements that are not valid are dropped, the comments are dropped unless they are
-     * license comments (`/*!`) and `preserveLicense` is set
+     * kept: `removeComments: false` keeps them, `preserveLicense` keeps the license comments (`/*!`)
      * @param arena
      * @param source the source index of the input
      * @param start the offset of the first code unit
      * @param end the offset after the last code unit
      * @param root the node the statements are appended to
-     * @param preserveLicense
+     * @param preserveLicense the license comments (`/*!`) are kept
+     * @param removeComments the comments are removed
      * @returns the number of nodes created
      * @internal
      */
-    function parseRawInput(arena, source, start, end, root, preserveLicense) {
+    function parseRawInput(arena, source, start, end, root, preserveLicense, removeComments) {
         const codes = arena.sourceCodes(source);
         if (codes === undefined) {
             return 0;
@@ -59671,7 +59702,7 @@
             }
             if (code === 0x2f && i + 1 < end && codes[i + 1] === 0x2a) {
                 const close = commentEnd(codes, i, end);
-                if (preserveLicense && i + 2 < end && codes[i + 2] === 0x21) {
+                if (!removeComments || (preserveLicense && i + 2 < end && codes[i + 2] === 0x21)) {
                     const comment = arena.createComment(exports.EnumToken.CommentTokenType, sourceRange(arena, codes, source, i, close));
                     arena.setTokenLocation(comment, source, i, close);
                     arena.appendNewChild(context, comment);
@@ -59802,7 +59833,7 @@
                 const block = delimiter === 0x7b;
                 const preludeEnd = trimEnd(codes, name, t);
                 const nameId = arena.atRuleNameId(sourceRange(arena, codes, source, statement + 1, name));
-                const prelude = rawString(arena, source, name, preludeEnd, preserveLicense);
+                const prelude = rawString(arena, source, name, preludeEnd);
                 // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
                 if (charsetStatus(codes, statement + 1, name, t, delimiter) !== -1) {
                     node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, nameId, prelude, block, null, exports.EnumAstNodeStatus.Raw, null);
@@ -59818,7 +59849,7 @@
             }
             else if (delimiter === 0x7b) {
                 const selectorEnd = trimEnd(codes, statement, t);
-                node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, source, statement, selectorEnd, preserveLicense), null, exports.EnumAstNodeStatus.Raw, null);
+                node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, source, statement, selectorEnd), null, exports.EnumAstNodeStatus.Raw, null);
                 arena.setTokenLocation(node, source, statement, selectorEnd);
             }
             else if (colon !== -1 && context !== root) {
@@ -59836,7 +59867,7 @@
                     // the value of a custom property is its text
                     arena.stringValue[value] = custom
                         ? arena.storeRaw(source, valueStart, valueEnd, RAW_VERBATIM)
-                        : rawString(arena, source, valueStart, valueEnd, preserveLicense);
+                        : rawString(arena, source, valueStart, valueEnd);
                     arena.flags[value] |= exports.EnumAstNodeStatus.Raw;
                     arena.setTokenLocation(value, source, valueStart, valueEnd);
                     node = arena.createDeclaration(exports.EnumToken.DeclarationNodeType, sourceRange(arena, codes, source, statement, nameEnd), null, exports.EnumAstNodeStatus.Raw, null);
@@ -68753,6 +68784,10 @@
         let invalidStart = 0;
         // nested parses share the arena of the parent
         const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === exports.ParseMode.WHITE_SPACE)));
+        // the comments that the raw strings keep when they are read
+        if (options.skip) {
+            arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
+        }
         let ast = arena.current === 1 ? arena.root : arena.createStyleSheet();
         let item;
         let node;
@@ -68820,7 +68855,7 @@
             // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
             if (options.skip === exports.ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
                 const start = tokenizer.position;
-                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense);
+                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false);
                 tokenizer.finish();
                 inputStats.bytesIn = tokenizer.bytesIn;
             }
@@ -69836,6 +69871,10 @@
         }
         // nested parses share the arena of the parent
         const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === exports.ParseMode.WHITE_SPACE)));
+        // the comments that the raw strings keep when they are read
+        if (options.skip) {
+            arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
+        }
         let ast = arena.current === 1 ? arena.root : arena.createStyleSheet();
         let item;
         let node;
@@ -69910,7 +69949,7 @@
             // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
             if (options.skip === exports.ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
                 const start = tokenizer.position;
-                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense);
+                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false);
                 tokenizer.finish();
                 inputStats.bytesIn = tokenizer.bytesIn;
             }
@@ -71229,7 +71268,7 @@
         const statementErrors = errors.length;
         // the skip modes: the selector, the prelude or the value is not parsed
         if (options.skip) {
-            const node = parseRawNode(arena, tokens, contextType, arena.dataTypes[delim] === exports.EnumToken.BlockStartTokenType, options.skip, !!options.preserveLicense, delimiterCode(arena, delim, eof), eof ? arena.getSpanEnd(tokens[tokens.length - 1]) : arena.getSpanStart(delim));
+            const node = parseRawNode(arena, tokens, contextType, arena.dataTypes[delim] === exports.EnumToken.BlockStartTokenType, options.skip, delimiterCode(arena, delim, eof), eof ? arena.getSpanEnd(tokens[tokens.length - 1]) : arena.getSpanStart(delim));
             // a declaration without a value: the statement is dropped
             if (node === -1) {
                 return null;

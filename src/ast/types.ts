@@ -1201,7 +1201,8 @@ export enum ParseMode {
     SKIP_PRELUDES_AND_SELECTORS = 0x2,
     /**
      * the values, the at-rule preludes and the selectors are not parsed ({@link ParseMode.SKIP_VALUES} and
-     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments,
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments (they
+     * are kept with `removeComments: false`),
      * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
      * `false`
      */

@@ -18,8 +18,8 @@ It follows [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/), validates 
 - **Smaller output**: on the 12 stylesheets of the
   [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), the output is 11.3% smaller than
   lightningcss and 15.4% smaller than esbuild.
-- **As fast as lightningcss when speed matters**: in fast mode (`mode: ParseMode.FAST`), the native build processes the benchmark in 58.6 ms,
-  lightningcss in 57.0 ms and esbuild in 113.8 ms. Its output is 4.2% smaller than lightningcss.
+- **As fast as lightningcss when speed matters**: in fast mode (`mode: ParseMode.FAST`), the native build processes the benchmark in 57.9 ms,
+  lightningcss in 55.9 ms and esbuild in 112.5 ms. Its output is 4.2% smaller than lightningcss.
 - **Complete color support**: CSS Color 4 and 5 (`oklch()`, `lab()`, `color()`, `color-mix()`, relative
   colors, `light-dark()`), and the HDR colors of CSS Color HDR 1, converted without loss and lowered with a
   fallback.
@@ -39,9 +39,9 @@ The `mode` option trades the size of the output for speed. tailwind.css (2,380,4
 
 | Mode | Output | Time | Size |
 |------|--------|-----:|-----:|
-| `ParseMode.DEFAULT` | validated on demand and minified: the smallest output | 177.0 ms | 1,623,595 bytes |
-| `ParseMode.FAST` | the inexpensive minifications only: the AST is not minified, the rules are not merged | 97.1 ms (1.8x) | 1,750,957 bytes |
-| `ParseMode.WHITE_SPACE` | the comments and the whitespace removed: the selectors, the preludes and the values are not parsed, nothing is minified | 14.8 ms (12x) | 1,974,837 bytes |
+| `ParseMode.DEFAULT` | validated with `validation: true` and minified: the smallest output | 179.7 ms | 1,623,595 bytes |
+| `ParseMode.FAST` | the inexpensive minifications only: the AST is not minified, the rules are not merged | 93.6 ms (1.9x) | 1,750,957 bytes |
+| `ParseMode.WHITE_SPACE` | the comments and the whitespace removed: the selectors, the preludes and the values are not parsed, nothing is minified | 15.1 ms (12x) | 1,974,837 bytes |
 
 ```ts
 import {transformSync, ParseMode} from '@tbela99/css-parser';
@@ -58,14 +58,16 @@ details of each mode.
 The library handles stylesheets of tens of megabytes. On `larger.css.txt` (23.5 MB) and `full.css.txt` (3.2 MB),
 median time of `transformSync()` (Apple M2, Node.js 27):
 
-| Build | larger.css.txt | fast mode | full.css.txt | fast mode |
-|-------|---------------:|---------:|-------------:|---------:|
-| N-API | 1,237 ms | 508 ms | 116 ms | 59 ms |
-| WebAssembly | 1,612 ms | 647 ms | 144 ms | 71 ms |
-| TypeScript | 2,088 ms | 1,149 ms | 262 ms | 135 ms |
+| Build | larger.css.txt | fast mode | white space only | full.css.txt | fast mode | white space only |
+|-------|---------------:|----------:|-----------------:|-------------:|----------:|-----------------:|
+| N-API | 1,286 ms | 552 ms | 76 ms | 124 ms | 61 ms | 9.4 ms |
+| WebAssembly | 1,697 ms | 698 ms | 97 ms | 155 ms | 75 ms | 12.2 ms |
+| TypeScript | 2,197 ms | 1,175 ms | 137 ms | 303 ms | 141 ms | 20.5 ms |
 
-The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.0%. `mode: ParseMode.FAST` halves
-the time, with a smaller reduction: 0.8% on `larger.css.txt` and 11.6% on `full.css.txt`.
+The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.1%. `ParseMode.FAST` halves
+the time, with a smaller reduction: 0.8% on `larger.css.txt` and 11.6% on `full.css.txt`. `ParseMode.WHITE_SPACE` is 13
+to 17 times faster than the default settings: it removes the whitespace and the comments only, 9.0% of `full.css.txt`
+(`larger.css.txt` is already minified).
 
 For large files, prefer the N-API build and pass the CSS as UTF-8 bytes (tokenized without copy or decoding). In the
 N-API and WebAssembly builds, call `result.arena.dispose()` once the result is read: the Rust memory is released at

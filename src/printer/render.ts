@@ -921,13 +921,22 @@ function generatedPositions(
  * @param arena
  * @param id
  * @param writer
+ * @param options the comments options of a raw string (`preserveLicense`, `removeComments`), the options of the parse
+ * when it is not set
  */
-function writeString(arena: AstArena, id: number, writer: Writer): void {
-    // a raw string that is not read: its range is trimmed to the output, the string is not created
+function writeString(arena: AstArena, id: number, writer: Writer, options?: RenderOptions): void {
+    // a raw string that is not read: its range is trimmed to the output with the comments options of the render, the
+    // string is not created
     if (arena.isRawString(id)) {
         writer.reserve(arena.rawStringLength(id));
 
-        const written: number = arena.writeRawString(id, writer.buffer, writer.length);
+        const written: number = arena.writeRawString(
+            id,
+            writer.buffer,
+            writer.length,
+            options?.preserveLicense,
+            options === undefined ? undefined : options.removeComments !== false,
+        );
 
         if (written >= 0) {
             writer.length += written;
@@ -1017,7 +1026,7 @@ function writePrelude(
 
         const start: number = writer.length;
 
-        writeString(arena, id, writer);
+        writeString(arena, id, writer, options);
 
         if (writer.length === start) {
             writer.truncate(length, extra);
@@ -1901,7 +1910,7 @@ function writeDeclaration(
             writer.write(options.indent as string);
         }
 
-        writeString(arena, arena.stringValue[first], writer);
+        writeString(arena, arena.stringValue[first], writer, options);
         return;
     }
 

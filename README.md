@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tbela99/css-parser/master/files/assets/logo-dark.svg">
-    <img alt="css-parser" src="https://raw.githubusercontent.com/tbela99/css-parser/master/files/assets/logo.svg" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="./files/assets/logo-dark.svg">
+    <img alt="css-parser" src="./files/assets/logo.svg" width="420">
   </picture>
 </p>
 
@@ -19,8 +19,8 @@ runtime dependencies. Every stylesheet is parsed into a typed AST, a reliable ba
 - **Smaller output**: on the 12 stylesheets of the
   [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), the output is 11.3% smaller than
   lightningcss and 15.4% smaller than esbuild.
-- **As fast as lightningcss when speed matters**: in fast mode (`mode: ParseMode.FAST`), the native build processes the benchmark in 58.6 ms,
-  lightningcss in 57.0 ms and esbuild in 113.8 ms. Its output is 4.2% smaller than lightningcss.
+- **As fast as lightningcss when speed matters**: in fast mode (`mode: ParseMode.FAST`), the native build processes the benchmark in 57.9 ms,
+  lightningcss in 55.9 ms and esbuild in 112.5 ms. Its output is 4.2% smaller than lightningcss.
 - **Complete color support**: CSS Color 4 and 5 (`oklch()`, `lab()`, `color()`, `color-mix()`, relative
   colors, `light-dark()`), and the HDR colors of CSS Color HDR 1, converted without loss and lowered with a
   fallback.
@@ -144,7 +144,7 @@ The output is the smallest of the benchmarked tools (lightningcss, esbuild, cssn
 
 | File | lightningcss | esbuild | css-parser |
 |------|-------------:|--------:|-----------:|
-| tailwind.css (2,380,419 bytes) | 1,864,728 | 1,961,145 | 1,623,885 |
+| tailwind.css (2,380,419 bytes) | 1,864,728 | 1,961,145 | 1,623,595 |
 | bootstrap-4.css (200,078 bytes) | 153,616 | 160,755 | 140,377 |
 | bootstrap-5.css (205,484 bytes) | 159,987 | 162,024 | 150,944 |
 
@@ -160,14 +160,18 @@ The 12 files of the benchmark (3.0 MB), total of the median times (Apple M2, Nod
 
 | Library | Time | Output vs lightningcss |
 |---------|-----:|-----------------------:|
-| lightningcss | 57.0 ms |  |
-| N-API, fast mode | 58.6 ms | -4.2% |
-| WebAssembly, fast mode | 75.9 ms | -4.2% |
-| esbuild | 113.8 ms | +4.9% |
-| N-API | 130.0 ms | **-11.3%** |
-| TypeScript, fast mode | 144.0 ms | -4.2% |
-| WebAssembly | 162.6 ms | **-11.3%** |
-| TypeScript | 286.6 ms | **-11.3%** |
+| N-API, white space only | 11.0 ms | +6.4% |
+| WebAssembly, white space only | 14.0 ms | +6.4% |
+| yuku-css | 14.1 ms | +5.6% |
+| TypeScript, white space only | 25.3 ms | +6.4% |
+| lightningcss | 55.9 ms |  |
+| N-API, fast mode | 57.9 ms | -4.2% |
+| WebAssembly, fast mode | 73.5 ms | -4.2% |
+| esbuild | 112.5 ms | +4.9% |
+| N-API | 130.2 ms | **-11.3%** |
+| TypeScript, fast mode | 143.2 ms | -4.2% |
+| WebAssembly | 171.5 ms | **-11.3%** |
+| TypeScript | 286.4 ms | **-11.3%** |
 
 See [Performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html) and the
 [full benchmark](https://tbela99.github.io/css-parser/benchmark/index.html).
@@ -177,14 +181,16 @@ See [Performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Perf
 The library can handle stylesheets of tens of megabytes. On `larger.css.txt` (23.5 MB) and `full.css.txt` (3.2 MB),
 median time of `transformSync()` (Apple M2, Node.js 27):
 
-| Build | larger.css.txt | fast mode | full.css.txt | fast mode |
-|-------|---------------:|---------:|-------------:|---------:|
-| N-API | 1,237 ms | 508 ms | 116 ms | 59 ms |
-| WebAssembly | 1,612 ms | 647 ms | 144 ms | 71 ms |
-| TypeScript | 2,088 ms | 1,149 ms | 262 ms | 135 ms |
+| Build | larger.css.txt | fast mode | white space only | full.css.txt | fast mode | white space only |
+|-------|---------------:|----------:|-----------------:|-------------:|----------:|-----------------:|
+| N-API | 1,286 ms | 552 ms | 76 ms | 124 ms | 61 ms | 9.4 ms |
+| WebAssembly | 1,697 ms | 698 ms | 97 ms | 155 ms | 75 ms | 12.2 ms |
+| TypeScript | 2,197 ms | 1,175 ms | 137 ms | 303 ms | 141 ms | 20.5 ms |
 
-The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.0%. `mode: ParseMode.FAST` halves
-the time, with a smaller reduction: 0.8% on `larger.css.txt` and 11.6% on `full.css.txt`.
+The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.1%. `ParseMode.FAST` halves
+the time, with a smaller reduction: 0.8% on `larger.css.txt` and 11.6% on `full.css.txt`. `ParseMode.WHITE_SPACE` is 13
+to 17 times faster than the default settings: it removes the whitespace and the comments only, 9.0% of `full.css.txt`
+(`larger.css.txt` is already minified).
 
 For large files, prefer the N-API build and pass the CSS as UTF-8 bytes (tokenized without copy or decoding). In the
 N-API and WebAssembly builds, call `result.arena.dispose()` once the result is read: the Rust memory is released at

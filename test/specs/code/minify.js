@@ -1246,6 +1246,13 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             );
             expect(messages(result)).deep.equals([]);
             expect(transformSync(source, { mode: ParseMode.WHITE_SPACE, preserveLicense: true }).code.startsWith("/*! a */@media")).equals(true);
+            // the comments are kept with removeComments: false
+            expect(
+                transformSync("/* a */ .a /* s */ > .b { color : red /* v */ ; /* d */ margin: 0  1px } @media /* p */ screen { .c { d: e } }", {
+                    mode: ParseMode.WHITE_SPACE,
+                    removeComments: false,
+                }).code,
+            ).equals("/* a */.a /* s */ > .b{color:red /* v */;/* d */margin:0 1px}@media /* p */ screen{.c{d:e}}");
             // @import and @charset are not parsed. @charset is followed by a single space and a double quoted string
             for (const mode of [ParseMode.WHITE_SPACE, ParseMode.SKIP_PRELUDES_AND_SELECTORS]) {
                 expect(

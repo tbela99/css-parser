@@ -6,7 +6,7 @@ import type { AstArena } from "../../ast/arena.ts";
 import type { CodeUnits } from "./codes.ts";
 import { stringCodeUnits } from "../input.ts";
 import { commentEnd, isNameCode, isWhiteSpace, stringEnd } from "./trim.ts";
-import { RAW_LICENSE, RAW_VERBATIM, StringSource } from "../../ast/strings.ts";
+import { RAW_VERBATIM, StringSource } from "../../ast/strings.ts";
 import type { AstNode, Token } from "../../@types/index.d.ts";
 
 /**
@@ -25,17 +25,10 @@ for (const code of [0x22, 0x27, 0x5c, 0x2f, 0x28, 0x29, 0x5b, 0x5d, 0x3a, 0x3b, 
  * @param source the source index
  * @param start
  * @param end
- * @param preserveLicense the `/*!` comments are kept
  * @internal
  */
-export function rawString(
-    arena: AstArena,
-    source: number,
-    start: number,
-    end: number,
-    preserveLicense: boolean,
-): number {
-    return arena.storeRaw(source, start, end, preserveLicense ? RAW_LICENSE : 0);
+export function rawString(arena: AstArena, source: number, start: number, end: number): number {
+    return arena.storeRaw(source, start, end, 0);
 }
 
 /**
@@ -101,7 +94,6 @@ export function skipFlags(mode: ParseMode, options: { visitor?: unknown; module?
  * @param contextType the type of the parent node
  * @param block the statement is followed by a block
  * @param skip the skip flags, see {@link skipFlags}
- * @param preserveLicense
  * @param delimiter the code unit of the delimiter of the statement (`;`, `{`, `}`), -1 at the end of the input
  * @param delimiterStart the offset of the delimiter, the end of the last token at the end of the input
  * @returns the node, 0 when the statement is parsed, -1 when it is dropped
@@ -113,7 +105,6 @@ export function parseRawNode(
     contextType: EnumToken,
     block: boolean,
     skip: number,
-    preserveLicense: boolean,
     delimiter: number,
     delimiterStart: number,
 ): AstNode {
@@ -139,7 +130,7 @@ export function parseRawNode(
         const prelude: number =
             tokens.length === 1
                 ? arena.internString("")
-                : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last), preserveLicense);
+                : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last));
 
         const node: AstNode = arena.createAtRule(
             EnumToken.AtRuleNodeType,
@@ -162,7 +153,7 @@ export function parseRawNode(
 
         const node: AstNode = arena.createRule(
             EnumToken.RuleNodeType,
-            rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), preserveLicense),
+            rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last)),
             null,
             EnumAstNodeStatus.Raw,
             null,
@@ -213,7 +204,7 @@ export function parseRawNode(
     // the value of a custom property is its text: only its leading and trailing whitespace is removed
     const text: number = custom
         ? rawCustomValue(arena, first, valueStart, valueEnd)
-        : rawString(arena, arena.getSourceId(first), valueStart, valueEnd, preserveLicense);
+        : rawString(arena, arena.getSourceId(first), valueStart, valueEnd);
 
     const value: Token = arena.createToken(EnumToken.LiteralTokenType);
 
@@ -317,13 +308,14 @@ function trimEnd(codes: CodeUnits, start: number, end: number): number {
  * units of the source, their delimiters are found outside the strings, the comments, the escape sequences, the
  * unquoted urls, the parentheses and the brackets. the rules, the at-rules and the declarations are raw nodes (see
  * {@link parseRawNode}), the statements that are not valid are dropped, the comments are dropped unless they are
- * license comments (`/*!`) and `preserveLicense` is set
+ * kept: `removeComments: false` keeps them, `preserveLicense` keeps the license comments (`/*!`)
  * @param arena
  * @param source the source index of the input
  * @param start the offset of the first code unit
  * @param end the offset after the last code unit
  * @param root the node the statements are appended to
- * @param preserveLicense
+ * @param preserveLicense the license comments (`/*!`) are kept
+ * @param removeComments the comments are removed
  * @returns the number of nodes created
  * @internal
  */
@@ -334,6 +326,7 @@ export function parseRawInput(
     end: number,
     root: AstNode,
     preserveLicense: boolean,
+    removeComments: boolean,
 ): number {
     const codes: CodeUnits | undefined = arena.sourceCodes(source);
 
@@ -359,7 +352,7 @@ export function parseRawInput(
         if (code === 0x2f && i + 1 < end && codes[i + 1] === 0x2a) {
             const close: number = commentEnd(codes, i, end);
 
-            if (preserveLicense && i + 2 < end && codes[i + 2] === 0x21) {
+            if (!removeComments || (preserveLicense && i + 2 < end && codes[i + 2] === 0x21)) {
                 const comment: AstNode = arena.createComment(
                     EnumToken.CommentTokenType,
                     sourceRange(arena, codes, source, i, close),
@@ -529,7 +522,7 @@ export function parseRawInput(
             const block: boolean = delimiter === 0x7b;
             const preludeEnd: number = trimEnd(codes, name, t);
             const nameId: number = arena.atRuleNameId(sourceRange(arena, codes, source, statement + 1, name));
-            const prelude: number = rawString(arena, source, name, preludeEnd, preserveLicense);
+            const prelude: number = rawString(arena, source, name, preludeEnd);
 
             // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
             if (charsetStatus(codes, statement + 1, name, t, delimiter) !== -1) {
@@ -548,7 +541,7 @@ export function parseRawInput(
 
             node = arena.createRule(
                 EnumToken.RuleNodeType,
-                rawString(arena, source, statement, selectorEnd, preserveLicense),
+                rawString(arena, source, statement, selectorEnd),
                 null,
                 EnumAstNodeStatus.Raw,
                 null,
@@ -573,7 +566,7 @@ export function parseRawInput(
                 // the value of a custom property is its text
                 arena.stringValue[value] = custom
                     ? arena.storeRaw(source, valueStart, valueEnd, RAW_VERBATIM)
-                    : rawString(arena, source, valueStart, valueEnd, preserveLicense);
+                    : rawString(arena, source, valueStart, valueEnd);
                 arena.flags[value] |= EnumAstNodeStatus.Raw;
                 arena.setTokenLocation(value, source, valueStart, valueEnd);
 

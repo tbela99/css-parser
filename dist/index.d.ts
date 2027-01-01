@@ -1128,7 +1128,8 @@ declare enum ParseMode {
     SKIP_PRELUDES_AND_SELECTORS = 2,
     /**
      * the values, the at-rule preludes and the selectors are not parsed ({@link ParseMode.SKIP_VALUES} and
-     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments,
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments (they
+     * are kept with `removeComments: false`),
      * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
      * `false`
      */
@@ -3317,16 +3318,31 @@ declare class StringTable {
      */
     import(data: StringTableData): void;
     /**
+     * the license comments (`/*!`) of the raw strings are kept when they are read, see {@link setRawComments}
+     */
+    private rawPreserveLicense;
+    /**
+     * the comments of the raw strings are removed when they are read, see {@link setRawComments}
+     */
+    private rawRemoveComments;
+    /**
      * store the range of a source as a raw string: the range is trimmed (see `trimRange()`) when the string is read,
      * a render writes the trimmed range to its output (see {@link writeRaw}). the string is not looked up: another id
      * may have the same text. it is added to the hash table when it is read
      * @param source source index
      * @param start
      * @param end
-     * @param flags {@link RAW_LICENSE}, {@link RAW_VERBATIM}
+     * @param flags {@link RAW_VERBATIM}
      * @returns the string id
      */
     storeRaw(source: number, start: number, end: number, flags: number): number;
+    /**
+     * the comments that the raw strings keep when they are read: the options of the parse (`preserveLicense`,
+     * `removeComments`). a render uses its own options, see {@link writeRaw}
+     * @param preserveLicense
+     * @param removeComments
+     */
+    setRawComments(preserveLicense: boolean, removeComments: boolean): void;
     /**
      * true if a string is a raw string that is not read yet, see {@link storeRaw}
      * @param id
@@ -3338,9 +3354,11 @@ declare class StringTable {
      * @param id
      * @param target
      * @param offset
+     * @param preserveLicense the license comments (`/*!`) are kept, the option of the parse by default
+     * @param removeComments the comments are removed, the option of the parse by default
      * @returns the number of bytes, -1 when the string is not ascii: it is read, see {@link copyAscii}
      */
-    writeRaw(id: number, target: Uint8Array, offset: number): number;
+    writeRaw(id: number, target: Uint8Array, offset: number, preserveLicense?: boolean, removeComments?: boolean): number;
     /**
      * the length of the range of a raw string that is not read yet: the trimmed string is not longer
      * @param id
@@ -3762,7 +3780,7 @@ declare class Arena {
      * @param source source index
      * @param start start offset of the range
      * @param end end offset of the range
-     * @param flags `RAW_LICENSE` (the `/*!` comments are kept), `RAW_VERBATIM` (the range is not trimmed)
+     * @param flags `RAW_VERBATIM` (the range is not trimmed)
      * @internal
      */
     storeRaw(source: number, start: number, end: number, flags: number): number;
@@ -3778,10 +3796,20 @@ declare class Arena {
      * @param id
      * @param target
      * @param offset
+     * @param preserveLicense the license comments (`/*!`) are kept, the option of the parse by default
+     * @param removeComments the comments are removed, the option of the parse by default
      * @returns the number of bytes, -1 when the string is not ascii
      * @internal
      */
-    writeRawString(id: number, target: Uint8Array, offset: number): number;
+    writeRawString(id: number, target: Uint8Array, offset: number, preserveLicense?: boolean, removeComments?: boolean): number;
+    /**
+     * the comments that the raw strings keep when they are read: the options of the parse (`preserveLicense`,
+     * `removeComments`), see {@link storeRaw}
+     * @param preserveLicense
+     * @param removeComments
+     * @internal
+     */
+    setRawComments(preserveLicense: boolean, removeComments: boolean): void;
     /**
      * the length of the range of a raw string that is not read yet: the trimmed string is not longer
      * @param id
