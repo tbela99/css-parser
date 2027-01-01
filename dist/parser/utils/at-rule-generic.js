@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
-import { isFunctionType, isFunctionDefType } from '../../syntax/constants.js';
+import { isFunctionDefType, isFunctionType } from '../../syntax/constants.js';
 import { equalsIgnoreCase } from './text.js';
 
 /**

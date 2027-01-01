@@ -5,9 +5,9 @@
 	Version: 2.8.0
 	License: MIT
  */
-import { EnumToken, ParseMode, EnumAstNodeStatus } from '../../ast/types.js';
+import { ParseMode, EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
 import { stringCodeUnits } from '../input.js';
-import { isWhiteSpace, commentEnd, isNameCode, stringEnd, RAW_PRELUDE, RAW_VALUE, RAW_SELECTOR } from './trim.js';
+import { isWhiteSpace, commentEnd, isNameCode, stringEnd, RAW_PRELUDE, RAW_SELECTOR, RAW_CUSTOM_VALUE, RAW_VALUE } from './trim.js';
 import { dropIdenticalDeclaration } from './duplicates.js';
 
 // the skip modes of the parser (see ParseMode.SKIP_VALUES, ParseMode.SKIP_PRELUDES_AND_SELECTORS): the selectors, the
@@ -70,27 +70,43 @@ function sourceRange(arena, codes, source, start, end) {
     return arena.internRange(codes, start, end, source);
 }
 /**
+ * the skip flag of the values of the custom properties: the values are parsed (see {@link ParseMode.PARSE_VALUES}),
+ * not the values of the custom properties, see {@link ParseMode.PARSE_CUSTOM_PROPERTIES}. a flag of the skip flags
+ * only, see {@link skipFlags}
+ * @internal
+ */
+const SKIP_CUSTOM_PROPERTIES = 0x40;
+/**
  * the skip flags of the mode of the options that apply: without the flags that `ParseMode.PARSE_VALUES` and
- * `ParseMode.PARSE_PRELUDES_AND_SELECTORS` cancel, 0 when the values must be parsed (a visitor reads them, css modules
- * rename the selectors)
+ * `ParseMode.PARSE_PRELUDES_AND_SELECTORS` cancel, 0 when the css must be parsed: css modules rename the selectors,
+ * `validation: true` validates the css. the visitors read the nodes as they are parsed: a part of the css that is not
+ * parsed is a raw node, it has no tokens
  * @param mode the resolved mode, see `parseMode()`
  * @param options
  * @internal
  */
 function skipFlags(mode, options) {
-    if ((mode & ParseMode.WHITE_SPACE) === 0 || options.visitor != null || options.module) {
+    if ((mode & ParseMode.WHITE_SPACE) === 0 || options.module || options.validation === true) {
         return 0;
     }
     // the parse flags cancel the skip flags: the css is parsed, the options of the skip modes still apply
     let skip = mode & ParseMode.WHITE_SPACE;
     if (mode & ParseMode.PARSE_VALUES) {
         skip &= ~ParseMode.SKIP_VALUES;
+        // the values of the custom properties are raw, like css-tree
+        if (!(mode & ParseMode.PARSE_CUSTOM_PROPERTIES)) {
+            skip |= SKIP_CUSTOM_PROPERTIES;
+        }
     }
     if (mode & ParseMode.PARSE_PRELUDES_AND_SELECTORS) {
         skip &= ~ParseMode.SKIP_PRELUDES_AND_SELECTORS;
     }
     return skip;
 }
+/**
+ * the status of a raw node: its selector, its prelude or its value is not parsed, the node is not validated
+ */
+const RAW_NODE_STATUS = EnumAstNodeStatus.Raw | EnumAstNodeStatus.Unvalidated;
 /**
  * a statement as a raw node: a rule whose selector is not parsed, an at-rule whose prelude is not parsed, a declaration
  * whose value is not parsed. `@import` and `@charset` are parsed: they are resolved or removed
@@ -123,7 +139,7 @@ function parseRawNode(arena, tokens, contextType, block, skip, delimiter, delimi
         const prelude = end - start === 1
             ? arena.internString("")
             : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last), RAW_PRELUDE);
-        const node = arena.createAtRule(EnumToken.AtRuleNodeType, arena.name[first], prelude, block, null, EnumAstNodeStatus.Raw, null);
+        const node = arena.createAtRule(EnumToken.AtRuleNodeType, arena.name[first], prelude, block, null, RAW_NODE_STATUS, null);
         arena.spanLocation(node, first, last);
         return node;
     }
@@ -131,12 +147,14 @@ function parseRawNode(arena, tokens, contextType, block, skip, delimiter, delimi
         if (!(skip & ParseMode.SKIP_PRELUDES_AND_SELECTORS)) {
             return 0;
         }
-        const node = arena.createRule(EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR), null, EnumAstNodeStatus.Raw, null);
+        const node = arena.createRule(EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR), null, RAW_NODE_STATUS, null);
         arena.spanLocation(node, first, last);
         return node;
     }
-    // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported
-    if (!(skip & ParseMode.SKIP_VALUES) ||
+    // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported. the value of
+    // a custom property is raw unless they are parsed, see ParseMode.PARSE_CUSTOM_PROPERTIES
+    if ((!(skip & ParseMode.SKIP_VALUES) &&
+        !(skip & SKIP_CUSTOM_PROPERTIES && arena.dataTypes[first] === EnumToken.DashedIdenTokenType)) ||
         contextType === EnumToken.StyleSheetNodeType ||
         (arena.dataTypes[first] !== EnumToken.IdenTokenType && arena.dataTypes[first] !== EnumToken.DashedIdenTokenType)) {
         return 0;
@@ -162,11 +180,13 @@ function parseRawNode(arena, tokens, contextType, block, skip, delimiter, delimi
     if (!custom && valueCodes !== undefined && !hasContent(valueCodes, valueStart, valueEnd)) {
         return -1;
     }
-    const text = rawString(arena, arena.getSourceId(first), valueStart, valueEnd, RAW_VALUE);
+    const text = rawString(arena, arena.getSourceId(first), valueStart, valueEnd, custom ? RAW_CUSTOM_VALUE : RAW_VALUE);
     const value = arena.createToken(EnumToken.LiteralTokenType);
     arena.stringValue[value] = text;
     arena.flags[value] |= EnumAstNodeStatus.Raw;
-    const node = arena.createDeclaration(EnumToken.DeclarationNodeType, arena.stringValue[first], [value], EnumAstNodeStatus.Raw, null);
+    const node = arena.createDeclaration(EnumToken.DeclarationNodeType, 
+    // the name is in lowercase, the case of a custom property is kept: `COLOR` is `color`
+    custom ? arena.stringValue[first] : arena.lowerStringId(arena.stringValue[first]), [value], RAW_NODE_STATUS, null);
     arena.spanLocation(value, colon + 1 < end ? tokens[colon + 1] : last, last);
     arena.spanLocation(node, first, last);
     return node;
@@ -229,10 +249,19 @@ function trimEnd(codes, start, end) {
  * @param root the node the statements are appended to
  * @param preserveLicense the license comments (`/*!`) are kept
  * @param removeComments the comments are removed
- * @returns the number of nodes created
+ * @param skip the skip flags (see {@link skipFlags}): the selectors and the preludes are parsed without
+ * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, the values without {@link ParseMode.SKIP_VALUES}
+ * @param parse parses the statements whose selector, prelude or value is parsed, see {@link RawStatementParser}. with
+ * no skip flag, every statement is parsed: the text is parsed by the sub-parsers, see `parseTextStatements()`
+ * @param open the blocks that the end of the input leaves open are added to it
+ * @returns the number of raw nodes created
  * @internal
  */
-function parseRawInput(arena, source, start, end, root, preserveLicense, removeComments) {
+function parseRawInput(arena, source, start, end, root, preserveLicense, removeComments, skip = ParseMode.WHITE_SPACE, parse = null, open = null) {
+    // the statements that are parsed: their selector or their prelude, their value. no skip flag: every statement
+    const parsePreludes = parse !== null && (skip & ParseMode.SKIP_PRELUDES_AND_SELECTORS) === 0;
+    const parseValues = parse !== null && (skip & ParseMode.SKIP_VALUES) === 0;
+    const parseAll = parse !== null && skip === 0;
     const codes = arena.sourceCodes(source);
     if (codes === undefined) {
         return 0;
@@ -373,7 +402,16 @@ function parseRawInput(arena, source, start, end, root, preserveLicense, removeC
         }
         const delimiter = t < end ? codes[t] : -1;
         let node = 0;
-        if (codes[statement] === 0x40) {
+        // the statement is parsed: the node is appended by the parser, the block of a dropped statement is dropped
+        let parsed = false;
+        if (parseAll ||
+            (codes[statement] === 0x40 || delimiter === 0x7b
+                ? parsePreludes
+                : parseValues && colon !== -1 && context !== root && !(custom && skip & SKIP_CUSTOM_PROPERTIES))) {
+            parsed = true;
+            node = parse(statement, t, delimiter, context) ?? 0;
+        }
+        else if (codes[statement] === 0x40) {
             // an at-rule: its name, then its prelude
             let name = statement + 1;
             while (name < end && (isNameCode(codes[name]) || codes[name] === 0x5c)) {
@@ -385,20 +423,20 @@ function parseRawInput(arena, source, start, end, root, preserveLicense, removeC
             const prelude = rawString(arena, source, name, preludeEnd, RAW_PRELUDE);
             // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
             if (charsetStatus(codes, statement + 1, name, t, delimiter) !== -1) {
-                node = arena.createAtRule(EnumToken.AtRuleNodeType, nameId, prelude, block, null, EnumAstNodeStatus.Raw, null);
+                node = arena.createAtRule(EnumToken.AtRuleNodeType, nameId, prelude, block, null, RAW_NODE_STATUS, null);
                 // the location of an at-rule starts with its name
                 arena.setTokenLocation(node, source, statement + 1, preludeEnd);
             }
             else if (block) {
                 // the block of the dropped at-rule is dropped
-                const dropped = arena.createAtRule(EnumToken.AtRuleNodeType, nameId, prelude, true, null, EnumAstNodeStatus.Raw, null);
+                const dropped = arena.createAtRule(EnumToken.AtRuleNodeType, nameId, prelude, true, null, RAW_NODE_STATUS, null);
                 stack.push(dropped);
                 context = dropped;
             }
         }
         else if (delimiter === 0x7b) {
             const selectorEnd = trimEnd(codes, statement, t);
-            node = arena.createRule(EnumToken.RuleNodeType, rawString(arena, source, statement, selectorEnd, RAW_SELECTOR), null, EnumAstNodeStatus.Raw, null);
+            node = arena.createRule(EnumToken.RuleNodeType, rawString(arena, source, statement, selectorEnd, RAW_SELECTOR), null, RAW_NODE_STATUS, null);
             arena.setTokenLocation(node, source, statement, selectorEnd);
         }
         else if (colon !== -1 && context !== root) {
@@ -413,15 +451,28 @@ function parseRawInput(arena, source, start, end, root, preserveLicense, removeC
             // value: `a: /* b */;`
             if (nameEnd > statement && (custom || hasContent(codes, valueStart, valueEnd))) {
                 const value = arena.createToken(EnumToken.LiteralTokenType);
-                arena.stringValue[value] = rawString(arena, source, valueStart, valueEnd, RAW_VALUE);
+                arena.stringValue[value] = rawString(arena, source, valueStart, valueEnd, custom ? RAW_CUSTOM_VALUE : RAW_VALUE);
                 arena.flags[value] |= EnumAstNodeStatus.Raw;
                 arena.setTokenLocation(value, source, valueStart, valueEnd);
-                node = arena.createDeclaration(EnumToken.DeclarationNodeType, sourceRange(arena, codes, source, statement, nameEnd), null, EnumAstNodeStatus.Raw, null);
+                const name = sourceRange(arena, codes, source, statement, nameEnd);
+                node = arena.createDeclaration(EnumToken.DeclarationNodeType, 
+                // the name is in lowercase, the case of a custom property is kept: `COLOR` is `color`
+                custom ? name : arena.lowerStringId(name), null, RAW_NODE_STATUS, null);
                 arena.appendNewToken(node, value);
                 arena.setTokenLocation(node, source, statement, valueEnd);
             }
         }
-        if (node !== 0) {
+        if (parsed) {
+            if (delimiter === 0x7b) {
+                // the block of a statement that is dropped, or that has no children, is dropped
+                const block = node !== 0 && arena.flags[node] & EnumAstNodeStatus.HasChildren
+                    ? node
+                    : arena.createRule(EnumToken.RuleNodeType, "", null, RAW_NODE_STATUS, null);
+                stack.push(block);
+                context = block;
+            }
+        }
+        else if (node !== 0) {
             arena.appendNewChild(context, node);
             count++;
             if (arena.dataTypes[node] === EnumToken.DeclarationNodeType &&
@@ -436,7 +487,12 @@ function parseRawInput(arena, source, start, end, root, preserveLicense, removeC
         // `}` closes the block at the next iteration
         i = delimiter === 0x7d ? t : t + 1;
     }
+    if (open !== null) {
+        for (const node of stack) {
+            open.push(node);
+        }
+    }
     return count;
 }
 
-export { parseRawInput, parseRawNode, rawString, skipFlags };
+export { SKIP_CUSTOM_PROPERTIES, parseRawInput, parseRawNode, rawString, skipFlags };

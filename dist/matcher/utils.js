@@ -5,11 +5,9 @@
 	Version: 2.8.0
 	License: MIT
  */
-import { AstArena } from '../ast/arena.js';
-import { EnumToken, Features, MergeRulesEnum } from '../ast/types.js';
-import { doParseSync } from '../parser/parse.js';
+import { EnumToken, Features } from '../ast/types.js';
+import { parseTextStatements } from '../parser/parse.js';
 import { SourceFile } from '../parser/source.js';
-import { Tokenizer, createParseInfo } from '../parser/tokenize.js';
 import { lowercase } from '../parser/utils/text.js';
 import { traceValid, compiledMatcher } from '../validation/compiled/runtime.js';
 import { resolveTrace } from '../validation/trace.js';
@@ -111,33 +109,33 @@ function validationOptions(source, trace) {
     };
 }
 /**
- * parse and validate css text in a new arena, with the options that do not drop or alter the nodes and the tokens: no
- * minification, no merge of rules, no feature (the empty rules are kept). the invalid nodes are dropped: their errors are
- * in the result
+ * parse and validate css text in a new arena with the sub-parsers, not the parser (see {@link parseTextStatements}):
+ * no minification, no merge of rules, no feature, no visitor. the invalid nodes are kept: they are in the result with
+ * their errors
  * @param css
  * @param trace capture the validation trace, see {@link Features.TRACE_VALIDATION}
  * @param strict reject the malformed input, see {@link ParserOptions.strict}
- * @param events the handlers of the parser events, see {@link ParserOptions.events}
  */
-function parseText(css, trace, strict = false, events = null) {
-    const source = new SourceFile(css, [], null);
-    return {
-        ...doParseSync(new Tokenizer(createParseInfo(css, source)), {
-            setParent: false,
-            minify: false,
-            mergeRules: MergeRulesEnum.None,
-            features: trace ? Features.TRACE_VALIDATION : Features.NONE,
-            resolveUrls: false,
-            validation: true,
-            lenient: true,
-            strict,
-            ...(events == null ? null : { events }),
-            arena: new AstArena(),
-            source,
-            sourcesMap: new Map([[source.id, source]]),
-        }),
-        source,
-    };
+function parseText(css, trace, strict = false) {
+    return parseTextStatements(css, {
+        features: trace ? Features.TRACE_VALIDATION : Features.NONE,
+        traceValidation: trace,
+        strict,
+    });
+}
+/**
+ * true if a node of a text parsed by {@link parseText} would be dropped by the parser: the node or a node that contains
+ * it is not valid
+ * @param parsed
+ * @param node
+ */
+function isDroppedNode(parsed, node) {
+    for (let id = node; id !== 0; id = parsed.arena.parents[id]) {
+        if (parsed.invalidNodes.includes(id)) {
+            return true;
+        }
+    }
+    return false;
 }
 /**
  * match tokens against parsed syntaxes
@@ -193,4 +191,4 @@ function nodeTokens(arena, id) {
     return arena.dataTypes[id] === EnumToken.DeclarationNodeType ? arena.tokens(id) : [id];
 }
 
-export { definitionKey, match, nodeTokens, parseText, sourceOf, syntaxTokens, validationOptions };
+export { definitionKey, isDroppedNode, match, nodeTokens, parseText, sourceOf, syntaxTokens, validationOptions };

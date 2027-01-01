@@ -1,9 +1,11 @@
 // parseSync() with visitors, in the default mode and in white space mode: the cost of the visitors is the difference with
-// the first case of the mode. with a visitor, white space mode parses the values
+// the first case of the mode. in white space mode, a visitor of the nodes reads the raw nodes, a visitor of the tokens parses the values
+import { ParseMode } from "@tbela99/css-parser";
+
 export const title = "Visitors (parseSync)";
 
 export function cases(library, css) {
-    const whiteSpace = modeCases(library, css, { mode: 3 });
+    const whiteSpace = modeCases(library, css, { mode: ParseMode.WHITE_SPACE });
 
     // each case in the default mode, then in white space mode (mode 3 is ParseMode.WHITE_SPACE)
     return Object.fromEntries(

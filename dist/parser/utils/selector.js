@@ -5,7 +5,8 @@
 	Version: 2.8.0
 	License: MIT
  */
-import { EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
+import { EnumToken, EnumAstNodeStatus, ParseMode } from '../../ast/types.js';
+import { parseMode } from '../feature-options.js';
 import { StringBuilder } from '../../ast/strings.js';
 import { renderValue } from '../../printer/render.js';
 import { pseudoElements, isFunctionDefType, tokensfuncDefMap, combinators, pseudoAliasMap } from '../../syntax/constants.js';
@@ -155,10 +156,13 @@ function isSimpleKeyframeSelector(arena, tokens) {
  */
 function parseSelector(arena, tokens, context, options, errors) {
     const contextType = context == null ? null : arena.dataTypes[context];
+    // the skip modes (see ParseMode.WHITE_SPACE): the selector is not validated unless `validation: true`, it is not
+    // rendered (the caller writes the selector as it is in the source)
+    const skip = (parseMode(options) & ParseMode.WHITE_SPACE) !== 0 && !options.validation;
     splitUnicodeRanges(arena, tokens);
     if (contextType === EnumToken.KeyframesAtRuleNodeType) {
         // `from`, `to` and the percentages are valid: the syntax is not matched
-        const result = isSimpleKeyframeSelector(arena, tokens)
+        const result = skip || isSimpleKeyframeSelector(arena, tokens)
             ? { success: true, errors: [] }
             : matchAllSyntaxes(arena, getParsedSyntax(ValidationSyntaxGroupEnum.Syntaxes, "keyframe-selectors"), createValidationContext(arena, tokens), options);
         // the rule is dropped: the errors are reported
@@ -200,7 +204,9 @@ function parseSelector(arena, tokens, context, options, errors) {
                 acc.add(curr.reduce((acc, curr) => acc + renderValue(arena, curr, { minify: false }), ""));
                 return acc;
             }, new Set()),
-        ].join(), tokens.length === 0 ? null : tokens, result.success ? EnumAstNodeStatus.Validated : EnumAstNodeStatus.Invalid, result.errors);
+        ].join(), tokens.length === 0 ? null : tokens, 
+        // the skip modes do not validate the selector
+        skip ? EnumAstNodeStatus.Unvalidated : result.success ? EnumAstNodeStatus.Validated : EnumAstNodeStatus.Invalid, result.errors);
         // the source index of the first token: the source id is not looked up
         arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
         return node;
@@ -254,7 +260,7 @@ function parseSelector(arena, tokens, context, options, errors) {
      * @param isFunction
      */
     const checkPseudo = (token, isFunction) => {
-        if (unknownPseudo !== 0 && invalidPseudo !== 0) {
+        if (skip || (unknownPseudo !== 0 && invalidPseudo !== 0)) {
             return;
         }
         const status = pseudoStatus(arena, token, isFunction);
@@ -356,7 +362,7 @@ function parseSelector(arena, tokens, context, options, errors) {
     // a selector made of simple selectors is valid, it has no attribute selector and no function
     const simple = matchSimpleSelector(arena, tokens);
     const selectorErrors = [];
-    const result = simple ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, selectorErrors, options, nested);
+    const result = simple || skip ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, selectorErrors, options, nested);
     // the rule is dropped: the errors are reported
     if (!result.success) {
         for (const error of result.errors) {
@@ -369,9 +375,12 @@ function parseSelector(arena, tokens, context, options, errors) {
     }
     let state = !allowed
         ? EnumAstNodeStatus.Disallowed
-        : result.success
-            ? EnumAstNodeStatus.Validated
-            : EnumAstNodeStatus.Invalid;
+        : skip
+            ? // the skip modes do not validate the selector
+                EnumAstNodeStatus.Unvalidated
+            : result.success
+                ? EnumAstNodeStatus.Validated
+                : EnumAstNodeStatus.Invalid;
     let nodeErrors = result.success ? [] : result.errors;
     // a known pseudo written in a form that is not defined is invalid: `:hover()`, `:-webkit-any-link()`, `:not`. the
     // rule is always dropped
@@ -415,7 +424,7 @@ function parseSelector(arena, tokens, context, options, errors) {
             errors.push(error);
         }
     }
-    const node = arena.createRule(EnumToken.RuleNodeType, simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, state, nodeErrors);
+    const node = arena.createRule(EnumToken.RuleNodeType, skip ? 0 : simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, state, nodeErrors);
     // the source index of the first token: the source id is not looked up
     arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
     return node;
@@ -520,8 +529,9 @@ function normalizeLanguages(arena, func) {
         if (arena.dataTypes[token] === EnumToken.IdenTokenType) {
             const value = arena.resolveString(arena.stringValue[token]);
             const tag = normalizeLanguageTag(value);
+            // the setter: the language is rendered from its value in the skip modes, see EnumAstNodeStatus.SourceText
             if (tag != null && tag !== value) {
-                arena.stringValue[token] = arena.internString(tag);
+                arena.setValue(token, arena.internString(tag));
             }
             const name = value.toLowerCase();
             if (seen.includes(name)) {

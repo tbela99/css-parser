@@ -1,13 +1,11 @@
 // the functions shared by the syntax matcher: the parsed syntaxes, the options and the match of tokens
 
-import type { ParserEvents, ParserOptions, Token } from "../@types/index.d.ts";
+import type { ParserOptions, Token } from "../@types/index.d.ts";
 import type { ValidationTraceEntry } from "../@types/validation.d.ts";
 import { AstArena } from "../ast/arena.ts";
-import { EnumToken, Features, MergeRulesEnum } from "../ast/types.ts";
-import { doParseSync } from "../parser/parse.ts";
-import type { CssInput } from "../parser/input.ts";
+import { EnumToken, Features } from "../ast/types.ts";
+import { parseTextStatements, type ParsedTextStatements } from "../parser/parse.ts";
 import { SourceFile } from "../parser/source.ts";
-import { createParseInfo, Tokenizer } from "../parser/tokenize.ts";
 import { lowercase } from "../parser/utils/text.ts";
 import { compiledMatcher, traceValid } from "../validation/compiled/runtime.ts";
 import { resolveTrace } from "../validation/trace.ts";
@@ -127,39 +125,35 @@ export function validationOptions(source: SourceFile, trace: boolean): ParserOpt
 }
 
 /**
- * parse and validate css text in a new arena, with the options that do not drop or alter the nodes and the tokens: no
- * minification, no merge of rules, no feature (the empty rules are kept). the invalid nodes are dropped: their errors are
- * in the result
+ * parse and validate css text in a new arena with the sub-parsers, not the parser (see {@link parseTextStatements}):
+ * no minification, no merge of rules, no feature, no visitor. the invalid nodes are kept: they are in the result with
+ * their errors
  * @param css
  * @param trace capture the validation trace, see {@link Features.TRACE_VALIDATION}
  * @param strict reject the malformed input, see {@link ParserOptions.strict}
- * @param events the handlers of the parser events, see {@link ParserOptions.events}
  */
-export function parseText(
-    css: string,
-    trace: boolean,
-    strict: boolean = false,
-    events: ParserEvents | null = null,
-): ReturnType<typeof doParseSync> & { source: SourceFile } {
-    const source: SourceFile = new SourceFile(css, [], null);
+export function parseText(css: string, trace: boolean, strict: boolean = false): ParsedTextStatements {
+    return parseTextStatements(css, {
+        features: trace ? Features.TRACE_VALIDATION : Features.NONE,
+        traceValidation: trace,
+        strict,
+    } as ParserOptions);
+}
 
-    return {
-        ...doParseSync(new Tokenizer(createParseInfo(css as CssInput, source)), {
-            setParent: false,
-            minify: false,
-            mergeRules: MergeRulesEnum.None,
-            features: trace ? Features.TRACE_VALIDATION : Features.NONE,
-            resolveUrls: false,
-            validation: true,
-            lenient: true,
-            strict,
-            ...(events == null ? null : { events }),
-            arena: new AstArena(),
-            source,
-            sourcesMap: new Map([[source.id, source]]),
-        }),
-        source,
-    };
+/**
+ * true if a node of a text parsed by {@link parseText} would be dropped by the parser: the node or a node that contains
+ * it is not valid
+ * @param parsed
+ * @param node
+ */
+export function isDroppedNode(parsed: ParsedTextStatements, node: number): boolean {
+    for (let id: number = node; id !== 0; id = parsed.arena.parents[id]) {
+        if (parsed.invalidNodes.includes(id)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /**

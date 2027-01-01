@@ -24,6 +24,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
+import { ParseMode } from "@tbela99/css-parser";
 import { builds } from "./builds.js";
 import { measure } from "./measure.js";
 import { bar, callFraction, clear, draw, readProgress, report, terminal } from "./progress.js";
@@ -56,7 +57,16 @@ const minifiers = {
         async load() {
             const { transform } = await import("yuku-css");
 
-            return { default: (css) => Buffer.byteLength(transform(css).code) };
+            return {
+                default(css) {
+                    // the tokens pack their end offset in 24 bits: past 16 MiB the offsets wrap, the result is not valid
+                    if (Buffer.byteLength(css) > 0xffffff) {
+                        throw new Error("the source is larger than 16 MiB, the offsets of yuku-css wrap");
+                    }
+
+                    return Buffer.byteLength(transform(css).code);
+                },
+            };
         },
     },
     // lightningcss: {
@@ -103,13 +113,13 @@ async function loadBuild(name) {
         return result.write.length;
     };
 
-    // mode 4 is ParseMode.FAST, 3 is ParseMode.WHITE_SPACE, 51 adds ParseMode.PARSE_VALUES and
-    // ParseMode.PARSE_PRELUDES_AND_SELECTORS
     return {
         default: run(),
-        "fast mode": run({ mode: 4 }),
-        "white space mode": run({ mode: 3 }),
-        "white space mode, parsed": run({ mode: 51 }),
+        "fast mode": run({ mode: ParseMode.FAST }),
+        "white space mode": run({ mode: ParseMode.WHITE_SPACE }),
+        "white space mode, parsed": run({
+            mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+        }),
     };
 }
 

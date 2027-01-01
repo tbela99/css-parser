@@ -202,7 +202,7 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 // the conversion is longer: the unit is kept
                 ["@media (min-resolution: 100dpi){.a{color:red}}", "@media (resolution>=100dpi){.a{color:red}}"],
                 ["@media (min-resolution: 2.54dpcm){.a{color:red}}", "@media (resolution>=2.54dpcm){.a{color:red}}"],
-                [".a{background-image:image-set(url(a.png) 192dpi,url(b.png) 96dpi)}", ".a{background-image:image-set(url(a.png) 2x,url(b.png) 1x)}"],
+                [".a{background-image:image-set(url(a.png) 192dpi,url(b.png) 96dpi)}", ".a{background-image:image-set(url(a.png)2x,url(b.png)1x)}"],
                 // the result of a calculation
                 ["@media (min-resolution: calc(1dppx + 96dpi)){.a{color:red}}", "@media (resolution>=2x){.a{color:red}}"],
                 ["@media (min-resolution: calc(1dppx + 1.5dpi)){.a{color:red}}", "@media (resolution>=97.5dpi){.a{color:red}}"],

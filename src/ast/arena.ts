@@ -18,7 +18,8 @@
  * - `unit`: interned unit of dimensions,
  * - `name`: interned name (`nam`) of at-rule / declaration tokens,
  * - `colorType`: color kind (`kin`) of color tokens,
- * - `spans`: packed source location.
+ * - `spans`: packed source location: the start and the end offsets,
+ * - `sourceIds`: the index of the source of the location, see {@link AstArena.sources}.
  *
  * Structured tokens (binary expressions, media queries conditions, ...) store their fields (`l`, `r`, `op`, ...) as
  * {@link EnumToken.ListTokenType} children at fixed positions ({@link TokenField}). Fraction tokens store their
@@ -295,6 +296,7 @@ export const arenaColumns = [
     "flags",
     "colorType",
     "spans",
+    "sourceIds",
 ] as const;
 
 /**
@@ -316,6 +318,7 @@ const arenaColumnTypes = {
     flags: Uint32Array,
     colorType: Uint8Array,
     spans: BigUint64Array,
+    sourceIds: Uint32Array,
 } as const;
 
 /**
@@ -379,19 +382,23 @@ interface ArenaColumns {
      */
     colorType: Uint8Array;
     /**
-     * location of each node: the index of its source, its start and its end, packed in 64 bits
+     * location of each node: its start and its end, packed in 64 bits
      */
     spans: BigUint64Array;
     /**
      * the 32 bits halves of {@link spans}
      */
     spans32: Uint32Array;
+    /**
+     * the index of the source of the location of each node, see {@link AstArena.sources}
+     */
+    sourceIds: Uint32Array;
 }
 
 /**
  * bytes of a node in the columns
  */
-const NODE_SIZE: number = 62;
+const NODE_SIZE: number = 66;
 
 /**
  * the columns of `capacity` nodes in one buffer (struct of arrays): one allocation instead of one per column. the
@@ -417,6 +424,7 @@ function createColumns(capacity: number, buffer: ArrayBuffer = new ArrayBuffer(c
     const stringValue = new Uint32Array(buffer, (offset += c4), capacity);
     const unit = new Uint32Array(buffer, (offset += c4), capacity);
     const flags = new Uint32Array(buffer, (offset += c4), capacity);
+    const sourceIds = new Uint32Array(buffer, (offset += c4), capacity);
     const dataTypes = new Uint8Array(buffer, (offset += c4), capacity);
     const colorType = new Uint8Array(buffer, offset + capacity, capacity);
 
@@ -437,6 +445,7 @@ function createColumns(capacity: number, buffer: ArrayBuffer = new ArrayBuffer(c
         colorType,
         spans,
         spans32,
+        sourceIds,
     };
 }
 
@@ -603,9 +612,14 @@ export class Arena {
      */
     public colorType: Uint8Array;
     /**
-     * token spans. 8 bits for source type. 28 bits for start position, 28 bits for end position. This allows us to store the start and end positions of tokens in a single 64-bit integer, which is more efficient than storing them separately.
+     * token spans: 32 bits for the start position, 32 bits for the end position, in a single 64-bit integer. the source
+     * is stored in {@link sourceIds}
      */
     public spans: BigUint64Array;
+    /**
+     * the index of the source of each node, in {@link sources}: 32 bits, an arena holds any number of sources
+     */
+    public sourceIds: Uint32Array;
     /**
      * the validation errors of the nodes, see {@link getErrors} and {@link setErrors}
      *
@@ -638,8 +652,7 @@ export class Arena {
      */
     protected capacity: number = 0;
     /**
-     * 32 bits view of the spans: the low word holds the end position and the 4 low bits of the start position,
-     * the high word holds the 24 high bits of the start position and the source
+     * 32 bits view of the spans: the low word holds the end position, the high word holds the start position
      */
     protected spans32: Uint32Array;
 
@@ -667,6 +680,7 @@ export class Arena {
         this.colorType = columns.colorType;
         this.spans = columns.spans;
         this.spans32 = columns.spans32;
+        this.sourceIds = columns.sourceIds;
 
         this.dataTypes[this.root] = EnumToken.StyleSheetNodeType;
     }
@@ -693,6 +707,7 @@ export class Arena {
         this.colorType = columns.colorType;
         this.spans = columns.spans;
         this.spans32 = columns.spans32;
+        this.sourceIds = columns.sourceIds;
     }
 
     /**
@@ -789,6 +804,7 @@ export class Arena {
         // the 32 bits view: no bigint
         this.spans32[id << 1] = 0;
         this.spans32[(id << 1) + 1] = 0;
+        this.sourceIds[id] = 0;
 
         if (this.errorTable.size !== 0) {
             this.errorTable.delete(id);
@@ -1237,6 +1253,8 @@ export class Arena {
      */
     setType(id: number, type: EnumToken): void {
         this.dataTypes[id] = type;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**
@@ -1247,6 +1265,8 @@ export class Arena {
      */
     setName(id: number, nameId: number): void {
         this.name[id] = nameId;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**
@@ -1266,6 +1286,8 @@ export class Arena {
      */
     setValue(id: number, valueId: number): void {
         this.stringValue[id] = valueId;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**
@@ -1285,6 +1307,8 @@ export class Arena {
      */
     setNumericValue(id: number, numericValue: number): void {
         this.numericValue[id] = numericValue;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**
@@ -1295,6 +1319,8 @@ export class Arena {
      */
     setUnit(id: number, unit: number): void {
         this.unit[id] = unit;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**
@@ -1516,6 +1542,8 @@ export class Arena {
      */
     setColorType(id: number, colorType: number): void {
         this.colorType[id] = colorType;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**
@@ -1813,16 +1841,17 @@ export class Arena {
      * @param end
      */
     public setSpan(id: number, sourceId: number, start: number, end: number): void {
+        this.sourceIds[id] = sourceId >>> 0;
+
         if (littleEndian) {
             const index: number = id << 1;
 
-            this.spans32[index] = ((end & 0xfffffff) | ((start & 0xf) << 28)) >>> 0;
-            this.spans32[index + 1] = (((start >>> 4) & 0xffffff) | ((sourceId & 0xff) << 24)) >>> 0;
+            this.spans32[index] = end >>> 0;
+            this.spans32[index + 1] = start >>> 0;
             return;
         }
 
-        this.spans[id] =
-            (BigInt(sourceId & 0xff) << 56n) | (BigInt(start & 0xfffffff) << 28n) | BigInt(end & 0xfffffff);
+        this.spans[id] = (BigInt(start >>> 0) << 32n) | BigInt(end >>> 0);
     }
 
     /**
@@ -1836,6 +1865,7 @@ export class Arena {
 
         this.spans32[t] = this.spans32[s];
         this.spans32[t + 1] = this.spans32[s + 1];
+        this.sourceIds[target] = this.sourceIds[source];
     }
 
     /**
@@ -1844,11 +1874,7 @@ export class Arena {
      * @param id
      */
     public getSourceId(id: number): number {
-        if (littleEndian) {
-            return this.spans32[(id << 1) + 1] >>> 24;
-        }
-
-        return Number((this.spans[id] >> 56n) & 0xffn);
+        return this.sourceIds[id];
     }
 
     /**
@@ -1858,12 +1884,10 @@ export class Arena {
      */
     public getSpanStart(id: number): number {
         if (littleEndian) {
-            const index: number = id << 1;
-
-            return ((this.spans32[index + 1] & 0xffffff) << 4) | (this.spans32[index] >>> 28);
+            return this.spans32[(id << 1) + 1];
         }
 
-        return Number((this.spans[id] >> 28n) & 0xfffffffn);
+        return Number(this.spans[id] >> 32n);
     }
 
     // ---- spans ---------------------------------------------------------------------
@@ -1885,10 +1909,10 @@ export class Arena {
      */
     public getSpanEnd(id: number): number {
         if (littleEndian) {
-            return this.spans32[id << 1] & 0xfffffff;
+            return this.spans32[id << 1];
         }
 
-        return Number(this.spans[id] & 0xfffffffn);
+        return Number(this.spans[id] & 0xffffffffn);
     }
 
     /**
@@ -2797,6 +2821,7 @@ export class Arena {
         columns.flags.set(this.flags);
         columns.colorType.set(this.colorType);
         columns.spans.set(this.spans);
+        columns.sourceIds.set(this.sourceIds);
         this.setColumns(columns);
     }
 
@@ -2869,7 +2894,7 @@ export class Arena {
         const columns: ArenaColumns = createColumns(capacity);
         const { dataTypes, parents, nextSibling, previousSibling, firstToken, lastToken, firstChild, lastChild } =
             columns;
-        const { name, stringValue, numericValue, unit, flags, colorType, spans32 } = columns;
+        const { name, stringValue, numericValue, unit, flags, colorType, spans32, sourceIds } = columns;
         const used: Uint8Array = new Uint8Array(this.stringTable.count);
 
         // the empty string is always kept
@@ -2894,6 +2919,7 @@ export class Arena {
             colorType[target] = this.colorType[id];
             spans32[target << 1] = this.spans32[id << 1];
             spans32[(target << 1) + 1] = this.spans32[(id << 1) + 1];
+            sourceIds[target] = this.sourceIds[id];
 
             used[name[target]] = 1;
             used[stringValue[target]] = 1;
@@ -3308,9 +3334,21 @@ export class AstArena extends Arena {
      */
     public optimized: Map<number, OptimizedSelector | null | undefined> = new Map();
     /**
-     * source ids. `spans` store the index in this table (8 bits)
+     * source ids. `sourceIds` store the index in this table (32 bits)
      */
     public sources: number[] = [];
+    /**
+     * the index of each id of {@link sources}, see {@link sourceIndex}
+     */
+    private sourceIndexes: Map<number, number> = new Map();
+    /**
+     * the table {@link sourceIndexes} indexes
+     */
+    private sourceIndexesOf: number[] | null = null;
+    /**
+     * the length of {@link sources} that {@link sourceIndexes} indexes
+     */
+    private sourceIndexedLength: number = 0;
     /**
      * the source files of the nodes, by source id: the source maps are rendered from them when the render options do
      * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
@@ -3553,12 +3591,34 @@ export class AstArena extends Arena {
      * @param srcId
      */
     sourceIndex(srcId: number): number {
-        let index: number = this.sources.indexOf(srcId);
+        // the index of the ids: rebuilt when the table is replaced or changed elsewhere. a parse of a string in the arena
+        // (parseDeclarations()) adds a source, the search is not linear
+        let index: number | undefined = this.sourceIndexes.get(srcId);
 
-        if (index === -1) {
+        if (
+            this.sourceIndexesOf !== this.sources ||
+            this.sourceIndexedLength !== this.sources.length ||
+            (index !== undefined && this.sources[index] !== srcId)
+        ) {
+            this.sourceIndexes.clear();
+            this.sourceIndexesOf = this.sources;
+
+            for (let i: number = 0; i < this.sources.length; i++) {
+                if (!this.sourceIndexes.has(this.sources[i])) {
+                    this.sourceIndexes.set(this.sources[i], i);
+                }
+            }
+
+            index = this.sourceIndexes.get(srcId);
+        }
+
+        if (index === undefined) {
             index = this.sources.length;
             this.sources.push(srcId);
+            this.sourceIndexes.set(srcId, index);
         }
+
+        this.sourceIndexedLength = this.sources.length;
 
         return index;
     }
@@ -3580,6 +3640,7 @@ export class AstArena extends Arena {
             this.flags[id] &= ~EnumAstNodeStatus.HasLocation;
             this.spans32[id << 1] = 0;
             this.spans32[(id << 1) + 1] = 0;
+            this.sourceIds[id] = 0;
             return;
         }
 
@@ -4018,6 +4079,8 @@ export class AstArena extends Arena {
      */
     setStr(id: number, value: string): void {
         this.stringValue[id] = this.internString(value);
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**
@@ -4027,6 +4090,8 @@ export class AstArena extends Arena {
      */
     setUnitString(id: number, unit: string | null): void {
         this.unit[id] = unit == null ? 0 : this.internString(unit);
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**
@@ -4093,6 +4158,8 @@ export class AstArena extends Arena {
      */
     resetToken(id: number, typ: EnumToken, val?: string | number | null, unit?: string | null): void {
         this.dataTypes[id] = typ;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
         this.stringValue[id] = 0;
         this.numericValue[id] = 0;
         this.unit[id] = 0;
@@ -4589,6 +4656,8 @@ export class AstArena extends Arena {
      */
     setNameString(id: number, nam: string): void {
         this.name[id] = this.internString(nam);
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**
@@ -4598,6 +4667,8 @@ export class AstArena extends Arena {
      */
     setValueString(id: number, val: string): void {
         this.stringValue[id] = this.internString(val);
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
 
     /**

@@ -119,15 +119,20 @@ const RAW_SELECTOR = 2;
  */
 const RAW_PRELUDE = 0;
 /**
+ * the kind of a raw string: the value of a custom property, see {@link RAW_VALUE}. the space after `)` is kept:
+ * `--a: foo(a) b`
+ */
+const RAW_CUSTOM_VALUE = 3;
+/**
  * the ascii code units before which {@link trimRange} removes a space, by kind of raw string (`RAW_PRELUDE`,
  * `RAW_VALUE`, `RAW_SELECTOR`)
  */
-const dropBefore = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
+const dropBefore = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
 /**
  * the ascii code units after which {@link trimRange} removes a space, by kind of raw string
  */
-const dropAfter = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
-for (const kind of [RAW_PRELUDE, RAW_VALUE, RAW_SELECTOR]) {
+const dropAfter = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
+for (const kind of [RAW_PRELUDE, RAW_VALUE, RAW_SELECTOR, RAW_CUSTOM_VALUE]) {
     // `a , b`, `( a )`, `[ a ]`
     for (const char of ",)]{};") {
         dropBefore[kind][char.charCodeAt(0)] = 1;
@@ -153,10 +158,12 @@ for (const char of "<>=") {
 // `calc(1px + 2px)`
 for (const char of ":!*/") {
     dropBefore[RAW_VALUE][char.charCodeAt(0)] = 1;
-}
-for (const char of ":!*/)") {
+    dropBefore[RAW_CUSTOM_VALUE][char.charCodeAt(0)] = 1;
     dropAfter[RAW_VALUE][char.charCodeAt(0)] = 1;
+    dropAfter[RAW_CUSTOM_VALUE][char.charCodeAt(0)] = 1;
 }
+// a custom property keeps the space after `)`: `--a: foo(a) b`
+dropAfter[RAW_VALUE][0x29] = 1;
 /**
  * true if a space that separates the last code unit of the output and the next code unit is removed, see
  * {@link dropBefore}: not after an escape sequence (`\, a`), a comment that is kept, or before `*` after `/`. in a prelude, a space
@@ -178,6 +185,38 @@ function dropSpace(target, length, kept, next, following, kind) {
         (kind === RAW_PRELUDE && next === 0x3a && following !== -1 && isWhiteSpace(following)));
 }
 /**
+ * true if the `0` at an offset is the leading zero of a number that is dropped: `0.5` is `.5`, `-0.5em` is `-.5em`.
+ * the zero is kept in a name or a number (`a0.5`, `10.5`), after `.`, `#` or an escape sequence, and in a selector
+ * @param codes
+ * @param i the offset of the `0`
+ * @param end
+ * @param target the output
+ * @param length the length of the output
+ * @param offset the start of the output
+ * @param kept the length of the output after the last escape sequence or comment
+ * @param kind
+ * @internal
+ */
+function isLeadingZero(codes, i, end, target, length, offset, kept, kind) {
+    if (kind === RAW_SELECTOR ||
+        i + 2 >= end ||
+        codes[i + 1] !== 0x2e ||
+        codes[i + 2] < 0x30 ||
+        codes[i + 2] > 0x39 ||
+        length === kept) {
+        return false;
+    }
+    if (length === offset) {
+        return true;
+    }
+    const prev = target[length - 1];
+    // a sign: `-0.5`, not `a-0.5`
+    if (prev === 0x2d || prev === 0x2b) {
+        return length - 1 === offset || length - 1 === kept || !isNameCode(target[length - 2]);
+    }
+    return prev !== 0x2e && prev !== 0x23 && !isNameCode(prev);
+}
+/**
  * the last {@link trimRange} changed its input: the output is not a copy of the input
  */
 let trimChanged = false;
@@ -185,7 +224,7 @@ let trimChanged = false;
  * trim a range of code units into a buffer: the comments are removed with `removeComments` (a `/*!` comment is kept
  * with `preserveLicense`), the whitespace is collapsed to a single space, the leading and trailing whitespace is removed.
  * the whitespace that separates no tokens is removed, by kind of range (see {@link dropBefore}): `a , b` is `a,b`. the
- * tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
+ * leading zero of the numbers is removed, see {@link isLeadingZero}. the other tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
  * their leading and trailing whitespace. {@link trimChanged} is set when the output differs from the input
  * @param codes
  * @param start
@@ -195,7 +234,7 @@ let trimChanged = false;
  * @param target the buffer, it has room for `end - start` code units from `offset`
  * @param offset
  * @param ascii the target holds bytes: a code unit that is not ascii stops the copy
- * @param kind {@link RAW_PRELUDE}, {@link RAW_VALUE} or {@link RAW_SELECTOR}
+ * @param kind {@link RAW_PRELUDE}, {@link RAW_VALUE}, {@link RAW_CUSTOM_VALUE} or {@link RAW_SELECTOR}
  * @returns the length of the output, -1 when `ascii` is set and a code unit is not ascii
  * @internal
  */
@@ -227,7 +266,13 @@ function trimRange(codes, start, end, preserveLicense, removeComments, target, o
                 if (ascii && code >= 0x80) {
                     return -1;
                 }
-                target[length++] = code;
+                // the leading zero of a number: `0.5` is `.5`
+                if (code === 0x30 && isLeadingZero(codes, i, end, target, length, offset, kept, kind)) {
+                    changed = true;
+                }
+                else {
+                    target[length++] = code;
+                }
                 if (++i === end) {
                     break;
                 }
@@ -360,4 +405,4 @@ function trimRange(codes, start, end, preserveLicense, removeComments, target, o
     return length - offset;
 }
 
-export { RAW_PRELUDE, RAW_SELECTOR, RAW_VALUE, commentEnd, isIdentifier, isNameCode, isWhiteSpace, stringEnd, trimChanged, trimRange };
+export { RAW_CUSTOM_VALUE, RAW_PRELUDE, RAW_SELECTOR, RAW_VALUE, commentEnd, isIdentifier, isLeadingZero, isNameCode, isWhiteSpace, stringEnd, trimChanged, trimRange };

@@ -1,4 +1,4 @@
-import { EnumAstNodeStatus, EnumToken, Features } from "../../../dist/ast/types.js";
+import { EnumAstNodeStatus, EnumToken, Features, ParseMode } from "../../../dist/ast/types.js";
 import { ValidationSyntaxGroupEnum } from "../../../dist/validation/parser/typedef.js";
 import { hasSyntax } from "../../../dist/validation/config.js";
 import { builtinTypes } from "../../../dist/validation/compiled/builtins.js";
@@ -709,6 +709,91 @@ print`).valid).equals(true);
             expect(result.invalid).deep.equals([color]);
             expect(arena.flags[color] & EnumAstNodeStatus.ValidationFailed).not.equals(0);
             expect(arena.getTrace(width)).not.equals(null);
+        });
+
+        describe("raw nodes", function () {
+            const raw = (css) => parseSync(css, { mode: ParseMode.WHITE_SPACE });
+            const find = (arena, ast, type, name) =>
+                arena.find(ast, (arena, id) => arena.getType(id) === type && (name == null || arena.stringEquals(arena.name[id], name)));
+
+            it("a raw declaration is parsed and validated #1", function () {
+                const { arena, ast } = raw(".a { width: calc(1px + 2px) !important; color: auto }");
+                const width = find(arena, ast, EnumToken.DeclarationNodeType, "width");
+                const color = find(arena, ast, EnumToken.DeclarationNodeType, "color");
+
+                expect(arena.flags[width] & EnumAstNodeStatus.Raw).not.equals(0);
+                expect(arena.flags[width] & EnumAstNodeStatus.Unvalidated).not.equals(0);
+                // the raw text
+                expect(arena.tokens(width).map((token) => arena.getType(token))).deep.equals([EnumToken.Literal]);
+
+                expect(validateSyntax(arena, width).valid).equals(true);
+                expect(arena.flags[width] & EnumAstNodeStatus.Raw).equals(0);
+                expect(arena.flags[width] & EnumAstNodeStatus.Validated).not.equals(0);
+                // like ParseMode.PARSE_VALUES: `!important` is a token, written as it is in the source
+                expect(arena.tokens(width).map((token) => arena.getType(token))).deep.equals([
+                    EnumToken.MathFunctionTokenType,
+                    EnumToken.ImportantTokenType,
+                ]);
+
+                expect(validateSyntax(arena, color).valid).equals(false);
+                expect(arena.flags[color] & EnumAstNodeStatus.Raw).equals(0);
+                expect(arena.flags[color] & EnumAstNodeStatus.ValidationFailed).not.equals(0);
+                expect(arena.tokens(color).map((token) => arena.getType(token))).deep.equals([EnumToken.IdenTokenType]);
+            });
+
+            it("a raw rule and a raw at-rule are parsed and validated #2", function () {
+                const { arena, ast } = raw("@media (min-width: 1px) { .a:hover { top: 0 } } .b:foo { top: 0 }");
+                const media = find(arena, ast, EnumToken.AtRuleNodeType, "media");
+                const rule = arena.firstChild[media];
+                const invalid = arena.nextSibling[media];
+
+                for (const node of [media, rule, invalid]) {
+                    expect(arena.flags[node] & EnumAstNodeStatus.Raw).not.equals(0);
+                }
+
+                expect(validateSyntax(arena, media).valid).equals(true);
+                expect(arena.flags[media] & EnumAstNodeStatus.Raw).equals(0);
+                expect(arena.firstToken[media]).not.equals(0);
+                expect(validateSyntax(arena, rule).valid).equals(true);
+                expect(arena.flags[rule] & EnumAstNodeStatus.Raw).equals(0);
+                expect(arena.firstToken[rule]).not.equals(0);
+                expect(arena.getSelector(rule)).equals(".a:hover");
+                expect(validateSyntax(arena, invalid).valid).equals(false);
+                expect(arena.flags[invalid] & EnumAstNodeStatus.Raw).equals(0);
+            });
+
+            it("only the nodes passed to validateSyntax are parsed #3", function () {
+                const { arena, ast } = raw(".a { width: 1px; color: red }");
+                const width = find(arena, ast, EnumToken.DeclarationNodeType, "width");
+                const color = find(arena, ast, EnumToken.DeclarationNodeType, "color");
+
+                validateSyntax(arena, width);
+
+                expect(arena.flags[color] & EnumAstNodeStatus.Raw).not.equals(0);
+                expect(arena.tokens(color).map((token) => arena.getType(token))).deep.equals([EnumToken.Literal]);
+                expect(arena.flags[arena.firstChild[ast]] & EnumAstNodeStatus.Raw).not.equals(0);
+            });
+
+            it("a visitor parses the raw nodes on demand #4", function () {
+                const types = [];
+                const { arena, ast } = parseSync(".a { width: calc(1px + 2px); color: red }", {
+                    mode: ParseMode.WHITE_SPACE,
+                    visitor: {
+                        Declaration: {
+                            width: (arena, node) => {
+                                validateSyntax(arena, node);
+
+                                for (const token of arena.tokens(node)) {
+                                    types.push(arena.getType(token));
+                                }
+                            },
+                        },
+                    },
+                });
+
+                expect(types).deep.equals([EnumToken.MathFunctionTokenType]);
+                expect(arena.flags[find(arena, ast, EnumToken.DeclarationNodeType, "color")] & EnumAstNodeStatus.Raw).not.equals(0);
+            });
         });
     });
 

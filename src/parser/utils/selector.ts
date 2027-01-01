@@ -6,7 +6,8 @@ import type {
     ErrorDescription,
     ParserOptions,
 } from "../../@types/index.d.ts";
-import { EnumAstNodeStatus, EnumToken } from "../../ast/types.ts";
+import { EnumAstNodeStatus, EnumToken, ParseMode } from "../../ast/types.ts";
+import { parseMode } from "../feature-options.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import { StringBuilder, StringDerived } from "../../ast/strings.ts";
 import { renderValue } from "../../printer/render.ts";
@@ -213,12 +214,15 @@ export function parseSelector(
     errors: ErrorDescription[],
 ): AstRule | AstKeyframesRule {
     const contextType: EnumToken | null = context == null ? null : arena.dataTypes[context];
+    // the skip modes (see ParseMode.WHITE_SPACE): the selector is not validated unless `validation: true`, it is not
+    // rendered (the caller writes the selector as it is in the source)
+    const skip: boolean = (parseMode(options) & ParseMode.WHITE_SPACE) !== 0 && !options.validation;
 
     splitUnicodeRanges(arena, tokens);
 
     if (contextType === EnumToken.KeyframesAtRuleNodeType) {
         // `from`, `to` and the percentages are valid: the syntax is not matched
-        const result = isSimpleKeyframeSelector(arena, tokens)
+        const result = skip || isSimpleKeyframeSelector(arena, tokens)
             ? { success: true, errors: [] as ErrorDescription[] }
             : matchAllSyntaxes(
                   arena,
@@ -289,7 +293,8 @@ export function parseSelector(
                 }, new Set<string>()),
             ].join(),
             tokens.length === 0 ? null : tokens,
-            result.success ? EnumAstNodeStatus.Validated : EnumAstNodeStatus.Invalid,
+            // the skip modes do not validate the selector
+            skip ? EnumAstNodeStatus.Unvalidated : result.success ? EnumAstNodeStatus.Validated : EnumAstNodeStatus.Invalid,
             result.errors,
         );
 
@@ -361,7 +366,7 @@ export function parseSelector(
      * @param isFunction
      */
     const checkPseudo = (token: Token, isFunction: boolean): void => {
-        if (unknownPseudo !== 0 && invalidPseudo !== 0) {
+        if (skip || (unknownPseudo !== 0 && invalidPseudo !== 0)) {
             return;
         }
 
@@ -509,7 +514,8 @@ export function parseSelector(
     // a selector made of simple selectors is valid, it has no attribute selector and no function
     const simple: boolean = matchSimpleSelector(arena, tokens);
     const selectorErrors: ErrorDescription[] = [];
-    const result = simple ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, selectorErrors, options, nested);
+    const result =
+        simple || skip ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, selectorErrors, options, nested);
 
     // the rule is dropped: the errors are reported
     if (!result.success) {
@@ -526,9 +532,12 @@ export function parseSelector(
 
     let state: EnumAstNodeStatus = !allowed
         ? EnumAstNodeStatus.Disallowed
-        : result.success
-          ? EnumAstNodeStatus.Validated
-          : EnumAstNodeStatus.Invalid;
+        : skip
+          ? // the skip modes do not validate the selector
+            EnumAstNodeStatus.Unvalidated
+          : result.success
+            ? EnumAstNodeStatus.Validated
+            : EnumAstNodeStatus.Invalid;
     let nodeErrors: ErrorDescription[] = result.success ? [] : result.errors;
 
     // a known pseudo written in a form that is not defined is invalid: `:hover()`, `:-webkit-any-link()`, `:not`. the
@@ -581,7 +590,7 @@ export function parseSelector(
 
     const node: AstRule = arena.createRule(
         EnumToken.RuleNodeType,
-        simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens),
+        skip ? 0 : simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens),
         tokens,
         state,
         nodeErrors,
@@ -719,8 +728,9 @@ function normalizeLanguages(arena: AstArena, func: Token): void {
             const value: string = arena.resolveString(arena.stringValue[token]);
             const tag: string | null = normalizeLanguageTag(value);
 
+            // the setter: the language is rendered from its value in the skip modes, see EnumAstNodeStatus.SourceText
             if (tag != null && tag !== value) {
-                arena.stringValue[token] = arena.internString(tag);
+                arena.setValue(token, arena.internString(tag));
             }
 
             const name: string = value.toLowerCase();

@@ -49,9 +49,15 @@ declare enum EnumAstNodeStatus {
      */
     Raw = 1024,
     /**
+     * a token of the input parsed in a skip mode (see {@link ParseMode.WHITE_SPACE}), or a color parsed with
+     * `parseColor: false`: it is rendered as it is written, from the text of its source. the setters of the arena (`setValue()`, `setNameString()`, `resetToken()`, ...)
+     * clear it: the token is then rendered from its value. a value written directly in a column is not detected
+     */
+    SourceText = 32768,
+    /**
      * mask of the validation state bits
      */
-    StateMask = 65535,
+    StateMask = 32767,
     /**
      * the node has a children list (stylesheet, rule, at-rule with a block)
      */
@@ -1117,8 +1123,8 @@ declare enum MergeRulesEnum {
 declare enum ParseMode {
     /**
      * the declaration values are not parsed: a value is the text of its source without the whitespace and the comments
-     * that are not significant (a node with {@link EnumAstNodeStatus.Raw}). they are parsed when a visitor reads them
-     * or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
+     * that are not significant (a node with {@link EnumAstNodeStatus.Raw} and {@link EnumAstNodeStatus.Unvalidated}).
+     * they are parsed with {@link ParseMode.PARSE_VALUES} or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
      * `convertColor` are `false`
      */
     SKIP_VALUES = 1,
@@ -1148,7 +1154,10 @@ declare enum ParseMode {
     DEFAULT = 8,
     /**
      * the values are parsed in a skip mode ({@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES}): the css is
-     * still not validated nor minified. no effect without a skip mode
+     * scanned like {@link ParseMode.WHITE_SPACE}, the declarations are tokenized from their source and parsed. the css is
+     * still not validated nor minified, the declarations have {@link EnumAstNodeStatus.Unvalidated}. no effect without
+     * a skip mode. the values of the custom properties are not parsed, like css-tree: they are raw nodes, see
+     * {@link ParseMode.PARSE_CUSTOM_PROPERTIES}
      *
      * ```ts
      * // the values are parsed, the selectors and the preludes are not
@@ -1158,10 +1167,25 @@ declare enum ParseMode {
     PARSE_VALUES = 16,
     /**
      * the at-rule preludes and the selectors are parsed in a skip mode ({@link ParseMode.WHITE_SPACE},
-     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the css is still not validated nor minified. no effect without a
-     * skip mode. with {@link ParseMode.PARSE_VALUES}, the css is fully parsed
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the css is scanned like {@link ParseMode.WHITE_SPACE}, the rules and
+     * the at-rules are tokenized from their source and parsed. the css is still not validated nor minified, the rules
+     * and the at-rules have {@link EnumAstNodeStatus.Unvalidated}. no effect without a skip mode. with
+     * {@link ParseMode.PARSE_VALUES}, the css is fully parsed
      */
-    PARSE_PRELUDES_AND_SELECTORS = 32
+    PARSE_PRELUDES_AND_SELECTORS = 32,
+    /**
+     * the values of the custom properties are parsed with {@link ParseMode.PARSE_VALUES}: without it, they are raw
+     * nodes (see {@link EnumAstNodeStatus.Raw}), like the values of a skip mode. no effect without
+     * {@link ParseMode.PARSE_VALUES}
+     *
+     * ```ts
+     * // the values are parsed, the custom properties included
+     * const result = transformSync(css, {
+     *     mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_CUSTOM_PROPERTIES,
+     * });
+     * ```
+     */
+    PARSE_CUSTOM_PROPERTIES = 64
 }
 /**
  * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern
@@ -1256,8 +1280,8 @@ declare enum Features {
      */
     REMOVE_EMPTY = 2048,
     /**
-     * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
-     * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
+     * remove the empty rules and at-rules. set by default, in all the modes (see {@link ParseMode}): it is cheap.
+     * replaces the deprecated option `removeEmpty`
      */
     REMOVE_EMPTY_RULES = 2048,
     /**
@@ -3394,9 +3418,14 @@ declare class StringTable {
      */
     private materializeAll;
     /**
-     * add a string that is not in the hash table to it
+     * add a raw string that is read (see {@link materialize}) to the hash table. a string equal to another string of the
+     * table is not added: the lookups find the other string. the raw strings of a css are not unique (the selectors of
+     * a css that repeats itself), the probe sequences of equal strings would grow with each copy
      * @param id
      * @param hash
+     * @param codes the code units of the string
+     * @param start
+     * @param end
      */
     private insert;
     /**
@@ -3470,7 +3499,8 @@ declare class StringTable {
  * - `unit`: interned unit of dimensions,
  * - `name`: interned name (`nam`) of at-rule / declaration tokens,
  * - `colorType`: color kind (`kin`) of color tokens,
- * - `spans`: packed source location.
+ * - `spans`: packed source location: the start and the end offsets,
+ * - `sourceIds`: the index of the source of the location, see {@link AstArena.sources}.
  *
  * Structured tokens (binary expressions, media queries conditions, ...) store their fields (`l`, `r`, `op`, ...) as
  * {@link EnumToken.ListTokenType} children at fixed positions ({@link TokenField}). Fraction tokens store their
@@ -3572,7 +3602,7 @@ type ArenaTransferables = ArrayBuffer[];
 /**
  * arena columns stored as typed arrays, in the order of the transferable buffers
  */
-declare const arenaColumns: readonly ["dataTypes", "parents", "nextSibling", "previousSibling", "firstToken", "lastToken", "firstChild", "lastChild", "name", "stringValue", "numericValue", "unit", "flags", "colorType", "spans"];
+declare const arenaColumns: readonly ["dataTypes", "parents", "nextSibling", "previousSibling", "firstToken", "lastToken", "firstChild", "lastChild", "name", "stringValue", "numericValue", "unit", "flags", "colorType", "spans", "sourceIds"];
 /**
  * the parser of {@link AstArena.appendText} and {@link AstArena.appendFile}
  * @internal
@@ -3702,9 +3732,14 @@ declare class Arena {
      */
     colorType: Uint8Array;
     /**
-     * token spans. 8 bits for source type. 28 bits for start position, 28 bits for end position. This allows us to store the start and end positions of tokens in a single 64-bit integer, which is more efficient than storing them separately.
+     * token spans: 32 bits for the start position, 32 bits for the end position, in a single 64-bit integer. the source
+     * is stored in {@link sourceIds}
      */
     spans: BigUint64Array;
+    /**
+     * the index of the source of each node, in {@link sources}: 32 bits, an arena holds any number of sources
+     */
+    sourceIds: Uint32Array;
     /**
      * the validation errors of the nodes, see {@link getErrors} and {@link setErrors}
      *
@@ -3734,8 +3769,7 @@ declare class Arena {
      */
     protected capacity: number;
     /**
-     * 32 bits view of the spans: the low word holds the end position and the 4 low bits of the start position,
-     * the high word holds the 24 high bits of the start position and the source
+     * 32 bits view of the spans: the low word holds the end position, the high word holds the start position
      */
     protected spans32: Uint32Array;
     /**
@@ -4925,9 +4959,21 @@ declare class AstArena extends Arena {
      */
     optimized: Map<number, OptimizedSelector | null | undefined>;
     /**
-     * source ids. `spans` store the index in this table (8 bits)
+     * source ids. `sourceIds` store the index in this table (32 bits)
      */
     sources: number[];
+    /**
+     * the index of each id of {@link sources}, see {@link sourceIndex}
+     */
+    private sourceIndexes;
+    /**
+     * the table {@link sourceIndexes} indexes
+     */
+    private sourceIndexesOf;
+    /**
+     * the length of {@link sources} that {@link sourceIndexes} indexes
+     */
+    private sourceIndexedLength;
     /**
      * the source files of the nodes, by source id: the source maps are rendered from them when the render options do
      * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
@@ -11466,8 +11512,8 @@ export declare interface RenderOptions {
     /**
      * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
      * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY_RULES}. the other
-     * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY_RULES}
-     * when the output is not minified (`minify: false`). with {@link Features.LOWER_HDR_COLORS}, a converted copy of each
+     * features are applied by the parser. the default is {@link Features.DEFAULT}: the empty nodes are removed in all
+     * the modes (`minify: false`). with {@link Features.LOWER_HDR_COLORS}, a converted copy of each
      * declaration that contains an hdr color is rendered before it
      */
     features?: Features;
@@ -12607,6 +12653,10 @@ declare function matchAtRule(name: string, prelude?: string, strict?: boolean): 
  * the children of a rule or an at-rule are not validated, unless {@link ValidateSyntaxOptions.recursive} is true.
  * the selector of a rule and the name and the prelude of an at-rule are validated as they are rendered: the strings of
  * the node (`arena.getSelector()`, `arena.getName()` and `arena.getValue()`).
+ *
+ * a raw node ({@link EnumAstNodeStatus.Raw}, see `ParseMode.WHITE_SPACE`) is parsed first: the tokens of its value, its
+ * selector or its prelude replace its raw text, the flag {@link EnumAstNodeStatus.Raw} is removed, then it is
+ * validated. the parser never does it: the raw nodes are parsed and validated by this function only.
  *
  * the parser resets the validation of a declaration that a visitor alters (its name, its value or its `!important`):
  * its state is {@link EnumAstNodeStatus.Unvalidated}, it has no errors and no trace. call this function to validate it.

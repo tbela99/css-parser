@@ -9,7 +9,7 @@ import { EnumToken, EnumAstNodeStatus } from '../ast/types.js';
 import { lowercase } from '../parser/utils/text.js';
 import { getSyntaxRule } from '../validation/config.js';
 import { ValidationSyntaxGroupEnum } from '../validation/parser/typedef.js';
-import { parseText } from './utils.js';
+import { parseText, isDroppedNode } from './utils.js';
 
 // the validation of a selector and of the prelude of an at-rule: the text is parsed in a new arena
 /**
@@ -75,20 +75,20 @@ function checkText(text, what) {
  * @internal
  */
 function matchNode(css, types, depth = 0, strict = false) {
-    // a statement dropped at the depth of the node, or above: the text is more than the node (`a {} b`)
+    const parsed = parseText(css, false, strict);
+    const { arena, ast, errors, invalidNodes } = parsed;
+    // a statement that is not valid at the depth of the node, or above: the text is more than the node (`a {} b`)
     let dropped = false;
-    const { arena, ast, errors } = parseText(css, false, strict, {
-        invalid(arena, node) {
-            let level = 0;
-            for (let parent = arena.parents[node]; parent !== 0; parent = arena.parents[parent]) {
-                level++;
-            }
-            if (level <= depth + 1) {
-                dropped = true;
-            }
-            return null;
-        },
-    });
+    for (const invalid of invalidNodes) {
+        let level = 0;
+        for (let parent = arena.parents[invalid]; parent !== 0; parent = arena.parents[parent]) {
+            level++;
+        }
+        if (level <= depth + 1) {
+            dropped = true;
+            break;
+        }
+    }
     let node = arena.firstChild[ast];
     for (let i = 0; i < depth && node !== 0; i++) {
         node = arena.firstChild[node];
@@ -101,7 +101,8 @@ function matchNode(css, types, depth = 0, strict = false) {
             arena,
             tokens: [],
             trace: null,
-            node: node !== 0 && types.includes(arena.dataTypes[node]) ? node : null,
+            // the parser drops the node that is not valid
+            node: node !== 0 && types.includes(arena.dataTypes[node]) && !isDroppedNode(parsed, node) ? node : null,
         };
     }
     // strict: the text needed the fault tolerant parsing, the parser recovered from an error

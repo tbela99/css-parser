@@ -163,6 +163,7 @@ const arenaColumns = [
     "flags",
     "colorType",
     "spans",
+    "sourceIds",
 ];
 /**
  * typed array constructor of each column
@@ -183,11 +184,12 @@ const arenaColumnTypes = {
     flags: Uint32Array,
     colorType: Uint8Array,
     spans: BigUint64Array,
+    sourceIds: Uint32Array,
 };
 /**
  * bytes of a node in the columns
  */
-const NODE_SIZE = 62;
+const NODE_SIZE = 66;
 /**
  * the columns of `capacity` nodes in one buffer (struct of arrays): one allocation instead of one per column. the
  * columns of 8 bytes come first, then the columns of 4 bytes and of 1 byte: every column is aligned
@@ -211,6 +213,7 @@ function createColumns(capacity, buffer = new ArrayBuffer(capacity * NODE_SIZE))
     const stringValue = new Uint32Array(buffer, (offset += c4), capacity);
     const unit = new Uint32Array(buffer, (offset += c4), capacity);
     const flags = new Uint32Array(buffer, (offset += c4), capacity);
+    const sourceIds = new Uint32Array(buffer, (offset += c4), capacity);
     const dataTypes = new Uint8Array(buffer, (offset += c4), capacity);
     const colorType = new Uint8Array(buffer, offset + capacity, capacity);
     return {
@@ -230,6 +233,7 @@ function createColumns(capacity, buffer = new ArrayBuffer(capacity * NODE_SIZE))
         colorType,
         spans,
         spans32,
+        sourceIds,
     };
 }
 // the nesting rules of these nodes are not expanded
@@ -353,9 +357,14 @@ class Arena {
      */
     colorType;
     /**
-     * token spans. 8 bits for source type. 28 bits for start position, 28 bits for end position. This allows us to store the start and end positions of tokens in a single 64-bit integer, which is more efficient than storing them separately.
+     * token spans: 32 bits for the start position, 32 bits for the end position, in a single 64-bit integer. the source
+     * is stored in {@link sourceIds}
      */
     spans;
+    /**
+     * the index of the source of each node, in {@link sources}: 32 bits, an arena holds any number of sources
+     */
+    sourceIds;
     /**
      * the validation errors of the nodes, see {@link getErrors} and {@link setErrors}
      *
@@ -385,8 +394,7 @@ class Arena {
      */
     capacity = 0;
     /**
-     * 32 bits view of the spans: the low word holds the end position and the 4 low bits of the start position,
-     * the high word holds the 24 high bits of the start position and the source
+     * 32 bits view of the spans: the low word holds the end position, the high word holds the start position
      */
     spans32;
     /**
@@ -412,6 +420,7 @@ class Arena {
         this.colorType = columns.colorType;
         this.spans = columns.spans;
         this.spans32 = columns.spans32;
+        this.sourceIds = columns.sourceIds;
         this.dataTypes[this.root] = EnumToken.StyleSheetNodeType;
     }
     /**
@@ -436,6 +445,7 @@ class Arena {
         this.colorType = columns.colorType;
         this.spans = columns.spans;
         this.spans32 = columns.spans32;
+        this.sourceIds = columns.sourceIds;
     }
     /**
      * true when the column buffers have been transferred to another thread: the arena can no longer be used
@@ -517,6 +527,7 @@ class Arena {
         // the 32 bits view: no bigint
         this.spans32[id << 1] = 0;
         this.spans32[(id << 1) + 1] = 0;
+        this.sourceIds[id] = 0;
         if (this.errorTable.size !== 0) {
             this.errorTable.delete(id);
         }
@@ -913,6 +924,8 @@ class Arena {
      */
     setType(id, type) {
         this.dataTypes[id] = type;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * Set the name of a node or a token: `nameId` is a string table id, see {@link AstArena.internString}
@@ -922,6 +935,8 @@ class Arena {
      */
     setName(id, nameId) {
         this.name[id] = nameId;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * Name of a node or a token: the name of an at-rule, a declaration, a function, ...
@@ -939,6 +954,8 @@ class Arena {
      */
     setValue(id, valueId) {
         this.stringValue[id] = valueId;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * Value of a node or a token: the value of an identifier, a string, a hash, ...
@@ -956,6 +973,8 @@ class Arena {
      */
     setNumericValue(id, numericValue) {
         this.numericValue[id] = numericValue;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * Set the unit of a dimension token: `unit` is a string table id
@@ -965,6 +984,8 @@ class Arena {
      */
     setUnit(id, unit) {
         this.unit[id] = unit;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * Unit of a dimension token
@@ -1157,6 +1178,8 @@ class Arena {
      */
     setColorType(id, colorType) {
         this.colorType[id] = colorType;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * Color type of a color token, see {@link ColorType}
@@ -1395,14 +1418,14 @@ class Arena {
      * @param end
      */
     setSpan(id, sourceId, start, end) {
+        this.sourceIds[id] = sourceId >>> 0;
         if (littleEndian) {
             const index = id << 1;
-            this.spans32[index] = ((end & 0xfffffff) | ((start & 0xf) << 28)) >>> 0;
-            this.spans32[index + 1] = (((start >>> 4) & 0xffffff) | ((sourceId & 0xff) << 24)) >>> 0;
+            this.spans32[index] = end >>> 0;
+            this.spans32[index + 1] = start >>> 0;
             return;
         }
-        this.spans[id] =
-            (BigInt(sourceId & 0xff) << 56n) | (BigInt(start & 0xfffffff) << 28n) | BigInt(end & 0xfffffff);
+        this.spans[id] = (BigInt(start >>> 0) << 32n) | BigInt(end >>> 0);
     }
     /**
      * copy the packed location of a node
@@ -1414,6 +1437,7 @@ class Arena {
         const s = source << 1;
         this.spans32[t] = this.spans32[s];
         this.spans32[t + 1] = this.spans32[s + 1];
+        this.sourceIds[target] = this.sourceIds[source];
     }
     /**
      * Id of the source file of a node or a token, see {@link getSpanStart} and {@link getSpanEnd}
@@ -1421,10 +1445,7 @@ class Arena {
      * @param id
      */
     getSourceId(id) {
-        if (littleEndian) {
-            return this.spans32[(id << 1) + 1] >>> 24;
-        }
-        return Number((this.spans[id] >> 56n) & 0xffn);
+        return this.sourceIds[id];
     }
     /**
      * Start offset of a node or a token in its source file
@@ -1433,10 +1454,9 @@ class Arena {
      */
     getSpanStart(id) {
         if (littleEndian) {
-            const index = id << 1;
-            return ((this.spans32[index + 1] & 0xffffff) << 4) | (this.spans32[index] >>> 28);
+            return this.spans32[(id << 1) + 1];
         }
-        return Number((this.spans[id] >> 28n) & 0xfffffffn);
+        return Number(this.spans[id] >> 32n);
     }
     // ---- spans ---------------------------------------------------------------------
     /**
@@ -1455,9 +1475,9 @@ class Arena {
      */
     getSpanEnd(id) {
         if (littleEndian) {
-            return this.spans32[id << 1] & 0xfffffff;
+            return this.spans32[id << 1];
         }
-        return Number(this.spans[id] & 0xfffffffn);
+        return Number(this.spans[id] & 0xffffffffn);
     }
     /**
      * Set the end offset of a node or a token in its source file
@@ -2237,6 +2257,7 @@ class Arena {
         columns.flags.set(this.flags);
         columns.colorType.set(this.colorType);
         columns.spans.set(this.spans);
+        columns.sourceIds.set(this.sourceIds);
         this.setColumns(columns);
     }
     /**
@@ -2295,7 +2316,7 @@ class Arena {
         const capacity = next + Math.max(64, next >> 5);
         const columns = createColumns(capacity);
         const { dataTypes, parents, nextSibling, previousSibling, firstToken, lastToken, firstChild, lastChild } = columns;
-        const { name, stringValue, numericValue, unit, flags, colorType, spans32 } = columns;
+        const { name, stringValue, numericValue, unit, flags, colorType, spans32, sourceIds } = columns;
         const used = new Uint8Array(this.stringTable.count);
         // the empty string is always kept
         used[0] = 1;
@@ -2317,6 +2338,7 @@ class Arena {
             colorType[target] = this.colorType[id];
             spans32[target << 1] = this.spans32[id << 1];
             spans32[(target << 1) + 1] = this.spans32[(id << 1) + 1];
+            sourceIds[target] = this.sourceIds[id];
             used[name[target]] = 1;
             used[stringValue[target]] = 1;
             used[unit[target]] = 1;
@@ -2677,9 +2699,21 @@ class AstArena extends Arena {
      */
     optimized = new Map();
     /**
-     * source ids. `spans` store the index in this table (8 bits)
+     * source ids. `sourceIds` store the index in this table (32 bits)
      */
     sources = [];
+    /**
+     * the index of each id of {@link sources}, see {@link sourceIndex}
+     */
+    sourceIndexes = new Map();
+    /**
+     * the table {@link sourceIndexes} indexes
+     */
+    sourceIndexesOf = null;
+    /**
+     * the length of {@link sources} that {@link sourceIndexes} indexes
+     */
+    sourceIndexedLength = 0;
     /**
      * the source files of the nodes, by source id: the source maps are rendered from them when the render options do
      * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
@@ -2886,11 +2920,27 @@ class AstArena extends Arena {
      * @param srcId
      */
     sourceIndex(srcId) {
-        let index = this.sources.indexOf(srcId);
-        if (index === -1) {
+        // the index of the ids: rebuilt when the table is replaced or changed elsewhere. a parse of a string in the arena
+        // (parseDeclarations()) adds a source, the search is not linear
+        let index = this.sourceIndexes.get(srcId);
+        if (this.sourceIndexesOf !== this.sources ||
+            this.sourceIndexedLength !== this.sources.length ||
+            (index !== undefined && this.sources[index] !== srcId)) {
+            this.sourceIndexes.clear();
+            this.sourceIndexesOf = this.sources;
+            for (let i = 0; i < this.sources.length; i++) {
+                if (!this.sourceIndexes.has(this.sources[i])) {
+                    this.sourceIndexes.set(this.sources[i], i);
+                }
+            }
+            index = this.sourceIndexes.get(srcId);
+        }
+        if (index === undefined) {
             index = this.sources.length;
             this.sources.push(srcId);
+            this.sourceIndexes.set(srcId, index);
         }
+        this.sourceIndexedLength = this.sources.length;
         return index;
     }
     /**
@@ -2905,6 +2955,7 @@ class AstArena extends Arena {
             this.flags[id] &= ~EnumAstNodeStatus.HasLocation;
             this.spans32[id << 1] = 0;
             this.spans32[(id << 1) + 1] = 0;
+            this.sourceIds[id] = 0;
             return;
         }
         this.flags[id] |= EnumAstNodeStatus.HasLocation;
@@ -3248,6 +3299,8 @@ class AstArena extends Arena {
      */
     setStr(id, value) {
         this.stringValue[id] = this.internString(value);
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * set the unit of a token
@@ -3256,6 +3309,8 @@ class AstArena extends Arena {
      */
     setUnitString(id, unit) {
         this.unit[id] = unit == null ? 0 : this.internString(unit);
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * true if the token is a numeric token (number, dimension, percentage, ...)
@@ -3314,6 +3369,8 @@ class AstArena extends Arena {
      */
     resetToken(id, typ, val, unit) {
         this.dataTypes[id] = typ;
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
         this.stringValue[id] = 0;
         this.numericValue[id] = 0;
         this.unit[id] = 0;
@@ -3722,6 +3779,8 @@ class AstArena extends Arena {
      */
     setNameString(id, nam) {
         this.name[id] = this.internString(nam);
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * set the at-rule prelude / comment string value
@@ -3730,6 +3789,8 @@ class AstArena extends Arena {
      */
     setValueString(id, val) {
         this.stringValue[id] = this.internString(val);
+        // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+        this.flags[id] &= ~EnumAstNodeStatus.SourceText;
     }
     /**
      * Expand the css nesting rules of a stylesheet, a rule or an at-rule. The tree is expanded in place: the nested rules

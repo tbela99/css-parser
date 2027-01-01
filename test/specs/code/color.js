@@ -59,8 +59,8 @@ export function run(
             // comma separated arguments are only allowed in rgb() and hsl(): the declaration is invalid. it is dropped
             // when lenient is false
             return parse(`.hwb { color: hwb(195, 0%, 0%, 50%); }`, { lenient: false }).then((result) =>
-                expect(render(result.arena, result.ast, { minify: false }).code).equals(`.hwb {
-}`),
+                // the empty rule is removed
+                expect(render(result.arena, result.ast, { minify: false }).code).equals(""),
             );
         });
 
@@ -2690,8 +2690,8 @@ color: rgb(from rgb(20% 40%  60% / 80%) r g b / calc(alpha / 2));
                 [],
             ],
             // the rec2100 color spaces are not interpolation color spaces
-            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true }, ".a{color:color-mix(in rec2100-pq,red,blue)}", ["could not match syntax", "invalid color"]],
-            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true, lenient: false }, "", ["could not match syntax", "invalid color"]],
+            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true }, ".a{color:color-mix(in rec2100-pq,red,blue)}", ["invalid color"]],
+            [".a{color:color-mix(in rec2100-pq,red,blue)}", { validation: true, lenient: false }, "", ["invalid color"]],
             // the other color spaces are converted
             [".a{color:color(display-p3-linear 1 0 0)}", {}, ".a{color:red}", []],
             [".a{color:color(from red display-p3-linear r g b)}", {}, ".a{color:red}", []],

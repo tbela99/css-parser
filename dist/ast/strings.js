@@ -1049,7 +1049,7 @@ class StringTable {
             this.sources[id] = -3 /* StringSource.Value */;
             this.cache[id] = "";
             this.starts[id] = this.ends[id] = 0;
-            this.insert(id, hashRange(rawBuffer, 0, 0));
+            this.insert(id, hashRange(rawBuffer, 0, 0), rawBuffer, 0, 0);
             return;
         }
         // the bytes of a utf-8 source are not code units: the non ascii text is decoded
@@ -1081,7 +1081,7 @@ class StringTable {
         }
         this.starts[id] = outputStart;
         this.ends[id] = outputStart + length;
-        this.insert(id, hashRange(output, outputStart, outputStart + length));
+        this.insert(id, hashRange(output, outputStart, outputStart + length), output, outputStart, outputStart + length);
     }
     /**
      * read the raw strings, see {@link materialize}
@@ -1094,14 +1094,26 @@ class StringTable {
         }
     }
     /**
-     * add a string that is not in the hash table to it
+     * add a raw string that is read (see {@link materialize}) to the hash table. a string equal to another string of the
+     * table is not added: the lookups find the other string. the raw strings of a css are not unique (the selectors of
+     * a css that repeats itself), the probe sequences of equal strings would grow with each copy
      * @param id
      * @param hash
+     * @param codes the code units of the string
+     * @param start
+     * @param end
      */
-    insert(id, hash) {
+    insert(id, hash, codes, start, end) {
         const mask = this.slots.length - 1;
         let slot = hash & mask;
-        while (this.slots[slot] !== 0) {
+        let entry;
+        while ((entry = this.slots[slot]) !== 0) {
+            if (this.hashes[entry - 1] === hash && this.equalsRange(entry - 1, codes, start, end)) {
+                // not looked up, see rehash(). the string of the other one is shared
+                this.hashes[id] = UNHASHED;
+                this.cache[id] ??= this.cache[entry - 1];
+                return;
+            }
             slot = (slot + 1) & mask;
         }
         this.hashes[id] = hash;
@@ -1116,6 +1128,10 @@ class StringTable {
      */
     copyToPool(codes, start, end) {
         const length = end - start;
+        // the offsets of the pool are 32 bits signed integers (`starts`, `ends`): they must not wrap
+        if (this.poolLength + length > 0x7fffffff) {
+            throw new RangeError("the string pool is full: the offsets of the interned strings are 32 bits integers");
+        }
         if (this.poolLength + length > this.pool.length) {
             let size = this.pool.length * 2;
             while (size < this.poolLength + length) {

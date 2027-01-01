@@ -481,6 +481,7 @@ function matchesType(arena, syntax, value, options) {
     }
     const tokens = arena.tokens(declaration);
     return matchAllSyntaxes(arena, parsed, createValidationContext(arena, tokens), {
+        ...options,
         source: validationSource,
     }).success;
 }

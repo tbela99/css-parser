@@ -6,12 +6,13 @@
 	License: MIT
  */
 import { parseColor, isValidColor, isIdentColor, isHexColor, normalizeUrl, findUnknownUnit, renamedPrefixedProperties, renamedStandardNames } from '../syntax/syntax.js';
-import { camelize, equalsIgnoreCase, dasherize, lowercase } from './utils/text.js';
+import { equalsIgnoreCase, lowercase, camelize, dasherize } from './utils/text.js';
 import { renderValue } from '../printer/render.js';
 import { EnumToken, EnumAstNodeStatus, ParseMode, Features, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, ColorType, WalkerEvent } from '../ast/types.js';
 import { minify, mergeRules } from '../ast/minify.js';
 import { resolveFeatures, parseMode, applySkipModeOptions } from './feature-options.js';
-import { parseRawNode, skipFlags, parseRawInput } from './utils/raw.js';
+import { parseRawInput, skipFlags, parseRawNode, rawString } from './utils/raw.js';
+import { RAW_SELECTOR } from './utils/trim.js';
 import { dropIdenticalDeclaration, resetDeclarations, clearDeclarations, msStandards, msAliases, trackDeclaration, trackedDeclaration, startDeclarations } from './utils/duplicates.js';
 import { Tokenizer, createParseInfo } from './tokenize.js';
 import { ResponseType } from '../types.js';
@@ -19,7 +20,7 @@ import { AstArena, TokenField } from '../ast/arena.js';
 import { AstArenaNode, ARENAID } from '../ast/arena-node.js';
 import { isFunctionDefType, tokensfuncDefMap, pageMarginBoxType } from '../syntax/constants.js';
 import { aliasColorSpace } from '../syntax/color/utils/color-type.js';
-import { hashAlgorithms, syncHash, hash } from './utils/hash.js';
+import { hashAlgorithms, hash, syncHash } from './utils/hash.js';
 import { parseSelector, parseScopeSelector } from './utils/selector.js';
 import { checkColor, parseDeclaration, unclosedToken } from './utils/declaration.js';
 import { getAtRuleSyntax } from '../validation/config.js';
@@ -36,6 +37,7 @@ import { parseAtRuleFontFeatureValues } from './utils/at-rule-font-feature-value
 import { minifyConditionList } from './utils/at-rule-condition.js';
 import { matchGenericSyntax, matchOperatorFunction, separateOperators } from './utils/at-rule-generic.js';
 import { memoize } from './utils/cache.js';
+import { ArenaMemos } from '../ast/cache.js';
 import { SourceFile } from './source.js';
 import { dirname } from '../fs/resolve.js';
 import { NodeWalker, ValueWalker } from '../ast/walk.js';
@@ -209,6 +211,71 @@ function isImportPosition(arena, context, inputStart) {
     return true;
 }
 /**
+ * the raw selector of a skip mode with the languages of its `:lang()` functions normalized by the parse of the selector
+ * (see normalizeLanguages()): `:lang(EN-us, en-US)` is `:lang(en-US)`
+ * @param arena
+ * @param tokens the parsed tokens of the selector
+ * @param selector the string id of the raw selector, see rawString()
+ * @returns the string id of the selector
+ */
+function withNormalizedLanguages(arena, tokens, selector) {
+    // the `:lang()` functions in the order of the source
+    const languages = [];
+    const visit = (token) => {
+        if (arena.dataTypes[token] === EnumToken.PseudoClassFuncTokenType &&
+            arena.stringEqualsIgnoreCase(arena.stringValue[token], ":lang")) {
+            let args = "";
+            for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+                if (arena.dataTypes[child] !== EnumToken.WhitespaceTokenType && arena.dataTypes[child] !== EnumToken.CommentTokenType) {
+                    args += renderValue(arena, child, { minify: false });
+                }
+            }
+            languages.push(args + ")");
+            return;
+        }
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            visit(child);
+        }
+    };
+    for (const token of tokens) {
+        visit(token);
+    }
+    // the raw selector is not read when it has no `:lang()`
+    if (languages.length === 0) {
+        return selector;
+    }
+    const text = arena.resolveString(selector);
+    let index = 0;
+    return arena.internString(
+    // the name is kept as it is written: `:LANG(`
+    text.replace(/:lang\([^)]*\)/gi, (match) => index < languages.length ? match.slice(0, 6) + languages[index++] : match));
+}
+/**
+ * the url of an `@import` is written as a string: `@import url(a.css)` is `@import "a.css"`. a url token is written
+ * without url(): `@import a.css` is not valid
+ * @param arena
+ * @param stream the tokens of the prelude, the url first: it is replaced with the string
+ */
+function importUrlAsString(arena, stream) {
+    if (arena.dataTypes[stream[0]] !== EnumToken.UrlFunctionTokenType ||
+        !arena
+            .tokens(stream[0])
+            .some((t) => arena.dataTypes[t] === EnumToken.StringTokenType || arena.dataTypes[t] === EnumToken.UrlTokenTokenType)) {
+        return;
+    }
+    stream.splice(0, 1, ...arena.tokens(stream[0]));
+    for (const t of stream) {
+        if (arena.dataTypes[t] === EnumToken.UrlTokenTokenType) {
+            // the setters: the string is rendered from its value, see EnumAstNodeStatus.SourceText
+            arena.setType(t, EnumToken.StringTokenType);
+            // the value of a url token is its source text: it does not contain a quote or a newline that is not
+            // escaped. the leading and trailing whitespace is dropped: `url( a.css )`
+            arena.setValue(t, arena.internString('"' + arena.resolveString(arena.stringValue[t]).trim() + '"'));
+            break;
+        }
+    }
+}
+/**
  * record the settings of a parse in its arena, see {@link parseDeclarations}
  * @param arena
  * @param options the resolved options of the parse
@@ -315,6 +382,7 @@ function decodeToken(arena, item) {
  * @param arena
  * @param tokenizer
  * @param sourceIndex index of the source in the arena sources table. negative when the token has no location
+ * @internal
  */
 function allocateToken(arena, tokenizer, sourceIndex) {
     const item = arena.allocate();
@@ -353,6 +421,14 @@ function allocateToken(arena, tokenizer, sourceIndex) {
     }
     if (sourceIndex >= 0) {
         arena.setTokenLocation(item, sourceIndex, tokenizer.sta, tokenizer.end);
+        // the skip modes: the token is rendered as it is written, see EnumAstNodeStatus.SourceText. `parseColor: false`:
+        // the colors are rendered as they are written, like `convertColor: ColorType.NONE`
+        if (arena.parseSettings.mode & ParseMode.WHITE_SPACE ||
+            (!arena.parseSettings.parseColor &&
+                (tokenizer.typ === EnumToken.ColorTokenType ||
+                    tokenizer.typ === EnumToken.ColorFunctionTokenDefType))) {
+            arena.flags[item] |= EnumAstNodeStatus.SourceText;
+        }
     }
     return item;
 }
@@ -368,6 +444,88 @@ function allocateWhitespace(arena, sourceIndex, start, end) {
     arena.dataTypes[item] = EnumToken.WhitespaceTokenType;
     arena.setTokenLocation(item, sourceIndex, start, end);
     return item;
+}
+/**
+ * the parser of the statements of a skip mode whose selector, prelude or value is parsed (see parseRawInput()): the
+ * statement is tokenized from its range of the source and parsed by parseNode(), like the statements of the parser.
+ * the whitespace that is not significant is not allocated, the bad tokens are malformed
+ * @param arena
+ * @param tokenizer the tokenizer of the input: its code units are read by a range tokenizer
+ * @param sourceIndex the source index of the input
+ * @param options
+ * @param errors
+ * @param stats the stats of the input
+ * @param invalidNodes
+ * @param imports the parsed `@import` are added to it, see dropInputImports()
+ */
+function rawStatementParser(arena, tokenizer, sourceIndex, options, errors, stats, invalidNodes, imports) {
+    const reader = tokenizer.rangeTokenizer();
+    const tokens = [];
+    const statement = [];
+    return (start, end, delimiter, context) => {
+        const errorStart = errors.length;
+        const invalidStart = invalidNodes.length;
+        let parensMatch = 0;
+        let whitespaceStart = -1;
+        let whitespaceEnd = 0;
+        // the delimiter is the last token of the statement, the end of the input is the EOF token
+        reader.range(start, delimiter === -1 ? end : end + 1);
+        while (!(reader.typ === EnumToken.EOF)) {
+            reader.next();
+            const itemType = reader.typ;
+            // the end of the range after the delimiter
+            if (itemType === EnumToken.EOF && delimiter !== -1) {
+                break;
+            }
+            stats.tokensCount++;
+            if (parensMatch === 0) {
+                if (itemType === EnumToken.WhitespaceTokenType) {
+                    if (tokens.length > 0) {
+                        whitespaceStart = reader.sta;
+                        whitespaceEnd = reader.end;
+                    }
+                    continue;
+                }
+                if (whitespaceStart !== -1) {
+                    if (!isStatementEnd(itemType)) {
+                        const space = allocateWhitespace(arena, sourceIndex, whitespaceStart, whitespaceEnd);
+                        tokens.push(space);
+                        statement.push(space);
+                    }
+                    whitespaceStart = -1;
+                }
+            }
+            const item = allocateToken(arena, reader, sourceIndex);
+            tokens.push(item);
+            statement.push(item);
+            if (isBadToken(itemType)) {
+                // the bad token is malformed: it is removed with the invalid nodes, see doParseSync()
+                arena.flags[item] |= EnumAstNodeStatus.Malformed;
+                invalidNodes.push(item);
+                errors.push({
+                    action: "drop",
+                    message: "Bad token",
+                    syntax: null,
+                    node: item,
+                    location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(item))],
+                });
+            }
+            else if (itemType === EnumToken.StartParensTokenType || isFunctionDefType(itemType)) {
+                parensMatch++;
+            }
+            else if (itemType === EnumToken.EndParensTokenType && parensMatch > 0) {
+                parensMatch--;
+            }
+        }
+        const node = tokens.length === 0 ? null : parseNode(arena, tokens, context, options, errors, stats, invalidNodes);
+        if (node != null && arena.dataTypes[node] === EnumToken.AtRuleNodeType && arena.stringEquals(arena.name[node], "import")) {
+            imports.push(node);
+        }
+        recycleStatementTokens(arena, statement, errors, errorStart, invalidNodes, invalidStart);
+        clearArray(statement);
+        clearArray(tokens);
+        return node;
+    };
 }
 /**
  * true if the statement is the declaration of a custom property: `--a:`, followed by a block. the value of a custom
@@ -839,6 +997,30 @@ function composedNames(arena, composes) {
         isIdentColor(arena, token));
 }
 /**
+ * the camelized name of a node that the handlers by name read (`Declaration: {backgroundColor}`): the name of a
+ * declaration or an at-rule, the value of a keyframes at-rule. computed once per string id
+ * @param arena
+ * @param node
+ * @param nodeType
+ * @param cache the camelized names, by string id
+ */
+function visitorKeyName(arena, node, nodeType, cache) {
+    const id = nodeType === EnumToken.DeclarationNodeType || nodeType === EnumToken.AtRuleNodeType
+        ? arena.name[node]
+        : nodeType === EnumToken.KeyframesAtRuleNodeType
+            ? arena.stringValue[node]
+            : -1;
+    if (id === -1) {
+        return "";
+    }
+    let name = cache.get(id);
+    if (name === undefined) {
+        name = camelize(arena.resolveString(id));
+        cache.set(id, name);
+    }
+    return name;
+}
+/**
  * sort the visitors by node type, token type and event
  *
  * @param visitorsDef
@@ -1113,7 +1295,9 @@ function dropMergedImports(arena, ast, source, errors) {
 function dropInputImports(arena, imports, source, errors) {
     for (const node of imports) {
         if (arena.parents[node] !== 0 &&
-            (arena.flags[node] & EnumAstNodeStatus.StateMask) === EnumAstNodeStatus.Validated) {
+            // the skip modes do not validate the imports
+            ((arena.flags[node] & EnumAstNodeStatus.StateMask) === EnumAstNodeStatus.Validated ||
+                (arena.flags[node] & EnumAstNodeStatus.StateMask) === EnumAstNodeStatus.Unvalidated)) {
             errors.push({
                 action: "drop",
                 message: "@import is only valid in the first input: set resolveImport: true to resolve it",
@@ -1155,7 +1339,7 @@ function doParseSync(tokenizer, options = {}) {
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations = resolveFeatures(options);
-    // the skip modes: no validation, no minification. the values are not parsed unless a visitor reads them
+    // the skip modes: no validation, no minification. the values are parsed with ParseMode.PARSE_VALUES only
     if (parseMode(options) & ParseMode.WHITE_SPACE) {
         // the imports are not resolved: the preludes are not parsed
         if (options.resolveImport) {
@@ -1254,9 +1438,11 @@ function doParseSync(tokenizer, options = {}) {
         let whitespaceStart = -1;
         let whitespaceEnd = 0;
         // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
-        if (options.skip === ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
+        if (options.skip && !tokenizer.isStreaming) {
             const start = tokenizer.position;
-            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false);
+            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === ParseMode.WHITE_SPACE
+                ? null
+                : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
             tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn;
         }
@@ -1506,6 +1692,8 @@ function doParseSync(tokenizer, options = {}) {
         // a declaration that a visitor changes is not validated again: its validation is reset
         const fingerprints = options.validation ? snapshotDeclarations(arena, ast) : null;
         let genericKey;
+        // the camelized names, by string id: a name is camelized once, see visitorKeyName()
+        const keyNames = new Map();
         let nodes = [ast];
         let node;
         let nodeType;
@@ -1556,11 +1744,8 @@ function doParseSync(tokenizer, options = {}) {
                                 : nodeType === EnumToken.RuleNodeType
                                     ? "Rule"
                                     : null;
-            let keyName = nodeType === EnumToken.DeclarationNodeType || nodeType === EnumToken.AtRuleNodeType
-                ? camelize(arena.resolveString(arena.name[node]))
-                : nodeType === EnumToken.KeyframesAtRuleNodeType
-                    ? camelize(arena.resolveString(arena.stringValue[node]))
-                    : null;
+            // the camelized name of the node: read only by the handlers by name (`Declaration: {color}`)
+            let keyName = null;
             if (visitors.allVisitorsHandlers?.size > 0) {
                 handlers.push(...visitors.allVisitorsHandlers);
             }
@@ -1576,7 +1761,7 @@ function doParseSync(tokenizer, options = {}) {
                             handlers.push(handler);
                         }
                         // @ts-ignore
-                        else if (typeof handler[keyName] === "function") {
+                        else if (typeof handler[(keyName ??= visitorKeyName(arena, node, nodeType, keyNames))] === "function") {
                             // @ts-ignore
                             handlers.push(handler[keyName]);
                         }
@@ -2236,7 +2421,7 @@ async function doParse(iter, options = {}) {
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations = resolveFeatures(options);
-    // the skip modes: no validation, no minification. the values are not parsed unless a visitor reads them
+    // the skip modes: no validation, no minification. the values are parsed with ParseMode.PARSE_VALUES only
     if (parseMode(options) & ParseMode.WHITE_SPACE) {
         // the imports are not resolved: the preludes are not parsed
         if (options.resolveImport) {
@@ -2349,9 +2534,11 @@ async function doParse(iter, options = {}) {
         let whitespaceStart = -1;
         let whitespaceEnd = 0;
         // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
-        if (options.skip === ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
+        if (options.skip && !tokenizer.isStreaming) {
             const start = tokenizer.position;
-            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false);
+            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === ParseMode.WHITE_SPACE
+                ? null
+                : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
             tokenizer.finish();
             inputStats.bytesIn = tokenizer.bytesIn;
         }
@@ -2688,6 +2875,8 @@ async function doParse(iter, options = {}) {
         // a declaration that a visitor changes is not validated again: its validation is reset
         const fingerprints = options.validation ? snapshotDeclarations(arena, ast) : null;
         let genericKey;
+        // the camelized names, by string id: a name is camelized once, see visitorKeyName()
+        const keyNames = new Map();
         let nodes = [ast];
         let node;
         let nodeType;
@@ -2738,11 +2927,8 @@ async function doParse(iter, options = {}) {
                                 : nodeType === EnumToken.RuleNodeType
                                     ? "Rule"
                                     : null;
-            let keyName = nodeType === EnumToken.DeclarationNodeType || nodeType === EnumToken.AtRuleNodeType
-                ? camelize(arena.resolveString(arena.name[node]))
-                : nodeType === EnumToken.KeyframesAtRuleNodeType
-                    ? camelize(arena.resolveString(arena.stringValue[node]))
-                    : null;
+            // the camelized name of the node: read only by the handlers by name (`Declaration: {color}`)
+            let keyName = null;
             if (visitors.allVisitorsHandlers?.size > 0) {
                 handlers.push(...visitors.allVisitorsHandlers);
             }
@@ -2758,7 +2944,7 @@ async function doParse(iter, options = {}) {
                             handlers.push(handler);
                         }
                         // @ts-ignore
-                        else if (typeof handler[keyName] === "function") {
+                        else if (typeof handler[(keyName ??= visitorKeyName(arena, node, nodeType, keyNames))] === "function") {
                             // @ts-ignore
                             handlers.push(handler[keyName]);
                         }
@@ -3723,7 +3909,14 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
         stats.nodesCount++;
         // rule
         if (arena.dataTypes[delim] === EnumToken.BlockStartTokenType) {
+            const first = tokens[0];
+            const last = tokens[tokens.length - 1];
             const node = parseSelector(arena, tokens, context, options, errors);
+            // the skip modes: the selector is rendered as it is written, the whitespace is trimmed. the languages of
+            // `:lang()` are normalized
+            if (parseMode(options) & ParseMode.WHITE_SPACE) {
+                arena.name[node] = withNormalizedLanguages(arena, arena.tokens(node), rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR));
+            }
             appendNode(arena, context, node);
             trackInvalidNode(arena, node, stats, invalidNodes);
             return node;
@@ -4320,6 +4513,22 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
     if (atRuleName.startsWith("-")) {
         atRuleName = lowercase(atRuleName.replace(/^-[a-z]+-/, ""));
     }
+    // the skip modes (see ParseMode.WHITE_SPACE): the prelude is parsed, it is not validated unless `validation: true`.
+    // `@charset` is checked like the raw at-rules
+    if (parseMode(options) & ParseMode.WHITE_SPACE && !options.validation && atRuleName !== "charset") {
+        trimArray(arena, stream);
+        // the tokens are nested: the functions contain their arguments
+        // the colors of the preludes are not converted: `@supports (color: #ff0000)`
+        const tokens = parseTokens(arena, stream, { parseColor: false });
+        if (atRuleName === "import") {
+            importUrlAsString(arena, tokens);
+        }
+        return createAtRuleNode(arena, atRule, atRuleName === "keyframes" ? EnumToken.KeyframesAtRuleNodeType : EnumToken.AtRuleNodeType, tokens, 
+        // the prelude is not validated
+        EnumAstNodeStatus.Unvalidated, [], tokens.at(-1) ?? atRule, 
+        // the colors of the preludes are not converted: `@supports (color: #ff0000)`
+        renderTokens(arena, tokens, { ...options, convertColor: false }), !!parseAsBlock);
+    }
     const syntaxRules = getAtRuleSyntax(arena, arena.name[atRule]);
     const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
     const blockAllowed = syntaxRules?.getBlockRules() != null;
@@ -4655,24 +4864,7 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
                 }
             }
             else {
-                if (arena.dataTypes[stream[0]] === EnumToken.UrlFunctionTokenType &&
-                    arena
-                        .tokens(stream[0])
-                        .some((t) => arena.dataTypes[t] === EnumToken.StringTokenType ||
-                        arena.dataTypes[t] === EnumToken.UrlTokenTokenType)) {
-                    stream.splice(0, 1, ...arena.tokens(stream[0]));
-                    // the url is written as a string: `@import url(a.css)` is `@import "a.css"`. a url token is written
-                    // without url(): `@import a.css` is not valid
-                    for (const t of stream) {
-                        if (arena.dataTypes[t] === EnumToken.UrlTokenTokenType) {
-                            arena.dataTypes[t] = EnumToken.StringTokenType;
-                            // the value of a url token is its source text: it does not contain a quote, a whitespace or a
-                            // newline that is not escaped
-                            arena.stringValue[t] = arena.internString('"' + arena.resolveString(arena.stringValue[t]) + '"');
-                            break;
-                        }
-                    }
-                }
+                importUrlAsString(arena, stream);
             }
             atRuleEnd = stream.at(-1) ?? atRule;
             atRuleTokens = stream.slice();
@@ -5171,11 +5363,31 @@ function parseDeclarations(first, second) {
  * @param arena
  * @param declaration the declarations, without the braces of a rule
  */
-function parseDeclarationList(arena, declaration) {
+function parseDeclarationList(arena, declaration, parsed = arena.parseSettings) {
+    // the same string is parsed once with the same settings: the nodes are cloned from the template of the memo. the
+    // template keeps its source, a call adds no source to the arena
+    const memos = ArenaMemos.of(arena);
+    const key = parsed.mode + ":" + parsed.skip + ":" + (parsed.parseColor ? 1 : 0) + ":" + parsed.features + ":" + declaration;
+    let template = memos.parsedDeclarations?.get(key);
+    if (template === undefined) {
+        template = parseDeclarationTemplate(arena, declaration, parsed).nodes;
+        (memos.parsedDeclarations ??= new Map()).set(key, template);
+    }
+    const nodes = new Array(template.length);
+    for (let i = 0; i < template.length; i++) {
+        nodes[i] = arena.clone(template[i], true);
+    }
+    return { arena, nodes };
+}
+/**
+ * parse the declarations of a string, see {@link parseDeclarationList}: the nodes are the template of the memo
+ * @param arena
+ * @param declaration the declarations, without the braces of a rule
+ */
+function parseDeclarationTemplate(arena, declaration, settings = arena.parseSettings) {
     const source = new SourceFile("", [], "");
     const tokenizer = new Tokenizer(createParseInfo(declaration, source));
-    // the mode of the parse that allocated the arena: the values are not parsed in a skip mode
-    const settings = arena.parseSettings;
+    // the settings: the mode of the parse that allocated the arena, the values are not parsed in a skip mode
     const options = {
         ...parserDefaults,
         setParent: false,
@@ -5398,6 +5610,153 @@ function parseRuleContent(content, arena, options = {}) {
     return nodes;
 }
 /**
+ * parse and validate a css text in a new arena with the sub-parsers, not the parser: the statements are scanned like
+ * {@link ParseMode.WHITE_SPACE} (see {@link parseRawInput}), each statement is tokenized and parsed by `parseNode()`:
+ * the selectors, the preludes and the declarations are parsed by their sub-parsers. no visitor runs, the mixins, the
+ * nesting and the minifier do not run, the invalid nodes are not dropped. the end of the input closes the blocks that
+ * are open, unless `strict`: the first open block is malformed
+ * @param css
+ * @param options the options of the sub-parsers: `strict`, `features`, `traceValidation`
+ * @internal
+ */
+function parseTextStatements(css, options = {}) {
+    const source = new SourceFile(css, [], null);
+    const arena = new AstArena();
+    const tokenizer = new Tokenizer(createParseInfo(css, source));
+    const parseOptions = {
+        ...parserDefaults,
+        setParent: false,
+        minify: false,
+        mergeRules: MergeRulesEnum.None,
+        resolveUrls: false,
+        validation: true,
+        lenient: true,
+        ...options,
+        arena,
+        source,
+        sourcesMap: new Map([[source.id, source]]),
+    };
+    const errors = [];
+    const invalidNodes = [];
+    const open = [];
+    const sourceIndex = arena.sourceIndex(tokenizer.sourceId);
+    const ast = (arena.current === 1 ? arena.root : arena.createStyleSheet());
+    // the source maps and the text of the nodes, see doParseSync()
+    arena.sourceFiles.set(tokenizer.sourceId, tokenizer.sourceFile);
+    arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
+    arena.setLocation(ast, tokenizer.sourceId, 0, 0);
+    parseRawInput(arena, sourceIndex, tokenizer.position, tokenizer.streamLength, ast, false, true, 0, rawStatementParser(arena, tokenizer, sourceIndex, parseOptions, errors, createStats(""), invalidNodes, []), open);
+    // strict: the end of the input does not close the rules and the at-rules that are open, see doParseSync()
+    if (parseOptions.strict === true && open.length > 0) {
+        errors.push(unexpectedEnd(arena, open[0], parseOptions));
+        arena.flags[open[0]] = (arena.flags[open[0]] & ~validationStates) | EnumAstNodeStatus.Malformed;
+        arena.setErrors(open[0], [errors[errors.length - 1]]);
+        invalidNodes.push(open[0]);
+    }
+    // the nodes that the parser drops, see dropInvalidNodes(): an unknown node is kept in lenient mode
+    const dropped = invalidNodes.filter((node) => !(parseOptions.lenient && arena.flags[node] & EnumAstNodeStatus.Unknown) &&
+        (arena.flags[node] & droppedStates) !== 0);
+    return { arena, ast, source, errors, invalidNodes: dropped };
+}
+/**
+ * parse the tokens of a raw node (see {@link EnumAstNodeStatus.Raw}): the value of a declaration, the selector of a
+ * rule, the prelude of an at-rule. the text of the node is parsed in the arena by the sub-parsers (the declaration
+ * parser of {@link parseDeclarations}, {@link parseAtRulePrelude}, `parseSelector()`), not by the parser: no visitor
+ * runs. the values, the selectors and the preludes are parsed in the mode of the arena, without validation: the tokens
+ * replace the raw tokens, the flag {@link EnumAstNodeStatus.Raw} is removed. the children of the node are not parsed.
+ * called by `validateSyntax()` only: the parser does not parse the raw nodes
+ * @param arena
+ * @param node a declaration, a rule or an at-rule
+ * @returns true when the node was raw
+ * @internal
+ */
+function parseRawText(arena, node) {
+    if ((arena.flags[node] & EnumAstNodeStatus.Raw) === 0) {
+        return false;
+    }
+    const type = arena.dataTypes[node];
+    const atRule = type === EnumToken.AtRuleNodeType || type === EnumToken.KeyframesAtRuleNodeType;
+    const settings = arena.parseSettings;
+    // the mode of the arena, the values, the selectors and the preludes parsed: the tokens have their types, they are
+    // not validated
+    const parsedSettings = {
+        ...settings,
+        mode: settings.mode | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+        skip: 0,
+    };
+    let parsed = null;
+    if (type === EnumToken.DeclarationNodeType) {
+        // the value of a raw declaration is the text of its literal tokens
+        let value = "";
+        for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
+            value += arena.getValue(token);
+        }
+        // the declaration parser of parseDeclarations(), memoized
+        const nodes = parseDeclarationList(arena, arena.getName(node) + ":" + value, parsedSettings).nodes;
+        for (const item of nodes) {
+            if (parsed === null && arena.dataTypes[item] === EnumToken.DeclarationNodeType) {
+                parsed = item;
+            }
+            else {
+                arena.release(item, true);
+            }
+        }
+    }
+    else {
+        const options = {
+            ...parserDefaults,
+            setParent: false,
+            minify: false,
+            validation: false,
+            mode: parsedSettings.mode,
+            skip: 0,
+            parseColor: settings.parseColor,
+            features: settings.features,
+            arena,
+        };
+        const context = arena.parents[node] === 0 ? arena.root : arena.parents[node];
+        if (atRule) {
+            parsed = parseAtRulePrelude(arena, arena.getName(node), arena.getValue(node), context, options);
+        }
+        else {
+            const source = new SourceFile("", [], "");
+            const tokens = allocateStringTokens(arena, new Tokenizer(createParseInfo(arena.getSelector(node), source)), -1, false);
+            // the EOF token and the whitespace before it
+            while (tokens.length > 0 &&
+                (arena.dataTypes[tokens[tokens.length - 1]] === EnumToken.EOFTokenType ||
+                    arena.dataTypes[tokens[tokens.length - 1]] === EnumToken.WhitespaceTokenType)) {
+                arena.recycle(tokens.pop());
+            }
+            parsed = parseSelector(arena, tokens, context, options, []);
+        }
+    }
+    if (parsed != null && parsed !== 0 && arena.dataTypes[parsed] === type) {
+        const tokens = arena.firstToken[parsed] === 0 ? [] : arena.tokens(parsed);
+        // the tokens are moved: they are not released with the parsed node
+        arena.setTokenList(parsed, []);
+        arena.setTokenList(node, tokens);
+        // the name of a rule is its selector: it is kept
+        if (type === EnumToken.DeclarationNodeType || atRule) {
+            arena.name[node] = arena.name[parsed];
+        }
+        if (atRule) {
+            arena.stringValue[node] = arena.stringValue[parsed];
+        }
+        // like ParseMode.PARSE_VALUES: `!important` is a token of the value, written as it is in the source
+        arena.flags[node] =
+            (arena.flags[node] & ~EnumAstNodeStatus.Raw) |
+                (arena.flags[parsed] & (EnumAstNodeStatus.ImportantDeclaration | EnumAstNodeStatus.SourceText));
+    }
+    else {
+        // the text is not parsed into a node of its type: the node is no longer raw, its text is kept
+        arena.flags[node] &= ~EnumAstNodeStatus.Raw;
+    }
+    if (parsed != null && parsed !== 0) {
+        arena.release(parsed, true);
+    }
+    return true;
+}
+/**
  * parse the prelude of an at-rule: the at-rule is parsed and validated like the at-rules of a stylesheet. the node is
  * not attached, it has no children. `parseAtRulePrelude(arena, 'media', '(color) or (hover)', context, options)`
  * @param arena
@@ -5461,6 +5820,7 @@ function parseString(...args) {
  * @param tokenizer
  * @param sourceIndex the source index of the tokens, -1: the tokens have no location
  * @param strict
+ * @internal
  */
 function allocateStringTokens(arena, tokenizer, sourceIndex, strict) {
     const mapped = [];
@@ -5735,4 +6095,4 @@ function parseTokens(arena, tokens, options, errors) {
     return tokens;
 }
 
-export { CircularImportError, doParse, doParseSync, dropMergedImports, fastModeOptions, generateScopedName, generateSyncScopedName, getKeyName, getShortNameGenerator, isDefinitionBlock, parseAtRule, parseAtRulePrelude, parseDeclarations, parseRuleContent, parseString, parseTokens, trimWhiteSpace };
+export { CircularImportError, allocateStringTokens, allocateToken, doParse, doParseSync, dropMergedImports, fastModeOptions, generateScopedName, generateSyncScopedName, getKeyName, getShortNameGenerator, isDefinitionBlock, parseAtRule, parseAtRulePrelude, parseDeclarations, parseRawText, parseRuleContent, parseString, parseTextStatements, parseTokens, trimWhiteSpace };

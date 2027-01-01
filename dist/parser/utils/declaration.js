@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { parseMode } from '../feature-options.js';
-import { EnumToken, EnumAstNodeStatus, ColorType, ParseMode } from '../../ast/types.js';
+import { EnumAstNodeStatus, EnumToken, ColorType, ParseMode } from '../../ast/types.js';
 import { TokenField } from '../../ast/arena.js';
 import { isSubstitutionType, isFunctionDefType, COLORS_NAMES, nonStandardColors, systemColors, deprecatedSystemColors, tokensfuncDefMap, tokensMap, trimTokenSpace, isFunctionType } from '../../syntax/constants.js';
 import { getColorStatus, renamedStandardProperties, renamedPrefixedProperties, findUnknownUnit, isColorName, parseColor, isHexColor, isColor, isValidColor, isWhiteSpace } from '../../syntax/syntax.js';
@@ -672,6 +672,77 @@ function unclosedToken(arena, tokens) {
     return open.length > 0 ? open[open.length - 1] : 0;
 }
 /**
+ * map the tokens of a value parsed in a skip mode (see {@link ParseMode.PARSE_VALUES}) in one pass: the functions and
+ * the parentheses take their types and their arguments (`FunctionTokenDefType` is `FunctionTokenType`), the blocks are
+ * wrapped values, `*` and `+` are operators. nothing else is done: the expressions are not built, the colors are not
+ * checked, the values are not validated, the tokens are written as they are in the source. the whitespace around `*`,
+ * `/`, `,`, `:` and `;` is removed like the other skip mode values
+ * @param arena
+ * @param tokens the tokens of the value
+ * @param stack the tokens that are not closed: a function, a parenthesis, a block, a colon out of a function that is
+ * not in a custom property. the declaration is invalid when it is not empty
+ * @param custom the declaration is a custom property: its value is any value
+ * @returns the tokens of the value
+ */
+function mapValueTokens(arena, tokens, stack, custom) {
+    const dataTypes = arena.dataTypes;
+    const out = [];
+    // the index in `out` of the tokens of the stack
+    const starts = [];
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
+        let type = dataTypes[token];
+        if (isFunctionDefType(type) || type === EnumToken.StartParensTokenType || type === EnumToken.BlockStartTokenType) {
+            stack.push(token);
+            starts.push(out.length);
+            out.push(token);
+            continue;
+        }
+        if (type === EnumToken.EndParensTokenType || type === EnumToken.BlockEndTokenType) {
+            const open = stack.length > 0 ? dataTypes[stack[stack.length - 1]] : EnumToken.EOFTokenType;
+            if (type === EnumToken.EndParensTokenType
+                ? open === EnumToken.StartParensTokenType || isFunctionDefType(open)
+                : open === EnumToken.BlockStartTokenType) {
+                const start = starts.pop();
+                const opener = stack.pop();
+                dataTypes[opener] =
+                    open === EnumToken.StartParensTokenType
+                        ? EnumToken.ParensTokenType
+                        : open === EnumToken.BlockStartTokenType
+                            ? EnumToken.WrappedValuesTokenType
+                            : tokensfuncDefMap.get(open);
+                arena.setTokenList(opener, trimArray(arena, out.splice(start + 1)));
+                continue;
+            }
+        }
+        else if (type === EnumToken.Star || type === EnumToken.Plus) {
+            type = dataTypes[token] = tokensMap.get(type);
+        }
+        else if (type === EnumToken.ColonTokenType && stack.length === 0 && !custom) {
+            // a colon that is not in a function is not balanced
+            stack.push(token);
+        }
+        // the whitespace around the separators is removed, not around `+` and `-`
+        if (type === EnumToken.WhitespaceTokenType) {
+            if (out.length > 0 && isTrimmedSeparator(dataTypes[out[out.length - 1]])) {
+                continue;
+            }
+        }
+        else if (isTrimmedSeparator(type) && out.length > 0 && dataTypes[out[out.length - 1]] === EnumToken.WhitespaceTokenType) {
+            out.pop();
+        }
+        out.push(token);
+    }
+    return out;
+}
+/**
+ * true if the whitespace around a token of a skip mode value is removed, see {@link mapValueTokens}
+ * @param type
+ */
+function isTrimmedSeparator(type) {
+    return type !== EnumToken.Add && type !== EnumToken.Sub && trimTokenSpace.has(type);
+}
+/**
  * parse a declaration and validate its value. the statement is `tokens[first]` to `tokens[last - 1]`: the array is not
  * changed, the value is copied
  * @param arena
@@ -849,7 +920,8 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
         trace = doNotValidate ? null : takeValidationTrace();
         if (doNotValidate || result != null) {
             success = doNotValidate || result?.success;
-            if (success) {
+            // `parseColor: false`: the colors are kept as they are written
+            if (success && options.parseColor !== false) {
                 arena.visitValues(tokens, parseColorToken);
             }
             if (!doNotValidate && !result?.success && result.errors.length > 0) {
@@ -867,7 +939,13 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
             }
         }
     }
-    for (i = 0; i < tokens.length; i++) {
+    // the skip modes (see ParseMode.PARSE_VALUES): the tokens are written as they are in the source, the functions are
+    // only mapped to their types, see mapValueTokens()
+    const mapOnly = !rename && result == null && options.parseColor === false;
+    if (mapOnly) {
+        tokens = mapValueTokens(arena, tokens, stack, arena.dataTypes[name] === EnumToken.DashedIdenTokenType);
+    }
+    for (i = mapOnly ? tokens.length : 0; i < tokens.length; i++) {
         token = tokens[i];
         // the top of the stack is a calc() expression, an expression in parentheses or an operator of the expression:
         // the operators are checked. an operator is on the stack until the next operator or `)`, like `(` until `)`
@@ -1044,7 +1122,8 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
                         }
                     }
                     i = index;
-                    if (expression) {
+                    // the skip modes: the expression is kept as it is written, it is not built (see ParseMode.PARSE_VALUES)
+                    if (expression && (calcMalformed || rename)) {
                         // the expression is checked while its tokens are read
                         const expression = calcMalformed
                             ? null
@@ -1081,13 +1160,18 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
                             });
                         }
                     }
-                    else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
+                    else if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType &&
+                        // the skip modes: the colors are not parsed unless they are converted (see applySkipModeOptions())
+                        (rename || options.parseColor !== false)) {
                         // the color type is set from the name of the function
                         const unit = arena.unit[tokens[index]];
                         // a valid color may not be converted: `rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`
                         const check = checkColor(arena, tokens[index]);
                         const status = check.status;
-                        parseColor(arena, tokens[index]);
+                        // `parseColor: false`: the arguments are checked, the color is kept as it is written
+                        if (options.parseColor !== false) {
+                            parseColor(arena, tokens[index]);
+                        }
                         // the arguments of the color are invalid (see checkColorArguments()): `rgb(300 0 0 / 2 3)`.
                         // the color is kept, it is not converted. the declaration is invalid, except a custom
                         // property: its value is any value, it is validated where it is used
@@ -1161,8 +1245,10 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
                 }
                 break;
             case EnumToken.IdenTokenType:
-                // the identifiers that are not colors are skipped without reading the string (computed once per id)
-                if (arena.stringFlag(arena.stringValue[token], 0 /* StringFlag.Color */, isColorName)) {
+                // the identifiers that are not colors are skipped without reading the string (computed once per id).
+                // `parseColor: false`: the colors are kept as they are written
+                if (options.parseColor !== false &&
+                    arena.stringFlag(arena.stringValue[token], 0 /* StringFlag.Color */, isColorName)) {
                     const val = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
                     if (val in COLORS_NAMES || val === "currentcolor") {
                         // the lowercase string id: no string is created
@@ -1228,7 +1314,9 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
             }
             stack.push(token);
         }
-        if (trimTokenSpace.has(arena.dataTypes[token])) {
+        // the skip modes: the expressions are not built, the whitespace around `+` and `-` is kept
+        if (trimTokenSpace.has(arena.dataTypes[token]) &&
+            (rename || (arena.dataTypes[token] !== EnumToken.Add && arena.dataTypes[token] !== EnumToken.Sub))) {
             if (arena.dataTypes[tokens[i + 1]] === EnumToken.WhitespaceTokenType) {
                 for (let index = i + 1; index < tokens.length - 1; index++) {
                     tokens[index] = tokens[index + 1];
@@ -1270,7 +1358,11 @@ function parseDeclaration(arena, tokens, parent, options, errors, first = 0, las
         return createDeclarationNode(arena, name, tokens, EnumAstNodeStatus.Invalid, result?.errors ?? null);
     }
     hasHdrColor = false;
-    arena.visitValues(tokens, parseColorIdent);
+    // `parseColor: false`: the colors are kept as they are written. the skip modes: the colors are not parsed unless they
+    // are converted (see applySkipModeOptions())
+    if (options.parseColor !== false) {
+        arena.visitValues(tokens, parseColorIdent);
+    }
     hdrColor = hasHdrColor;
     // `none` is the alternative of `<image>` (`<image> | none`): it is a constant that matches `<image>`, like in
     // `light-dark(none, url(a.png))`. `background-image: none`, `mask-image: none`. `content: none` and

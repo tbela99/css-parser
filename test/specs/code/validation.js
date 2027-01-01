@@ -1147,17 +1147,19 @@ html, body, div, span, applet, object, iframe,
         it("the errors point to the token that is not valid, with its location #5", async function () {
             // the css, the text at the location of each error: the error node starts there
             for (const [css, expected] of [
-                [".a{color:hsl(from red h s l / max(alpha, 50%))}", ["50%", "50%"]],
-                [".a{color:lch(from red l c min(h,10deg))}", ["10deg", "10deg"]],
+                // the arguments of a color are checked when it is parsed: one error
+                [".a{color:hsl(from red h s l / max(alpha, 50%))}", ["50%"]],
+                [".a{color:lch(from red l c min(h,10deg))}", ["10deg"]],
                 [".a{color:lch(from red calc(l + 10% * 2) c h)}", ["10%"]],
-                [".a{color:rgb(10px 0 0)}", ["10px", "10px"]],
-                [".a{color:rgb(1 2 3 4)}", ["4", "4"]],
-                [".a{color:rgb(1 2 3 / 4 5)}", ["5", "5"]],
-                [".a{color:lab(1, 2, 3)}", [",", ","]],
-                [".a{color:color-mix(in srgb, red, 10px)}", ["10px", "10px"]],
-                [".a{color:color-mix(in srgb, red, rgb(1 2 3 4))}", ["4", "4", "4"]],
+                [".a{color:rgb(10px 0 0)}", ["10px"]],
+                [".a{color:rgb(1 2 3 4)}", ["4"]],
+                [".a{color:rgb(1 2 3 / 4 5)}", ["5"]],
+                [".a{color:lab(1, 2, 3)}", [","]],
+                [".a{color:color-mix(in srgb, red, 10px)}", ["10px"]],
+                // the color and the color that contains it
+                [".a{color:color-mix(in srgb, red, rgb(1 2 3 4))}", ["4", "4"]],
                 // a missing argument: the color
-                [".a{color:rgb(1 2)}", ["rgb(1 2)", "rgb(1 2)"]],
+                [".a{color:rgb(1 2)}", ["rgb(1 2)"]],
                 [".a{width:red}", ["red"]],
                 [".a{width:calc(1px + 2deg)}", ["2deg"]],
                 [".a{width:min(1px, 2deg)}", ["2deg"]],
@@ -1199,10 +1201,7 @@ html, body, div, span, applet, object, iframe,
                 // a color function is not a color of another property
                 [".a{color:alpha(opacity=50)}", ["could not match syntax", "invalid color"]],
                 [".a{color:hsl(from red h calc(s + 10%) l)}", ["incompatible types in math function in hsl()"]],
-                [
-                    ".a{color:lch(from red l c min(h,10deg))}",
-                    ["could not match syntax", "incompatible types in math function in lch()"],
-                ],
+                [".a{color:lch(from red l c min(h,10deg))}", ["incompatible types in math function in lch()"]],
                 [".a{color:lch(from red l c calc(h + 10deg))}", ["incompatible types in math function in lch()"]],
                 [".a{color:lch(from red calc(l + 10%) c h)}", ["incompatible types in math function in lch()"]],
             ]) {
@@ -1725,6 +1724,44 @@ html, body, div, span, applet, object, iframe,
 
             expect(errors.map((error) => `${error.action}:${error.message}`)).deep.equals([
                 "ignore:unknown pseudo-class",
+            ]);
+        });
+    });
+
+    describe("substitution functions", function () {
+        const errors = async (css) =>
+            (await transform(css, { validation: true, minify: false })).errors.map((error) => error.message);
+
+        it("a substitution function stands for one value of the syntax", async function () {
+            for (const css of [
+                ".a{width:var(--x)}",
+                ".a{width:var(--a, var(--b, 1px))}",
+                ".a{width:var(--a,)}",
+                ".a{border:1px solid var(--c)}",
+                ".a{border:var(--w) solid var(--c)}",
+                ".a{color:rgb(var(--r) 0 0)}",
+                ".a{width:calc(var(--x) + 1px)}",
+                ".a{padding-bottom:env(safe-area-inset-bottom)}",
+                ".a{content:attr(x)}",
+                ".a{width:--f(1px)}",
+            ]) {
+                expect(await errors(css), css).deep.equals([]);
+            }
+        });
+
+        it("the arguments of a substitution function are validated", async function () {
+            expect(await errors(".a{width:var(x)}")).deep.equals(["could not match syntax"]);
+            expect(await errors(".a{width:var()}")).deep.equals(["could not match syntax"]);
+            expect(await errors(".a{padding-bottom:env(1px)}")).deep.equals(["could not match syntax"]);
+        });
+
+        it("the tokens around a substitution function are validated", async function () {
+            expect(await errors(".a{width:var(--x) red blue 10px}")).deep.equals(["unexpected token 'red' in 'width'"]);
+            expect(await errors(".a{margin:1px var(--x) 2px 3px 4px}")).deep.equals([
+                "unexpected token '4px' in 'margin'",
+            ]);
+            expect(await errors(".a{border:var(--a) var(--b) var(--c) var(--d)}")).deep.equals([
+                "unexpected token 'var()' in 'border'",
             ]);
         });
     });

@@ -11,15 +11,15 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
 - [x] `Features.TRACE_VALIDATION` records the syntaxes that matched a declaration value, `var()` and the other
   substitution functions included, read with `arena.getTrace(id)`. the declarations that have the same value share
   their trace
-- [x] `addUserSyntax()`, `setUserSyntax()` and `removeUserSyntax()` add, change and remove user syntaxes: declarations,
+- [x] `addUserSyntax()`, `setUserSyntax()` and `removeUserSyntax()` user defined syntaxes: declarations,
   types, functions, selectors, at-rules and descriptors. the syntaxes of the library are augmented, never replaced, and
   are matched first
 - [x] a declaration altered by a visitor is unvalidated, without a new parse: `validateSyntax(arena, id, options)`
   validates a declaration, a rule or an at-rule again and updates its state and its errors, with the options `trace`
   and `recursive`
-- [x] `defineMediaFeature()` and `removeMediaFeature()` add, augment and remove user media features. the media features
+- [x] `defineMediaFeature()` and `removeMediaFeature()` user defined media features. the media features
   of the library are never changed
-- [x] `clearUserSyntax()` removes all the user syntaxes and the user media features, and frees what was computed from
+- [x] `clearUserSyntax()` removes all the user syntaxes and media features, and frees what was computed from
   them
 - [x] `strict` parser option: the input is not patched, the nodes that are still open at the end of the input are
   dropped. the syntax matcher functions accept a `strict` argument
@@ -58,10 +58,34 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
   supported. `@charset` requires a single space and a double quoted string. the unparsed nodes have `EnumAstNodeStatus.Raw`
 - [x] `ParseMode.PARSE_VALUES` and `ParseMode.PARSE_PRELUDES_AND_SELECTORS` parse the values, or the selectors and the
   at-rule preludes, in `ParseMode.WHITE_SPACE`: still no validation or minification, the property names and the
-  media features are kept as they are written
+  media features are kept as they are written. the parsed tokens are written from their source, the whitespace trimmed:
+  the units, the function names and the languages of `:lang()` are normalized
+- [x] the white space modes drop the leading zero of the numbers (`0.5em` is `.5em`) and write the declaration names
+  in lowercase, the case of the custom properties is kept
+- [x] the white space modes do not validate the selectors and the at-rule preludes, also when they are parsed:
+  `ParseMode.WHITE_SPACE | ParseMode.PARSE_PRELUDES_AND_SELECTORS` parses faster than `ParseMode.FAST`
+- [x] an explicit `validation: true` validates the css in the white space modes: the css is parsed
+- [x] a visitor does not parse the css in the white space modes: it reads the raw nodes. the values are parsed with
+  `ParseMode.PARSE_VALUES` only
+- [x] `parseDeclarations()` parses a string once per arena and returns copies: the same string costs a clone
+- [x] `render()` renders an ast with the mode of its parse, unless the options set one
+- [x] `ParseMode.PARSE_VALUES` and `ParseMode.PARSE_PRELUDES_AND_SELECTORS` scan the css like
+  `ParseMode.WHITE_SPACE` and tokenize only the parts they parse. the parsed nodes are `Unvalidated`, the raw nodes
+  `Raw` and `Unvalidated`
+- [x] `validateSyntax()` parses a raw node on demand: its tokens are created and the `Raw` flag is removed
+- [x] `ParseMode.PARSE_VALUES` keeps the custom properties raw, `ParseMode.PARSE_CUSTOM_PROPERTIES` parses them
+- [x] the compiled syntax matchers validate the values that contain `var()`, `env()`, `attr()`, `if()` or a custom
+  function call: a substitution function stands for one value, its arguments are validated like the interpreter does
+- [x] the arguments of `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()` and `color-mix()`
+  are checked once, when the color is parsed: an invalid color reports its own error only
+- [x] the syntax matcher (`matchDeclaration()`, `matchSelector()`, `matchAtRule()`, `validateSyntax()`) parses its strings with
+  the sub-parsers, not the parser: no visitor runs
+- [x] the empty rules and at-rules are removed in all the modes, also when the output is not minified
+- [x] the whitespace before and after `)` is removed in all the modes, except in the custom properties and the
+  beautified output
 - [x] `ParseMode.WHITE_SPACE` drops the identical declarations of a rule, and converts the colors of the parsed values
   with `convertColor`
-- [x] `parseDeclarations()` parses the declarations without the parser, with the mode of the arena
+- [x] `parseDeclarations()` parses the declarations without with a sub-parser, with the mode of the arena
   (`arena.parseSettings`): raw declarations in a skip mode. the other internal parses follow the same mode
 - [x] the playground uses shareable urls
 - [x] the benchmarks measure `ParseMode.WHITE_SPACE`, with and without the values parsed: the minifiers, the large
@@ -69,6 +93,13 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
 
 ## Bug Fixes
 
+- [x] merging a run of rules that have the same declarations was quadratic: the rules are merged once, when the run
+  ends. the empty rules are not merged
+- [x] a nested rule visited again by the minifier was wrapped twice: its parent selector was repeated in it
+- [x] an arena that held more than 256 sources wrote the text of another source: the index of the source of a
+  location was 8 bits. the index is 32 bits, the start and the end of a location are 32 bits
+- [x] a css larger than the 32 bits offsets is rejected with a `RangeError` instead of wrapping
+- [x] the lookup of the source of a location, the raw strings read again and the duplicate selectors were quadratic
 - [x] the end of the input closes the brackets and the blocks of a custom property value: `.a { --b: { c: d` is
   `.a { --b: { c: d } }`
 - [x] a `;` or a `}` that ends a statement in which a parenthesis, a bracket or a function is open is a parse error:
@@ -86,6 +117,10 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
 - [x] a comma separated list (`#`) accepted a trailing comma: `transition-property: a,`
 - [x] the tokenizer merged the text before a `;`, a `:` or a `.` with the next token: `color: red !imp;`, `..b`
 - [x] the location of a declaration that ends with a function did not include the function
+- [x] `parseColor: false` converted the colors: they are kept as they are written, their arguments still validated.
+  `convertColor: false` writes the hex colors and the color functions as they are written
+- [x] the whitespace after `url(` was kept: `url( a.png )` was `url( a.png)`, `@import url( a.css )` was
+  `@import " a.css"`
 
 # v2.7.0
 

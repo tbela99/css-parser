@@ -55,9 +55,16 @@ export enum EnumAstNodeStatus {
     /* node flags stored in the arena `flags` column next to the validation state */
 
     /**
+     * a token of the input parsed in a skip mode (see {@link ParseMode.WHITE_SPACE}), or a color parsed with
+     * `parseColor: false`: it is rendered as it is written, from the text of its source. the setters of the arena (`setValue()`, `setNameString()`, `resetToken()`, ...)
+     * clear it: the token is then rendered from its value. a value written directly in a column is not detected
+     */
+    SourceText = 1 << 15,
+
+    /**
      * mask of the validation state bits
      */
-    StateMask = 0xffff,
+    StateMask = 0x7fff,
     /**
      * the node has a children list (stylesheet, rule, at-rule with a block)
      */
@@ -1190,8 +1197,8 @@ export enum MergeRulesEnum {
 export enum ParseMode {
     /**
      * the declaration values are not parsed: a value is the text of its source without the whitespace and the comments
-     * that are not significant (a node with {@link EnumAstNodeStatus.Raw}). they are parsed when a visitor reads them
-     * or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
+     * that are not significant (a node with {@link EnumAstNodeStatus.Raw} and {@link EnumAstNodeStatus.Unvalidated}).
+     * they are parsed with {@link ParseMode.PARSE_VALUES} or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
      * `convertColor` are `false`
      */
     SKIP_VALUES = 0x1,
@@ -1221,7 +1228,10 @@ export enum ParseMode {
     DEFAULT = 0x8,
     /**
      * the values are parsed in a skip mode ({@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES}): the css is
-     * still not validated nor minified. no effect without a skip mode
+     * scanned like {@link ParseMode.WHITE_SPACE}, the declarations are tokenized from their source and parsed. the css is
+     * still not validated nor minified, the declarations have {@link EnumAstNodeStatus.Unvalidated}. no effect without
+     * a skip mode. the values of the custom properties are not parsed, like css-tree: they are raw nodes, see
+     * {@link ParseMode.PARSE_CUSTOM_PROPERTIES}
      *
      * ```ts
      * // the values are parsed, the selectors and the preludes are not
@@ -1231,10 +1241,25 @@ export enum ParseMode {
     PARSE_VALUES = 0x10,
     /**
      * the at-rule preludes and the selectors are parsed in a skip mode ({@link ParseMode.WHITE_SPACE},
-     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the css is still not validated nor minified. no effect without a
-     * skip mode. with {@link ParseMode.PARSE_VALUES}, the css is fully parsed
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the css is scanned like {@link ParseMode.WHITE_SPACE}, the rules and
+     * the at-rules are tokenized from their source and parsed. the css is still not validated nor minified, the rules
+     * and the at-rules have {@link EnumAstNodeStatus.Unvalidated}. no effect without a skip mode. with
+     * {@link ParseMode.PARSE_VALUES}, the css is fully parsed
      */
     PARSE_PRELUDES_AND_SELECTORS = 0x20,
+    /**
+     * the values of the custom properties are parsed with {@link ParseMode.PARSE_VALUES}: without it, they are raw
+     * nodes (see {@link EnumAstNodeStatus.Raw}), like the values of a skip mode. no effect without
+     * {@link ParseMode.PARSE_VALUES}
+     *
+     * ```ts
+     * // the values are parsed, the custom properties included
+     * const result = transformSync(css, {
+     *     mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_CUSTOM_PROPERTIES,
+     * });
+     * ```
+     */
+    PARSE_CUSTOM_PROPERTIES = 0x40,
 }
 
 /**
@@ -1333,8 +1358,8 @@ export enum Features {
     REMOVE_EMPTY = 1 << 11,
     // declared after its alias: the name of the value (`Features[2048]`) is `REMOVE_EMPTY_RULES`
     /**
-     * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
-     * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
+     * remove the empty rules and at-rules. set by default, in all the modes (see {@link ParseMode}): it is cheap.
+     * replaces the deprecated option `removeEmpty`
      */
     REMOVE_EMPTY_RULES = 1 << 11,
     /**

@@ -9,7 +9,7 @@ import { EnumToken, ColorType } from '../ast/types.js';
 import { pseudoAliasMap, webkitExtensions, mozExtensions, validationUnits, pseudoElements, containerFunc, urlFunc, gridTemplateFunc, imageFunc, timelineFunc, supportFunc, timingFunc, colorsFunc, mathFuncs, transformFunctions, whenElseFunc, wildCardFuncs, attrFuncs } from '../syntax/constants.js';
 import { isNewLine, escapeEndInCodes, isWhiteSpace, isLetter, isIdentStart, isDigit, isIdentCodepoint, isUrlDelimiter, normalizeName, isNonPrintable, isEscapeKept, flexUnits, dimensionUnits, resolutionUnits, angleUnits, timeUnits, frequencyUnits } from '../syntax/syntax.js';
 import { SourceFile } from './source.js';
-import { getStreamSize, isCssInput, toCodeUnits } from './input.js';
+import { getStreamSize, isCssInput, toCodeUnits, checkInputLength } from './input.js';
 import { fromCodes, lowerAscii, hashRangeLower } from './utils/codes.js';
 import { canonicalStart, canonicalEnd, canonicalCodes, registerCanonical } from './utils/canonical.js';
 
@@ -946,6 +946,10 @@ class Tokenizer {
      */
     streamDone = true;
     /**
+     * the code units read by a range tokenizer, see {@link Tokenizer.rangeTokenizer}
+     */
+    rangeCodes = null;
+    /**
      * true while the input is a stream that is not read to its end
      */
     get isStreaming() {
@@ -1478,6 +1482,8 @@ class Tokenizer {
         while (isWhiteSpace(parseInfo.codes[parseInfo.currentPosition - parseInfo.offset])) {
             this.advanceCode(parseInfo);
         }
+        // the token starts after the whitespace: the value of `url( a.png )` is `a.png`
+        parseInfo.position = parseInfo.currentPosition;
         // inlined: this.peekCharCode(parseInfo)
         charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
         if (charCode === 34 /* TokenMap.DOUBLE_QUOTE */ || charCode === 39 /* TokenMap.SINGLE_QUOTE */) {
@@ -1794,6 +1800,49 @@ class Tokenizer {
      */
     get codes() {
         return this.parseInfo.codes;
+    }
+    /**
+     * a tokenizer of the code units of this tokenizer, that reads the ranges given to {@link Tokenizer.range}: the
+     * offsets of its tokens are the offsets of the source. the line starts of the source are not recorded by it
+     * @internal
+     */
+    rangeTokenizer() {
+        const parseInfo = this.parseInfo;
+        const reader = new Tokenizer({
+            codes: parseInfo.codes,
+            length: 0,
+            utf8: parseInfo.utf8,
+            source: new SourceFile("", [], ""),
+            offset: 0,
+            time: 0,
+            position: 0,
+            currentPosition: 0,
+        });
+        reader.rangeCodes = parseInfo.codes;
+        return reader;
+    }
+    /**
+     * read the code units from `start` to `end`: the next token is the first token of the range, the end of the range
+     * is the end of the input. see {@link Tokenizer.rangeTokenizer}
+     * @param start
+     * @param end
+     * @param state the state of the tokenizer before the range: `EnumToken.UrlFunctionTokenDefType` after `url(`
+     * @internal
+     */
+    range(start, end, state = null) {
+        const parseInfo = this.parseInfo;
+        // the tokenizer reads the code units up to the end of the array: a view of the code units ends the range
+        // the view is kept when the range ends at the same offset
+        if (parseInfo.length !== end || parseInfo.codes.length !== end) {
+            parseInfo.codes = this.rangeCodes.subarray(0, end);
+        }
+        parseInfo.position = parseInfo.currentPosition = start;
+        parseInfo.length = end;
+        parseInfo.source.lineStarts.lineStarts.length = 1;
+        this.typ = this.hint = null;
+        this.state = state;
+        this.waiting = false;
+        return this;
     }
     /**
      * true if the text of the token being read equals the input, ignoring the case. the token text starts at
@@ -2613,6 +2662,8 @@ class Tokenizer {
         const parseInfo = this.parseInfo;
         const length = parseInfo.length;
         const required = length + text.length;
+        // the offsets are 32 bits integers: a stream longer than the limit is rejected, see checkInputLength()
+        checkInputLength(required);
         if (required > this.buffer.length) {
             let capacity = this.buffer.length > 0 ? this.buffer.length * 2 : 1 << 16;
             while (capacity < required) {

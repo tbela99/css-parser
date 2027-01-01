@@ -292,7 +292,35 @@ class Utf8Text {
  *   the positions of the tokens are utf-16 positions, like the positions in a string
  * @param input
  */
+/**
+ * the largest number of code units of a css: the offsets of the locations and of the interned strings are 32 bits
+ * integers (signed in the string table). a longer css is rejected, the offsets would wrap silently
+ */
+const MAX_INPUT_LENGTH = 0x7fffffff;
+/**
+ * reject a css whose length does not fit in the offsets, see {@link MAX_INPUT_LENGTH}
+ * @param length the number of code units of the css
+ * @throws RangeError when the css is longer than {@link MAX_INPUT_LENGTH}
+ */
+function checkInputLength(length) {
+    if (length > MAX_INPUT_LENGTH) {
+        throw new RangeError(`the css is too large: ${length} code units, the limit is ${MAX_INPUT_LENGTH}`);
+    }
+}
+/**
+ * see {@link convertToCodeUnits}: the length of the result is checked, see {@link checkInputLength}
+ * @param input
+ */
 function toCodeUnits(input) {
+    const result = convertToCodeUnits(input);
+    checkInputLength(result.codes.length);
+    return result;
+}
+/**
+ * the code units of a css, see {@link toCodeUnits}
+ * @param input
+ */
+function convertToCodeUnits(input) {
     if (input == null || input === "") {
         return { codes: empty, utf8: null };
     }
@@ -380,4 +408,4 @@ function responseSize(response) {
     return Number.isFinite(length) && length > 0 ? length : 0;
 }
 
-export { DEFAULT_USER_AGENT, Utf8Text, adoptBuffer, checkContentType, getStreamSize, isBinaryInput, isCssInput, responseSize, setStreamSize, stringCodeUnits, toCodeUnits };
+export { DEFAULT_USER_AGENT, MAX_INPUT_LENGTH, Utf8Text, adoptBuffer, checkContentType, checkInputLength, getStreamSize, isBinaryInput, isCssInput, responseSize, setStreamSize, stringCodeUnits, toCodeUnits };

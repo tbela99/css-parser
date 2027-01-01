@@ -439,6 +439,11 @@ class ArenaMemos {
      */
     transforms = null;
     /**
+     * the declarations parsed by `parseDeclarations()`, by string and parse settings: the template nodes, detached,
+     * that the calls clone. holds node ids
+     */
+    parsedDeclarations = null;
+    /**
      * @param strings the string ids the memos are valid for
      * @param nodes the node ids the memos are valid for
      */
@@ -460,6 +465,7 @@ class ArenaMemos {
             // the node ids are no longer valid
             memos.declarations = null;
             memos.transforms = null;
+            memos.parsedDeclarations = null;
             memos.nodes = arena.nodeEpoch;
         }
         return memos;

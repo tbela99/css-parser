@@ -350,8 +350,8 @@ a {
 width: calc(2px *abs(-1);}
 }
 `).then((result) =>
-                expect(render(result.arena, result.ast, { minify: false }).code).equals(`a {
-}`),
+                // the declaration is dropped, the empty rule is removed
+                expect(render(result.arena, result.ast, { minify: false }).code).equals(""),
             );
         });
 
@@ -363,8 +363,8 @@ a {
 width: calc(-2px *sign(-1);}
 }
 `).then((result) =>
-                expect(render(result.arena, result.ast, { minify: false }).code).equals(`a {
-}`),
+                // the declaration is dropped, the empty rule is removed
+                expect(render(result.arena, result.ast, { minify: false }).code).equals(""),
             );
         });
 

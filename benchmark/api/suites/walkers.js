@@ -1,4 +1,6 @@
 // arena.walk() and arena.walkValues(), without and with javascript filters
+import { ParseMode } from "@tbela99/css-parser";
+
 export const title = "Walkers";
 
 /**
@@ -81,7 +83,7 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
         ...Object.fromEntries(
             Object.entries(parsed).flatMap(([name, fn]) => [
                 [name, modify(fn)],
-                [`${name}, white space mode`, modify(fn, { mode: 3 })],
+                [`${name}, white space mode`, modify(fn, { mode: ParseMode.WHITE_SPACE })],
             ]),
         ),
         "walk(), read the type of the nodes": () => {

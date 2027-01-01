@@ -5,6 +5,7 @@ import type { AstArena } from "../ast/arena.ts";
 import { EnumAstNodeStatus, EnumToken } from "../ast/types.ts";
 import { lowercase } from "../parser/utils/text.ts";
 import { SourceFile } from "../parser/source.ts";
+import { parseRawText } from "../parser/parse.ts";
 import { traceValid } from "../validation/compiled/runtime.ts";
 import type { ValidationTrace } from "../validation/trace.ts";
 import { matchDeclarationNode } from "./declaration.ts";
@@ -62,6 +63,10 @@ interface NodeValidation {
  * the children of a rule or an at-rule are not validated, unless {@link ValidateSyntaxOptions.recursive} is true.
  * the selector of a rule and the name and the prelude of an at-rule are validated as they are rendered: the strings of
  * the node (`arena.getSelector()`, `arena.getName()` and `arena.getValue()`).
+ *
+ * a raw node ({@link EnumAstNodeStatus.Raw}, see `ParseMode.WHITE_SPACE`) is parsed first: the tokens of its value, its
+ * selector or its prelude replace its raw text, the flag {@link EnumAstNodeStatus.Raw} is removed, then it is
+ * validated. the parser never does it: the raw nodes are parsed and validated by this function only.
  *
  * the parser resets the validation of a declaration that a visitor alters (its name, its value or its `!important`):
  * its state is {@link EnumAstNodeStatus.Unvalidated}, it has no errors and no trace. call this function to validate it.
@@ -178,6 +183,11 @@ export function validateSyntax(
  * @param trace capture the trace of a declaration
  */
 function validateNode(arena: AstArena, node: AstNode, trace: boolean): NodeValidation {
+    // a raw node (see EnumAstNodeStatus.Raw) is parsed first: its tokens replace the raw text
+    if (arena.dataTypes[node] !== EnumToken.StyleSheetNodeType) {
+        parseRawText(arena, node);
+    }
+
     switch (arena.dataTypes[node]) {
         case EnumToken.DeclarationNodeType:
             return validateDeclaration(arena, node, trace);

@@ -303,6 +303,67 @@ result.invalid.map((id) => arena.getName(id)); // ['color', '& :foo']
 result.errors.map((error) => error.message); // ['could not match syntax', 'unknown pseudo-class']
 ```
 
+### Parsing the raw nodes on demand
+
+The skip modes (`ParseMode.WHITE_SPACE`, `ParseMode.SKIP_VALUES`, `ParseMode.SKIP_PRELUDES_AND_SELECTORS`) do not parse
+the values, the selectors or the preludes: these nodes have the flags `EnumAstNodeStatus.Raw` and
+`EnumAstNodeStatus.Unvalidated`, and a raw value is one `Literal` token, its text. `validateSyntax()` parses a raw node
+first with the sub-parsers, not the parser (no visitor runs): its tokens are created from its text, the `Raw` flag is removed, then the node is validated. The library never does it: only
+the nodes a walker or a visitor passes to `validateSyntax()` are parsed, the others stay raw and cost nothing.
+
+In a walker:
+
+```typescript
+import {EnumAstNodeStatus, EnumToken, ParseMode, parseSync, validateSyntax} from "@tbela99/css-parser";
+
+const {arena, ast} = parseSync(`.a { color: red; width: calc(1px + 2px) }`, {mode: ParseMode.WHITE_SPACE});
+
+for (const node of arena.walk(ast)) {
+    if (arena.getType(node) !== EnumToken.DeclarationNodeType || !arena.stringEquals(arena.name[node], "width")) {
+        continue;
+    }
+
+    (arena.flags[node] & EnumAstNodeStatus.Raw) !== 0; // true
+    arena.tokens(node).map((token) => EnumToken[arena.getType(token)]); // ['Literal']: the raw text
+
+    validateSyntax(arena, node).valid; // true
+    (arena.flags[node] & EnumAstNodeStatus.Raw) !== 0; // false
+    arena.tokens(node).map((token) => EnumToken[arena.getType(token)]); // ['MathFunctionTokenType']
+}
+```
+
+In a visitor:
+
+```typescript
+import {EnumToken, ParseMode, transform, validateSyntax} from "@tbela99/css-parser";
+import type {AstArena, AstNode} from "@tbela99/css-parser";
+
+const result = await transform(`.a { color: red; width: calc(1px + 2px) } @media (min-width: 1px) { .b { top: 0 } }`, {
+    mode: ParseMode.WHITE_SPACE,
+    visitor: {
+        Declaration: {
+            // only the width declarations are parsed. their tokens are visited next by the token visitors
+            width(arena: AstArena, node: AstNode) {
+                validateSyntax(arena, node);
+
+                for (const token of arena.walkValues(arena.tokens(node))) {
+                    // the tokens of calc(1px + 2px)
+                }
+            }
+        },
+        AtRule: {
+            media(arena: AstArena, node: AstNode) {
+                // the prelude is parsed: its tokens are media queries
+                validateSyntax(arena, node);
+            }
+        }
+    }
+});
+```
+
+A raw node that `validateSyntax()` parses is written from its tokens, like the nodes of `ParseMode.PARSE_VALUES` and
+`ParseMode.PARSE_PRELUDES_AND_SELECTORS`.
+
 ## User syntaxes
 
 `addUserSyntax()` adds syntaxes to the syntaxes of the library. They are organized like `src/data/validation.json`: by

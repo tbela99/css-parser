@@ -13,7 +13,7 @@ import * as esbuild from "esbuild";
 import { transform } from "lightningcss";
 import { minify } from "@stacksjs/ts-css";
 import { transform as yukuTransform } from "yuku-css";
-import { transformSync as tbelaDevTransform } from "@tbela99/css-parser";
+import { ParseMode, transformSync as tbelaDevTransform } from "@tbela99/css-parser";
 import { transformSync as tbelaDevNApiTransform } from "@tbela99/rust-css-parser-napi";
 import { transformSync as tbelaDevWasmTransform } from "@tbela99/rust-css-parser-wasm";
 
@@ -80,21 +80,23 @@ const versions = {
  * the fast mode of css-parser (`ParseMode.FAST`): the inexpensive minifications only (see files/performance.md). requires
  * a version that supports `mode` (2.8.0 or later): an older version ignores it and runs the default minification
  */
-const fastSettings = { mode: 4 };
+const fastSettings = { mode: ParseMode.FAST };
 
 /**
  * the white space mode of css-parser (`ParseMode.WHITE_SPACE`): the selectors, the preludes and the values are not
  * parsed, the whitespace and the comments are removed, nothing is minified. requires a version that supports `mode`
  * (2.8.0 or later): an older version ignores it and runs the default minification
  */
-const whiteSpaceSettings = { mode: 3 };
+const whiteSpaceSettings = { mode: ParseMode.WHITE_SPACE };
 
 /**
  * the white space mode of css-parser with the selectors, the preludes and the values parsed
  * (`ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS`): nothing is validated or
  * minified. requires a version that supports the `PARSE_*` flags (2.8.0 or later)
  */
-const whiteSpaceParsedSettings = { mode: 51 };
+const whiteSpaceParsedSettings = {
+    mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+};
 
 const cleanCssInstance = new CleanCSS();
 const cssnanoProcessor = postcss([cssnano]);

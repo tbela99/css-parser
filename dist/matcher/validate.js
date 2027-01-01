@@ -7,6 +7,7 @@
  */
 import { EnumToken, EnumAstNodeStatus } from '../ast/types.js';
 import { lowercase } from '../parser/utils/text.js';
+import { parseRawText } from '../parser/parse.js';
 import { traceValid } from '../validation/compiled/runtime.js';
 import { matchDeclarationNode } from './declaration.js';
 import { checkText, matchNode } from './rule.js';
@@ -46,6 +47,10 @@ const validatedTypes = new Set([
  * the children of a rule or an at-rule are not validated, unless {@link ValidateSyntaxOptions.recursive} is true.
  * the selector of a rule and the name and the prelude of an at-rule are validated as they are rendered: the strings of
  * the node (`arena.getSelector()`, `arena.getName()` and `arena.getValue()`).
+ *
+ * a raw node ({@link EnumAstNodeStatus.Raw}, see `ParseMode.WHITE_SPACE`) is parsed first: the tokens of its value, its
+ * selector or its prelude replace its raw text, the flag {@link EnumAstNodeStatus.Raw} is removed, then it is
+ * validated. the parser never does it: the raw nodes are parsed and validated by this function only.
  *
  * the parser resets the validation of a declaration that a visitor alters (its name, its value or its `!important`):
  * its state is {@link EnumAstNodeStatus.Unvalidated}, it has no errors and no trace. call this function to validate it.
@@ -146,6 +151,10 @@ function validateSyntax(arena, id, options = {}) {
  * @param trace capture the trace of a declaration
  */
 function validateNode(arena, node, trace) {
+    // a raw node (see EnumAstNodeStatus.Raw) is parsed first: its tokens replace the raw text
+    if (arena.dataTypes[node] !== EnumToken.StyleSheetNodeType) {
+        parseRawText(arena, node);
+    }
     switch (arena.dataTypes[node]) {
         case EnumToken.DeclarationNodeType:
             return validateDeclaration(arena, node, trace);

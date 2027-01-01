@@ -5,7 +5,7 @@ import { lowercase } from "../../parser/utils/text.ts";
 import { funcLike, isFunctionDefType, isFunctionType, isImageConstant } from "../../syntax/constants.ts";
 import { ValidationTokenEnum } from "../parser/typedef.ts";
 import type { ValidationPropertyToken } from "../parser/types.d.ts";
-import { funcTypes, isCssWideKeyword, matchProperty, ValidationTokenContext } from "../match.ts";
+import { funcTypes, isCssWideKeyword, isValidSubstitution, matchProperty, ValidationTokenContext } from "../match.ts";
 import { builders, keys } from "./syntaxes.ts";
 import { rawTypes } from "./builtins.ts";
 import { buildTrace, flatSize, isNestedFunction, traceNameId } from "../trace.ts";
@@ -389,6 +389,12 @@ function identValue(c: MatchContext, token: Token): string | null {
  */
 export function kw(value: string): Matcher {
     return (c: MatchContext, p: number): number => {
+        const substituted: number = substitute(c, p);
+
+        if (substituted !== FAIL) {
+            return substituted;
+        }
+
         if (identValue(c, c.toks[p]) === value) {
             const canonical = c.arena.internString(value);
 
@@ -416,6 +422,12 @@ export function kws(values: string[]): Matcher {
     const set: Set<string> = new Set(values);
 
     return (c: MatchContext, p: number): number => {
+        const substituted: number = substitute(c, p);
+
+        if (substituted !== FAIL) {
+            return substituted;
+        }
+
         const value: string | null = identValue(c, c.toks[p]);
 
         if (value !== null && set.has(value)) {
@@ -738,6 +750,43 @@ function substitutionEnd(c: MatchContext, p: number): number {
 }
 
 /**
+ * a substitution function (`var()`, `env()`, `if()`, `attr()`, `--name()`) that stands for one value of a syntax, when
+ * the match is not traced: a keyword, a type, a function. its arguments are validated like the interpreter does (see
+ * isValidSubstitution() in ../match.ts), they are its children or they follow it up to its closing parenthesis. a
+ * function that is not closed is validated by the interpreter ({@link BAIL}). a substitution that stands for a part
+ * of a value or for several values is not matched: the interpreter validates the value
+ * @param c
+ * @param p
+ * @returns the position after the function, {@link FAIL} if the token is not a substitution function, if its arguments
+ * are not valid or if the match is traced
+ */
+function substitute(c: MatchContext, p: number): number {
+    if (c.trace !== null || p >= c.len) {
+        return FAIL;
+    }
+
+    const token: Token = c.toks[p];
+    const type: EnumToken = c.arena.dataTypes[token];
+
+    if (!isSubstitution(type)) {
+        return FAIL;
+    }
+
+    // the arguments of a function being validated follow it, up to its closing parenthesis
+    if (isFunctionDefType(type)) {
+        const close: number = closingParens(c, p);
+
+        if (close === -1) {
+            throw BAIL;
+        }
+
+        return isValidSubstitution(c.arena, token, c.toks.slice(p + 1, close), c.options) ? close + 1 : FAIL;
+    }
+
+    return isValidSubstitution(c.arena, token, null, c.options) ? p + 1 : FAIL;
+}
+
+/**
  * a type validated by the code of the interpreter (matchProperty() in src/validation/match.ts) instead of its
  * definition: the built-in types (`<number>`, `<length>`, `<color>`, `<url>`, ...) and the types whose definition is
  * not enough to validate them (see ./builtins.ts). the numeric types are matched here when the token is neither an
@@ -761,9 +810,18 @@ export function leaf(name: string): Matcher {
     const fast = numericTypes[name] ?? null;
 
     let nameId: number = -1;
+    const color: boolean = name === "color" || name === "color-function";
     const matcher: Matcher = (c: MatchContext, p: number): number => {
         const token: Token = c.toks[p];
         const type: EnumToken = c.arena.dataTypes[token];
+
+        // a color function whose arguments follow it: its arguments are checked when the color is parsed, after the
+        // validation (see checkColor() in src/parser/utils/declaration.ts)
+        if (color && type === EnumToken.ColorFunctionTokenDefType && isCheckedColor(c, token)) {
+            const close: number = closingParens(c, p);
+
+            return close === -1 ? FAIL : close + 1;
+        }
 
         if (
             fast !== null &&
@@ -785,6 +843,12 @@ export function leaf(name: string): Matcher {
     };
 
     return (c: MatchContext, p: number): number => {
+        const substituted: number = substitute(c, p);
+
+        if (substituted !== FAIL) {
+            return substituted;
+        }
+
         // a substitution function stands for one value of the type when the match is traced
         if (c.trace !== null && p < c.len && isSubstitution(c.arena.dataTypes[c.toks[p]])) {
             const end: number = substitutionEnd(c, p);
@@ -819,6 +883,35 @@ export function leaf(name: string): Matcher {
 
         return result;
     };
+}
+
+/**
+ * the color functions whose arguments are all checked when the color is parsed (see checkColor() in
+ * src/parser/utils/declaration.ts): the compiled matchers do not validate them. `light-dark()`, `alpha()` and the other
+ * functions are validated by the interpreter
+ */
+const checkedColors: Set<string> = new Set([
+    "rgb",
+    "rgba",
+    "hsl",
+    "hsla",
+    "hwb",
+    "lab",
+    "lch",
+    "oklab",
+    "oklch",
+    "color",
+    "color-mix",
+]);
+
+/**
+ * true if a color function is checked when it is parsed, see {@link checkedColors}. `parseColor: false` does not parse
+ * the colors
+ * @param c
+ * @param token
+ */
+function isCheckedColor(c: MatchContext, token: Token): boolean {
+    return c.options.parseColor !== false && checkedColors.has(lowercase(c.arena.resolveString(c.arena.stringValue[token])));
 }
 
 /**
@@ -968,6 +1061,12 @@ function matchRange(c: MatchContext, matcher: Matcher, p: number, end: number): 
  */
 export function fn(name: string, args: Matcher): Matcher {
     return (c: MatchContext, p: number): number => {
+        const substituted: number = substitute(c, p);
+
+        if (substituted !== FAIL) {
+            return substituted;
+        }
+
         const token: Token = c.toks[p];
         const type: EnumToken = c.arena.dataTypes[token];
 
@@ -1026,6 +1125,12 @@ export function fn(name: string, args: Matcher): Matcher {
  */
 export function fndef(name: string, syntax: Matcher | null): Matcher {
     return (c: MatchContext, p: number): number => {
+        const substituted: number = substitute(c, p);
+
+        if (substituted !== FAIL) {
+            return substituted;
+        }
+
         const token: Token = c.toks[p];
         const type: EnumToken = c.arena.dataTypes[token];
 

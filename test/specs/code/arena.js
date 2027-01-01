@@ -416,6 +416,51 @@ h1 { font-size: 2em }
             expect(list("a:(b;")).deep.equals([]);
         });
 
+        it("an arena holds more than 256 sources: the source index of a location is 32 bits #12e", async function () {
+            const css = Array.from({ length: 300 }, (_, i) => `.r${i}{a:b}`).join("");
+
+            for (const mode of [ParseMode.WHITE_SPACE, ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES, ParseMode.DEFAULT]) {
+                let n = 0;
+                const { arena, ast } = await parse(css, {
+                    mode,
+                    // a new string for each rule: a source for each call
+                    visitor: { Rule: (arena, id) => void arena.appendChildren(id, ...parseDeclarations(arena, `width: ${n++}px`).nodes) },
+                });
+                const code = render(arena, ast, { mode }).code;
+
+                expect(arena.getSources().length, mode).to.be.above(256);
+                expect(code, mode).contains(".r299{a:b;width:299px}");
+                expect(code, mode).contains(".r0{a:b;width:0}".replace("0}", mode === ParseMode.DEFAULT ? "0}" : "0px}"));
+            }
+        });
+
+        it("a css longer than the 32 bits offsets is rejected, the offsets do not wrap #12g", async function () {
+            // the module of the typescript library, not exported by the bindings
+            const input = await import("../../../dist/parser/input.js").catch(() => null);
+
+            if (input === null) {
+                this.skip();
+            }
+
+            expect(() => input.checkInputLength(input.MAX_INPUT_LENGTH)).not.throws();
+            expect(() => input.checkInputLength(input.MAX_INPUT_LENGTH + 1)).throws(RangeError, "the css is too large");
+        });
+
+        it("parseDeclarations() parses a string once per arena: the nodes are copies of the parsed nodes #12f", function () {
+            const arena = new AstArena();
+            const first = parseDeclarations(arena, "width: 3px").nodes;
+            const sources = arena.getSources().length;
+            const second = parseDeclarations(arena, "width: 3px").nodes;
+
+            expect(second[0]).not.equals(first[0]);
+            expect(arena.getSources().length).equals(sources);
+            expect(render(arena, second[0]).code).equals("width:3px");
+
+            // a copy is changed, the next copies are not
+            arena.setNameString(second[0], "height");
+            expect(render(arena, parseDeclarations(arena, "width: 3px").nodes[0]).code).equals("width:3px");
+        });
+
         it("parseDeclarations() parses with the mode of the arena #12d", async function () {
             const css = "color : #ff0000 ; margin : 0px  0px ; b: ; --c: ; width: calc( 1px + 2px";
             const append = async (mode) => {
@@ -431,7 +476,12 @@ h1 { font-size: 2em }
                 [true, true, true, true],
                 ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px}",
             ]);
+            // the custom properties are not parsed unless PARSE_CUSTOM_PROPERTIES is set
             expect(await append(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES)).deep.equals([
+                [false, false, true, false],
+                ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px)}",
+            ]);
+            expect(await append(ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_CUSTOM_PROPERTIES)).deep.equals([
                 [false, false, false, false],
                 ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px)}",
             ]);
@@ -890,7 +940,7 @@ h1 { font-size: 2em }
             expect(copy.getCapacity()).equals(arena.getCapacity());
             expect(arenaColumns.every((column) => copy[column].buffer === copy.dataTypes.buffer)).equals(true);
             expect(render(copy, result.ast).code).equals(expected);
-            expect(() => AstArena.fromTransferableArenaObjects(properties, columns.slice(1))).throws("expected 1 or 15 column buffers, got 14");
+            expect(() => AstArena.fromTransferableArenaObjects(properties, columns.slice(1))).throws("expected 1 or 16 column buffers, got 15");
         });
 
         it("the arena is trimmed by compact() #14", async function () {

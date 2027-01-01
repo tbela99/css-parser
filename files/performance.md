@@ -57,17 +57,58 @@ The `mode` option (`ParseMode`) sets how much of the css is parsed and minified.
 - `ParseMode.WHITE_SPACE`: the css is scanned without the tokenizer. The selectors, the at-rule preludes and the values
   are not parsed: the comments are removed (kept with `removeComments: false`, the license comments with
   `preserveLicense`) and the whitespace is trimmed. The tokens are not optimized. Nothing is validated or minified,
-  `render()` included (`minify`, `minifyValues` and `convertColor` are `false`). The unparsed nodes have the flag `EnumAstNodeStatus.Raw`.
+  `render()` included (`minify`, `minifyValues` and `convertColor` are `false`). The unparsed nodes have the flags `EnumAstNodeStatus.Raw` and
+  `EnumAstNodeStatus.Unvalidated`.
   - the values are parsed with a visitor or with css modules;
   - `resolveImport` is not supported: the imports are kept;
   - `@charset` requires a single space before a double quoted string, it is dropped otherwise;
   - a declaration without a value is dropped, unless it is a custom property: `--a:;` is kept;
   - `ParseMode.PARSE_VALUES` parses the values, `ParseMode.PARSE_PRELUDES_AND_SELECTORS` the selectors and the
-    preludes, both parse the whole css: still without validation or minification.
+    preludes: the css is scanned like `ParseMode.WHITE_SPACE`, only these parts are tokenized and parsed, still
+    without validation or minification. Their tokens have their types (colors, functions, ...), the parsed nodes have
+    the flag `EnumAstNodeStatus.Unvalidated`.
 
 `ParseMode.SKIP_VALUES` and `ParseMode.SKIP_PRELUDES_AND_SELECTORS` skip only the values, or only the selectors and the
 preludes. `ParseMode.WHITE_SPACE` is both flags. When the flags are combined, `DEFAULT` wins over the other modes and
 `FAST` wins over the skip modes.
+
+All the modes:
+
+| Mode | Selectors and preludes | Values | Validation | Minification |
+|------|------------------------|--------|:----------:|--------------|
+| `DEFAULT` | parsed | parsed | yes | all |
+| `FAST` | parsed | parsed | yes | the inexpensive ones |
+| `WHITE_SPACE` | trimmed | trimmed | no | whitespace only |
+| `SKIP_VALUES` | written as parsed | trimmed | no | whitespace only |
+| `SKIP_PRELUDES_AND_SELECTORS` | trimmed | written as parsed | no | whitespace only |
+| `WHITE_SPACE \| PARSE_VALUES` | trimmed | written as parsed | no | whitespace only |
+| `WHITE_SPACE \| PARSE_PRELUDES_AND_SELECTORS` | written as parsed | trimmed | no | whitespace only |
+| `WHITE_SPACE \| PARSE_VALUES \| PARSE_PRELUDES_AND_SELECTORS` | written as parsed | written as parsed | no | whitespace only |
+| `WHITE_SPACE \| PARSE_VALUES \| PARSE_CUSTOM_PROPERTIES` | trimmed | written as parsed, custom properties included | no | whitespace only |
+
+- trimmed: the text is not parsed, the comments and the whitespace that separates no tokens are removed. The leading
+  zero of the numbers is dropped: `0.5em` is `.5em`. The declaration names are in lowercase, except the custom
+  properties.
+- written as parsed: the tokens are parsed (a visitor reads them) and written as they are in the source, with the
+  whitespace trimmed like the trimmed text. The units, the function names and the languages of `:lang()` are
+  normalized like `DEFAULT`: `1PX` is `1px`, `CALC(` is `calc(`. The names of the properties and the media features
+  are kept: `grid-gap` is not renamed, `min-width` is not a range.
+- the skip modes do not validate: the selectors and the at-rule preludes are kept even when they are not valid
+  (`.a..b`, `@media foo bar`), also when they are parsed. An explicit `validation: true` parses and validates the css.
+- a visitor does not parse the css: it reads the raw nodes, a raw value has no tokens. The values are parsed with
+  `PARSE_VALUES`, the selectors and the preludes with `PARSE_PRELUDES_AND_SELECTORS`: the css is scanned like
+  `WHITE_SPACE`, only the parts they name are tokenized. The raw nodes have the flags `EnumAstNodeStatus.Raw` and
+  `EnumAstNodeStatus.Unvalidated`, the parsed nodes `EnumAstNodeStatus.Unvalidated`.
+  `validateSyntax(arena, id)` parses a raw node on demand, in a walker or a visitor: its tokens are created and the
+  `Raw` flag is removed. See [Parsing the raw nodes on demand](syntax.md#parsing-the-raw-nodes-on-demand).
+- the empty rules and at-rules are removed in all the modes.
+- the colors are converted only with `convertColor`. `parseColor: false` keeps the colors as they are written in all
+  the modes, like `convertColor: false`.
+- `PARSE_VALUES` and `PARSE_PRELUDES_AND_SELECTORS` have no effect without a skip flag.
+- `PARSE_VALUES` keeps the custom properties raw, like csstree: `--a: foo(a) b` is trimmed, not tokenized.
+  `PARSE_CUSTOM_PROPERTIES` parses them too. It has no effect without `PARSE_VALUES`.
+- in all the modes, the whitespace before and after `)` is removed, except in the custom properties and in the
+  beautified output: `url(a.png) no-repeat` is `url(a.png)no-repeat`.
 
 ```ts
 import {transformSync, ParseMode} from '@tbela99/css-parser';

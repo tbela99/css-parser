@@ -1,4 +1,5 @@
 import { eq, eqToken } from "../parser/utils/eq.ts";
+import { hashRange } from "../parser/utils/codes.ts";
 import { NodeRenderer, renderValue } from "../printer/render.ts";
 import * as allFeatures from "./features/index.ts";
 import type {
@@ -14,12 +15,12 @@ import type {
     RenderOptions,
     Token,
 } from "../@types/index.d.ts";
-import { EnumAstNodeStatus, EnumToken, MergeRulesEnum, Features } from "./types.ts";
+import { EnumAstNodeStatus, EnumToken, MergeRulesEnum, Features, ParseMode } from "./types.ts";
 import type { AstArena } from "./arena.ts";
 import { StringBuilder, StringFlag, StringSource } from "./strings.ts";
 import { escapeEnd, escapeEndInCodes, escapeEndInString, isFunction, isIdent, isIdentCodepoint, isIdentStart, isWhiteSpace } from "../syntax/syntax.ts";
 import { FeatureWalkMode } from "./features/type.ts";
-import { resolveFeatures } from "../parser/feature-options.ts";
+import { parseMode, resolveFeatures } from "../parser/feature-options.ts";
 import { moveResult } from "./mixins/utils.ts";
 import { trimArray } from "../validation/match.ts";
 import { combinators } from "../syntax/constants.ts";
@@ -82,6 +83,15 @@ export function minify(
         [key: string]: any;
     } = {},
 ): AstNode {
+    // the skip modes (see ParseMode.WHITE_SPACE): the ast is not minified, the tokens are written as they are in the
+    // source. the mode of the options, or the mode of the parse that allocated the arena
+    const mode: ParseMode =
+        (options as ParserOptions).mode != null ? parseMode(options as ParserOptions) : arena.parseSettings.mode;
+
+    if (mode & ParseMode.WHITE_SPACE) {
+        return ast;
+    }
+
     let preprocess: boolean = false;
     let postprocess: boolean = false;
 
@@ -695,7 +705,24 @@ function doMinify(
         let nodeType: EnumToken;
         let previousType: EnumToken | null;
 
-        while (cursor !== 0) {
+        // the rules that follow a rule and have its declarations, see appendToRun(): their selectors, by rule
+        const runs: Map<AstNode, number[]> = (context.runs ??= new Map<AstNode, number[]>());
+
+        // the rules whose selector is reduced, visited again after a run ends: the selector is not reduced again, a
+        // rule is not wrapped twice (see wrapNodes())
+        const reduced: Set<AstNode> = (context.reduced ??= new Set<AstNode>());
+
+        while (cursor !== 0 || (previous != null && runs.has(previous))) {
+            // the last rules are a run: the run ends, its first rule is visited again
+            if (cursor === 0) {
+                const target: AstNode = previous as AstNode;
+
+                flushRun(arena, target, runs, options);
+                previous = arena.previousSibling[target] || null;
+                cursor = target;
+                continue;
+            }
+
             if (arena.dataTypes[cursor] === EnumToken.CommentNodeType) {
                 cursor = arena.nextSibling[cursor];
                 continue;
@@ -708,6 +735,23 @@ function doMinify(
             node = cursor;
             nodeType = arena.dataTypes[node];
             previousType = previous == null ? null : arena.dataTypes[previous];
+
+            // the run of the previous rule ends unless the node may join it, see appendToRun()
+            // the nesting may wrap the rules: the run ends first
+            if (
+                previous != null &&
+                runs.has(previous) &&
+                (!mayJoinRun(arena, previous, node, options) ||
+                    (nestingRules && mayMatchSelectors(arena, previous as AstRule, node as AstRule)))
+            ) {
+                // the run ends, its first rule is visited again like a merged rule (see diff())
+                const target: AstNode = previous;
+
+                flushRun(arena, target, runs, options);
+                previous = arena.previousSibling[target] || null;
+                cursor = target;
+                continue;
+            }
 
             if (nodeType === EnumToken.AtRuleNodeType) {
                 const nam: string = arena.resolveString(arena.name[node]);
@@ -895,7 +939,7 @@ function doMinify(
                 previous = node;
                 cursor = arena.nextSibling[node];
                 continue;
-            } else if (nodeType === EnumToken.RuleNodeType) {
+            } else if (nodeType === EnumToken.RuleNodeType && !reduced.has(node)) {
                 // a single selector that does not end with a combinator is not reduced (see isSimpleSelector()): the
                 // selector is not read. the nesting reads the reduced selectors: OPTIMIZE_SELECTORS only applies without it
                 if (
@@ -963,6 +1007,7 @@ function doMinify(
 
                         previous = wrapper;
                         cursor = arena.nextSibling[wrapper];
+                        reduced.add(wrapper);
                         doMinify(arena, wrapper, options, recursive, errors, nestingContent, context);
                         continue;
                     } else if (
@@ -990,6 +1035,7 @@ function doMinify(
                         // the wrapper takes the place of the node
                         arena.insertBefore(node, wrapper);
                         arena.appendChild(wrapper, node);
+                        reduced.add(wrapper);
                         node = wrapper as AstRule;
                         nodeType = EnumToken.RuleNodeType;
                     } else if (arena.optimized.get(node)?.reducible) {
@@ -1094,6 +1140,25 @@ function doMinify(
                 doMinify(arena, node, options, recursive, errors, nestingContent, context);
             }
 
+            // the node joins the run of the previous rule, or the run ends: the previous rule is not merged with its
+            // selector, the other rules of the run are not in it yet
+            if (previous != null && runs.has(previous)) {
+                if (mayJoinRun(arena, previous, node, options) && sameDeclarations(arena, previous, node)) {
+                    cursor = arena.nextSibling[node];
+                    appendToRun(arena, previous, node, runs, options);
+                    continue;
+                }
+
+                // the node is not reduced when it is visited again
+                const target: AstNode = previous;
+
+                reduced.add(node);
+                flushRun(arena, target, runs, options);
+                previous = arena.previousSibling[target] || null;
+                cursor = target;
+                continue;
+            }
+
             if (previous != null) {
                 previousType = arena.dataTypes[previous];
 
@@ -1145,6 +1210,15 @@ function doMinify(
                                 nodeType === previousType &&
                                 (nodeType === EnumToken.KeyframesRuleNodeType || nodeType === EnumToken.RuleNodeType)
                             ) {
+                                // a rule that has the declarations of the previous rule joins its run: the rules
+                                // are merged once, when the run ends. merging the rules one after the other is
+                                // quadratic, the merged selector grows with each merge
+                                if (mayJoinRun(arena, previous, node, options) && sameDeclarations(arena, previous, node)) {
+                                    cursor = arena.nextSibling[node];
+                                    appendToRun(arena, previous, node, runs, options);
+                                    continue;
+                                }
+
                                 const intersect = diff(arena, previous, node, options, context);
 
                                 if (intersect != null) {
@@ -2437,7 +2511,9 @@ function diff(
         }
     }
 
-    if (matches === 0 && (arena.firstChild[node1] !== 0 || arena.firstChild[node2] !== 0)) {
+    // nothing is shared. the empty rules are not merged: they are removed (see Features.REMOVE_EMPTY_RULES), merging
+    // their selectors is quadratic, the merged selector grows with each merge
+    if (matches === 0) {
         return null;
     }
 
@@ -2662,6 +2738,16 @@ const mergedSelectors: StringBuilder = new StringBuilder();
 let selectorBounds: Int32Array = new Int32Array(64);
 
 /**
+ * the first selector of each hash written by {@link mergeSelectors}: an index of {@link selectorBounds}
+ */
+const seenSelectors: Map<number, number> = new Map();
+
+/**
+ * the next selector that has the hash of a selector written by {@link mergeSelectors}, -1 at the end of the chain
+ */
+let nextSelector: Int32Array = new Int32Array(64);
+
+/**
  * append the comma separated selectors of a selector string to {@link mergedSelectors} and record their bounds. the
  * selectors are the selectors of splitRule() joined: false when the selector string is not normalized (whitespace
  * other than a single space between two parts, a space after a comma)
@@ -2750,6 +2836,241 @@ function selectorRanges(arena: AstArena, id: number, count: number): number {
 }
 
 /**
+ * true if a rule may join the run of the rule that precedes it (see {@link appendToRun}): two rules that only hold
+ * declarations, whose selectors differ and have the same vendor prefixes, the rules are merged
+ * @param arena
+ * @param previous
+ * @param node
+ * @param options
+ */
+function mayJoinRun(arena: AstArena, previous: AstNode, node: AstNode, options: ParserOptions): boolean {
+    if (
+        arena.dataTypes[previous] !== EnumToken.RuleNodeType ||
+        arena.dataTypes[node] !== EnumToken.RuleNodeType ||
+        options.mergeRules === false ||
+        options.mergeRules === MergeRulesEnum.None ||
+        arena.name[previous] === arena.name[node] ||
+        // a rule whose selector contains an unknown pseudo is not merged, see diff()
+        (arena.flags[previous] | arena.flags[node]) & EnumAstNodeStatus.Unknown ||
+        !onlyDeclarations(arena, previous) ||
+        !onlyDeclarations(arena, node)
+    ) {
+        return false;
+    }
+
+    return arena.childCount(previous) === arena.childCount(node) && samePrefixes(arena, previous, node);
+}
+
+/**
+ * true if a rule holds declarations only, at least one
+ * @param arena
+ * @param node
+ */
+function onlyDeclarations(arena: AstArena, node: AstNode): boolean {
+    let child: AstNode = arena.firstChild[node];
+
+    if (child === 0) {
+        return false;
+    }
+
+    for (; child !== 0; child = arena.nextSibling[child]) {
+        if (arena.dataTypes[child] !== EnumToken.DeclarationNodeType) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * true if two rules have the same declarations, in the same order
+ * @param arena
+ * @param node1
+ * @param node2
+ */
+function sameDeclarations(arena: AstArena, node1: AstNode, node2: AstNode): boolean {
+    let child1: AstNode = arena.firstChild[node1];
+    let child2: AstNode = arena.firstChild[node2];
+
+    for (; child1 !== 0 && child2 !== 0; child1 = arena.nextSibling[child1], child2 = arena.nextSibling[child2]) {
+        if (arena.name[child1] !== arena.name[child2] || !eqNode(arena, child1, child2)) {
+            return false;
+        }
+    }
+
+    return child1 === 0 && child2 === 0;
+}
+
+/**
+ * a rule that has the declarations of the rule that precedes it joins its run: its selector is recorded, the rule is
+ * removed. the selector of the first rule is built when the run ends, see {@link flushRun}
+ * @param arena
+ * @param previous the first rule of the run
+ * @param node
+ * @param runs the selectors of the runs, by first rule
+ * @param options
+ */
+function appendToRun(arena: AstArena, previous: AstNode, node: AstNode, runs: Map<AstNode, number[]>, options: ParserOptions): void {
+    let selectors: number[] | undefined = runs.get(previous);
+
+    if (selectors === undefined) {
+        selectors = [arena.name[previous]];
+        runs.set(previous, selectors);
+    }
+
+    selectors.push(arena.name[node]);
+    options.cache?.delete(node);
+    arena.detach(node);
+}
+
+/**
+ * the end of a run (see {@link appendToRun}): the selector of the first rule is the distinct selectors of the rules,
+ * optimized once, like the selector of the rules merged by diff()
+ * @param arena
+ * @param node the first rule of the run
+ * @param runs the selectors of the runs, by first rule
+ * @param options
+ */
+function flushRun(arena: AstArena, node: AstNode, runs: Map<AstNode, number[]>, options: ParserOptions): void {
+    const selectors: number[] = runs.get(node)!;
+
+    runs.delete(node);
+
+    let merged: number = mergeSelectorList(arena, selectors);
+
+    if (merged === -1) {
+        const distinct: Set<string> = new Set();
+
+        for (const selector of selectors) {
+            for (const parts of splitRule(arena.resolveString(selector))) {
+                distinct.add(parts.join(""));
+            }
+        }
+
+        merged = arena.internString([...distinct].join(","));
+    }
+
+    arena.name[node] = merged;
+    arena.setTokenList(node, []);
+    options.cache?.delete(node);
+
+    if (arena.raw.get(node) != null) {
+        arena.raw.set(node, null);
+    }
+
+    if (arena.optimized.get(node) != null) {
+        arena.optimized.set(node, null);
+    }
+
+    if (((options.features ?? Features.DEFAULT) & Features.OPTIMIZE_SELECTORS) === 0) {
+        return;
+    }
+
+    const nested: boolean = isNestedRule(arena, node);
+    const parts: string[][] = splitRule(arena.resolveString(arena.name[node]));
+    const sel: string | null = factorParts(parts, nested);
+
+    // two rules: the selector is optimized once, like the rules merged by diff()
+    if (sel != null || selectors.length === 2) {
+        if (sel != null) {
+            arena.name[node] = arena.internString(sel);
+            arena.setTokenList(node, []);
+        }
+
+        return;
+    }
+
+    // the consecutive selectors that have the same first part are factored: `.s [a],.s [b],.s [c]+b` is
+    // `.s :is([a],[b]),.s [c]+b`, like the rules merged one after the other. the longest list that is factored is
+    // found by a binary search: a list is not factored when one of its selectors is not, the time is O(n log n)
+    let factored: boolean = false;
+    const groups: string[] = [];
+
+    for (let i: number = 0; i < parts.length; ) {
+        let end: number = i + 1;
+
+        while (end < parts.length && parts[end][0] === parts[i][0]) {
+            end++;
+        }
+
+        // the selectors parts[i .. end - 1] have the same first part. the size is checked once the list is found: a
+        // list may be smaller once factored when a part of it is not
+        while (i < end) {
+            let factor: string | null = null;
+            let next: number = i + 1;
+
+            if (end - i > 1) {
+                // the whole list is not factored: it is not tried again. a pair is the list of two selectors
+                if (!(i === 0 && end === parts.length) && factorParts(parts.slice(i, end), nested, Infinity) != null) {
+                    next = end;
+                } else if (end - i > 2 && factorParts(parts.slice(i, i + 2), nested, Infinity) != null) {
+                    // parts[i .. low - 1] is factored, parts[i .. high - 1] is not
+                    let low: number = i + 2;
+                    let high: number = end;
+
+                    while (high - low > 1) {
+                        const middle: number = (low + high) >>> 1;
+
+                        if (factorParts(parts.slice(i, middle), nested, Infinity) == null) {
+                            high = middle;
+                        } else {
+                            low = middle;
+                        }
+                    }
+
+                    next = low;
+                }
+
+                if (next > i + 1 && (factor = factorParts(parts.slice(i, next), nested)) == null) {
+                    // not smaller: the selectors are kept
+                    for (let k: number = i; k < next; k++) {
+                        groups.push(parts[k].join(""));
+                    }
+
+                    i = next;
+                    continue;
+                }
+            }
+
+            if (factor != null) {
+                factored = true;
+                groups.push(factor);
+            } else {
+                groups.push(parts[i].join(""));
+            }
+
+            i = next;
+        }
+    }
+
+    if (factored) {
+        arena.name[node] = arena.internString(groups.join(","));
+        arena.setTokenList(node, []);
+    }
+}
+
+/**
+ * the factored selector of a list of selectors (see factorSelector()), null when it is not smaller
+ * @param parts the parts of the selectors, see splitRule()
+ * @param nested true for a nested rule
+ * @param length the factored selector is shorter, the length of the selectors by default
+ */
+function factorParts(parts: string[][], nested: boolean, length?: number): string | null {
+    const optimized: OptimizedSelector | null = optimizeSelector(
+        parts.map((selector: string[]): string[] => selector.slice()),
+        nested,
+    );
+
+    return optimized?.match
+        ? factorSelector(
+              optimized,
+              length ??
+                  parts.reduce((total: number, selector: string[]): number => total + selector.join("").length + 1, -1),
+          )
+        : null;
+}
+
+/**
  * the distinct selectors of two selector strings, comma separated, like
  * `[...new Set(splitRule(sel1).concat(splitRule(sel2)).map((s) => s.join("")))].join(",")`. the selectors are read
  * from the string table and the result is interned: no string is created
@@ -2759,24 +3080,44 @@ function selectorRanges(arena: AstArena, id: number, count: number): number {
  * @returns the string id, -1 when a selector string is not normalized (see {@link selectorRanges})
  */
 function mergeSelectors(arena: AstArena, id1: number, id2: number): number {
+    return mergeSelectorList(arena, [id1, id2]);
+}
+
+/**
+ * the distinct selectors of selector strings, comma separated, see {@link mergeSelectors}
+ * @param arena
+ * @param ids the string ids of the selectors
+ * @returns the string id, -1 when a selector string is not normalized (see {@link selectorRanges})
+ */
+function mergeSelectorList(arena: AstArena, ids: number[]): number {
     mergedSelectors.reset();
 
-    let count: number = selectorRanges(arena, id1, 0);
+    let count: number = 0;
 
-    if (count === -1 || (count = selectorRanges(arena, id2, count)) === -1) {
-        return -1;
+    for (const id of ids) {
+        if ((count = selectorRanges(arena, id, count)) === -1) {
+            return -1;
+        }
     }
 
     const codes: Uint16Array = mergedSelectors.codes;
     const end: number = mergedSelectors.length;
 
+    // the selectors already written, by hash: a selector is compared with the selectors that have its hash only. the
+    // rules of a run of rules that have the same declarations are merged one after the other, the merged selector grows
+    // with each merge: comparing each selector with all the others is quadratic
+    seenSelectors.clear();
+
     // the result is built after the selectors
     for (let i: number = 0, written: number = 0; i < count; i++) {
         const start1: number = selectorBounds[i * 2];
         const end1: number = selectorBounds[i * 2 + 1];
+        const hash: number = hashRange(codes, start1, end1);
         let duplicate: boolean = false;
+        // the index of the first selector that has the hash, then the next ones, see nextSelector
+        let k: number | undefined = seenSelectors.get(hash);
 
-        for (let k: number = 0; k < i && !duplicate; k++) {
+        for (; k !== undefined && k !== -1 && !duplicate; k = nextSelector[k]) {
             const start2: number = selectorBounds[k * 2];
             const end2: number = selectorBounds[k * 2 + 1];
 
@@ -2794,6 +3135,17 @@ function mergeSelectors(arena: AstArena, id1: number, id2: number): number {
         if (duplicate) {
             continue;
         }
+
+        if (nextSelector.length <= i) {
+            const next: Int32Array = new Int32Array(Math.max(nextSelector.length * 2, i + 1));
+
+            next.set(nextSelector);
+            nextSelector = next;
+        }
+
+        // the selectors that have the same hash are chained
+        nextSelector[i] = seenSelectors.get(hash) ?? -1;
+        seenSelectors.set(hash, i);
 
         if (written++ > 0) {
             mergedSelectors.appendCode(0x2c);

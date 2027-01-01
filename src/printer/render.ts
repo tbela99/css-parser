@@ -9,11 +9,13 @@ import { hasWildCard, isInvalidColor } from "../syntax/color/utils/validate.ts";
 import { ColorType, EnumAstNodeStatus, EnumToken, Features, ParseMode } from "../ast/types.ts";
 import { parseMode, resolveFeatures } from "../parser/feature-options.ts";
 import { SourceMap } from "./sourcemap.ts";
+import type { CodeUnits } from "../parser/utils/codes.ts";
 import { isSourceMapFile, sourceMappingUrl } from "../utils/sync.ts";
 import {
     anglePrecision,
     pseudoElements,
     urlTokenMatcher,
+    isFunctionDefType,
     isFunctionType,
     isGenericLightDark,
     isWildCardType,
@@ -336,7 +338,8 @@ function resolveRenderOptions(options: RenderOptions, warnings?: ErrorDescriptio
             minifyValues: false,
             // on request: the colors of the parsed values, see applySkipModeOptions()
             convertColor: options.convertColor ?? false,
-            features: Features.NONE,
+            // the empty nodes are removed in all the modes: it is cheap
+            features: Features.REMOVE_EMPTY_RULES,
             removeComments: options.removeComments ?? true,
         };
     }
@@ -356,9 +359,9 @@ function resolveRenderOptions(options: RenderOptions, warnings?: ErrorDescriptio
         options.newLine = beautify ? "\n" : "";
     }
 
-    // the empty nodes are removed when the output is minified, unless the features are set
+    // the empty nodes are removed in all the modes, unless the features are set
     if (options.features == null) {
-        options.features = minify ? Features.DEFAULT : Features.DEFAULT & ~Features.REMOVE_EMPTY_RULES;
+        options.features = Features.DEFAULT;
     }
 
     if (!("removeComments" in options)) {
@@ -574,6 +577,14 @@ export function doRender(
 ): RenderResult {
     // the warnings of the deprecated options, reported in the errors of the result
     const deprecations: ErrorDescription[] = [];
+
+    // the mode of the parse that allocated the arena, unless the options set one: an ast parsed in a skip mode is not
+    // minified, its colors are not converted (see ParseMode.WHITE_SPACE)
+    const modeOptions = options as Pick<ParserSyncOptions, "mode" | "fastMode">;
+
+    if (modeOptions.mode == null && modeOptions.fastMode == null && arena.parseSettings.mode & ParseMode.WHITE_SPACE) {
+        options = { ...options, mode: arena.parseSettings.mode } as RenderOptions;
+    }
 
     options = resolveRenderOptions(options, deprecations);
 
@@ -1467,18 +1478,119 @@ function endsWithSemicolon(arena: AstArena, node: AstNode, writer: Writer): bool
 
 /**
  * render a list of tokens, a space is added between the tokens that would be merged
+ * @param arena
+ * @param tokens
+ * @param reducer
+ * @param beautify the whitespace after `)` is kept, see isTrimmedSpace()
  */
-function renderTokenList(arena: AstArena, tokens: Token[], reducer: (acc: string, curr: Token) => string): string {
+function renderTokenList(
+    arena: AstArena,
+    tokens: Token[],
+    reducer: (acc: string, curr: Token) => string,
+    beautify: boolean = false,
+): string {
     let result: string = "";
     // the tokens may not be siblings: the arguments of a gradient are moved when they are minified
     let previous: Token = 0;
 
-    for (const token of tokens) {
+    for (let i = 0; i < tokens.length; i++) {
+        const token: Token = tokens[i];
+
+        if (
+            arena.dataTypes[token] === EnumToken.WhitespaceTokenType &&
+            isTrimmedSpace(arena, previous, i + 1 < tokens.length ? tokens[i + 1] : 0, !beautify && result.endsWith(")"))
+        ) {
+            continue;
+        }
+
         result = separateToken(arena, result, reducer(result, token), previous);
         previous = token;
     }
 
     return result;
+}
+
+/**
+ * true if a token is `/` or `*`
+ * @param arena
+ * @param token
+ */
+function isSlashOrStar(arena: AstArena, token: Token): boolean {
+    const type: EnumToken = arena.dataTypes[token];
+
+    if (type === EnumToken.Div || type === EnumToken.Mul) {
+        return true;
+    }
+
+    if (type !== EnumToken.LiteralTokenType && type !== EnumToken.DelimTokenType) {
+        return false;
+    }
+
+    const value: string = arena.resolveString(arena.stringValue[token]);
+
+    return value === "/" || value === "*";
+}
+
+/**
+ * true if the whitespace between two tokens of a value is not rendered. in all the modes, the whitespace before and
+ * after `)` is trimmed. in the skip modes (see EnumAstNodeStatus.SourceText), the whitespace is trimmed like the raw
+ * values: after `(`, around `,`, `:`, `/`, `*` and the comparisons (`<`, `<=`, `>`, `>=`), before `!important`. the whitespace around `+` and `-` is kept, and
+ * between `/` and `*`: it is not a comment
+ * @param arena
+ * @param previous the token before the whitespace, 0 after `(` or at the start of the value
+ * @param next the token after the whitespace, 0 before `)` or at the end of the value
+ * @param afterParenthesis the rendered value ends with `)`: the whitespace is trimmed. the whitespace is kept in the custom
+ * properties and when the output is beautified
+ */
+function isTrimmedSpace(arena: AstArena, previous: Token, next: Token, afterParenthesis: boolean): boolean {
+    if (next === 0 || (afterParenthesis && previous !== 0)) {
+        return true;
+    }
+
+    if (
+        !(
+            (previous !== 0 && arena.flags[previous] & EnumAstNodeStatus.SourceText) ||
+            arena.flags[next] & EnumAstNodeStatus.SourceText
+        )
+    ) {
+        return false;
+    }
+
+    if (previous === 0) {
+        return true;
+    }
+
+    const before: EnumToken = arena.dataTypes[previous];
+    const after: EnumToken = arena.dataTypes[next];
+
+    if (isSlashOrStar(arena, previous) && isSlashOrStar(arena, next)) {
+        return false;
+    }
+
+    return (
+        before === EnumToken.CommaTokenType ||
+        before === EnumToken.ColonTokenType ||
+        after === EnumToken.CommaTokenType ||
+        after === EnumToken.ColonTokenType ||
+        after === EnumToken.ImportantTokenType ||
+        isSlashOrStar(arena, previous) ||
+        isSlashOrStar(arena, next) ||
+        isComparison(before) ||
+        isComparison(after)
+    );
+}
+
+/**
+ * true if a token is a comparison of a media or a container range: `<`, `<=`, `>`, `>=`, `(400px <= width < 700px)`
+ * @param type
+ */
+function isComparison(type: EnumToken): boolean {
+    return (
+        type === EnumToken.LtTokenType ||
+        type === EnumToken.LteTokenType ||
+        type === EnumToken.GtTokenType ||
+        type === EnumToken.GteTokenType
+    );
 }
 
 /**
@@ -2161,8 +2273,21 @@ function renderDeclarationValue(
     let token: Token = arena.firstToken[node];
 
     if (!minifyValues) {
+        let previous: Token = 0;
+        // the value of a custom property is kept as it is written
+        const afterParenthesis: boolean = !beautify && !arena.resolveString(arena.name[node]).startsWith("--");
+
         for (; token !== 0; token = arena.nextSibling[token]) {
+            // the whitespace around `)`, and in the skip modes like the raw values, see isTrimmedSpace()
+            if (
+                arena.dataTypes[token] === EnumToken.WhitespaceTokenType &&
+                isTrimmedSpace(arena, previous, arena.nextSibling[token], afterParenthesis && rendered.endsWith(")"))
+            ) {
+                continue;
+            }
+
             rendered = appendToken(arena, rendered, token, reducer);
+            previous = token;
         }
 
         return rendered;
@@ -2597,6 +2722,7 @@ function renderRatioField(
         arena,
         withoutUnitDenominator(arena, arena.fieldTokens(token, field)),
         reducer ?? createReducer(arena, options, cache, errors),
+        !!options.indent,
     );
 }
 
@@ -2777,9 +2903,11 @@ export function renderValue(
     errors?: ErrorDescription[],
 ): string {
     if (
-        arena.dataTypes[token] === EnumToken.ColorTokenType ||
-        arena.firstToken[token] !== 0 ||
-        arena.firstChild[token] !== 0
+        (arena.dataTypes[token] === EnumToken.ColorTokenType ||
+            arena.firstToken[token] !== 0 ||
+            arena.firstChild[token] !== 0) &&
+        // a token written as it is in the source: tokens of the same structure may be written differently, `red`, `RED`
+        !isWrittenFromSource(arena, token, options)
     ) {
         const memo: RenderMemo = getRenderMemo(arena, cache, options);
         const slot: number = memo.constructs.token(arena, token);
@@ -2799,6 +2927,115 @@ export function renderValue(
 }
 
 /**
+ * true if a range of code units is a string ignoring the ascii case: the name of a function in the source
+ * @param codes
+ * @param start
+ * @param end
+ * @param value
+ */
+function equalsCodesIgnoreCase(codes: CodeUnits, start: number, end: number, value: string): boolean {
+    if (end - start !== value.length) {
+        return false;
+    }
+
+    for (let i = 0; i < value.length; i++) {
+        const code: number = codes[start + i];
+        const expected: number = value.charCodeAt(i);
+
+        if (code !== expected && !(((code | 0x20) === (expected | 0x20)) && (code | 0x20) >= 0x61 && (code | 0x20) <= 0x7a)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * the end of the number at the start of a range of code units: `1.5e2` in `1.5e2px`, `1` in `1em`
+ * @param codes
+ * @param start
+ * @param end
+ */
+function numberEnd(codes: CodeUnits, start: number, end: number): number {
+    const digit = (i: number): boolean => i < end && codes[i] >= 0x30 && codes[i] <= 0x39;
+    let i: number = start < end && (codes[start] === 0x2d || codes[start] === 0x2b) ? start + 1 : start;
+
+    while (digit(i)) {
+        i++;
+    }
+
+    if (i < end && codes[i] === 0x2e && digit(i + 1)) {
+        i++;
+
+        while (digit(i)) {
+            i++;
+        }
+    }
+
+    // the exponent: `1e2`, `1E-2`, not `1em`
+    if (i < end && (codes[i] | 0x20) === 0x65) {
+        const sign: number = i + 1 < end && (codes[i + 1] === 0x2d || codes[i + 1] === 0x2b) ? 1 : 0;
+
+        if (digit(i + 1 + sign)) {
+            i += 1 + sign;
+
+            while (digit(i)) {
+                i++;
+            }
+        }
+    }
+
+    return i;
+}
+
+/**
+ * the text of a number without its leading zero: `0.5em` is `.5em`, `-0.5` is `-.5`. the other texts are returned as
+ * they are: a name or a string does not start with a digit or a sign followed by a digit
+ * @param text the source text of a leaf token
+ */
+function withoutLeadingZero(text: string): string {
+    const sign: number = text.charCodeAt(0) === 0x2d || text.charCodeAt(0) === 0x2b ? 1 : 0;
+    const digit: number = text.charCodeAt(sign + 2);
+
+    return text.charCodeAt(sign) === 0x30 && text.charCodeAt(sign + 1) === 0x2e && digit >= 0x30 && digit <= 0x39
+        ? text.slice(0, sign) + text.slice(sign + 1)
+        : text;
+}
+
+/**
+ * true if a token may be written as it is in the source, see sourceText(): the flag EnumAstNodeStatus.SourceText, or a
+ * color of the input that is not converted (`convertColor: false`)
+ * @param arena
+ * @param token
+ * @param options
+ */
+function isWrittenFromSource(arena: AstArena, token: Token, options: RenderOptions): boolean {
+    const flags: number = arena.flags[token];
+
+    return (
+        (flags & EnumAstNodeStatus.SourceText) !== 0 ||
+        (arena.dataTypes[token] === EnumToken.ColorTokenType &&
+            (flags & EnumAstNodeStatus.HasLocation) !== 0 &&
+            !isNamedColor(arena, token) &&
+            (options.convertColor === false || options.convertColor === ColorType.NONE))
+    );
+}
+
+/**
+ * true if a color is a name: the named colors, the system colors, the non standard colors. a parsed name is written in
+ * lowercase, it is not written from the source with `convertColor: false`: `RED` and `red` are the same value
+ * @param arena
+ * @param token a color
+ */
+function isNamedColor(arena: AstArena, token: Token): boolean {
+    const type: ColorType = arena.colorType[token];
+
+    return (
+        type === ColorType.LIT || type === ColorType.SYS || type === ColorType.DPSYS || type === ColorType.NON_STD
+    );
+}
+
+/**
  * render ast token, see {@link renderValue}
  * @param arena
  * @param token
@@ -2807,6 +3044,147 @@ export function renderValue(
  * @param reducer
  * @param errors
  */
+/**
+ * the text of a token parsed in a skip mode, as it is written (see EnumAstNodeStatus.SourceText): a leaf token is its
+ * source text, a function is its name followed by its arguments. null when the token is rendered from its value: the
+ * whitespace, the comments, the openers of the functions and the blocks (`(`, `[`)
+ * @param arena
+ * @param token
+ * @param options
+ * @param cache
+ * @param reducer
+ * @param errors
+ */
+function sourceText(
+    arena: AstArena,
+    token: Token,
+    options: RenderOptions,
+    cache: { [key: string]: any },
+    reducer?: null | ((acc: string, curr: Token) => string),
+    errors?: ErrorDescription[],
+): string | null {
+    const type: EnumToken = arena.dataTypes[token];
+
+    if (
+        type === EnumToken.WhitespaceTokenType ||
+        type === EnumToken.CommentTokenType ||
+        isFunctionDefType(type) ||
+        // the colors are converted on request, see applySkipModeOptions(). `parseColor: false`: they are kept as they
+        // are written
+        (type === EnumToken.ColorTokenType &&
+            arena.parseSettings.parseColor &&
+            options.convertColor !== false &&
+            options.convertColor !== ColorType.NONE &&
+            options.convertColor != null)
+    ) {
+        return null;
+    }
+
+    if (!(arena.flags[token] & EnumAstNodeStatus.HasLocation)) {
+        return null;
+    }
+
+    const codes: CodeUnits | undefined = arena.sourceCodes(arena.getSourceId(token));
+
+    if (codes === undefined) {
+        return null;
+    }
+
+    const start: number = arena.getSpanStart(token);
+    const end: number = arena.getSpanEnd(token);
+
+    if (arena.firstToken[token] === 0) {
+        // an escape sequence is written as it is: `"\\30"` is not `"0"`. the value of the token is decoded
+        for (let i = start; i < end; i++) {
+            if (codes[i] === 0x5c) {
+                return arena.text(token);
+            }
+        }
+
+        // the operators are written without the spaces the renderer adds: the whitespace of the source is kept
+        if (type === EnumToken.Add) {
+            return "+";
+        }
+
+        if (type === EnumToken.Sub) {
+            return "-";
+        }
+
+        // the value of a color is its text: `#FFFFFF`
+        if (type === EnumToken.ColorTokenType) {
+            return arena.resolveString(arena.stringValue[token]);
+        }
+
+        // the other tokens are rendered from their value: it is the text of the source (idents, strings, urls, ...).
+        // the number of a numeric token is written as it is, without its leading zero: `0.50PX` is `.50px`. the unit is
+        // normalized: `1PX` is `1px`, the case of `Q` is kept
+        if (!arena.isNumeric(token)) {
+            return null;
+        }
+
+        const number: number = numberEnd(codes, start, end);
+
+        if (number === start) {
+            return null;
+        }
+
+        let text: string = "";
+
+        for (let i = start; i < number; i++) {
+            text += String.fromCharCode(codes[i]);
+        }
+
+        text = withoutLeadingZero(text);
+
+        if (arena.unit[token] !== 0) {
+            return text + arena.resolveString(arena.unit[token]);
+        }
+
+        // `%`
+        for (let i = number; i < end; i++) {
+            text += String.fromCharCode(codes[i]);
+        }
+
+        return text;
+    }
+
+    // parentheses: `(min-width : 1px)` is `(min-width:1px)`
+    if (type === EnumToken.ParensTokenType) {
+        return (
+            "(" +
+            renderTokenList(
+                arena,
+                arena.tokens(token),
+                reducer ?? createReducer(arena, options, cache, errors),
+                !!options.indent,
+            ) +
+            ")"
+        );
+    }
+
+    // a function: its location is its name, it is followed by `(` in the source. the arguments are rendered
+    if (codes[end] !== 0x28) {
+        return null;
+    }
+
+    const name: string = arena.resolveString(arena.stringValue[token]);
+
+    return (
+        // the name of the function is normalized when it is the name of the source: `CALC(` is `calc(`. a renamed
+        // function keeps the name of the source
+        (equalsCodesIgnoreCase(codes, start, end, name) ? name : (arena.text(token) ?? name)) +
+        "(" +
+        renderTokenList(
+            arena,
+            arena.tokens(token),
+            reducer ?? createReducer(arena, options, cache, errors),
+            // `convertColor: false`: the color may be a custom property value, the whitespace after `)` is kept
+            !!options.indent || !(arena.flags[token] & EnumAstNodeStatus.SourceText),
+        ) +
+        ")"
+    );
+}
+
 function renderToken(
     arena: AstArena,
     token: Token,
@@ -2828,6 +3206,15 @@ function renderToken(
     }
 
     options.minifyValues ??= options.minify;
+
+    // the skip modes: a token of the input is rendered as it is written, see EnumAstNodeStatus.SourceText
+    if (arena.flags[token] & EnumAstNodeStatus.SourceText) {
+        const text: string | null = sourceText(arena, token, options, cache, reducer, errors);
+
+        if (text !== null) {
+            return text;
+        }
+    }
 
     // without a reducer, the default reducer (see createReducer()) is used: it is created only when the rendering of
     // a child requires it with other options. the children rendered with the same options create their own
@@ -2954,6 +3341,21 @@ function renderToken(
         case EnumToken.ColorTokenType:
         case EnumToken.ImageFunctionTokenType: {
             const isColorToken: boolean = arena.dataTypes[token] === EnumToken.ColorTokenType;
+
+            // `convertColor: false`: a color of the input is rendered as it is written, see sourceText()
+            if (
+                isColorToken &&
+                options.hdrFallback == null &&
+                // the generic arguments of light-dark() are not colors: `light-dark(var(--a), var(--a))` is `var(--a)`
+                arena.colorType[token] !== ColorType.LIGHT_DARK &&
+                isWrittenFromSource(arena, token, options)
+            ) {
+                const text: string | null = sourceText(arena, token, options, cache, reducer, errors);
+
+                if (text !== null) {
+                    return text;
+                }
+            }
 
             // the converted copy of a declaration is rendered: its hdr colors are converted, see Features.LOWER_HDR_COLORS
             if (options.hdrFallback != null && isColorToken && isHdrColor(arena, token)) {
@@ -3775,7 +4177,12 @@ function renderToken(
                 return (
                     arena.resolveString(arena.stringValue[token]) +
                     "(" +
-                    renderTokenList(arena, slice, reducer ?? createReducer(arena, options, cache, errors)) +
+                    renderTokenList(
+                        arena,
+                        slice,
+                        reducer ?? createReducer(arena, options, cache, errors),
+                        !!options.indent,
+                    ) +
                     ")"
                 );
             }
@@ -3830,6 +4237,7 @@ function renderToken(
                         arena,
                         withoutUnitDenominator(arena, arena.tokens(token)),
                         reducer ?? createReducer(arena, options, cache, errors),
+                        !!options.indent,
                     ) +
                     ")"
                 );

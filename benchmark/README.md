@@ -103,6 +103,8 @@ npm run api -- --builds=ts,napi     # some builds
 `@tbela99/css-parser` (default settings, fast mode, white space mode with and without the css parsed), `yuku-css` and
 `@stacksjs/ts-css`. It prints the median time and the
 size of the result of each minifier, and writes `results/large-results.json` for the "Large" tab of the report.
+`yuku-css` is not run on the files larger than 16 MiB (`larger.css.txt`): its tokens pack their end offset in 24 bits,
+the offsets wrap past 16 MiB and the result is not valid. Its result is n/a.
 
 ```bash
 npm run large -- --files=my.css --files=other.css        # other css files

@@ -8,7 +8,7 @@
 import { EnumToken, EnumAstNodeStatus } from '../ast/types.js';
 import { getDeclarationSyntax } from '../parser/utils/declaration.js';
 import { lowercase } from '../parser/utils/text.js';
-import { parseText, validationOptions, sourceOf, match } from './utils.js';
+import { parseText, isDroppedNode, validationOptions, sourceOf, match } from './utils.js';
 
 // validate declarations, from strings or from the ids of an arena. see files/syntax.md
 /**
@@ -93,10 +93,13 @@ function matchDeclarationText(name, value, parent, strict) {
     }
     // the value is the end of the input, like the last declaration of a stylesheet: the end of the input closes its
     // open functions and the block. strict: the input is not patched, the block is closed
-    const { arena, ast, source, errors } = parseText(`${parent}{${name}:${value}${strict ? "}" : ""}`, true, strict);
-    // the value is one declaration value: the stylesheet is the rule (or the at-rule) and the declaration
+    const parsed = parseText(`${parent}{${name}:${value}${strict ? "}" : ""}`, true, strict);
+    const { arena, ast, source, errors } = parsed;
+    // the value is one declaration value: the stylesheet is the rule (or the at-rule) and the declaration. the parser
+    // drops the declaration that is not valid in strict mode
     const rule = arena.firstChild[ast];
-    const declaration = rule === 0 ? 0 : arena.firstChild[rule];
+    const first = rule === 0 ? 0 : arena.firstChild[rule];
+    const declaration = strict && first !== 0 && isDroppedNode(parsed, first) ? 0 : first;
     // strict: the malformed input is dropped by the parser, the declaration does not match
     if (strict && errors.length > 0) {
         return {

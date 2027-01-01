@@ -13,7 +13,8 @@ import { getParsedSyntax, userSyntaxCount, userSyntax, syntaxKey, userTypeSyntax
 import { EnumToken, ColorType } from '../ast/types.js';
 import { ValidationTokenEnum, ValidationSyntaxGroupEnum, MediaFeatureType } from './parser/typedef.js';
 import { isFunctionDefType, isFunctionType, funcLike, isImageConstant, tokensfuncDefMap, isWildCardType, mFLT, mFGT } from '../syntax/constants.js';
-import { isIdent, isValidColor, findUnknownUnit } from '../syntax/syntax.js';
+import { isIdent, isValidColor, getColorStatus, findUnknownUnit } from '../syntax/syntax.js';
+import { ColorStatus } from '../syntax/color/utils/validate.js';
 import { parseNth } from '../parser/utils/nth.js';
 import { equalsIgnoreCase, lowercase } from '../parser/utils/text.js';
 import { parseTokens } from '../parser/parse.js';
@@ -1144,9 +1145,16 @@ let encodingLength = 0;
  */
 let encodingHash = 0;
 /**
- * true if the encoded value contains a token the compiled matchers do not handle (var(), a custom function call, ...): the interpreter validates the value, see {@link compiledVerdict}
+ * true if the encoded value contains a token the compiled matchers do not handle (a bad token): the interpreter
+ * validates the value, see {@link compiledVerdict}
  */
 let encodingBail = false;
+/**
+ * true if the encoded value contains a substitution function (var(), env(), attr(), a custom function call, ...): the
+ * compiled matchers match it as one value (see `substitute()` in ./compiled/runtime.ts), its trace is built by
+ * traceValid()
+ */
+let encodingSubstitution = false;
 /**
  * append a value to the encoding and update its hash
  * @param value
@@ -1171,8 +1179,10 @@ function encodeToken(arena, token) {
     const typ = arena.dataTypes[token];
     if (isWildCardType(typ) ||
         typ === EnumToken.CustomFunctionTokenType ||
-        typ === EnumToken.CustomFunctionTokenDefType ||
-        typ === EnumToken.BadCdoTokenType ||
+        typ === EnumToken.CustomFunctionTokenDefType) {
+        encodingSubstitution = true;
+    }
+    else if (typ === EnumToken.BadCdoTokenType ||
         typ === EnumToken.BadCommentTokenType ||
         typ === EnumToken.BadStringTokenType) {
         encodingBail = true;
@@ -1455,13 +1465,14 @@ function matchDefinition(arena, syntaxes, tokens, options) {
     encodingLength = 0;
     encodingHash = 0x811c9dc5;
     encodingBail = false;
+    encodingSubstitution = false;
     for (let i = 0; i < tokens.length; i++) {
         encodeToken(arena, tokens[i]);
     }
     const cached = findValidation(arena, syntaxes);
     const tracing = options.traceValidation === true;
     // a substitution function (var(), env(), ...) is validated by the interpreter: the compiled matcher traces it
-    const substituted = encodingBail;
+    const substituted = encodingSubstitution || encodingBail;
     // the trace is captured once per value: it is shared by the values that have the same encoding (the same tokens),
     // see the validation cache. a valid value is traced (see traceValid())
     if (tracing && cached != null && cached.valid) {
@@ -1547,6 +1558,7 @@ function isValidDeclarationValue(arena, syntaxes, declaration, options) {
     encodingLength = 0;
     encodingHash = 0x811c9dc5;
     encodingBail = false;
+    encodingSubstitution = false;
     for (let token = arena.firstToken[declaration]; token !== 0; token = arena.nextSibling[token]) {
         encodeToken(arena, token);
     }
@@ -1963,6 +1975,104 @@ function selectorFunctionSyntax(arena, token) {
     // the arena is not kept after the parse: the previous arena is restored (a nested call)
     syntaxArena = previousSyntaxArena;
     return syntax;
+}
+/**
+ * true if the arguments of a substitution function are valid, like matchSyntax() validates them before it matches the
+ * function as a wildcard:
+ * - a function whose arguments are its children: the arguments of `var()` and `attr()` match their syntax (`var(x)` is
+ *   not valid), the arguments of `env()`, `if()` and the custom function calls are not validated
+ * - a function whose arguments follow it (`WildCardFunctionTokenDefType`, `AttrFunctionTokenDefType`): its arguments
+ *   match its syntax, the arguments of a custom function call are not validated
+ *
+ * the encoding of the value being validated is kept (see {@link compiledVerdict})
+ * @param arena
+ * @param token the substitution function
+ * @param args the arguments that follow the function, without its closing parenthesis. null when they are its children
+ * @param options
+ *
+ * @internal
+ */
+function isValidSubstitution(arena, token, args, options) {
+    const type = arena.dataTypes[token];
+    if (args === null
+        ? !((type === EnumToken.WildCardFunctionTokenType &&
+            arena.resolveString(arena.stringValue[token]) === "var") ||
+            type === EnumToken.AttrFunctionTokenType)
+        : type !== EnumToken.WildCardFunctionTokenDefType && type !== EnumToken.AttrFunctionTokenDefType) {
+        return true;
+    }
+    if (isCommonVar(arena, token, args)) {
+        return true;
+    }
+    return matchSubstitutionArguments(arena, token, args, options);
+}
+/**
+ * true if a `var()` has the arguments of most values: a custom property name, then nothing or a comma and a fallback
+ * (`var(--a)`, `var(--a, 1px)`). the fallback is a `<declaration-value>?`: it matches any token, the bad tokens excepted
+ * @param arena
+ * @param token
+ * @param args see {@link isValidSubstitution}
+ */
+function isCommonVar(arena, token, args) {
+    if ((arena.dataTypes[token] !== EnumToken.WildCardFunctionTokenType &&
+        arena.dataTypes[token] !== EnumToken.WildCardFunctionTokenDefType) ||
+        arena.resolveString(arena.stringValue[token]) !== "var") {
+        return false;
+    }
+    const tokens = args ?? arena.tokens(token);
+    // the position of the significant token: 0 the name, 1 the comma
+    let position = 0;
+    for (let i = 0; i < tokens.length; i++) {
+        const type = arena.dataTypes[tokens[i]];
+        if (type === EnumToken.WhitespaceTokenType || type === EnumToken.CommentTokenType) {
+            continue;
+        }
+        if (position === 0) {
+            if (type !== EnumToken.DashedIdenTokenType) {
+                return false;
+            }
+        }
+        else if (position === 1) {
+            if (type !== EnumToken.CommaTokenType) {
+                return false;
+            }
+        }
+        else if (type === EnumToken.BadStringTokenType ||
+            type === EnumToken.BadCommentTokenType ||
+            type === EnumToken.BadCdoTokenType ||
+            type === EnumToken.BadUrlTokenType ||
+            type === EnumToken.ImportantTokenType) {
+            return false;
+        }
+        position++;
+    }
+    return position > 0;
+}
+/**
+ * validate the arguments of a substitution function with the interpreter, see {@link isValidSubstitution}
+ * @param arena
+ * @param token
+ * @param args
+ * @param options
+ */
+function matchSubstitutionArguments(arena, token, args, options) {
+    const length = encodingLength;
+    const hash = encodingHash;
+    const bail = encodingBail;
+    const substitution = encodingSubstitution;
+    const saved = encoding.slice(0, length);
+    try {
+        const result = matchSyntax(arena, functionSyntax(arena, token)?.[0]?.chi, createValidationContext(arena, args ?? arena.tokens(token)), options);
+        // the arguments that follow the function are not required to be all matched, see matchSyntax()
+        return result.success && (args !== null || result.context.done());
+    }
+    finally {
+        encoding.set(saved);
+        encodingLength = length;
+        encodingHash = hash;
+        encodingBail = bail;
+        encodingSubstitution = substitution;
+    }
 }
 /**
  * the wildcard functions being matched with a syntax, see {@link matchWildCardFunction}
@@ -3264,8 +3374,14 @@ function matchType(arena, property, context, options) {
                 if (isFunctionDefType((token == null ? null : arena.dataTypes[token]))) {
                     const range = context.peekRange();
                     const newRange = range.map((t) => arena.clone(t, true));
-                    parseTokens(arena, newRange, { parseColor: true, source: options.source ?? undefined }, errors);
-                    success = newRange.length === 1 && isValidColor(arena, newRange[0], errors);
+                    // `parseColor: false`: the color is not parsed, the arguments of the token stream are checked
+                    const parseColor = options.parseColor !== false;
+                    parseTokens(arena, newRange, { parseColor, source: options.source ?? undefined }, errors);
+                    success =
+                        newRange.length === 1 &&
+                            (parseColor
+                                ? isValidColor(arena, newRange[0], errors)
+                                : getColorStatus(arena, newRange[0], errors, true) >= ColorStatus.Valid);
                     if (success) {
                         context.update(range.at(-1));
                         return {
@@ -3633,4 +3749,4 @@ function matchRepeatableSyntax(arena, syntax, context, options) {
     };
 }
 
-export { ValidationTokenContext, createValidationContext, funcTypes, getMFInfo, isCssWideKeyword, isMFValue, isValidDeclarationValue, matchAllSyntaxes, matchDeclarationSyntax, matchOccurenceSyntax, matchProperty, matchSelectorSyntax, matchSimpleSelector, resetKeywordValues, selectorFunctionSyntax, takeValidationTrace, trimArray, validationCache, withoutCommaWhitespace };
+export { ValidationTokenContext, createValidationContext, funcTypes, getMFInfo, isCssWideKeyword, isMFValue, isValidDeclarationValue, isValidSubstitution, matchAllSyntaxes, matchDeclarationSyntax, matchOccurenceSyntax, matchProperty, matchSelectorSyntax, matchSimpleSelector, resetKeywordValues, selectorFunctionSyntax, takeValidationTrace, trimArray, validationCache, withoutCommaWhitespace };

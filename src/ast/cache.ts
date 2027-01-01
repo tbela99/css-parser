@@ -522,6 +522,11 @@ export class ArenaMemos {
      * minified transform values: holds node ids, see {@link TransformMemo}
      */
     transforms: TransformMemo | null = null;
+    /**
+     * the declarations parsed by `parseDeclarations()`, by string and parse settings: the template nodes, detached,
+     * that the calls clone. holds node ids
+     */
+    parsedDeclarations: Map<string, number[]> | null = null;
 
     /**
      * @param strings the string ids the memos are valid for
@@ -546,6 +551,7 @@ export class ArenaMemos {
             // the node ids are no longer valid
             memos.declarations = null;
             memos.transforms = null;
+            memos.parsedDeclarations = null;
             memos.nodes = arena.nodeEpoch;
         }
 

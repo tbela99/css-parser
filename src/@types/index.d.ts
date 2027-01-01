@@ -1118,8 +1118,8 @@ export declare interface RenderOptions {
     /**
      * The features applied when the ast is rendered, see {@link Features}: the nested rules are expanded with
      * {@link Features.EXPAND_NESTING_RULES}, the empty nodes are removed with {@link Features.REMOVE_EMPTY_RULES}. the other
-     * features are applied by the parser. the default is {@link Features.DEFAULT}, without {@link Features.REMOVE_EMPTY_RULES}
-     * when the output is not minified (`minify: false`). with {@link Features.LOWER_HDR_COLORS}, a converted copy of each
+     * features are applied by the parser. the default is {@link Features.DEFAULT}: the empty nodes are removed in all
+     * the modes (`minify: false`). with {@link Features.LOWER_HDR_COLORS}, a converted copy of each
      * declaration that contains an hdr color is rendered before it
      */
     features?: Features;

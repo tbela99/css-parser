@@ -8,24 +8,43 @@ category: Guides
 # CSS parser architecture
 
 The library works in two steps: it **parses** the CSS into a tree (the AST), then **renders** the tree back into CSS.
-`transform()` runs both steps, `parse()` and `render()` run each step on its own.
+`transform()` runs both steps, `parse()` and `render()` run each step on its own. The parse transforms the tree too:
+the mixins, the nesting, the visitors, the minifier and the CSS modules run before `parse()` returns. The walkers
+read and change the tree after the parse, the syntax matcher validates the nodes during the parse or on request.
 
 ```mermaid
 flowchart TB
-    Input(["CSS"]) --> Parse["Parse"]
+    Input(["CSS"]) --> Tokenizer
 
-    subgraph Transform["Transform the tree"]
+    subgraph Parse["Parse"]
         direction TB
-        Mixins["Mixins"] --> Nesting["Nesting"]
-        Nesting --> Visitors["Plugins"]
+        Tokenizer["Tokenizer"] --> Parser["Parser<br/>parse modes"]
+        Parser --> Mixins["Mixins"]
+        Mixins --> Nesting["Nesting"]
+        Nesting --> Visitors["Visitors<br/>plugins"]
         Visitors --> Minify["Minify"]
         Minify --> Modules["CSS modules"]
     end
 
-    Parse --> Transform
-    Transform --> Render["Render<br/>HDR color fallbacks"]
+    subgraph Validate["user syntax validation : validateSyntax()"]
+        direction TB
+        SubParsers["Sub-parsers<br/>raw nodes, strings"] --> Matcher["Syntax matcher<br/>user syntaxes"]
+    end
+
+    Parser -. "validates" .-> Matcher
+    Visitors <-. "validateSyntax()" .-> SubParsers
+
+    Modules --> Tree[("Tree<br/>arena")]
+    Tree --> Walkers["Walkers<br/>walk(), walkValues(), find()"]
+    Walkers <-. "validateSyntax()" .-> SubParsers
+    Walkers --> Render["Render<br/>HDR color fallbacks"]
     Render --> Output(["CSS"])
     Render --> SourceMap(["Source map"])
+
+    classDef user fill:#fff1d6,stroke:#d9822b,stroke-width:2px,color:#5c3200
+    class SubParsers,Matcher user
+    style Validate fill:#fffaf0,stroke:#d9822b,stroke-width:2px,color:#5c3200
+    linkStyle 7,9,12 stroke:#d9822b,stroke-width:2px,color:#5c3200
 ```
 
 ## Parse
@@ -44,6 +63,10 @@ it always produces a tree. What is invalid is dropped and reported in `errors`, 
 
 With `resolveImport`, the stylesheets of the `@import` rules are loaded and included in the tree.
 
+The `mode` option chooses what is parsed (see [Parsing modes](./performance.md#parsing-modes)). `ParseMode.WHITE_SPACE` scans the CSS without
+the tokenizer: the values, the selectors and the preludes are raw nodes, their whitespace trimmed.
+`ParseMode.PARSE_VALUES` and `ParseMode.PARSE_PRELUDES_AND_SELECTORS` tokenize only these parts, without validation.
+
 ## Transform the tree
 
 Once the tree is built, these steps run in this order. Most of them are enabled by a flag of the `features` option.
@@ -57,7 +80,7 @@ REMOVE_CHARSET | REMOVE_DUPLICATE_DECLARATIONS`.
    nested in the rule it is applied to.
 2. **Nesting** (`Features.EXPAND_NESTING_RULES`): the nested rules are turned into flat rules. The `module` option
    turns this flag on.
-3. **Plugins** (`visitor`): your [plugins](./plugins.md) read and change the tree
+3. **Visitors** (`visitor`): your [plugins](./plugins.md) read and change the nodes during the parse. See [Walkers](#walkers) to read the tree after the parse
 4. **Minification** (`minify`, on by default): the rules, the declarations and the values are made shorter, and the
    selectors are optimized (`Features.OPTIMIZE_SELECTORS`, on by default), see [Minification](./minification.md). The minifier has seven features. Mixins already ran at step 1, so it runs the
    six others on each node, in this order:
@@ -79,6 +102,27 @@ the minifier on a tree yourself, it runs each of the seven features whose flag i
 To add a flag to the defaults, use `features: Features.DEFAULT | Features.INLINE_CSS_VARIABLES`. To remove one, use
 `features: Features.DEFAULT & ~Features.COMPUTE_SHORTHAND`. `Features.ALL` turns every flag on but
 `Features.LOWER_HDR_COLORS` and `Features.KEEP_MIXINS`.
+
+## Syntax matcher
+
+The [syntax matcher](./syntax.md) matches the values, the selectors and the at-rule preludes against the W3C CSS
+syntaxes. The parser calls it to validate the nodes (see [Validation](./validation.md)), and it is also available on its
+own: `matchSyntax()`, `isType()`, `matchDeclaration()`, `matchSelector()` and `matchAtRule()` match a string or the
+tokens of a node. A string is tokenized and parsed by the sub-parsers (the declaration, the selector and the at-rule
+prelude parsers), not by the parser. `addUserSyntax()` and `defineMediaFeature()` extend the syntaxes and the media features at runtime.
+`validateSyntax(arena, id)` validates a node on request, from a visitor or a walker. A raw node of a skip mode is
+parsed first by the sub-parsers (the declaration, the selector or the at-rule prelude parser, not the parser: no
+visitor runs), then matched, and the call returns to the visitor or the walker with the tokens of the node: this is how
+they parse only the nodes they need (see
+[Parsing the raw nodes on demand](./syntax.md#parsing-the-raw-nodes-on-demand)). In a visitor, the tokens are visited
+next, like the tokens of a parsed value.
+
+## Walkers
+
+The walkers read and change the tree after the parse (see [Ast Traversal](./ast.md#ast-traversal)):
+`arena.walk()` traverses the nodes, `arena.walkValues()` the tokens of the values, `arena.find()`, `arena.findAll()`
+and `arena.findLast()` search them. A filter skips a node or its children. Unlike the visitors, which run during the
+parse, the walkers run when you call them, as many times as you need, before the tree is rendered.
 
 ## Render
 

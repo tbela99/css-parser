@@ -94,11 +94,17 @@ export function resolveFeatures(
  * the flags of {@link ParseMode}: a mode with another bit is not valid
  */
 const parseModeFlags: number =
-    ParseMode.WHITE_SPACE | ParseMode.FAST | ParseMode.DEFAULT | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS;
+    ParseMode.WHITE_SPACE |
+    ParseMode.FAST |
+    ParseMode.DEFAULT |
+    ParseMode.PARSE_VALUES |
+    ParseMode.PARSE_PRELUDES_AND_SELECTORS |
+    ParseMode.PARSE_CUSTOM_PROPERTIES;
 
 /**
  * the settings of the skip modes (see {@link ParseMode.WHITE_SPACE}): the css is not validated nor minified, the colors
- * are not parsed unless they are converted (see {@link applySkipModeOptions}). they replace the options
+ * are not parsed unless they are converted (see {@link applySkipModeOptions}). they replace the options, except an
+ * explicit `validation: true`
  */
 export const skipModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
     minify: false,
@@ -108,12 +114,14 @@ export const skipModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
     parseColor: false,
     resolveImport: false,
     mergeRules: MergeRulesEnum.None,
-    features: Features.NONE,
+    // the empty nodes are removed in all the modes: it is cheap
+    features: Features.REMOVE_EMPTY_RULES,
 });
 
 /**
  * apply the settings of the skip modes (see {@link skipModeOptions}). the colors are converted on request
- * (`convertColor`): the colors of the parsed values are parsed, the raw nodes are rendered as they are written
+ * (`convertColor`): the colors of the parsed values are parsed, the raw nodes are rendered as they are written. an
+ * explicit `validation: true` is kept
  * @param options
  *
  * @internal
@@ -121,7 +129,10 @@ export const skipModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
 export function applySkipModeOptions(options: Omit<ParserSyncOptions, "visitor"> & Pick<RenderOptions, "convertColor">): void {
     const convertColor: boolean | ColorType = options.convertColor ?? false;
 
-    Object.assign(options, skipModeOptions, { convertColor, parseColor: convertColor !== false });
+    // an explicit `validation: true` wins: the css is parsed and validated, see skipFlags()
+    const validation: boolean = options.validation === true;
+
+    Object.assign(options, skipModeOptions, { convertColor, parseColor: convertColor !== false, validation });
 }
 
 /**
@@ -152,7 +163,11 @@ export function parseMode(options: Pick<ParserSyncOptions, "mode" | "fastMode"> 
 
         // the parse flags apply to the skip modes only
         return mode & ParseMode.WHITE_SPACE
-            ? mode & (ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_PRELUDES_AND_SELECTORS)
+            ? mode &
+                  (ParseMode.WHITE_SPACE |
+                      ParseMode.PARSE_VALUES |
+                      ParseMode.PARSE_PRELUDES_AND_SELECTORS |
+                      ParseMode.PARSE_CUSTOM_PROPERTIES)
             : ParseMode.DEFAULT;
     }
 

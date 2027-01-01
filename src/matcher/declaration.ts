@@ -7,7 +7,7 @@ import { getDeclarationSyntax } from "../parser/utils/declaration.ts";
 import { lowercase } from "../parser/utils/text.ts";
 import type { ValidationToken } from "../validation/parser/types.d.ts";
 import type { DeclarationMatchResult } from "./type.ts";
-import { match, parseText, sourceOf, validationOptions } from "./utils.ts";
+import { isDroppedNode, match, parseText, sourceOf, validationOptions } from "./utils.ts";
 
 /**
  * the state of a declaration that is not valid
@@ -173,11 +173,14 @@ function matchDeclarationText(name: string, value: string, parent: string, stric
 
     // the value is the end of the input, like the last declaration of a stylesheet: the end of the input closes its
     // open functions and the block. strict: the input is not patched, the block is closed
-    const { arena, ast, source, errors } = parseText(`${parent}{${name}:${value}${strict ? "}" : ""}`, true, strict);
+    const parsed = parseText(`${parent}{${name}:${value}${strict ? "}" : ""}`, true, strict);
+    const { arena, ast, source, errors } = parsed;
 
-    // the value is one declaration value: the stylesheet is the rule (or the at-rule) and the declaration
+    // the value is one declaration value: the stylesheet is the rule (or the at-rule) and the declaration. the parser
+    // drops the declaration that is not valid in strict mode
     const rule: number = arena.firstChild[ast];
-    const declaration: number = rule === 0 ? 0 : arena.firstChild[rule];
+    const first: number = rule === 0 ? 0 : arena.firstChild[rule];
+    const declaration: number = strict && first !== 0 && isDroppedNode(parsed, first) ? 0 : first;
 
     // strict: the malformed input is dropped by the parser, the declaration does not match
     if (strict && errors.length > 0) {

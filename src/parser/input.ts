@@ -356,7 +356,39 @@ export class Utf8Text {
  *   the positions of the tokens are utf-16 positions, like the positions in a string
  * @param input
  */
+/**
+ * the largest number of code units of a css: the offsets of the locations and of the interned strings are 32 bits
+ * integers (signed in the string table). a longer css is rejected, the offsets would wrap silently
+ */
+export const MAX_INPUT_LENGTH: number = 0x7fffffff;
+
+/**
+ * reject a css whose length does not fit in the offsets, see {@link MAX_INPUT_LENGTH}
+ * @param length the number of code units of the css
+ * @throws RangeError when the css is longer than {@link MAX_INPUT_LENGTH}
+ */
+export function checkInputLength(length: number): void {
+    if (length > MAX_INPUT_LENGTH) {
+        throw new RangeError(`the css is too large: ${length} code units, the limit is ${MAX_INPUT_LENGTH}`);
+    }
+}
+
+/**
+ * see {@link convertToCodeUnits}: the length of the result is checked, see {@link checkInputLength}
+ * @param input
+ */
 export function toCodeUnits(input: CssInput | null | undefined): CssCodeUnits {
+    const result: CssCodeUnits = convertToCodeUnits(input);
+
+    checkInputLength(result.codes.length);
+    return result;
+}
+
+/**
+ * the code units of a css, see {@link toCodeUnits}
+ * @param input
+ */
+function convertToCodeUnits(input: CssInput | null | undefined): CssCodeUnits {
     if (input == null || input === "") {
         return { codes: empty, utf8: null };
     }

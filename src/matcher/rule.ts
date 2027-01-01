@@ -8,7 +8,7 @@ import { getSyntaxRule } from "../validation/config.ts";
 import type { ValidationSyntaxRule } from "../validation/config.ts";
 import { ValidationSyntaxGroupEnum } from "../validation/parser/typedef.ts";
 import type { AtRuleMatchResult, MatchResult, RuleMatchResult } from "./type.ts";
-import { parseText } from "./utils.ts";
+import { isDroppedNode, parseText } from "./utils.ts";
 
 /**
  * the states of a rule or an at-rule that is not valid. an unknown pseudo-class or at-rule is preserved by the parser:
@@ -82,23 +82,24 @@ export function matchNode(
     depth: number = 0,
     strict: boolean = false,
 ): MatchResult & { node: AstNode | null } {
-    // a statement dropped at the depth of the node, or above: the text is more than the node (`a {} b`)
+    const parsed = parseText(css, false, strict);
+    const { arena, ast, errors, invalidNodes } = parsed;
+    // a statement that is not valid at the depth of the node, or above: the text is more than the node (`a {} b`)
     let dropped: boolean = false;
-    const { arena, ast, errors } = parseText(css, false, strict, {
-        invalid(arena: AstArena, node: AstNode): null {
-            let level: number = 0;
 
-            for (let parent: number = arena.parents[node]; parent !== 0; parent = arena.parents[parent]) {
-                level++;
-            }
+    for (const invalid of invalidNodes) {
+        let level: number = 0;
 
-            if (level <= depth + 1) {
-                dropped = true;
-            }
+        for (let parent: number = arena.parents[invalid]; parent !== 0; parent = arena.parents[parent]) {
+            level++;
+        }
 
-            return null;
-        },
-    });
+        if (level <= depth + 1) {
+            dropped = true;
+            break;
+        }
+    }
+
     let node: number = arena.firstChild[ast];
 
     for (let i = 0; i < depth && node !== 0; i++) {
@@ -113,7 +114,8 @@ export function matchNode(
             arena,
             tokens: [],
             trace: null,
-            node: node !== 0 && types.includes(arena.dataTypes[node]) ? node : null,
+            // the parser drops the node that is not valid
+            node: node !== 0 && types.includes(arena.dataTypes[node]) && !isDroppedNode(parsed, node) ? node : null,
         };
     }
 

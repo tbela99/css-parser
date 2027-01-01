@@ -256,7 +256,7 @@ class FunctionRegistry {
         try {
             for (const parameter of definition.parameters) {
                 const value = resolve(arena, values.get(parameter.name), descendant);
-                if (value === null || !matchesType(arena, parameter.syntax, value)) {
+                if (value === null || !matchesType(arena, parameter.syntax, value, this.options)) {
                     return undefined;
                 }
             }
@@ -266,7 +266,7 @@ class FunctionRegistry {
             }
             const result = substitute(arena, definition.result, scope, descendant);
             // an invalid result or a result that does not match the return type: the call is left as is
-            if (result === null || !matchesType(arena, definition.returns, result)) {
+            if (result === null || !matchesType(arena, definition.returns, result, this.options)) {
                 return undefined;
             }
             return result;

@@ -64,9 +64,15 @@
         EnumAstNodeStatus[EnumAstNodeStatus["Raw"] = 1024] = "Raw";
         /* node flags stored in the arena `flags` column next to the validation state */
         /**
+         * a token of the input parsed in a skip mode (see {@link ParseMode.WHITE_SPACE}), or a color parsed with
+         * `parseColor: false`: it is rendered as it is written, from the text of its source. the setters of the arena (`setValue()`, `setNameString()`, `resetToken()`, ...)
+         * clear it: the token is then rendered from its value. a value written directly in a column is not detected
+         */
+        EnumAstNodeStatus[EnumAstNodeStatus["SourceText"] = 32768] = "SourceText";
+        /**
          * mask of the validation state bits
          */
-        EnumAstNodeStatus[EnumAstNodeStatus["StateMask"] = 65535] = "StateMask";
+        EnumAstNodeStatus[EnumAstNodeStatus["StateMask"] = 32767] = "StateMask";
         /**
          * the node has a children list (stylesheet, rule, at-rule with a block)
          */
@@ -1145,8 +1151,8 @@
     (function (ParseMode) {
         /**
          * the declaration values are not parsed: a value is the text of its source without the whitespace and the comments
-         * that are not significant (a node with {@link EnumAstNodeStatus.Raw}). they are parsed when a visitor reads them
-         * or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
+         * that are not significant (a node with {@link EnumAstNodeStatus.Raw} and {@link EnumAstNodeStatus.Unvalidated}).
+         * they are parsed with {@link ParseMode.PARSE_VALUES} or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
          * `convertColor` are `false`
          */
         ParseMode[ParseMode["SKIP_VALUES"] = 1] = "SKIP_VALUES";
@@ -1176,7 +1182,10 @@
         ParseMode[ParseMode["DEFAULT"] = 8] = "DEFAULT";
         /**
          * the values are parsed in a skip mode ({@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES}): the css is
-         * still not validated nor minified. no effect without a skip mode
+         * scanned like {@link ParseMode.WHITE_SPACE}, the declarations are tokenized from their source and parsed. the css is
+         * still not validated nor minified, the declarations have {@link EnumAstNodeStatus.Unvalidated}. no effect without
+         * a skip mode. the values of the custom properties are not parsed, like css-tree: they are raw nodes, see
+         * {@link ParseMode.PARSE_CUSTOM_PROPERTIES}
          *
          * ```ts
          * // the values are parsed, the selectors and the preludes are not
@@ -1186,10 +1195,25 @@
         ParseMode[ParseMode["PARSE_VALUES"] = 16] = "PARSE_VALUES";
         /**
          * the at-rule preludes and the selectors are parsed in a skip mode ({@link ParseMode.WHITE_SPACE},
-         * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the css is still not validated nor minified. no effect without a
-         * skip mode. with {@link ParseMode.PARSE_VALUES}, the css is fully parsed
+         * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the css is scanned like {@link ParseMode.WHITE_SPACE}, the rules and
+         * the at-rules are tokenized from their source and parsed. the css is still not validated nor minified, the rules
+         * and the at-rules have {@link EnumAstNodeStatus.Unvalidated}. no effect without a skip mode. with
+         * {@link ParseMode.PARSE_VALUES}, the css is fully parsed
          */
         ParseMode[ParseMode["PARSE_PRELUDES_AND_SELECTORS"] = 32] = "PARSE_PRELUDES_AND_SELECTORS";
+        /**
+         * the values of the custom properties are parsed with {@link ParseMode.PARSE_VALUES}: without it, they are raw
+         * nodes (see {@link EnumAstNodeStatus.Raw}), like the values of a skip mode. no effect without
+         * {@link ParseMode.PARSE_VALUES}
+         *
+         * ```ts
+         * // the values are parsed, the custom properties included
+         * const result = transformSync(css, {
+         *     mode: ParseMode.WHITE_SPACE | ParseMode.PARSE_VALUES | ParseMode.PARSE_CUSTOM_PROPERTIES,
+         * });
+         * ```
+         */
+        ParseMode[ParseMode["PARSE_CUSTOM_PROPERTIES"] = 64] = "PARSE_CUSTOM_PROPERTIES";
     })(exports.ParseMode || (exports.ParseMode = {}));
     /**
      * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern
@@ -1288,8 +1312,8 @@
         Features[Features["REMOVE_EMPTY"] = 2048] = "REMOVE_EMPTY";
         // declared after its alias: the name of the value (`Features[2048]`) is `REMOVE_EMPTY_RULES`
         /**
-         * remove the empty rules and at-rules. set by default. {@link render} clears it when its `features` option is not set
-         * and the output is not minified (`minify: false`). replaces the deprecated option `removeEmpty`
+         * remove the empty rules and at-rules. set by default, in all the modes (see {@link ParseMode}): it is cheap.
+         * replaces the deprecated option `removeEmpty`
          */
         Features[Features["REMOVE_EMPTY_RULES"] = 2048] = "REMOVE_EMPTY_RULES";
         /**
@@ -10755,6 +10779,151 @@
             tb = arena.nextSibling[tb];
         }
         return ta === tb;
+    }
+
+    /**
+     * Hashing and comparison of strings and of ranges of code units, without creating strings.
+     *
+     * The tokenizer reads the code units of the css source (see `toCodeUnits()`): the values of the tokens are ranges of
+     * the code units. The tables of the tokenizer and the string table of the arena are keyed by the hash of the code units:
+     * a string and a range of code units with the same content have the same hash. When the hashes are equal, the code
+     * units are compared: the hash is 30 bits, different strings may have the same hash.
+     *
+     * @module
+     * @internal
+     */
+    /**
+     * FNV-1a offset basis
+     */
+    const FNV_OFFSET = 0x811c9dc5 | 0;
+    /**
+     * FNV-1a prime
+     */
+    const FNV_PRIME = 0x01000193;
+    /**
+     * the hashes are 30 bits integers: small integers are not boxed
+     */
+    const HASH_MASK = 0x3fffffff;
+    /**
+     * KELVIN SIGN: the only code unit, other than the ascii uppercase letters, lowercased to an ascii letter by
+     * `toLowerCase()` (`k`)
+     */
+    const KELVIN_SIGN = 0x212a;
+    /**
+     * hash of a string (case sensitive). same value as {@link hashRange} for the same code units
+     * @param str
+     */
+    function hashString(str) {
+        let hash = FNV_OFFSET;
+        for (let i = 0; i < str.length; i++) {
+            hash = Math.imul(hash ^ str.charCodeAt(i), FNV_PRIME);
+        }
+        return hash & HASH_MASK;
+    }
+    /**
+     * hash of a range of code units (case sensitive). same value as {@link hashString} for the same code units
+     * @param codes
+     * @param start
+     * @param end
+     */
+    function hashRange(codes, start, end) {
+        let hash = FNV_OFFSET;
+        for (let i = start; i < end; i++) {
+            hash = Math.imul(hash ^ codes[i], FNV_PRIME);
+        }
+        return hash & HASH_MASK;
+    }
+    /**
+     * lowercase ascii code of a code unit, like `toLowerCase()` for the keys of the tokenizer tables: the ascii uppercase
+     * letters and the kelvin sign are lowercased. -1 for the other non ascii code units: they do not match an ascii key
+     * @param code
+     */
+    function lowerAscii(code) {
+        if (code >= 0x41 && code <= 0x5a) {
+            return code + 32;
+        }
+        if (code > 0x7f) {
+            return code === KELVIN_SIGN ? 0x6b : -1;
+        }
+        return code;
+    }
+    /**
+     * hash of a range of code units, ignoring the case (see {@link lowerAscii}). -1 when the range contains a non ascii
+     * character that cannot match an ascii key
+     * @param codes
+     * @param start
+     * @param end
+     */
+    function hashRangeLower(codes, start, end) {
+        let hash = FNV_OFFSET;
+        for (let i = start; i < end; i++) {
+            const code = lowerAscii(codes[i]);
+            if (code === -1) {
+                return -1;
+            }
+            hash = Math.imul(hash ^ code, FNV_PRIME);
+        }
+        return hash & HASH_MASK;
+    }
+    /**
+     * decodes the long ascii ranges, see {@link fromCodes}
+     */
+    const asciiDecoder = new TextDecoder();
+    /**
+     * decodes the long utf-16 ranges, see {@link fromCodes}
+     */
+    const utf16Decoder = new TextDecoder("utf-16le");
+    /**
+     * the code units of a Uint16Array are stored in the platform byte order
+     */
+    const littleEndian$2 = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+    /**
+     * true if a range of bytes is ascii: a byte above 0x7f is not decoded as utf-8 by {@link fromCodes}
+     * @param bytes
+     * @param start
+     * @param end
+     */
+    function isAsciiRange(bytes, start, end) {
+        for (let i = start; i < end; i++) {
+            if (bytes[i] > 0x7f) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * code units of a short string, see {@link fromCodes}
+     */
+    const shortCodes = [];
+    /**
+     * string of a range of code units
+     * @param codes
+     * @param start
+     * @param end
+     */
+    function fromCodes(codes, start, end) {
+        const length = end - start;
+        // a short string: the code units are copied to an array, a subarray is slower to create
+        if (length <= 256) {
+            shortCodes.length = length;
+            for (let i = 0; i < length; i++) {
+                shortCodes[i] = codes[start + i];
+            }
+            return String.fromCharCode.apply(null, shortCodes);
+        }
+        // a long range: decoded natively. the bytes of a source that is not utf-8 are ascii, the utf-16 code units are in
+        // the platform byte order
+        if (length > 4096 && (codes instanceof Uint8Array ? isAsciiRange(codes, start, end) : littleEndian$2)) {
+            return (codes instanceof Uint8Array ? asciiDecoder : utf16Decoder).decode(codes.subarray(start, end));
+        }
+        let result = "";
+        // String.fromCharCode() with a limited number of arguments
+        while (start < end) {
+            const next = end - start > 4096 ? start + 4096 : end;
+            result += String.fromCharCode.apply(null, codes.subarray(start, next));
+            start = next;
+        }
+        return result;
     }
 
     var properties = {
@@ -23326,6 +23495,11 @@
          */
         transforms = null;
         /**
+         * the declarations parsed by `parseDeclarations()`, by string and parse settings: the template nodes, detached,
+         * that the calls clone. holds node ids
+         */
+        parsedDeclarations = null;
+        /**
          * @param strings the string ids the memos are valid for
          * @param nodes the node ids the memos are valid for
          */
@@ -23347,6 +23521,7 @@
                 // the node ids are no longer valid
                 memos.declarations = null;
                 memos.transforms = null;
+                memos.parsedDeclarations = null;
                 memos.nodes = arena.nodeEpoch;
             }
             return memos;
@@ -25432,6 +25607,762 @@
             userMediaFeatures.set(name, kept);
         }
         return definitions.length - kept.length;
+    }
+
+    /**
+     * the result of the validation of a color, see {@link getColorStatus}
+     * @internal
+     */
+    var ColorStatus;
+    (function (ColorStatus) {
+        /**
+         * the arguments of the color are invalid: the color is marked with the flag
+         * {@link EnumAstNodeStatus.ValidationFailed}, the declaration that contains it is invalid
+         */
+        ColorStatus[ColorStatus["Invalid"] = 0] = "Invalid";
+        /**
+         * the token is not a color
+         */
+        ColorStatus[ColorStatus["NotColor"] = 1] = "NotColor";
+        /**
+         * the color is valid, it cannot be converted: it contains a wildcard function (`var()`, `env()`, `if()`), or it is
+         * a relative color whose origin cannot be converted (`rgb(from currentcolor r g b)`)
+         */
+        ColorStatus[ColorStatus["Valid"] = 2] = "Valid";
+        /**
+         * the color is valid, it can be converted by {@link convertColor}
+         */
+        ColorStatus[ColorStatus["Convertible"] = 3] = "Convertible";
+    })(ColorStatus || (ColorStatus = {}));
+    /**
+     * the arguments of `rgb()` and `rgba()`
+     */
+    const rgbSyntax = { channels: 3, hue: -1, keywords: ["r", "g", "b"] };
+    /**
+     * the arguments of `hsl()` and `hsla()`
+     */
+    const hslSyntax = { channels: 3, hue: 0, keywords: ["h", "s", "l"] };
+    /**
+     * the arguments of `lab()` and `oklab()`
+     */
+    const labSyntax = { channels: 3, hue: -1, keywords: ["l", "a", "b"] };
+    /**
+     * the arguments of `lch()` and `oklch()`
+     */
+    const lchSyntax = { channels: 3, hue: 2, keywords: ["l", "c", "h"] };
+    /**
+     * the syntax of the color functions whose arguments are checked by {@link checkColorArguments}, by function name.
+     * `color()` depends on its color space, see {@link colorSyntax}
+     */
+    const colorSyntaxes = new Map([
+        ["rgb", rgbSyntax],
+        ["rgba", rgbSyntax],
+        ["hsl", hslSyntax],
+        ["hsla", hslSyntax],
+        ["hwb", { channels: 3, hue: 0, keywords: ["h", "w", "b"] }],
+        ["lab", labSyntax],
+        ["oklab", labSyntax],
+        ["lch", lchSyntax],
+        ["oklch", lchSyntax],
+        // device-cmyk() has no relative color syntax
+        ["device-cmyk", { channels: 4, hue: -1, keywords: [] }],
+        ["color", null],
+    ]);
+    /**
+     * the color functions that accept comma separated arguments: `rgb(255, 0, 0)`, `hsla(120, 50%, 50%, .5)`
+     */
+    const commaColorFunctions = new Set(["rgb", "rgba", "hsl", "hsla"]);
+    /**
+     * the color spaces of `color()`: the predefined rgb color spaces, the xyz color spaces and the color spaces the library
+     * supports (`lab`, `oklab`), see {@link colorFuncColorSpace}
+     */
+    const colorSpaces = new Set(colorFuncColorSpace);
+    /**
+     * true if the arguments of the color function are checked by {@link checkColorArguments}
+     * @param name the name of the color function, lowercase
+     */
+    function hasCheckedArguments(name) {
+        return colorSyntaxes.has(name);
+    }
+    /**
+     * true if the token is a function that may be substituted by any number of values: a wildcard function (`var()`,
+     * `env()`, `if()`, `attr()`) or a custom function call (`--fn()`). the number of arguments of a color that contains
+     * such a function is not known
+     * @param arena
+     * @param token
+     */
+    function isWildCard(arena, token) {
+        return isSubstitutionType(arena.dataTypes[token]);
+    }
+    /**
+     * true if the token, or a token it contains, is a function that may be substituted by any number of values, see
+     * {@link isWildCard}: `calc(var(--a) * 2)`
+     * @param arena
+     * @param token
+     */
+    function hasWildCard(arena, token) {
+        if (isSubstitutionType(arena.dataTypes[token])) {
+            return true;
+        }
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            if (hasWildCard(arena, child)) {
+                return true;
+            }
+        }
+        // the operands of a binary expression
+        for (let child = arena.firstChild[token]; child !== 0; child = arena.nextSibling[child]) {
+            if (hasWildCard(arena, child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * true if the token is a math function, or the result of a math function that is not fully computed
+     * @param type
+     */
+    function isMath(type) {
+        return (type === exports.EnumToken.MathFunctionTokenType ||
+            type === exports.EnumToken.BinaryExpressionTokenType ||
+            type === exports.EnumToken.FractionTokenType);
+    }
+    /**
+     * true if the token is a valid channel: a number, a percentage (an angle for a hue), `none`, a math function or a
+     * function that may be substituted by any value (see {@link isWildCard}). a channel of a relative color may be a channel
+     * keyword of its color space or `alpha`. the type of a math function is checked, see {@link mathType}
+     * @param arena
+     * @param token
+     * @param hue
+     * @param keywords the channel keywords, when the color is relative
+     */
+    function isChannel(arena, token, hue, keywords) {
+        const type = arena.dataTypes[token];
+        switch (type) {
+            case exports.EnumToken.NumberTokenType:
+                return true;
+            case exports.EnumToken.PercentageTokenType:
+                return !hue;
+            case exports.EnumToken.AngleTokenType:
+                return hue;
+            case exports.EnumToken.IdenTokenType: {
+                const value = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
+                return value === "none" || (keywords != null && (value === "alpha" || keywords.includes(value)));
+            }
+        }
+        if (isMath(type)) {
+            const result = mathType(arena, token, keywords);
+            // a hue is a number or an angle, the other channels a number or a percentage
+            return (result === MathType.Any ||
+                result === exports.EnumToken.NumberTokenType ||
+                result === (hue ? exports.EnumToken.AngleTokenType : exports.EnumToken.PercentageTokenType));
+        }
+        return isSubstitutionType(type);
+    }
+    /**
+     * the error of an invalid channel, see {@link isChannel}: a math function whose operands have incompatible types
+     * points to the operand
+     * @param arena
+     * @param token
+     * @param keywords the channel keywords, when the color is relative
+     */
+    function channelError(arena, token, keywords) {
+        if (isMath(arena.dataTypes[token])) {
+            const error = { node: 0 };
+            if (mathType(arena, token, keywords, error) === MathType.Invalid) {
+                return { message: "incompatible types in math function", node: leafOperand(arena, error.node) || token };
+            }
+        }
+        return { message: "invalid argument", node: token };
+    }
+    /**
+     * the type of a math expression that is not a token type, see {@link mathType}
+     */
+    var MathType;
+    (function (MathType) {
+        /**
+         * the operands have incompatible types: `min(h, 10deg)`, `calc(l + 10%)`
+         */
+        MathType[MathType["Invalid"] = -1] = "Invalid";
+        /**
+         * the type is not known: a substitution function (`var()`), an identifier that is not a channel keyword (the
+         * rounding strategy of `round()`)
+         */
+        MathType[MathType["Any"] = -2] = "Any";
+    })(MathType || (MathType = {}));
+    /**
+     * the math functions whose result is a number: the type of their arguments is checked, it does not propagate
+     */
+    const numberMathFunctions = new Set(["sin", "cos", "tan", "exp", "log", "pow", "sqrt", "sign"]);
+    /**
+     * the math functions whose result is an angle
+     */
+    const angleMathFunctions = new Set(["asin", "acos", "atan", "atan2"]);
+    /**
+     * the math constants, they are numbers
+     */
+    const mathConstants = new Set(["pi", "e", "infinity", "-infinity", "nan"]);
+    /**
+     * the type of a math expression (https://drafts.csswg.org/css-values-4/#calc-type-checking): the token type of its
+     * result (number, percentage, angle, length, ...), {@link MathType.Invalid} when the operands of an addition, a
+     * subtraction or a comparison function (`min()`, `max()`, `clamp()`, ...) have incompatible types, or
+     * {@link MathType.Any} when it is not known.
+     *
+     * the channel keywords of a relative color and `alpha` are numbers: `lch(from red l c min(h, 10deg))` and
+     * `lch(from red calc(l + 10%) c h)` are invalid, a percentage is not resolved against a number in a color
+     * @param arena
+     * @param token
+     * @param keywords the channel keywords, when the color is relative
+     * @param error receives the operand where the type becomes invalid: `10deg` in `min(h, 10deg)`
+     */
+    function mathType(arena, token, keywords, error = null) {
+        const type = arena.dataTypes[token];
+        switch (type) {
+            case exports.EnumToken.NumberTokenType:
+            case exports.EnumToken.PercentageTokenType:
+            case exports.EnumToken.LengthTokenType:
+            case exports.EnumToken.AngleTokenType:
+            case exports.EnumToken.TimeTokenType:
+            case exports.EnumToken.FrequencyTokenType:
+            case exports.EnumToken.ResolutionTokenType:
+            case exports.EnumToken.FlexTokenType:
+            case exports.EnumToken.DimensionTokenType:
+                return type;
+            case exports.EnumToken.IdenTokenType: {
+                let value = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
+                if (mathConstants.has(value)) {
+                    return exports.EnumToken.NumberTokenType;
+                }
+                // `calc(-h * 2)`
+                if (value.charAt(0) === "-" || value.charAt(0) === "+") {
+                    value = value.slice(1);
+                }
+                return keywords != null && (value === "alpha" || keywords.includes(value))
+                    ? exports.EnumToken.NumberTokenType
+                    : MathType.Any;
+            }
+            case exports.EnumToken.BinaryExpressionTokenType: {
+                const right = arena.fieldTokens(token, exports.TokenField.R);
+                return invalidOperand(error, firstOperand(arena, right), combineMathTypes(arena.numericValue[token], mathListType(arena, arena.fieldTokens(token, exports.TokenField.L), keywords, error), mathListType(arena, right, keywords, error)));
+            }
+            case exports.EnumToken.FractionTokenType:
+                return invalidOperand(error, arena.lastChild[token], combineMathTypes(exports.EnumToken.Div, mathType(arena, arena.firstChild[token], keywords, error), mathType(arena, arena.lastChild[token], keywords, error)));
+            case exports.EnumToken.UnaryExpressionTokenType:
+                return arena.firstChild[token] === 0
+                    ? MathType.Any
+                    : mathType(arena, arena.firstChild[token], keywords, error);
+            case exports.EnumToken.ParensTokenType:
+                return mathListType(arena, arena.tokens(token), keywords, error);
+            case exports.EnumToken.MathFunctionTokenType:
+                return mathFunctionType(arena, token, keywords, error);
+        }
+        return MathType.Any;
+    }
+    /**
+     * record the operand where the type of an expression becomes invalid, see {@link MathTypeError}. the operand found by
+     * a nested expression is kept: it is more precise
+     * @param error
+     * @param operand
+     * @param type the type of the expression
+     * @returns the type
+     */
+    function invalidOperand(error, operand, type) {
+        if (type === MathType.Invalid && error != null && error.node === 0) {
+            error.node = operand;
+        }
+        return type;
+    }
+    /**
+     * the first leaf operand of an expression: `10%` in `10% * 2`
+     * @param arena
+     * @param token
+     */
+    function leafOperand(arena, token) {
+        while (token !== 0 && arena.dataTypes[token] === exports.EnumToken.BinaryExpressionTokenType) {
+            const left = firstOperand(arena, arena.fieldTokens(token, exports.TokenField.L));
+            if (left === 0) {
+                break;
+            }
+            token = left;
+        }
+        return token;
+    }
+    /**
+     * the first operand of a list of tokens: whitespace, comments and operators are skipped
+     * @param arena
+     * @param tokens
+     */
+    function firstOperand(arena, tokens) {
+        for (const token of tokens) {
+            switch (arena.dataTypes[token]) {
+                case exports.EnumToken.WhitespaceTokenType:
+                case exports.EnumToken.CommentTokenType:
+                case exports.EnumToken.Add:
+                case exports.EnumToken.Sub:
+                case exports.EnumToken.Mul:
+                case exports.EnumToken.Div:
+                    continue;
+            }
+            return token;
+        }
+        return 0;
+    }
+    /**
+     * the type of a math function: its arguments are separated by commas, see {@link mathType}
+     * @param arena
+     * @param token
+     * @param keywords
+     * @param error
+     */
+    function mathFunctionType(arena, token, keywords, error) {
+        const name = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
+        let args = [];
+        let result = MathType.Any;
+        for (let child = arena.firstToken[token];; child = arena.nextSibling[child]) {
+            if (child !== 0 && arena.dataTypes[child] !== exports.EnumToken.CommaTokenType) {
+                args.push(child);
+                continue;
+            }
+            const type = mathListType(arena, args, keywords, error);
+            if (type === MathType.Invalid) {
+                return MathType.Invalid;
+            }
+            // the arguments of the comparison functions (min(), max(), clamp(), round(), mod(), rem(), hypot(), atan2())
+            // have the same type
+            result = invalidOperand(error, firstOperand(arena, args), combineMathTypes(exports.EnumToken.Add, result, type));
+            if (result === MathType.Invalid) {
+                return MathType.Invalid;
+            }
+            if (child === 0) {
+                break;
+            }
+            args = [];
+        }
+        if (numberMathFunctions.has(name)) {
+            return exports.EnumToken.NumberTokenType;
+        }
+        if (angleMathFunctions.has(name)) {
+            return exports.EnumToken.AngleTokenType;
+        }
+        return result;
+    }
+    /**
+     * the type of a list of tokens: operands separated by operators (`h + 10deg`), whitespace and comments. the multiplications
+     * and the divisions are computed before the additions and the subtractions
+     * @param arena
+     * @param tokens
+     * @param keywords
+     * @param error
+     */
+    function mathListType(arena, tokens, keywords, error) {
+        // the type of the sum and of the current product, the first operand of the current product
+        let sum = MathType.Any;
+        let product = null;
+        let productStart = 0;
+        let operator = exports.EnumToken.Mul;
+        let empty = true;
+        for (const token of tokens) {
+            const type = arena.dataTypes[token];
+            switch (type) {
+                case exports.EnumToken.WhitespaceTokenType:
+                case exports.EnumToken.CommentTokenType:
+                    continue;
+                case exports.EnumToken.Add:
+                case exports.EnumToken.Sub:
+                    if (product != null) {
+                        sum = invalidOperand(error, productStart, combineMathTypes(exports.EnumToken.Add, sum, product));
+                        product = null;
+                        if (sum === MathType.Invalid) {
+                            return MathType.Invalid;
+                        }
+                    }
+                    operator = exports.EnumToken.Mul;
+                    continue;
+                case exports.EnumToken.Mul:
+                case exports.EnumToken.Div:
+                    operator = type;
+                    continue;
+            }
+            const operand = mathType(arena, token, keywords, error);
+            empty = false;
+            if (product == null) {
+                product = operand;
+                productStart = token;
+            }
+            else {
+                product = combineMathTypes(operator, product, operand);
+            }
+            if (invalidOperand(error, token, product) === MathType.Invalid) {
+                return MathType.Invalid;
+            }
+        }
+        if (product != null) {
+            sum = invalidOperand(error, productStart, combineMathTypes(exports.EnumToken.Add, sum, product));
+        }
+        return empty ? MathType.Any : sum;
+    }
+    /**
+     * the type of the result of an operation, see {@link mathType}
+     * @param operator {@link EnumToken.Add}, {@link EnumToken.Sub}, {@link EnumToken.Mul} or {@link EnumToken.Div}
+     * @param left
+     * @param right
+     */
+    function combineMathTypes(operator, left, right) {
+        if (left === MathType.Invalid || right === MathType.Invalid) {
+            return MathType.Invalid;
+        }
+        switch (operator) {
+            case exports.EnumToken.Add:
+            case exports.EnumToken.Sub:
+                if (left === MathType.Any) {
+                    return right;
+                }
+                return right === MathType.Any || left === right ? left : MathType.Invalid;
+            case exports.EnumToken.Mul:
+                if (left === exports.EnumToken.NumberTokenType) {
+                    return right;
+                }
+                if (right === exports.EnumToken.NumberTokenType) {
+                    return left;
+                }
+                // the product of two dimensions is not a valid channel: `calc(1deg * 1deg)`
+                return left === MathType.Any || right === MathType.Any ? MathType.Any : MathType.Invalid;
+            case exports.EnumToken.Div:
+                if (right === exports.EnumToken.NumberTokenType) {
+                    return left;
+                }
+                // `calc(10deg / 1deg)` is a number
+                if (left === right && left !== MathType.Any) {
+                    return exports.EnumToken.NumberTokenType;
+                }
+                return left === MathType.Any || right === MathType.Any ? MathType.Any : MathType.Invalid;
+        }
+        return MathType.Any;
+    }
+    /**
+     * the syntax of the arguments of `color()`, from its color space: `color(srgb 1 0 0)`, `color(--custom 1 2 3 4)`. null
+     * when the color space is invalid, undefined when the color space is a substitution function (`var()`)
+     * @param arena
+     * @param colorSpace
+     */
+    function colorSyntax(arena, colorSpace) {
+        if (colorSpace == null) {
+            return null;
+        }
+        if (isSubstitutionType(arena.dataTypes[colorSpace])) {
+            return undefined;
+        }
+        switch (arena.dataTypes[colorSpace]) {
+            case exports.EnumToken.DashedIdenTokenType:
+                // the channel keywords of a custom color space are not known
+                return { channels: 1, hue: -1, keywords: [], variadic: true };
+            case exports.EnumToken.IdenTokenType: {
+                const value = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
+                if (!colorSpaces.has(value)) {
+                    return null;
+                }
+                return value.startsWith("xyz")
+                    ? { channels: 3, hue: -1, keywords: ["x", "y", "z"] }
+                    : value === "lab" || value === "oklab"
+                        ? labSyntax
+                        : rgbSyntax;
+            }
+        }
+        return null;
+    }
+    /**
+     * true if the token is the `/` that precedes the alpha
+     * @param arena
+     * @param token
+     */
+    function isSlash$1(arena, token) {
+        return arena.dataTypes[token] === exports.EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[token]) === "/";
+    }
+    /**
+     * check the arguments of `rgb()`, `rgba()`, `hsl()`, `hsla()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`,
+     * `device-cmyk()` and `color()`, see {@link getColorStatus}:
+     *
+     * - the arguments are separated by commas only in `rgb()`, `rgba()`, `hsl()` and `hsla()`, when the color is not
+     *   relative: `lab(54.291, 80.805, 69.891)` and `rgb(from red r, g, b)` are invalid
+     * - a relative color is `<function>(from <color> <channels>)`: the origin is a color, the channels may be the channel
+     *   keywords of the color space: `rgb(from red b g r)`. `device-cmyk()` has no relative color syntax
+     * - the number of arguments is the number of channels, or the number of channels and the alpha, after a `/`
+     *   (`rgb(255 0 0 / 50%)`), or separated by commas (`rgb(255, 0, 0, .5)`). `rgb(300 0 0 / 2 3)`, `rgb(255 0 0 0.5)`,
+     *   `rgba(255, 0, 0, 1, 1)` and `rgb(from red r g b 1 2)` are invalid. when the arguments contain a function that may be
+     *   substituted by any number of values (`var()`, `env()`, `if()`, `attr()`, `--fn()`), there are at least one and at
+     *   most the channels and the alpha: `rgb(var(--a) 0 / .5)` and `rgb(var(--a) 0 0 0)` are valid, `rgb(var(--a) 0 0 0
+     *   0)` and `rgb(var(--a) / 1 2)` are invalid
+     * - the type of the arguments: a channel is a number, a percentage (an angle for a hue), `none`, a math function or a
+     *   substitution function. `rgb(10px 0 0)` is invalid
+     *
+     * a color that does not pass the check is marked with the flag {@link EnumAstNodeStatus.ValidationFailed}: it is not
+     * parsed again (see {@link parseColor}), it is not converted (see {@link convertColor}) and the declaration that
+     * contains it is invalid
+     *
+     * @param arena
+     * @param token the color function
+     * @param name the name of the color function, lowercase
+     * @param isColorValue true if a token is a valid color: the origin of a relative color
+     * @param errors
+     * @returns false if the arguments are invalid
+     */
+    function checkColorArguments(arena, token, name, isColorValue, errors) {
+        if (!colorSyntaxes.has(name)) {
+            return true;
+        }
+        const args = [];
+        let commas = 0;
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            const type = arena.dataTypes[child];
+            if (type === exports.EnumToken.WhitespaceTokenType || type === exports.EnumToken.CommentTokenType) {
+                continue;
+            }
+            if (type === exports.EnumToken.CommaTokenType) {
+                commas++;
+            }
+            args.push(child);
+        }
+        const relative = args.length > 0 &&
+            arena.dataTypes[args[0]] === exports.EnumToken.IdenTokenType &&
+            arena.resolveString(arena.lowerStringId(arena.stringValue[args[0]])) === "from";
+        recordColorSyntax(arena, token, args, commas);
+        // the color is written with the modern syntax: the commas come from an inlined variable.
+        // `rgba(var(--rgb) .5)` is `rgba(0, 0, 0 .5)` with `--rgb: 0, 0, 0`
+        // the first comma
+        const comma = commas > 0 ? args.find((arg) => arena.dataTypes[arg] === exports.EnumToken.CommaTokenType) : undefined;
+        if (commas > 0 && (arena.flags[token] & exports.EnumAstNodeStatus.ModernColorSyntax) !== 0) {
+            return invalidColor(arena, token, `comma separated arguments are not allowed in ${name}() written with space separated arguments`, errors, comma);
+        }
+        if (commas > 0 && (relative || !commaColorFunctions.has(name))) {
+            return invalidColor(arena, token, relative
+                ? `comma separated arguments are not allowed in a relative color`
+                : `comma separated arguments are not allowed in ${name}()`, errors, comma);
+        }
+        let start = 0;
+        // rgb(from <color> r g b)
+        if (relative) {
+            if (name === "device-cmyk") {
+                return invalidColor(arena, token, `relative color syntax is not allowed in ${name}()`, errors, args[0]);
+            }
+            if (args.length < 2 || !isColorValue(args[1])) {
+                return invalidColor(arena, token, `invalid origin color in ${name}()`, errors, args[1]);
+            }
+            start = 2;
+        }
+        let syntax = colorSyntaxes.get(name);
+        // color(srgb 1 0 0): the syntax depends on the color space
+        if (syntax === null) {
+            syntax = colorSyntax(arena, args[start]);
+            start++;
+            if (syntax === null) {
+                return invalidColor(arena, token, `invalid color space in ${name}()`, errors, args[start - 1]);
+            }
+        }
+        const error = commas > 0
+            ? checkCommaArguments(arena, args, syntax)
+            : checkSpaceArguments(arena, args, start, syntax, relative);
+        return error == null || invalidColor(arena, token, `${error.message} in ${name}()`, errors, error.node);
+    }
+    /**
+     * record the syntax of the arguments of a color, when it is parsed (see {@link EnumAstNodeStatus.LegacyColorSyntax}
+     * and {@link EnumAstNodeStatus.ModernColorSyntax}): the arguments are separated by commas, or by spaces (several
+     * arguments, or a `/`). the syntax is not known when the arguments are a single value: `rgb(var(--a))`. the syntax is
+     * recorded once: the arguments are checked again with it after the variables are inlined
+     * @param arena
+     * @param token
+     * @param args the arguments, without whitespace and comments
+     * @param commas the number of commas
+     */
+    function recordColorSyntax(arena, token, args, commas) {
+        if ((arena.flags[token] & (exports.EnumAstNodeStatus.LegacyColorSyntax | exports.EnumAstNodeStatus.ModernColorSyntax)) !== 0) {
+            return;
+        }
+        if (commas > 0) {
+            arena.flags[token] |= exports.EnumAstNodeStatus.LegacyColorSyntax;
+        }
+        else if (args.length > 1) {
+            arena.flags[token] |= exports.EnumAstNodeStatus.ModernColorSyntax;
+        }
+    }
+    /**
+     * check the space separated arguments of a color: the channels, then an optional alpha after a `/`
+     * @param arena
+     * @param args the arguments, without whitespace and comments
+     * @param start the index of the first channel
+     * @param syntax the syntax of the arguments, undefined when the color space of `color()` is a substitution function
+     * @param relative the color is relative: the channels may be channel keywords
+     * @returns the error, null when the arguments are valid
+     */
+    function checkSpaceArguments(arena, args, start, syntax, relative) {
+        const slash = args.findIndex((arg, index) => index >= start && isSlash$1(arena, arg));
+        const end = slash === -1 ? args.length : slash;
+        // the channel keywords of a custom color space are not known
+        const keywords = !relative ? null : syntax == null || syntax.variadic ? null : syntax.keywords;
+        let wildCard = syntax === undefined;
+        for (let i = start; i < args.length; i++) {
+            if (i === slash) {
+                continue;
+            }
+            // the channels before the `/`, the alpha after it
+            if (!(relative && (syntax == null || syntax.variadic) && arena.dataTypes[args[i]] === exports.EnumToken.IdenTokenType) &&
+                !isChannel(arena, args[i], syntax != null && i - start === syntax.hue && i < end, keywords)) {
+                return channelError(arena, args[i], keywords);
+            }
+            // a substitution function after the `/` is the alpha, it is not replaced with channels: `rgb(/ var(--a))`
+            if (i < end) {
+                wildCard ||= isWildCard(arena, args[i]);
+            }
+        }
+        // the alpha: exactly one value after the `/`. the `/` when the alpha is missing, the value in excess
+        if (slash !== -1 && args.length - slash - 1 !== 1) {
+            return { message: "invalid number of arguments", node: args[slash + 2] ?? args[slash] };
+        }
+        // the color space of color() is a substitution function: the number of channels is not known
+        if (syntax === undefined) {
+            return null;
+        }
+        const channels = end - start;
+        const count = args.length - start - (slash === -1 ? 0 : 1);
+        if (wildCard) {
+            // at least one and at most the channels and the alpha: the substitution function may be replaced with
+            // several channels, the `/` and the alpha. the values after the `/` are the alpha
+            if (channels < 1) {
+                return { message: "invalid number of arguments", node: args[start] ?? null };
+            }
+            if (!syntax.variadic && (count > syntax.channels + 1 || (slash !== -1 && channels > syntax.channels))) {
+                return {
+                    message: "invalid number of arguments",
+                    node: slash !== -1 && channels > syntax.channels ? args[start + syntax.channels] : args[args.length - 1],
+                };
+            }
+            return null;
+        }
+        if (syntax.variadic ? channels < syntax.channels : channels !== syntax.channels) {
+            // the first channel in excess, the color when a channel is missing
+            return {
+                message: "invalid number of arguments",
+                node: channels > syntax.channels ? args[start + syntax.channels] : null,
+            };
+        }
+        return null;
+    }
+    /**
+     * check the comma separated arguments of a color: the channels and an optional alpha
+     * @param arena
+     * @param args the arguments, without whitespace and comments
+     * @param syntax
+     * @returns the error, null when the arguments are valid
+     */
+    function checkCommaArguments(arena, args, syntax) {
+        const values = [[]];
+        const commas = [];
+        for (const arg of args) {
+            if (arena.dataTypes[arg] === exports.EnumToken.CommaTokenType) {
+                values.push([]);
+                commas.push(arg);
+            }
+            else {
+                values[values.length - 1].push(arg);
+            }
+        }
+        let count = 0;
+        let wildCard = false;
+        for (let i = 0; i < values.length; i++) {
+            // a leading, a trailing or a repeated comma
+            if (values[i].length === 0) {
+                return { message: "invalid number of arguments", node: commas[i === 0 ? 0 : i - 1] };
+            }
+            for (const value of values[i]) {
+                if (!isChannel(arena, value, i === syntax.hue, null)) {
+                    return channelError(arena, value, null);
+                }
+                wildCard ||= isWildCard(arena, value);
+                count++;
+            }
+        }
+        // a value is a single argument, unless a substitution function is used: rgba(var(--rgb), .5)
+        if (count > syntax.channels + 1) {
+            // the first value in excess
+            return { message: "invalid number of arguments", node: values[syntax.channels + 1]?.[0] ?? null };
+        }
+        if (!wildCard) {
+            // the second token of a value
+            const value = values.find((value) => value.length > 1);
+            if (value != null) {
+                return { message: "invalid number of arguments", node: value[1] };
+            }
+            if (count < syntax.channels) {
+                return { message: "invalid number of arguments", node: null };
+            }
+        }
+        return null;
+    }
+    /**
+     * check an item of `color-mix()`: a color and an optional percentage. the percentage may precede the color, nothing
+     * follows the percentage that follows the color: `color-mix(in srgb, red 10% 20%, blue)` is invalid
+     * @param arena
+     * @param token the color-mix() function
+     * @param item the tokens of the item, without whitespace and comments
+     * @param isColorValue true if a token is a color
+     * @param errors
+     * @returns false if the item is invalid
+     */
+    function checkColorMixItem(arena, token, item, isColorValue, errors) {
+        const isPercentage = (t) => arena.dataTypes[t] === exports.EnumToken.PercentageTokenType || isMath(arena.dataTypes[t]) || isWildCard(arena, t);
+        const valid = item.length > 0 &&
+            (item.some((t) => isWildCard(arena, t))
+                ? item.length <= 2
+                : item.length === 1
+                    ? isColorValue(item[0])
+                    : item.length === 2 &&
+                        ((isColorValue(item[0]) && isPercentage(item[1])) || (isPercentage(item[0]) && isColorValue(item[1]))));
+        if (valid) {
+            return true;
+        }
+        // the token that is not valid: the token in excess, a token that is neither a color nor a percentage
+        const node = item.length === 0
+            ? null
+            : item.length > 2
+                ? item[2]
+                : item.length === 1 || isColorValue(item[0]) || isPercentage(item[0])
+                    ? item[item.length - 1]
+                    : item[0];
+        return invalidColor(arena, token, "invalid argument in color-mix()", errors, node);
+    }
+    /**
+     * mark a color as invalid, see {@link checkColorArguments}
+     * @param arena
+     * @param token
+     * @param message
+     * @param errors
+     * @param node the token of the color that is not valid: an argument, the operand of a math function. the color when
+     * it is null
+     * @returns false
+     */
+    function invalidColor(arena, token, message, errors, node = token) {
+        arena.flags[token] |= exports.EnumAstNodeStatus.ValidationFailed;
+        errors?.push({
+            action: "drop",
+            message,
+            node: node || token,
+        });
+        return false;
+    }
+    /**
+     * true if the color, or a color it contains (`color-mix(in srgb, red, rgb(1 2))`), is marked as invalid, see
+     * {@link checkColorArguments}. such a color is not converted nor minified
+     * @param arena
+     * @param token
+     */
+    function isInvalidColor(arena, token) {
+        if ((arena.flags[token] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
+            return true;
+        }
+        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+            if (arena.dataTypes[child] === exports.EnumToken.ColorTokenType && isInvalidColor(arena, child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -28018,6 +28949,10 @@
      */
     function kw(value) {
         return (c, p) => {
+            const substituted = substitute$1(c, p);
+            if (substituted !== FAIL) {
+                return substituted;
+            }
             if (identValue(c, c.toks[p]) === value) {
                 const canonical = c.arena.internString(value);
                 // enforce case
@@ -28040,6 +28975,10 @@
     function kws(values) {
         const set = new Set(values);
         return (c, p) => {
+            const substituted = substitute$1(c, p);
+            if (substituted !== FAIL) {
+                return substituted;
+            }
             const value = identValue(c, c.toks[p]);
             if (value !== null && set.has(value)) {
                 const canonical = c.arena.internString(value);
@@ -28308,6 +29247,36 @@
         return close === -1 ? FAIL : close + 1;
     }
     /**
+     * a substitution function (`var()`, `env()`, `if()`, `attr()`, `--name()`) that stands for one value of a syntax, when
+     * the match is not traced: a keyword, a type, a function. its arguments are validated like the interpreter does (see
+     * isValidSubstitution() in ../match.ts), they are its children or they follow it up to its closing parenthesis. a
+     * function that is not closed is validated by the interpreter ({@link BAIL}). a substitution that stands for a part
+     * of a value or for several values is not matched: the interpreter validates the value
+     * @param c
+     * @param p
+     * @returns the position after the function, {@link FAIL} if the token is not a substitution function, if its arguments
+     * are not valid or if the match is traced
+     */
+    function substitute$1(c, p) {
+        if (c.trace !== null || p >= c.len) {
+            return FAIL;
+        }
+        const token = c.toks[p];
+        const type = c.arena.dataTypes[token];
+        if (!isSubstitution(type)) {
+            return FAIL;
+        }
+        // the arguments of a function being validated follow it, up to its closing parenthesis
+        if (isFunctionDefType(type)) {
+            const close = closingParens(c, p);
+            if (close === -1) {
+                throw BAIL;
+            }
+            return isValidSubstitution(c.arena, token, c.toks.slice(p + 1, close), c.options) ? close + 1 : FAIL;
+        }
+        return isValidSubstitution(c.arena, token, null, c.options) ? p + 1 : FAIL;
+    }
+    /**
      * a type validated by the code of the interpreter (matchProperty() in src/validation/match.ts) instead of its
      * definition: the built-in types (`<number>`, `<length>`, `<color>`, `<url>`, ...) and the types whose definition is
      * not enough to validate them (see ./builtins.ts). the numeric types are matched here when the token is neither an
@@ -28329,9 +29298,16 @@
         };
         const fast = numericTypes[name] ?? null;
         let nameId = -1;
+        const color = name === "color" || name === "color-function";
         const matcher = (c, p) => {
             const token = c.toks[p];
             const type = c.arena.dataTypes[token];
+            // a color function whose arguments follow it: its arguments are checked when the color is parsed, after the
+            // validation (see checkColor() in src/parser/utils/declaration.ts)
+            if (color && type === exports.EnumToken.ColorFunctionTokenDefType && isCheckedColor(c, token)) {
+                const close = closingParens(c, p);
+                return close === -1 ? FAIL : close + 1;
+            }
             if (fast !== null &&
                 type !== exports.EnumToken.IdenTokenType &&
                 type !== exports.EnumToken.MathFunctionTokenType &&
@@ -28346,6 +29322,10 @@
             return context.index >= c.len ? c.len : context.index + 1;
         };
         return (c, p) => {
+            const substituted = substitute$1(c, p);
+            if (substituted !== FAIL) {
+                return substituted;
+            }
             // a substitution function stands for one value of the type when the match is traced
             if (c.trace !== null && p < c.len && isSubstitution(c.arena.dataTypes[c.toks[p]])) {
                 const end = substitutionEnd(c, p);
@@ -28361,6 +29341,33 @@
             }
             return result;
         };
+    }
+    /**
+     * the color functions whose arguments are all checked when the color is parsed (see checkColor() in
+     * src/parser/utils/declaration.ts): the compiled matchers do not validate them. `light-dark()`, `alpha()` and the other
+     * functions are validated by the interpreter
+     */
+    const checkedColors = new Set([
+        "rgb",
+        "rgba",
+        "hsl",
+        "hsla",
+        "hwb",
+        "lab",
+        "lch",
+        "oklab",
+        "oklch",
+        "color",
+        "color-mix",
+    ]);
+    /**
+     * true if a color function is checked when it is parsed, see {@link checkedColors}. `parseColor: false` does not parse
+     * the colors
+     * @param c
+     * @param token
+     */
+    function isCheckedColor(c, token) {
+        return c.options.parseColor !== false && checkedColors.has(lowercase(c.arena.resolveString(c.arena.stringValue[token])));
     }
     /**
      * see isInRange() in src/validation/match.ts
@@ -28483,6 +29490,10 @@
      */
     function fn(name, args) {
         return (c, p) => {
+            const substituted = substitute$1(c, p);
+            if (substituted !== FAIL) {
+                return substituted;
+            }
             const token = c.toks[p];
             const type = c.arena.dataTypes[token];
             if ((!isFunctionDefType(type) && !funcLike.includes(type) && !funcTypes.includes(type)) ||
@@ -28530,6 +29541,10 @@
      */
     function fndef(name, syntax) {
         return (c, p) => {
+            const substituted = substitute$1(c, p);
+            if (substituted !== FAIL) {
+                return substituted;
+            }
             const token = c.toks[p];
             const type = c.arena.dataTypes[token];
             if (syntax === null || lowercase(c.arena.resolveString(c.arena.stringValue[token])) !== name) {
@@ -30245,9 +31260,16 @@
      */
     let encodingHash = 0;
     /**
-     * true if the encoded value contains a token the compiled matchers do not handle (var(), a custom function call, ...): the interpreter validates the value, see {@link compiledVerdict}
+     * true if the encoded value contains a token the compiled matchers do not handle (a bad token): the interpreter
+     * validates the value, see {@link compiledVerdict}
      */
     let encodingBail = false;
+    /**
+     * true if the encoded value contains a substitution function (var(), env(), attr(), a custom function call, ...): the
+     * compiled matchers match it as one value (see `substitute()` in ./compiled/runtime.ts), its trace is built by
+     * traceValid()
+     */
+    let encodingSubstitution = false;
     /**
      * append a value to the encoding and update its hash
      * @param value
@@ -30272,8 +31294,10 @@
         const typ = arena.dataTypes[token];
         if (isWildCardType(typ) ||
             typ === exports.EnumToken.CustomFunctionTokenType ||
-            typ === exports.EnumToken.CustomFunctionTokenDefType ||
-            typ === exports.EnumToken.BadCdoTokenType ||
+            typ === exports.EnumToken.CustomFunctionTokenDefType) {
+            encodingSubstitution = true;
+        }
+        else if (typ === exports.EnumToken.BadCdoTokenType ||
             typ === exports.EnumToken.BadCommentTokenType ||
             typ === exports.EnumToken.BadStringTokenType) {
             encodingBail = true;
@@ -30556,13 +31580,14 @@
         encodingLength = 0;
         encodingHash = 0x811c9dc5;
         encodingBail = false;
+        encodingSubstitution = false;
         for (let i = 0; i < tokens.length; i++) {
             encodeToken(arena, tokens[i]);
         }
         const cached = findValidation(arena, syntaxes);
         const tracing = options.traceValidation === true;
         // a substitution function (var(), env(), ...) is validated by the interpreter: the compiled matcher traces it
-        const substituted = encodingBail;
+        const substituted = encodingSubstitution || encodingBail;
         // the trace is captured once per value: it is shared by the values that have the same encoding (the same tokens),
         // see the validation cache. a valid value is traced (see traceValid())
         if (tracing && cached != null && cached.valid) {
@@ -30648,6 +31673,7 @@
         encodingLength = 0;
         encodingHash = 0x811c9dc5;
         encodingBail = false;
+        encodingSubstitution = false;
         for (let token = arena.firstToken[declaration]; token !== 0; token = arena.nextSibling[token]) {
             encodeToken(arena, token);
         }
@@ -31064,6 +32090,104 @@
         // the arena is not kept after the parse: the previous arena is restored (a nested call)
         syntaxArena = previousSyntaxArena;
         return syntax;
+    }
+    /**
+     * true if the arguments of a substitution function are valid, like matchSyntax() validates them before it matches the
+     * function as a wildcard:
+     * - a function whose arguments are its children: the arguments of `var()` and `attr()` match their syntax (`var(x)` is
+     *   not valid), the arguments of `env()`, `if()` and the custom function calls are not validated
+     * - a function whose arguments follow it (`WildCardFunctionTokenDefType`, `AttrFunctionTokenDefType`): its arguments
+     *   match its syntax, the arguments of a custom function call are not validated
+     *
+     * the encoding of the value being validated is kept (see {@link compiledVerdict})
+     * @param arena
+     * @param token the substitution function
+     * @param args the arguments that follow the function, without its closing parenthesis. null when they are its children
+     * @param options
+     *
+     * @internal
+     */
+    function isValidSubstitution(arena, token, args, options) {
+        const type = arena.dataTypes[token];
+        if (args === null
+            ? !((type === exports.EnumToken.WildCardFunctionTokenType &&
+                arena.resolveString(arena.stringValue[token]) === "var") ||
+                type === exports.EnumToken.AttrFunctionTokenType)
+            : type !== exports.EnumToken.WildCardFunctionTokenDefType && type !== exports.EnumToken.AttrFunctionTokenDefType) {
+            return true;
+        }
+        if (isCommonVar(arena, token, args)) {
+            return true;
+        }
+        return matchSubstitutionArguments(arena, token, args, options);
+    }
+    /**
+     * true if a `var()` has the arguments of most values: a custom property name, then nothing or a comma and a fallback
+     * (`var(--a)`, `var(--a, 1px)`). the fallback is a `<declaration-value>?`: it matches any token, the bad tokens excepted
+     * @param arena
+     * @param token
+     * @param args see {@link isValidSubstitution}
+     */
+    function isCommonVar(arena, token, args) {
+        if ((arena.dataTypes[token] !== exports.EnumToken.WildCardFunctionTokenType &&
+            arena.dataTypes[token] !== exports.EnumToken.WildCardFunctionTokenDefType) ||
+            arena.resolveString(arena.stringValue[token]) !== "var") {
+            return false;
+        }
+        const tokens = args ?? arena.tokens(token);
+        // the position of the significant token: 0 the name, 1 the comma
+        let position = 0;
+        for (let i = 0; i < tokens.length; i++) {
+            const type = arena.dataTypes[tokens[i]];
+            if (type === exports.EnumToken.WhitespaceTokenType || type === exports.EnumToken.CommentTokenType) {
+                continue;
+            }
+            if (position === 0) {
+                if (type !== exports.EnumToken.DashedIdenTokenType) {
+                    return false;
+                }
+            }
+            else if (position === 1) {
+                if (type !== exports.EnumToken.CommaTokenType) {
+                    return false;
+                }
+            }
+            else if (type === exports.EnumToken.BadStringTokenType ||
+                type === exports.EnumToken.BadCommentTokenType ||
+                type === exports.EnumToken.BadCdoTokenType ||
+                type === exports.EnumToken.BadUrlTokenType ||
+                type === exports.EnumToken.ImportantTokenType) {
+                return false;
+            }
+            position++;
+        }
+        return position > 0;
+    }
+    /**
+     * validate the arguments of a substitution function with the interpreter, see {@link isValidSubstitution}
+     * @param arena
+     * @param token
+     * @param args
+     * @param options
+     */
+    function matchSubstitutionArguments(arena, token, args, options) {
+        const length = encodingLength;
+        const hash = encodingHash;
+        const bail = encodingBail;
+        const substitution = encodingSubstitution;
+        const saved = encoding.slice(0, length);
+        try {
+            const result = matchSyntax$1(arena, functionSyntax(arena, token)?.[0]?.chi, createValidationContext(arena, args ?? arena.tokens(token)), options);
+            // the arguments that follow the function are not required to be all matched, see matchSyntax()
+            return result.success && (args !== null || result.context.done());
+        }
+        finally {
+            encoding.set(saved);
+            encodingLength = length;
+            encodingHash = hash;
+            encodingBail = bail;
+            encodingSubstitution = substitution;
+        }
     }
     /**
      * the wildcard functions being matched with a syntax, see {@link matchWildCardFunction}
@@ -32365,8 +33489,14 @@
                     if (isFunctionDefType((token == null ? null : arena.dataTypes[token]))) {
                         const range = context.peekRange();
                         const newRange = range.map((t) => arena.clone(t, true));
-                        parseTokens(arena, newRange, { parseColor: true, source: options.source ?? undefined }, errors);
-                        success = newRange.length === 1 && isValidColor(arena, newRange[0], errors);
+                        // `parseColor: false`: the color is not parsed, the arguments of the token stream are checked
+                        const parseColor = options.parseColor !== false;
+                        parseTokens(arena, newRange, { parseColor, source: options.source ?? undefined }, errors);
+                        success =
+                            newRange.length === 1 &&
+                                (parseColor
+                                    ? isValidColor(arena, newRange[0], errors)
+                                    : getColorStatus(arena, newRange[0], errors, true) >= ColorStatus.Valid);
                         if (success) {
                             context.update(range.at(-1));
                             return {
@@ -33277,762 +34407,6 @@
     }
 
     /**
-     * the result of the validation of a color, see {@link getColorStatus}
-     * @internal
-     */
-    var ColorStatus;
-    (function (ColorStatus) {
-        /**
-         * the arguments of the color are invalid: the color is marked with the flag
-         * {@link EnumAstNodeStatus.ValidationFailed}, the declaration that contains it is invalid
-         */
-        ColorStatus[ColorStatus["Invalid"] = 0] = "Invalid";
-        /**
-         * the token is not a color
-         */
-        ColorStatus[ColorStatus["NotColor"] = 1] = "NotColor";
-        /**
-         * the color is valid, it cannot be converted: it contains a wildcard function (`var()`, `env()`, `if()`), or it is
-         * a relative color whose origin cannot be converted (`rgb(from currentcolor r g b)`)
-         */
-        ColorStatus[ColorStatus["Valid"] = 2] = "Valid";
-        /**
-         * the color is valid, it can be converted by {@link convertColor}
-         */
-        ColorStatus[ColorStatus["Convertible"] = 3] = "Convertible";
-    })(ColorStatus || (ColorStatus = {}));
-    /**
-     * the arguments of `rgb()` and `rgba()`
-     */
-    const rgbSyntax = { channels: 3, hue: -1, keywords: ["r", "g", "b"] };
-    /**
-     * the arguments of `hsl()` and `hsla()`
-     */
-    const hslSyntax = { channels: 3, hue: 0, keywords: ["h", "s", "l"] };
-    /**
-     * the arguments of `lab()` and `oklab()`
-     */
-    const labSyntax = { channels: 3, hue: -1, keywords: ["l", "a", "b"] };
-    /**
-     * the arguments of `lch()` and `oklch()`
-     */
-    const lchSyntax = { channels: 3, hue: 2, keywords: ["l", "c", "h"] };
-    /**
-     * the syntax of the color functions whose arguments are checked by {@link checkColorArguments}, by function name.
-     * `color()` depends on its color space, see {@link colorSyntax}
-     */
-    const colorSyntaxes = new Map([
-        ["rgb", rgbSyntax],
-        ["rgba", rgbSyntax],
-        ["hsl", hslSyntax],
-        ["hsla", hslSyntax],
-        ["hwb", { channels: 3, hue: 0, keywords: ["h", "w", "b"] }],
-        ["lab", labSyntax],
-        ["oklab", labSyntax],
-        ["lch", lchSyntax],
-        ["oklch", lchSyntax],
-        // device-cmyk() has no relative color syntax
-        ["device-cmyk", { channels: 4, hue: -1, keywords: [] }],
-        ["color", null],
-    ]);
-    /**
-     * the color functions that accept comma separated arguments: `rgb(255, 0, 0)`, `hsla(120, 50%, 50%, .5)`
-     */
-    const commaColorFunctions = new Set(["rgb", "rgba", "hsl", "hsla"]);
-    /**
-     * the color spaces of `color()`: the predefined rgb color spaces, the xyz color spaces and the color spaces the library
-     * supports (`lab`, `oklab`), see {@link colorFuncColorSpace}
-     */
-    const colorSpaces = new Set(colorFuncColorSpace);
-    /**
-     * true if the arguments of the color function are checked by {@link checkColorArguments}
-     * @param name the name of the color function, lowercase
-     */
-    function hasCheckedArguments(name) {
-        return colorSyntaxes.has(name);
-    }
-    /**
-     * true if the token is a function that may be substituted by any number of values: a wildcard function (`var()`,
-     * `env()`, `if()`, `attr()`) or a custom function call (`--fn()`). the number of arguments of a color that contains
-     * such a function is not known
-     * @param arena
-     * @param token
-     */
-    function isWildCard(arena, token) {
-        return isSubstitutionType(arena.dataTypes[token]);
-    }
-    /**
-     * true if the token, or a token it contains, is a function that may be substituted by any number of values, see
-     * {@link isWildCard}: `calc(var(--a) * 2)`
-     * @param arena
-     * @param token
-     */
-    function hasWildCard(arena, token) {
-        if (isSubstitutionType(arena.dataTypes[token])) {
-            return true;
-        }
-        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
-            if (hasWildCard(arena, child)) {
-                return true;
-            }
-        }
-        // the operands of a binary expression
-        for (let child = arena.firstChild[token]; child !== 0; child = arena.nextSibling[child]) {
-            if (hasWildCard(arena, child)) {
-                return true;
-            }
-        }
-        return false;
-    }
-    /**
-     * true if the token is a math function, or the result of a math function that is not fully computed
-     * @param type
-     */
-    function isMath(type) {
-        return (type === exports.EnumToken.MathFunctionTokenType ||
-            type === exports.EnumToken.BinaryExpressionTokenType ||
-            type === exports.EnumToken.FractionTokenType);
-    }
-    /**
-     * true if the token is a valid channel: a number, a percentage (an angle for a hue), `none`, a math function or a
-     * function that may be substituted by any value (see {@link isWildCard}). a channel of a relative color may be a channel
-     * keyword of its color space or `alpha`. the type of a math function is checked, see {@link mathType}
-     * @param arena
-     * @param token
-     * @param hue
-     * @param keywords the channel keywords, when the color is relative
-     */
-    function isChannel(arena, token, hue, keywords) {
-        const type = arena.dataTypes[token];
-        switch (type) {
-            case exports.EnumToken.NumberTokenType:
-                return true;
-            case exports.EnumToken.PercentageTokenType:
-                return !hue;
-            case exports.EnumToken.AngleTokenType:
-                return hue;
-            case exports.EnumToken.IdenTokenType: {
-                const value = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
-                return value === "none" || (keywords != null && (value === "alpha" || keywords.includes(value)));
-            }
-        }
-        if (isMath(type)) {
-            const result = mathType(arena, token, keywords);
-            // a hue is a number or an angle, the other channels a number or a percentage
-            return (result === MathType.Any ||
-                result === exports.EnumToken.NumberTokenType ||
-                result === (hue ? exports.EnumToken.AngleTokenType : exports.EnumToken.PercentageTokenType));
-        }
-        return isSubstitutionType(type);
-    }
-    /**
-     * the error of an invalid channel, see {@link isChannel}: a math function whose operands have incompatible types
-     * points to the operand
-     * @param arena
-     * @param token
-     * @param keywords the channel keywords, when the color is relative
-     */
-    function channelError(arena, token, keywords) {
-        if (isMath(arena.dataTypes[token])) {
-            const error = { node: 0 };
-            if (mathType(arena, token, keywords, error) === MathType.Invalid) {
-                return { message: "incompatible types in math function", node: leafOperand(arena, error.node) || token };
-            }
-        }
-        return { message: "invalid argument", node: token };
-    }
-    /**
-     * the type of a math expression that is not a token type, see {@link mathType}
-     */
-    var MathType;
-    (function (MathType) {
-        /**
-         * the operands have incompatible types: `min(h, 10deg)`, `calc(l + 10%)`
-         */
-        MathType[MathType["Invalid"] = -1] = "Invalid";
-        /**
-         * the type is not known: a substitution function (`var()`), an identifier that is not a channel keyword (the
-         * rounding strategy of `round()`)
-         */
-        MathType[MathType["Any"] = -2] = "Any";
-    })(MathType || (MathType = {}));
-    /**
-     * the math functions whose result is a number: the type of their arguments is checked, it does not propagate
-     */
-    const numberMathFunctions = new Set(["sin", "cos", "tan", "exp", "log", "pow", "sqrt", "sign"]);
-    /**
-     * the math functions whose result is an angle
-     */
-    const angleMathFunctions = new Set(["asin", "acos", "atan", "atan2"]);
-    /**
-     * the math constants, they are numbers
-     */
-    const mathConstants = new Set(["pi", "e", "infinity", "-infinity", "nan"]);
-    /**
-     * the type of a math expression (https://drafts.csswg.org/css-values-4/#calc-type-checking): the token type of its
-     * result (number, percentage, angle, length, ...), {@link MathType.Invalid} when the operands of an addition, a
-     * subtraction or a comparison function (`min()`, `max()`, `clamp()`, ...) have incompatible types, or
-     * {@link MathType.Any} when it is not known.
-     *
-     * the channel keywords of a relative color and `alpha` are numbers: `lch(from red l c min(h, 10deg))` and
-     * `lch(from red calc(l + 10%) c h)` are invalid, a percentage is not resolved against a number in a color
-     * @param arena
-     * @param token
-     * @param keywords the channel keywords, when the color is relative
-     * @param error receives the operand where the type becomes invalid: `10deg` in `min(h, 10deg)`
-     */
-    function mathType(arena, token, keywords, error = null) {
-        const type = arena.dataTypes[token];
-        switch (type) {
-            case exports.EnumToken.NumberTokenType:
-            case exports.EnumToken.PercentageTokenType:
-            case exports.EnumToken.LengthTokenType:
-            case exports.EnumToken.AngleTokenType:
-            case exports.EnumToken.TimeTokenType:
-            case exports.EnumToken.FrequencyTokenType:
-            case exports.EnumToken.ResolutionTokenType:
-            case exports.EnumToken.FlexTokenType:
-            case exports.EnumToken.DimensionTokenType:
-                return type;
-            case exports.EnumToken.IdenTokenType: {
-                let value = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
-                if (mathConstants.has(value)) {
-                    return exports.EnumToken.NumberTokenType;
-                }
-                // `calc(-h * 2)`
-                if (value.charAt(0) === "-" || value.charAt(0) === "+") {
-                    value = value.slice(1);
-                }
-                return keywords != null && (value === "alpha" || keywords.includes(value))
-                    ? exports.EnumToken.NumberTokenType
-                    : MathType.Any;
-            }
-            case exports.EnumToken.BinaryExpressionTokenType: {
-                const right = arena.fieldTokens(token, exports.TokenField.R);
-                return invalidOperand(error, firstOperand(arena, right), combineMathTypes(arena.numericValue[token], mathListType(arena, arena.fieldTokens(token, exports.TokenField.L), keywords, error), mathListType(arena, right, keywords, error)));
-            }
-            case exports.EnumToken.FractionTokenType:
-                return invalidOperand(error, arena.lastChild[token], combineMathTypes(exports.EnumToken.Div, mathType(arena, arena.firstChild[token], keywords, error), mathType(arena, arena.lastChild[token], keywords, error)));
-            case exports.EnumToken.UnaryExpressionTokenType:
-                return arena.firstChild[token] === 0
-                    ? MathType.Any
-                    : mathType(arena, arena.firstChild[token], keywords, error);
-            case exports.EnumToken.ParensTokenType:
-                return mathListType(arena, arena.tokens(token), keywords, error);
-            case exports.EnumToken.MathFunctionTokenType:
-                return mathFunctionType(arena, token, keywords, error);
-        }
-        return MathType.Any;
-    }
-    /**
-     * record the operand where the type of an expression becomes invalid, see {@link MathTypeError}. the operand found by
-     * a nested expression is kept: it is more precise
-     * @param error
-     * @param operand
-     * @param type the type of the expression
-     * @returns the type
-     */
-    function invalidOperand(error, operand, type) {
-        if (type === MathType.Invalid && error != null && error.node === 0) {
-            error.node = operand;
-        }
-        return type;
-    }
-    /**
-     * the first leaf operand of an expression: `10%` in `10% * 2`
-     * @param arena
-     * @param token
-     */
-    function leafOperand(arena, token) {
-        while (token !== 0 && arena.dataTypes[token] === exports.EnumToken.BinaryExpressionTokenType) {
-            const left = firstOperand(arena, arena.fieldTokens(token, exports.TokenField.L));
-            if (left === 0) {
-                break;
-            }
-            token = left;
-        }
-        return token;
-    }
-    /**
-     * the first operand of a list of tokens: whitespace, comments and operators are skipped
-     * @param arena
-     * @param tokens
-     */
-    function firstOperand(arena, tokens) {
-        for (const token of tokens) {
-            switch (arena.dataTypes[token]) {
-                case exports.EnumToken.WhitespaceTokenType:
-                case exports.EnumToken.CommentTokenType:
-                case exports.EnumToken.Add:
-                case exports.EnumToken.Sub:
-                case exports.EnumToken.Mul:
-                case exports.EnumToken.Div:
-                    continue;
-            }
-            return token;
-        }
-        return 0;
-    }
-    /**
-     * the type of a math function: its arguments are separated by commas, see {@link mathType}
-     * @param arena
-     * @param token
-     * @param keywords
-     * @param error
-     */
-    function mathFunctionType(arena, token, keywords, error) {
-        const name = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
-        let args = [];
-        let result = MathType.Any;
-        for (let child = arena.firstToken[token];; child = arena.nextSibling[child]) {
-            if (child !== 0 && arena.dataTypes[child] !== exports.EnumToken.CommaTokenType) {
-                args.push(child);
-                continue;
-            }
-            const type = mathListType(arena, args, keywords, error);
-            if (type === MathType.Invalid) {
-                return MathType.Invalid;
-            }
-            // the arguments of the comparison functions (min(), max(), clamp(), round(), mod(), rem(), hypot(), atan2())
-            // have the same type
-            result = invalidOperand(error, firstOperand(arena, args), combineMathTypes(exports.EnumToken.Add, result, type));
-            if (result === MathType.Invalid) {
-                return MathType.Invalid;
-            }
-            if (child === 0) {
-                break;
-            }
-            args = [];
-        }
-        if (numberMathFunctions.has(name)) {
-            return exports.EnumToken.NumberTokenType;
-        }
-        if (angleMathFunctions.has(name)) {
-            return exports.EnumToken.AngleTokenType;
-        }
-        return result;
-    }
-    /**
-     * the type of a list of tokens: operands separated by operators (`h + 10deg`), whitespace and comments. the multiplications
-     * and the divisions are computed before the additions and the subtractions
-     * @param arena
-     * @param tokens
-     * @param keywords
-     * @param error
-     */
-    function mathListType(arena, tokens, keywords, error) {
-        // the type of the sum and of the current product, the first operand of the current product
-        let sum = MathType.Any;
-        let product = null;
-        let productStart = 0;
-        let operator = exports.EnumToken.Mul;
-        let empty = true;
-        for (const token of tokens) {
-            const type = arena.dataTypes[token];
-            switch (type) {
-                case exports.EnumToken.WhitespaceTokenType:
-                case exports.EnumToken.CommentTokenType:
-                    continue;
-                case exports.EnumToken.Add:
-                case exports.EnumToken.Sub:
-                    if (product != null) {
-                        sum = invalidOperand(error, productStart, combineMathTypes(exports.EnumToken.Add, sum, product));
-                        product = null;
-                        if (sum === MathType.Invalid) {
-                            return MathType.Invalid;
-                        }
-                    }
-                    operator = exports.EnumToken.Mul;
-                    continue;
-                case exports.EnumToken.Mul:
-                case exports.EnumToken.Div:
-                    operator = type;
-                    continue;
-            }
-            const operand = mathType(arena, token, keywords, error);
-            empty = false;
-            if (product == null) {
-                product = operand;
-                productStart = token;
-            }
-            else {
-                product = combineMathTypes(operator, product, operand);
-            }
-            if (invalidOperand(error, token, product) === MathType.Invalid) {
-                return MathType.Invalid;
-            }
-        }
-        if (product != null) {
-            sum = invalidOperand(error, productStart, combineMathTypes(exports.EnumToken.Add, sum, product));
-        }
-        return empty ? MathType.Any : sum;
-    }
-    /**
-     * the type of the result of an operation, see {@link mathType}
-     * @param operator {@link EnumToken.Add}, {@link EnumToken.Sub}, {@link EnumToken.Mul} or {@link EnumToken.Div}
-     * @param left
-     * @param right
-     */
-    function combineMathTypes(operator, left, right) {
-        if (left === MathType.Invalid || right === MathType.Invalid) {
-            return MathType.Invalid;
-        }
-        switch (operator) {
-            case exports.EnumToken.Add:
-            case exports.EnumToken.Sub:
-                if (left === MathType.Any) {
-                    return right;
-                }
-                return right === MathType.Any || left === right ? left : MathType.Invalid;
-            case exports.EnumToken.Mul:
-                if (left === exports.EnumToken.NumberTokenType) {
-                    return right;
-                }
-                if (right === exports.EnumToken.NumberTokenType) {
-                    return left;
-                }
-                // the product of two dimensions is not a valid channel: `calc(1deg * 1deg)`
-                return left === MathType.Any || right === MathType.Any ? MathType.Any : MathType.Invalid;
-            case exports.EnumToken.Div:
-                if (right === exports.EnumToken.NumberTokenType) {
-                    return left;
-                }
-                // `calc(10deg / 1deg)` is a number
-                if (left === right && left !== MathType.Any) {
-                    return exports.EnumToken.NumberTokenType;
-                }
-                return left === MathType.Any || right === MathType.Any ? MathType.Any : MathType.Invalid;
-        }
-        return MathType.Any;
-    }
-    /**
-     * the syntax of the arguments of `color()`, from its color space: `color(srgb 1 0 0)`, `color(--custom 1 2 3 4)`. null
-     * when the color space is invalid, undefined when the color space is a substitution function (`var()`)
-     * @param arena
-     * @param colorSpace
-     */
-    function colorSyntax(arena, colorSpace) {
-        if (colorSpace == null) {
-            return null;
-        }
-        if (isSubstitutionType(arena.dataTypes[colorSpace])) {
-            return undefined;
-        }
-        switch (arena.dataTypes[colorSpace]) {
-            case exports.EnumToken.DashedIdenTokenType:
-                // the channel keywords of a custom color space are not known
-                return { channels: 1, hue: -1, keywords: [], variadic: true };
-            case exports.EnumToken.IdenTokenType: {
-                const value = arena.resolveString(arena.lowerStringId(arena.stringValue[colorSpace]));
-                if (!colorSpaces.has(value)) {
-                    return null;
-                }
-                return value.startsWith("xyz")
-                    ? { channels: 3, hue: -1, keywords: ["x", "y", "z"] }
-                    : value === "lab" || value === "oklab"
-                        ? labSyntax
-                        : rgbSyntax;
-            }
-        }
-        return null;
-    }
-    /**
-     * true if the token is the `/` that precedes the alpha
-     * @param arena
-     * @param token
-     */
-    function isSlash$1(arena, token) {
-        return arena.dataTypes[token] === exports.EnumToken.LiteralTokenType && arena.resolveString(arena.stringValue[token]) === "/";
-    }
-    /**
-     * check the arguments of `rgb()`, `rgba()`, `hsl()`, `hsla()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`,
-     * `device-cmyk()` and `color()`, see {@link getColorStatus}:
-     *
-     * - the arguments are separated by commas only in `rgb()`, `rgba()`, `hsl()` and `hsla()`, when the color is not
-     *   relative: `lab(54.291, 80.805, 69.891)` and `rgb(from red r, g, b)` are invalid
-     * - a relative color is `<function>(from <color> <channels>)`: the origin is a color, the channels may be the channel
-     *   keywords of the color space: `rgb(from red b g r)`. `device-cmyk()` has no relative color syntax
-     * - the number of arguments is the number of channels, or the number of channels and the alpha, after a `/`
-     *   (`rgb(255 0 0 / 50%)`), or separated by commas (`rgb(255, 0, 0, .5)`). `rgb(300 0 0 / 2 3)`, `rgb(255 0 0 0.5)`,
-     *   `rgba(255, 0, 0, 1, 1)` and `rgb(from red r g b 1 2)` are invalid. when the arguments contain a function that may be
-     *   substituted by any number of values (`var()`, `env()`, `if()`, `attr()`, `--fn()`), there are at least one and at
-     *   most the channels and the alpha: `rgb(var(--a) 0 / .5)` and `rgb(var(--a) 0 0 0)` are valid, `rgb(var(--a) 0 0 0
-     *   0)` and `rgb(var(--a) / 1 2)` are invalid
-     * - the type of the arguments: a channel is a number, a percentage (an angle for a hue), `none`, a math function or a
-     *   substitution function. `rgb(10px 0 0)` is invalid
-     *
-     * a color that does not pass the check is marked with the flag {@link EnumAstNodeStatus.ValidationFailed}: it is not
-     * parsed again (see {@link parseColor}), it is not converted (see {@link convertColor}) and the declaration that
-     * contains it is invalid
-     *
-     * @param arena
-     * @param token the color function
-     * @param name the name of the color function, lowercase
-     * @param isColorValue true if a token is a valid color: the origin of a relative color
-     * @param errors
-     * @returns false if the arguments are invalid
-     */
-    function checkColorArguments(arena, token, name, isColorValue, errors) {
-        if (!colorSyntaxes.has(name)) {
-            return true;
-        }
-        const args = [];
-        let commas = 0;
-        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
-            const type = arena.dataTypes[child];
-            if (type === exports.EnumToken.WhitespaceTokenType || type === exports.EnumToken.CommentTokenType) {
-                continue;
-            }
-            if (type === exports.EnumToken.CommaTokenType) {
-                commas++;
-            }
-            args.push(child);
-        }
-        const relative = args.length > 0 &&
-            arena.dataTypes[args[0]] === exports.EnumToken.IdenTokenType &&
-            arena.resolveString(arena.lowerStringId(arena.stringValue[args[0]])) === "from";
-        recordColorSyntax(arena, token, args, commas);
-        // the color is written with the modern syntax: the commas come from an inlined variable.
-        // `rgba(var(--rgb) .5)` is `rgba(0, 0, 0 .5)` with `--rgb: 0, 0, 0`
-        // the first comma
-        const comma = commas > 0 ? args.find((arg) => arena.dataTypes[arg] === exports.EnumToken.CommaTokenType) : undefined;
-        if (commas > 0 && (arena.flags[token] & exports.EnumAstNodeStatus.ModernColorSyntax) !== 0) {
-            return invalidColor(arena, token, `comma separated arguments are not allowed in ${name}() written with space separated arguments`, errors, comma);
-        }
-        if (commas > 0 && (relative || !commaColorFunctions.has(name))) {
-            return invalidColor(arena, token, relative
-                ? `comma separated arguments are not allowed in a relative color`
-                : `comma separated arguments are not allowed in ${name}()`, errors, comma);
-        }
-        let start = 0;
-        // rgb(from <color> r g b)
-        if (relative) {
-            if (name === "device-cmyk") {
-                return invalidColor(arena, token, `relative color syntax is not allowed in ${name}()`, errors, args[0]);
-            }
-            if (args.length < 2 || !isColorValue(args[1])) {
-                return invalidColor(arena, token, `invalid origin color in ${name}()`, errors, args[1]);
-            }
-            start = 2;
-        }
-        let syntax = colorSyntaxes.get(name);
-        // color(srgb 1 0 0): the syntax depends on the color space
-        if (syntax === null) {
-            syntax = colorSyntax(arena, args[start]);
-            start++;
-            if (syntax === null) {
-                return invalidColor(arena, token, `invalid color space in ${name}()`, errors, args[start - 1]);
-            }
-        }
-        const error = commas > 0
-            ? checkCommaArguments(arena, args, syntax)
-            : checkSpaceArguments(arena, args, start, syntax, relative);
-        return error == null || invalidColor(arena, token, `${error.message} in ${name}()`, errors, error.node);
-    }
-    /**
-     * record the syntax of the arguments of a color, when it is parsed (see {@link EnumAstNodeStatus.LegacyColorSyntax}
-     * and {@link EnumAstNodeStatus.ModernColorSyntax}): the arguments are separated by commas, or by spaces (several
-     * arguments, or a `/`). the syntax is not known when the arguments are a single value: `rgb(var(--a))`. the syntax is
-     * recorded once: the arguments are checked again with it after the variables are inlined
-     * @param arena
-     * @param token
-     * @param args the arguments, without whitespace and comments
-     * @param commas the number of commas
-     */
-    function recordColorSyntax(arena, token, args, commas) {
-        if ((arena.flags[token] & (exports.EnumAstNodeStatus.LegacyColorSyntax | exports.EnumAstNodeStatus.ModernColorSyntax)) !== 0) {
-            return;
-        }
-        if (commas > 0) {
-            arena.flags[token] |= exports.EnumAstNodeStatus.LegacyColorSyntax;
-        }
-        else if (args.length > 1) {
-            arena.flags[token] |= exports.EnumAstNodeStatus.ModernColorSyntax;
-        }
-    }
-    /**
-     * check the space separated arguments of a color: the channels, then an optional alpha after a `/`
-     * @param arena
-     * @param args the arguments, without whitespace and comments
-     * @param start the index of the first channel
-     * @param syntax the syntax of the arguments, undefined when the color space of `color()` is a substitution function
-     * @param relative the color is relative: the channels may be channel keywords
-     * @returns the error, null when the arguments are valid
-     */
-    function checkSpaceArguments(arena, args, start, syntax, relative) {
-        const slash = args.findIndex((arg, index) => index >= start && isSlash$1(arena, arg));
-        const end = slash === -1 ? args.length : slash;
-        // the channel keywords of a custom color space are not known
-        const keywords = !relative ? null : syntax == null || syntax.variadic ? null : syntax.keywords;
-        let wildCard = syntax === undefined;
-        for (let i = start; i < args.length; i++) {
-            if (i === slash) {
-                continue;
-            }
-            // the channels before the `/`, the alpha after it
-            if (!(relative && (syntax == null || syntax.variadic) && arena.dataTypes[args[i]] === exports.EnumToken.IdenTokenType) &&
-                !isChannel(arena, args[i], syntax != null && i - start === syntax.hue && i < end, keywords)) {
-                return channelError(arena, args[i], keywords);
-            }
-            // a substitution function after the `/` is the alpha, it is not replaced with channels: `rgb(/ var(--a))`
-            if (i < end) {
-                wildCard ||= isWildCard(arena, args[i]);
-            }
-        }
-        // the alpha: exactly one value after the `/`. the `/` when the alpha is missing, the value in excess
-        if (slash !== -1 && args.length - slash - 1 !== 1) {
-            return { message: "invalid number of arguments", node: args[slash + 2] ?? args[slash] };
-        }
-        // the color space of color() is a substitution function: the number of channels is not known
-        if (syntax === undefined) {
-            return null;
-        }
-        const channels = end - start;
-        const count = args.length - start - (slash === -1 ? 0 : 1);
-        if (wildCard) {
-            // at least one and at most the channels and the alpha: the substitution function may be replaced with
-            // several channels, the `/` and the alpha. the values after the `/` are the alpha
-            if (channels < 1) {
-                return { message: "invalid number of arguments", node: args[start] ?? null };
-            }
-            if (!syntax.variadic && (count > syntax.channels + 1 || (slash !== -1 && channels > syntax.channels))) {
-                return {
-                    message: "invalid number of arguments",
-                    node: slash !== -1 && channels > syntax.channels ? args[start + syntax.channels] : args[args.length - 1],
-                };
-            }
-            return null;
-        }
-        if (syntax.variadic ? channels < syntax.channels : channels !== syntax.channels) {
-            // the first channel in excess, the color when a channel is missing
-            return {
-                message: "invalid number of arguments",
-                node: channels > syntax.channels ? args[start + syntax.channels] : null,
-            };
-        }
-        return null;
-    }
-    /**
-     * check the comma separated arguments of a color: the channels and an optional alpha
-     * @param arena
-     * @param args the arguments, without whitespace and comments
-     * @param syntax
-     * @returns the error, null when the arguments are valid
-     */
-    function checkCommaArguments(arena, args, syntax) {
-        const values = [[]];
-        const commas = [];
-        for (const arg of args) {
-            if (arena.dataTypes[arg] === exports.EnumToken.CommaTokenType) {
-                values.push([]);
-                commas.push(arg);
-            }
-            else {
-                values[values.length - 1].push(arg);
-            }
-        }
-        let count = 0;
-        let wildCard = false;
-        for (let i = 0; i < values.length; i++) {
-            // a leading, a trailing or a repeated comma
-            if (values[i].length === 0) {
-                return { message: "invalid number of arguments", node: commas[i === 0 ? 0 : i - 1] };
-            }
-            for (const value of values[i]) {
-                if (!isChannel(arena, value, i === syntax.hue, null)) {
-                    return channelError(arena, value, null);
-                }
-                wildCard ||= isWildCard(arena, value);
-                count++;
-            }
-        }
-        // a value is a single argument, unless a substitution function is used: rgba(var(--rgb), .5)
-        if (count > syntax.channels + 1) {
-            // the first value in excess
-            return { message: "invalid number of arguments", node: values[syntax.channels + 1]?.[0] ?? null };
-        }
-        if (!wildCard) {
-            // the second token of a value
-            const value = values.find((value) => value.length > 1);
-            if (value != null) {
-                return { message: "invalid number of arguments", node: value[1] };
-            }
-            if (count < syntax.channels) {
-                return { message: "invalid number of arguments", node: null };
-            }
-        }
-        return null;
-    }
-    /**
-     * check an item of `color-mix()`: a color and an optional percentage. the percentage may precede the color, nothing
-     * follows the percentage that follows the color: `color-mix(in srgb, red 10% 20%, blue)` is invalid
-     * @param arena
-     * @param token the color-mix() function
-     * @param item the tokens of the item, without whitespace and comments
-     * @param isColorValue true if a token is a color
-     * @param errors
-     * @returns false if the item is invalid
-     */
-    function checkColorMixItem(arena, token, item, isColorValue, errors) {
-        const isPercentage = (t) => arena.dataTypes[t] === exports.EnumToken.PercentageTokenType || isMath(arena.dataTypes[t]) || isWildCard(arena, t);
-        const valid = item.length > 0 &&
-            (item.some((t) => isWildCard(arena, t))
-                ? item.length <= 2
-                : item.length === 1
-                    ? isColorValue(item[0])
-                    : item.length === 2 &&
-                        ((isColorValue(item[0]) && isPercentage(item[1])) || (isPercentage(item[0]) && isColorValue(item[1]))));
-        if (valid) {
-            return true;
-        }
-        // the token that is not valid: the token in excess, a token that is neither a color nor a percentage
-        const node = item.length === 0
-            ? null
-            : item.length > 2
-                ? item[2]
-                : item.length === 1 || isColorValue(item[0]) || isPercentage(item[0])
-                    ? item[item.length - 1]
-                    : item[0];
-        return invalidColor(arena, token, "invalid argument in color-mix()", errors, node);
-    }
-    /**
-     * mark a color as invalid, see {@link checkColorArguments}
-     * @param arena
-     * @param token
-     * @param message
-     * @param errors
-     * @param node the token of the color that is not valid: an argument, the operand of a math function. the color when
-     * it is null
-     * @returns false
-     */
-    function invalidColor(arena, token, message, errors, node = token) {
-        arena.flags[token] |= exports.EnumAstNodeStatus.ValidationFailed;
-        errors?.push({
-            action: "drop",
-            message,
-            node: node || token,
-        });
-        return false;
-    }
-    /**
-     * true if the color, or a color it contains (`color-mix(in srgb, red, rgb(1 2))`), is marked as invalid, see
-     * {@link checkColorArguments}. such a color is not converted nor minified
-     * @param arena
-     * @param token
-     */
-    function isInvalidColor(arena, token) {
-        if ((arena.flags[token] & exports.EnumAstNodeStatus.ValidationFailed) !== 0) {
-            return true;
-        }
-        for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
-            if (arena.dataTypes[child] === exports.EnumToken.ColorTokenType && isInvalidColor(arena, child)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * the deprecated syntax lowering options, the flag that replaces them and whether the option is the inverse of the flag
      * (`nestingRules: false` sets {@link Features.EXPAND_NESTING_RULES}), see {@link resolveFeatures}
      */
@@ -34091,10 +34465,16 @@
     /**
      * the flags of {@link ParseMode}: a mode with another bit is not valid
      */
-    const parseModeFlags = exports.ParseMode.WHITE_SPACE | exports.ParseMode.FAST | exports.ParseMode.DEFAULT | exports.ParseMode.PARSE_VALUES | exports.ParseMode.PARSE_PRELUDES_AND_SELECTORS;
+    const parseModeFlags = exports.ParseMode.WHITE_SPACE |
+        exports.ParseMode.FAST |
+        exports.ParseMode.DEFAULT |
+        exports.ParseMode.PARSE_VALUES |
+        exports.ParseMode.PARSE_PRELUDES_AND_SELECTORS |
+        exports.ParseMode.PARSE_CUSTOM_PROPERTIES;
     /**
      * the settings of the skip modes (see {@link ParseMode.WHITE_SPACE}): the css is not validated nor minified, the colors
-     * are not parsed unless they are converted (see {@link applySkipModeOptions}). they replace the options
+     * are not parsed unless they are converted (see {@link applySkipModeOptions}). they replace the options, except an
+     * explicit `validation: true`
      */
     const skipModeOptions = Object.freeze({
         minify: false,
@@ -34104,18 +34484,22 @@
         parseColor: false,
         resolveImport: false,
         mergeRules: exports.MergeRulesEnum.None,
-        features: exports.Features.NONE,
+        // the empty nodes are removed in all the modes: it is cheap
+        features: exports.Features.REMOVE_EMPTY_RULES,
     });
     /**
      * apply the settings of the skip modes (see {@link skipModeOptions}). the colors are converted on request
-     * (`convertColor`): the colors of the parsed values are parsed, the raw nodes are rendered as they are written
+     * (`convertColor`): the colors of the parsed values are parsed, the raw nodes are rendered as they are written. an
+     * explicit `validation: true` is kept
      * @param options
      *
      * @internal
      */
     function applySkipModeOptions(options) {
         const convertColor = options.convertColor ?? false;
-        Object.assign(options, skipModeOptions, { convertColor, parseColor: convertColor !== false });
+        // an explicit `validation: true` wins: the css is parsed and validated, see skipFlags()
+        const validation = options.validation === true;
+        Object.assign(options, skipModeOptions, { convertColor, parseColor: convertColor !== false, validation });
     }
     /**
      * true if a mode is a combination of the flags of {@link ParseMode}
@@ -34141,7 +34525,11 @@
             }
             // the parse flags apply to the skip modes only
             return mode & exports.ParseMode.WHITE_SPACE
-                ? mode & (exports.ParseMode.WHITE_SPACE | exports.ParseMode.PARSE_VALUES | exports.ParseMode.PARSE_PRELUDES_AND_SELECTORS)
+                ? mode &
+                    (exports.ParseMode.WHITE_SPACE |
+                        exports.ParseMode.PARSE_VALUES |
+                        exports.ParseMode.PARSE_PRELUDES_AND_SELECTORS |
+                        exports.ParseMode.PARSE_CUSTOM_PROPERTIES)
                 : exports.ParseMode.DEFAULT;
         }
         return options?.fastMode ? exports.ParseMode.FAST : exports.ParseMode.DEFAULT;
@@ -35080,151 +35468,6 @@
     }
 
     /**
-     * Hashing and comparison of strings and of ranges of code units, without creating strings.
-     *
-     * The tokenizer reads the code units of the css source (see `toCodeUnits()`): the values of the tokens are ranges of
-     * the code units. The tables of the tokenizer and the string table of the arena are keyed by the hash of the code units:
-     * a string and a range of code units with the same content have the same hash. When the hashes are equal, the code
-     * units are compared: the hash is 30 bits, different strings may have the same hash.
-     *
-     * @module
-     * @internal
-     */
-    /**
-     * FNV-1a offset basis
-     */
-    const FNV_OFFSET = 0x811c9dc5 | 0;
-    /**
-     * FNV-1a prime
-     */
-    const FNV_PRIME = 0x01000193;
-    /**
-     * the hashes are 30 bits integers: small integers are not boxed
-     */
-    const HASH_MASK = 0x3fffffff;
-    /**
-     * KELVIN SIGN: the only code unit, other than the ascii uppercase letters, lowercased to an ascii letter by
-     * `toLowerCase()` (`k`)
-     */
-    const KELVIN_SIGN = 0x212a;
-    /**
-     * hash of a string (case sensitive). same value as {@link hashRange} for the same code units
-     * @param str
-     */
-    function hashString(str) {
-        let hash = FNV_OFFSET;
-        for (let i = 0; i < str.length; i++) {
-            hash = Math.imul(hash ^ str.charCodeAt(i), FNV_PRIME);
-        }
-        return hash & HASH_MASK;
-    }
-    /**
-     * hash of a range of code units (case sensitive). same value as {@link hashString} for the same code units
-     * @param codes
-     * @param start
-     * @param end
-     */
-    function hashRange(codes, start, end) {
-        let hash = FNV_OFFSET;
-        for (let i = start; i < end; i++) {
-            hash = Math.imul(hash ^ codes[i], FNV_PRIME);
-        }
-        return hash & HASH_MASK;
-    }
-    /**
-     * lowercase ascii code of a code unit, like `toLowerCase()` for the keys of the tokenizer tables: the ascii uppercase
-     * letters and the kelvin sign are lowercased. -1 for the other non ascii code units: they do not match an ascii key
-     * @param code
-     */
-    function lowerAscii(code) {
-        if (code >= 0x41 && code <= 0x5a) {
-            return code + 32;
-        }
-        if (code > 0x7f) {
-            return code === KELVIN_SIGN ? 0x6b : -1;
-        }
-        return code;
-    }
-    /**
-     * hash of a range of code units, ignoring the case (see {@link lowerAscii}). -1 when the range contains a non ascii
-     * character that cannot match an ascii key
-     * @param codes
-     * @param start
-     * @param end
-     */
-    function hashRangeLower(codes, start, end) {
-        let hash = FNV_OFFSET;
-        for (let i = start; i < end; i++) {
-            const code = lowerAscii(codes[i]);
-            if (code === -1) {
-                return -1;
-            }
-            hash = Math.imul(hash ^ code, FNV_PRIME);
-        }
-        return hash & HASH_MASK;
-    }
-    /**
-     * decodes the long ascii ranges, see {@link fromCodes}
-     */
-    const asciiDecoder = new TextDecoder();
-    /**
-     * decodes the long utf-16 ranges, see {@link fromCodes}
-     */
-    const utf16Decoder = new TextDecoder("utf-16le");
-    /**
-     * the code units of a Uint16Array are stored in the platform byte order
-     */
-    const littleEndian$2 = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
-    /**
-     * true if a range of bytes is ascii: a byte above 0x7f is not decoded as utf-8 by {@link fromCodes}
-     * @param bytes
-     * @param start
-     * @param end
-     */
-    function isAsciiRange(bytes, start, end) {
-        for (let i = start; i < end; i++) {
-            if (bytes[i] > 0x7f) {
-                return false;
-            }
-        }
-        return true;
-    }
-    /**
-     * code units of a short string, see {@link fromCodes}
-     */
-    const shortCodes = [];
-    /**
-     * string of a range of code units
-     * @param codes
-     * @param start
-     * @param end
-     */
-    function fromCodes(codes, start, end) {
-        const length = end - start;
-        // a short string: the code units are copied to an array, a subarray is slower to create
-        if (length <= 256) {
-            shortCodes.length = length;
-            for (let i = 0; i < length; i++) {
-                shortCodes[i] = codes[start + i];
-            }
-            return String.fromCharCode.apply(null, shortCodes);
-        }
-        // a long range: decoded natively. the bytes of a source that is not utf-8 are ascii, the utf-16 code units are in
-        // the platform byte order
-        if (length > 4096 && (codes instanceof Uint8Array ? isAsciiRange(codes, start, end) : littleEndian$2)) {
-            return (codes instanceof Uint8Array ? asciiDecoder : utf16Decoder).decode(codes.subarray(start, end));
-        }
-        let result = "";
-        // String.fromCharCode() with a limited number of arguments
-        while (start < end) {
-            const next = end - start > 4096 ? start + 4096 : end;
-            result += String.fromCharCode.apply(null, codes.subarray(start, next));
-            start = next;
-        }
-        return result;
-    }
-
-    /**
      * Source file helper class
      */
     class SourceFile {
@@ -35967,7 +36210,8 @@
                 minifyValues: false,
                 // on request: the colors of the parsed values, see applySkipModeOptions()
                 convertColor: options.convertColor ?? false,
-                features: exports.Features.NONE,
+                // the empty nodes are removed in all the modes: it is cheap
+                features: exports.Features.REMOVE_EMPTY_RULES,
                 removeComments: options.removeComments ?? true,
             };
         }
@@ -35982,9 +36226,9 @@
         if (!("newLine" in options)) {
             options.newLine = beautify ? "\n" : "";
         }
-        // the empty nodes are removed when the output is minified, unless the features are set
+        // the empty nodes are removed in all the modes, unless the features are set
         if (options.features == null) {
-            options.features = minify ? exports.Features.DEFAULT : exports.Features.DEFAULT & ~exports.Features.REMOVE_EMPTY_RULES;
+            options.features = exports.Features.DEFAULT;
         }
         if (!("removeComments" in options)) {
             options.removeComments = minify;
@@ -36152,6 +36396,12 @@
     function doRender(arena, data, options = {}, mapping, memo) {
         // the warnings of the deprecated options, reported in the errors of the result
         const deprecations = [];
+        // the mode of the parse that allocated the arena, unless the options set one: an ast parsed in a skip mode is not
+        // minified, its colors are not converted (see ParseMode.WHITE_SPACE)
+        const modeOptions = options;
+        if (modeOptions.mode == null && modeOptions.fastMode == null && arena.parseSettings.mode & exports.ParseMode.WHITE_SPACE) {
+            options = { ...options, mode: arena.parseSettings.mode };
+        }
         options = resolveRenderOptions(options, deprecations);
         // estimated from the node to render: the nodes rendered below may be copies
         const capacity = outputCapacity(arena, data);
@@ -36816,16 +37066,88 @@
     }
     /**
      * render a list of tokens, a space is added between the tokens that would be merged
+     * @param arena
+     * @param tokens
+     * @param reducer
+     * @param beautify the whitespace after `)` is kept, see isTrimmedSpace()
      */
-    function renderTokenList(arena, tokens, reducer) {
+    function renderTokenList(arena, tokens, reducer, beautify = false) {
         let result = "";
         // the tokens may not be siblings: the arguments of a gradient are moved when they are minified
         let previous = 0;
-        for (const token of tokens) {
+        for (let i = 0; i < tokens.length; i++) {
+            const token = tokens[i];
+            if (arena.dataTypes[token] === exports.EnumToken.WhitespaceTokenType &&
+                isTrimmedSpace(arena, previous, i + 1 < tokens.length ? tokens[i + 1] : 0, !beautify && result.endsWith(")"))) {
+                continue;
+            }
             result = separateToken(arena, result, reducer(result, token), previous);
             previous = token;
         }
         return result;
+    }
+    /**
+     * true if a token is `/` or `*`
+     * @param arena
+     * @param token
+     */
+    function isSlashOrStar(arena, token) {
+        const type = arena.dataTypes[token];
+        if (type === exports.EnumToken.Div || type === exports.EnumToken.Mul) {
+            return true;
+        }
+        if (type !== exports.EnumToken.LiteralTokenType && type !== exports.EnumToken.DelimTokenType) {
+            return false;
+        }
+        const value = arena.resolveString(arena.stringValue[token]);
+        return value === "/" || value === "*";
+    }
+    /**
+     * true if the whitespace between two tokens of a value is not rendered. in all the modes, the whitespace before and
+     * after `)` is trimmed. in the skip modes (see EnumAstNodeStatus.SourceText), the whitespace is trimmed like the raw
+     * values: after `(`, around `,`, `:`, `/`, `*` and the comparisons (`<`, `<=`, `>`, `>=`), before `!important`. the whitespace around `+` and `-` is kept, and
+     * between `/` and `*`: it is not a comment
+     * @param arena
+     * @param previous the token before the whitespace, 0 after `(` or at the start of the value
+     * @param next the token after the whitespace, 0 before `)` or at the end of the value
+     * @param afterParenthesis the rendered value ends with `)`: the whitespace is trimmed. the whitespace is kept in the custom
+     * properties and when the output is beautified
+     */
+    function isTrimmedSpace(arena, previous, next, afterParenthesis) {
+        if (next === 0 || (afterParenthesis && previous !== 0)) {
+            return true;
+        }
+        if (!((previous !== 0 && arena.flags[previous] & exports.EnumAstNodeStatus.SourceText) ||
+            arena.flags[next] & exports.EnumAstNodeStatus.SourceText)) {
+            return false;
+        }
+        if (previous === 0) {
+            return true;
+        }
+        const before = arena.dataTypes[previous];
+        const after = arena.dataTypes[next];
+        if (isSlashOrStar(arena, previous) && isSlashOrStar(arena, next)) {
+            return false;
+        }
+        return (before === exports.EnumToken.CommaTokenType ||
+            before === exports.EnumToken.ColonTokenType ||
+            after === exports.EnumToken.CommaTokenType ||
+            after === exports.EnumToken.ColonTokenType ||
+            after === exports.EnumToken.ImportantTokenType ||
+            isSlashOrStar(arena, previous) ||
+            isSlashOrStar(arena, next) ||
+            isComparison(before) ||
+            isComparison(after));
+    }
+    /**
+     * true if a token is a comparison of a media or a container range: `<`, `<=`, `>`, `>=`, `(400px <= width < 700px)`
+     * @param type
+     */
+    function isComparison(type) {
+        return (type === exports.EnumToken.LtTokenType ||
+            type === exports.EnumToken.LteTokenType ||
+            type === exports.EnumToken.GtTokenType ||
+            type === exports.EnumToken.GteTokenType);
     }
     /**
      * `image(transparent)`, the value of `none` in `light-dark()` of images. the tokens are created when they are rendered,
@@ -37352,8 +37674,17 @@
         let rendered = "";
         let token = arena.firstToken[node];
         if (!minifyValues) {
+            let previous = 0;
+            // the value of a custom property is kept as it is written
+            const afterParenthesis = !beautify && !arena.resolveString(arena.name[node]).startsWith("--");
             for (; token !== 0; token = arena.nextSibling[token]) {
+                // the whitespace around `)`, and in the skip modes like the raw values, see isTrimmedSpace()
+                if (arena.dataTypes[token] === exports.EnumToken.WhitespaceTokenType &&
+                    isTrimmedSpace(arena, previous, arena.nextSibling[token], afterParenthesis && rendered.endsWith(")"))) {
+                    continue;
+                }
                 rendered = appendToken(arena, rendered, token, reducer);
+                previous = token;
             }
             return rendered;
         }
@@ -37669,7 +38000,7 @@
      * @param errors
      */
     function renderRatioField(arena, token, field, options, cache, reducer, errors) {
-        return renderTokenList(arena, withoutUnitDenominator(arena, arena.fieldTokens(token, field)), reducer ?? createReducer(arena, options, cache));
+        return renderTokenList(arena, withoutUnitDenominator(arena, arena.fieldTokens(token, field)), reducer ?? createReducer(arena, options, cache), !!options.indent);
     }
     /**
      * true if the arguments of a color that contains a wildcard function are known: they are not comma separated, or each
@@ -37805,9 +38136,11 @@
      * @private
      */
     function renderValue(arena, token, options = defaultRenderOptions, cache = defaultCache, reducer, errors) {
-        if (arena.dataTypes[token] === exports.EnumToken.ColorTokenType ||
+        if ((arena.dataTypes[token] === exports.EnumToken.ColorTokenType ||
             arena.firstToken[token] !== 0 ||
-            arena.firstChild[token] !== 0) {
+            arena.firstChild[token] !== 0) &&
+            // a token written as it is in the source: tokens of the same structure may be written differently, `red`, `RED`
+            !isWrittenFromSource(arena, token, options)) {
             const memo = getRenderMemo(arena, cache, options);
             const slot = memo.constructs.token(arena, token);
             // inlined: memo.constructs.get(slot)
@@ -37822,6 +38155,93 @@
         return renderToken(arena, token, options, cache, reducer);
     }
     /**
+     * true if a range of code units is a string ignoring the ascii case: the name of a function in the source
+     * @param codes
+     * @param start
+     * @param end
+     * @param value
+     */
+    function equalsCodesIgnoreCase(codes, start, end, value) {
+        if (end - start !== value.length) {
+            return false;
+        }
+        for (let i = 0; i < value.length; i++) {
+            const code = codes[start + i];
+            const expected = value.charCodeAt(i);
+            if (code !== expected && !(((code | 0x20) === (expected | 0x20)) && (code | 0x20) >= 0x61 && (code | 0x20) <= 0x7a)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * the end of the number at the start of a range of code units: `1.5e2` in `1.5e2px`, `1` in `1em`
+     * @param codes
+     * @param start
+     * @param end
+     */
+    function numberEnd(codes, start, end) {
+        const digit = (i) => i < end && codes[i] >= 0x30 && codes[i] <= 0x39;
+        let i = start < end && (codes[start] === 0x2d || codes[start] === 0x2b) ? start + 1 : start;
+        while (digit(i)) {
+            i++;
+        }
+        if (i < end && codes[i] === 0x2e && digit(i + 1)) {
+            i++;
+            while (digit(i)) {
+                i++;
+            }
+        }
+        // the exponent: `1e2`, `1E-2`, not `1em`
+        if (i < end && (codes[i] | 0x20) === 0x65) {
+            const sign = i + 1 < end && (codes[i + 1] === 0x2d || codes[i + 1] === 0x2b) ? 1 : 0;
+            if (digit(i + 1 + sign)) {
+                i += 1 + sign;
+                while (digit(i)) {
+                    i++;
+                }
+            }
+        }
+        return i;
+    }
+    /**
+     * the text of a number without its leading zero: `0.5em` is `.5em`, `-0.5` is `-.5`. the other texts are returned as
+     * they are: a name or a string does not start with a digit or a sign followed by a digit
+     * @param text the source text of a leaf token
+     */
+    function withoutLeadingZero(text) {
+        const sign = text.charCodeAt(0) === 0x2d || text.charCodeAt(0) === 0x2b ? 1 : 0;
+        const digit = text.charCodeAt(sign + 2);
+        return text.charCodeAt(sign) === 0x30 && text.charCodeAt(sign + 1) === 0x2e && digit >= 0x30 && digit <= 0x39
+            ? text.slice(0, sign) + text.slice(sign + 1)
+            : text;
+    }
+    /**
+     * true if a token may be written as it is in the source, see sourceText(): the flag EnumAstNodeStatus.SourceText, or a
+     * color of the input that is not converted (`convertColor: false`)
+     * @param arena
+     * @param token
+     * @param options
+     */
+    function isWrittenFromSource(arena, token, options) {
+        const flags = arena.flags[token];
+        return ((flags & exports.EnumAstNodeStatus.SourceText) !== 0 ||
+            (arena.dataTypes[token] === exports.EnumToken.ColorTokenType &&
+                (flags & exports.EnumAstNodeStatus.HasLocation) !== 0 &&
+                !isNamedColor(arena, token) &&
+                (options.convertColor === false || options.convertColor === exports.ColorType.NONE)));
+    }
+    /**
+     * true if a color is a name: the named colors, the system colors, the non standard colors. a parsed name is written in
+     * lowercase, it is not written from the source with `convertColor: false`: `RED` and `red` are the same value
+     * @param arena
+     * @param token a color
+     */
+    function isNamedColor(arena, token) {
+        const type = arena.colorType[token];
+        return (type === exports.ColorType.LIT || type === exports.ColorType.SYS || type === exports.ColorType.DPSYS || type === exports.ColorType.NON_STD);
+    }
+    /**
      * render ast token, see {@link renderValue}
      * @param arena
      * @param token
@@ -37830,6 +38250,103 @@
      * @param reducer
      * @param errors
      */
+    /**
+     * the text of a token parsed in a skip mode, as it is written (see EnumAstNodeStatus.SourceText): a leaf token is its
+     * source text, a function is its name followed by its arguments. null when the token is rendered from its value: the
+     * whitespace, the comments, the openers of the functions and the blocks (`(`, `[`)
+     * @param arena
+     * @param token
+     * @param options
+     * @param cache
+     * @param reducer
+     * @param errors
+     */
+    function sourceText(arena, token, options, cache, reducer, errors) {
+        const type = arena.dataTypes[token];
+        if (type === exports.EnumToken.WhitespaceTokenType ||
+            type === exports.EnumToken.CommentTokenType ||
+            isFunctionDefType(type) ||
+            // the colors are converted on request, see applySkipModeOptions(). `parseColor: false`: they are kept as they
+            // are written
+            (type === exports.EnumToken.ColorTokenType &&
+                arena.parseSettings.parseColor &&
+                options.convertColor !== false &&
+                options.convertColor !== exports.ColorType.NONE &&
+                options.convertColor != null)) {
+            return null;
+        }
+        if (!(arena.flags[token] & exports.EnumAstNodeStatus.HasLocation)) {
+            return null;
+        }
+        const codes = arena.sourceCodes(arena.getSourceId(token));
+        if (codes === undefined) {
+            return null;
+        }
+        const start = arena.getSpanStart(token);
+        const end = arena.getSpanEnd(token);
+        if (arena.firstToken[token] === 0) {
+            // an escape sequence is written as it is: `"\\30"` is not `"0"`. the value of the token is decoded
+            for (let i = start; i < end; i++) {
+                if (codes[i] === 0x5c) {
+                    return arena.text(token);
+                }
+            }
+            // the operators are written without the spaces the renderer adds: the whitespace of the source is kept
+            if (type === exports.EnumToken.Add) {
+                return "+";
+            }
+            if (type === exports.EnumToken.Sub) {
+                return "-";
+            }
+            // the value of a color is its text: `#FFFFFF`
+            if (type === exports.EnumToken.ColorTokenType) {
+                return arena.resolveString(arena.stringValue[token]);
+            }
+            // the other tokens are rendered from their value: it is the text of the source (idents, strings, urls, ...).
+            // the number of a numeric token is written as it is, without its leading zero: `0.50PX` is `.50px`. the unit is
+            // normalized: `1PX` is `1px`, the case of `Q` is kept
+            if (!arena.isNumeric(token)) {
+                return null;
+            }
+            const number = numberEnd(codes, start, end);
+            if (number === start) {
+                return null;
+            }
+            let text = "";
+            for (let i = start; i < number; i++) {
+                text += String.fromCharCode(codes[i]);
+            }
+            text = withoutLeadingZero(text);
+            if (arena.unit[token] !== 0) {
+                return text + arena.resolveString(arena.unit[token]);
+            }
+            // `%`
+            for (let i = number; i < end; i++) {
+                text += String.fromCharCode(codes[i]);
+            }
+            return text;
+        }
+        // parentheses: `(min-width : 1px)` is `(min-width:1px)`
+        if (type === exports.EnumToken.ParensTokenType) {
+            return ("(" +
+                renderTokenList(arena, arena.tokens(token), reducer ?? createReducer(arena, options, cache), !!options.indent) +
+                ")");
+        }
+        // a function: its location is its name, it is followed by `(` in the source. the arguments are rendered
+        if (codes[end] !== 0x28) {
+            return null;
+        }
+        const name = arena.resolveString(arena.stringValue[token]);
+        return (
+        // the name of the function is normalized when it is the name of the source: `CALC(` is `calc(`. a renamed
+        // function keeps the name of the source
+        (equalsCodesIgnoreCase(codes, start, end, name) ? name : (arena.text(token) ?? name)) +
+            "(" +
+            renderTokenList(arena, arena.tokens(token), reducer ?? createReducer(arena, options, cache), 
+            // `convertColor: false`: the color may be a custom property value, the whitespace after `)` is kept
+            !!options.indent || !(arena.flags[token] & exports.EnumAstNodeStatus.SourceText)) +
+            ")");
+    }
     function renderToken(arena, token, options, cache, reducer, errors) {
         if (arena.dataTypes[token] === exports.EnumToken.WhenElseFunctionTokenType &&
             equalsIgnoreCase(arena.resolveString(arena.stringValue[token]), "supports")) {
@@ -37839,6 +38356,13 @@
             reducer = null;
         }
         options.minifyValues ??= options.minify;
+        // the skip modes: a token of the input is rendered as it is written, see EnumAstNodeStatus.SourceText
+        if (arena.flags[token] & exports.EnumAstNodeStatus.SourceText) {
+            const text = sourceText(arena, token, options, cache, reducer);
+            if (text !== null) {
+                return text;
+            }
+        }
         // without a reducer, the default reducer (see createReducer()) is used: it is created only when the rendering of
         // a child requires it with other options. the children rendered with the same options create their own
         switch (arena.dataTypes[token]) {
@@ -37935,6 +38459,17 @@
             case exports.EnumToken.ColorTokenType:
             case exports.EnumToken.ImageFunctionTokenType: {
                 const isColorToken = arena.dataTypes[token] === exports.EnumToken.ColorTokenType;
+                // `convertColor: false`: a color of the input is rendered as it is written, see sourceText()
+                if (isColorToken &&
+                    options.hdrFallback == null &&
+                    // the generic arguments of light-dark() are not colors: `light-dark(var(--a), var(--a))` is `var(--a)`
+                    arena.colorType[token] !== exports.ColorType.LIGHT_DARK &&
+                    isWrittenFromSource(arena, token, options)) {
+                    const text = sourceText(arena, token, options, cache, reducer);
+                    if (text !== null) {
+                        return text;
+                    }
+                }
                 // the converted copy of a declaration is rendered: its hdr colors are converted, see Features.LOWER_HDR_COLORS
                 if (options.hdrFallback != null && isColorToken && isHdrColor(arena, token)) {
                     const converted = lowerColor(arena, token, options.hdrFallback);
@@ -38489,7 +39024,7 @@
                     }
                     return (arena.resolveString(arena.stringValue[token]) +
                         "(" +
-                        renderTokenList(arena, slice, reducer ?? createReducer(arena, options, cache)) +
+                        renderTokenList(arena, slice, reducer ?? createReducer(arena, options, cache), !!options.indent) +
                         ")");
                 }
             case exports.EnumToken.TimingFunctionTokenType:
@@ -38524,7 +39059,7 @@
                 if (arena.dataTypes[token] === exports.EnumToken.ParensTokenType &&
                     arena.tokens(token).some((child) => isRatioFeature(arena, child))) {
                     return ("(" +
-                        renderTokenList(arena, withoutUnitDenominator(arena, arena.tokens(token)), reducer ?? createReducer(arena, options, cache)) +
+                        renderTokenList(arena, withoutUnitDenominator(arena, arena.tokens(token)), reducer ?? createReducer(arena, options, cache), !!options.indent) +
                         ")");
                 }
                 return ((arena.resolveString(arena.stringValue[token]) ?? "") +
@@ -40928,6 +41463,7 @@
         }
         const tokens = arena.tokens(declaration);
         return matchAllSyntaxes(arena, parsed, createValidationContext(arena, tokens), {
+            ...options,
             source: validationSource,
         }).success;
     }
@@ -41373,7 +41909,7 @@
             try {
                 for (const parameter of definition.parameters) {
                     const value = resolve(arena, values.get(parameter.name), descendant);
-                    if (value === null || !matchesType(arena, parameter.syntax, value)) {
+                    if (value === null || !matchesType(arena, parameter.syntax, value, this.options)) {
                         return undefined;
                     }
                 }
@@ -41383,7 +41919,7 @@
                 }
                 const result = substitute(arena, definition.result, scope, descendant);
                 // an invalid result or a result that does not match the return type: the call is left as is
-                if (result === null || !matchesType(arena, definition.returns, result)) {
+                if (result === null || !matchesType(arena, definition.returns, result, this.options)) {
                     return undefined;
                 }
                 return result;
@@ -42127,7 +42663,7 @@
         declarePrivates(arena, definition.node, scope);
         for (const parameter of definition.parameters) {
             const value = resolve(arena, application.args.get(parameter.name), false);
-            if (value === null || !matchesType(arena, parameter.syntax, value)) {
+            if (value === null || !matchesType(arena, parameter.syntax, value, options)) {
                 return false;
             }
             // the value of a typed argument is computed on the element the mixin is applied to
@@ -42225,7 +42761,7 @@
         // the arguments are evaluated in the context of the `@apply` rule
         const caller = new MixinScope([{ privates: new Map(), relation: SELF }], new MixinApplication(reference.name, properties, null, null), new Set());
         const scope = new MixinScope([{ privates: new Map(), relation: SELF }], application, collectMasked(arena, definition.node));
-        if (!bindParameters(arena, definition, reference.args, caller, scope)) {
+        if (!bindParameters(arena, definition, reference.args, caller, scope, state.options)) {
             state.pending.add(definition.node);
             return null;
         }
@@ -48342,15 +48878,20 @@
      */
     const RAW_PRELUDE = 0;
     /**
+     * the kind of a raw string: the value of a custom property, see {@link RAW_VALUE}. the space after `)` is kept:
+     * `--a: foo(a) b`
+     */
+    const RAW_CUSTOM_VALUE = 3;
+    /**
      * the ascii code units before which {@link trimRange} removes a space, by kind of raw string (`RAW_PRELUDE`,
      * `RAW_VALUE`, `RAW_SELECTOR`)
      */
-    const dropBefore = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
+    const dropBefore = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
     /**
      * the ascii code units after which {@link trimRange} removes a space, by kind of raw string
      */
-    const dropAfter = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
-    for (const kind of [RAW_PRELUDE, RAW_VALUE, RAW_SELECTOR]) {
+    const dropAfter = [new Uint8Array(128), new Uint8Array(128), new Uint8Array(128), new Uint8Array(128)];
+    for (const kind of [RAW_PRELUDE, RAW_VALUE, RAW_SELECTOR, RAW_CUSTOM_VALUE]) {
         // `a , b`, `( a )`, `[ a ]`
         for (const char of ",)]{};") {
             dropBefore[kind][char.charCodeAt(0)] = 1;
@@ -48376,10 +48917,12 @@
     // `calc(1px + 2px)`
     for (const char of ":!*/") {
         dropBefore[RAW_VALUE][char.charCodeAt(0)] = 1;
-    }
-    for (const char of ":!*/)") {
+        dropBefore[RAW_CUSTOM_VALUE][char.charCodeAt(0)] = 1;
         dropAfter[RAW_VALUE][char.charCodeAt(0)] = 1;
+        dropAfter[RAW_CUSTOM_VALUE][char.charCodeAt(0)] = 1;
     }
+    // a custom property keeps the space after `)`: `--a: foo(a) b`
+    dropAfter[RAW_VALUE][0x29] = 1;
     /**
      * true if a space that separates the last code unit of the output and the next code unit is removed, see
      * {@link dropBefore}: not after an escape sequence (`\, a`), a comment that is kept, or before `*` after `/`. in a prelude, a space
@@ -48401,6 +48944,38 @@
             (kind === RAW_PRELUDE && next === 0x3a && following !== -1 && isWhiteSpace$1(following)));
     }
     /**
+     * true if the `0` at an offset is the leading zero of a number that is dropped: `0.5` is `.5`, `-0.5em` is `-.5em`.
+     * the zero is kept in a name or a number (`a0.5`, `10.5`), after `.`, `#` or an escape sequence, and in a selector
+     * @param codes
+     * @param i the offset of the `0`
+     * @param end
+     * @param target the output
+     * @param length the length of the output
+     * @param offset the start of the output
+     * @param kept the length of the output after the last escape sequence or comment
+     * @param kind
+     * @internal
+     */
+    function isLeadingZero(codes, i, end, target, length, offset, kept, kind) {
+        if (kind === RAW_SELECTOR ||
+            i + 2 >= end ||
+            codes[i + 1] !== 0x2e ||
+            codes[i + 2] < 0x30 ||
+            codes[i + 2] > 0x39 ||
+            length === kept) {
+            return false;
+        }
+        if (length === offset) {
+            return true;
+        }
+        const prev = target[length - 1];
+        // a sign: `-0.5`, not `a-0.5`
+        if (prev === 0x2d || prev === 0x2b) {
+            return length - 1 === offset || length - 1 === kept || !isNameCode(target[length - 2]);
+        }
+        return prev !== 0x2e && prev !== 0x23 && !isNameCode(prev);
+    }
+    /**
      * the last {@link trimRange} changed its input: the output is not a copy of the input
      */
     let trimChanged = false;
@@ -48408,7 +48983,7 @@
      * trim a range of code units into a buffer: the comments are removed with `removeComments` (a `/*!` comment is kept
      * with `preserveLicense`), the whitespace is collapsed to a single space, the leading and trailing whitespace is removed.
      * the whitespace that separates no tokens is removed, by kind of range (see {@link dropBefore}): `a , b` is `a,b`. the
-     * tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
+     * leading zero of the numbers is removed, see {@link isLeadingZero}. the other tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
      * their leading and trailing whitespace. {@link trimChanged} is set when the output differs from the input
      * @param codes
      * @param start
@@ -48418,7 +48993,7 @@
      * @param target the buffer, it has room for `end - start` code units from `offset`
      * @param offset
      * @param ascii the target holds bytes: a code unit that is not ascii stops the copy
-     * @param kind {@link RAW_PRELUDE}, {@link RAW_VALUE} or {@link RAW_SELECTOR}
+     * @param kind {@link RAW_PRELUDE}, {@link RAW_VALUE}, {@link RAW_CUSTOM_VALUE} or {@link RAW_SELECTOR}
      * @returns the length of the output, -1 when `ascii` is set and a code unit is not ascii
      * @internal
      */
@@ -48450,7 +49025,13 @@
                     if (ascii && code >= 0x80) {
                         return -1;
                     }
-                    target[length++] = code;
+                    // the leading zero of a number: `0.5` is `.5`
+                    if (code === 0x30 && isLeadingZero(codes, i, end, target, length, offset, kept, kind)) {
+                        changed = true;
+                    }
+                    else {
+                        target[length++] = code;
+                    }
                     if (++i === end) {
                         break;
                     }
@@ -48938,7 +49519,35 @@
      *   the positions of the tokens are utf-16 positions, like the positions in a string
      * @param input
      */
+    /**
+     * the largest number of code units of a css: the offsets of the locations and of the interned strings are 32 bits
+     * integers (signed in the string table). a longer css is rejected, the offsets would wrap silently
+     */
+    const MAX_INPUT_LENGTH = 0x7fffffff;
+    /**
+     * reject a css whose length does not fit in the offsets, see {@link MAX_INPUT_LENGTH}
+     * @param length the number of code units of the css
+     * @throws RangeError when the css is longer than {@link MAX_INPUT_LENGTH}
+     */
+    function checkInputLength(length) {
+        if (length > MAX_INPUT_LENGTH) {
+            throw new RangeError(`the css is too large: ${length} code units, the limit is ${MAX_INPUT_LENGTH}`);
+        }
+    }
+    /**
+     * see {@link convertToCodeUnits}: the length of the result is checked, see {@link checkInputLength}
+     * @param input
+     */
     function toCodeUnits(input) {
+        const result = convertToCodeUnits(input);
+        checkInputLength(result.codes.length);
+        return result;
+    }
+    /**
+     * the code units of a css, see {@link toCodeUnits}
+     * @param input
+     */
+    function convertToCodeUnits(input) {
         if (input == null || input === "") {
             return { codes: empty, utf8: null };
         }
@@ -50063,7 +50672,7 @@
                 this.sources[id] = -3 /* StringSource.Value */;
                 this.cache[id] = "";
                 this.starts[id] = this.ends[id] = 0;
-                this.insert(id, hashRange(rawBuffer, 0, 0));
+                this.insert(id, hashRange(rawBuffer, 0, 0), rawBuffer, 0, 0);
                 return;
             }
             // the bytes of a utf-8 source are not code units: the non ascii text is decoded
@@ -50095,7 +50704,7 @@
             }
             this.starts[id] = outputStart;
             this.ends[id] = outputStart + length;
-            this.insert(id, hashRange(output, outputStart, outputStart + length));
+            this.insert(id, hashRange(output, outputStart, outputStart + length), output, outputStart, outputStart + length);
         }
         /**
          * read the raw strings, see {@link materialize}
@@ -50108,14 +50717,26 @@
             }
         }
         /**
-         * add a string that is not in the hash table to it
+         * add a raw string that is read (see {@link materialize}) to the hash table. a string equal to another string of the
+         * table is not added: the lookups find the other string. the raw strings of a css are not unique (the selectors of
+         * a css that repeats itself), the probe sequences of equal strings would grow with each copy
          * @param id
          * @param hash
+         * @param codes the code units of the string
+         * @param start
+         * @param end
          */
-        insert(id, hash) {
+        insert(id, hash, codes, start, end) {
             const mask = this.slots.length - 1;
             let slot = hash & mask;
-            while (this.slots[slot] !== 0) {
+            let entry;
+            while ((entry = this.slots[slot]) !== 0) {
+                if (this.hashes[entry - 1] === hash && this.equalsRange(entry - 1, codes, start, end)) {
+                    // not looked up, see rehash(). the string of the other one is shared
+                    this.hashes[id] = UNHASHED;
+                    this.cache[id] ??= this.cache[entry - 1];
+                    return;
+                }
                 slot = (slot + 1) & mask;
             }
             this.hashes[id] = hash;
@@ -50130,6 +50751,10 @@
          */
         copyToPool(codes, start, end) {
             const length = end - start;
+            // the offsets of the pool are 32 bits signed integers (`starts`, `ends`): they must not wrap
+            if (this.poolLength + length > 0x7fffffff) {
+                throw new RangeError("the string pool is full: the offsets of the interned strings are 32 bits integers");
+            }
             if (this.poolLength + length > this.pool.length) {
                 let size = this.pool.length * 2;
                 while (size < this.poolLength + length) {
@@ -50367,6 +50992,12 @@
      * @private
      */
     function minify(arena, ast, options = {}, recursive = false, errors, nestingContent, context = {}) {
+        // the skip modes (see ParseMode.WHITE_SPACE): the ast is not minified, the tokens are written as they are in the
+        // source. the mode of the options, or the mode of the parse that allocated the arena
+        const mode = options.mode != null ? parseMode(options) : arena.parseSettings.mode;
+        if (mode & exports.ParseMode.WHITE_SPACE) {
+            return ast;
+        }
         let preprocess = false;
         let postprocess = false;
         let { sourcemap, module, ...options2 } = options;
@@ -50829,7 +51460,20 @@
             let node = null;
             let nodeType;
             let previousType;
-            while (cursor !== 0) {
+            // the rules that follow a rule and have its declarations, see appendToRun(): their selectors, by rule
+            const runs = (context.runs ??= new Map());
+            // the rules whose selector is reduced, visited again after a run ends: the selector is not reduced again, a
+            // rule is not wrapped twice (see wrapNodes())
+            const reduced = (context.reduced ??= new Set());
+            while (cursor !== 0 || (previous != null && runs.has(previous))) {
+                // the last rules are a run: the run ends, its first rule is visited again
+                if (cursor === 0) {
+                    const target = previous;
+                    flushRun(arena, target, runs, options);
+                    previous = arena.previousSibling[target] || null;
+                    cursor = target;
+                    continue;
+                }
                 if (arena.dataTypes[cursor] === exports.EnumToken.CommentNodeType) {
                     cursor = arena.nextSibling[cursor];
                     continue;
@@ -50840,6 +51484,19 @@
                 node = cursor;
                 nodeType = arena.dataTypes[node];
                 previousType = previous == null ? null : arena.dataTypes[previous];
+                // the run of the previous rule ends unless the node may join it, see appendToRun()
+                // the nesting may wrap the rules: the run ends first
+                if (previous != null &&
+                    runs.has(previous) &&
+                    (!mayJoinRun(arena, previous, node, options) ||
+                        (nestingRules && mayMatchSelectors(arena, previous, node)))) {
+                    // the run ends, its first rule is visited again like a merged rule (see diff())
+                    const target = previous;
+                    flushRun(arena, target, runs, options);
+                    previous = arena.previousSibling[target] || null;
+                    cursor = target;
+                    continue;
+                }
                 if (nodeType === exports.EnumToken.AtRuleNodeType) {
                     const nam = arena.resolveString(arena.name[node]);
                     if (nam === "font-face") {
@@ -50987,7 +51644,7 @@
                     cursor = arena.nextSibling[node];
                     continue;
                 }
-                else if (nodeType === exports.EnumToken.RuleNodeType) {
+                else if (nodeType === exports.EnumToken.RuleNodeType && !reduced.has(node)) {
                     // a single selector that does not end with a combinator is not reduced (see isSimpleSelector()): the
                     // selector is not read. the nesting reads the reduced selectors: OPTIMIZE_SELECTORS only applies without it
                     if (((options.features ?? exports.Features.DEFAULT) & exports.Features.OPTIMIZE_SELECTORS || nestingRules) &&
@@ -51039,6 +51696,7 @@
                             }
                             previous = wrapper;
                             cursor = arena.nextSibling[wrapper];
+                            reduced.add(wrapper);
                             doMinify(arena, wrapper, options, recursive, errors, nestingContent, context);
                             continue;
                         }
@@ -51061,6 +51719,7 @@
                             // the wrapper takes the place of the node
                             arena.insertBefore(node, wrapper);
                             arena.appendChild(wrapper, node);
+                            reduced.add(wrapper);
                             node = wrapper;
                             nodeType = exports.EnumToken.RuleNodeType;
                         }
@@ -51134,6 +51793,22 @@
                     }
                     doMinify(arena, node, options, recursive, errors, nestingContent, context);
                 }
+                // the node joins the run of the previous rule, or the run ends: the previous rule is not merged with its
+                // selector, the other rules of the run are not in it yet
+                if (previous != null && runs.has(previous)) {
+                    if (mayJoinRun(arena, previous, node, options) && sameDeclarations(arena, previous, node)) {
+                        cursor = arena.nextSibling[node];
+                        appendToRun(arena, previous, node, runs, options);
+                        continue;
+                    }
+                    // the node is not reduced when it is visited again
+                    const target = previous;
+                    reduced.add(node);
+                    flushRun(arena, target, runs, options);
+                    previous = arena.previousSibling[target] || null;
+                    cursor = target;
+                    continue;
+                }
                 if (previous != null) {
                     previousType = arena.dataTypes[previous];
                     if (arena.flags[previous] & exports.EnumAstNodeStatus.HasChildren &&
@@ -51171,6 +51846,14 @@
                                     options.mergeRules !== exports.MergeRulesEnum.None &&
                                     nodeType === previousType &&
                                     (nodeType === exports.EnumToken.KeyframesRuleNodeType || nodeType === exports.EnumToken.RuleNodeType)) {
+                                    // a rule that has the declarations of the previous rule joins its run: the rules
+                                    // are merged once, when the run ends. merging the rules one after the other is
+                                    // quadratic, the merged selector grows with each merge
+                                    if (mayJoinRun(arena, previous, node, options) && sameDeclarations(arena, previous, node)) {
+                                        cursor = arena.nextSibling[node];
+                                        appendToRun(arena, previous, node, runs, options);
+                                        continue;
+                                    }
                                     const intersect = diff(arena, previous, node, options, context);
                                     if (intersect != null) {
                                         // the shared declarations precede both rules: [result, node1, node2]. the rules keep
@@ -52197,7 +52880,9 @@
                 return null;
             }
         }
-        if (matches === 0 && (arena.firstChild[node1] !== 0 || arena.firstChild[node2] !== 0)) {
+        // nothing is shared. the empty rules are not merged: they are removed (see Features.REMOVE_EMPTY_RULES), merging
+        // their selectors is quadratic, the merged selector grows with each merge
+        if (matches === 0) {
             return null;
         }
         // every declaration of both rules is matched: the merged rule replaces both rules, it is always smaller, the sizes
@@ -52367,6 +53052,14 @@
      */
     let selectorBounds = new Int32Array(64);
     /**
+     * the first selector of each hash written by {@link mergeSelectors}: an index of {@link selectorBounds}
+     */
+    const seenSelectors = new Map();
+    /**
+     * the next selector that has the hash of a selector written by {@link mergeSelectors}, -1 at the end of the chain
+     */
+    let nextSelector = new Int32Array(64);
+    /**
      * append the comma separated selectors of a selector string to {@link mergedSelectors} and record their bounds. the
      * selectors are the selectors of splitRule() joined: false when the selector string is not normalized (whitespace
      * other than a single space between two parts, a space after a comma)
@@ -52438,6 +53131,196 @@
         return count;
     }
     /**
+     * true if a rule may join the run of the rule that precedes it (see {@link appendToRun}): two rules that only hold
+     * declarations, whose selectors differ and have the same vendor prefixes, the rules are merged
+     * @param arena
+     * @param previous
+     * @param node
+     * @param options
+     */
+    function mayJoinRun(arena, previous, node, options) {
+        if (arena.dataTypes[previous] !== exports.EnumToken.RuleNodeType ||
+            arena.dataTypes[node] !== exports.EnumToken.RuleNodeType ||
+            options.mergeRules === false ||
+            options.mergeRules === exports.MergeRulesEnum.None ||
+            arena.name[previous] === arena.name[node] ||
+            // a rule whose selector contains an unknown pseudo is not merged, see diff()
+            (arena.flags[previous] | arena.flags[node]) & exports.EnumAstNodeStatus.Unknown ||
+            !onlyDeclarations(arena, previous) ||
+            !onlyDeclarations(arena, node)) {
+            return false;
+        }
+        return arena.childCount(previous) === arena.childCount(node) && samePrefixes(arena, previous, node);
+    }
+    /**
+     * true if a rule holds declarations only, at least one
+     * @param arena
+     * @param node
+     */
+    function onlyDeclarations(arena, node) {
+        let child = arena.firstChild[node];
+        if (child === 0) {
+            return false;
+        }
+        for (; child !== 0; child = arena.nextSibling[child]) {
+            if (arena.dataTypes[child] !== exports.EnumToken.DeclarationNodeType) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * true if two rules have the same declarations, in the same order
+     * @param arena
+     * @param node1
+     * @param node2
+     */
+    function sameDeclarations(arena, node1, node2) {
+        let child1 = arena.firstChild[node1];
+        let child2 = arena.firstChild[node2];
+        for (; child1 !== 0 && child2 !== 0; child1 = arena.nextSibling[child1], child2 = arena.nextSibling[child2]) {
+            if (arena.name[child1] !== arena.name[child2] || !eqNode(arena, child1, child2)) {
+                return false;
+            }
+        }
+        return child1 === 0 && child2 === 0;
+    }
+    /**
+     * a rule that has the declarations of the rule that precedes it joins its run: its selector is recorded, the rule is
+     * removed. the selector of the first rule is built when the run ends, see {@link flushRun}
+     * @param arena
+     * @param previous the first rule of the run
+     * @param node
+     * @param runs the selectors of the runs, by first rule
+     * @param options
+     */
+    function appendToRun(arena, previous, node, runs, options) {
+        let selectors = runs.get(previous);
+        if (selectors === undefined) {
+            selectors = [arena.name[previous]];
+            runs.set(previous, selectors);
+        }
+        selectors.push(arena.name[node]);
+        options.cache?.delete(node);
+        arena.detach(node);
+    }
+    /**
+     * the end of a run (see {@link appendToRun}): the selector of the first rule is the distinct selectors of the rules,
+     * optimized once, like the selector of the rules merged by diff()
+     * @param arena
+     * @param node the first rule of the run
+     * @param runs the selectors of the runs, by first rule
+     * @param options
+     */
+    function flushRun(arena, node, runs, options) {
+        const selectors = runs.get(node);
+        runs.delete(node);
+        let merged = mergeSelectorList(arena, selectors);
+        if (merged === -1) {
+            const distinct = new Set();
+            for (const selector of selectors) {
+                for (const parts of splitRule(arena.resolveString(selector))) {
+                    distinct.add(parts.join(""));
+                }
+            }
+            merged = arena.internString([...distinct].join(","));
+        }
+        arena.name[node] = merged;
+        arena.setTokenList(node, []);
+        options.cache?.delete(node);
+        if (arena.raw.get(node) != null) {
+            arena.raw.set(node, null);
+        }
+        if (arena.optimized.get(node) != null) {
+            arena.optimized.set(node, null);
+        }
+        if (((options.features ?? exports.Features.DEFAULT) & exports.Features.OPTIMIZE_SELECTORS) === 0) {
+            return;
+        }
+        const nested = isNestedRule(arena, node);
+        const parts = splitRule(arena.resolveString(arena.name[node]));
+        const sel = factorParts(parts, nested);
+        // two rules: the selector is optimized once, like the rules merged by diff()
+        if (sel != null || selectors.length === 2) {
+            if (sel != null) {
+                arena.name[node] = arena.internString(sel);
+                arena.setTokenList(node, []);
+            }
+            return;
+        }
+        // the consecutive selectors that have the same first part are factored: `.s [a],.s [b],.s [c]+b` is
+        // `.s :is([a],[b]),.s [c]+b`, like the rules merged one after the other. the longest list that is factored is
+        // found by a binary search: a list is not factored when one of its selectors is not, the time is O(n log n)
+        let factored = false;
+        const groups = [];
+        for (let i = 0; i < parts.length;) {
+            let end = i + 1;
+            while (end < parts.length && parts[end][0] === parts[i][0]) {
+                end++;
+            }
+            // the selectors parts[i .. end - 1] have the same first part. the size is checked once the list is found: a
+            // list may be smaller once factored when a part of it is not
+            while (i < end) {
+                let factor = null;
+                let next = i + 1;
+                if (end - i > 1) {
+                    // the whole list is not factored: it is not tried again. a pair is the list of two selectors
+                    if (!(i === 0 && end === parts.length) && factorParts(parts.slice(i, end), nested, Infinity) != null) {
+                        next = end;
+                    }
+                    else if (end - i > 2 && factorParts(parts.slice(i, i + 2), nested, Infinity) != null) {
+                        // parts[i .. low - 1] is factored, parts[i .. high - 1] is not
+                        let low = i + 2;
+                        let high = end;
+                        while (high - low > 1) {
+                            const middle = (low + high) >>> 1;
+                            if (factorParts(parts.slice(i, middle), nested, Infinity) == null) {
+                                high = middle;
+                            }
+                            else {
+                                low = middle;
+                            }
+                        }
+                        next = low;
+                    }
+                    if (next > i + 1 && (factor = factorParts(parts.slice(i, next), nested)) == null) {
+                        // not smaller: the selectors are kept
+                        for (let k = i; k < next; k++) {
+                            groups.push(parts[k].join(""));
+                        }
+                        i = next;
+                        continue;
+                    }
+                }
+                if (factor != null) {
+                    factored = true;
+                    groups.push(factor);
+                }
+                else {
+                    groups.push(parts[i].join(""));
+                }
+                i = next;
+            }
+        }
+        if (factored) {
+            arena.name[node] = arena.internString(groups.join(","));
+            arena.setTokenList(node, []);
+        }
+    }
+    /**
+     * the factored selector of a list of selectors (see factorSelector()), null when it is not smaller
+     * @param parts the parts of the selectors, see splitRule()
+     * @param nested true for a nested rule
+     * @param length the factored selector is shorter, the length of the selectors by default
+     */
+    function factorParts(parts, nested, length) {
+        const optimized = optimizeSelector(parts.map((selector) => selector.slice()), nested);
+        return optimized?.match
+            ? factorSelector(optimized, length ??
+                parts.reduce((total, selector) => total + selector.join("").length + 1, -1))
+            : null;
+    }
+    /**
      * the distinct selectors of two selector strings, comma separated, like
      * `[...new Set(splitRule(sel1).concat(splitRule(sel2)).map((s) => s.join("")))].join(",")`. the selectors are read
      * from the string table and the result is interned: no string is created
@@ -52447,19 +53330,37 @@
      * @returns the string id, -1 when a selector string is not normalized (see {@link selectorRanges})
      */
     function mergeSelectors(arena, id1, id2) {
+        return mergeSelectorList(arena, [id1, id2]);
+    }
+    /**
+     * the distinct selectors of selector strings, comma separated, see {@link mergeSelectors}
+     * @param arena
+     * @param ids the string ids of the selectors
+     * @returns the string id, -1 when a selector string is not normalized (see {@link selectorRanges})
+     */
+    function mergeSelectorList(arena, ids) {
         mergedSelectors.reset();
-        let count = selectorRanges(arena, id1, 0);
-        if (count === -1 || (count = selectorRanges(arena, id2, count)) === -1) {
-            return -1;
+        let count = 0;
+        for (const id of ids) {
+            if ((count = selectorRanges(arena, id, count)) === -1) {
+                return -1;
+            }
         }
         const codes = mergedSelectors.codes;
         const end = mergedSelectors.length;
+        // the selectors already written, by hash: a selector is compared with the selectors that have its hash only. the
+        // rules of a run of rules that have the same declarations are merged one after the other, the merged selector grows
+        // with each merge: comparing each selector with all the others is quadratic
+        seenSelectors.clear();
         // the result is built after the selectors
         for (let i = 0, written = 0; i < count; i++) {
             const start1 = selectorBounds[i * 2];
             const end1 = selectorBounds[i * 2 + 1];
+            const hash = hashRange(codes, start1, end1);
             let duplicate = false;
-            for (let k = 0; k < i && !duplicate; k++) {
+            // the index of the first selector that has the hash, then the next ones, see nextSelector
+            let k = seenSelectors.get(hash);
+            for (; k !== undefined && k !== -1 && !duplicate; k = nextSelector[k]) {
                 const start2 = selectorBounds[k * 2];
                 const end2 = selectorBounds[k * 2 + 1];
                 if (end2 - start2 === end1 - start1) {
@@ -52473,6 +53374,14 @@
             if (duplicate) {
                 continue;
             }
+            if (nextSelector.length <= i) {
+                const next = new Int32Array(Math.max(nextSelector.length * 2, i + 1));
+                next.set(nextSelector);
+                nextSelector = next;
+            }
+            // the selectors that have the same hash are chained
+            nextSelector[i] = seenSelectors.get(hash) ?? -1;
+            seenSelectors.set(hash, i);
             if (written++ > 0) {
                 mergedSelectors.appendCode(0x2c);
             }
@@ -53756,6 +54665,7 @@
         "flags",
         "colorType",
         "spans",
+        "sourceIds",
     ];
     /**
      * typed array constructor of each column
@@ -53776,11 +54686,12 @@
         flags: Uint32Array,
         colorType: Uint8Array,
         spans: BigUint64Array,
+        sourceIds: Uint32Array,
     };
     /**
      * bytes of a node in the columns
      */
-    const NODE_SIZE = 62;
+    const NODE_SIZE = 66;
     /**
      * the columns of `capacity` nodes in one buffer (struct of arrays): one allocation instead of one per column. the
      * columns of 8 bytes come first, then the columns of 4 bytes and of 1 byte: every column is aligned
@@ -53804,6 +54715,7 @@
         const stringValue = new Uint32Array(buffer, (offset += c4), capacity);
         const unit = new Uint32Array(buffer, (offset += c4), capacity);
         const flags = new Uint32Array(buffer, (offset += c4), capacity);
+        const sourceIds = new Uint32Array(buffer, (offset += c4), capacity);
         const dataTypes = new Uint8Array(buffer, (offset += c4), capacity);
         const colorType = new Uint8Array(buffer, offset + capacity, capacity);
         return {
@@ -53823,6 +54735,7 @@
             colorType,
             spans,
             spans32,
+            sourceIds,
         };
     }
     // the nesting rules of these nodes are not expanded
@@ -53946,9 +54859,14 @@
          */
         colorType;
         /**
-         * token spans. 8 bits for source type. 28 bits for start position, 28 bits for end position. This allows us to store the start and end positions of tokens in a single 64-bit integer, which is more efficient than storing them separately.
+         * token spans: 32 bits for the start position, 32 bits for the end position, in a single 64-bit integer. the source
+         * is stored in {@link sourceIds}
          */
         spans;
+        /**
+         * the index of the source of each node, in {@link sources}: 32 bits, an arena holds any number of sources
+         */
+        sourceIds;
         /**
          * the validation errors of the nodes, see {@link getErrors} and {@link setErrors}
          *
@@ -53978,8 +54896,7 @@
          */
         capacity = 0;
         /**
-         * 32 bits view of the spans: the low word holds the end position and the 4 low bits of the start position,
-         * the high word holds the 24 high bits of the start position and the source
+         * 32 bits view of the spans: the low word holds the end position, the high word holds the start position
          */
         spans32;
         /**
@@ -54005,6 +54922,7 @@
             this.colorType = columns.colorType;
             this.spans = columns.spans;
             this.spans32 = columns.spans32;
+            this.sourceIds = columns.sourceIds;
             this.dataTypes[this.root] = exports.EnumToken.StyleSheetNodeType;
         }
         /**
@@ -54029,6 +54947,7 @@
             this.colorType = columns.colorType;
             this.spans = columns.spans;
             this.spans32 = columns.spans32;
+            this.sourceIds = columns.sourceIds;
         }
         /**
          * true when the column buffers have been transferred to another thread: the arena can no longer be used
@@ -54110,6 +55029,7 @@
             // the 32 bits view: no bigint
             this.spans32[id << 1] = 0;
             this.spans32[(id << 1) + 1] = 0;
+            this.sourceIds[id] = 0;
             if (this.errorTable.size !== 0) {
                 this.errorTable.delete(id);
             }
@@ -54506,6 +55426,8 @@
          */
         setType(id, type) {
             this.dataTypes[id] = type;
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * Set the name of a node or a token: `nameId` is a string table id, see {@link AstArena.internString}
@@ -54515,6 +55437,8 @@
          */
         setName(id, nameId) {
             this.name[id] = nameId;
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * Name of a node or a token: the name of an at-rule, a declaration, a function, ...
@@ -54532,6 +55456,8 @@
          */
         setValue(id, valueId) {
             this.stringValue[id] = valueId;
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * Value of a node or a token: the value of an identifier, a string, a hash, ...
@@ -54549,6 +55475,8 @@
          */
         setNumericValue(id, numericValue) {
             this.numericValue[id] = numericValue;
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * Set the unit of a dimension token: `unit` is a string table id
@@ -54558,6 +55486,8 @@
          */
         setUnit(id, unit) {
             this.unit[id] = unit;
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * Unit of a dimension token
@@ -54750,6 +55680,8 @@
          */
         setColorType(id, colorType) {
             this.colorType[id] = colorType;
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * Color type of a color token, see {@link ColorType}
@@ -54988,14 +55920,14 @@
          * @param end
          */
         setSpan(id, sourceId, start, end) {
+            this.sourceIds[id] = sourceId >>> 0;
             if (littleEndian) {
                 const index = id << 1;
-                this.spans32[index] = ((end & 0xfffffff) | ((start & 0xf) << 28)) >>> 0;
-                this.spans32[index + 1] = (((start >>> 4) & 0xffffff) | ((sourceId & 0xff) << 24)) >>> 0;
+                this.spans32[index] = end >>> 0;
+                this.spans32[index + 1] = start >>> 0;
                 return;
             }
-            this.spans[id] =
-                (BigInt(sourceId & 0xff) << 56n) | (BigInt(start & 0xfffffff) << 28n) | BigInt(end & 0xfffffff);
+            this.spans[id] = (BigInt(start >>> 0) << 32n) | BigInt(end >>> 0);
         }
         /**
          * copy the packed location of a node
@@ -55007,6 +55939,7 @@
             const s = source << 1;
             this.spans32[t] = this.spans32[s];
             this.spans32[t + 1] = this.spans32[s + 1];
+            this.sourceIds[target] = this.sourceIds[source];
         }
         /**
          * Id of the source file of a node or a token, see {@link getSpanStart} and {@link getSpanEnd}
@@ -55014,10 +55947,7 @@
          * @param id
          */
         getSourceId(id) {
-            if (littleEndian) {
-                return this.spans32[(id << 1) + 1] >>> 24;
-            }
-            return Number((this.spans[id] >> 56n) & 0xffn);
+            return this.sourceIds[id];
         }
         /**
          * Start offset of a node or a token in its source file
@@ -55026,10 +55956,9 @@
          */
         getSpanStart(id) {
             if (littleEndian) {
-                const index = id << 1;
-                return ((this.spans32[index + 1] & 0xffffff) << 4) | (this.spans32[index] >>> 28);
+                return this.spans32[(id << 1) + 1];
             }
-            return Number((this.spans[id] >> 28n) & 0xfffffffn);
+            return Number(this.spans[id] >> 32n);
         }
         // ---- spans ---------------------------------------------------------------------
         /**
@@ -55048,9 +55977,9 @@
          */
         getSpanEnd(id) {
             if (littleEndian) {
-                return this.spans32[id << 1] & 0xfffffff;
+                return this.spans32[id << 1];
             }
-            return Number(this.spans[id] & 0xfffffffn);
+            return Number(this.spans[id] & 0xffffffffn);
         }
         /**
          * Set the end offset of a node or a token in its source file
@@ -55830,6 +56759,7 @@
             columns.flags.set(this.flags);
             columns.colorType.set(this.colorType);
             columns.spans.set(this.spans);
+            columns.sourceIds.set(this.sourceIds);
             this.setColumns(columns);
         }
         /**
@@ -55888,7 +56818,7 @@
             const capacity = next + Math.max(64, next >> 5);
             const columns = createColumns(capacity);
             const { dataTypes, parents, nextSibling, previousSibling, firstToken, lastToken, firstChild, lastChild } = columns;
-            const { name, stringValue, numericValue, unit, flags, colorType, spans32 } = columns;
+            const { name, stringValue, numericValue, unit, flags, colorType, spans32, sourceIds } = columns;
             const used = new Uint8Array(this.stringTable.count);
             // the empty string is always kept
             used[0] = 1;
@@ -55910,6 +56840,7 @@
                 colorType[target] = this.colorType[id];
                 spans32[target << 1] = this.spans32[id << 1];
                 spans32[(target << 1) + 1] = this.spans32[(id << 1) + 1];
+                sourceIds[target] = this.sourceIds[id];
                 used[name[target]] = 1;
                 used[stringValue[target]] = 1;
                 used[unit[target]] = 1;
@@ -56270,9 +57201,21 @@
          */
         optimized = new Map();
         /**
-         * source ids. `spans` store the index in this table (8 bits)
+         * source ids. `sourceIds` store the index in this table (32 bits)
          */
         sources = [];
+        /**
+         * the index of each id of {@link sources}, see {@link sourceIndex}
+         */
+        sourceIndexes = new Map();
+        /**
+         * the table {@link sourceIndexes} indexes
+         */
+        sourceIndexesOf = null;
+        /**
+         * the length of {@link sources} that {@link sourceIndexes} indexes
+         */
+        sourceIndexedLength = 0;
         /**
          * the source files of the nodes, by source id: the source maps are rendered from them when the render options do
          * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
@@ -56479,11 +57422,27 @@
          * @param srcId
          */
         sourceIndex(srcId) {
-            let index = this.sources.indexOf(srcId);
-            if (index === -1) {
+            // the index of the ids: rebuilt when the table is replaced or changed elsewhere. a parse of a string in the arena
+            // (parseDeclarations()) adds a source, the search is not linear
+            let index = this.sourceIndexes.get(srcId);
+            if (this.sourceIndexesOf !== this.sources ||
+                this.sourceIndexedLength !== this.sources.length ||
+                (index !== undefined && this.sources[index] !== srcId)) {
+                this.sourceIndexes.clear();
+                this.sourceIndexesOf = this.sources;
+                for (let i = 0; i < this.sources.length; i++) {
+                    if (!this.sourceIndexes.has(this.sources[i])) {
+                        this.sourceIndexes.set(this.sources[i], i);
+                    }
+                }
+                index = this.sourceIndexes.get(srcId);
+            }
+            if (index === undefined) {
                 index = this.sources.length;
                 this.sources.push(srcId);
+                this.sourceIndexes.set(srcId, index);
             }
+            this.sourceIndexedLength = this.sources.length;
             return index;
         }
         /**
@@ -56498,6 +57457,7 @@
                 this.flags[id] &= ~exports.EnumAstNodeStatus.HasLocation;
                 this.spans32[id << 1] = 0;
                 this.spans32[(id << 1) + 1] = 0;
+                this.sourceIds[id] = 0;
                 return;
             }
             this.flags[id] |= exports.EnumAstNodeStatus.HasLocation;
@@ -56841,6 +57801,8 @@
          */
         setStr(id, value) {
             this.stringValue[id] = this.internString(value);
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * set the unit of a token
@@ -56849,6 +57811,8 @@
          */
         setUnitString(id, unit) {
             this.unit[id] = unit == null ? 0 : this.internString(unit);
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * true if the token is a numeric token (number, dimension, percentage, ...)
@@ -56907,6 +57871,8 @@
          */
         resetToken(id, typ, val, unit) {
             this.dataTypes[id] = typ;
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
             this.stringValue[id] = 0;
             this.numericValue[id] = 0;
             this.unit[id] = 0;
@@ -57315,6 +58281,8 @@
          */
         setNameString(id, nam) {
             this.name[id] = this.internString(nam);
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * set the at-rule prelude / comment string value
@@ -57323,6 +58291,8 @@
          */
         setValueString(id, val) {
             this.stringValue[id] = this.internString(val);
+            // the token is rendered from its value, see EnumAstNodeStatus.SourceText
+            this.flags[id] &= ~exports.EnumAstNodeStatus.SourceText;
         }
         /**
          * Expand the css nesting rules of a stylesheet, a rule or an at-rule. The tree is expanded in place: the nested rules
@@ -59835,27 +60805,43 @@
         return arena.internRange(codes, start, end, source);
     }
     /**
+     * the skip flag of the values of the custom properties: the values are parsed (see {@link ParseMode.PARSE_VALUES}),
+     * not the values of the custom properties, see {@link ParseMode.PARSE_CUSTOM_PROPERTIES}. a flag of the skip flags
+     * only, see {@link skipFlags}
+     * @internal
+     */
+    const SKIP_CUSTOM_PROPERTIES = 0x40;
+    /**
      * the skip flags of the mode of the options that apply: without the flags that `ParseMode.PARSE_VALUES` and
-     * `ParseMode.PARSE_PRELUDES_AND_SELECTORS` cancel, 0 when the values must be parsed (a visitor reads them, css modules
-     * rename the selectors)
+     * `ParseMode.PARSE_PRELUDES_AND_SELECTORS` cancel, 0 when the css must be parsed: css modules rename the selectors,
+     * `validation: true` validates the css. the visitors read the nodes as they are parsed: a part of the css that is not
+     * parsed is a raw node, it has no tokens
      * @param mode the resolved mode, see `parseMode()`
      * @param options
      * @internal
      */
     function skipFlags(mode, options) {
-        if ((mode & exports.ParseMode.WHITE_SPACE) === 0 || options.visitor != null || options.module) {
+        if ((mode & exports.ParseMode.WHITE_SPACE) === 0 || options.module || options.validation === true) {
             return 0;
         }
         // the parse flags cancel the skip flags: the css is parsed, the options of the skip modes still apply
         let skip = mode & exports.ParseMode.WHITE_SPACE;
         if (mode & exports.ParseMode.PARSE_VALUES) {
             skip &= ~exports.ParseMode.SKIP_VALUES;
+            // the values of the custom properties are raw, like css-tree
+            if (!(mode & exports.ParseMode.PARSE_CUSTOM_PROPERTIES)) {
+                skip |= SKIP_CUSTOM_PROPERTIES;
+            }
         }
         if (mode & exports.ParseMode.PARSE_PRELUDES_AND_SELECTORS) {
             skip &= ~exports.ParseMode.SKIP_PRELUDES_AND_SELECTORS;
         }
         return skip;
     }
+    /**
+     * the status of a raw node: its selector, its prelude or its value is not parsed, the node is not validated
+     */
+    const RAW_NODE_STATUS = exports.EnumAstNodeStatus.Raw | exports.EnumAstNodeStatus.Unvalidated;
     /**
      * a statement as a raw node: a rule whose selector is not parsed, an at-rule whose prelude is not parsed, a declaration
      * whose value is not parsed. `@import` and `@charset` are parsed: they are resolved or removed
@@ -59888,7 +60874,7 @@
             const prelude = end - start === 1
                 ? arena.internString("")
                 : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last), RAW_PRELUDE);
-            const node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, arena.name[first], prelude, block, null, exports.EnumAstNodeStatus.Raw, null);
+            const node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, arena.name[first], prelude, block, null, RAW_NODE_STATUS, null);
             arena.spanLocation(node, first, last);
             return node;
         }
@@ -59896,12 +60882,14 @@
             if (!(skip & exports.ParseMode.SKIP_PRELUDES_AND_SELECTORS)) {
                 return 0;
             }
-            const node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR), null, exports.EnumAstNodeStatus.Raw, null);
+            const node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR), null, RAW_NODE_STATUS, null);
             arena.spanLocation(node, first, last);
             return node;
         }
-        // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported
-        if (!(skip & exports.ParseMode.SKIP_VALUES) ||
+        // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported. the value of
+        // a custom property is raw unless they are parsed, see ParseMode.PARSE_CUSTOM_PROPERTIES
+        if ((!(skip & exports.ParseMode.SKIP_VALUES) &&
+            !(skip & SKIP_CUSTOM_PROPERTIES && arena.dataTypes[first] === exports.EnumToken.DashedIdenTokenType)) ||
             contextType === exports.EnumToken.StyleSheetNodeType ||
             (arena.dataTypes[first] !== exports.EnumToken.IdenTokenType && arena.dataTypes[first] !== exports.EnumToken.DashedIdenTokenType)) {
             return 0;
@@ -59927,11 +60915,13 @@
         if (!custom && valueCodes !== undefined && !hasContent(valueCodes, valueStart, valueEnd)) {
             return -1;
         }
-        const text = rawString(arena, arena.getSourceId(first), valueStart, valueEnd, RAW_VALUE);
+        const text = rawString(arena, arena.getSourceId(first), valueStart, valueEnd, custom ? RAW_CUSTOM_VALUE : RAW_VALUE);
         const value = arena.createToken(exports.EnumToken.LiteralTokenType);
         arena.stringValue[value] = text;
         arena.flags[value] |= exports.EnumAstNodeStatus.Raw;
-        const node = arena.createDeclaration(exports.EnumToken.DeclarationNodeType, arena.stringValue[first], [value], exports.EnumAstNodeStatus.Raw, null);
+        const node = arena.createDeclaration(exports.EnumToken.DeclarationNodeType, 
+        // the name is in lowercase, the case of a custom property is kept: `COLOR` is `color`
+        custom ? arena.stringValue[first] : arena.lowerStringId(arena.stringValue[first]), [value], RAW_NODE_STATUS, null);
         arena.spanLocation(value, colon + 1 < end ? tokens[colon + 1] : last, last);
         arena.spanLocation(node, first, last);
         return node;
@@ -59994,10 +60984,19 @@
      * @param root the node the statements are appended to
      * @param preserveLicense the license comments (`/*!`) are kept
      * @param removeComments the comments are removed
-     * @returns the number of nodes created
+     * @param skip the skip flags (see {@link skipFlags}): the selectors and the preludes are parsed without
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, the values without {@link ParseMode.SKIP_VALUES}
+     * @param parse parses the statements whose selector, prelude or value is parsed, see {@link RawStatementParser}. with
+     * no skip flag, every statement is parsed: the text is parsed by the sub-parsers, see `parseTextStatements()`
+     * @param open the blocks that the end of the input leaves open are added to it
+     * @returns the number of raw nodes created
      * @internal
      */
-    function parseRawInput(arena, source, start, end, root, preserveLicense, removeComments) {
+    function parseRawInput(arena, source, start, end, root, preserveLicense, removeComments, skip = exports.ParseMode.WHITE_SPACE, parse = null, open = null) {
+        // the statements that are parsed: their selector or their prelude, their value. no skip flag: every statement
+        const parsePreludes = parse !== null && (skip & exports.ParseMode.SKIP_PRELUDES_AND_SELECTORS) === 0;
+        const parseValues = parse !== null && (skip & exports.ParseMode.SKIP_VALUES) === 0;
+        const parseAll = parse !== null && skip === 0;
         const codes = arena.sourceCodes(source);
         if (codes === undefined) {
             return 0;
@@ -60138,7 +61137,16 @@
             }
             const delimiter = t < end ? codes[t] : -1;
             let node = 0;
-            if (codes[statement] === 0x40) {
+            // the statement is parsed: the node is appended by the parser, the block of a dropped statement is dropped
+            let parsed = false;
+            if (parseAll ||
+                (codes[statement] === 0x40 || delimiter === 0x7b
+                    ? parsePreludes
+                    : parseValues && colon !== -1 && context !== root && !(custom && skip & SKIP_CUSTOM_PROPERTIES))) {
+                parsed = true;
+                node = parse(statement, t, delimiter, context) ?? 0;
+            }
+            else if (codes[statement] === 0x40) {
                 // an at-rule: its name, then its prelude
                 let name = statement + 1;
                 while (name < end && (isNameCode(codes[name]) || codes[name] === 0x5c)) {
@@ -60150,20 +61158,20 @@
                 const prelude = rawString(arena, source, name, preludeEnd, RAW_PRELUDE);
                 // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
                 if (charsetStatus(codes, statement + 1, name, t, delimiter) !== -1) {
-                    node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, nameId, prelude, block, null, exports.EnumAstNodeStatus.Raw, null);
+                    node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, nameId, prelude, block, null, RAW_NODE_STATUS, null);
                     // the location of an at-rule starts with its name
                     arena.setTokenLocation(node, source, statement + 1, preludeEnd);
                 }
                 else if (block) {
                     // the block of the dropped at-rule is dropped
-                    const dropped = arena.createAtRule(exports.EnumToken.AtRuleNodeType, nameId, prelude, true, null, exports.EnumAstNodeStatus.Raw, null);
+                    const dropped = arena.createAtRule(exports.EnumToken.AtRuleNodeType, nameId, prelude, true, null, RAW_NODE_STATUS, null);
                     stack.push(dropped);
                     context = dropped;
                 }
             }
             else if (delimiter === 0x7b) {
                 const selectorEnd = trimEnd(codes, statement, t);
-                node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, source, statement, selectorEnd, RAW_SELECTOR), null, exports.EnumAstNodeStatus.Raw, null);
+                node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, source, statement, selectorEnd, RAW_SELECTOR), null, RAW_NODE_STATUS, null);
                 arena.setTokenLocation(node, source, statement, selectorEnd);
             }
             else if (colon !== -1 && context !== root) {
@@ -60178,15 +61186,28 @@
                 // value: `a: /* b */;`
                 if (nameEnd > statement && (custom || hasContent(codes, valueStart, valueEnd))) {
                     const value = arena.createToken(exports.EnumToken.LiteralTokenType);
-                    arena.stringValue[value] = rawString(arena, source, valueStart, valueEnd, RAW_VALUE);
+                    arena.stringValue[value] = rawString(arena, source, valueStart, valueEnd, custom ? RAW_CUSTOM_VALUE : RAW_VALUE);
                     arena.flags[value] |= exports.EnumAstNodeStatus.Raw;
                     arena.setTokenLocation(value, source, valueStart, valueEnd);
-                    node = arena.createDeclaration(exports.EnumToken.DeclarationNodeType, sourceRange(arena, codes, source, statement, nameEnd), null, exports.EnumAstNodeStatus.Raw, null);
+                    const name = sourceRange(arena, codes, source, statement, nameEnd);
+                    node = arena.createDeclaration(exports.EnumToken.DeclarationNodeType, 
+                    // the name is in lowercase, the case of a custom property is kept: `COLOR` is `color`
+                    custom ? name : arena.lowerStringId(name), null, RAW_NODE_STATUS, null);
                     arena.appendNewToken(node, value);
                     arena.setTokenLocation(node, source, statement, valueEnd);
                 }
             }
-            if (node !== 0) {
+            if (parsed) {
+                if (delimiter === 0x7b) {
+                    // the block of a statement that is dropped, or that has no children, is dropped
+                    const block = node !== 0 && arena.flags[node] & exports.EnumAstNodeStatus.HasChildren
+                        ? node
+                        : arena.createRule(exports.EnumToken.RuleNodeType, "", null, RAW_NODE_STATUS, null);
+                    stack.push(block);
+                    context = block;
+                }
+            }
+            else if (node !== 0) {
                 arena.appendNewChild(context, node);
                 count++;
                 if (arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType &&
@@ -60200,6 +61221,11 @@
             }
             // `}` closes the block at the next iteration
             i = delimiter === 0x7d ? t : t + 1;
+        }
+        if (open !== null) {
+            for (const node of stack) {
+                open.push(node);
+            }
         }
         return count;
     }
@@ -61137,6 +62163,10 @@
          */
         streamDone = true;
         /**
+         * the code units read by a range tokenizer, see {@link Tokenizer.rangeTokenizer}
+         */
+        rangeCodes = null;
+        /**
          * true while the input is a stream that is not read to its end
          */
         get isStreaming() {
@@ -61669,6 +62699,8 @@
             while (isWhiteSpace(parseInfo.codes[parseInfo.currentPosition - parseInfo.offset])) {
                 this.advanceCode(parseInfo);
             }
+            // the token starts after the whitespace: the value of `url( a.png )` is `a.png`
+            parseInfo.position = parseInfo.currentPosition;
             // inlined: this.peekCharCode(parseInfo)
             charCode = parseInfo.codes[parseInfo.currentPosition - parseInfo.offset];
             if (charCode === 34 /* TokenMap.DOUBLE_QUOTE */ || charCode === 39 /* TokenMap.SINGLE_QUOTE */) {
@@ -61985,6 +63017,49 @@
          */
         get codes() {
             return this.parseInfo.codes;
+        }
+        /**
+         * a tokenizer of the code units of this tokenizer, that reads the ranges given to {@link Tokenizer.range}: the
+         * offsets of its tokens are the offsets of the source. the line starts of the source are not recorded by it
+         * @internal
+         */
+        rangeTokenizer() {
+            const parseInfo = this.parseInfo;
+            const reader = new Tokenizer({
+                codes: parseInfo.codes,
+                length: 0,
+                utf8: parseInfo.utf8,
+                source: new SourceFile("", [], ""),
+                offset: 0,
+                time: 0,
+                position: 0,
+                currentPosition: 0,
+            });
+            reader.rangeCodes = parseInfo.codes;
+            return reader;
+        }
+        /**
+         * read the code units from `start` to `end`: the next token is the first token of the range, the end of the range
+         * is the end of the input. see {@link Tokenizer.rangeTokenizer}
+         * @param start
+         * @param end
+         * @param state the state of the tokenizer before the range: `EnumToken.UrlFunctionTokenDefType` after `url(`
+         * @internal
+         */
+        range(start, end, state = null) {
+            const parseInfo = this.parseInfo;
+            // the tokenizer reads the code units up to the end of the array: a view of the code units ends the range
+            // the view is kept when the range ends at the same offset
+            if (parseInfo.length !== end || parseInfo.codes.length !== end) {
+                parseInfo.codes = this.rangeCodes.subarray(0, end);
+            }
+            parseInfo.position = parseInfo.currentPosition = start;
+            parseInfo.length = end;
+            parseInfo.source.lineStarts.lineStarts.length = 1;
+            this.typ = this.hint = null;
+            this.state = state;
+            this.waiting = false;
+            return this;
         }
         /**
          * true if the text of the token being read equals the input, ignoring the case. the token text starts at
@@ -62804,6 +63879,8 @@
             const parseInfo = this.parseInfo;
             const length = parseInfo.length;
             const required = length + text.length;
+            // the offsets are 32 bits integers: a stream longer than the limit is rejected, see checkInputLength()
+            checkInputLength(required);
             if (required > this.buffer.length) {
                 let capacity = this.buffer.length > 0 ? this.buffer.length * 2 : 1 << 16;
                 while (capacity < required) {
@@ -63126,10 +64203,13 @@
      */
     function parseSelector(arena, tokens, context, options, errors) {
         const contextType = context == null ? null : arena.dataTypes[context];
+        // the skip modes (see ParseMode.WHITE_SPACE): the selector is not validated unless `validation: true`, it is not
+        // rendered (the caller writes the selector as it is in the source)
+        const skip = (parseMode(options) & exports.ParseMode.WHITE_SPACE) !== 0 && !options.validation;
         splitUnicodeRanges(arena, tokens);
         if (contextType === exports.EnumToken.KeyframesAtRuleNodeType) {
             // `from`, `to` and the percentages are valid: the syntax is not matched
-            const result = isSimpleKeyframeSelector(arena, tokens)
+            const result = skip || isSimpleKeyframeSelector(arena, tokens)
                 ? { success: true, errors: [] }
                 : matchAllSyntaxes(arena, getParsedSyntax(exports.ValidationSyntaxGroupEnum.Syntaxes, "keyframe-selectors"), createValidationContext(arena, tokens), options);
             // the rule is dropped: the errors are reported
@@ -63171,7 +64251,9 @@
                     acc.add(curr.reduce((acc, curr) => acc + renderValue(arena, curr, { minify: false }), ""));
                     return acc;
                 }, new Set()),
-            ].join(), tokens.length === 0 ? null : tokens, result.success ? exports.EnumAstNodeStatus.Validated : exports.EnumAstNodeStatus.Invalid, result.errors);
+            ].join(), tokens.length === 0 ? null : tokens, 
+            // the skip modes do not validate the selector
+            skip ? exports.EnumAstNodeStatus.Unvalidated : result.success ? exports.EnumAstNodeStatus.Validated : exports.EnumAstNodeStatus.Invalid, result.errors);
             // the source index of the first token: the source id is not looked up
             arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
             return node;
@@ -63225,7 +64307,7 @@
          * @param isFunction
          */
         const checkPseudo = (token, isFunction) => {
-            if (unknownPseudo !== 0 && invalidPseudo !== 0) {
+            if (skip || (unknownPseudo !== 0 && invalidPseudo !== 0)) {
                 return;
             }
             const status = pseudoStatus(arena, token, isFunction);
@@ -63327,7 +64409,7 @@
         // a selector made of simple selectors is valid, it has no attribute selector and no function
         const simple = matchSimpleSelector(arena, tokens);
         const selectorErrors = [];
-        const result = simple ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, selectorErrors, options, nested);
+        const result = simple || skip ? simpleSelectorMatch : matchSelectorSyntax(arena, tokens, selectorErrors, options, nested);
         // the rule is dropped: the errors are reported
         if (!result.success) {
             for (const error of result.errors) {
@@ -63340,9 +64422,12 @@
         }
         let state = !allowed
             ? exports.EnumAstNodeStatus.Disallowed
-            : result.success
-                ? exports.EnumAstNodeStatus.Validated
-                : exports.EnumAstNodeStatus.Invalid;
+            : skip
+                ? // the skip modes do not validate the selector
+                    exports.EnumAstNodeStatus.Unvalidated
+                : result.success
+                    ? exports.EnumAstNodeStatus.Validated
+                    : exports.EnumAstNodeStatus.Invalid;
         let nodeErrors = result.success ? [] : result.errors;
         // a known pseudo written in a form that is not defined is invalid: `:hover()`, `:-webkit-any-link()`, `:not`. the
         // rule is always dropped
@@ -63386,7 +64471,7 @@
                 errors.push(error);
             }
         }
-        const node = arena.createRule(exports.EnumToken.RuleNodeType, simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, state, nodeErrors);
+        const node = arena.createRule(exports.EnumToken.RuleNodeType, skip ? 0 : simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, state, nodeErrors);
         // the source index of the first token: the source id is not looked up
         arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
         return node;
@@ -63491,8 +64576,9 @@
             if (arena.dataTypes[token] === exports.EnumToken.IdenTokenType) {
                 const value = arena.resolveString(arena.stringValue[token]);
                 const tag = normalizeLanguageTag(value);
+                // the setter: the language is rendered from its value in the skip modes, see EnumAstNodeStatus.SourceText
                 if (tag != null && tag !== value) {
-                    arena.stringValue[token] = arena.internString(tag);
+                    arena.setValue(token, arena.internString(tag));
                 }
                 const name = value.toLowerCase();
                 if (seen.includes(name)) {
@@ -64904,6 +65990,77 @@
         return open.length > 0 ? open[open.length - 1] : 0;
     }
     /**
+     * map the tokens of a value parsed in a skip mode (see {@link ParseMode.PARSE_VALUES}) in one pass: the functions and
+     * the parentheses take their types and their arguments (`FunctionTokenDefType` is `FunctionTokenType`), the blocks are
+     * wrapped values, `*` and `+` are operators. nothing else is done: the expressions are not built, the colors are not
+     * checked, the values are not validated, the tokens are written as they are in the source. the whitespace around `*`,
+     * `/`, `,`, `:` and `;` is removed like the other skip mode values
+     * @param arena
+     * @param tokens the tokens of the value
+     * @param stack the tokens that are not closed: a function, a parenthesis, a block, a colon out of a function that is
+     * not in a custom property. the declaration is invalid when it is not empty
+     * @param custom the declaration is a custom property: its value is any value
+     * @returns the tokens of the value
+     */
+    function mapValueTokens(arena, tokens, stack, custom) {
+        const dataTypes = arena.dataTypes;
+        const out = [];
+        // the index in `out` of the tokens of the stack
+        const starts = [];
+        for (let i = 0; i < tokens.length; i++) {
+            const token = tokens[i];
+            let type = dataTypes[token];
+            if (isFunctionDefType(type) || type === exports.EnumToken.StartParensTokenType || type === exports.EnumToken.BlockStartTokenType) {
+                stack.push(token);
+                starts.push(out.length);
+                out.push(token);
+                continue;
+            }
+            if (type === exports.EnumToken.EndParensTokenType || type === exports.EnumToken.BlockEndTokenType) {
+                const open = stack.length > 0 ? dataTypes[stack[stack.length - 1]] : exports.EnumToken.EOFTokenType;
+                if (type === exports.EnumToken.EndParensTokenType
+                    ? open === exports.EnumToken.StartParensTokenType || isFunctionDefType(open)
+                    : open === exports.EnumToken.BlockStartTokenType) {
+                    const start = starts.pop();
+                    const opener = stack.pop();
+                    dataTypes[opener] =
+                        open === exports.EnumToken.StartParensTokenType
+                            ? exports.EnumToken.ParensTokenType
+                            : open === exports.EnumToken.BlockStartTokenType
+                                ? exports.EnumToken.WrappedValuesTokenType
+                                : tokensfuncDefMap.get(open);
+                    arena.setTokenList(opener, trimArray(arena, out.splice(start + 1)));
+                    continue;
+                }
+            }
+            else if (type === exports.EnumToken.Star || type === exports.EnumToken.Plus) {
+                type = dataTypes[token] = tokensMap.get(type);
+            }
+            else if (type === exports.EnumToken.ColonTokenType && stack.length === 0 && !custom) {
+                // a colon that is not in a function is not balanced
+                stack.push(token);
+            }
+            // the whitespace around the separators is removed, not around `+` and `-`
+            if (type === exports.EnumToken.WhitespaceTokenType) {
+                if (out.length > 0 && isTrimmedSeparator(dataTypes[out[out.length - 1]])) {
+                    continue;
+                }
+            }
+            else if (isTrimmedSeparator(type) && out.length > 0 && dataTypes[out[out.length - 1]] === exports.EnumToken.WhitespaceTokenType) {
+                out.pop();
+            }
+            out.push(token);
+        }
+        return out;
+    }
+    /**
+     * true if the whitespace around a token of a skip mode value is removed, see {@link mapValueTokens}
+     * @param type
+     */
+    function isTrimmedSeparator(type) {
+        return type !== exports.EnumToken.Add && type !== exports.EnumToken.Sub && trimTokenSpace$1.has(type);
+    }
+    /**
      * parse a declaration and validate its value. the statement is `tokens[first]` to `tokens[last - 1]`: the array is not
      * changed, the value is copied
      * @param arena
@@ -65081,7 +66238,8 @@
             trace = doNotValidate ? null : takeValidationTrace();
             if (doNotValidate || result != null) {
                 success = doNotValidate || result?.success;
-                if (success) {
+                // `parseColor: false`: the colors are kept as they are written
+                if (success && options.parseColor !== false) {
                     arena.visitValues(tokens, parseColorToken);
                 }
                 if (!doNotValidate && !result?.success && result.errors.length > 0) {
@@ -65099,7 +66257,13 @@
                 }
             }
         }
-        for (i = 0; i < tokens.length; i++) {
+        // the skip modes (see ParseMode.PARSE_VALUES): the tokens are written as they are in the source, the functions are
+        // only mapped to their types, see mapValueTokens()
+        const mapOnly = !rename && result == null && options.parseColor === false;
+        if (mapOnly) {
+            tokens = mapValueTokens(arena, tokens, stack, arena.dataTypes[name] === exports.EnumToken.DashedIdenTokenType);
+        }
+        for (i = mapOnly ? tokens.length : 0; i < tokens.length; i++) {
             token = tokens[i];
             // the top of the stack is a calc() expression, an expression in parentheses or an operator of the expression:
             // the operators are checked. an operator is on the stack until the next operator or `)`, like `(` until `)`
@@ -65276,7 +66440,8 @@
                             }
                         }
                         i = index;
-                        if (expression) {
+                        // the skip modes: the expression is kept as it is written, it is not built (see ParseMode.PARSE_VALUES)
+                        if (expression && (calcMalformed || rename)) {
                             // the expression is checked while its tokens are read
                             const expression = calcMalformed
                                 ? null
@@ -65313,13 +66478,18 @@
                                 });
                             }
                         }
-                        else if (arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType) {
+                        else if (arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType &&
+                            // the skip modes: the colors are not parsed unless they are converted (see applySkipModeOptions())
+                            (rename || options.parseColor !== false)) {
                             // the color type is set from the name of the function
                             const unit = arena.unit[tokens[index]];
                             // a valid color may not be converted: `rgb(var(--a) 0 0)`, `rgb(from currentcolor r g b)`
                             const check = checkColor(arena, tokens[index]);
                             const status = check.status;
-                            parseColor(arena, tokens[index]);
+                            // `parseColor: false`: the arguments are checked, the color is kept as it is written
+                            if (options.parseColor !== false) {
+                                parseColor(arena, tokens[index]);
+                            }
                             // the arguments of the color are invalid (see checkColorArguments()): `rgb(300 0 0 / 2 3)`.
                             // the color is kept, it is not converted. the declaration is invalid, except a custom
                             // property: its value is any value, it is validated where it is used
@@ -65393,8 +66563,10 @@
                     }
                     break;
                 case exports.EnumToken.IdenTokenType:
-                    // the identifiers that are not colors are skipped without reading the string (computed once per id)
-                    if (arena.stringFlag(arena.stringValue[token], 0 /* StringFlag.Color */, isColorName)) {
+                    // the identifiers that are not colors are skipped without reading the string (computed once per id).
+                    // `parseColor: false`: the colors are kept as they are written
+                    if (options.parseColor !== false &&
+                        arena.stringFlag(arena.stringValue[token], 0 /* StringFlag.Color */, isColorName)) {
                         const val = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
                         if (val in COLORS_NAMES || val === "currentcolor") {
                             // the lowercase string id: no string is created
@@ -65460,7 +66632,9 @@
                 }
                 stack.push(token);
             }
-            if (trimTokenSpace$1.has(arena.dataTypes[token])) {
+            // the skip modes: the expressions are not built, the whitespace around `+` and `-` is kept
+            if (trimTokenSpace$1.has(arena.dataTypes[token]) &&
+                (rename || (arena.dataTypes[token] !== exports.EnumToken.Add && arena.dataTypes[token] !== exports.EnumToken.Sub))) {
                 if (arena.dataTypes[tokens[i + 1]] === exports.EnumToken.WhitespaceTokenType) {
                     for (let index = i + 1; index < tokens.length - 1; index++) {
                         tokens[index] = tokens[index + 1];
@@ -65502,7 +66676,11 @@
             return createDeclarationNode(arena, name, tokens, exports.EnumAstNodeStatus.Invalid, result?.errors ?? null);
         }
         hasHdrColor = false;
-        arena.visitValues(tokens, parseColorIdent);
+        // `parseColor: false`: the colors are kept as they are written. the skip modes: the colors are not parsed unless they
+        // are converted (see applySkipModeOptions())
+        if (options.parseColor !== false) {
+            arena.visitValues(tokens, parseColorIdent);
+        }
         hdrColor = hasHdrColor;
         // `none` is the alternative of `<image>` (`<image> | none`): it is a constant that matches `<image>`, like in
         // `light-dark(none, url(a.png))`. `background-image: none`, `mask-image: none`. `content: none` and
@@ -68163,6 +69341,71 @@
         return true;
     }
     /**
+     * the raw selector of a skip mode with the languages of its `:lang()` functions normalized by the parse of the selector
+     * (see normalizeLanguages()): `:lang(EN-us, en-US)` is `:lang(en-US)`
+     * @param arena
+     * @param tokens the parsed tokens of the selector
+     * @param selector the string id of the raw selector, see rawString()
+     * @returns the string id of the selector
+     */
+    function withNormalizedLanguages(arena, tokens, selector) {
+        // the `:lang()` functions in the order of the source
+        const languages = [];
+        const visit = (token) => {
+            if (arena.dataTypes[token] === exports.EnumToken.PseudoClassFuncTokenType &&
+                arena.stringEqualsIgnoreCase(arena.stringValue[token], ":lang")) {
+                let args = "";
+                for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+                    if (arena.dataTypes[child] !== exports.EnumToken.WhitespaceTokenType && arena.dataTypes[child] !== exports.EnumToken.CommentTokenType) {
+                        args += renderValue(arena, child, { minify: false });
+                    }
+                }
+                languages.push(args + ")");
+                return;
+            }
+            for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+                visit(child);
+            }
+        };
+        for (const token of tokens) {
+            visit(token);
+        }
+        // the raw selector is not read when it has no `:lang()`
+        if (languages.length === 0) {
+            return selector;
+        }
+        const text = arena.resolveString(selector);
+        let index = 0;
+        return arena.internString(
+        // the name is kept as it is written: `:LANG(`
+        text.replace(/:lang\([^)]*\)/gi, (match) => index < languages.length ? match.slice(0, 6) + languages[index++] : match));
+    }
+    /**
+     * the url of an `@import` is written as a string: `@import url(a.css)` is `@import "a.css"`. a url token is written
+     * without url(): `@import a.css` is not valid
+     * @param arena
+     * @param stream the tokens of the prelude, the url first: it is replaced with the string
+     */
+    function importUrlAsString(arena, stream) {
+        if (arena.dataTypes[stream[0]] !== exports.EnumToken.UrlFunctionTokenType ||
+            !arena
+                .tokens(stream[0])
+                .some((t) => arena.dataTypes[t] === exports.EnumToken.StringTokenType || arena.dataTypes[t] === exports.EnumToken.UrlTokenTokenType)) {
+            return;
+        }
+        stream.splice(0, 1, ...arena.tokens(stream[0]));
+        for (const t of stream) {
+            if (arena.dataTypes[t] === exports.EnumToken.UrlTokenTokenType) {
+                // the setters: the string is rendered from its value, see EnumAstNodeStatus.SourceText
+                arena.setType(t, exports.EnumToken.StringTokenType);
+                // the value of a url token is its source text: it does not contain a quote or a newline that is not
+                // escaped. the leading and trailing whitespace is dropped: `url( a.css )`
+                arena.setValue(t, arena.internString('"' + arena.resolveString(arena.stringValue[t]).trim() + '"'));
+                break;
+            }
+        }
+    }
+    /**
      * record the settings of a parse in its arena, see {@link parseDeclarations}
      * @param arena
      * @param options the resolved options of the parse
@@ -68269,6 +69512,7 @@
      * @param arena
      * @param tokenizer
      * @param sourceIndex index of the source in the arena sources table. negative when the token has no location
+     * @internal
      */
     function allocateToken(arena, tokenizer, sourceIndex) {
         const item = arena.allocate();
@@ -68307,6 +69551,14 @@
         }
         if (sourceIndex >= 0) {
             arena.setTokenLocation(item, sourceIndex, tokenizer.sta, tokenizer.end);
+            // the skip modes: the token is rendered as it is written, see EnumAstNodeStatus.SourceText. `parseColor: false`:
+            // the colors are rendered as they are written, like `convertColor: ColorType.NONE`
+            if (arena.parseSettings.mode & exports.ParseMode.WHITE_SPACE ||
+                (!arena.parseSettings.parseColor &&
+                    (tokenizer.typ === exports.EnumToken.ColorTokenType ||
+                        tokenizer.typ === exports.EnumToken.ColorFunctionTokenDefType))) {
+                arena.flags[item] |= exports.EnumAstNodeStatus.SourceText;
+            }
         }
         return item;
     }
@@ -68322,6 +69574,88 @@
         arena.dataTypes[item] = exports.EnumToken.WhitespaceTokenType;
         arena.setTokenLocation(item, sourceIndex, start, end);
         return item;
+    }
+    /**
+     * the parser of the statements of a skip mode whose selector, prelude or value is parsed (see parseRawInput()): the
+     * statement is tokenized from its range of the source and parsed by parseNode(), like the statements of the parser.
+     * the whitespace that is not significant is not allocated, the bad tokens are malformed
+     * @param arena
+     * @param tokenizer the tokenizer of the input: its code units are read by a range tokenizer
+     * @param sourceIndex the source index of the input
+     * @param options
+     * @param errors
+     * @param stats the stats of the input
+     * @param invalidNodes
+     * @param imports the parsed `@import` are added to it, see dropInputImports()
+     */
+    function rawStatementParser(arena, tokenizer, sourceIndex, options, errors, stats, invalidNodes, imports) {
+        const reader = tokenizer.rangeTokenizer();
+        const tokens = [];
+        const statement = [];
+        return (start, end, delimiter, context) => {
+            const errorStart = errors.length;
+            const invalidStart = invalidNodes.length;
+            let parensMatch = 0;
+            let whitespaceStart = -1;
+            let whitespaceEnd = 0;
+            // the delimiter is the last token of the statement, the end of the input is the EOF token
+            reader.range(start, delimiter === -1 ? end : end + 1);
+            while (!(reader.typ === exports.EnumToken.EOF)) {
+                reader.next();
+                const itemType = reader.typ;
+                // the end of the range after the delimiter
+                if (itemType === exports.EnumToken.EOF && delimiter !== -1) {
+                    break;
+                }
+                stats.tokensCount++;
+                if (parensMatch === 0) {
+                    if (itemType === exports.EnumToken.WhitespaceTokenType) {
+                        if (tokens.length > 0) {
+                            whitespaceStart = reader.sta;
+                            whitespaceEnd = reader.end;
+                        }
+                        continue;
+                    }
+                    if (whitespaceStart !== -1) {
+                        if (!isStatementEnd(itemType)) {
+                            const space = allocateWhitespace(arena, sourceIndex, whitespaceStart, whitespaceEnd);
+                            tokens.push(space);
+                            statement.push(space);
+                        }
+                        whitespaceStart = -1;
+                    }
+                }
+                const item = allocateToken(arena, reader, sourceIndex);
+                tokens.push(item);
+                statement.push(item);
+                if (isBadToken(itemType)) {
+                    // the bad token is malformed: it is removed with the invalid nodes, see doParseSync()
+                    arena.flags[item] |= exports.EnumAstNodeStatus.Malformed;
+                    invalidNodes.push(item);
+                    errors.push({
+                        action: "drop",
+                        message: "Bad token",
+                        syntax: null,
+                        node: item,
+                        location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(item))],
+                    });
+                }
+                else if (itemType === exports.EnumToken.StartParensTokenType || isFunctionDefType(itemType)) {
+                    parensMatch++;
+                }
+                else if (itemType === exports.EnumToken.EndParensTokenType && parensMatch > 0) {
+                    parensMatch--;
+                }
+            }
+            const node = tokens.length === 0 ? null : parseNode(arena, tokens, context, options, errors, stats, invalidNodes);
+            if (node != null && arena.dataTypes[node] === exports.EnumToken.AtRuleNodeType && arena.stringEquals(arena.name[node], "import")) {
+                imports.push(node);
+            }
+            recycleStatementTokens(arena, statement, errors, errorStart, invalidNodes, invalidStart);
+            clearArray(statement);
+            clearArray(tokens);
+            return node;
+        };
     }
     /**
      * true if the statement is the declaration of a custom property: `--a:`, followed by a block. the value of a custom
@@ -68793,6 +70127,30 @@
             isIdentColor(arena, token));
     }
     /**
+     * the camelized name of a node that the handlers by name read (`Declaration: {backgroundColor}`): the name of a
+     * declaration or an at-rule, the value of a keyframes at-rule. computed once per string id
+     * @param arena
+     * @param node
+     * @param nodeType
+     * @param cache the camelized names, by string id
+     */
+    function visitorKeyName(arena, node, nodeType, cache) {
+        const id = nodeType === exports.EnumToken.DeclarationNodeType || nodeType === exports.EnumToken.AtRuleNodeType
+            ? arena.name[node]
+            : nodeType === exports.EnumToken.KeyframesAtRuleNodeType
+                ? arena.stringValue[node]
+                : -1;
+        if (id === -1) {
+            return "";
+        }
+        let name = cache.get(id);
+        if (name === undefined) {
+            name = camelize(arena.resolveString(id));
+            cache.set(id, name);
+        }
+        return name;
+    }
+    /**
      * sort the visitors by node type, token type and event
      *
      * @param visitorsDef
@@ -69067,7 +70425,9 @@
     function dropInputImports(arena, imports, source, errors) {
         for (const node of imports) {
             if (arena.parents[node] !== 0 &&
-                (arena.flags[node] & exports.EnumAstNodeStatus.StateMask) === exports.EnumAstNodeStatus.Validated) {
+                // the skip modes do not validate the imports
+                ((arena.flags[node] & exports.EnumAstNodeStatus.StateMask) === exports.EnumAstNodeStatus.Validated ||
+                    (arena.flags[node] & exports.EnumAstNodeStatus.StateMask) === exports.EnumAstNodeStatus.Unvalidated)) {
                 errors.push({
                     action: "drop",
                     message: "@import is only valid in the first input: set resolveImport: true to resolve it",
@@ -69109,7 +70469,7 @@
         options.validation = !!options.validation;
         // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
         const deprecations = resolveFeatures(options);
-        // the skip modes: no validation, no minification. the values are not parsed unless a visitor reads them
+        // the skip modes: no validation, no minification. the values are parsed with ParseMode.PARSE_VALUES only
         if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
             // the imports are not resolved: the preludes are not parsed
             if (options.resolveImport) {
@@ -69208,9 +70568,11 @@
             let whitespaceStart = -1;
             let whitespaceEnd = 0;
             // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
-            if (options.skip === exports.ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
+            if (options.skip && !tokenizer.isStreaming) {
                 const start = tokenizer.position;
-                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false);
+                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === exports.ParseMode.WHITE_SPACE
+                    ? null
+                    : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
                 tokenizer.finish();
                 inputStats.bytesIn = tokenizer.bytesIn;
             }
@@ -69460,6 +70822,8 @@
             // a declaration that a visitor changes is not validated again: its validation is reset
             const fingerprints = options.validation ? snapshotDeclarations(arena, ast) : null;
             let genericKey;
+            // the camelized names, by string id: a name is camelized once, see visitorKeyName()
+            const keyNames = new Map();
             let nodes = [ast];
             let node;
             let nodeType;
@@ -69510,11 +70874,8 @@
                                     : nodeType === exports.EnumToken.RuleNodeType
                                         ? "Rule"
                                         : null;
-                let keyName = nodeType === exports.EnumToken.DeclarationNodeType || nodeType === exports.EnumToken.AtRuleNodeType
-                    ? camelize(arena.resolveString(arena.name[node]))
-                    : nodeType === exports.EnumToken.KeyframesAtRuleNodeType
-                        ? camelize(arena.resolveString(arena.stringValue[node]))
-                        : null;
+                // the camelized name of the node: read only by the handlers by name (`Declaration: {color}`)
+                let keyName = null;
                 if (visitors.allVisitorsHandlers?.size > 0) {
                     handlers.push(...visitors.allVisitorsHandlers);
                 }
@@ -69530,7 +70891,7 @@
                                 handlers.push(handler);
                             }
                             // @ts-ignore
-                            else if (typeof handler[keyName] === "function") {
+                            else if (typeof handler[(keyName ??= visitorKeyName(arena, node, nodeType, keyNames))] === "function") {
                                 // @ts-ignore
                                 handlers.push(handler[keyName]);
                             }
@@ -70190,7 +71551,7 @@
         options.validation = !!options.validation;
         // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
         const deprecations = resolveFeatures(options);
-        // the skip modes: no validation, no minification. the values are not parsed unless a visitor reads them
+        // the skip modes: no validation, no minification. the values are parsed with ParseMode.PARSE_VALUES only
         if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
             // the imports are not resolved: the preludes are not parsed
             if (options.resolveImport) {
@@ -70303,9 +71664,11 @@
             let whitespaceStart = -1;
             let whitespaceEnd = 0;
             // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
-            if (options.skip === exports.ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
+            if (options.skip && !tokenizer.isStreaming) {
                 const start = tokenizer.position;
-                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false);
+                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === exports.ParseMode.WHITE_SPACE
+                    ? null
+                    : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
                 tokenizer.finish();
                 inputStats.bytesIn = tokenizer.bytesIn;
             }
@@ -70642,6 +72005,8 @@
             // a declaration that a visitor changes is not validated again: its validation is reset
             const fingerprints = options.validation ? snapshotDeclarations(arena, ast) : null;
             let genericKey;
+            // the camelized names, by string id: a name is camelized once, see visitorKeyName()
+            const keyNames = new Map();
             let nodes = [ast];
             let node;
             let nodeType;
@@ -70692,11 +72057,8 @@
                                     : nodeType === exports.EnumToken.RuleNodeType
                                         ? "Rule"
                                         : null;
-                let keyName = nodeType === exports.EnumToken.DeclarationNodeType || nodeType === exports.EnumToken.AtRuleNodeType
-                    ? camelize(arena.resolveString(arena.name[node]))
-                    : nodeType === exports.EnumToken.KeyframesAtRuleNodeType
-                        ? camelize(arena.resolveString(arena.stringValue[node]))
-                        : null;
+                // the camelized name of the node: read only by the handlers by name (`Declaration: {color}`)
+                let keyName = null;
                 if (visitors.allVisitorsHandlers?.size > 0) {
                     handlers.push(...visitors.allVisitorsHandlers);
                 }
@@ -70712,7 +72074,7 @@
                                 handlers.push(handler);
                             }
                             // @ts-ignore
-                            else if (typeof handler[keyName] === "function") {
+                            else if (typeof handler[(keyName ??= visitorKeyName(arena, node, nodeType, keyNames))] === "function") {
                                 // @ts-ignore
                                 handlers.push(handler[keyName]);
                             }
@@ -71677,7 +73039,14 @@
             stats.nodesCount++;
             // rule
             if (arena.dataTypes[delim] === exports.EnumToken.BlockStartTokenType) {
+                const first = tokens[0];
+                const last = tokens[tokens.length - 1];
                 const node = parseSelector(arena, tokens, context, options, errors);
+                // the skip modes: the selector is rendered as it is written, the whitespace is trimmed. the languages of
+                // `:lang()` are normalized
+                if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
+                    arena.name[node] = withNormalizedLanguages(arena, arena.tokens(node), rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR));
+                }
                 appendNode(arena, context, node);
                 trackInvalidNode(arena, node, stats, invalidNodes);
                 return node;
@@ -72274,6 +73643,22 @@
         if (atRuleName.startsWith("-")) {
             atRuleName = lowercase(atRuleName.replace(/^-[a-z]+-/, ""));
         }
+        // the skip modes (see ParseMode.WHITE_SPACE): the prelude is parsed, it is not validated unless `validation: true`.
+        // `@charset` is checked like the raw at-rules
+        if (parseMode(options) & exports.ParseMode.WHITE_SPACE && !options.validation && atRuleName !== "charset") {
+            trimArray(arena, stream);
+            // the tokens are nested: the functions contain their arguments
+            // the colors of the preludes are not converted: `@supports (color: #ff0000)`
+            const tokens = parseTokens(arena, stream, { parseColor: false });
+            if (atRuleName === "import") {
+                importUrlAsString(arena, tokens);
+            }
+            return createAtRuleNode(arena, atRule, atRuleName === "keyframes" ? exports.EnumToken.KeyframesAtRuleNodeType : exports.EnumToken.AtRuleNodeType, tokens, 
+            // the prelude is not validated
+            exports.EnumAstNodeStatus.Unvalidated, [], tokens.at(-1) ?? atRule, 
+            // the colors of the preludes are not converted: `@supports (color: #ff0000)`
+            renderTokens(arena, tokens, { ...options, convertColor: false }), !!parseAsBlock);
+        }
         const syntaxRules = getAtRuleSyntax(arena, arena.name[atRule]);
         const syntax = syntaxRules?.getPreludeRules()?.slice?.(1);
         const blockAllowed = syntaxRules?.getBlockRules() != null;
@@ -72609,24 +73994,7 @@
                     }
                 }
                 else {
-                    if (arena.dataTypes[stream[0]] === exports.EnumToken.UrlFunctionTokenType &&
-                        arena
-                            .tokens(stream[0])
-                            .some((t) => arena.dataTypes[t] === exports.EnumToken.StringTokenType ||
-                            arena.dataTypes[t] === exports.EnumToken.UrlTokenTokenType)) {
-                        stream.splice(0, 1, ...arena.tokens(stream[0]));
-                        // the url is written as a string: `@import url(a.css)` is `@import "a.css"`. a url token is written
-                        // without url(): `@import a.css` is not valid
-                        for (const t of stream) {
-                            if (arena.dataTypes[t] === exports.EnumToken.UrlTokenTokenType) {
-                                arena.dataTypes[t] = exports.EnumToken.StringTokenType;
-                                // the value of a url token is its source text: it does not contain a quote, a whitespace or a
-                                // newline that is not escaped
-                                arena.stringValue[t] = arena.internString('"' + arena.resolveString(arena.stringValue[t]) + '"');
-                                break;
-                            }
-                        }
-                    }
+                    importUrlAsString(arena, stream);
                 }
                 atRuleEnd = stream.at(-1) ?? atRule;
                 atRuleTokens = stream.slice();
@@ -73125,11 +74493,31 @@
      * @param arena
      * @param declaration the declarations, without the braces of a rule
      */
-    function parseDeclarationList(arena, declaration) {
+    function parseDeclarationList(arena, declaration, parsed = arena.parseSettings) {
+        // the same string is parsed once with the same settings: the nodes are cloned from the template of the memo. the
+        // template keeps its source, a call adds no source to the arena
+        const memos = ArenaMemos.of(arena);
+        const key = parsed.mode + ":" + parsed.skip + ":" + (parsed.parseColor ? 1 : 0) + ":" + parsed.features + ":" + declaration;
+        let template = memos.parsedDeclarations?.get(key);
+        if (template === undefined) {
+            template = parseDeclarationTemplate(arena, declaration, parsed).nodes;
+            (memos.parsedDeclarations ??= new Map()).set(key, template);
+        }
+        const nodes = new Array(template.length);
+        for (let i = 0; i < template.length; i++) {
+            nodes[i] = arena.clone(template[i], true);
+        }
+        return { arena, nodes };
+    }
+    /**
+     * parse the declarations of a string, see {@link parseDeclarationList}: the nodes are the template of the memo
+     * @param arena
+     * @param declaration the declarations, without the braces of a rule
+     */
+    function parseDeclarationTemplate(arena, declaration, settings = arena.parseSettings) {
         const source = new SourceFile("", [], "");
         const tokenizer = new Tokenizer(createParseInfo(declaration, source));
-        // the mode of the parse that allocated the arena: the values are not parsed in a skip mode
-        const settings = arena.parseSettings;
+        // the settings: the mode of the parse that allocated the arena, the values are not parsed in a skip mode
         const options = {
             ...parserDefaults,
             setParent: false,
@@ -73352,6 +74740,153 @@
         return nodes;
     }
     /**
+     * parse and validate a css text in a new arena with the sub-parsers, not the parser: the statements are scanned like
+     * {@link ParseMode.WHITE_SPACE} (see {@link parseRawInput}), each statement is tokenized and parsed by `parseNode()`:
+     * the selectors, the preludes and the declarations are parsed by their sub-parsers. no visitor runs, the mixins, the
+     * nesting and the minifier do not run, the invalid nodes are not dropped. the end of the input closes the blocks that
+     * are open, unless `strict`: the first open block is malformed
+     * @param css
+     * @param options the options of the sub-parsers: `strict`, `features`, `traceValidation`
+     * @internal
+     */
+    function parseTextStatements(css, options = {}) {
+        const source = new SourceFile(css, [], null);
+        const arena = new AstArena();
+        const tokenizer = new Tokenizer(createParseInfo(css, source));
+        const parseOptions = {
+            ...parserDefaults,
+            setParent: false,
+            minify: false,
+            mergeRules: exports.MergeRulesEnum.None,
+            resolveUrls: false,
+            validation: true,
+            lenient: true,
+            ...options,
+            arena,
+            source,
+            sourcesMap: new Map([[source.id, source]]),
+        };
+        const errors = [];
+        const invalidNodes = [];
+        const open = [];
+        const sourceIndex = arena.sourceIndex(tokenizer.sourceId);
+        const ast = (arena.current === 1 ? arena.root : arena.createStyleSheet());
+        // the source maps and the text of the nodes, see doParseSync()
+        arena.sourceFiles.set(tokenizer.sourceId, tokenizer.sourceFile);
+        arena.setSourceText(sourceIndex, tokenizer.codes, tokenizer.utf8);
+        arena.setLocation(ast, tokenizer.sourceId, 0, 0);
+        parseRawInput(arena, sourceIndex, tokenizer.position, tokenizer.streamLength, ast, false, true, 0, rawStatementParser(arena, tokenizer, sourceIndex, parseOptions, errors, createStats(""), invalidNodes, []), open);
+        // strict: the end of the input does not close the rules and the at-rules that are open, see doParseSync()
+        if (parseOptions.strict === true && open.length > 0) {
+            errors.push(unexpectedEnd(arena, open[0], parseOptions));
+            arena.flags[open[0]] = (arena.flags[open[0]] & ~validationStates$1) | exports.EnumAstNodeStatus.Malformed;
+            arena.setErrors(open[0], [errors[errors.length - 1]]);
+            invalidNodes.push(open[0]);
+        }
+        // the nodes that the parser drops, see dropInvalidNodes(): an unknown node is kept in lenient mode
+        const dropped = invalidNodes.filter((node) => !(parseOptions.lenient && arena.flags[node] & exports.EnumAstNodeStatus.Unknown) &&
+            (arena.flags[node] & droppedStates) !== 0);
+        return { arena, ast, source, errors, invalidNodes: dropped };
+    }
+    /**
+     * parse the tokens of a raw node (see {@link EnumAstNodeStatus.Raw}): the value of a declaration, the selector of a
+     * rule, the prelude of an at-rule. the text of the node is parsed in the arena by the sub-parsers (the declaration
+     * parser of {@link parseDeclarations}, {@link parseAtRulePrelude}, `parseSelector()`), not by the parser: no visitor
+     * runs. the values, the selectors and the preludes are parsed in the mode of the arena, without validation: the tokens
+     * replace the raw tokens, the flag {@link EnumAstNodeStatus.Raw} is removed. the children of the node are not parsed.
+     * called by `validateSyntax()` only: the parser does not parse the raw nodes
+     * @param arena
+     * @param node a declaration, a rule or an at-rule
+     * @returns true when the node was raw
+     * @internal
+     */
+    function parseRawText(arena, node) {
+        if ((arena.flags[node] & exports.EnumAstNodeStatus.Raw) === 0) {
+            return false;
+        }
+        const type = arena.dataTypes[node];
+        const atRule = type === exports.EnumToken.AtRuleNodeType || type === exports.EnumToken.KeyframesAtRuleNodeType;
+        const settings = arena.parseSettings;
+        // the mode of the arena, the values, the selectors and the preludes parsed: the tokens have their types, they are
+        // not validated
+        const parsedSettings = {
+            ...settings,
+            mode: settings.mode | exports.ParseMode.PARSE_VALUES | exports.ParseMode.PARSE_PRELUDES_AND_SELECTORS,
+            skip: 0,
+        };
+        let parsed = null;
+        if (type === exports.EnumToken.DeclarationNodeType) {
+            // the value of a raw declaration is the text of its literal tokens
+            let value = "";
+            for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
+                value += arena.getValue(token);
+            }
+            // the declaration parser of parseDeclarations(), memoized
+            const nodes = parseDeclarationList(arena, arena.getName(node) + ":" + value, parsedSettings).nodes;
+            for (const item of nodes) {
+                if (parsed === null && arena.dataTypes[item] === exports.EnumToken.DeclarationNodeType) {
+                    parsed = item;
+                }
+                else {
+                    arena.release(item, true);
+                }
+            }
+        }
+        else {
+            const options = {
+                ...parserDefaults,
+                setParent: false,
+                minify: false,
+                validation: false,
+                mode: parsedSettings.mode,
+                skip: 0,
+                parseColor: settings.parseColor,
+                features: settings.features,
+                arena,
+            };
+            const context = arena.parents[node] === 0 ? arena.root : arena.parents[node];
+            if (atRule) {
+                parsed = parseAtRulePrelude(arena, arena.getName(node), arena.getValue(node), context, options);
+            }
+            else {
+                const source = new SourceFile("", [], "");
+                const tokens = allocateStringTokens(arena, new Tokenizer(createParseInfo(arena.getSelector(node), source)), -1, false);
+                // the EOF token and the whitespace before it
+                while (tokens.length > 0 &&
+                    (arena.dataTypes[tokens[tokens.length - 1]] === exports.EnumToken.EOFTokenType ||
+                        arena.dataTypes[tokens[tokens.length - 1]] === exports.EnumToken.WhitespaceTokenType)) {
+                    arena.recycle(tokens.pop());
+                }
+                parsed = parseSelector(arena, tokens, context, options, []);
+            }
+        }
+        if (parsed != null && parsed !== 0 && arena.dataTypes[parsed] === type) {
+            const tokens = arena.firstToken[parsed] === 0 ? [] : arena.tokens(parsed);
+            // the tokens are moved: they are not released with the parsed node
+            arena.setTokenList(parsed, []);
+            arena.setTokenList(node, tokens);
+            // the name of a rule is its selector: it is kept
+            if (type === exports.EnumToken.DeclarationNodeType || atRule) {
+                arena.name[node] = arena.name[parsed];
+            }
+            if (atRule) {
+                arena.stringValue[node] = arena.stringValue[parsed];
+            }
+            // like ParseMode.PARSE_VALUES: `!important` is a token of the value, written as it is in the source
+            arena.flags[node] =
+                (arena.flags[node] & ~exports.EnumAstNodeStatus.Raw) |
+                    (arena.flags[parsed] & (exports.EnumAstNodeStatus.ImportantDeclaration | exports.EnumAstNodeStatus.SourceText));
+        }
+        else {
+            // the text is not parsed into a node of its type: the node is no longer raw, its text is kept
+            arena.flags[node] &= ~exports.EnumAstNodeStatus.Raw;
+        }
+        if (parsed != null && parsed !== 0) {
+            arena.release(parsed, true);
+        }
+        return true;
+    }
+    /**
      * parse the prelude of an at-rule: the at-rule is parsed and validated like the at-rules of a stylesheet. the node is
      * not attached, it has no children. `parseAtRulePrelude(arena, 'media', '(color) or (hover)', context, options)`
      * @param arena
@@ -73415,6 +74950,7 @@
      * @param tokenizer
      * @param sourceIndex the source index of the tokens, -1: the tokens have no location
      * @param strict
+     * @internal
      */
     function allocateStringTokens(arena, tokenizer, sourceIndex, strict) {
         const mapped = [];
@@ -73788,33 +75324,33 @@
         };
     }
     /**
-     * parse and validate css text in a new arena, with the options that do not drop or alter the nodes and the tokens: no
-     * minification, no merge of rules, no feature (the empty rules are kept). the invalid nodes are dropped: their errors are
-     * in the result
+     * parse and validate css text in a new arena with the sub-parsers, not the parser (see {@link parseTextStatements}):
+     * no minification, no merge of rules, no feature, no visitor. the invalid nodes are kept: they are in the result with
+     * their errors
      * @param css
      * @param trace capture the validation trace, see {@link Features.TRACE_VALIDATION}
      * @param strict reject the malformed input, see {@link ParserOptions.strict}
-     * @param events the handlers of the parser events, see {@link ParserOptions.events}
      */
-    function parseText(css, trace, strict = false, events = null) {
-        const source = new SourceFile(css, [], null);
-        return {
-            ...doParseSync(new Tokenizer(createParseInfo(css, source)), {
-                setParent: false,
-                minify: false,
-                mergeRules: exports.MergeRulesEnum.None,
-                features: trace ? exports.Features.TRACE_VALIDATION : exports.Features.NONE,
-                resolveUrls: false,
-                validation: true,
-                lenient: true,
-                strict,
-                ...(events == null ? null : { events }),
-                arena: new AstArena(),
-                source,
-                sourcesMap: new Map([[source.id, source]]),
-            }),
-            source,
-        };
+    function parseText(css, trace, strict = false) {
+        return parseTextStatements(css, {
+            features: trace ? exports.Features.TRACE_VALIDATION : exports.Features.NONE,
+            traceValidation: trace,
+            strict,
+        });
+    }
+    /**
+     * true if a node of a text parsed by {@link parseText} would be dropped by the parser: the node or a node that contains
+     * it is not valid
+     * @param parsed
+     * @param node
+     */
+    function isDroppedNode(parsed, node) {
+        for (let id = node; id !== 0; id = parsed.arena.parents[id]) {
+            if (parsed.invalidNodes.includes(id)) {
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * match tokens against parsed syntaxes
@@ -74026,10 +75562,13 @@
         }
         // the value is the end of the input, like the last declaration of a stylesheet: the end of the input closes its
         // open functions and the block. strict: the input is not patched, the block is closed
-        const { arena, ast, source, errors } = parseText(`${parent}{${name}:${value}${strict ? "}" : ""}`, true, strict);
-        // the value is one declaration value: the stylesheet is the rule (or the at-rule) and the declaration
+        const parsed = parseText(`${parent}{${name}:${value}${strict ? "}" : ""}`, true, strict);
+        const { arena, ast, source, errors } = parsed;
+        // the value is one declaration value: the stylesheet is the rule (or the at-rule) and the declaration. the parser
+        // drops the declaration that is not valid in strict mode
         const rule = arena.firstChild[ast];
-        const declaration = rule === 0 ? 0 : arena.firstChild[rule];
+        const first = rule === 0 ? 0 : arena.firstChild[rule];
+        const declaration = strict && first !== 0 && isDroppedNode(parsed, first) ? 0 : first;
         // strict: the malformed input is dropped by the parser, the declaration does not match
         if (strict && errors.length > 0) {
             return {
@@ -74129,20 +75668,20 @@
      * @internal
      */
     function matchNode(css, types, depth = 0, strict = false) {
-        // a statement dropped at the depth of the node, or above: the text is more than the node (`a {} b`)
+        const parsed = parseText(css, false, strict);
+        const { arena, ast, errors, invalidNodes } = parsed;
+        // a statement that is not valid at the depth of the node, or above: the text is more than the node (`a {} b`)
         let dropped = false;
-        const { arena, ast, errors } = parseText(css, false, strict, {
-            invalid(arena, node) {
-                let level = 0;
-                for (let parent = arena.parents[node]; parent !== 0; parent = arena.parents[parent]) {
-                    level++;
-                }
-                if (level <= depth + 1) {
-                    dropped = true;
-                }
-                return null;
-            },
-        });
+        for (const invalid of invalidNodes) {
+            let level = 0;
+            for (let parent = arena.parents[invalid]; parent !== 0; parent = arena.parents[parent]) {
+                level++;
+            }
+            if (level <= depth + 1) {
+                dropped = true;
+                break;
+            }
+        }
         let node = arena.firstChild[ast];
         for (let i = 0; i < depth && node !== 0; i++) {
             node = arena.firstChild[node];
@@ -74155,7 +75694,8 @@
                 arena,
                 tokens: [],
                 trace: null,
-                node: node !== 0 && types.includes(arena.dataTypes[node]) ? node : null,
+                // the parser drops the node that is not valid
+                node: node !== 0 && types.includes(arena.dataTypes[node]) && !isDroppedNode(parsed, node) ? node : null,
             };
         }
         // strict: the text needed the fault tolerant parsing, the parser recovered from an error
@@ -74302,6 +75842,10 @@
      * the selector of a rule and the name and the prelude of an at-rule are validated as they are rendered: the strings of
      * the node (`arena.getSelector()`, `arena.getName()` and `arena.getValue()`).
      *
+     * a raw node ({@link EnumAstNodeStatus.Raw}, see `ParseMode.WHITE_SPACE`) is parsed first: the tokens of its value, its
+     * selector or its prelude replace its raw text, the flag {@link EnumAstNodeStatus.Raw} is removed, then it is
+     * validated. the parser never does it: the raw nodes are parsed and validated by this function only.
+     *
      * the parser resets the validation of a declaration that a visitor alters (its name, its value or its `!important`):
      * its state is {@link EnumAstNodeStatus.Unvalidated}, it has no errors and no trace. call this function to validate it.
      * a declaration that a visitor creates or parses keeps the state that its parse or its creator set. when the
@@ -74401,6 +75945,10 @@
      * @param trace capture the trace of a declaration
      */
     function validateNode(arena, node, trace) {
+        // a raw node (see EnumAstNodeStatus.Raw) is parsed first: its tokens replace the raw text
+        if (arena.dataTypes[node] !== exports.EnumToken.StyleSheetNodeType) {
+            parseRawText(arena, node);
+        }
         switch (arena.dataTypes[node]) {
             case exports.EnumToken.DeclarationNodeType:
                 return validateDeclaration(arena, node, trace);
