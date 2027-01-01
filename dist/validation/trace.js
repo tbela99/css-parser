@@ -432,7 +432,7 @@ function resetChangedDeclarations(arena, snapshot) {
         }
         if (declarationFingerprint(arena, declaration) !== fingerprint) {
             arena.flags[declaration] = (arena.flags[declaration] & ~validationStates) | EnumAstNodeStatus.Unvalidated;
-            arena.errors.delete(declaration);
+            arena.setErrors(declaration, null);
             arena.setTrace(declaration, null);
         }
     }

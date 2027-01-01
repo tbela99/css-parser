@@ -8,6 +8,56 @@ the breaking changes of 2.0.0 that were not preceded by a deprecation.
 
 ## Current deprecations
 
+### fastMode option
+
+Deprecated in **v2.8.0**.
+
+The `fastMode` option is replaced by the `mode` option (`ParseMode`). `fastMode: true` is `mode: ParseMode.FAST`,
+`fastMode: false` is `mode: ParseMode.DEFAULT`. The deprecated option still works: it adds the warning `deprecated
+option 'fastMode': use 'mode: ParseMode.FAST|DEFAULT' instead` to the errors of the result. `mode` takes precedence
+when both are set.
+
+| Deprecated option | Options                                  | Replacement               |
+|-------------------|------------------------------------------|---------------------------|
+| `fastMode: true`  | `ParserOptions`, `TransformOptions`      | `mode: ParseMode.FAST`    |
+| `fastMode: false` | `ParserOptions`, `TransformOptions`      | `mode: ParseMode.DEFAULT` |
+
+```ts
+import {transformSync, ParseMode} from '@tbela99/css-parser';
+
+// before: transformSync(css, {fastMode: true})
+const result = transformSync(css, {mode: ParseMode.FAST});
+```
+
+### Feature flag aliases
+
+Deprecated in **v2.6.0**.
+
+Three flags are renamed so that the names say what they do, like `EXPAND_NESTING_RULES`. The old names are aliases with
+the same values: they keep working, and no warning is reported (a flag value does not tell which name was used).
+
+| Deprecated flag         | Replacement                   |
+|-------------------------|-------------------------------|
+| `Features.IF_SYNTAX`    | `Features.EXPAND_IF_SYNTAX`   |
+| `Features.HDR_COLORS`   | `Features.LOWER_HDR_COLORS`   |
+| `Features.REMOVE_EMPTY` | `Features.REMOVE_EMPTY_RULES` |
+
+v2.5.0 released `Features.IF_SYNTAX` and `Features.HDR_COLORS` in every build. It released `Features.REMOVE_EMPTY` only in the native and
+WebAssembly builds: the TypeScript library already named it `Features.REMOVE_EMPTY_RULES`.
+
+```ts
+// before: Features.DEFAULT | Features.IF_SYNTAX
+const options = {features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX};
+```
+
+### SyntaxLoweredEnum.HdrColorLowered
+
+Deprecated in **v2.6.0**.
+
+With `Features.LOWER_HDR_COLORS`, the converted copy of a declaration that contains an HDR color is rendered before it: it is
+no longer inserted in the AST, so no declaration is flagged `SyntaxLoweredEnum.HdrColorLowered`. The flag keeps its
+value. There is no replacement: the declarations that contain an HDR color are flagged `EnumAstNodeStatus.HdrColor`.
+
 ### Boolean feature options
 
 Deprecated in **v2.5.0**.
@@ -62,35 +112,6 @@ const result = await transform(css, {
         ~Features.REMOVE_EMPTY_RULES
 });
 ```
-
-### Feature flag aliases
-
-Deprecated in **v2.6.0**.
-
-Three flags are renamed so that the names say what they do, like `EXPAND_NESTING_RULES`. The old names are aliases with
-the same values: they keep working, and no warning is reported (a flag value does not tell which name was used).
-
-| Deprecated flag         | Replacement                   |
-|-------------------------|-------------------------------|
-| `Features.IF_SYNTAX`    | `Features.EXPAND_IF_SYNTAX`   |
-| `Features.HDR_COLORS`   | `Features.LOWER_HDR_COLORS`   |
-| `Features.REMOVE_EMPTY` | `Features.REMOVE_EMPTY_RULES` |
-
-v2.5.0 released `Features.IF_SYNTAX` and `Features.HDR_COLORS` in every build. It released `Features.REMOVE_EMPTY` only in the native and
-WebAssembly builds: the TypeScript library already named it `Features.REMOVE_EMPTY_RULES`.
-
-```ts
-// before: Features.DEFAULT | Features.IF_SYNTAX
-const options = {features: Features.DEFAULT | Features.EXPAND_IF_SYNTAX};
-```
-
-### SyntaxLoweredEnum.HdrColorLowered
-
-Deprecated in **v2.6.0**.
-
-With `Features.LOWER_HDR_COLORS`, the converted copy of a declaration that contains an HDR color is rendered before it: it is
-no longer inserted in the AST, so no declaration is flagged `SyntaxLoweredEnum.HdrColorLowered`. The flag keeps its
-value. There is no replacement: the declarations that contain an HDR color are flagged `EnumAstNodeStatus.HdrColor`.
 
 ### parseDeclarations(declaration, arena)
 

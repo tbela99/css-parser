@@ -10,7 +10,7 @@ export { CircularImportError, parseDeclarations, parseString } from './parser/pa
 import { doRender } from './printer/render.js';
 export { renderValue } from './printer/render.js';
 import { TransformResult, RenderResult } from './printer/result.js';
-import { ModuleScopeEnumOptions } from './ast/types.js';
+import { ParseMode, ModuleScopeEnumOptions } from './ast/types.js';
 export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, WalkerEvent, WalkerOptionEnum } from './ast/types.js';
 import { createParseInfo, Tokenizer } from './parser/tokenize.js';
 import { checkContentType, adoptBuffer, setStreamSize, responseSize, isCssInput } from './parser/input.js';
@@ -19,7 +19,7 @@ import { matchUrl, resolve, dirname } from './fs/resolve.js';
 import { ResponseType } from './types.js';
 import { SourceFile } from './parser/source.js';
 import { validateSyncArguments, loadInputSourceMap, parseResult } from './utils/sync.js';
-import { renderFeatures, resolveFeatures } from './parser/feature-options.js';
+import { parseMode, renderFeatures, resolveFeatures } from './parser/feature-options.js';
 export { minify } from './ast/minify.js';
 export { convertColor } from './syntax/color/color.js';
 export { hdr1ColorDistance, isHDR1ColorClose, isOkLabClose, okLabDistance } from './syntax/color/utils/distance.js';
@@ -315,7 +315,7 @@ function transformSync(...args) {
     }
     // the options of the caller are not modified: they may be reused
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
+    options = { ...(parseMode(options) === ParseMode.FAST ? null : { minify: true }), ...options };
     const startTime = performance.now();
     const parseResult = parseSyncInput(stream, options);
     let mapping = null;
@@ -485,7 +485,7 @@ async function transform(...args) {
         }
     }
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
+    options = { ...(parseMode(options) === ParseMode.FAST ? null : { minify: true }), ...options };
     const startTime = performance.now();
     return parseInput(stream, options).then(async (parseResult) => {
         // the file of the input source map is loaded here, the other input source maps are read by render()
@@ -537,4 +537,4 @@ async function bundle(input, options = {}) {
         : transform({ ...args, resolveImport });
 }
 
-export { ModuleScopeEnumOptions, RenderResult, ResponseType, TransformResult, bundle, dirname, load, parse, parseSync, render, resolve, transform, transformSync };
+export { ModuleScopeEnumOptions, ParseMode, RenderResult, ResponseType, TransformResult, bundle, dirname, load, parse, parseSync, render, resolve, transform, transformSync };

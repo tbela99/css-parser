@@ -293,10 +293,10 @@ export function parseSelector(
             result.errors,
         );
 
-        // inlined: arena.getSource(tokens[0])
-        arena.setLocation(
+        // the source index of the first token: the source id is not looked up
+        arena.setTokenLocation(
             node,
-            arena.sources[arena.getSourceId(tokens[0])] ?? 0,
+            arena.getSourceId(tokens[0]),
             arena.getSpanStart(tokens[0]),
             arena.getSpanEnd(tokens[tokens.length - 1]),
         );
@@ -485,10 +485,10 @@ export function parseSelector(
                 [error],
             );
 
-            // inlined: arena.getSource(tokens[0])
-            arena.setLocation(
+            // the source index of the first token: the source id is not looked up
+            arena.setTokenLocation(
                 node,
-                arena.sources[arena.getSourceId(tokens[0])] ?? 0,
+                arena.getSourceId(tokens[0]),
                 arena.getSpanStart(tokens[0]),
                 arena.getSpanEnd(tokens[tokens.length - 1]),
             );
@@ -587,10 +587,10 @@ export function parseSelector(
         nodeErrors,
     );
 
-    // inlined: arena.getSource(tokens[0])
-    arena.setLocation(
+    // the source index of the first token: the source id is not looked up
+    arena.setTokenLocation(
         node,
-        arena.sources[arena.getSourceId(tokens[0])] ?? 0,
+        arena.getSourceId(tokens[0]),
         arena.getSpanStart(tokens[0]),
         arena.getSpanEnd(tokens[tokens.length - 1]),
     );

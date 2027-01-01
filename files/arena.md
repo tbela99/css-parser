@@ -23,7 +23,7 @@ a visitor, `arena.walk()` or `arena.find()` remains valid for the lifetime of th
 |---------------------------------------------------------------|---------------------------------------------------------------|
 | node columns (typed arrays, one entry per node of capacity)   | 62 bytes per node, see the table below                        |
 | interned strings (`arena.getStringCount()`)                   | one entry per distinct selector, name, identifier, string ... |
-| errors (`arena.getErrors(id)`)                                | a map entry per node that has validation errors               |
+| errors (`arena.getErrors(id)`)                                | 32 bytes per error and 8 bytes per node that has errors       |
 | minifier caches of `AstArena`                                 | parsed / optimized selectors of the rules                     |
 
 The columns are allocated for the **capacity** of the arena (`arena.getCapacity()`), not for the number of allocated
@@ -142,6 +142,21 @@ const rule = arena.firstChild[result.ast];
 console.log(arena.text(arena.firstChild[rule])); // width: calc( 1px + 2px )
 console.log(arena.toObject(rule).text()); // .a { width: calc( 1px + 2px ) }
 ```
+
+### Errors
+
+The validation errors of the nodes are stored in one table of numbers (`Uint32Array`), not as objects:
+
+- a record of 32 bytes per error: its action, its message and its syntax (interned strings), the node it refers to and
+  its location, an offset of its source converted to a line and a column when it is read
+- an index of the nodes that have errors: 8 bytes per node that has errors, and 1 bit per node id up to the highest id
+  that has errors: the nodes without errors are not looked up
+- the values that are not numbers or strings of the arena are kept as they are: a syntax that is a validation token,
+  an `Error`, a location that is not in a source of the arena, the other properties of an error description
+
+`arena.getErrors(id)` and `arena.errors` return new objects: the errors of a node are changed with
+`arena.setErrors(id, errors)`, which copies them. `compact()` removes the errors of the dropped nodes and renumbers
+the nodes the errors refer to (`null` when that node is dropped).
 
 ### Capacity and growth
 
@@ -271,7 +286,8 @@ tailwind.css (2.4 MB), `transform()` with the default settings, node 27:
 - the validation results of the declaration values are cached for the string table of the arena:
   `compact()` and `compactStrings()` replace the string table when the string ids change, the cached results are not
   reused with the new ids
-- the minifier caches of the rules (parsed and optimized selectors) are dropped by `compact()` and by `release()`
+- the minifier caches of the rules (parsed and optimized selectors) are dropped by `compact()` and by `release()`, they are
+  not exported by `toPlainObject()` nor by the export to another thread: they are built again when needed
 - the values memoized while rendering (identical declarations, colors, functions, ... are rendered once) only live for
   the duration of a `render()` call: the rendered strings are not retained. the cleared buffers of the memo are reused
   by the next renders (at most 4 memos, at most 4 MB each)

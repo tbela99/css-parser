@@ -6,7 +6,8 @@ output size, merged into a self-contained dark-themed HTML report.
 
 The libraries: `clean-css`, `cssnano`, `csso`, `css-tree`, `esbuild`, `lightningcss`, `yuku-css`, `@stacksjs/ts-css`,
 and `@tbela99/css-parser` with its two Rust builds (`@tbela99/rust-css-parser-napi` and `@tbela99/rust-css-parser-wasm`).
-Each `@tbela99` build runs twice, with the default settings and with `fastMode: true` (marked "fast").
+Each `@tbela99` build runs three times: with the default settings, in fast mode (marked "fast": `fastMode: true`, deprecated but still read by the older
+versions, is `mode: ParseMode.FAST`) and in white space mode (marked "white space": `mode: ParseMode.WHITE_SPACE`).
 
 ## Layout
 

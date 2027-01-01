@@ -27,7 +27,7 @@ Time to minify with the default settings. The output of the three builds is iden
 | File | Size | N-API | WebAssembly | TypeScript |
 |------|-----:|------:|------------:|-----------:|
 | tailwind.css | 2.3 MB | 81.8 ms (2.2x) | 105.5 ms (1.7x) | 181.2 ms |
-| tailwind.css, `fastMode` | 2.3 MB | 40.1 ms (2.4x) | 50.5 ms (1.9x) | 95.9 ms |
+| tailwind.css, fast mode | 2.3 MB | 40.1 ms (2.4x) | 50.5 ms (1.9x) | 95.9 ms |
 | bootstrap-5.css | 201 KB | 13.1 ms (2.1x) | 19.2 ms (1.4x) | 27.4 ms |
 | bootstrap-4.css | 195 KB | 13.3 ms (2.0x) | 20.4 ms (1.3x) | 26.3 ms |
 | animate.css | 93 KB | 5.3 ms (1.7x) | 7.9 ms (1.1x) | 9.0 ms |
@@ -37,6 +37,41 @@ Time to minify with the default settings. The output of the three builds is iden
 The N-API build is the fastest on every file, up to 2.4 times faster than the TypeScript library. The WebAssembly build
 is up to 1.9 times faster than the TypeScript library on large files. On small files, the cost of a call to WebAssembly
 is larger than the time saved.
+
+## Parsing modes
+
+The `mode` option (`ParseMode`) sets how much of the css is parsed and minified. tailwind.css (2,380,419 bytes),
+TypeScript build:
+
+| Mode | Time | Output |
+|------|-----:|-------:|
+| `ParseMode.DEFAULT` | 177.0 ms | 1,623,595 bytes (-31.8%) |
+| `ParseMode.FAST` | 97.1 ms (1.8x) | 1,750,957 bytes (-26.4%) |
+| `ParseMode.WHITE_SPACE` | 14.8 ms (12x) | 1,974,837 bytes (-17.0%) |
+
+- `ParseMode.DEFAULT`, the default: the css is parsed, validated when `validation` is set, and minified as set by the
+  other options. The output is the smallest.
+- `ParseMode.FAST`: the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the
+  rules are not merged and the values are minified when they are rendered. It replaces the deprecated
+  `fastMode: true`. See [Minification vs execution speed](#minification-vs-execution-speed).
+- `ParseMode.WHITE_SPACE`: the css is scanned without the tokenizer. The selectors, the at-rule preludes and the values
+  are not parsed: the comments are removed (the license comments are kept with `preserveLicense`) and the whitespace
+  is collapsed, the tokens are not optimized. Nothing is validated or minified, `render()` included (`minify`,
+  `minifyValues` and `convertColor` are `false`). The unparsed nodes have the flag `EnumAstNodeStatus.Raw`.
+  - the values are parsed when a visitor reads them, and with css modules;
+  - `resolveImport` is not supported: the imports are kept;
+  - `@charset` requires a single space before a double quoted string, it is dropped otherwise;
+  - a declaration without a value is dropped, unless it is a custom property: `--a:;` is kept.
+
+`ParseMode.SKIP_VALUES` and `ParseMode.SKIP_PRELUDES_AND_SELECTORS` skip only the values, or only the selectors and the
+preludes. `ParseMode.WHITE_SPACE` is both flags. When the flags are combined, `DEFAULT` wins over the other modes and
+`FAST` wins over the skip modes.
+
+```ts
+import {transformSync, ParseMode} from '@tbela99/css-parser';
+
+const result = transformSync(css, {mode: ParseMode.WHITE_SPACE});
+```
 
 ## Minification vs execution speed
 
@@ -48,11 +83,11 @@ minification is faster. See
 [Minification performance vs execution speed](./usage.md#minification-performance-vs-execution-speed).
 
 ```javascript
-const result = transformSync(css, {fastMode: true});
+const result = transformSync(css, {mode: ParseMode.FAST});
 ```
 
-`fastMode: true` sets these options, an option given explicitly takes precedence (`{fastMode: true, minify: true}`
-minifies the ast):
+`mode: ParseMode.FAST` sets these options, an option given explicitly takes precedence (`{mode: ParseMode.FAST, minify: true}`
+minifies the ast). It replaces the deprecated `fastMode: true`:
 
 ```javascript
 {
@@ -65,7 +100,7 @@ minifies the ast):
 
 tailwind.css, TypeScript library:
 
-| File:  tailwind.css   | fastMode           | Default settings          |
+| File:  tailwind.css   | fast mode          | Default settings          |
 | --------------------- | ------------------ | ------------------------- |
 | Size: 2,380,419 bytes | 1,750,957 bytes    | 1,623,885 bytes           |
 | Time                  | 95.85 ms           | 181.22 ms                 |
@@ -79,17 +114,17 @@ median times and of the output sizes:
 | Library | Time | Output | Output vs lightningcss |
 |---------|-----:|-------:|-----------------------:|
 | lightningcss | 57.0 ms | 2370 KB |  |
-| N-API, fastMode | 58.6 ms | 2270 KB | -4.2% |
-| WebAssembly, fastMode | 75.9 ms | 2270 KB | -4.2% |
+| N-API, fast mode | 58.6 ms | 2270 KB | -4.2% |
+| WebAssembly, fast mode | 75.9 ms | 2270 KB | -4.2% |
 | esbuild | 113.8 ms | 2487 KB | +4.9% |
 | N-API, default settings | 130.0 ms | 2103 KB | **-11.3%** |
-| TypeScript, fastMode | 144.0 ms | 2270 KB | -4.2% |
+| TypeScript, fast mode | 144.0 ms | 2270 KB | -4.2% |
 | WebAssembly, default settings | 162.6 ms | 2103 KB | **-11.3%** |
 | TypeScript, default settings | 286.6 ms | 2103 KB | **-11.3%** |
 
 - With the default settings, the output is 11.3% smaller than lightningcss. Lightningcss is about 2.2 times faster
   than the N-API build.
-- With `fastMode`, the N-API build is about as fast as lightningcss (within 3%), and its output is 4.2% smaller. It is
+- In fast mode, the N-API build is about as fast as lightningcss (within 3%), and its output is 4.2% smaller. It is
   8.7% smaller than the output of esbuild.
 
 ## Large files
@@ -101,19 +136,19 @@ tokens) and `full.css.txt` (3.2 MB). The times are medians, the ratios compare w
 | File | N-API | WebAssembly | TypeScript |
 |------|------:|------------:|-----------:|
 | larger.css.txt | 1,237 ms (1.7x) | 1,612 ms (1.3x) | 2,088 ms |
-| larger.css.txt, `fastMode` | 508 ms (2.3x) | 647 ms (1.8x) | 1,149 ms |
+| larger.css.txt, fast mode | 508 ms (2.3x) | 647 ms (1.8x) | 1,149 ms |
 | full.css.txt | 116 ms (2.3x) | 144 ms (1.8x) | 262 ms |
-| full.css.txt, `fastMode` | 59 ms (2.3x) | 71 ms (1.9x) | 135 ms |
+| full.css.txt, fast mode | 59 ms (2.3x) | 71 ms (1.9x) | 135 ms |
 
 The output of the three builds is identical:
 
-| File | Size | Default settings | `fastMode` |
+| File | Size | Default settings | fast mode |
 |------|-----:|-----------------:|-----------:|
 | larger.css.txt | 23,550,944 bytes | 8,925,107 bytes (-62.1%) | 23,358,905 bytes (-0.8%) |
 | full.css.txt | 3,249,629 bytes | 2,793,253 bytes (-14.0%) | 2,873,578 bytes (-11.6%) |
 
-`fastMode` halves the time. `larger.css.txt` is already minified: its reduction comes from the minification of the
-ast (merged and duplicate rules), which `fastMode` does not do.
+Fast mode halves the time. `larger.css.txt` is already minified: its reduction comes from the minification of the
+ast (merged and duplicate rules), which fast mode does not do.
 
 `npm run large` then runs the walkers and the visitors of `npm run api` on the same files. On `larger.css.txt`, the
 ast of `parseSync()` is walked:

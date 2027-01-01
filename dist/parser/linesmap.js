@@ -18,6 +18,22 @@ class LineMap {
      */
     lineStarts;
     /**
+     * the code units whose line starts are not recorded yet, see {@link defer}
+     */
+    deferred = null;
+    /**
+     * the offset of the first deferred code unit
+     */
+    deferredStart = 0;
+    /**
+     * the offset after the last deferred code unit
+     */
+    deferredEnd = 0;
+    /**
+     * the offset of the deferred code units in the source (a stream chunk)
+     */
+    deferredOffset = 0;
+    /**
      * Constructor
      * @param lines
      */
@@ -33,6 +49,9 @@ class LineMap {
      * @returns
      */
     getOffsets(offset) {
+        if (this.deferred !== null) {
+            this.resolve();
+        }
         const line = this.search(offset);
         const column = this.utf8 === null
             ? offset - this.lineStarts[line]
@@ -46,6 +65,9 @@ class LineMap {
      * @returns
      */
     search(offset) {
+        if (this.deferred !== null) {
+            this.resolve();
+        }
         // search lineStarts using binary search
         let start = 0;
         let end = this.lineStarts.length - 1;
@@ -62,6 +84,51 @@ class LineMap {
             }
         }
         return result;
+    }
+    /**
+     * the line starts of a range of code units are recorded when they are read: the code units were not read by the
+     * tokenizer (see `ParseMode.WHITE_SPACE`). they must not change
+     * @param codes
+     * @param start
+     * @param end
+     * @param offset the offset of the code units in the source
+     * @internal
+     */
+    defer(codes, start, end, offset) {
+        this.resolve();
+        this.deferred = codes;
+        this.deferredStart = start;
+        this.deferredEnd = end;
+        this.deferredOffset = offset;
+    }
+    /**
+     * record the line starts of the deferred code units, see {@link defer}. the line starts are read after it
+     */
+    resolve() {
+        const codes = this.deferred;
+        if (codes === null) {
+            return;
+        }
+        const lineStarts = this.lineStarts;
+        const end = this.deferredEnd;
+        const offset = this.deferredOffset;
+        this.deferred = null;
+        // see Tokenizer.advance(): `\r\n` is a single line start, at the `\n`
+        for (let i = this.deferredStart; i < end; i++) {
+            const codepoint = codes[i];
+            // not a new line: most of the code units
+            if (codepoint > 0xd && codepoint < 0x2028) {
+                continue;
+            }
+            if (codepoint === 0xa ||
+                codepoint === 0xb ||
+                codepoint === 0xc ||
+                (codepoint === 0xd && codes[i + 1] !== 0xa) ||
+                codepoint === 0x2028 ||
+                codepoint === 0x2029) {
+                lineStarts.push(i + offset);
+            }
+        }
     }
 }
 

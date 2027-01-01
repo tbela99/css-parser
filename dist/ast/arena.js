@@ -14,6 +14,7 @@ import { parseString } from '../parser/parse.js';
 import { renderValue } from '../printer/render.js';
 import { stringCodeUnits } from '../parser/input.js';
 import { SourceFile } from '../parser/source.js';
+import { ErrorTable } from './errors.js';
 import { StringTable } from './strings.js';
 
 /**
@@ -342,21 +343,17 @@ class Arena {
      */
     spans;
     /**
-     * error cache
+     * the validation errors of the nodes, see {@link getErrors} and {@link setErrors}
+     *
+     * @internal
      */
-    errors = new Map();
+    errorTable = new ErrorTable();
     /**
      * the validation traces of the declarations, null when no declaration was traced (see `Features.TRACE_VALIDATION`).
      * the declarations that have the same value share their trace: its tokens are referenced by position, see
      * {@link getTrace}
      */
     traces = null;
-    /**
-     * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
-     * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
-     * removed from the map again when it is recycled
-     */
-    errorMarks = new Uint8Array(0);
     /**
      * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
      */
@@ -506,9 +503,8 @@ class Arena {
         // the 32 bits view: no bigint
         this.spans32[id << 1] = 0;
         this.spans32[(id << 1) + 1] = 0;
-        if (id < this.errorMarks.length && this.errorMarks[id] !== 0) {
-            this.errorMarks[id] = 0;
-            this.errors.delete(id);
+        if (this.errorTable.size !== 0) {
+            this.errorTable.delete(id);
         }
         if (this.traces !== null) {
             this.traces.delete(id);
@@ -546,6 +542,59 @@ class Arena {
      */
     internRange(codes, start, end, source) {
         return this.stringTable.internRange(codes, start, end, source);
+    }
+    /**
+     * store the range of a source as a raw string (see `ParseMode.WHITE_SPACE`): the range is trimmed when the string
+     * is read, a render writes the trimmed range to its output. the string is not looked up: another id may have the
+     * same text
+     * @param source source index
+     * @param start start offset of the range
+     * @param end end offset of the range
+     * @param flags `RAW_LICENSE` (the `/*!` comments are kept), `RAW_VERBATIM` (the range is not trimmed)
+     * @internal
+     */
+    storeRaw(source, start, end, flags) {
+        return this.stringTable.storeRaw(source, start, end, flags);
+    }
+    /**
+     * true if a string is a raw string that is not read yet, see {@link storeRaw}
+     * @param id
+     * @internal
+     */
+    isRawString(id) {
+        return this.stringTable.isRaw(id);
+    }
+    /**
+     * write a raw string that is not read yet to a byte buffer: its range is trimmed to the buffer, the string is not
+     * created. the buffer has room for {@link rawStringLength} bytes
+     * @param id
+     * @param target
+     * @param offset
+     * @returns the number of bytes, -1 when the string is not ascii
+     * @internal
+     */
+    writeRawString(id, target, offset) {
+        return this.stringTable.writeRaw(id, target, offset);
+    }
+    /**
+     * the length of the range of a raw string that is not read yet: the trimmed string is not longer
+     * @param id
+     * @internal
+     */
+    rawStringLength(id) {
+        return this.stringTable.rawLength(id);
+    }
+    /**
+     * intern a range of code units whose hash is known (`hashRange(codes, start, end)`), see {@link internRange}
+     * @param codes code units
+     * @param start start offset of the range
+     * @param end end offset of the range
+     * @param source source index, `StringSource.Canonical` or `StringSource.Pool`
+     * @param hash the hash of the code units
+     * @internal
+     */
+    internHashedRange(codes, start, end, source, hash) {
+        return this.stringTable.internHashedRange(codes, start, end, source, hash);
     }
     /**
      * set the code units of a source: the strings interned from the source are ranges of the code units, see
@@ -613,6 +662,33 @@ class Arena {
      */
     sourceCodeAt(source, offset) {
         return this.stringTable.sourceCodeAt(source, offset);
+    }
+    /**
+     * the code units of a source (the bytes of an ascii or a utf-8 css, the utf-16 code units otherwise), undefined
+     * when the text of the source is not kept. they must not be changed
+     * @param source source index (see {@link getSourceId})
+     * @internal
+     */
+    sourceCodes(source) {
+        return this.stringTable.sourceCodes(source);
+    }
+    /**
+     * the positions of the non ascii characters of a utf-8 source, null when the source is not utf-8
+     * @param source source index (see {@link getSourceId})
+     * @internal
+     */
+    sourceUtf8(source) {
+        return this.stringTable.sourceUtf8(source);
+    }
+    /**
+     * the text of a range of a source, null when the text of the source is not kept
+     * @param source source index (see {@link getSourceId})
+     * @param start offset of the first character (a byte offset in a utf-8 source)
+     * @param end offset after the last character
+     * @internal
+     */
+    sourceText(source, start, end) {
+        return this.stringTable.sourceSlice(source, start, end);
     }
     /**
      * does nothing: the code units of a source are its text, they are kept, see {@link setSourceText}
@@ -1949,6 +2025,48 @@ class Arena {
         this.appendTokenList(id, children);
     }
     /**
+     * append a node that was just created (it has no parent and no siblings) to the children of a node: it is not
+     * detached first, see {@link appendChildList}
+     * @param id
+     * @param child
+     * @internal
+     */
+    appendNewChild(id, child) {
+        const lastChild = this.lastChild[id];
+        if (lastChild === 0) {
+            this.firstChild[id] = child;
+        }
+        else {
+            this.nextSibling[lastChild] = child;
+        }
+        this.previousSibling[child] = lastChild;
+        // a recycled id may keep a sibling
+        this.nextSibling[child] = 0;
+        this.parents[child] = id;
+        this.lastChild[id] = child;
+    }
+    /**
+     * append a token that was just created (it has no parent and no siblings) to the tokens of a node: it is not
+     * detached first, see {@link appendTokenList}
+     * @param id
+     * @param token
+     * @internal
+     */
+    appendNewToken(id, token) {
+        const lastToken = this.lastToken[id];
+        if (lastToken === 0) {
+            this.firstToken[id] = token;
+        }
+        else {
+            this.nextSibling[lastToken] = token;
+        }
+        this.previousSibling[token] = lastToken;
+        // a recycled id may keep a sibling
+        this.nextSibling[token] = 0;
+        this.parents[token] = id;
+        this.lastToken[id] = token;
+    }
+    /**
      * append tokens. same as {@link appendTokens} with an array
      * @param id
      * @param children
@@ -2152,7 +2270,6 @@ class Arena {
         const columns = createColumns(capacity);
         const { dataTypes, parents, nextSibling, previousSibling, firstToken, lastToken, firstChild, lastChild } = columns;
         const { name, stringValue, numericValue, unit, flags, colorType, spans32 } = columns;
-        const nodeErrors = new Map();
         const used = new Uint8Array(this.stringTable.count);
         // the empty string is always kept
         used[0] = 1;
@@ -2178,6 +2295,9 @@ class Arena {
             used[stringValue[target]] = 1;
             used[unit[target]] = 1;
         }
+        // the errors of the dropped nodes are removed, the nodes of the errors are renumbered
+        this.errorTable.remap(mapping);
+        this.errorTable.markStrings(used);
         // drop the unused strings
         let count = 0;
         for (let i = 0; i < used.length; i++) {
@@ -2190,11 +2310,7 @@ class Arena {
                 stringValue[id] = stringMapping[stringValue[id]];
                 unit[id] = stringMapping[unit[id]];
             }
-        }
-        for (const [id, list] of this.errors) {
-            if (mapping[id] !== 0) {
-                nodeErrors.set(mapping[id], list);
-            }
+            this.errorTable.remapStrings(stringMapping);
         }
         if (errors != null) {
             for (const error of errors) {
@@ -2214,8 +2330,6 @@ class Arena {
             this.traces = traces;
         }
         this.setColumns(columns);
-        this.errors = nodeErrors;
-        this.markAllErrors();
         this.current = next - 1;
         this.freeList = 0;
         this.nodeIdentity = {};
@@ -2277,7 +2391,7 @@ class Arena {
         this.name[id] = 0;
         this.stringValue[id] = 0;
         this.unit[id] = 0;
-        this.errors.delete(id);
+        this.errorTable.delete(id);
     }
     /**
      * reclaim the memory: release the marked nodes, then drop the nodes that are not reachable from the root and
@@ -2290,50 +2404,61 @@ class Arena {
         return this.compact(errors);
     }
     /**
-     * store the errors of an id and mark it, see `errorMarks`
+     * store the errors of an id, see {@link errorTable}
      * @param id
      * @param errors
      */
     setErrorList(id, errors) {
-        if (id >= this.errorMarks.length) {
-            const marks = new Uint8Array(Math.max(id + 1, this.errorMarks.length * 2, 1024));
-            marks.set(this.errorMarks);
-            this.errorMarks = marks;
-        }
-        this.errorMarks[id] = 1;
-        this.errors.set(id, errors);
+        this.errorTable.set(this, id, errors);
     }
     /**
-     * mark every id of {@link errors}: the map is replaced
+     * the validation errors of the nodes, by node id, in ascending order of the ids. the map is a copy: the errors
+     * of a node are changed with {@link setErrors}
      */
-    markAllErrors() {
-        this.errorMarks = new Uint8Array(0);
-        for (const [id, errors] of this.errors) {
-            this.setErrorList(id, errors);
-        }
+    get errors() {
+        return new Map(this.errorTable.entries(this));
     }
     /**
-     * Set the validation errors of a node. null or an empty list removes them
+     * Set the validation errors of a node. null or an empty list removes them. the errors are copied: changing the
+     * list or its error descriptions after the call does not change the errors of the node
      *
      * @param id
      * @param errors
      */
     setErrors(id, errors) {
         // empty error lists are not stored
-        if (errors == null || errors.length === 0) {
-            this.errors.delete(id);
-        }
-        else {
-            this.setErrorList(id, errors);
-        }
+        this.errorTable.set(this, id, errors);
     }
     /**
-     * Validation errors of a node. null when the node has no errors
+     * Validation errors of a node. null when the node has no errors. the error descriptions are new objects: changing
+     * them does not change the errors of the node, see {@link setErrors}
      *
      * @param id
      */
     getErrors(id) {
-        return this.errors.get(id) ?? null;
+        return this.errorTable.get(this, id);
+    }
+    /**
+     * the source index and the offset of the location of an error, see {@link ErrorHost.locateError}. the arena has
+     * no source: the location is kept as it is
+     *
+     * @internal
+     * @param location
+     * @param node
+     * @param out
+     */
+    locateError(location, node, out) {
+        return false;
+    }
+    /**
+     * the location of an offset of a source, see {@link ErrorHost.errorLocation}
+     *
+     * @internal
+     * @param source
+     * @param offset
+     */
+    errorLocation(source, offset) {
+        return [null, 0, offset];
     }
     /**
      * Set the validation trace of a declaration, see {@link getTrace}. null removes it
@@ -2430,7 +2555,7 @@ class Arena {
             current: this.current,
             strings,
             sourceBuffers: sourceBuffers(strings).length,
-            errors: [...this.errors.entries()],
+            errors: this.errorTable.entries(this),
             ...(this.traces === null ? {} : { traces: [...this.traces.entries()] }),
         };
     }
@@ -2473,9 +2598,11 @@ class Arena {
         this.current = properties.current;
         this.nodeIdentity = {};
         this.stringTable.import(properties.strings);
-        this.errors = new Map(properties.errors);
+        this.errorTable.clear();
+        for (const [id, errors] of properties.errors ?? []) {
+            this.errorTable.set(this, id, errors);
+        }
         this.traces = properties.traces == null ? null : new Map(properties.traces);
-        this.markAllErrors();
     }
     /**
      * link a node before a reference node of the given parent
@@ -2532,6 +2659,69 @@ class AstArena extends Arena {
      * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
      */
     sourceFiles = new Map();
+    /**
+     * the source index and the offset of the location of an error: the location is a line and a column of a source of
+     * the arena. the offset of the node of the error is tried first, it is the offset of the locations the parser
+     * reports
+     *
+     * @internal
+     * @param location
+     * @param node
+     * @param out
+     */
+    locateError(location, node, out) {
+        const [file, line, column] = location;
+        if (typeof line !== "number" || typeof column !== "number" || !(line >= 1)) {
+            return false;
+        }
+        if (node > 0 && node < this.dataTypes.length && this.flags[node] & EnumAstNodeStatus.HasLocation) {
+            const index = this.getSourceId(node);
+            const source = this.sourceFiles.get(this.sources[index]);
+            if (source !== undefined && source.file === file) {
+                const offset = this.getSpanStart(node);
+                const [l, c] = source.lineStarts.getOffsets(offset);
+                if (l === line && c === column) {
+                    out[0] = index;
+                    out[1] = offset;
+                    return true;
+                }
+            }
+        }
+        for (let index = 0; index < this.sources.length; index++) {
+            const source = this.sourceFiles.get(this.sources[index]);
+            // the columns of a utf-8 source are utf-16 columns: only the offset of the node is used
+            if (source === undefined || source.file !== file || source.lineStarts.utf8 !== null) {
+                continue;
+            }
+            source.lineStarts.resolve();
+            const starts = source.lineStarts.lineStarts;
+            if (line > starts.length) {
+                continue;
+            }
+            // the inverse of LineMap.getOffsets(): the column of the first line is 1 based
+            const offset = line === 1 ? starts[0] + column - 1 : starts[line - 1] + column;
+            if (offset >= 0) {
+                const [l, c] = source.lineStarts.getOffsets(offset);
+                if (l === line && c === column) {
+                    out[0] = index;
+                    out[1] = offset;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    /**
+     * the location of an offset of a source: its file, its line and its column
+     *
+     * @internal
+     * @param source source index
+     * @param offset
+     */
+    errorLocation(source, offset) {
+        const file = this.sourceFiles.get(this.sources[source]);
+        return file === undefined ? [null, 0, offset] : [file.file, ...file.lineStarts.getOffsets(offset)];
+    }
     /**
      * length of the css parsed into a stylesheet, imported files included. sparse: only the stylesheets created by
      * the parser have an entry. the render buffer is allocated from this length
@@ -3212,15 +3402,10 @@ class AstArena extends Arena {
                 node.tokens.push(this.tokenToObject(token));
             }
         }
-        if (this.errors.has(id)) {
-            node.errors = this.errors.get(id);
+        if (this.errorTable.has(id)) {
+            node.errors = this.errorTable.get(this, id);
         }
-        if (this.raw.get(id) != null) {
-            node.raw = this.raw.get(id);
-        }
-        if (this.optimized.get(id) != null) {
-            node.optimized = this.optimized.get(id);
-        }
+        // the selectors of the minifier (`raw`, `optimized`) are internal caches: they are not exported
         return node;
     }
     /**
@@ -3312,9 +3497,7 @@ class AstArena extends Arena {
         this.colorType[target] = this.colorType[id];
         this.flags[target] = this.flags[id];
         this.copySpan(target, id);
-        if (this.errors.size > 0 && this.errors.has(id)) {
-            this.setErrorList(target, this.errors.get(id));
-        }
+        this.errorTable.copy(id, target);
         return target;
     }
     /**
@@ -3342,9 +3525,7 @@ class AstArena extends Arena {
         if (this.optimized.get(id) != null) {
             this.optimized.set(target, this.optimized.get(id));
         }
-        if (this.errors.size > 0 && this.errors.has(id)) {
-            this.setErrorList(target, this.errors.get(id));
-        }
+        this.errorTable.copy(id, target);
         const isNode = (flags & (EnumAstNodeStatus.HasChildren | EnumAstNodeStatus.HasValues)) !== 0;
         // declaration values are cloned only when requested
         if (!isNode || deep || (flags & EnumAstNodeStatus.HasValues) === 0) {
@@ -3392,8 +3573,8 @@ class AstArena extends Arena {
             // inlined: source.getSource(id)
             this.setLocation(target, source.sources[source.getSourceId(id)] ?? 0, source.getSpanStart(id), source.getSpanEnd(id));
         }
-        if (source.errors.has(id)) {
-            this.setErrorList(target, source.errors.get(id));
+        if (source.errorTable.has(id)) {
+            this.setErrorList(target, source.errorTable.get(source, id));
         }
         let token = source.firstToken[id];
         while (token !== 0) {
@@ -3590,7 +3771,7 @@ class AstArena extends Arena {
         return tokens.reduce((acc, curr) => acc + renderValue(this, curr), "");
     }
     /**
-     * structured-cloneable properties of the arena, the sources and the minification caches included
+     * structured-cloneable properties of the arena, the sources included. the minification caches are not exported
      */
     exportProperties() {
         return {
@@ -3602,17 +3783,14 @@ class AstArena extends Arena {
                 .map((source) => ({
                 id: source.id,
                 file: source.file,
-                lines: source.lineStarts.lineStarts,
+                lines: (source.lineStarts.resolve(), source.lineStarts.lineStarts),
                 map: source.getInputSourceMap()?.toJSON() ?? null,
             })),
-            raw: [...this.raw],
-            optimized: [...this.optimized],
             inputLengths: this.inputLengths,
         };
     }
     /**
-     * initialize the arena from exported properties and column buffers, the sources and the minification caches
-     * included
+     * initialize the arena from exported properties and column buffers, the sources included
      * @param properties
      * @param transferables
      */
@@ -3637,8 +3815,9 @@ class AstArena extends Arena {
             }
             this.sourceFiles.set(source.id, source);
         }
-        this.raw = new Map(properties.raw ?? []);
-        this.optimized = new Map(properties.optimized ?? []);
+        // the selectors of the minifier are internal caches: they are built again when needed
+        this.raw = new Map();
+        this.optimized = new Map();
         this.inputLengths = properties.inputLengths?.slice() ?? [];
     }
     // ---- nesting rules expansion ---------------------------------------------------------------
@@ -3658,12 +3837,6 @@ class AstArena extends Arena {
             case EnumToken.KeyframesRuleNodeType:
                 this.name[id] = this.internString((node.sel ?? node.nam ?? ""));
                 this.flags[id] = EnumAstNodeStatus.HasChildren;
-                if (node.raw != null) {
-                    this.raw.set(id, node.raw);
-                }
-                if (node.optimized != null) {
-                    this.optimized.set(id, node.optimized);
-                }
                 if (typeof node.val === "string") {
                     this.stringValue[id] = this.internString(node.val);
                 }

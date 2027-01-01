@@ -22,7 +22,7 @@ import { RenderResult, TransformResult } from "./printer/result.ts";
 import { useNativeBuffer } from "./printer/writer.ts";
 import { Buffer } from "node:buffer";
 import type { AstArena } from "./ast/arena.ts";
-import { ModuleScopeEnumOptions } from "./ast/types.ts";
+import { ModuleScopeEnumOptions, ParseMode } from "./ast/types.ts";
 import { createParseInfo, Tokenizer } from "./parser/tokenize.ts";
 import { adoptBuffer, checkContentType, type CssInput, DEFAULT_USER_AGENT, isCssInput, responseSize, setStreamSize } from "./parser/input.ts";
 import { dirname, matchUrl, resolve } from "./fs/resolve.ts";
@@ -31,7 +31,7 @@ import { resolve as resolvePath } from "node:path";
 import { SourceFile } from "./parser/source.ts";
 import { cwd } from "node:process";
 import { loadInputSourceMap, parseResult, validateSyncArguments } from "./utils/sync.ts";
-import { renderFeatures, resolveFeatures } from "./parser/feature-options.ts";
+import { parseMode, renderFeatures, resolveFeatures } from "./parser/feature-options.ts";
 
 // the rendered css is encoded with the node.js Buffer: faster than TextEncoder.encodeInto()
 useNativeBuffer(Buffer);
@@ -63,6 +63,7 @@ export {
     ModuleScopeEnumOptions,
     ModuleCaseTransformEnum,
     MergeRulesEnum,
+    ParseMode,
     Features,
     WalkerEvent,
     WalkerOptionEnum,
@@ -569,7 +570,7 @@ export function transformSync(
     options = { ...options };
 
     // the fast mode sets the default value of minify (see fastModeOptions)
-    if (options.minify == null && !options.fastMode) {
+    if (options.minify == null && parseMode(options) !== ParseMode.FAST) {
         options.minify = true;
     }
 
@@ -1052,7 +1053,7 @@ export async function transform(
     options = { ...options };
 
     // the fast mode sets the default value of minify (see fastModeOptions)
-    if (options.minify == null && !options.fastMode) {
+    if (options.minify == null && parseMode(options) !== ParseMode.FAST) {
         options.minify = true;
     }
 

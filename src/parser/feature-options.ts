@@ -1,7 +1,7 @@
 // the options of the syntax lowering, see Features: the deprecated options set the flags. this module only
 // depends on the types: the parser and the renderer import it
 import type { ErrorDescription, ParserSyncOptions } from "../@types/index.d.ts";
-import { Features } from "../ast/types.ts";
+import { Features, MergeRulesEnum, ParseMode } from "../ast/types.ts";
 
 /**
  * the deprecated boolean options of the features, replaced by the flags of {@link ParserSyncOptions.features}
@@ -59,9 +59,9 @@ const deprecatedOptions: ReadonlyArray<[DeprecatedOption, Features, string, bool
  * @returns the deprecation warnings
  */
 export function resolveFeatures(
-    options: Pick<ParserSyncOptions, "features" | DeprecatedOption>,
+    options: Pick<ParserSyncOptions, "features" | "mode" | "fastMode" | DeprecatedOption>,
 ): ErrorDescription[] {
-    const warnings: ErrorDescription[] = [];
+    const warnings: ErrorDescription[] = resolveMode(options);
     let flags: Features = options.features ?? Features.DEFAULT;
 
     for (const [option, flag, name, inverse] of deprecatedOptions) {
@@ -86,6 +86,90 @@ export function resolveFeatures(
     }
 
     options.features = flags;
+
+    return warnings;
+}
+
+/**
+ * the flags of {@link ParseMode}: a mode with another bit is not valid
+ */
+const parseModeFlags: number = ParseMode.WHITE_SPACE | ParseMode.FAST | ParseMode.DEFAULT;
+
+/**
+ * the settings of the skip modes (see {@link ParseMode.WHITE_SPACE}): the css is not validated nor minified, the colors
+ * are not parsed. they replace the options
+ */
+export const skipModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
+    minify: false,
+    minifyValues: false,
+    convertColor: false,
+    validation: false,
+    parseColor: false,
+    resolveImport: false,
+    mergeRules: MergeRulesEnum.None,
+    features: Features.NONE,
+});
+
+/**
+ * true if a mode is a combination of the flags of {@link ParseMode}
+ * @param mode
+ */
+function isValidMode(mode: number): boolean {
+    return typeof mode === "number" && mode > 0 && (mode & ~parseModeFlags) === 0 && Number.isInteger(mode);
+}
+
+/**
+ * the mode of the options, before they are resolved: {@link ParserSyncOptions.mode}, or the deprecated `fastMode`
+ * when the mode is not set
+ * @param options
+ */
+export function parseMode(options: Pick<ParserSyncOptions, "mode" | "fastMode"> | null | undefined): ParseMode {
+    if (options?.mode != null) {
+        const mode: number = options.mode;
+
+        // the flags are combined: DEFAULT wins over the other modes, FAST wins over the skip modes
+        if (!isValidMode(mode) || mode & ParseMode.DEFAULT) {
+            return ParseMode.DEFAULT;
+        }
+
+        return mode & ParseMode.FAST ? ParseMode.FAST : mode & ParseMode.WHITE_SPACE;
+    }
+
+    return options?.fastMode ? ParseMode.FAST : ParseMode.DEFAULT;
+}
+
+/**
+ * set {@link ParserSyncOptions.mode} when it or `fastMode` is set: the deprecated `fastMode` is replaced by the mode (the mode takes precedence when
+ * both are set) and removed, a warning with the fix is returned. the flags of a mode are combined:
+ * {@link ParseMode.DEFAULT} wins over the other modes, {@link ParseMode.FAST} wins over the skip modes. a mode that is
+ * not a combination of the flags is reported and replaced by {@link ParseMode.DEFAULT}
+ * @param options
+ * @returns the warnings
+ */
+export function resolveMode(options: Pick<ParserSyncOptions, "mode" | "fastMode">): ErrorDescription[] {
+    const warnings: ErrorDescription[] = [];
+
+    // the options that set no mode are not changed: the mode is ParseMode.DEFAULT
+    if (options.mode == null && options.fastMode == null) {
+        return warnings;
+    }
+
+    if (options.fastMode != null) {
+        warnings.push({
+            action: "ignore",
+            message: `deprecated option 'fastMode': use 'mode: ParseMode.${options.fastMode ? "FAST" : "DEFAULT"}' instead`,
+        });
+    }
+
+    if (options.mode != null && !isValidMode(options.mode)) {
+        warnings.push({
+            action: "ignore",
+            message: `invalid option 'mode': ${String(options.mode)}. ParseMode.DEFAULT is used`,
+        });
+    }
+
+    options.mode = parseMode(options);
+    delete options.fastMode;
 
     return warnings;
 }

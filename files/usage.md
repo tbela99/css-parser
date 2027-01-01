@@ -694,21 +694,21 @@ The example below demonstrates a balanced configuration that improves execution 
 
 ```ts
 
-import {transformSync} from "@tbela99/css-parser";
+import {transformSync, ParseMode} from "@tbela99/css-parser";
 
 const css = `...`;
 
 // the ast is not minified, the rules are not merged
-const result = transformSync(css, {fastMode: true});
+const result = transformSync(css, {mode: ParseMode.FAST});
 
 console.debug(result.code);
 console.debug(result.stats);
 ```
 
-`fastMode: true` sets `minify: false` and `mergeRules: MergeRulesEnum.None`: the ast is not minified, the duplicate
+`mode: ParseMode.FAST` sets `minify: false` and `mergeRules: MergeRulesEnum.None`: the ast is not minified, the duplicate
 declarations of a rule are dropped while it is parsed, the rules are not merged, the values are minified when they are
-rendered. An option given explicitly takes precedence: `{fastMode: true, minify: true}` minifies the ast without merging
-the rules.
+rendered. An option given explicitly takes precedence: `{mode: ParseMode.FAST, minify: true}` minifies the ast without merging
+the rules. `fastMode: true` is deprecated: it is `mode: ParseMode.FAST` (see [DEPRECATIONS.md](../DEPRECATIONS.md)).
 
 The measures of both settings, and a comparison with lightningcss and esbuild, are on the
 [Performance](./performance.md) page.

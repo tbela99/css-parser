@@ -951,5 +951,135 @@ h1 { font-size: 2em }
             // the locations are utf-16 offsets
             expect(copy.getLocation(copy.firstChild[message.ast])).deep.equals(location);
         });
+
+        it("the errors of a node are copies #25", function () {
+            const arena = new AstArena();
+            const rule = arena.createRule(EnumToken.RuleNodeType, ".a", null, null, null);
+            const syntax = { typ: 1, val: "length" };
+            const cause = new Error("cause");
+            const errors = [{ action: "drop", message: "invalid", syntax, node: null, error: cause }, undefined, { action: "ignore", message: "m", syntax: "<length>" }];
+
+            arena.setErrors(rule, errors);
+            errors[0].message = "changed";
+
+            const stored = arena.getErrors(rule);
+
+            // the undefined entries are not stored
+            expect(stored).deep.equals([
+                { action: "drop", message: "invalid", syntax, node: null, error: cause },
+                { action: "ignore", message: "m", syntax: "<length>" },
+            ]);
+            // the objects are kept as they are
+            expect(stored[0].syntax).equals(syntax);
+            expect(stored[0].error).equals(cause);
+            // new objects on each call
+            stored[1].message = "changed";
+            expect(arena.getErrors(rule)[1].message).equals("m");
+            expect(arena.getErrors(rule)).not.equals(arena.getErrors(rule));
+            expect([...arena.errors.keys()]).deep.equals([rule]);
+
+            // a copy of the node has a copy of its errors
+            const clone = arena.cloneNode(rule);
+
+            expect(arena.getErrors(clone)).deep.equals(arena.getErrors(rule));
+            arena.setErrors(rule, null);
+            expect(arena.getErrors(rule)).equals(null);
+            expect(arena.getErrors(clone).length).equals(2);
+            expect(arena.errors.size).equals(1);
+        });
+
+        it("the errors of many nodes are kept #26", function () {
+            const arena = new AstArena();
+            const ids = [];
+
+            for (let i = 0; i < 500; i++) {
+                const id = arena.createRule(EnumToken.RuleNodeType, ".a", null, null, null);
+
+                ids.push(id);
+                arena.setErrors(id, [{ action: "drop", message: `error ${i}`, node: id }]);
+            }
+
+            // half of them are removed
+            for (let i = 0; i < ids.length; i += 2) {
+                arena.setErrors(ids[i], []);
+            }
+
+            expect(arena.errors.size).equals(250);
+
+            for (let i = 0; i < ids.length; i++) {
+                expect(arena.getErrors(ids[i])).deep.equals(i % 2 === 0 ? null : [{ action: "drop", message: `error ${i}`, node: ids[i] }]);
+            }
+        });
+
+        it("the location of an error is an offset of its source #27", async function () {
+            const result = await parse(`.a {
+    color: red;
+}
+@media screen and (min-width: 10foo) {
+    .b { width: 1px }
+}`, { minify: false, lenient: true, src: "in.css" });
+            const arena = result.arena;
+            const errors = [...arena.errors.values()].flat();
+
+            expect(errors.length).to.be.above(0);
+
+            for (const error of errors) {
+                expect(error.location?.[0]).equals("in.css");
+            }
+
+            // the same locations as the reported errors
+            for (const reported of result.errors.filter((error) => error.location != null)) {
+                const stored = arena.getErrors(reported.node);
+
+                if (stored != null) {
+                    expect(stored.some((error) => error.location.join() === reported.location.join())).equals(true);
+                }
+            }
+
+            // a location that is not in a source of the arena is kept as it is
+            const node = arena.firstChild[result.ast];
+
+            arena.setErrors(node, [{ action: "drop", message: "x", location: ["other.css", 3, 4] }]);
+            expect(arena.getErrors(node)).deep.equals([{ action: "drop", message: "x", location: ["other.css", 3, 4] }]);
+            arena.setErrors(node, [{ action: "drop", message: "x", location: ["in.css", 2, 5] }]);
+            expect(arena.getErrors(node)).deep.equals([{ action: "drop", message: "x", location: ["in.css", 2, 5] }]);
+        });
+
+        it("compact() removes the errors of the dropped nodes #28", async function () {
+            const result = await parse(".a { color: red } .b { color: blue }", { minify: false });
+            const arena = result.arena;
+            const [a, b] = [arena.firstChild[result.ast], arena.lastChild[result.ast]];
+            const declaration = arena.firstChild[b];
+
+            arena.setErrors(a, [{ action: "drop", message: "a", node: a }]);
+            arena.setErrors(declaration, [{ action: "drop", message: "declaration", node: a }, { action: "drop", message: "self", node: declaration }]);
+            arena.detach(a);
+
+            const mapping = arena.compact();
+
+            // the errors of the dropped rule are removed, the nodes of the errors are renumbered
+            expect(arena.errors.size).equals(1);
+            expect(arena.getErrors(mapping[declaration])).deep.equals([
+                { action: "drop", message: "declaration", node: null },
+                { action: "drop", message: "self", node: mapping[declaration] },
+            ]);
+        });
+
+        it("a declaration changed by a visitor loses its errors #29", async function () {
+            const declaration = (result) => [...result.arena.walk(result.ast)].find((id) => result.arena.dataTypes[id] === EnumToken.DeclarationNodeType);
+            const options = { validation: true, minify: false, lenient: true };
+            const unchanged = await parse(".a { width: red }", options);
+            const changed = await parse(".a { width: red }", {
+                ...options,
+                visitor: {
+                    Declaration: {
+                        width: (arena, node) => arena.setTokens(node, arena.createToken(EnumToken.IdenTokenType, "auto")),
+                    },
+                },
+            });
+
+            expect(unchanged.arena.getErrors(declaration(unchanged)).map((error) => error.message)).deep.equals(["could not match syntax"]);
+            expect(changed.arena.getErrors(declaration(changed))).equals(null);
+        });
     });
 }

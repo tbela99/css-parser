@@ -6,8 +6,9 @@
 	License: MIT
  */
 import { fromCodes, hashString, hashRange } from '../parser/utils/codes.js';
+import { trimRange, trimChanged } from '../parser/utils/trim.js';
 import { canonicalText, canonicalCodes } from '../parser/utils/canonical.js';
-import { Utf8Text } from '../parser/input.js';
+import { Utf8Text, stringCodeUnits } from '../parser/input.js';
 import { normalizeName } from '../syntax/syntax.js';
 import { canonicalAtRuleName } from '../validation/config.js';
 
@@ -33,6 +34,29 @@ import { canonicalAtRuleName } from '../validation/config.js';
  * @module
  * @internal
  */
+/**
+ * the hash of the strings that are not in the hash table: the raw strings (see {@link StringTable.storeRaw}) that are
+ * not read yet. the hashes are positive
+ */
+const UNHASHED = -1;
+/**
+ * the sources of the raw strings (see {@link StringTable.storeRaw}) are `RAW_SOURCE - (source index << 2 | flags)`
+ */
+const RAW_SOURCE = -16;
+/**
+ * a raw string keeps its `/*!` comments
+ * @internal
+ */
+const RAW_LICENSE = 1;
+/**
+ * a raw string is the text of its range: it is not trimmed (the value of a custom property)
+ * @internal
+ */
+const RAW_VERBATIM = 2;
+/**
+ * the buffer a raw string is trimmed to when it is read, reused
+ */
+let rawBuffer = new Uint16Array(1024);
 /**
  * where the code units of an interned string are stored. a value that is not negative is the index of a source
  * (see {@link StringTable.setText})
@@ -398,7 +422,18 @@ class StringTable {
      * @returns the string id
      */
     internRange(codes, start, end, source) {
-        const hash = hashRange(codes, start, end);
+        return this.internHashedRange(codes, start, end, source, hashRange(codes, start, end));
+    }
+    /**
+     * intern a range of code units whose hash is known, see {@link internRange}
+     * @param codes code units
+     * @param start
+     * @param end
+     * @param source see {@link internRange}
+     * @param hash `hashRange(codes, start, end)`
+     * @returns the string id
+     */
+    internHashedRange(codes, start, end, source, hash) {
         const mask = this.slots.length - 1;
         let slot = hash & mask;
         let entry;
@@ -411,24 +446,8 @@ class StringTable {
         if (source !== -1 /* StringSource.Pool */) {
             return this.add(hash, slot, source, start, end);
         }
-        // copy the code units to the pool
-        const length = end - start;
-        if (this.poolLength + length > this.pool.length) {
-            let size = this.pool.length * 2;
-            while (size < this.poolLength + length) {
-                size *= 2;
-            }
-            const pool = new Uint16Array(size);
-            pool.set(this.pool.subarray(0, this.poolLength));
-            this.pool = pool;
-        }
-        const pool = this.pool;
-        const offset = this.poolLength;
-        for (let i = 0; i < length; i++) {
-            pool[offset + i] = codes[start + i];
-        }
-        this.poolLength += length;
-        return this.add(hash, slot, -1 /* StringSource.Pool */, offset, offset + length);
+        const offset = this.copyToPool(codes, start, end);
+        return this.add(hash, slot, -1 /* StringSource.Pool */, offset, offset + (end - start));
     }
     /**
      * id of a string, -1 when the string is not interned
@@ -452,6 +471,9 @@ class StringTable {
      * @param id
      */
     get(id) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         let str = this.cache[id];
         if (str === undefined && id < this.count) {
             const source = this.sources[id];
@@ -473,6 +495,9 @@ class StringTable {
      * @param id
      */
     length(id) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         return this.ends[id] - this.starts[id];
     }
     /**
@@ -481,6 +506,9 @@ class StringTable {
      * @param index
      */
     codeAt(id, index) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         const source = this.sources[id];
         const offset = this.starts[id] + index;
         if (source >= 0) {
@@ -503,6 +531,9 @@ class StringTable {
      * @returns the number of code units
      */
     copy(id, target, offset) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         const source = this.sources[id];
         const start = this.starts[id];
         const length = this.ends[id] - start;
@@ -600,6 +631,9 @@ class StringTable {
      * @returns the number of bytes, -1 when the string is not ascii
      */
     copyAscii(id, target, offset) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         const source = this.sources[id];
         const start = this.starts[id];
         const length = this.ends[id] - start;
@@ -640,6 +674,9 @@ class StringTable {
      * @param code
      */
     indexOfCode(id, code) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         const source = this.sources[id];
         const start = this.starts[id];
         const length = this.ends[id] - start;
@@ -676,6 +713,9 @@ class StringTable {
      * @param str
      */
     equals(id, str) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         const cached = this.cache[id];
         if (cached !== undefined) {
             return cached === str;
@@ -696,6 +736,9 @@ class StringTable {
      * @param id
      */
     lower(id) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         if (id < this.lowers.length && this.lowers[id] !== 0) {
             return this.lowers[id] - 1;
         }
@@ -738,6 +781,9 @@ class StringTable {
      * @param id
      */
     normalizeName(id) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         if (id < this.names.length && this.names[id] !== 0) {
             return this.names[id] - 1;
         }
@@ -765,6 +811,9 @@ class StringTable {
      * @param id
      */
     atRuleName(id) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         return this.derived(id, 6 /* StringDerived.AtRuleName */, this.computeAtRuleName);
     }
     /**
@@ -782,6 +831,9 @@ class StringTable {
      * @param str
      */
     startsWith(id, str) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         if (id >= this.count || this.length(id) < str.length) {
             return false;
         }
@@ -798,6 +850,9 @@ class StringTable {
      * @param str
      */
     equalsIgnoreCase(id, str) {
+        if (this.sources[id] <= RAW_SOURCE) {
+            this.materialize(id);
+        }
         if (id >= this.count || this.length(id) !== str.length) {
             return false;
         }
@@ -864,6 +919,8 @@ class StringTable {
      * structured-cloneable copy of the table
      */
     export() {
+        // the raw strings are trimmed: the other side reads the ranges of the strings
+        this.materializeAll();
         const values = [];
         for (let id = 0; id < this.count; id++) {
             if (this.sources[id] === -3 /* StringSource.Value */) {
@@ -908,6 +965,174 @@ class StringTable {
             }
         }
         this.rehash();
+    }
+    /**
+     * store the range of a source as a raw string: the range is trimmed (see `trimRange()`) when the string is read,
+     * a render writes the trimmed range to its output (see {@link writeRaw}). the string is not looked up: another id
+     * may have the same text. it is added to the hash table when it is read
+     * @param source source index
+     * @param start
+     * @param end
+     * @param flags {@link RAW_LICENSE}, {@link RAW_VERBATIM}
+     * @returns the string id
+     */
+    storeRaw(source, start, end, flags) {
+        const id = this.count++;
+        if (id === this.hashes.length) {
+            this.grow(id * 2);
+        }
+        this.hashes[id] = UNHASHED;
+        this.sources[id] = RAW_SOURCE - ((source << 2) | flags);
+        this.starts[id] = start;
+        this.ends[id] = end;
+        // the hash table has room for every string: a raw string is added to it when it is read
+        if (this.count * 2 > this.slots.length) {
+            this.rehash();
+        }
+        return id;
+    }
+    /**
+     * true if a string is a raw string that is not read yet, see {@link storeRaw}
+     * @param id
+     */
+    isRaw(id) {
+        return this.sources[id] <= RAW_SOURCE;
+    }
+    /**
+     * write a raw string that is not read yet to a byte buffer (see {@link storeRaw}): its range is trimmed to the
+     * buffer, the string is not created. the buffer has room for the range (`ends - starts` bytes)
+     * @param id
+     * @param target
+     * @param offset
+     * @returns the number of bytes, -1 when the string is not ascii: it is read, see {@link copyAscii}
+     */
+    writeRaw(id, target, offset) {
+        const raw = RAW_SOURCE - this.sources[id];
+        const source = raw >> 2;
+        const codes = this.units[source];
+        const start = this.starts[id];
+        const end = this.ends[id];
+        if (codes === undefined || (this.utf8Texts[source] !== undefined && this.utf8Texts[source].hasNonAscii(start, end))) {
+            return -1;
+        }
+        if (raw & RAW_VERBATIM) {
+            for (let i = start; i < end; i++) {
+                if (codes[i] > 0x7f) {
+                    return -1;
+                }
+                target[offset + i - start] = codes[i];
+            }
+            return end - start;
+        }
+        return trimRange(codes, start, end, (raw & RAW_LICENSE) !== 0, target, offset, !(codes instanceof Uint8Array));
+    }
+    /**
+     * the length of the range of a raw string that is not read yet: the trimmed string is not longer
+     * @param id
+     */
+    rawLength(id) {
+        return this.ends[id] - this.starts[id];
+    }
+    /**
+     * read a raw string (see {@link storeRaw}): its range is trimmed, the string is a range of its source when it is not
+     * changed, its code units are copied to the pool otherwise. it is added to the hash table
+     * @param id
+     */
+    materialize(id) {
+        const raw = RAW_SOURCE - this.sources[id];
+        const source = raw >> 2;
+        let codes = this.units[source];
+        let start = this.starts[id];
+        let end = this.ends[id];
+        if (codes === undefined) {
+            this.sources[id] = -3 /* StringSource.Value */;
+            this.cache[id] = "";
+            this.starts[id] = this.ends[id] = 0;
+            this.insert(id, hashRange(rawBuffer, 0, 0));
+            return;
+        }
+        // the bytes of a utf-8 source are not code units: the non ascii text is decoded
+        const decoded = this.utf8Texts[source] !== undefined && this.utf8Texts[source].hasNonAscii(start, end);
+        if (decoded) {
+            codes = stringCodeUnits(this.sourceSlice(source, start, end));
+            start = 0;
+            end = codes.length;
+        }
+        let length = end - start;
+        let output = codes;
+        let outputStart = start;
+        if (!(raw & RAW_VERBATIM)) {
+            if (rawBuffer.length < length) {
+                rawBuffer = new Uint16Array(Math.max(rawBuffer.length * 2, length));
+            }
+            length = trimRange(codes, start, end, (raw & RAW_LICENSE) !== 0, rawBuffer, 0, false);
+            if (trimChanged) {
+                output = rawBuffer;
+                outputStart = 0;
+            }
+        }
+        if (output === codes && !decoded) {
+            // a range of the source
+            this.sources[id] = source;
+        }
+        else {
+            this.sources[id] = -1 /* StringSource.Pool */;
+            outputStart = this.copyToPool(output, outputStart, outputStart + length);
+            output = this.pool;
+        }
+        this.starts[id] = outputStart;
+        this.ends[id] = outputStart + length;
+        this.insert(id, hashRange(output, outputStart, outputStart + length));
+    }
+    /**
+     * read the raw strings, see {@link materialize}
+     */
+    materializeAll() {
+        for (let id = 0; id < this.count; id++) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
+        }
+    }
+    /**
+     * add a string that is not in the hash table to it
+     * @param id
+     * @param hash
+     */
+    insert(id, hash) {
+        const mask = this.slots.length - 1;
+        let slot = hash & mask;
+        while (this.slots[slot] !== 0) {
+            slot = (slot + 1) & mask;
+        }
+        this.hashes[id] = hash;
+        this.slots[slot] = id + 1;
+    }
+    /**
+     * copy a range of code units to the pool
+     * @param codes
+     * @param start
+     * @param end
+     * @returns the offset of the copy in the pool
+     */
+    copyToPool(codes, start, end) {
+        const length = end - start;
+        if (this.poolLength + length > this.pool.length) {
+            let size = this.pool.length * 2;
+            while (size < this.poolLength + length) {
+                size *= 2;
+            }
+            const pool = new Uint16Array(size);
+            pool.set(this.pool.subarray(0, this.poolLength));
+            this.pool = pool;
+        }
+        const pool = this.pool;
+        const offset = this.poolLength;
+        for (let i = 0; i < length; i++) {
+            pool[offset + i] = codes[start + i];
+        }
+        this.poolLength += length;
+        return offset;
     }
     /**
      * add a string
@@ -967,6 +1192,15 @@ class StringTable {
         // a source: its code units are compared
         const sourceCodes = source >= 0 ? this.units[source] : undefined;
         if (sourceCodes !== undefined) {
+            // the bytes of the same source: the loop reads one type of array
+            if (sourceCodes === codes) {
+                for (let i = 0; i < length; i++) {
+                    if (codes[offset + i] !== codes[start + i]) {
+                        return false;
+                    }
+                }
+                return true;
+            }
             for (let i = 0; i < length; i++) {
                 if (sourceCodes[offset + i] !== codes[start + i]) {
                     return false;
@@ -1067,6 +1301,10 @@ class StringTable {
         const slots = new Int32Array(size);
         const mask = size - 1;
         for (let id = 0; id < this.count; id++) {
+            // a raw string that is not read is not looked up, see storeRaw()
+            if (this.hashes[id] === UNHASHED) {
+                continue;
+            }
             let slot = this.hashes[id] & mask;
             while (slots[slot] !== 0) {
                 slot = (slot + 1) & mask;
@@ -1094,4 +1332,4 @@ class StringTable {
     }
 }
 
-export { StringBuilder, StringDerived, StringFlag, StringSource, StringTable, resetDerivedStrings };
+export { RAW_LICENSE, RAW_VERBATIM, StringBuilder, StringDerived, StringFlag, StringSource, StringTable, resetDerivedStrings };

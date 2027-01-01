@@ -19,7 +19,7 @@ runtime dependencies. Every stylesheet is parsed into a typed AST, a reliable ba
 - **Smaller output**: on the 12 stylesheets of the
   [benchmark](https://tbela99.github.io/css-parser/benchmark/index.html), the output is 11.3% smaller than
   lightningcss and 15.4% smaller than esbuild.
-- **As fast as lightningcss when speed matters**: in `fastMode`, the native build processes the benchmark in 58.6 ms,
+- **As fast as lightningcss when speed matters**: in fast mode (`mode: ParseMode.FAST`), the native build processes the benchmark in 58.6 ms,
   lightningcss in 57.0 ms and esbuild in 113.8 ms. Its output is 4.2% smaller than lightningcss.
 - **Complete color support**: CSS Color 4 and 5 (`oklch()`, `lab()`, `color()`, `color-mix()`, relative
   colors, `light-dark()`), and the HDR colors of CSS Color HDR 1, converted without loss and lowered with a
@@ -31,7 +31,10 @@ runtime dependencies. Every stylesheet is parsed into a typed AST, a reliable ba
   that do not support them yet. Mixins and custom functions are experimental. Transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
   remove them.
-- **Built for tooling**: no runtime dependencies, ESM, and TypeScript types.
+- **Tailor parse speed to fit your needs**: three [parsing modes](#parsing-modes), default (the smallest output), fast
+  (about 2x faster) and white space only (about 11x faster).
+- **Built for tooling**: no runtime dependencies, ESM and TypeScript types. In the N-API and WebAssembly builds,
+  visitors and walkers run close to the speed of the TypeScript library.
 
 ## Installation
 
@@ -69,11 +72,6 @@ css-parser reset.css theme.css -o dist/bundle.css -s
 cat style.css | css-parser --remove-prefixes > style.min.css
 ```
 
-A common performance pitfall for visitors and walkers in N-API and WebAssembly builds has been addressed.
-In the `tailwind.css` benchmark, `walk()` is 33.0x faster in N-API (15.20 ms → 0.46 ms) and 34.3x faster in
-WebAssembly (17.48 ms → 0.51 ms) in v2.6 compared with v2.5. The `All` visitor is 1.47x faster in N-API
-(164.16 ms → 111.55 ms) and 1.67x faster in WebAssembly (179.16 ms → 107.34 ms).
-
 ## Usage
 
 ```javascript
@@ -90,6 +88,26 @@ console.log(result.code);
 Use `result.write` as an `ArrayBuffer` for files or `Response` objects.
 
 Try it in the [playground](https://tbela99.github.io/css-parser/playground/).
+
+## Parsing modes
+
+The `mode` option trades the size of the output for speed:
+
+| Mode | Output | Speed |
+|------|--------|------:|
+| `ParseMode.DEFAULT` | validated with `validation: true` and minified: the smallest output | 1x |
+| `ParseMode.FAST` | the inexpensive minifications only: the AST is not minified, the rules are not merged | about 2x |
+| `ParseMode.WHITE_SPACE` | the comments and the whitespace removed, the values are not parsed | about 11x |
+
+```javascript
+import { transformSync, ParseMode } from "@tbela99/css-parser";
+
+const result = transformSync(css, { mode: ParseMode.WHITE_SPACE });
+```
+
+`ParseMode.WHITE_SPACE` does not resolve the imports. See
+[Parsing modes](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html#parsing-modes) for what
+each mode does.
 
 ## Features
 
@@ -130,18 +148,24 @@ The output is the smallest of the benchmarked tools (lightningcss, esbuild, cssn
 | bootstrap-4.css (200,078 bytes) | 153,616 | 160,755 | 140,377 |
 | bootstrap-5.css (205,484 bytes) | 159,987 | 162,024 | 150,944 |
 
-`fastMode: true` trades the size for speed: the AST is not minified, only the duplicate declarations are dropped and
-the rules are not merged. The 12 files of
-the benchmark (3.0 MB), total of the median times (Apple M2, Node.js 27):
+The [parsing modes](#parsing-modes) on tailwind.css (2,380,419 bytes):
+
+| Mode | N-API | WebAssembly | TypeScript | Output |
+|------|------:|------------:|-----------:|-------:|
+| `ParseMode.DEFAULT` | 83.8 ms | 109.4 ms | 179.7 ms | 1,623,595 bytes (**-31.8%**) |
+| `ParseMode.FAST` | 40.7 ms | 50.4 ms | 93.6 ms | 1,750,957 bytes (-26.4%) |
+| `ParseMode.WHITE_SPACE` | 7.5 ms | 9.9 ms | 15.1 ms | 1,974,837 bytes (-17.0%) |
+
+The 12 files of the benchmark (3.0 MB), total of the median times (Apple M2, Node.js 27):
 
 | Library | Time | Output vs lightningcss |
 |---------|-----:|-----------------------:|
 | lightningcss | 57.0 ms |  |
-| N-API, fastMode | 58.6 ms | -4.2% |
-| WebAssembly, fastMode | 75.9 ms | -4.2% |
+| N-API, fast mode | 58.6 ms | -4.2% |
+| WebAssembly, fast mode | 75.9 ms | -4.2% |
 | esbuild | 113.8 ms | +4.9% |
 | N-API | 130.0 ms | **-11.3%** |
-| TypeScript, fastMode | 144.0 ms | -4.2% |
+| TypeScript, fast mode | 144.0 ms | -4.2% |
 | WebAssembly | 162.6 ms | **-11.3%** |
 | TypeScript | 286.6 ms | **-11.3%** |
 
@@ -153,13 +177,13 @@ See [Performance](https://tbela99.github.io/css-parser/docs/documents/Guide.Perf
 The library can handle stylesheets of tens of megabytes. On `larger.css.txt` (23.5 MB) and `full.css.txt` (3.2 MB),
 median time of `transformSync()` (Apple M2, Node.js 27):
 
-| Build | larger.css.txt | fastMode | full.css.txt | fastMode |
+| Build | larger.css.txt | fast mode | full.css.txt | fast mode |
 |-------|---------------:|---------:|-------------:|---------:|
 | N-API | 1,237 ms | 508 ms | 116 ms | 59 ms |
 | WebAssembly | 1,612 ms | 647 ms | 144 ms | 71 ms |
 | TypeScript | 2,088 ms | 1,149 ms | 262 ms | 135 ms |
 
-The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.0%. `fastMode: true` halves
+The default settings shrink `larger.css.txt` to 8.9 MB (-62.1%) and `full.css.txt` by 14.0%. `mode: ParseMode.FAST` halves
 the time, with a smaller reduction: 0.8% on `larger.css.txt` and 11.6% on `full.css.txt`.
 
 For large files, prefer the N-API build and pass the CSS as UTF-8 bytes (tokenized without copy or decoding). In the
@@ -170,10 +194,11 @@ once instead of when the garbage collector runs. See
 
 ## FAQ
 
-**When should I use `fastMode: true`?**
+**Which parsing mode should I use?**
 
-Use it when parsing speed matters more than the smallest possible output. It skips rule merging and some AST
-minification while still removing duplicate declarations.
+`ParseMode.DEFAULT` for the smallest output. `ParseMode.FAST` when speed matters more than the size: the duplicate
+declarations are still removed. `ParseMode.WHITE_SPACE` to remove the comments and the whitespace only, the fastest.
+`ParseMode.FAST` replaces the deprecated `fastMode: true`.
 
 **Which runtime build should I use?**
 

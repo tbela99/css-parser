@@ -56,6 +56,12 @@
          * Color component without unit
          */
         EnumAstNodeStatus[EnumAstNodeStatus["PowerlessColorComponent"] = 512] = "PowerlessColorComponent";
+        /**
+         * the selector, the prelude or the value of the node is not parsed: it is the text of its source without the
+         * whitespace and the comments that are not significant, see {@link ParseMode.SKIP_VALUES} and
+         * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}. the value of a raw declaration is a single literal token
+         */
+        EnumAstNodeStatus[EnumAstNodeStatus["Raw"] = 1024] = "Raw";
         /* node flags stored in the arena `flags` column next to the validation state */
         /**
          * mask of the validation state bits
@@ -1119,6 +1125,52 @@
          */
         MergeRulesEnum[MergeRulesEnum["All"] = 2] = "All";
     })(exports.MergeRulesEnum || (exports.MergeRulesEnum = {}));
+    /**
+     * the mode of the parser, see {@link ParserOptions.mode}. the modes are exclusive: when the flags are combined,
+     * {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
+     * ({@link ParseMode.SKIP_VALUES}, {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, {@link ParseMode.WHITE_SPACE})
+     *
+     * ```ts
+     * import {transformSync, ParseMode} from '@tbela99/css-parser';
+     *
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
+     * // the ast is not minified, the rules are not merged
+     * const result = transformSync(css, {mode: ParseMode.FAST});
+     * ```
+     */
+    exports.ParseMode = void 0;
+    (function (ParseMode) {
+        /**
+         * the declaration values are not parsed: a value is the text of its source without the whitespace and the comments
+         * that are not significant (a node with {@link EnumAstNodeStatus.Raw}). they are parsed when a visitor reads them
+         * or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
+         * `convertColor` are `false`
+         */
+        ParseMode[ParseMode["SKIP_VALUES"] = 1] = "SKIP_VALUES";
+        /**
+         * the at-rule preludes and the selectors are not parsed, like the values of {@link ParseMode.SKIP_VALUES}.
+         * `@import` and `@charset` are not parsed either: only the whitespace and the balanced tokens are checked,
+         * `@charset` requires a single space and a double quoted string
+         */
+        ParseMode[ParseMode["SKIP_PRELUDES_AND_SELECTORS"] = 2] = "SKIP_PRELUDES_AND_SELECTORS";
+        /**
+         * the values, the at-rule preludes and the selectors are not parsed ({@link ParseMode.SKIP_VALUES} and
+         * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments,
+         * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
+         * `false`
+         */
+        ParseMode[ParseMode["WHITE_SPACE"] = 3] = "WHITE_SPACE";
+        /**
+         * the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the rules are not
+         * merged and the values are minified when they are rendered (the former `fastMode: true`)
+         */
+        ParseMode[ParseMode["FAST"] = 4] = "FAST";
+        /**
+         * the css is parsed, validated and minified as set by the other options
+         */
+        ParseMode[ParseMode["DEFAULT"] = 8] = "DEFAULT";
+    })(exports.ParseMode || (exports.ParseMode = {}));
     /**
      * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern
      * css syntax into a syntax that the older browsers support, the minification features compute the values. the flags are
@@ -9599,7 +9651,7 @@
             }
             if (declarationFingerprint(arena, declaration) !== fingerprint) {
                 arena.flags[declaration] = (arena.flags[declaration] & ~validationStates$2) | exports.EnumAstNodeStatus.Unvalidated;
-                arena.errors.delete(declaration);
+                arena.setErrors(declaration, null);
                 arena.setTrace(declaration, null);
             }
         }
@@ -10515,9 +10567,9 @@
          * validation errors. null when the node has no errors
          */
         get errors() {
-            const errors = this[ARENA].errors.get(this[ARENAID]);
-            // the error list may be shared by the clones of the node: a frozen copy, assign the property instead
-            return errors == null ? null : Object.freeze(errors.slice());
+            const errors = this[ARENA].getErrors(this[ARENAID]);
+            // a copy of the errors of the node: frozen, assign the property to change them
+            return errors == null ? null : Object.freeze(errors);
         }
         /**
          * Set the validation errors. null when the node has no errors
@@ -18041,7 +18093,7 @@
      * true if the code unit is part of a name: a letter, a digit, `-`, `_`, a non ascii character
      * @param code
      */
-    function isNameCode$1(code) {
+    function isNameCode$2(code) {
         return ((code >= 0x30 && code <= 0x39) ||
             (code >= 0x41 && code <= 0x5a) ||
             (code >= 0x61 && code <= 0x7a) ||
@@ -18109,7 +18161,7 @@
                 continue;
             }
             const comment = code === 0x2f && value.charCodeAt(end) === 0x2a;
-            let isName = isNameCode$1(code);
+            let isName = isNameCode$2(code);
             if (comment) {
                 end = value.indexOf("*/", i + 2);
                 end = end === -1 ? length : end + 2;
@@ -22826,7 +22878,7 @@
      * flags of the header of a serialized token: the fields that follow the header. the header is never negative
      * (8 bits type, 8 bits color type, flags)
      */
-    var Field;
+    var Field$1;
     (function (Field) {
         /**
          * the name of the node is in the key
@@ -22866,7 +22918,7 @@
          * the validation of the node failed
          */
         Field[Field["ValidationFailed"] = 8388608] = "ValidationFailed";
-    })(Field || (Field = {}));
+    })(Field$1 || (Field$1 = {}));
     /**
      * end of a token list or of a children list
      */
@@ -33995,7 +34047,7 @@
      * @returns the deprecation warnings
      */
     function resolveFeatures(options) {
-        const warnings = [];
+        const warnings = resolveMode(options);
         let flags = options.features ?? exports.Features.DEFAULT;
         for (const [option, flag, name, inverse] of deprecatedOptions) {
             const value = options[option];
@@ -34014,6 +34066,77 @@
             delete options[option];
         }
         options.features = flags;
+        return warnings;
+    }
+    /**
+     * the flags of {@link ParseMode}: a mode with another bit is not valid
+     */
+    const parseModeFlags = exports.ParseMode.WHITE_SPACE | exports.ParseMode.FAST | exports.ParseMode.DEFAULT;
+    /**
+     * the settings of the skip modes (see {@link ParseMode.WHITE_SPACE}): the css is not validated nor minified, the colors
+     * are not parsed. they replace the options
+     */
+    const skipModeOptions = Object.freeze({
+        minify: false,
+        minifyValues: false,
+        convertColor: false,
+        validation: false,
+        parseColor: false,
+        resolveImport: false,
+        mergeRules: exports.MergeRulesEnum.None,
+        features: exports.Features.NONE,
+    });
+    /**
+     * true if a mode is a combination of the flags of {@link ParseMode}
+     * @param mode
+     */
+    function isValidMode(mode) {
+        return typeof mode === "number" && mode > 0 && (mode & ~parseModeFlags) === 0 && Number.isInteger(mode);
+    }
+    /**
+     * the mode of the options, before they are resolved: {@link ParserSyncOptions.mode}, or the deprecated `fastMode`
+     * when the mode is not set
+     * @param options
+     */
+    function parseMode(options) {
+        if (options?.mode != null) {
+            const mode = options.mode;
+            // the flags are combined: DEFAULT wins over the other modes, FAST wins over the skip modes
+            if (!isValidMode(mode) || mode & exports.ParseMode.DEFAULT) {
+                return exports.ParseMode.DEFAULT;
+            }
+            return mode & exports.ParseMode.FAST ? exports.ParseMode.FAST : mode & exports.ParseMode.WHITE_SPACE;
+        }
+        return options?.fastMode ? exports.ParseMode.FAST : exports.ParseMode.DEFAULT;
+    }
+    /**
+     * set {@link ParserSyncOptions.mode} when it or `fastMode` is set: the deprecated `fastMode` is replaced by the mode (the mode takes precedence when
+     * both are set) and removed, a warning with the fix is returned. the flags of a mode are combined:
+     * {@link ParseMode.DEFAULT} wins over the other modes, {@link ParseMode.FAST} wins over the skip modes. a mode that is
+     * not a combination of the flags is reported and replaced by {@link ParseMode.DEFAULT}
+     * @param options
+     * @returns the warnings
+     */
+    function resolveMode(options) {
+        const warnings = [];
+        // the options that set no mode are not changed: the mode is ParseMode.DEFAULT
+        if (options.mode == null && options.fastMode == null) {
+            return warnings;
+        }
+        if (options.fastMode != null) {
+            warnings.push({
+                action: "ignore",
+                message: `deprecated option 'fastMode': use 'mode: ParseMode.${options.fastMode ? "FAST" : "DEFAULT"}' instead`,
+            });
+        }
+        if (options.mode != null && !isValidMode(options.mode)) {
+            warnings.push({
+                action: "ignore",
+                message: `invalid option 'mode': ${String(options.mode)}. ParseMode.DEFAULT is used`,
+            });
+        }
+        options.mode = parseMode(options);
+        delete options.fastMode;
         return warnings;
     }
     /**
@@ -34805,6 +34928,22 @@
          */
         lineStarts;
         /**
+         * the code units whose line starts are not recorded yet, see {@link defer}
+         */
+        deferred = null;
+        /**
+         * the offset of the first deferred code unit
+         */
+        deferredStart = 0;
+        /**
+         * the offset after the last deferred code unit
+         */
+        deferredEnd = 0;
+        /**
+         * the offset of the deferred code units in the source (a stream chunk)
+         */
+        deferredOffset = 0;
+        /**
          * Constructor
          * @param lines
          */
@@ -34820,6 +34959,9 @@
          * @returns
          */
         getOffsets(offset) {
+            if (this.deferred !== null) {
+                this.resolve();
+            }
             const line = this.search(offset);
             const column = this.utf8 === null
                 ? offset - this.lineStarts[line]
@@ -34833,6 +34975,9 @@
          * @returns
          */
         search(offset) {
+            if (this.deferred !== null) {
+                this.resolve();
+            }
             // search lineStarts using binary search
             let start = 0;
             let end = this.lineStarts.length - 1;
@@ -34849,6 +34994,51 @@
                 }
             }
             return result;
+        }
+        /**
+         * the line starts of a range of code units are recorded when they are read: the code units were not read by the
+         * tokenizer (see `ParseMode.WHITE_SPACE`). they must not change
+         * @param codes
+         * @param start
+         * @param end
+         * @param offset the offset of the code units in the source
+         * @internal
+         */
+        defer(codes, start, end, offset) {
+            this.resolve();
+            this.deferred = codes;
+            this.deferredStart = start;
+            this.deferredEnd = end;
+            this.deferredOffset = offset;
+        }
+        /**
+         * record the line starts of the deferred code units, see {@link defer}. the line starts are read after it
+         */
+        resolve() {
+            const codes = this.deferred;
+            if (codes === null) {
+                return;
+            }
+            const lineStarts = this.lineStarts;
+            const end = this.deferredEnd;
+            const offset = this.deferredOffset;
+            this.deferred = null;
+            // see Tokenizer.advance(): `\r\n` is a single line start, at the `\n`
+            for (let i = this.deferredStart; i < end; i++) {
+                const codepoint = codes[i];
+                // not a new line: most of the code units
+                if (codepoint > 0xd && codepoint < 0x2028) {
+                    continue;
+                }
+                if (codepoint === 0xa ||
+                    codepoint === 0xb ||
+                    codepoint === 0xc ||
+                    (codepoint === 0xd && codes[i + 1] !== 0xa) ||
+                    codepoint === 0x2028 ||
+                    codepoint === 0x2029) {
+                    lineStarts.push(i + offset);
+                }
+            }
         }
     }
 
@@ -35731,6 +35921,18 @@
      * @internal
      */
     function resolveRenderOptions(options, warnings) {
+        // the skip modes (see ParseMode.WHITE_SPACE): the whitespace and the comments are removed, nothing is minified
+        if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
+            options = {
+                beautify: false,
+                ...options,
+                minify: false,
+                minifyValues: false,
+                convertColor: false,
+                features: exports.Features.NONE,
+                removeComments: options.removeComments ?? true,
+            };
+        }
         const minify = options.minify ?? true;
         const beautify = options.beautify ?? !minify;
         // a copy of the options (a spread into an empty object is a fast clone), then the defaults of the missing
@@ -36164,6 +36366,15 @@
      * @param writer
      */
     function writeString(arena, id, writer) {
+        // a raw string that is not read: its range is trimmed to the output, the string is not created
+        if (arena.isRawString(id)) {
+            writer.reserve(arena.rawStringLength(id));
+            const written = arena.writeRawString(id, writer.buffer, writer.length);
+            if (written >= 0) {
+                writer.length += written;
+                return;
+            }
+        }
         const length = arena.stringLength(id);
         if (length === 0) {
             return;
@@ -36216,16 +36427,29 @@
      * @param options
      * @param selector
      * @param writer
+     * @param raw the prelude is the text of a raw node (see EnumAstNodeStatus.Raw): its comments are removed
      */
-    function writePrelude(arena, id, options, selector, writer) {
+    function writePrelude(arena, id, options, selector, writer, raw = false) {
         const length = writer.length;
         const extra = writer.extra;
+        // a raw string that is not read: its range is trimmed to the output, the separator is removed when it is empty
+        if (raw && arena.isRawString(id)) {
+            if (!selector) {
+                writer.write(options.indent || " ");
+            }
+            const start = writer.length;
+            writeString(arena, id, writer);
+            if (writer.length === start) {
+                writer.truncate(length, extra);
+            }
+            return;
+        }
         if (!selector && arena.stringLength(id) > 0) {
             writer.write(options.indent || " ");
         }
         const start = writer.length;
         writeString(arena, id, writer);
-        if (!options.removeComments) {
+        if (!options.removeComments || raw) {
             return;
         }
         // the comments are looked up in the bytes that are written: the string is not created
@@ -36361,7 +36585,7 @@
                 if (isAtRule) {
                     writer.writeByte(0x40);
                     writeString(arena, nameId, writer);
-                    writePrelude(arena, valueId, options, false, writer);
+                    writePrelude(arena, valueId, options, false, writer, (arena.flags[data] & exports.EnumAstNodeStatus.Raw) !== 0);
                     if (!(arena.flags[data] & exports.EnumAstNodeStatus.HasChildren)) {
                         // @rule prelude;
                         writer.writeByte(0x3b);
@@ -36369,7 +36593,7 @@
                     }
                 }
                 else {
-                    writePrelude(arena, nameId, options, true, writer);
+                    writePrelude(arena, nameId, options, true, writer, (arena.flags[data] & exports.EnumAstNodeStatus.Raw) !== 0);
                 }
                 if (options.indent !== "") {
                     writer.write(options.indent);
@@ -36886,9 +37110,24 @@
      * write the value of a declaration, the rendered values are memoized
      */
     function writeDeclaration(arena, node, options, cache, reducer, writer) {
+        const first = arena.firstToken[node];
+        // a raw declaration whose value is not read (see ParseMode.WHITE_SPACE): the value has no memo, its range is
+        // written
+        if (arena.flags[node] & exports.EnumAstNodeStatus.Raw &&
+            first !== 0 &&
+            arena.nextSibling[first] === 0 &&
+            arena.isRawString(arena.stringValue[first])) {
+            writeString(arena, arena.name[node], writer);
+            writer.writeByte(0x3a);
+            if (options.indent !== "") {
+                writer.write(options.indent);
+            }
+            writeString(arena, arena.stringValue[first], writer);
+            return;
+        }
         const memo = getRenderMemo(arena, cache, options);
         // the name is part of the key
-        const slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
+        const slot = memo.declarations.list(arena, first, arena.name[node]);
         const index = slot << 2;
         // an identical declaration is already written to the buffer: its bytes are copied
         if (index < memo.locations.length && memo.locations[index] === writer.id) {
@@ -37219,13 +37458,13 @@
         const b = value.charCodeAt(offset);
         const digit = a >= 0x30 && a <= 0x39;
         // `a/**/(b)` is not the function `a(b)`
-        return (digit || isNameCode(a)) && (isNameCode(b) || b === 0x5c || b === 0x28 || (digit && b === 0x2e));
+        return (digit || isNameCode$1(a)) && (isNameCode$1(b) || b === 0x5c || b === 0x28 || (digit && b === 0x2e));
     }
     /**
      * true if a character can be part of a name: a letter, a digit, `-`, `_` or a non ascii character
      * @param code
      */
-    function isNameCode(code) {
+    function isNameCode$1(code) {
         return ((code >= 0x61 && code <= 0x7a) ||
             (code >= 0x41 && code <= 0x5a) ||
             (code >= 0x30 && code <= 0x39) ||
@@ -47949,6 +48188,235 @@
     });
 
     /**
+     * true if a code unit is whitespace
+     * @param code
+     * @internal
+     */
+    function isWhiteSpace$1(code) {
+        return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d;
+    }
+    /**
+     * true if a code unit is part of a name: a letter, a digit, `-`, `_` or a non ascii character
+     * @param code
+     * @internal
+     */
+    function isNameCode(code) {
+        return ((code >= 0x61 && code <= 0x7a) ||
+            (code >= 0x41 && code <= 0x5a) ||
+            (code >= 0x30 && code <= 0x39) ||
+            code === 0x2d ||
+            code === 0x5f ||
+            code >= 0x80);
+    }
+    /**
+     * the end of a comment that starts at an offset: the offset after its `*\/`, the end of the input when it is not closed
+     * @param codes
+     * @param i the offset of the `/`
+     * @param end
+     * @internal
+     */
+    function commentEnd(codes, i, end) {
+        for (i += 2; i + 1 < end; i++) {
+            if (codes[i] === 0x2a && codes[i + 1] === 0x2f) {
+                return i + 2;
+            }
+        }
+        return end;
+    }
+    /**
+     * the end of a string that starts at an offset: the offset after its closing quote, or after the new line or the end
+     * of the input that ends it
+     * @param codes
+     * @param i the offset of the quote
+     * @param end
+     * @internal
+     */
+    function stringEnd(codes, i, end) {
+        const quote = codes[i];
+        for (i++; i < end; i++) {
+            const code = codes[i];
+            if (code === 0x5c) {
+                i++;
+            }
+            else if (code === quote || code === 0x0a) {
+                return i + 1;
+            }
+        }
+        return end;
+    }
+    /**
+     * the ascii code units that {@link trimRange} reads: whitespace, quotes, `\\`, `/` and `(`. the other code units are
+     * copied
+     */
+    const trimmed = new Uint8Array(128);
+    for (const code of [0x20, 0x09, 0x0a, 0x0c, 0x0d, 0x22, 0x27, 0x5c, 0x2f, 0x28]) {
+        trimmed[code] = 1;
+    }
+    /**
+     * the last {@link trimRange} changed its input: the output is not a copy of the input
+     */
+    let trimChanged = false;
+    /**
+     * trim a range of code units into a buffer: the comments are removed (a `/*!` comment is kept with
+     * `preserveLicense`), the whitespace is collapsed to a single space, the leading and trailing whitespace is removed.
+     * the tokens are not optimized: the strings and the escape sequences are copied as they are, the unquoted urls without
+     * their leading and trailing whitespace. {@link trimChanged} is set when the output differs from the input
+     * @param codes
+     * @param start
+     * @param end
+     * @param preserveLicense
+     * @param target the buffer, it has room for `end - start` code units from `offset`
+     * @param offset
+     * @param ascii the target holds bytes: a code unit that is not ascii stops the copy
+     * @returns the length of the output, -1 when `ascii` is set and a code unit is not ascii
+     * @internal
+     */
+    function trimRange(codes, start, end, preserveLicense, target, offset, ascii) {
+        let length = offset;
+        // whitespace or a comment was read: a space is written before the next code unit
+        let space = false;
+        // the whitespace that was read is a single space
+        let single = false;
+        let changed = false;
+        let i = start;
+        while (i < end) {
+            let code = codes[i];
+            // the code units that are copied as they are
+            if (code >= 0x80 || trimmed[code] === 0) {
+                if (space) {
+                    if (length > offset) {
+                        target[length++] = 0x20;
+                        changed ||= !single;
+                    }
+                    else {
+                        changed = true;
+                    }
+                    space = false;
+                }
+                do {
+                    if (ascii && code >= 0x80) {
+                        return -1;
+                    }
+                    target[length++] = code;
+                    if (++i === end) {
+                        break;
+                    }
+                    code = codes[i];
+                } while (code >= 0x80 || trimmed[code] === 0);
+                continue;
+            }
+            if (isWhiteSpace$1(code)) {
+                single = !space && code === 0x20;
+                space = true;
+                i++;
+                continue;
+            }
+            if (code === 0x2f && i + 1 < end && codes[i + 1] === 0x2a) {
+                const close = commentEnd(codes, i, end);
+                // a comment separates two tokens: `a/**/b` is not `ab`
+                if (!(preserveLicense && i + 2 < end && codes[i + 2] === 0x21)) {
+                    changed = true;
+                    space = true;
+                    single = false;
+                    i = close;
+                    continue;
+                }
+                if (space) {
+                    if (length > offset) {
+                        target[length++] = 0x20;
+                        changed ||= !single;
+                    }
+                    else {
+                        changed = true;
+                    }
+                    space = false;
+                }
+                for (; i < close; i++) {
+                    if (ascii && codes[i] >= 0x80) {
+                        return -1;
+                    }
+                    target[length++] = codes[i];
+                }
+                continue;
+            }
+            if (space) {
+                if (length > offset) {
+                    target[length++] = 0x20;
+                    changed ||= !single;
+                }
+                else {
+                    changed = true;
+                }
+                space = false;
+            }
+            // a string: copied up to its closing quote
+            if (code === 0x22 || code === 0x27) {
+                const close = stringEnd(codes, i, end);
+                for (; i < close; i++) {
+                    if (ascii && codes[i] >= 0x80) {
+                        return -1;
+                    }
+                    target[length++] = codes[i];
+                }
+                continue;
+            }
+            // an escape sequence: `\ `, `\,`
+            if (code === 0x5c) {
+                const next = Math.min(i + 2, end);
+                for (; i < next; i++) {
+                    if (ascii && codes[i] >= 0x80) {
+                        return -1;
+                    }
+                    target[length++] = codes[i];
+                }
+                continue;
+            }
+            target[length++] = code;
+            // an unquoted url is copied up to `)`, without its leading and trailing whitespace: `url(a/*b*/c.png)` has no
+            // comment
+            if (code === 0x28 &&
+                length - offset >= 4 &&
+                (target[length - 2] | 0x20) === 0x6c &&
+                (target[length - 3] | 0x20) === 0x72 &&
+                (target[length - 4] | 0x20) === 0x75 &&
+                (length - offset === 4 || !isNameCode(target[length - 5]))) {
+                let j = i + 1;
+                while (j < end && isWhiteSpace$1(codes[j])) {
+                    j++;
+                }
+                if (j < end && codes[j] !== 0x22 && codes[j] !== 0x27) {
+                    let close = j;
+                    while (close < end && codes[close] !== 0x29) {
+                        close += codes[close] === 0x5c ? 2 : 1;
+                    }
+                    close = Math.min(close, end);
+                    let last = close;
+                    while (last > j && isWhiteSpace$1(codes[last - 1])) {
+                        last--;
+                    }
+                    if (j > i + 1 || last < close) {
+                        changed = true;
+                    }
+                    for (; j < last; j++) {
+                        if (ascii && codes[j] >= 0x80) {
+                            return -1;
+                        }
+                        target[length++] = codes[j];
+                    }
+                    i = close;
+                    continue;
+                }
+            }
+            i++;
+        }
+        if (space) {
+            changed = true;
+        }
+        trimChanged = changed;
+        return length - offset;
+    }
+
+    /**
      * Canonical strings: the spellings of the known units and function names (`dB`, `translateX`, ...).
      *
      * The canonical strings are registered once, when the tables of the tokenizer are built: they are stored in a single
@@ -48414,6 +48882,29 @@
      * @internal
      */
     /**
+     * the hash of the strings that are not in the hash table: the raw strings (see {@link StringTable.storeRaw}) that are
+     * not read yet. the hashes are positive
+     */
+    const UNHASHED = -1;
+    /**
+     * the sources of the raw strings (see {@link StringTable.storeRaw}) are `RAW_SOURCE - (source index << 2 | flags)`
+     */
+    const RAW_SOURCE = -16;
+    /**
+     * a raw string keeps its `/*!` comments
+     * @internal
+     */
+    const RAW_LICENSE = 1;
+    /**
+     * a raw string is the text of its range: it is not trimmed (the value of a custom property)
+     * @internal
+     */
+    const RAW_VERBATIM = 2;
+    /**
+     * the buffer a raw string is trimmed to when it is read, reused
+     */
+    let rawBuffer = new Uint16Array(1024);
+    /**
      * where the code units of an interned string are stored. a value that is not negative is the index of a source
      * (see {@link StringTable.setText})
      */
@@ -48778,7 +49269,18 @@
          * @returns the string id
          */
         internRange(codes, start, end, source) {
-            const hash = hashRange(codes, start, end);
+            return this.internHashedRange(codes, start, end, source, hashRange(codes, start, end));
+        }
+        /**
+         * intern a range of code units whose hash is known, see {@link internRange}
+         * @param codes code units
+         * @param start
+         * @param end
+         * @param source see {@link internRange}
+         * @param hash `hashRange(codes, start, end)`
+         * @returns the string id
+         */
+        internHashedRange(codes, start, end, source, hash) {
             const mask = this.slots.length - 1;
             let slot = hash & mask;
             let entry;
@@ -48791,24 +49293,8 @@
             if (source !== -1 /* StringSource.Pool */) {
                 return this.add(hash, slot, source, start, end);
             }
-            // copy the code units to the pool
-            const length = end - start;
-            if (this.poolLength + length > this.pool.length) {
-                let size = this.pool.length * 2;
-                while (size < this.poolLength + length) {
-                    size *= 2;
-                }
-                const pool = new Uint16Array(size);
-                pool.set(this.pool.subarray(0, this.poolLength));
-                this.pool = pool;
-            }
-            const pool = this.pool;
-            const offset = this.poolLength;
-            for (let i = 0; i < length; i++) {
-                pool[offset + i] = codes[start + i];
-            }
-            this.poolLength += length;
-            return this.add(hash, slot, -1 /* StringSource.Pool */, offset, offset + length);
+            const offset = this.copyToPool(codes, start, end);
+            return this.add(hash, slot, -1 /* StringSource.Pool */, offset, offset + (end - start));
         }
         /**
          * id of a string, -1 when the string is not interned
@@ -48832,6 +49318,9 @@
          * @param id
          */
         get(id) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             let str = this.cache[id];
             if (str === undefined && id < this.count) {
                 const source = this.sources[id];
@@ -48853,6 +49342,9 @@
          * @param id
          */
         length(id) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             return this.ends[id] - this.starts[id];
         }
         /**
@@ -48861,6 +49353,9 @@
          * @param index
          */
         codeAt(id, index) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             const source = this.sources[id];
             const offset = this.starts[id] + index;
             if (source >= 0) {
@@ -48883,6 +49378,9 @@
          * @returns the number of code units
          */
         copy(id, target, offset) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             const source = this.sources[id];
             const start = this.starts[id];
             const length = this.ends[id] - start;
@@ -48980,6 +49478,9 @@
          * @returns the number of bytes, -1 when the string is not ascii
          */
         copyAscii(id, target, offset) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             const source = this.sources[id];
             const start = this.starts[id];
             const length = this.ends[id] - start;
@@ -49020,6 +49521,9 @@
          * @param code
          */
         indexOfCode(id, code) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             const source = this.sources[id];
             const start = this.starts[id];
             const length = this.ends[id] - start;
@@ -49056,6 +49560,9 @@
          * @param str
          */
         equals(id, str) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             const cached = this.cache[id];
             if (cached !== undefined) {
                 return cached === str;
@@ -49076,6 +49583,9 @@
          * @param id
          */
         lower(id) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             if (id < this.lowers.length && this.lowers[id] !== 0) {
                 return this.lowers[id] - 1;
             }
@@ -49118,6 +49628,9 @@
          * @param id
          */
         normalizeName(id) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             if (id < this.names.length && this.names[id] !== 0) {
                 return this.names[id] - 1;
             }
@@ -49145,6 +49658,9 @@
          * @param id
          */
         atRuleName(id) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             return this.derived(id, 6 /* StringDerived.AtRuleName */, this.computeAtRuleName);
         }
         /**
@@ -49162,6 +49678,9 @@
          * @param str
          */
         startsWith(id, str) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             if (id >= this.count || this.length(id) < str.length) {
                 return false;
             }
@@ -49178,6 +49697,9 @@
          * @param str
          */
         equalsIgnoreCase(id, str) {
+            if (this.sources[id] <= RAW_SOURCE) {
+                this.materialize(id);
+            }
             if (id >= this.count || this.length(id) !== str.length) {
                 return false;
             }
@@ -49244,6 +49766,8 @@
          * structured-cloneable copy of the table
          */
         export() {
+            // the raw strings are trimmed: the other side reads the ranges of the strings
+            this.materializeAll();
             const values = [];
             for (let id = 0; id < this.count; id++) {
                 if (this.sources[id] === -3 /* StringSource.Value */) {
@@ -49288,6 +49812,174 @@
                 }
             }
             this.rehash();
+        }
+        /**
+         * store the range of a source as a raw string: the range is trimmed (see `trimRange()`) when the string is read,
+         * a render writes the trimmed range to its output (see {@link writeRaw}). the string is not looked up: another id
+         * may have the same text. it is added to the hash table when it is read
+         * @param source source index
+         * @param start
+         * @param end
+         * @param flags {@link RAW_LICENSE}, {@link RAW_VERBATIM}
+         * @returns the string id
+         */
+        storeRaw(source, start, end, flags) {
+            const id = this.count++;
+            if (id === this.hashes.length) {
+                this.grow(id * 2);
+            }
+            this.hashes[id] = UNHASHED;
+            this.sources[id] = RAW_SOURCE - ((source << 2) | flags);
+            this.starts[id] = start;
+            this.ends[id] = end;
+            // the hash table has room for every string: a raw string is added to it when it is read
+            if (this.count * 2 > this.slots.length) {
+                this.rehash();
+            }
+            return id;
+        }
+        /**
+         * true if a string is a raw string that is not read yet, see {@link storeRaw}
+         * @param id
+         */
+        isRaw(id) {
+            return this.sources[id] <= RAW_SOURCE;
+        }
+        /**
+         * write a raw string that is not read yet to a byte buffer (see {@link storeRaw}): its range is trimmed to the
+         * buffer, the string is not created. the buffer has room for the range (`ends - starts` bytes)
+         * @param id
+         * @param target
+         * @param offset
+         * @returns the number of bytes, -1 when the string is not ascii: it is read, see {@link copyAscii}
+         */
+        writeRaw(id, target, offset) {
+            const raw = RAW_SOURCE - this.sources[id];
+            const source = raw >> 2;
+            const codes = this.units[source];
+            const start = this.starts[id];
+            const end = this.ends[id];
+            if (codes === undefined || (this.utf8Texts[source] !== undefined && this.utf8Texts[source].hasNonAscii(start, end))) {
+                return -1;
+            }
+            if (raw & RAW_VERBATIM) {
+                for (let i = start; i < end; i++) {
+                    if (codes[i] > 0x7f) {
+                        return -1;
+                    }
+                    target[offset + i - start] = codes[i];
+                }
+                return end - start;
+            }
+            return trimRange(codes, start, end, (raw & RAW_LICENSE) !== 0, target, offset, !(codes instanceof Uint8Array));
+        }
+        /**
+         * the length of the range of a raw string that is not read yet: the trimmed string is not longer
+         * @param id
+         */
+        rawLength(id) {
+            return this.ends[id] - this.starts[id];
+        }
+        /**
+         * read a raw string (see {@link storeRaw}): its range is trimmed, the string is a range of its source when it is not
+         * changed, its code units are copied to the pool otherwise. it is added to the hash table
+         * @param id
+         */
+        materialize(id) {
+            const raw = RAW_SOURCE - this.sources[id];
+            const source = raw >> 2;
+            let codes = this.units[source];
+            let start = this.starts[id];
+            let end = this.ends[id];
+            if (codes === undefined) {
+                this.sources[id] = -3 /* StringSource.Value */;
+                this.cache[id] = "";
+                this.starts[id] = this.ends[id] = 0;
+                this.insert(id, hashRange(rawBuffer, 0, 0));
+                return;
+            }
+            // the bytes of a utf-8 source are not code units: the non ascii text is decoded
+            const decoded = this.utf8Texts[source] !== undefined && this.utf8Texts[source].hasNonAscii(start, end);
+            if (decoded) {
+                codes = stringCodeUnits(this.sourceSlice(source, start, end));
+                start = 0;
+                end = codes.length;
+            }
+            let length = end - start;
+            let output = codes;
+            let outputStart = start;
+            if (!(raw & RAW_VERBATIM)) {
+                if (rawBuffer.length < length) {
+                    rawBuffer = new Uint16Array(Math.max(rawBuffer.length * 2, length));
+                }
+                length = trimRange(codes, start, end, (raw & RAW_LICENSE) !== 0, rawBuffer, 0, false);
+                if (trimChanged) {
+                    output = rawBuffer;
+                    outputStart = 0;
+                }
+            }
+            if (output === codes && !decoded) {
+                // a range of the source
+                this.sources[id] = source;
+            }
+            else {
+                this.sources[id] = -1 /* StringSource.Pool */;
+                outputStart = this.copyToPool(output, outputStart, outputStart + length);
+                output = this.pool;
+            }
+            this.starts[id] = outputStart;
+            this.ends[id] = outputStart + length;
+            this.insert(id, hashRange(output, outputStart, outputStart + length));
+        }
+        /**
+         * read the raw strings, see {@link materialize}
+         */
+        materializeAll() {
+            for (let id = 0; id < this.count; id++) {
+                if (this.sources[id] <= RAW_SOURCE) {
+                    this.materialize(id);
+                }
+            }
+        }
+        /**
+         * add a string that is not in the hash table to it
+         * @param id
+         * @param hash
+         */
+        insert(id, hash) {
+            const mask = this.slots.length - 1;
+            let slot = hash & mask;
+            while (this.slots[slot] !== 0) {
+                slot = (slot + 1) & mask;
+            }
+            this.hashes[id] = hash;
+            this.slots[slot] = id + 1;
+        }
+        /**
+         * copy a range of code units to the pool
+         * @param codes
+         * @param start
+         * @param end
+         * @returns the offset of the copy in the pool
+         */
+        copyToPool(codes, start, end) {
+            const length = end - start;
+            if (this.poolLength + length > this.pool.length) {
+                let size = this.pool.length * 2;
+                while (size < this.poolLength + length) {
+                    size *= 2;
+                }
+                const pool = new Uint16Array(size);
+                pool.set(this.pool.subarray(0, this.poolLength));
+                this.pool = pool;
+            }
+            const pool = this.pool;
+            const offset = this.poolLength;
+            for (let i = 0; i < length; i++) {
+                pool[offset + i] = codes[start + i];
+            }
+            this.poolLength += length;
+            return offset;
         }
         /**
          * add a string
@@ -49347,6 +50039,15 @@
             // a source: its code units are compared
             const sourceCodes = source >= 0 ? this.units[source] : undefined;
             if (sourceCodes !== undefined) {
+                // the bytes of the same source: the loop reads one type of array
+                if (sourceCodes === codes) {
+                    for (let i = 0; i < length; i++) {
+                        if (codes[offset + i] !== codes[start + i]) {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
                 for (let i = 0; i < length; i++) {
                     if (sourceCodes[offset + i] !== codes[start + i]) {
                         return false;
@@ -49447,6 +50148,10 @@
             const slots = new Int32Array(size);
             const mask = size - 1;
             for (let id = 0; id < this.count; id++) {
+                // a raw string that is not read is not looked up, see storeRaw()
+                if (this.hashes[id] === UNHASHED) {
+                    continue;
+                }
                 let slot = this.hashes[id] & mask;
                 while (slots[slot] !== 0) {
                     slot = (slot + 1) & mask;
@@ -52062,6 +52767,684 @@
     }
 
     /**
+     * the values of the header
+     */
+    var Header;
+    (function (Header) {
+        /**
+         * number of records used: the next record that is allocated when the free list is empty
+         */
+        Header[Header["Used"] = 0] = "Used";
+        /**
+         * number of records the array can hold
+         */
+        Header[Header["Capacity"] = 1] = "Capacity";
+        /**
+         * first free record, 0 when there is none. the free records are linked by {@link Field.Next}
+         */
+        Header[Header["Free"] = 2] = "Free";
+        /**
+         * changed when the array is replaced (it grew): the views of the array must be created again
+         */
+        Header[Header["Generation"] = 3] = "Generation";
+        /**
+         * number of slots of the index, a power of 2
+         */
+        Header[Header["Slots"] = 4] = "Slots";
+        /**
+         * number of nodes that have errors
+         */
+        Header[Header["Count"] = 5] = "Count";
+    })(Header || (Header = {}));
+    /**
+     * the fields of a record
+     */
+    var Field;
+    (function (Field) {
+        /**
+         * {@link ErrorFlag} values
+         */
+        Field[Field["Flags"] = 0] = "Flags";
+        /**
+         * interned id of the message
+         */
+        Field[Field["Message"] = 1] = "Message";
+        /**
+         * interned id of the syntax, when it is a string
+         */
+        Field[Field["Syntax"] = 2] = "Syntax";
+        /**
+         * id of the node the error refers to, 0 when there is none
+         */
+        Field[Field["Node"] = 3] = "Node";
+        /**
+         * source index of the location
+         */
+        Field[Field["Source"] = 4] = "Source";
+        /**
+         * offset of the location in its source
+         */
+        Field[Field["Offset"] = 5] = "Offset";
+        /**
+         * index + 1 of the side data of the error in {@link ErrorTable.extras}, 0 when there is none
+         */
+        Field[Field["Extra"] = 6] = "Extra";
+        /**
+         * next record of the node, 0 at the end of the list. the next free record of a free record
+         */
+        Field[Field["Next"] = 7] = "Next";
+    })(Field || (Field = {}));
+    /**
+     * flags of a record
+     */
+    var ErrorFlag;
+    (function (ErrorFlag) {
+        /**
+         * the action is `ignore`, `drop` otherwise
+         */
+        ErrorFlag[ErrorFlag["Ignore"] = 1] = "Ignore";
+        /**
+         * the syntax is a string: its interned id is {@link Field.Syntax}
+         */
+        ErrorFlag[ErrorFlag["SyntaxText"] = 2] = "SyntaxText";
+        /**
+         * the syntax is null
+         */
+        ErrorFlag[ErrorFlag["SyntaxNull"] = 4] = "SyntaxNull";
+        /**
+         * the error refers to a node: {@link Field.Node}. a null node is a node of 0 without the flag
+         */
+        ErrorFlag[ErrorFlag["HasNode"] = 8] = "HasNode";
+        /**
+         * the node of the error is null
+         */
+        ErrorFlag[ErrorFlag["NodeNull"] = 16] = "NodeNull";
+        /**
+         * the location is a source index and an offset: {@link Field.Source} and {@link Field.Offset}
+         */
+        ErrorFlag[ErrorFlag["HasLocation"] = 32] = "HasLocation";
+        /**
+         * the message is not a string: it is in the side data
+         */
+        ErrorFlag[ErrorFlag["MessageExtra"] = 64] = "MessageExtra";
+    })(ErrorFlag || (ErrorFlag = {}));
+    /**
+     * number of values of the header
+     */
+    const HEADER = 8;
+    /**
+     * number of values of a record
+     */
+    const RECORD = 8;
+    /**
+     * the properties of an error description that are stored in its record
+     */
+    const recordKeys = new Set(["action", "message", "syntax", "node", "location"]);
+    /**
+     * the source index and the offset of a location, see {@link ErrorHost.locateError}
+     */
+    const located = new Uint32Array(2);
+    /**
+     * the hash of a node id: its slot in an index of `mask + 1` slots
+     * @param id
+     * @param mask
+     */
+    function slotOf(id, mask) {
+        return (Math.imul(id, 0x9e3779b1) >>> 0) & mask;
+    }
+    /**
+     * The validation errors of the nodes of an arena, see the module description
+     *
+     * ```ts
+     * table.set(arena, id, [{ action: "drop", message: "invalid value" }]);
+     * table.get(arena, id); // [{ action: "drop", message: "invalid value" }]
+     * ```
+     *
+     * @internal
+     */
+    class ErrorTable {
+        /**
+         * the header, the index and the records
+         */
+        data;
+        /**
+         * the side data of the errors, see {@link Field.Extra}
+         */
+        extras = [];
+        /**
+         * free entries of {@link extras}
+         */
+        freeExtras = [];
+        /**
+         * 1 bit per node id: the node may have errors. the index is not read for the other ids (the nodes that are recycled
+         * or copied). a bit may be kept after the errors of the node are removed. not part of {@link data}: the bindings
+         * read the index
+         */
+        marks = new Uint32Array(0);
+        /**
+         * the node may have errors, see {@link marks}
+         * @param id
+         */
+        marked(id) {
+            return id >>> 5 < this.marks.length && (this.marks[id >>> 5] & (1 << (id & 31))) !== 0;
+        }
+        /**
+         * mark a node, see {@link marks}
+         * @param id
+         */
+        mark(id) {
+            if (id >>> 5 >= this.marks.length) {
+                const marks = new Uint32Array(Math.max((id >>> 5) + 1, this.marks.length * 2, 64));
+                marks.set(this.marks);
+                this.marks = marks;
+            }
+            this.marks[id >>> 5] |= 1 << (id & 31);
+        }
+        /**
+         * @param slots initial number of slots of the index, a power of 2
+         * @param capacity initial number of records
+         */
+        constructor(slots = 16, capacity = 16) {
+            this.data = new Uint32Array(HEADER + slots * 2 + capacity * RECORD);
+            this.data[0 /* Header.Used */] = 1;
+            this.data[1 /* Header.Capacity */] = capacity;
+            this.data[4 /* Header.Slots */] = slots;
+        }
+        /**
+         * number of nodes that have errors
+         */
+        get size() {
+            return this.data[5 /* Header.Count */];
+        }
+        /**
+         * the node has errors
+         * @param id
+         */
+        has(id) {
+            return this.marked(id) && this.data[5 /* Header.Count */] !== 0 && this.head(id) !== 0;
+        }
+        /**
+         * first record of the errors of a node, 0 when it has none
+         * @param id
+         */
+        head(id) {
+            const data = this.data;
+            const mask = data[4 /* Header.Slots */] - 1;
+            let slot = slotOf(id, mask);
+            while (true) {
+                const key = data[HEADER + slot * 2];
+                if (key === id) {
+                    return data[HEADER + slot * 2 + 1];
+                }
+                if (key === 0) {
+                    return 0;
+                }
+                slot = (slot + 1) & mask;
+            }
+        }
+        /**
+         * the ids of the nodes that have errors, in ascending order
+         */
+        ids() {
+            const data = this.data;
+            const slots = data[4 /* Header.Slots */];
+            const ids = [];
+            for (let slot = 0; slot < slots; slot++) {
+                const key = data[HEADER + slot * 2];
+                if (key !== 0) {
+                    ids.push(key);
+                }
+            }
+            return ids.sort((a, b) => a - b);
+        }
+        /**
+         * the errors of a node: new error descriptions, null when the node has none
+         * @param host
+         * @param id
+         */
+        get(host, id) {
+            if (this.data[5 /* Header.Count */] === 0 || !this.marked(id)) {
+                return null;
+            }
+            let record = this.head(id);
+            if (record === 0) {
+                return null;
+            }
+            const errors = [];
+            while (record !== 0) {
+                errors.push(this.read(host, record));
+                record = this.data[this.offsetOf(record) + 7 /* Field.Next */];
+            }
+            return errors;
+        }
+        /**
+         * replace the errors of a node. null or an empty list removes them
+         * @param host
+         * @param id
+         * @param errors
+         */
+        set(host, id, errors) {
+            this.delete(id);
+            if (errors == null || errors.length === 0) {
+                return;
+            }
+            let first = 0;
+            let last = 0;
+            for (const error of errors) {
+                // the error lists of some at-rules have undefined entries
+                if (error == null) {
+                    continue;
+                }
+                const record = this.write(host, error);
+                if (first === 0) {
+                    first = record;
+                }
+                else {
+                    this.data[this.offsetOf(last) + 7 /* Field.Next */] = record;
+                }
+                last = record;
+            }
+            if (first !== 0) {
+                this.insert(id, first);
+            }
+        }
+        /**
+         * copy the errors of a node to another node of the same arena: the records are copied, no error description is
+         * created
+         * @param id
+         * @param target
+         */
+        copy(id, target) {
+            if (this.data[5 /* Header.Count */] === 0 || !this.marked(id)) {
+                return;
+            }
+            let record = this.head(id);
+            if (record === 0) {
+                return;
+            }
+            this.delete(target);
+            let first = 0;
+            let last = 0;
+            while (record !== 0) {
+                const copy = this.allocate();
+                // allocate() may replace the array
+                const data = this.data;
+                const from = this.offsetOf(record);
+                const to = this.offsetOf(copy);
+                data.copyWithin(to, from, from + RECORD);
+                data[to + 7 /* Field.Next */] = 0;
+                if (data[from + 6 /* Field.Extra */] !== 0) {
+                    const extra = this.extras[data[from + 6 /* Field.Extra */] - 1];
+                    data[to + 6 /* Field.Extra */] = this.addExtra({ ...extra, rest: extra.rest == null ? undefined : { ...extra.rest } });
+                }
+                if (first === 0) {
+                    first = copy;
+                }
+                else {
+                    data[this.offsetOf(last) + 7 /* Field.Next */] = copy;
+                }
+                last = copy;
+                record = data[from + 7 /* Field.Next */];
+            }
+            this.insert(target, first);
+        }
+        /**
+         * remove the errors of a node
+         * @param id
+         * @returns the node had errors
+         */
+        delete(id) {
+            const data = this.data;
+            if (data[5 /* Header.Count */] === 0 || !this.marked(id)) {
+                return false;
+            }
+            this.marks[id >>> 5] &= ~(1 << (id & 31));
+            const mask = data[4 /* Header.Slots */] - 1;
+            let slot = slotOf(id, mask);
+            while (true) {
+                const key = data[HEADER + slot * 2];
+                if (key === 0) {
+                    return false;
+                }
+                if (key === id) {
+                    break;
+                }
+                slot = (slot + 1) & mask;
+            }
+            this.free(data[HEADER + slot * 2 + 1]);
+            // backward shift deletion: no tombstone, the probe sequences stay contiguous
+            let hole = slot;
+            let next = (slot + 1) & mask;
+            while (data[HEADER + next * 2] !== 0) {
+                const home = slotOf(data[HEADER + next * 2], mask);
+                // the entry at `next` may move to the hole when its home slot is not in (hole, next]
+                if (((next - home) & mask) >= ((next - hole) & mask)) {
+                    data[HEADER + hole * 2] = data[HEADER + next * 2];
+                    data[HEADER + hole * 2 + 1] = data[HEADER + next * 2 + 1];
+                    hole = next;
+                }
+                next = (next + 1) & mask;
+            }
+            data[HEADER + hole * 2] = 0;
+            data[HEADER + hole * 2 + 1] = 0;
+            data[5 /* Header.Count */]--;
+            return true;
+        }
+        /**
+         * free a list of records and their side data
+         * @param record first record of the list
+         */
+        free(record) {
+            const data = this.data;
+            while (record !== 0) {
+                const offset = this.offsetOf(record);
+                const next = data[offset + 7 /* Field.Next */];
+                if (data[offset + 6 /* Field.Extra */] !== 0) {
+                    this.extras[data[offset + 6 /* Field.Extra */] - 1] = undefined;
+                    this.freeExtras.push(data[offset + 6 /* Field.Extra */] - 1);
+                }
+                data.fill(0, offset, offset + RECORD);
+                data[offset + 7 /* Field.Next */] = data[2 /* Header.Free */];
+                data[2 /* Header.Free */] = record;
+                record = next;
+            }
+        }
+        /**
+         * remove every error
+         */
+        clear() {
+            const generation = this.data[3 /* Header.Generation */];
+            this.data = new Uint32Array(HEADER + 16 * 2 + 16 * RECORD);
+            this.data[0 /* Header.Used */] = 1;
+            this.data[1 /* Header.Capacity */] = 16;
+            this.data[4 /* Header.Slots */] = 16;
+            this.data[3 /* Header.Generation */] = generation + 1;
+            this.extras = [];
+            this.freeExtras = [];
+            this.marks = new Uint32Array(0);
+        }
+        /**
+         * the errors of every node, see {@link ids}
+         * @param host
+         */
+        entries(host) {
+            return this.ids().map((id) => [id, this.get(host, id)]);
+        }
+        /**
+         * offset of a record in {@link data}
+         * @param record
+         */
+        offsetOf(record) {
+            return HEADER + this.data[4 /* Header.Slots */] * 2 + record * RECORD;
+        }
+        /**
+         * add the first record of a node to the index
+         * @param id
+         * @param record
+         */
+        insert(id, record) {
+            // the load factor is kept under 1/2
+            if ((this.data[5 /* Header.Count */] + 1) * 2 > this.data[4 /* Header.Slots */]) {
+                this.resize(this.data[4 /* Header.Slots */] * 2, this.data[1 /* Header.Capacity */]);
+            }
+            const data = this.data;
+            const mask = data[4 /* Header.Slots */] - 1;
+            let slot = slotOf(id, mask);
+            while (data[HEADER + slot * 2] !== 0) {
+                slot = (slot + 1) & mask;
+            }
+            data[HEADER + slot * 2] = id;
+            data[HEADER + slot * 2 + 1] = record;
+            data[5 /* Header.Count */]++;
+            this.mark(id);
+        }
+        /**
+         * a free record
+         */
+        allocate() {
+            let data = this.data;
+            const free = data[2 /* Header.Free */];
+            if (free !== 0) {
+                data[2 /* Header.Free */] = data[this.offsetOf(free) + 7 /* Field.Next */];
+                data[this.offsetOf(free) + 7 /* Field.Next */] = 0;
+                return free;
+            }
+            if (data[0 /* Header.Used */] === data[1 /* Header.Capacity */]) {
+                this.resize(data[4 /* Header.Slots */], data[1 /* Header.Capacity */] * 2);
+                data = this.data;
+            }
+            return data[0 /* Header.Used */]++;
+        }
+        /**
+         * replace the array: the index is rebuilt with `slots` slots, the records are copied
+         * @param slots
+         * @param capacity
+         */
+        resize(slots, capacity) {
+            const old = this.data;
+            const oldSlots = old[4 /* Header.Slots */];
+            const data = new Uint32Array(HEADER + slots * 2 + capacity * RECORD);
+            const mask = slots - 1;
+            data.set(old.subarray(0, HEADER));
+            data[4 /* Header.Slots */] = slots;
+            data[1 /* Header.Capacity */] = capacity;
+            data[3 /* Header.Generation */] = old[3 /* Header.Generation */] + 1;
+            data.set(old.subarray(HEADER + oldSlots * 2), HEADER + slots * 2);
+            for (let i = 0; i < oldSlots; i++) {
+                const key = old[HEADER + i * 2];
+                if (key !== 0) {
+                    let slot = slotOf(key, mask);
+                    while (data[HEADER + slot * 2] !== 0) {
+                        slot = (slot + 1) & mask;
+                    }
+                    data[HEADER + slot * 2] = key;
+                    data[HEADER + slot * 2 + 1] = old[HEADER + i * 2 + 1];
+                }
+            }
+            this.data = data;
+        }
+        /**
+         * store side data
+         * @param extra
+         * @returns its index + 1
+         */
+        addExtra(extra) {
+            const index = this.freeExtras.length > 0 ? this.freeExtras.pop() : this.extras.length;
+            this.extras[index] = extra;
+            return index + 1;
+        }
+        /**
+         * store an error description in a new record
+         * @param host
+         * @param error
+         */
+        write(host, error) {
+            const record = this.allocate();
+            let extra = null;
+            let flags = error.action === "ignore" ? 1 /* ErrorFlag.Ignore */ : 0;
+            let message = 0;
+            let syntax = 0;
+            let node = 0;
+            let source = 0;
+            let offset = 0;
+            if (typeof error.message === "string") {
+                message = host.internString(error.message);
+            }
+            else {
+                flags |= 64 /* ErrorFlag.MessageExtra */;
+                (extra ??= {}).message = error.message;
+            }
+            if (typeof error.syntax === "string") {
+                flags |= 2 /* ErrorFlag.SyntaxText */;
+                syntax = host.internString(error.syntax);
+            }
+            else if (error.syntax === null) {
+                flags |= 4 /* ErrorFlag.SyntaxNull */;
+            }
+            else if (error.syntax !== undefined) {
+                (extra ??= {}).syntax = error.syntax;
+            }
+            if (typeof error.node === "number") {
+                flags |= 8 /* ErrorFlag.HasNode */;
+                node = error.node;
+            }
+            else if (error.node === null) {
+                flags |= 16 /* ErrorFlag.NodeNull */;
+            }
+            else if (error.node !== undefined) {
+                (extra ??= {}).rest = { node: error.node };
+            }
+            if (error.location !== undefined) {
+                const location = error.location;
+                if (Array.isArray(location) &&
+                    location.length === 3 &&
+                    host.locateError(location, node, located)) {
+                    flags |= 32 /* ErrorFlag.HasLocation */;
+                    source = located[0];
+                    offset = located[1];
+                }
+                else {
+                    (extra ??= {}).location = location;
+                }
+            }
+            for (const key in error) {
+                if (!recordKeys.has(key) && error[key] !== undefined) {
+                    ((extra ??= {}).rest ??= {})[key] = error[key];
+                }
+            }
+            const data = this.data;
+            const at = this.offsetOf(record);
+            data[at + 0 /* Field.Flags */] = flags;
+            data[at + 1 /* Field.Message */] = message;
+            data[at + 2 /* Field.Syntax */] = syntax;
+            data[at + 3 /* Field.Node */] = node;
+            data[at + 4 /* Field.Source */] = source;
+            data[at + 5 /* Field.Offset */] = offset;
+            data[at + 6 /* Field.Extra */] = extra === null ? 0 : this.addExtra(extra);
+            data[at + 7 /* Field.Next */] = 0;
+            return record;
+        }
+        /**
+         * the error description of a record
+         * @param host
+         * @param record
+         */
+        read(host, record) {
+            const data = this.data;
+            const at = this.offsetOf(record);
+            const flags = data[at + 0 /* Field.Flags */];
+            const extra = data[at + 6 /* Field.Extra */] === 0 ? undefined : this.extras[data[at + 6 /* Field.Extra */] - 1];
+            const error = {
+                action: flags & 1 /* ErrorFlag.Ignore */ ? "ignore" : "drop",
+                message: flags & 64 /* ErrorFlag.MessageExtra */ ? extra.message : host.resolveString(data[at + 1 /* Field.Message */]),
+            };
+            if (flags & 2 /* ErrorFlag.SyntaxText */) {
+                error.syntax = host.resolveString(data[at + 2 /* Field.Syntax */]);
+            }
+            else if (flags & 4 /* ErrorFlag.SyntaxNull */) {
+                error.syntax = null;
+            }
+            else if (extra?.syntax !== undefined) {
+                error.syntax = extra.syntax;
+            }
+            if (flags & 8 /* ErrorFlag.HasNode */) {
+                error.node = data[at + 3 /* Field.Node */];
+            }
+            else if (flags & 16 /* ErrorFlag.NodeNull */) {
+                error.node = null;
+            }
+            if (flags & 32 /* ErrorFlag.HasLocation */) {
+                error.location = host.errorLocation(data[at + 4 /* Field.Source */], data[at + 5 /* Field.Offset */]);
+            }
+            else if (extra?.location !== undefined) {
+                error.location = extra.location;
+            }
+            if (extra?.rest != null) {
+                Object.assign(error, extra.rest);
+            }
+            return error;
+        }
+        /**
+         * replace the node ids of the records, see {@link AstArena.compact}: the nodes that are dropped lose their errors,
+         * the node an error refers to is replaced by its new id, or null when it is dropped
+         * @param mapping old id to new id, 0 when the node is dropped
+         */
+        remap(mapping) {
+            let data = this.data;
+            const slots = data[4 /* Header.Slots */];
+            const entries = [];
+            for (let slot = 0; slot < slots; slot++) {
+                const key = data[HEADER + slot * 2];
+                if (key !== 0) {
+                    entries.push([key, data[HEADER + slot * 2 + 1]]);
+                }
+            }
+            // the index is rebuilt with the new ids
+            data.fill(0, HEADER, HEADER + slots * 2);
+            data[5 /* Header.Count */] = 0;
+            this.marks = new Uint32Array(0);
+            for (const [key, first] of entries) {
+                const target = key < mapping.length ? mapping[key] : 0;
+                let record = first;
+                // insert() replaces the array when it grows
+                data = this.data;
+                if (target === 0) {
+                    // the node is dropped: its errors are removed
+                    this.free(first);
+                    continue;
+                }
+                while (record !== 0) {
+                    const at = this.offsetOf(record);
+                    if (data[at + 0 /* Field.Flags */] & 8 /* ErrorFlag.HasNode */) {
+                        const node = data[at + 3 /* Field.Node */];
+                        const mapped = node < mapping.length ? mapping[node] : 0;
+                        if (mapped === 0) {
+                            data[at + 0 /* Field.Flags */] = (data[at + 0 /* Field.Flags */] & -9 /* ErrorFlag.HasNode */) | 16 /* ErrorFlag.NodeNull */;
+                            data[at + 3 /* Field.Node */] = 0;
+                        }
+                        else {
+                            data[at + 3 /* Field.Node */] = mapped;
+                        }
+                    }
+                    record = data[at + 7 /* Field.Next */];
+                }
+                this.insert(target, first);
+            }
+        }
+        /**
+         * replace the interned string ids of the records after the string table is compacted
+         * @param mapping old string id to new string id
+         */
+        remapStrings(mapping) {
+            const data = this.data;
+            const used = data[0 /* Header.Used */];
+            for (let record = 1; record < used; record++) {
+                const at = this.offsetOf(record);
+                data[at + 1 /* Field.Message */] = mapping[data[at + 1 /* Field.Message */]];
+                if (data[at + 0 /* Field.Flags */] & 2 /* ErrorFlag.SyntaxText */) {
+                    data[at + 2 /* Field.Syntax */] = mapping[data[at + 2 /* Field.Syntax */]];
+                }
+            }
+        }
+        /**
+         * mark the interned string ids the records use, see {@link AstArena.compact}
+         * @param used 1 for the ids that are kept
+         */
+        markStrings(used) {
+            const data = this.data;
+            const count = data[0 /* Header.Used */];
+            for (let record = 1; record < count; record++) {
+                const at = this.offsetOf(record);
+                // free records have no flags and a message of 0: the empty string is always kept
+                used[data[at + 1 /* Field.Message */]] = 1;
+                if (data[at + 0 /* Field.Flags */] & 2 /* ErrorFlag.SyntaxText */) {
+                    used[data[at + 2 /* Field.Syntax */]] = 1;
+                }
+            }
+        }
+    }
+
+    /**
      * position of the structured token fields in the children list
      */
     exports.TokenField = void 0;
@@ -52387,21 +53770,17 @@
          */
         spans;
         /**
-         * error cache
+         * the validation errors of the nodes, see {@link getErrors} and {@link setErrors}
+         *
+         * @internal
          */
-        errors = new Map();
+        errorTable = new ErrorTable();
         /**
          * the validation traces of the declarations, null when no declaration was traced (see `Features.TRACE_VALIDATION`).
          * the declarations that have the same value share their trace: its tokens are referenced by position, see
          * {@link getTrace}
          */
         traces = null;
-        /**
-         * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
-         * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
-         * removed from the map again when it is recycled
-         */
-        errorMarks = new Uint8Array(0);
         /**
          * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
          */
@@ -52551,9 +53930,8 @@
             // the 32 bits view: no bigint
             this.spans32[id << 1] = 0;
             this.spans32[(id << 1) + 1] = 0;
-            if (id < this.errorMarks.length && this.errorMarks[id] !== 0) {
-                this.errorMarks[id] = 0;
-                this.errors.delete(id);
+            if (this.errorTable.size !== 0) {
+                this.errorTable.delete(id);
             }
             if (this.traces !== null) {
                 this.traces.delete(id);
@@ -52591,6 +53969,59 @@
          */
         internRange(codes, start, end, source) {
             return this.stringTable.internRange(codes, start, end, source);
+        }
+        /**
+         * store the range of a source as a raw string (see `ParseMode.WHITE_SPACE`): the range is trimmed when the string
+         * is read, a render writes the trimmed range to its output. the string is not looked up: another id may have the
+         * same text
+         * @param source source index
+         * @param start start offset of the range
+         * @param end end offset of the range
+         * @param flags `RAW_LICENSE` (the `/*!` comments are kept), `RAW_VERBATIM` (the range is not trimmed)
+         * @internal
+         */
+        storeRaw(source, start, end, flags) {
+            return this.stringTable.storeRaw(source, start, end, flags);
+        }
+        /**
+         * true if a string is a raw string that is not read yet, see {@link storeRaw}
+         * @param id
+         * @internal
+         */
+        isRawString(id) {
+            return this.stringTable.isRaw(id);
+        }
+        /**
+         * write a raw string that is not read yet to a byte buffer: its range is trimmed to the buffer, the string is not
+         * created. the buffer has room for {@link rawStringLength} bytes
+         * @param id
+         * @param target
+         * @param offset
+         * @returns the number of bytes, -1 when the string is not ascii
+         * @internal
+         */
+        writeRawString(id, target, offset) {
+            return this.stringTable.writeRaw(id, target, offset);
+        }
+        /**
+         * the length of the range of a raw string that is not read yet: the trimmed string is not longer
+         * @param id
+         * @internal
+         */
+        rawStringLength(id) {
+            return this.stringTable.rawLength(id);
+        }
+        /**
+         * intern a range of code units whose hash is known (`hashRange(codes, start, end)`), see {@link internRange}
+         * @param codes code units
+         * @param start start offset of the range
+         * @param end end offset of the range
+         * @param source source index, `StringSource.Canonical` or `StringSource.Pool`
+         * @param hash the hash of the code units
+         * @internal
+         */
+        internHashedRange(codes, start, end, source, hash) {
+            return this.stringTable.internHashedRange(codes, start, end, source, hash);
         }
         /**
          * set the code units of a source: the strings interned from the source are ranges of the code units, see
@@ -52658,6 +54089,33 @@
          */
         sourceCodeAt(source, offset) {
             return this.stringTable.sourceCodeAt(source, offset);
+        }
+        /**
+         * the code units of a source (the bytes of an ascii or a utf-8 css, the utf-16 code units otherwise), undefined
+         * when the text of the source is not kept. they must not be changed
+         * @param source source index (see {@link getSourceId})
+         * @internal
+         */
+        sourceCodes(source) {
+            return this.stringTable.sourceCodes(source);
+        }
+        /**
+         * the positions of the non ascii characters of a utf-8 source, null when the source is not utf-8
+         * @param source source index (see {@link getSourceId})
+         * @internal
+         */
+        sourceUtf8(source) {
+            return this.stringTable.sourceUtf8(source);
+        }
+        /**
+         * the text of a range of a source, null when the text of the source is not kept
+         * @param source source index (see {@link getSourceId})
+         * @param start offset of the first character (a byte offset in a utf-8 source)
+         * @param end offset after the last character
+         * @internal
+         */
+        sourceText(source, start, end) {
+            return this.stringTable.sourceSlice(source, start, end);
         }
         /**
          * does nothing: the code units of a source are its text, they are kept, see {@link setSourceText}
@@ -53994,6 +55452,48 @@
             this.appendTokenList(id, children);
         }
         /**
+         * append a node that was just created (it has no parent and no siblings) to the children of a node: it is not
+         * detached first, see {@link appendChildList}
+         * @param id
+         * @param child
+         * @internal
+         */
+        appendNewChild(id, child) {
+            const lastChild = this.lastChild[id];
+            if (lastChild === 0) {
+                this.firstChild[id] = child;
+            }
+            else {
+                this.nextSibling[lastChild] = child;
+            }
+            this.previousSibling[child] = lastChild;
+            // a recycled id may keep a sibling
+            this.nextSibling[child] = 0;
+            this.parents[child] = id;
+            this.lastChild[id] = child;
+        }
+        /**
+         * append a token that was just created (it has no parent and no siblings) to the tokens of a node: it is not
+         * detached first, see {@link appendTokenList}
+         * @param id
+         * @param token
+         * @internal
+         */
+        appendNewToken(id, token) {
+            const lastToken = this.lastToken[id];
+            if (lastToken === 0) {
+                this.firstToken[id] = token;
+            }
+            else {
+                this.nextSibling[lastToken] = token;
+            }
+            this.previousSibling[token] = lastToken;
+            // a recycled id may keep a sibling
+            this.nextSibling[token] = 0;
+            this.parents[token] = id;
+            this.lastToken[id] = token;
+        }
+        /**
          * append tokens. same as {@link appendTokens} with an array
          * @param id
          * @param children
@@ -54197,7 +55697,6 @@
             const columns = createColumns(capacity);
             const { dataTypes, parents, nextSibling, previousSibling, firstToken, lastToken, firstChild, lastChild } = columns;
             const { name, stringValue, numericValue, unit, flags, colorType, spans32 } = columns;
-            const nodeErrors = new Map();
             const used = new Uint8Array(this.stringTable.count);
             // the empty string is always kept
             used[0] = 1;
@@ -54223,6 +55722,9 @@
                 used[stringValue[target]] = 1;
                 used[unit[target]] = 1;
             }
+            // the errors of the dropped nodes are removed, the nodes of the errors are renumbered
+            this.errorTable.remap(mapping);
+            this.errorTable.markStrings(used);
             // drop the unused strings
             let count = 0;
             for (let i = 0; i < used.length; i++) {
@@ -54235,11 +55737,7 @@
                     stringValue[id] = stringMapping[stringValue[id]];
                     unit[id] = stringMapping[unit[id]];
                 }
-            }
-            for (const [id, list] of this.errors) {
-                if (mapping[id] !== 0) {
-                    nodeErrors.set(mapping[id], list);
-                }
+                this.errorTable.remapStrings(stringMapping);
             }
             if (errors != null) {
                 for (const error of errors) {
@@ -54259,8 +55757,6 @@
                 this.traces = traces;
             }
             this.setColumns(columns);
-            this.errors = nodeErrors;
-            this.markAllErrors();
             this.current = next - 1;
             this.freeList = 0;
             this.nodeIdentity = {};
@@ -54322,7 +55818,7 @@
             this.name[id] = 0;
             this.stringValue[id] = 0;
             this.unit[id] = 0;
-            this.errors.delete(id);
+            this.errorTable.delete(id);
         }
         /**
          * reclaim the memory: release the marked nodes, then drop the nodes that are not reachable from the root and
@@ -54335,50 +55831,61 @@
             return this.compact(errors);
         }
         /**
-         * store the errors of an id and mark it, see `errorMarks`
+         * store the errors of an id, see {@link errorTable}
          * @param id
          * @param errors
          */
         setErrorList(id, errors) {
-            if (id >= this.errorMarks.length) {
-                const marks = new Uint8Array(Math.max(id + 1, this.errorMarks.length * 2, 1024));
-                marks.set(this.errorMarks);
-                this.errorMarks = marks;
-            }
-            this.errorMarks[id] = 1;
-            this.errors.set(id, errors);
+            this.errorTable.set(this, id, errors);
         }
         /**
-         * mark every id of {@link errors}: the map is replaced
+         * the validation errors of the nodes, by node id, in ascending order of the ids. the map is a copy: the errors
+         * of a node are changed with {@link setErrors}
          */
-        markAllErrors() {
-            this.errorMarks = new Uint8Array(0);
-            for (const [id, errors] of this.errors) {
-                this.setErrorList(id, errors);
-            }
+        get errors() {
+            return new Map(this.errorTable.entries(this));
         }
         /**
-         * Set the validation errors of a node. null or an empty list removes them
+         * Set the validation errors of a node. null or an empty list removes them. the errors are copied: changing the
+         * list or its error descriptions after the call does not change the errors of the node
          *
          * @param id
          * @param errors
          */
         setErrors(id, errors) {
             // empty error lists are not stored
-            if (errors == null || errors.length === 0) {
-                this.errors.delete(id);
-            }
-            else {
-                this.setErrorList(id, errors);
-            }
+            this.errorTable.set(this, id, errors);
         }
         /**
-         * Validation errors of a node. null when the node has no errors
+         * Validation errors of a node. null when the node has no errors. the error descriptions are new objects: changing
+         * them does not change the errors of the node, see {@link setErrors}
          *
          * @param id
          */
         getErrors(id) {
-            return this.errors.get(id) ?? null;
+            return this.errorTable.get(this, id);
+        }
+        /**
+         * the source index and the offset of the location of an error, see {@link ErrorHost.locateError}. the arena has
+         * no source: the location is kept as it is
+         *
+         * @internal
+         * @param location
+         * @param node
+         * @param out
+         */
+        locateError(location, node, out) {
+            return false;
+        }
+        /**
+         * the location of an offset of a source, see {@link ErrorHost.errorLocation}
+         *
+         * @internal
+         * @param source
+         * @param offset
+         */
+        errorLocation(source, offset) {
+            return [null, 0, offset];
         }
         /**
          * Set the validation trace of a declaration, see {@link getTrace}. null removes it
@@ -54475,7 +55982,7 @@
                 current: this.current,
                 strings,
                 sourceBuffers: sourceBuffers(strings).length,
-                errors: [...this.errors.entries()],
+                errors: this.errorTable.entries(this),
                 ...(this.traces === null ? {} : { traces: [...this.traces.entries()] }),
             };
         }
@@ -54518,9 +56025,11 @@
             this.current = properties.current;
             this.nodeIdentity = {};
             this.stringTable.import(properties.strings);
-            this.errors = new Map(properties.errors);
+            this.errorTable.clear();
+            for (const [id, errors] of properties.errors ?? []) {
+                this.errorTable.set(this, id, errors);
+            }
             this.traces = properties.traces == null ? null : new Map(properties.traces);
-            this.markAllErrors();
         }
         /**
          * link a node before a reference node of the given parent
@@ -54577,6 +56086,69 @@
          * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
          */
         sourceFiles = new Map();
+        /**
+         * the source index and the offset of the location of an error: the location is a line and a column of a source of
+         * the arena. the offset of the node of the error is tried first, it is the offset of the locations the parser
+         * reports
+         *
+         * @internal
+         * @param location
+         * @param node
+         * @param out
+         */
+        locateError(location, node, out) {
+            const [file, line, column] = location;
+            if (typeof line !== "number" || typeof column !== "number" || !(line >= 1)) {
+                return false;
+            }
+            if (node > 0 && node < this.dataTypes.length && this.flags[node] & exports.EnumAstNodeStatus.HasLocation) {
+                const index = this.getSourceId(node);
+                const source = this.sourceFiles.get(this.sources[index]);
+                if (source !== undefined && source.file === file) {
+                    const offset = this.getSpanStart(node);
+                    const [l, c] = source.lineStarts.getOffsets(offset);
+                    if (l === line && c === column) {
+                        out[0] = index;
+                        out[1] = offset;
+                        return true;
+                    }
+                }
+            }
+            for (let index = 0; index < this.sources.length; index++) {
+                const source = this.sourceFiles.get(this.sources[index]);
+                // the columns of a utf-8 source are utf-16 columns: only the offset of the node is used
+                if (source === undefined || source.file !== file || source.lineStarts.utf8 !== null) {
+                    continue;
+                }
+                source.lineStarts.resolve();
+                const starts = source.lineStarts.lineStarts;
+                if (line > starts.length) {
+                    continue;
+                }
+                // the inverse of LineMap.getOffsets(): the column of the first line is 1 based
+                const offset = line === 1 ? starts[0] + column - 1 : starts[line - 1] + column;
+                if (offset >= 0) {
+                    const [l, c] = source.lineStarts.getOffsets(offset);
+                    if (l === line && c === column) {
+                        out[0] = index;
+                        out[1] = offset;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        /**
+         * the location of an offset of a source: its file, its line and its column
+         *
+         * @internal
+         * @param source source index
+         * @param offset
+         */
+        errorLocation(source, offset) {
+            const file = this.sourceFiles.get(this.sources[source]);
+            return file === undefined ? [null, 0, offset] : [file.file, ...file.lineStarts.getOffsets(offset)];
+        }
         /**
          * length of the css parsed into a stylesheet, imported files included. sparse: only the stylesheets created by
          * the parser have an entry. the render buffer is allocated from this length
@@ -55257,15 +56829,10 @@
                     node.tokens.push(this.tokenToObject(token));
                 }
             }
-            if (this.errors.has(id)) {
-                node.errors = this.errors.get(id);
+            if (this.errorTable.has(id)) {
+                node.errors = this.errorTable.get(this, id);
             }
-            if (this.raw.get(id) != null) {
-                node.raw = this.raw.get(id);
-            }
-            if (this.optimized.get(id) != null) {
-                node.optimized = this.optimized.get(id);
-            }
+            // the selectors of the minifier (`raw`, `optimized`) are internal caches: they are not exported
             return node;
         }
         /**
@@ -55357,9 +56924,7 @@
             this.colorType[target] = this.colorType[id];
             this.flags[target] = this.flags[id];
             this.copySpan(target, id);
-            if (this.errors.size > 0 && this.errors.has(id)) {
-                this.setErrorList(target, this.errors.get(id));
-            }
+            this.errorTable.copy(id, target);
             return target;
         }
         /**
@@ -55387,9 +56952,7 @@
             if (this.optimized.get(id) != null) {
                 this.optimized.set(target, this.optimized.get(id));
             }
-            if (this.errors.size > 0 && this.errors.has(id)) {
-                this.setErrorList(target, this.errors.get(id));
-            }
+            this.errorTable.copy(id, target);
             const isNode = (flags & (exports.EnumAstNodeStatus.HasChildren | exports.EnumAstNodeStatus.HasValues)) !== 0;
             // declaration values are cloned only when requested
             if (!isNode || deep || (flags & exports.EnumAstNodeStatus.HasValues) === 0) {
@@ -55437,8 +57000,8 @@
                 // inlined: source.getSource(id)
                 this.setLocation(target, source.sources[source.getSourceId(id)] ?? 0, source.getSpanStart(id), source.getSpanEnd(id));
             }
-            if (source.errors.has(id)) {
-                this.setErrorList(target, source.errors.get(id));
+            if (source.errorTable.has(id)) {
+                this.setErrorList(target, source.errorTable.get(source, id));
             }
             let token = source.firstToken[id];
             while (token !== 0) {
@@ -55635,7 +57198,7 @@
             return tokens.reduce((acc, curr) => acc + renderValue(this, curr), "");
         }
         /**
-         * structured-cloneable properties of the arena, the sources and the minification caches included
+         * structured-cloneable properties of the arena, the sources included. the minification caches are not exported
          */
         exportProperties() {
             return {
@@ -55647,17 +57210,14 @@
                     .map((source) => ({
                     id: source.id,
                     file: source.file,
-                    lines: source.lineStarts.lineStarts,
+                    lines: (source.lineStarts.resolve(), source.lineStarts.lineStarts),
                     map: source.getInputSourceMap()?.toJSON() ?? null,
                 })),
-                raw: [...this.raw],
-                optimized: [...this.optimized],
                 inputLengths: this.inputLengths,
             };
         }
         /**
-         * initialize the arena from exported properties and column buffers, the sources and the minification caches
-         * included
+         * initialize the arena from exported properties and column buffers, the sources included
          * @param properties
          * @param transferables
          */
@@ -55682,8 +57242,9 @@
                 }
                 this.sourceFiles.set(source.id, source);
             }
-            this.raw = new Map(properties.raw ?? []);
-            this.optimized = new Map(properties.optimized ?? []);
+            // the selectors of the minifier are internal caches: they are built again when needed
+            this.raw = new Map();
+            this.optimized = new Map();
             this.inputLengths = properties.inputLengths?.slice() ?? [];
         }
         // ---- nesting rules expansion ---------------------------------------------------------------
@@ -55703,12 +57264,6 @@
                 case exports.EnumToken.KeyframesRuleNodeType:
                     this.name[id] = this.internString((node.sel ?? node.nam ?? ""));
                     this.flags[id] = exports.EnumAstNodeStatus.HasChildren;
-                    if (node.raw != null) {
-                        this.raw.set(id, node.raw);
-                    }
-                    if (node.optimized != null) {
-                        this.optimized.set(id, node.optimized);
-                    }
                     if (typeof node.val === "string") {
                         this.stringValue[id] = this.internString(node.val);
                     }
@@ -57862,6 +59417,447 @@
         return angle;
     }
 
+    // the skip modes of the parser (see ParseMode.SKIP_VALUES, ParseMode.SKIP_PRELUDES_AND_SELECTORS): the selectors, the
+    // preludes of the at-rules and the values of the declarations are not parsed, they are kept as the text of their
+    // source with the whitespace and the comments removed. the node has the flag EnumAstNodeStatus.Raw
+    /**
+     * the ascii code units that the statement scanner reads (see {@link parseRawInput}): quotes, `\\`, `/`, parentheses,
+     * brackets, braces, `:` and `;`. the other code units are skipped. 256 entries: a byte is looked up without a range check
+     */
+    const scanned = new Uint8Array(256);
+    for (const code of [0x22, 0x27, 0x5c, 0x2f, 0x28, 0x29, 0x5b, 0x5d, 0x3a, 0x3b, 0x7b, 0x7d]) {
+        scanned[code] = 1;
+    }
+    /**
+     * the string id of a range of a source: a raw string (see `AstArena.storeRaw()`), trimmed when it is rendered or read
+     * @param arena
+     * @param source the source index
+     * @param start
+     * @param end
+     * @param preserveLicense the `/*!` comments are kept
+     * @internal
+     */
+    function rawString(arena, source, start, end, preserveLicense) {
+        return arena.storeRaw(source, start, end, preserveLicense ? RAW_LICENSE : 0);
+    }
+    /**
+     * true if a range has a code unit that is not whitespace or a comment: the trimmed range is not empty
+     * @param codes
+     * @param start
+     * @param end
+     */
+    function hasContent(codes, start, end) {
+        while (start < end) {
+            const code = codes[start];
+            if (isWhiteSpace$1(code)) {
+                start++;
+            }
+            else if (code === 0x2f && start + 1 < end && codes[start + 1] === 0x2a) {
+                start = commentEnd(codes, start, end);
+            }
+            else {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * the string id of a range of a source: the range is interned, the non ascii text of a utf-8 source is decoded
+     * @param arena
+     * @param codes the code units of the source
+     * @param source the source index
+     * @param start
+     * @param end
+     */
+    function sourceRange(arena, codes, source, start, end) {
+        if (arena.sourceUtf8(source)?.hasNonAscii(start, end)) {
+            const decoded = stringCodeUnits(arena.sourceText(source, start, end));
+            return arena.internRange(decoded, 0, decoded.length, -1 /* StringSource.Pool */);
+        }
+        return arena.internRange(codes, start, end, source);
+    }
+    /**
+     * the skip flags of the mode of the options that apply: 0 when the values must be parsed (a visitor reads them, css
+     * modules rename the selectors)
+     * @param mode the resolved mode, see `parseMode()`
+     * @param options
+     * @internal
+     */
+    function skipFlags(mode, options) {
+        if ((mode & exports.ParseMode.WHITE_SPACE) === 0 || options.visitor != null || options.module) {
+            return 0;
+        }
+        return mode & exports.ParseMode.WHITE_SPACE;
+    }
+    /**
+     * a statement as a raw node: a rule whose selector is not parsed, an at-rule whose prelude is not parsed, a declaration
+     * whose value is not parsed. `@import` and `@charset` are parsed: they are resolved or removed
+     * @param arena
+     * @param tokens the tokens of the statement, without its delimiter and its leading whitespace
+     * @param contextType the type of the parent node
+     * @param block the statement is followed by a block
+     * @param skip the skip flags, see {@link skipFlags}
+     * @param preserveLicense
+     * @param delimiter the code unit of the delimiter of the statement (`;`, `{`, `}`), -1 at the end of the input
+     * @param delimiterStart the offset of the delimiter, the end of the last token at the end of the input
+     * @returns the node, 0 when the statement is parsed, -1 when it is dropped
+     * @internal
+     */
+    function parseRawNode(arena, tokens, contextType, block, skip, preserveLicense, delimiter, delimiterStart) {
+        const first = tokens[0];
+        const last = tokens[tokens.length - 1];
+        if (arena.dataTypes[first] === exports.EnumToken.AtRuleTokenType) {
+            if (!(skip & exports.ParseMode.SKIP_PRELUDES_AND_SELECTORS)) {
+                return 0;
+            }
+            const source = arena.getSourceId(first);
+            const codes = arena.sourceCodes(source);
+            // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
+            if (codes !== undefined &&
+                charsetStatus(codes, arena.getSpanStart(first), arena.getSpanEnd(first), delimiterStart, delimiter) === -1) {
+                return -1;
+            }
+            const prelude = tokens.length === 1
+                ? arena.internString("")
+                : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last), preserveLicense);
+            const node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, arena.name[first], prelude, block, null, exports.EnumAstNodeStatus.Raw, null);
+            arena.spanLocation(node, first, last);
+            return node;
+        }
+        if (block) {
+            if (!(skip & exports.ParseMode.SKIP_PRELUDES_AND_SELECTORS)) {
+                return 0;
+            }
+            const node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), preserveLicense), null, exports.EnumAstNodeStatus.Raw, null);
+            arena.spanLocation(node, first, last);
+            return node;
+        }
+        // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported
+        if (!(skip & exports.ParseMode.SKIP_VALUES) ||
+            contextType === exports.EnumToken.StyleSheetNodeType ||
+            (arena.dataTypes[first] !== exports.EnumToken.IdenTokenType && arena.dataTypes[first] !== exports.EnumToken.DashedIdenTokenType)) {
+            return 0;
+        }
+        let colon = 1;
+        while (colon < tokens.length &&
+            (arena.dataTypes[tokens[colon]] === exports.EnumToken.WhitespaceTokenType ||
+                arena.dataTypes[tokens[colon]] === exports.EnumToken.CommentTokenType)) {
+            colon++;
+        }
+        if (colon >= tokens.length || arena.dataTypes[tokens[colon]] !== exports.EnumToken.ColonTokenType) {
+            return 0;
+        }
+        const custom = arena.dataTypes[first] === exports.EnumToken.DashedIdenTokenType;
+        // a declaration without a value is not valid, unless it is a custom property: `--a:;`. it is dropped
+        if (colon === tokens.length - 1 && !custom) {
+            return -1;
+        }
+        const valueStart = arena.getSpanEnd(tokens[colon]);
+        const valueEnd = arena.getSpanEnd(last);
+        const valueCodes = arena.sourceCodes(arena.getSourceId(first));
+        // a comment is not a value: `a: /* b */;` is not valid, it is dropped
+        if (!custom && valueCodes !== undefined && !hasContent(valueCodes, valueStart, valueEnd)) {
+            return -1;
+        }
+        // the value of a custom property is its text: only its leading and trailing whitespace is removed
+        const text = custom
+            ? rawCustomValue(arena, first, valueStart, valueEnd)
+            : rawString(arena, arena.getSourceId(first), valueStart, valueEnd, preserveLicense);
+        const value = arena.createToken(exports.EnumToken.LiteralTokenType);
+        arena.stringValue[value] = text;
+        arena.flags[value] |= exports.EnumAstNodeStatus.Raw;
+        const node = arena.createDeclaration(exports.EnumToken.DeclarationNodeType, arena.stringValue[first], [value], exports.EnumAstNodeStatus.Raw, null);
+        arena.spanLocation(value, tokens[colon + 1] ?? last, last);
+        arena.spanLocation(node, first, last);
+        return node;
+    }
+    /**
+     * the string id of the value of a custom property: the text of its source without its leading and trailing whitespace
+     * @param arena
+     * @param token a token of the source
+     * @param start
+     * @param end
+     */
+    function rawCustomValue(arena, token, start, end) {
+        const source = arena.getSourceId(token);
+        const codes = arena.sourceCodes(source);
+        if (codes === undefined) {
+            return arena.internString("");
+        }
+        while (start < end && isWhiteSpace$1(codes[start])) {
+            start++;
+        }
+        while (end > start && isWhiteSpace$1(codes[end - 1])) {
+            end--;
+        }
+        return arena.storeRaw(source, start, end, RAW_VERBATIM);
+    }
+    /**
+     * the status of an at-rule statement that may be `@charset`: 0 when it is another at-rule, 1 when it is a valid
+     * `@charset`, -1 when it is not valid. `@charset` is followed by a single space and a double quoted string, and
+     * nothing else: `@charset "utf-8";`
+     * @param codes
+     * @param name the offset of the name, after `@`
+     * @param nameEnd the offset after the name
+     * @param end the offset of the delimiter of the statement
+     * @param delimiter the delimiter, -1 at the end of the input
+     */
+    function charsetStatus(codes, name, nameEnd, end, delimiter) {
+        if (nameEnd - name !== 7) {
+            return 0;
+        }
+        const charset = "charset";
+        let exact = true;
+        for (let i = 0; i < 7; i++) {
+            const code = codes[name + i];
+            if ((code | 0x20) !== charset.charCodeAt(i)) {
+                return 0;
+            }
+            exact &&= code === charset.charCodeAt(i);
+        }
+        return exact &&
+            delimiter === 0x3b &&
+            codes[nameEnd] === 0x20 &&
+            codes[nameEnd + 1] === 0x22 &&
+            end - nameEnd > 2 &&
+            stringEnd(codes, nameEnd + 1, end) === end &&
+            codes[end - 1] === 0x22
+            ? 1
+            : -1;
+    }
+    /**
+     * the end of a range without its trailing whitespace
+     * @param codes
+     * @param start
+     * @param end
+     */
+    function trimEnd(codes, start, end) {
+        while (end > start && isWhiteSpace$1(codes[end - 1])) {
+            end--;
+        }
+        return end;
+    }
+    /**
+     * parse a css input in {@link ParseMode.WHITE_SPACE} without the tokenizer: the statements are scanned in the code
+     * units of the source, their delimiters are found outside the strings, the comments, the escape sequences, the
+     * unquoted urls, the parentheses and the brackets. the rules, the at-rules and the declarations are raw nodes (see
+     * {@link parseRawNode}), the statements that are not valid are dropped, the comments are dropped unless they are
+     * license comments (`/*!`) and `preserveLicense` is set
+     * @param arena
+     * @param source the source index of the input
+     * @param start the offset of the first code unit
+     * @param end the offset after the last code unit
+     * @param root the node the statements are appended to
+     * @param preserveLicense
+     * @returns the number of nodes created
+     * @internal
+     */
+    function parseRawInput(arena, source, start, end, root, preserveLicense) {
+        const codes = arena.sourceCodes(source);
+        if (codes === undefined) {
+            return 0;
+        }
+        const bytes = codes instanceof Uint8Array;
+        const stack = [];
+        let context = root;
+        let count = 0;
+        let i = start;
+        while (i < end) {
+            let code = codes[i];
+            // whitespace and comments between the statements
+            if (isWhiteSpace$1(code)) {
+                i++;
+                continue;
+            }
+            if (code === 0x2f && i + 1 < end && codes[i + 1] === 0x2a) {
+                const close = commentEnd(codes, i, end);
+                if (preserveLicense && i + 2 < end && codes[i + 2] === 0x21) {
+                    const comment = arena.createComment(exports.EnumToken.CommentTokenType, sourceRange(arena, codes, source, i, close));
+                    arena.setTokenLocation(comment, source, i, close);
+                    arena.appendNewChild(context, comment);
+                    count++;
+                }
+                i = close;
+                continue;
+            }
+            if (code === 0x7d) {
+                if (stack.length > 0) {
+                    arena.setSpan(context, arena.getSourceId(context), arena.getSpanStart(context), i + 1);
+                    stack.pop();
+                    context = stack.length > 0 ? stack[stack.length - 1] : root;
+                }
+                i++;
+                continue;
+            }
+            if (code === 0x3b) {
+                i++;
+                continue;
+            }
+            // the statement: up to `;`, `{` or `}` outside the parentheses and the brackets
+            const statement = i;
+            const custom = code === 0x2d && i + 1 < end && codes[i + 1] === 0x2d;
+            let depth = 0;
+            // the blocks of a value: `--a: {b: c}`, `@apply --m({a})`
+            let blocks = 0;
+            let colon = -1;
+            let t = i;
+            scan: for (; t < end; t++) {
+                code = codes[t];
+                // the code units that do not delimit anything. the bytes of an ascii or a utf-8 source are looked up without a
+                // range check
+                if (bytes) {
+                    while (scanned[code] === 0) {
+                        if (++t === end) {
+                            break scan;
+                        }
+                        code = codes[t];
+                    }
+                }
+                else {
+                    while (code > 0xff || scanned[code] === 0) {
+                        if (++t === end) {
+                            break scan;
+                        }
+                        code = codes[t];
+                    }
+                }
+                switch (code) {
+                    case 0x22:
+                    case 0x27:
+                        t = stringEnd(codes, t, end) - 1;
+                        break;
+                    case 0x5c:
+                        t++;
+                        break;
+                    case 0x2f:
+                        if (t + 1 < end && codes[t + 1] === 0x2a) {
+                            t = commentEnd(codes, t, end) - 1;
+                        }
+                        break;
+                    case 0x28:
+                        // an unquoted url: up to `)`
+                        if (t >= 3 &&
+                            (codes[t - 1] | 0x20) === 0x6c &&
+                            (codes[t - 2] | 0x20) === 0x72 &&
+                            (codes[t - 3] | 0x20) === 0x75 &&
+                            (t === 3 || !isNameCode(codes[t - 4]))) {
+                            let j = t + 1;
+                            while (j < end && isWhiteSpace$1(codes[j])) {
+                                j++;
+                            }
+                            if (j < end && codes[j] !== 0x22 && codes[j] !== 0x27) {
+                                while (j < end && codes[j] !== 0x29) {
+                                    j += codes[j] === 0x5c ? 2 : 1;
+                                }
+                                t = j;
+                                break;
+                            }
+                        }
+                        depth++;
+                        break;
+                    case 0x5b:
+                        depth++;
+                        break;
+                    case 0x29:
+                    case 0x5d:
+                        if (depth > 0) {
+                            depth--;
+                        }
+                        break;
+                    case 0x3a:
+                        if (colon === -1 && depth === 0) {
+                            colon = t;
+                        }
+                        break;
+                    case 0x7b:
+                        if (depth > 0 || blocks > 0 || (custom && colon !== -1)) {
+                            blocks++;
+                            break;
+                        }
+                        break scan;
+                    case 0x7d:
+                        if (blocks > 0) {
+                            blocks--;
+                            break;
+                        }
+                        break scan;
+                    case 0x3b:
+                        if (depth === 0 && blocks === 0) {
+                            break scan;
+                        }
+                        break;
+                }
+            }
+            if (t > end) {
+                t = end;
+            }
+            const delimiter = t < end ? codes[t] : -1;
+            let node = 0;
+            if (codes[statement] === 0x40) {
+                // an at-rule: its name, then its prelude
+                let name = statement + 1;
+                while (name < end && (isNameCode(codes[name]) || codes[name] === 0x5c)) {
+                    name += codes[name] === 0x5c ? 2 : 1;
+                }
+                const block = delimiter === 0x7b;
+                const preludeEnd = trimEnd(codes, name, t);
+                const nameId = arena.atRuleNameId(sourceRange(arena, codes, source, statement + 1, name));
+                const prelude = rawString(arena, source, name, preludeEnd, preserveLicense);
+                // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
+                if (charsetStatus(codes, statement + 1, name, t, delimiter) !== -1) {
+                    node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, nameId, prelude, block, null, exports.EnumAstNodeStatus.Raw, null);
+                    // the location of an at-rule starts with its name
+                    arena.setTokenLocation(node, source, statement + 1, preludeEnd);
+                }
+                else if (block) {
+                    // the block of the dropped at-rule is dropped
+                    const dropped = arena.createAtRule(exports.EnumToken.AtRuleNodeType, nameId, prelude, true, null, exports.EnumAstNodeStatus.Raw, null);
+                    stack.push(dropped);
+                    context = dropped;
+                }
+            }
+            else if (delimiter === 0x7b) {
+                const selectorEnd = trimEnd(codes, statement, t);
+                node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, source, statement, selectorEnd, preserveLicense), null, exports.EnumAstNodeStatus.Raw, null);
+                arena.setTokenLocation(node, source, statement, selectorEnd);
+            }
+            else if (colon !== -1 && context !== root) {
+                // a declaration: `name: value`. a declaration of the stylesheet is not valid
+                const nameEnd = trimEnd(codes, statement, colon);
+                const valueEnd = trimEnd(codes, colon + 1, t);
+                let valueStart = colon + 1;
+                while (valueStart < valueEnd && isWhiteSpace$1(codes[valueStart])) {
+                    valueStart++;
+                }
+                // a declaration without a value is not valid, unless it is a custom property: `--a:;`. a comment is not a
+                // value: `a: /* b */;`
+                if (nameEnd > statement && (custom || hasContent(codes, valueStart, valueEnd))) {
+                    const value = arena.createToken(exports.EnumToken.LiteralTokenType);
+                    // the value of a custom property is its text
+                    arena.stringValue[value] = custom
+                        ? arena.storeRaw(source, valueStart, valueEnd, RAW_VERBATIM)
+                        : rawString(arena, source, valueStart, valueEnd, preserveLicense);
+                    arena.flags[value] |= exports.EnumAstNodeStatus.Raw;
+                    arena.setTokenLocation(value, source, valueStart, valueEnd);
+                    node = arena.createDeclaration(exports.EnumToken.DeclarationNodeType, sourceRange(arena, codes, source, statement, nameEnd), null, exports.EnumAstNodeStatus.Raw, null);
+                    arena.appendNewToken(node, value);
+                    arena.setTokenLocation(node, source, statement, valueEnd);
+                }
+            }
+            if (node !== 0) {
+                arena.appendNewChild(context, node);
+                count++;
+                if (arena.flags[node] & exports.EnumAstNodeStatus.HasChildren) {
+                    stack.push(node);
+                    context = node;
+                }
+            }
+            // `}` closes the block at the next iteration
+            i = delimiter === 0x7d ? t : t + 1;
+        }
+        return count;
+    }
+
     /**
      * decoded code units of the last value decoded by {@link decodeEscapes}
      */
@@ -58872,6 +60868,26 @@
          */
         get sourceFile() {
             return this.parseInfo.source;
+        }
+        /**
+         * the offset of the next token in the code units
+         * @internal
+         */
+        get position() {
+            return this.parseInfo.position - this.parseInfo.offset;
+        }
+        /**
+         * move the tokenizer to the end of its input: the input is read without it (see `ParseMode.WHITE_SPACE`), the next
+         * token is the end of the input. the line starts of the input are recorded when they are read
+         * @internal
+         */
+        finish() {
+            const parseInfo = this.parseInfo;
+            // the line starts are recorded when they are read
+            parseInfo.source.lineStarts.defer(parseInfo.codes, parseInfo.position - parseInfo.offset, parseInfo.length, parseInfo.offset);
+            parseInfo.position = parseInfo.currentPosition = parseInfo.offset + parseInfo.length;
+            this.bytesIn = parseInfo.currentPosition;
+            this.typ = exports.EnumToken.EOF;
         }
         /**
          * length of the css input, in code units. 0 when the input is a stream
@@ -60810,8 +62826,8 @@
                     return acc;
                 }, new Set()),
             ].join(), tokens.length === 0 ? null : tokens, result.success ? exports.EnumAstNodeStatus.Validated : exports.EnumAstNodeStatus.Invalid, result.errors);
-            // inlined: arena.getSource(tokens[0])
-            arena.setLocation(node, arena.sources[arena.getSourceId(tokens[0])] ?? 0, arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
+            // the source index of the first token: the source id is not looked up
+            arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
             return node;
         }
         let allowed = true;
@@ -60950,8 +62966,8 @@
                 };
                 errors.push(error);
                 const node = arena.createRule(exports.EnumToken.RuleNodeType, renderSelector(arena, tokens), tokens, exports.EnumAstNodeStatus.Invalid, [error]);
-                // inlined: arena.getSource(tokens[0])
-                arena.setLocation(node, arena.sources[arena.getSourceId(tokens[0])] ?? 0, arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
+                // the source index of the first token: the source id is not looked up
+                arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
                 return node;
             }
             all[write++] = token;
@@ -61025,8 +63041,8 @@
             }
         }
         const node = arena.createRule(exports.EnumToken.RuleNodeType, simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, state, nodeErrors);
-        // inlined: arena.getSource(tokens[0])
-        arena.setLocation(node, arena.sources[arena.getSourceId(tokens[0])] ?? 0, arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
+        // the source index of the first token: the source id is not looked up
+        arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
         return node;
     }
     /**
@@ -63329,7 +65345,7 @@
      * @param options
      */
     function minifyConditionList(arena, atRuleName, stream, options) {
-        if (!options.minify && !options.fastMode) {
+        if (!options.minify && parseMode(options) !== exports.ParseMode.FAST) {
             return;
         }
         const result = [];
@@ -64852,7 +66868,7 @@
                         errors,
                     };
                 }
-                if (options.minify || options.fastMode) {
+                if (options.minify || parseMode(options) === exports.ParseMode.FAST) {
                     minifyConditionFunction(arena, supports);
                 }
             }
@@ -65793,6 +67809,21 @@
         return node;
     }
     /**
+     * append a node to the children of a node: a node that has no parent is appended without an array and without being
+     * detached (see `AstArena.appendNewChild()`)
+     * @param arena
+     * @param context
+     * @param node
+     */
+    function appendNode(arena, context, node) {
+        if (arena.parents[node] === 0 && node !== context) {
+            arena.appendNewChild(context, node);
+        }
+        else {
+            arena.appendChildList(context, [node]);
+        }
+    }
+    /**
      * empty an array and keep its capacity: `array.length = 0` drops the backing store, the next pushes allocate it again
      * @param array
      */
@@ -65807,12 +67838,14 @@
      * or when nesting rules are expanded): the arena seldom grows. the length of a stream is unknown: 4096 nodes. a small
      * input starts with 64 more nodes, not 1024: the arena of each call of a small input is allocated and cleared
      * @param tokenizer
+     * @param raw the input is scanned without the tokenizer (see ParseMode.WHITE_SPACE): one node for every 16 bytes, the
+     * statements have no tokens
      */
-    function arenaCapacity(tokenizer) {
+    function arenaCapacity(tokenizer, raw = false) {
         // a stream: the size of the css when it is known, the arena is allocated as for an ArrayBuffer
         const length = Math.max(tokenizer.streamLength, tokenizer.expectedLength);
         // small inputs (css modules, inline styles, ...) do not allocate a large arena, the arena grows when needed
-        return length === 0 && tokenizer.isStreaming ? 4096 : Math.min(1 << 25, Math.ceil(length / 4) + 64);
+        return length === 0 && tokenizer.isStreaming ? 4096 : Math.min(1 << 25, Math.ceil(length / (raw ? 16 : 4)) + 64);
     }
     /**
      * decode the escape sequences of the value of a token: an identifier, a function, a class, a hash or an unquoted url.
@@ -66591,8 +68624,7 @@
         return result;
     }
     /**
-     * the settings of the fast mode (see {@link ParserOptions.fastMode}): the default values of these options when
-     * `fastMode` is `true`
+     * the settings of the fast mode (see {@link ParseMode.FAST}): the default values of these options in this mode
      */
     const fastModeOptions = Object.freeze({
         minify: false,
@@ -66686,12 +68718,24 @@
             setParent: true,
             validation: false,
             lenient: true,
-            ...(options.fastMode ? fastModeOptions : null),
+            ...(parseMode(options) === exports.ParseMode.FAST ? fastModeOptions : null),
             ...options,
         };
         options.validation = !!options.validation;
         // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
         const deprecations = resolveFeatures(options);
+        // the skip modes: no validation, no minification. the values are not parsed unless a visitor reads them
+        if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
+            // the imports are not resolved: the preludes are not parsed
+            if (options.resolveImport) {
+                deprecations.push({
+                    action: "ignore",
+                    message: "option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved",
+                });
+            }
+            Object.assign(options, skipModeOptions);
+            options.skip = skipFlags(parseMode(options), options);
+        }
         // the validation trace, see Features.TRACE_VALIDATION
         options.traceValidation =
             options.validation === true && ((options.features ?? 0) & exports.Features.TRACE_VALIDATION) !== 0;
@@ -66708,7 +68752,7 @@
         let errorStart = errors.length;
         let invalidStart = 0;
         // nested parses share the arena of the parent
-        const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer)));
+        const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === exports.ParseMode.WHITE_SPACE)));
         let ast = arena.current === 1 ? arena.root : arena.createStyleSheet();
         let item;
         let node;
@@ -66773,6 +68817,13 @@
             // read
             let whitespaceStart = -1;
             let whitespaceEnd = 0;
+            // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
+            if (options.skip === exports.ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
+                const start = tokenizer.position;
+                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense);
+                tokenizer.finish();
+                inputStats.bytesIn = tokenizer.bytesIn;
+            }
             // inlined: tokenizer.done()
             while (!(tokenizer.typ === exports.EnumToken.EOF)) {
                 tokenizer.next();
@@ -67743,12 +69794,24 @@
             setParent: true,
             validation: false,
             lenient: true,
-            ...(options.fastMode ? fastModeOptions : null),
+            ...(parseMode(options) === exports.ParseMode.FAST ? fastModeOptions : null),
             ...options,
         };
         options.validation = !!options.validation;
         // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
         const deprecations = resolveFeatures(options);
+        // the skip modes: no validation, no minification. the values are not parsed unless a visitor reads them
+        if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
+            // the imports are not resolved: the preludes are not parsed
+            if (options.resolveImport) {
+                deprecations.push({
+                    action: "ignore",
+                    message: "option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved",
+                });
+            }
+            Object.assign(options, skipModeOptions);
+            options.skip = skipFlags(parseMode(options), options);
+        }
         // the validation trace, see Features.TRACE_VALIDATION
         options.traceValidation =
             options.validation === true && ((options.features ?? 0) & exports.Features.TRACE_VALIDATION) !== 0;
@@ -67772,7 +69835,7 @@
             return Promise.reject(options.signal.reason);
         }
         // nested parses share the arena of the parent
-        const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer)));
+        const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === exports.ParseMode.WHITE_SPACE)));
         let ast = arena.current === 1 ? arena.root : arena.createStyleSheet();
         let item;
         let node;
@@ -67844,6 +69907,13 @@
             // read
             let whitespaceStart = -1;
             let whitespaceEnd = 0;
+            // ParseMode.WHITE_SPACE: the statements are scanned without the tokenizer, the imports are not resolved
+            if (options.skip === exports.ParseMode.WHITE_SPACE && !tokenizer.isStreaming) {
+                const start = tokenizer.position;
+                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, tokenizer.streamLength, ast, !!options.preserveLicense);
+                tokenizer.finish();
+                inputStats.bytesIn = tokenizer.bytesIn;
+            }
             // inlined: tokenizer.done()
             while (!(tokenizer.typ === exports.EnumToken.EOF)) {
                 tokenizer.next();
@@ -69095,7 +71165,7 @@
             for (let k = 0; k < i; k++) {
                 if (arena.dataTypes[tokens[k]] !== exports.EnumToken.WhitespaceTokenType) {
                     // inlined: arena.appendChildren(context, createCommentNode(arena, tokens[k]))
-                    arena.appendChildList(context, [createCommentNode(arena, tokens[k])]);
+                    appendNode(arena, context, createCommentNode(arena, tokens[k]));
                 }
             }
             // a loop: Array.prototype.copyWithin() is a slow generic builtin for the arrays
@@ -69157,6 +71227,20 @@
         // location of a declaration whose value ends with a function is extended to the end of the statement
         const statementEnd = tokens[tokens.length - 1];
         const statementErrors = errors.length;
+        // the skip modes: the selector, the prelude or the value is not parsed
+        if (options.skip) {
+            const node = parseRawNode(arena, tokens, contextType, arena.dataTypes[delim] === exports.EnumToken.BlockStartTokenType, options.skip, !!options.preserveLicense, delimiterCode(arena, delim, eof), eof ? arena.getSpanEnd(tokens[tokens.length - 1]) : arena.getSpanStart(delim));
+            // a declaration without a value: the statement is dropped
+            if (node === -1) {
+                return null;
+            }
+            if (node !== 0) {
+                stats.nodesCount++;
+                // inlined: arena.appendChildren(context, node)
+                appendNode(arena, context, node);
+                return arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType ? null : node;
+            }
+        }
         if (arena.dataTypes[tokens[0]] === exports.EnumToken.AtRuleTokenType) {
             // the tokens are consumed by parseAtRule(): the statement is kept from its first token
             const statementStart = tokens[0];
@@ -69185,8 +71269,7 @@
             }
             trackInvalidNode(arena, node, stats, invalidNodes);
             stats.nodesCount++;
-            // inlined: arena.appendChildren(context, node)
-            arena.appendChildList(context, [node]);
+            appendNode(arena, context, node);
             return node;
         }
         else {
@@ -69194,8 +71277,7 @@
             // rule
             if (arena.dataTypes[delim] === exports.EnumToken.BlockStartTokenType) {
                 const node = parseSelector(arena, tokens, context, options, errors);
-                // inlined: arena.appendChildren(context, node)
-                arena.appendChildList(context, [node]);
+                appendNode(arena, context, node);
                 trackInvalidNode(arena, node, stats, invalidNodes);
                 return node;
             }
@@ -69224,8 +71306,7 @@
                     arena.appendChildList(context, [node]);
                 }
                 else if (arena.dataTypes[node] === exports.EnumToken.DeclarationNodeType) {
-                    // inlined: arena.appendChildren(context, node)
-                    arena.appendChildList(context, [node]);
+                    appendNode(arena, context, node);
                     if (contextType === exports.EnumToken.RuleNodeType) {
                         dropFastDuplicate(arena, context, node, options);
                     }
@@ -69363,7 +71444,7 @@
         }
         // the name of most of the declarations is not read
         const special = arena.stringFlag(arena.name[declaration], 5 /* StringFlag.SpecialDeclaration */, isSpecialDeclaration);
-        if (!special && !options.fastMode) {
+        if (!special && parseMode(options) !== exports.ParseMode.FAST) {
             return;
         }
         const key = arena.lowerStringId(arena.name[declaration]);
@@ -69408,7 +71489,7 @@
                 msAliases.delete(key);
             }
         }
-        if (!options.fastMode) {
+        if (parseMode(options) !== exports.ParseMode.FAST) {
             return;
         }
         const option = options.removeDuplicateDeclarations;
@@ -69485,9 +71566,10 @@
             nodeErrors.some((error) => error.node == null || findUnknownUnit(arena, [error.node]) === 0)) {
             return;
         }
-        // the errors of the unknown units are not reported: the at-rule is unknown
+        // the errors of the unknown units are not reported: the at-rule is unknown. the errors of the node are copies of
+        // the reported errors (see AstArena.getErrors()): they are compared by value
         for (const error of nodeErrors) {
-            const index = errors.indexOf(error);
+            const index = errors.findIndex((reported) => sameError(reported, error));
             if (index !== -1) {
                 errors.splice(index, 1);
             }
@@ -69510,6 +71592,23 @@
                     exports.EnumAstNodeStatus.Unvalidated)) |
                 exports.EnumAstNodeStatus.Unknown;
         arena.setErrors(node, [error]);
+    }
+    /**
+     * two error descriptions have the same action, message, node, syntax and location
+     * @param a
+     * @param b
+     */
+    function sameError(a, b) {
+        return (a.action === b.action &&
+            a.message === b.message &&
+            (a.node ?? null) === (b.node ?? null) &&
+            (a.syntax ?? null) === (b.syntax ?? null) &&
+            (a.location == null
+                ? b.location == null
+                : b.location != null &&
+                    a.location[0] === b.location[0] &&
+                    a.location[1] === b.location[1] &&
+                    a.location[2] === b.location[2]));
     }
     /**
      * the stats of a parse
@@ -69608,6 +71707,27 @@
         stats.nodesCount++;
         invalidNodes.push(node);
         return node;
+    }
+    /**
+     * the code unit of the delimiter of a statement: `;`, `{` or `}`, -1 at the end of the input
+     * @param arena
+     * @param delim the last token of the statement
+     * @param eof the statement ends at the end of the input
+     */
+    function delimiterCode(arena, delim, eof) {
+        if (eof) {
+            return -1;
+        }
+        switch (arena.dataTypes[delim]) {
+            case exports.EnumToken.SemiColonTokenType:
+                return 0x3b;
+            case exports.EnumToken.BlockStartTokenType:
+                return 0x7b;
+            case exports.EnumToken.BlockEndTokenType:
+                return 0x7d;
+            default:
+                return -1;
+        }
     }
     /**
      * extend the location of a node to the end of a token of the same source
@@ -72686,7 +74806,7 @@
         }
         // the options of the caller are not modified: they may be reused
         // the fast mode sets the default value of minify (see fastModeOptions)
-        options = { ...(options?.fastMode ? null : { minify: true }), ...options };
+        options = { ...(parseMode(options) === exports.ParseMode.FAST ? null : { minify: true }), ...options };
         const startTime = performance.now();
         const parseResult = parseSyncInput(stream, options);
         let mapping = null;
@@ -72856,7 +74976,7 @@
             }
         }
         // the fast mode sets the default value of minify (see fastModeOptions)
-        options = { ...(options?.fastMode ? null : { minify: true }), ...options };
+        options = { ...(parseMode(options) === exports.ParseMode.FAST ? null : { minify: true }), ...options };
         const startTime = performance.now();
         return parseInput(stream, options).then(async (parseResult) => {
             // the file of the input source map is loaded here, the other input source maps are read by render()

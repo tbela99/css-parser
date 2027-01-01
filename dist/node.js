@@ -15,7 +15,7 @@ export { renderValue } from './printer/render.js';
 import { TransformResult, RenderResult } from './printer/result.js';
 import { useNativeBuffer } from './printer/writer.js';
 import { Buffer } from 'node:buffer';
-import { ModuleScopeEnumOptions } from './ast/types.js';
+import { ParseMode, ModuleScopeEnumOptions } from './ast/types.js';
 export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, WalkerEvent, WalkerOptionEnum } from './ast/types.js';
 import { createParseInfo, Tokenizer } from './parser/tokenize.js';
 import { DEFAULT_USER_AGENT, checkContentType, adoptBuffer, setStreamSize, responseSize, isCssInput } from './parser/input.js';
@@ -25,7 +25,7 @@ import { resolve as resolve$1 } from 'node:path';
 import { SourceFile } from './parser/source.js';
 import { cwd } from 'node:process';
 import { validateSyncArguments, loadInputSourceMap, parseResult } from './utils/sync.js';
-import { renderFeatures, resolveFeatures } from './parser/feature-options.js';
+import { parseMode, renderFeatures, resolveFeatures } from './parser/feature-options.js';
 export { minify } from './ast/minify.js';
 export { convertColor } from './syntax/color/color.js';
 export { hdr1ColorDistance, isHDR1ColorClose, isOkLabClose, okLabDistance } from './syntax/color/utils/distance.js';
@@ -321,7 +321,7 @@ function transformSync(...args) {
     // the options of the caller are not modified: they may be reused
     options = { ...options };
     // the fast mode sets the default value of minify (see fastModeOptions)
-    if (options.minify == null && !options.fastMode) {
+    if (options.minify == null && parseMode(options) !== ParseMode.FAST) {
         options.minify = true;
     }
     const startTime = performance.now();
@@ -528,7 +528,7 @@ async function transform(...args) {
     // the options of the caller are not modified: they may be reused
     options = { ...options };
     // the fast mode sets the default value of minify (see fastModeOptions)
-    if (options.minify == null && !options.fastMode) {
+    if (options.minify == null && parseMode(options) !== ParseMode.FAST) {
         options.minify = true;
     }
     const startTime = performance.now();
@@ -582,4 +582,4 @@ async function bundle(input, options = {}) {
         : transform({ ...args, resolveImport });
 }
 
-export { DEFAULT_USER_AGENT, ModuleScopeEnumOptions, RenderResult, ResponseType, TransformResult, bundle, dirname, load, parse, parseSync, render, resolve, transform, transformSync };
+export { DEFAULT_USER_AGENT, ModuleScopeEnumOptions, ParseMode, RenderResult, ResponseType, TransformResult, bundle, dirname, load, parse, parseSync, render, resolve, transform, transformSync };

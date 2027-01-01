@@ -6,7 +6,8 @@
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
-import { EnumToken } from '../../ast/types.js';
+import { ParseMode, EnumToken } from '../../ast/types.js';
+import { parseMode } from '../feature-options.js';
 import { isFunctionType } from '../../syntax/constants.js';
 import { getMFInfo } from '../../validation/match.js';
 import { MediaFeatureType } from '../../validation/parser/typedef.js';
@@ -57,7 +58,7 @@ const falseValues = new Map([
  * @param options
  */
 function minifyConditionList(arena, atRuleName, stream, options) {
-    if (!options.minify && !options.fastMode) {
+    if (!options.minify && parseMode(options) !== ParseMode.FAST) {
         return;
     }
     const result = [];

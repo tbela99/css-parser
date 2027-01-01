@@ -12,6 +12,7 @@ import {
     EnumAstNodeStatus,
     EnumToken,
     MergeRulesEnum,
+    ParseMode,
     ModuleCaseTransformEnum,
     ModuleScopeEnumOptions,
     Features,
@@ -227,6 +228,25 @@ export interface MinifyOptions {
      */
     mergeRules?: boolean | MergeRulesEnum;
     /**
+     * the mode of the parser, {@link ParseMode.DEFAULT} when it is not set. the modes are exclusive: when the flags are
+     * combined, {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
+     * ({@link ParseMode.WHITE_SPACE}). a value that is not a combination of the flags is reported as a warning,
+     * {@link ParseMode.DEFAULT} is used
+     *
+     * ```ts
+     * import {transformSync, ParseMode} from '@tbela99/css-parser';
+     *
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
+     * const result = transformSync(css, {mode: ParseMode.FAST});
+     * ```
+     */
+    mode?: ParseMode;
+    /**
+     * @deprecated use {@link ParserOptions.mode} with {@link ParseMode.FAST}. `fastMode: true` is
+     * `mode: ParseMode.FAST`, `fastMode: false` is `mode: ParseMode.DEFAULT`. {@link ParserOptions.mode} takes
+     * precedence when both are set
+     *
      * Fast mode: the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the
      * rules are not merged and the values are minified when they are rendered. The output is larger and the minification is faster. It sets the default value of these options, an option given
      * explicitly takes precedence:
@@ -801,6 +821,13 @@ export declare interface ParserSyncOptions
      * @internal
      */
     traceValidation?: boolean;
+    /**
+     * the skip flags of {@link mode} that apply (see {@link ParseMode.WHITE_SPACE}): set by the parser, 0 when a
+     * visitor or css modules need the parsed values
+     *
+     * @internal
+     */
+    skip?: number;
 
     /**
      * The color space of the hdr colors converted by {@link Features.LOWER_HDR_COLORS}. the default is `xyz-d65`
@@ -1048,7 +1075,8 @@ export declare interface RenderOptions {
     minify?: boolean;
 
     /**
-     * Minify values
+     * Minify values. `false` with {@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES} and
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}
      */
     minifyValues?: boolean;
 
@@ -1133,7 +1161,8 @@ export declare interface RenderOptions {
     /**
      * Convert color to the specified color space. 'true' will convert to HEX. the hdr colors (`jzazbz()`, `jzczhz()`,
      * `ictcp()`, `color(rec2100-pq …)`, …) are converted to {@link ColorType.XYZ_D65} and to the hdr color spaces only:
-     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}
+     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}. `false` with
+     * {@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES} and {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}
      */
     convertColor?: boolean | ColorType;
     /**

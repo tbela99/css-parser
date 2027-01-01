@@ -1,4 +1,4 @@
-import { MergeRulesEnum, Features } from "../../../dist/ast/types.js";
+import { MergeRulesEnum, Features, ParseMode, EnumAstNodeStatus } from "../../../dist/ast/types.js";
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync, parseSync) {
     const css = `
@@ -1193,6 +1193,106 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
                     features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS,
                 }).code,
             ).equals("a{color:red;color:blue}");
+        });
+    });
+
+    describe("mode", function () {
+        const css =
+            ".a{color:red;width:1px}.b{width:1px;color:red}.c{margin:0px 0px 0px 0px;color:blue}.c .d{color:green}.e{color:red;width:1px;height:2px}";
+        const messages = (result) => result.errors.map((error) => error.message);
+
+        it("ParseMode.FAST is the former fastMode: true", function () {
+            expect(transformSync(css, { mode: ParseMode.FAST }).code).equals(
+                ".a{color:red;width:1px}.b{width:1px;color:red}.c{margin:0 0 0 0;color:blue}.c .d{color:green}.e{color:red;width:1px;height:2px}",
+            );
+            expect(transformSync(css, { mode: ParseMode.FAST, minify: true }).code).equals(transformSync(css, { fastMode: true, minify: true }).code);
+        });
+
+        it("ParseMode.DEFAULT does not change the default settings", function () {
+            expect(transformSync(css, { mode: ParseMode.DEFAULT }).code).equals(transformSync(css).code);
+            expect(messages(transformSync(css, { mode: ParseMode.DEFAULT }))).deep.equals([]);
+        });
+
+        it("fastMode is deprecated: a warning is reported, the mode takes precedence", function () {
+            expect(messages(transformSync(css, { fastMode: true }))).deep.equals(["deprecated option 'fastMode': use 'mode: ParseMode.FAST' instead"]);
+            expect(messages(transformSync(css, { fastMode: false }))).deep.equals(["deprecated option 'fastMode': use 'mode: ParseMode.DEFAULT' instead"]);
+            expect(transformSync(css, { fastMode: true, mode: ParseMode.DEFAULT }).code).equals(transformSync(css).code);
+        });
+
+        it("the modes are exclusive: DEFAULT wins over the other modes, FAST wins over the skip modes", function () {
+            expect(transformSync(css, { mode: ParseMode.DEFAULT | ParseMode.FAST | ParseMode.WHITE_SPACE }).code).equals(transformSync(css).code);
+            expect(transformSync(css, { mode: ParseMode.FAST | ParseMode.WHITE_SPACE }).code).equals(transformSync(css, { mode: ParseMode.FAST }).code);
+            expect(messages(transformSync(css, { mode: ParseMode.FAST | ParseMode.SKIP_VALUES }))).deep.equals([]);
+
+            for (const mode of [0, 16, ParseMode.FAST | 16, 1.5]) {
+                const result = transformSync(css, { mode });
+
+                expect(result.code).equals(transformSync(css).code);
+                expect(messages(result)).deep.equals([`invalid option 'mode': ${mode}. ParseMode.DEFAULT is used`]);
+            }
+
+            expect(ParseMode.WHITE_SPACE).equals(ParseMode.SKIP_VALUES | ParseMode.SKIP_PRELUDES_AND_SELECTORS);
+        });
+
+        it("ParseMode.WHITE_SPACE removes the whitespace and the comments, the tokens are not optimized", function () {
+            const source = `/*! a */ @media screen  and (min-width: 100px) , print { .a  >  .b + .c, e  f :hover { color : RED !important ; margin : 0px  0px / 2 ; background: url( a/*b*/c.png ) ; --x :  { a : b } ; } }
+/* c */ .x::before { content: "a  /* b */  c" ; font: 12px / 1.5 "A  B" , serif }
+@supports not (display : grid) { a:nth-child( 2n + 1 ) { width: calc( 1px + 2px * 3 ) } }
+@layer a , b;`;
+            const result = transformSync(source, { mode: ParseMode.WHITE_SPACE });
+
+            expect(result.code).equals(
+                '@media screen and (min-width: 100px) , print{.a > .b + .c, e f :hover{color:RED !important;margin:0px 0px / 2;background:url(a/*b*/c.png);--x:{ a : b }}}.x::before{content:"a  /* b */  c";font:12px / 1.5 "A  B" , serif}@supports not (display : grid){a:nth-child( 2n + 1 ){width:calc( 1px + 2px * 3 )}}@layer a , b;',
+            );
+            expect(messages(result)).deep.equals([]);
+            expect(transformSync(source, { mode: ParseMode.WHITE_SPACE, preserveLicense: true }).code.startsWith("/*! a */@media")).equals(true);
+            // @import and @charset are not parsed. @charset is followed by a single space and a double quoted string
+            for (const mode of [ParseMode.WHITE_SPACE, ParseMode.SKIP_PRELUDES_AND_SELECTORS]) {
+                expect(
+                    transformSync(`@charset "utf-8";@charset  "a";@charset 'a';@CHARSET "a";@charset "a" ;@charset "a" b;@import  url( a.css )  screen ;`, { mode }).code,
+                ).equals('@charset "utf-8";@import url(a.css) screen;');
+            }
+            // the source map: the line starts are recorded without the tokenizer, utf-8 is decoded
+            const map = (mode) => transformSync({ input: new TextEncoder().encode(".a { color : red }\n.é{x:é}\r\n.c{--v: { é }}"), mode, sourcemap: true, src: "a.css" });
+
+            expect(map(ParseMode.WHITE_SPACE).map.toJSON().mappings).equals(map(ParseMode.DEFAULT).map.toJSON().mappings);
+            expect(map(ParseMode.WHITE_SPACE).code).equals(".a{color:red}.é{x:é}.c{--v:{ é }}");
+            // a declaration without a value is not valid, a custom property is
+            for (const mode of [ParseMode.WHITE_SPACE, ParseMode.SKIP_VALUES]) {
+                expect(transformSync(".a{b:;c: /* d */ ;--e:;--f: ;g:h}", { mode }).code).equals(".a{--e:;--f:;g:h}");
+            }
+
+            // render() does not minify either
+            expect(transformSync(".a{color:#ff0000;margin:0px 0px 0px 0px}.a{color:#ff0000}", { mode: ParseMode.WHITE_SPACE, minify: true }).code).equals(
+                ".a{color:#ff0000;margin:0px 0px 0px 0px}.a{color:#ff0000}",
+            );
+        });
+
+        it("resolveImport is not supported in ParseMode.WHITE_SPACE", async function () {
+            const result = await transform(`@import url(a.css);.a{b:c}`, { mode: ParseMode.WHITE_SPACE, resolveImport: true });
+
+            expect(result.code).equals("@import url(a.css);.a{b:c}");
+            expect(messages(result)).deep.equals(["option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved"]);
+        });
+
+        it("the nodes that are not parsed are raw nodes, a visitor reads the parsed values", function () {
+            const { arena, ast } = parseSync(".a  .b { color : red }", { mode: ParseMode.WHITE_SPACE });
+            const rule = arena.getFirstChild(ast);
+            const declaration = arena.getFirstChild(rule);
+
+            expect(arena.getState(rule) & EnumAstNodeStatus.Raw).equals(EnumAstNodeStatus.Raw);
+            expect(arena.getState(declaration) & EnumAstNodeStatus.Raw).equals(EnumAstNodeStatus.Raw);
+            expect(arena.getSelector(rule)).equals(".a .b");
+
+            const values = [];
+
+            transformSync(".a { color : red  blue }", {
+                mode: ParseMode.WHITE_SPACE,
+                visitor: { Declaration: (arena, node) => void values.push(arena.tokenCount(node)) },
+            });
+
+            // red, whitespace, blue
+            expect(values).deep.equals([3]);
         });
     });
 

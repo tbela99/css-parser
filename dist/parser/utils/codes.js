@@ -150,4 +150,4 @@ function fromCodes(codes, start, end) {
     return result;
 }
 
-export { fromCodes, hashRange, hashRangeLower, hashString, lowerAscii };
+export { FNV_OFFSET, FNV_PRIME, HASH_MASK, fromCodes, hashRange, hashRangeLower, hashString, lowerAscii };

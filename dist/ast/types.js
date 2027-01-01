@@ -50,6 +50,12 @@ var EnumAstNodeStatus;
      * Color component without unit
      */
     EnumAstNodeStatus[EnumAstNodeStatus["PowerlessColorComponent"] = 512] = "PowerlessColorComponent";
+    /**
+     * the selector, the prelude or the value of the node is not parsed: it is the text of its source without the
+     * whitespace and the comments that are not significant, see {@link ParseMode.SKIP_VALUES} and
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}. the value of a raw declaration is a single literal token
+     */
+    EnumAstNodeStatus[EnumAstNodeStatus["Raw"] = 1024] = "Raw";
     /* node flags stored in the arena `flags` column next to the validation state */
     /**
      * mask of the validation state bits
@@ -1114,6 +1120,52 @@ var MergeRulesEnum;
     MergeRulesEnum[MergeRulesEnum["All"] = 2] = "All";
 })(MergeRulesEnum || (MergeRulesEnum = {}));
 /**
+ * the mode of the parser, see {@link ParserOptions.mode}. the modes are exclusive: when the flags are combined,
+ * {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
+ * ({@link ParseMode.SKIP_VALUES}, {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, {@link ParseMode.WHITE_SPACE})
+ *
+ * ```ts
+ * import {transformSync, ParseMode} from '@tbela99/css-parser';
+ *
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // the ast is not minified, the rules are not merged
+ * const result = transformSync(css, {mode: ParseMode.FAST});
+ * ```
+ */
+var ParseMode;
+(function (ParseMode) {
+    /**
+     * the declaration values are not parsed: a value is the text of its source without the whitespace and the comments
+     * that are not significant (a node with {@link EnumAstNodeStatus.Raw}). they are parsed when a visitor reads them
+     * or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
+     * `convertColor` are `false`
+     */
+    ParseMode[ParseMode["SKIP_VALUES"] = 1] = "SKIP_VALUES";
+    /**
+     * the at-rule preludes and the selectors are not parsed, like the values of {@link ParseMode.SKIP_VALUES}.
+     * `@import` and `@charset` are not parsed either: only the whitespace and the balanced tokens are checked,
+     * `@charset` requires a single space and a double quoted string
+     */
+    ParseMode[ParseMode["SKIP_PRELUDES_AND_SELECTORS"] = 2] = "SKIP_PRELUDES_AND_SELECTORS";
+    /**
+     * the values, the at-rule preludes and the selectors are not parsed ({@link ParseMode.SKIP_VALUES} and
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments,
+     * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
+     * `false`
+     */
+    ParseMode[ParseMode["WHITE_SPACE"] = 3] = "WHITE_SPACE";
+    /**
+     * the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the rules are not
+     * merged and the values are minified when they are rendered (the former `fastMode: true`)
+     */
+    ParseMode[ParseMode["FAST"] = 4] = "FAST";
+    /**
+     * the css is parsed, validated and minified as set by the other options
+     */
+    ParseMode[ParseMode["DEFAULT"] = 8] = "DEFAULT";
+})(ParseMode || (ParseMode = {}));
+/**
  * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern
  * css syntax into a syntax that the older browsers support, the minification features compute the values. the flags are
  * combined: {@link Features.DEFAULT} is the default value, a flag is added with `|` and removed with `& ~`
@@ -1295,4 +1347,4 @@ var SyntaxLoweredEnum;
     SyntaxLoweredEnum[SyntaxLoweredEnum["HdrColorLowered"] = Features.LOWER_HDR_COLORS << SYNTAX_LOWERED_SHIFT] = "HdrColorLowered";
 })(SyntaxLoweredEnum || (SyntaxLoweredEnum = {}));
 
-export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, SYNTAX_LOWERED_SHIFT, SyntaxLoweredEnum, WalkerEvent, WalkerOptionEnum };
+export { ColorType, EnumAstNodeStatus, EnumToken, Features, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, ParseMode, SYNTAX_LOWERED_SHIFT, SyntaxLoweredEnum, WalkerEvent, WalkerOptionEnum };

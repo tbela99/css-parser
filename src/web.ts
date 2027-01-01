@@ -18,14 +18,14 @@ import { doParse, doParseSync, dropMergedImports } from "./parser/parse.ts";
 import { doRender } from "./printer/render.ts";
 import { RenderResult, TransformResult } from "./printer/result.ts";
 import type { AstArena } from "./ast/arena.ts";
-import { ModuleScopeEnumOptions } from "./ast/types.ts";
+import { ModuleScopeEnumOptions, ParseMode } from "./ast/types.ts";
 import { createParseInfo, Tokenizer } from "./parser/tokenize.ts";
 import { adoptBuffer, checkContentType, type CssInput, isCssInput, responseSize, setStreamSize } from "./parser/input.ts";
 import { dirname, matchUrl, resolve } from "./fs/resolve.ts";
 import { ResponseType } from "./types.ts";
 import { SourceFile } from "./parser/source.ts";
 import { loadInputSourceMap, parseResult, validateSyncArguments } from "./utils/sync.ts";
-import { renderFeatures, resolveFeatures } from "./parser/feature-options.ts";
+import { parseMode, renderFeatures, resolveFeatures } from "./parser/feature-options.ts";
 
 export type * from "./@types/index.d.ts";
 export type * from "./@types/ast.d.ts";
@@ -54,6 +54,7 @@ export {
     ModuleScopeEnumOptions,
     ModuleCaseTransformEnum,
     MergeRulesEnum,
+    ParseMode,
     Features,
     WalkerEvent,
     WalkerOptionEnum,
@@ -568,7 +569,7 @@ export function transformSync(
 
     // the options of the caller are not modified: they may be reused
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
+    options = { ...(parseMode(options) === ParseMode.FAST ? null : { minify: true }), ...options };
 
     const startTime: number = performance.now();
     const parseResult: ParseResult = parseSyncInput(stream, options);
@@ -957,7 +958,7 @@ export async function transform(
     }
 
     // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(options?.fastMode ? null : { minify: true }), ...options };
+    options = { ...(parseMode(options) === ParseMode.FAST ? null : { minify: true }), ...options };
     const startTime: number = performance.now();
 
     return parseInput(stream, options).then(async (parseResult: ParseResult) => {

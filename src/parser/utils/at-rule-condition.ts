@@ -1,6 +1,7 @@
 import type { ParserOptions, Token } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
-import { EnumToken } from "../../ast/types.ts";
+import { EnumToken, ParseMode } from "../../ast/types.ts";
+import { parseMode } from "../feature-options.ts";
 import { isFunctionType } from "../../syntax/constants.ts";
 import { getMFInfo } from "../../validation/match.ts";
 import { MediaFeatureType } from "../../validation/parser/typedef.ts";
@@ -60,7 +61,7 @@ export function minifyConditionList(
     stream: Token[],
     options: ParserOptions,
 ): void {
-    if (!options.minify && !options.fastMode) {
+    if (!options.minify && parseMode(options) !== ParseMode.FAST) {
         return;
     }
 

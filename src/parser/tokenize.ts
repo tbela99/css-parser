@@ -1197,6 +1197,34 @@ export class Tokenizer {
     }
 
     /**
+     * the offset of the next token in the code units
+     * @internal
+     */
+    get position(): number {
+        return this.parseInfo.position - this.parseInfo.offset;
+    }
+
+    /**
+     * move the tokenizer to the end of its input: the input is read without it (see `ParseMode.WHITE_SPACE`), the next
+     * token is the end of the input. the line starts of the input are recorded when they are read
+     * @internal
+     */
+    finish(): void {
+        const parseInfo: ParseInfo = this.parseInfo;
+        // the line starts are recorded when they are read
+        parseInfo.source.lineStarts.defer(
+            parseInfo.codes,
+            parseInfo.position - parseInfo.offset,
+            parseInfo.length,
+            parseInfo.offset,
+        );
+
+        parseInfo.position = parseInfo.currentPosition = parseInfo.offset + parseInfo.length;
+        this.bytesIn = parseInfo.currentPosition;
+        this.typ = EnumToken.EOF;
+    }
+
+    /**
      * length of the css input, in code units. 0 when the input is a stream
      */
     get streamLength(): number {

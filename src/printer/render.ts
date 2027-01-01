@@ -2,12 +2,12 @@ import { keepsZeroUnit } from "../parser/declaration/remap.ts";
 import { colorTypeOf, isHdrColor } from "../syntax/color/utils/color-type.ts";
 import { lowerColor } from "../parser/lowering.ts";
 import { hdrConversionColorType } from "../syntax/constants.ts";
-import type { AstNode, ErrorDescription, RenderOptions, SourceMapObject, Token } from "../@types/index.d.ts";
+import type { AstNode, ErrorDescription, ParserSyncOptions, RenderOptions, SourceMapObject, Token } from "../@types/index.d.ts";
 import { convertColor, getAngle } from "../syntax/color/color.ts";
 import { reduceHexValue } from "../syntax/color/hex.ts";
 import { hasWildCard, isInvalidColor } from "../syntax/color/utils/validate.ts";
-import { ColorType, EnumAstNodeStatus, EnumToken, Features } from "../ast/types.ts";
-import { resolveFeatures } from "../parser/feature-options.ts";
+import { ColorType, EnumAstNodeStatus, EnumToken, Features, ParseMode } from "../ast/types.ts";
+import { parseMode, resolveFeatures } from "../parser/feature-options.ts";
 import { SourceMap } from "./sourcemap.ts";
 import { isSourceMapFile, sourceMappingUrl } from "../utils/sync.ts";
 import {
@@ -327,6 +327,19 @@ function addSource(sourcemaps: SourceMapRecords, srcId: number): void {
  * @internal
  */
 function resolveRenderOptions(options: RenderOptions, warnings?: ErrorDescription[]): RenderOptions {
+    // the skip modes (see ParseMode.WHITE_SPACE): the whitespace and the comments are removed, nothing is minified
+    if (parseMode(options as Pick<ParserSyncOptions, "mode" | "fastMode">) & ParseMode.WHITE_SPACE) {
+        options = {
+            beautify: false,
+            ...options,
+            minify: false,
+            minifyValues: false,
+            convertColor: false,
+            features: Features.NONE,
+            removeComments: options.removeComments ?? true,
+        };
+    }
+
     const minify: boolean = options.minify ?? true;
     const beautify: boolean = options.beautify ?? !minify;
 
@@ -910,6 +923,18 @@ function generatedPositions(
  * @param writer
  */
 function writeString(arena: AstArena, id: number, writer: Writer): void {
+    // a raw string that is not read: its range is trimmed to the output, the string is not created
+    if (arena.isRawString(id)) {
+        writer.reserve(arena.rawStringLength(id));
+
+        const written: number = arena.writeRawString(id, writer.buffer, writer.length);
+
+        if (written >= 0) {
+            writer.length += written;
+            return;
+        }
+    }
+
     const length: number = arena.stringLength(id);
 
     if (length === 0) {
@@ -971,10 +996,35 @@ function withoutComments(arena: AstArena, id: number, options: RenderOptions, se
  * @param options
  * @param selector
  * @param writer
+ * @param raw the prelude is the text of a raw node (see EnumAstNodeStatus.Raw): its comments are removed
  */
-function writePrelude(arena: AstArena, id: number, options: RenderOptions, selector: boolean, writer: Writer): void {
+function writePrelude(
+    arena: AstArena,
+    id: number,
+    options: RenderOptions,
+    selector: boolean,
+    writer: Writer,
+    raw: boolean = false,
+): void {
     const length: number = writer.length;
     const extra: number = writer.extra;
+
+    // a raw string that is not read: its range is trimmed to the output, the separator is removed when it is empty
+    if (raw && arena.isRawString(id)) {
+        if (!selector) {
+            writer.write(options.indent || " ");
+        }
+
+        const start: number = writer.length;
+
+        writeString(arena, id, writer);
+
+        if (writer.length === start) {
+            writer.truncate(length, extra);
+        }
+
+        return;
+    }
 
     if (!selector && arena.stringLength(id) > 0) {
         writer.write(options.indent || " ");
@@ -984,7 +1034,7 @@ function writePrelude(arena: AstArena, id: number, options: RenderOptions, selec
 
     writeString(arena, id, writer);
 
-    if (!options.removeComments) {
+    if (!options.removeComments || raw) {
         return;
     }
 
@@ -1166,7 +1216,7 @@ function renderAstNode(
                 writer.writeByte(0x40);
                 writeString(arena, nameId, writer);
 
-                writePrelude(arena, valueId, options, false, writer);
+                writePrelude(arena, valueId, options, false, writer, (arena.flags[data] & EnumAstNodeStatus.Raw) !== 0);
 
                 if (!(arena.flags[data] & EnumAstNodeStatus.HasChildren)) {
                     // @rule prelude;
@@ -1174,7 +1224,7 @@ function renderAstNode(
                     return;
                 }
             } else {
-                writePrelude(arena, nameId, options, true, writer);
+                writePrelude(arena, nameId, options, true, writer, (arena.flags[data] & EnumAstNodeStatus.Raw) !== 0);
             }
 
             if (options.indent !== "") {
@@ -1834,9 +1884,30 @@ function writeDeclaration(
     reducer: (acc: string, curr: Token) => string,
     writer: Writer,
 ): void {
+    const first: Token = arena.firstToken[node];
+
+    // a raw declaration whose value is not read (see ParseMode.WHITE_SPACE): the value has no memo, its range is
+    // written
+    if (
+        arena.flags[node] & EnumAstNodeStatus.Raw &&
+        first !== 0 &&
+        arena.nextSibling[first] === 0 &&
+        arena.isRawString(arena.stringValue[first])
+    ) {
+        writeString(arena, arena.name[node], writer);
+        writer.writeByte(0x3a);
+
+        if (options.indent !== "") {
+            writer.write(options.indent as string);
+        }
+
+        writeString(arena, arena.stringValue[first], writer);
+        return;
+    }
+
     const memo: RenderMemo = getRenderMemo(arena, cache, options);
     // the name is part of the key
-    const slot: number = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
+    const slot: number = memo.declarations.list(arena, first, arena.name[node]);
     const index: number = slot << 2;
 
     // an identical declaration is already written to the buffer: its bytes are copied

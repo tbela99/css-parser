@@ -82,6 +82,13 @@ const versions = {
  */
 const fastSettings = { fastMode: true };
 
+/**
+ * the white space mode of css-parser (`ParseMode.WHITE_SPACE`): the selectors, the preludes and the values are not
+ * parsed, the whitespace and the comments are removed, nothing is minified. requires a version that supports `mode`
+ * (2.8.0 or later): an older version ignores it and runs the default minification
+ */
+const whiteSpaceSettings = { mode: 3 };
+
 const cleanCssInstance = new CleanCSS();
 const cssnanoProcessor = postcss([cssnano]);
 
@@ -125,6 +132,28 @@ export const minifiers = [
             }).code,
     },
     {
+        id: "css-parser-napi-ws",
+        url: versions["css-parser-napi"].url,
+        label: `@tbela99/css-parser-napi (white space) - ${versions["css-parser-napi"].version}`,
+        title: `settings: ${JSON.stringify(whiteSpaceSettings)}`,
+        minify: (css) =>
+            tbelaDevNApiTransform({
+                input: Buffer.from(css),
+                ...whiteSpaceSettings,
+            }).code,
+    },
+    {
+        id: "css-parser-wasm-ws",
+        url: versions["css-parser-wasm"].url,
+        label: `@tbela99/css-parser-wasm (white space) - ${versions["css-parser-wasm"].version}`,
+        title: `settings: ${JSON.stringify(whiteSpaceSettings)}`,
+        minify: (css) =>
+            tbelaDevWasmTransform({
+                input: Buffer.from(css),
+                ...whiteSpaceSettings,
+            }).code,
+    },
+    {
         id: "esbuild",
         url: versions.esbuild.url,
         label: `esbuild - ${versions.esbuild.version}`,
@@ -160,6 +189,17 @@ export const minifiers = [
             tbelaDevTransform({
                 input: Buffer.from(css),
                 ...fastSettings,
+            }).code,
+    },
+    {
+        id: "css-parser-dev-ws",
+        url: versions["css-parser-dev"].url,
+        label: `@tbela99/css-parser-dev (white space) - ${versions["css-parser-dev"].version}`,
+        title: `settings: ${JSON.stringify(whiteSpaceSettings)}`,
+        minify: (css) =>
+            tbelaDevTransform({
+                input: Buffer.from(css),
+                ...whiteSpaceSettings,
             }).code,
     },
     {

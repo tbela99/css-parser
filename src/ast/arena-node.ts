@@ -677,10 +677,10 @@ export class AstArenaNode {
      * validation errors. null when the node has no errors
      */
     get errors(): readonly ErrorDescription[] | null {
-        const errors: ErrorDescription[] | undefined = this[ARENA].errors.get(this[ARENAID]);
+        const errors: ErrorDescription[] | null = this[ARENA].getErrors(this[ARENAID]);
 
-        // the error list may be shared by the clones of the node: a frozen copy, assign the property instead
-        return errors == null ? null : Object.freeze(errors.slice());
+        // a copy of the errors of the node: frozen, assign the property to change them
+        return errors == null ? null : Object.freeze(errors);
     }
 
     /**

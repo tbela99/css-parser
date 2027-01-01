@@ -42,9 +42,20 @@ This release adds thirteen features and fixes 10 bugs. new features include a sy
 - [x] the arena owns the code units of its sources and keeps no other copy of the css: a buffer given by the caller is
   copied once, a string input is not kept, the whole css is decoded only when it is read. the sources are transferred
   with the arena (`toTransferableArenaObject()`) instead of being copied
+- [x] the validation errors of the nodes are stored in a table of numbers and interned strings, their location as an
+  offset of their source. `arena.getErrors(id)` and `arena.errors` return copies: the errors of a node are changed
+  with `arena.setErrors(id, errors)`. `compact()` removes the errors of the dropped nodes
+- [x] `arena.toPlainObject()` and the export of an arena to another thread no longer carry the selectors of the
+  minifier (`raw`, `optimized`): they are internal caches, built again when needed
 - [x] the built-in type `<lang-ident>` validates a language tag: a language of the `languages` list, followed by
   subtags of letters and digits separated by `-` (`en`, `en-US`, `en-Latn-US`, `es-419`). `<language-code>` is `<lang-ident>#`: `:lang()` accepts a list. the languages of
   `:lang()` take the case of the configuration (`EN-US` is `en-US`) and the duplicates are removed
+- [x] `mode` option (`ParseMode`): `DEFAULT`, `FAST`, `WHITE_SPACE` (`SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS`).
+  combined flags: `DEFAULT` wins, then `FAST`. `fastMode` is deprecated: `mode: ParseMode.FAST`
+- [x] `ParseMode.WHITE_SPACE`: the css is scanned without the tokenizer, the selectors, preludes and values are not
+  parsed: the comments are removed, the whitespace is collapsed, the tokens are not optimized, nothing is validated or
+  minified (`render()` included: `minify`, `minifyValues` and `convertColor` are `false`). the values are parsed with a visitor or css modules, `resolveImport` is not
+  supported. `@charset` requires a single space and a double quoted string. the unparsed nodes have `EnumAstNodeStatus.Raw`
 - [x] the playground uses shareable urls
 
 ## Bug Fixes

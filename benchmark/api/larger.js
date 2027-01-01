@@ -9,8 +9,8 @@
 //   npm run large -- --suites=walkers                 some suites of npm run api (default walkers,visitors)
 //   npm run large -- --suites=                        no suite
 //
-// The minifiers: the three builds of the library (typescript, napi, wasm), with the default settings and in fast mode,
-// yuku-css and lightningcss. The time is the median time of the minification of the css text, the size is the size of
+// The minifiers: the three builds of the library (typescript, napi, wasm), with the default settings, in fast mode and
+// in white space mode, yuku-css and lightningcss. The time is the median time of the minification of the css text, the size is the size of
 // the result in bytes. The results are written to results/large-results.json, `npm run report` adds them to the "Large"
 // tab of results/benchmark.html.
 //
@@ -103,7 +103,8 @@ async function loadBuild(name) {
         return result.write.length;
     };
 
-    return { default: run(), "fast mode": run({ fastMode: true }) };
+    // mode 4 is ParseMode.FAST, 3 is ParseMode.WHITE_SPACE
+    return { default: run(), "fast mode": run({ mode: 4 }), "white space mode": run({ mode: 3 }) };
 }
 
 const { values: options } = parseArgs({

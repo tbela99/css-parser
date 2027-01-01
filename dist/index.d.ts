@@ -43,6 +43,12 @@ declare enum EnumAstNodeStatus {
      */
     PowerlessColorComponent = 512,
     /**
+     * the selector, the prelude or the value of the node is not parsed: it is the text of its source without the
+     * whitespace and the comments that are not significant, see {@link ParseMode.SKIP_VALUES} and
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}. the value of a raw declaration is a single literal token
+     */
+    Raw = 1024,
+    /**
      * mask of the validation state bits
      */
     StateMask = 65535,
@@ -1091,6 +1097,51 @@ declare enum MergeRulesEnum {
      * the rules that share declarations are merged when the output is smaller
      */
     All = 2
+}
+/**
+ * the mode of the parser, see {@link ParserOptions.mode}. the modes are exclusive: when the flags are combined,
+ * {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
+ * ({@link ParseMode.SKIP_VALUES}, {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, {@link ParseMode.WHITE_SPACE})
+ *
+ * ```ts
+ * import {transformSync, ParseMode} from '@tbela99/css-parser';
+ *
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // the ast is not minified, the rules are not merged
+ * const result = transformSync(css, {mode: ParseMode.FAST});
+ * ```
+ */
+declare enum ParseMode {
+    /**
+     * the declaration values are not parsed: a value is the text of its source without the whitespace and the comments
+     * that are not significant (a node with {@link EnumAstNodeStatus.Raw}). they are parsed when a visitor reads them
+     * or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
+     * `convertColor` are `false`
+     */
+    SKIP_VALUES = 1,
+    /**
+     * the at-rule preludes and the selectors are not parsed, like the values of {@link ParseMode.SKIP_VALUES}.
+     * `@import` and `@charset` are not parsed either: only the whitespace and the balanced tokens are checked,
+     * `@charset` requires a single space and a double quoted string
+     */
+    SKIP_PRELUDES_AND_SELECTORS = 2,
+    /**
+     * the values, the at-rule preludes and the selectors are not parsed ({@link ParseMode.SKIP_VALUES} and
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments,
+     * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
+     * `false`
+     */
+    WHITE_SPACE = 3,
+    /**
+     * the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the rules are not
+     * merged and the values are minified when they are rendered (the former `fastMode: true`)
+     */
+    FAST = 4,
+    /**
+     * the css is parsed, validated and minified as set by the other options
+     */
+    DEFAULT = 8
 }
 /**
  * the features of the parser, see {@link ParserOptions.features}: the syntax lowering features convert the modern
@@ -2452,6 +2503,22 @@ declare class LineMap {
      */
     readonly lineStarts: number[];
     /**
+     * the code units whose line starts are not recorded yet, see {@link defer}
+     */
+    private deferred;
+    /**
+     * the offset of the first deferred code unit
+     */
+    private deferredStart;
+    /**
+     * the offset after the last deferred code unit
+     */
+    private deferredEnd;
+    /**
+     * the offset of the deferred code units in the source (a stream chunk)
+     */
+    private deferredOffset;
+    /**
      * Constructor
      * @param lines
      */
@@ -2468,6 +2535,20 @@ declare class LineMap {
      * @returns
      */
     search(offset: number): number;
+    /**
+     * the line starts of a range of code units are recorded when they are read: the code units were not read by the
+     * tokenizer (see `ParseMode.WHITE_SPACE`). they must not change
+     * @param codes
+     * @param start
+     * @param end
+     * @param offset the offset of the code units in the source
+     * @internal
+     */
+    defer(codes: CodeUnits, start: number, end: number, offset: number): void;
+    /**
+     * record the line starts of the deferred code units, see {@link defer}. the line starts are read after it
+     */
+    resolve(): void;
 }
 
 /**
@@ -2545,6 +2626,240 @@ declare class SourceFile {
      * @returns
      */
     getInputSourceMap(): SourceMap | null;
+}
+
+/**
+ * The validation errors of the nodes of an arena, stored as fixed size records in one typed array.
+ *
+ * The numbers and the interned string ids of an error are stored in its record: its action, its message, its syntax
+ * when it is a string, the node it refers to and its location (a source index and an offset in the source, converted
+ * to a line and a column when the error is read). The values that are not numbers or strings of the arena are kept in
+ * a side table: a syntax that is an object (a validation token), an `Error`, the raw tokens, a location that is not
+ * in a source of the arena and the properties that an error description does not define.
+ *
+ * Layout of the array (32 bits values):
+ *
+ * - header ({@link HEADER} values): see {@link Header}
+ * - index: open addressing hash table of the nodes that have errors, 2 values per slot: node id (0 when the slot is
+ *   empty) and first record of the node
+ * - records ({@link RECORD} values each): see {@link Field}. record 0 is not used: 0 ends a list
+ *
+ * The errors are rare: the index has a slot per node that has errors, not a slot per node. The Rust port keeps the
+ * same layout, the javascript bindings read it from the Rust memory without a call.
+ *
+ * @module
+ * @internal
+ */
+
+/**
+ * the side data of an error: the values that are not stored in its record
+ */
+interface ErrorExtra {
+    /**
+     * a syntax that is not a string: a validation token
+     */
+    syntax?: unknown;
+    /**
+     * a location that is not an offset of a source of the arena
+     */
+    location?: unknown;
+    /**
+     * a message that is not a string
+     */
+    message?: unknown;
+    /**
+     * the other properties of the error, `error` and `rawTokens` included
+     */
+    rest?: Record<string, unknown>;
+}
+/**
+ * what the table needs from its arena: the string table and the sources
+ *
+ * @internal
+ */
+interface ErrorHost {
+    /**
+     * intern a string
+     * @param value
+     */
+    internString(value: string): number;
+    /**
+     * the string of an interned id
+     * @param id
+     */
+    resolveString(id: number): string;
+    /**
+     * the source index and the offset of a location, written to `out`. false when the location is not in a source of
+     * the arena
+     * @param location
+     * @param node the node the error refers to: its offset is tried first
+     * @param out
+     */
+    locateError(location: [string | null, number, number], node: number, out: Uint32Array): boolean;
+    /**
+     * the location of an offset of a source
+     * @param source source index
+     * @param offset
+     */
+    errorLocation(source: number, offset: number): [string | null, number, number];
+}
+/**
+ * The validation errors of the nodes of an arena, see the module description
+ *
+ * ```ts
+ * table.set(arena, id, [{ action: "drop", message: "invalid value" }]);
+ * table.get(arena, id); // [{ action: "drop", message: "invalid value" }]
+ * ```
+ *
+ * @internal
+ */
+declare class ErrorTable {
+    /**
+     * the header, the index and the records
+     */
+    data: Uint32Array;
+    /**
+     * the side data of the errors, see {@link Field.Extra}
+     */
+    extras: Array<ErrorExtra | undefined>;
+    /**
+     * free entries of {@link extras}
+     */
+    private freeExtras;
+    /**
+     * 1 bit per node id: the node may have errors. the index is not read for the other ids (the nodes that are recycled
+     * or copied). a bit may be kept after the errors of the node are removed. not part of {@link data}: the bindings
+     * read the index
+     */
+    private marks;
+    /**
+     * the node may have errors, see {@link marks}
+     * @param id
+     */
+    private marked;
+    /**
+     * mark a node, see {@link marks}
+     * @param id
+     */
+    private mark;
+    /**
+     * @param slots initial number of slots of the index, a power of 2
+     * @param capacity initial number of records
+     */
+    constructor(slots?: number, capacity?: number);
+    /**
+     * number of nodes that have errors
+     */
+    get size(): number;
+    /**
+     * the node has errors
+     * @param id
+     */
+    has(id: number): boolean;
+    /**
+     * first record of the errors of a node, 0 when it has none
+     * @param id
+     */
+    head(id: number): number;
+    /**
+     * the ids of the nodes that have errors, in ascending order
+     */
+    ids(): number[];
+    /**
+     * the errors of a node: new error descriptions, null when the node has none
+     * @param host
+     * @param id
+     */
+    get(host: ErrorHost, id: number): ErrorDescription[] | null;
+    /**
+     * replace the errors of a node. null or an empty list removes them
+     * @param host
+     * @param id
+     * @param errors
+     */
+    set(host: ErrorHost, id: number, errors: readonly ErrorDescription[] | null | undefined): void;
+    /**
+     * copy the errors of a node to another node of the same arena: the records are copied, no error description is
+     * created
+     * @param id
+     * @param target
+     */
+    copy(id: number, target: number): void;
+    /**
+     * remove the errors of a node
+     * @param id
+     * @returns the node had errors
+     */
+    delete(id: number): boolean;
+    /**
+     * free a list of records and their side data
+     * @param record first record of the list
+     */
+    private free;
+    /**
+     * remove every error
+     */
+    clear(): void;
+    /**
+     * the errors of every node, see {@link ids}
+     * @param host
+     */
+    entries(host: ErrorHost): Array<[number, ErrorDescription[]]>;
+    /**
+     * offset of a record in {@link data}
+     * @param record
+     */
+    private offsetOf;
+    /**
+     * add the first record of a node to the index
+     * @param id
+     * @param record
+     */
+    private insert;
+    /**
+     * a free record
+     */
+    private allocate;
+    /**
+     * replace the array: the index is rebuilt with `slots` slots, the records are copied
+     * @param slots
+     * @param capacity
+     */
+    private resize;
+    /**
+     * store side data
+     * @param extra
+     * @returns its index + 1
+     */
+    private addExtra;
+    /**
+     * store an error description in a new record
+     * @param host
+     * @param error
+     */
+    private write;
+    /**
+     * the error description of a record
+     * @param host
+     * @param record
+     */
+    private read;
+    /**
+     * replace the node ids of the records, see {@link AstArena.compact}: the nodes that are dropped lose their errors,
+     * the node an error refers to is replaced by its new id, or null when it is dropped
+     * @param mapping old id to new id, 0 when the node is dropped
+     */
+    remap(mapping: Uint32Array): void;
+    /**
+     * replace the interned string ids of the records after the string table is compacted
+     * @param mapping old string id to new string id
+     */
+    remapStrings(mapping: Uint32Array): void;
+    /**
+     * mark the interned string ids the records use, see {@link AstArena.compact}
+     * @param used 1 for the ids that are kept
+     */
+    markStrings(used: Uint8Array): void;
 }
 
 /**
@@ -2871,6 +3186,16 @@ declare class StringTable {
      */
     internRange(codes: CodeUnits, start: number, end: number, source: number): number;
     /**
+     * intern a range of code units whose hash is known, see {@link internRange}
+     * @param codes code units
+     * @param start
+     * @param end
+     * @param source see {@link internRange}
+     * @param hash `hashRange(codes, start, end)`
+     * @returns the string id
+     */
+    internHashedRange(codes: CodeUnits, start: number, end: number, source: number, hash: number): number;
+    /**
      * id of a string, -1 when the string is not interned
      * @param str
      */
@@ -2991,6 +3316,60 @@ declare class StringTable {
      * @param data
      */
     import(data: StringTableData): void;
+    /**
+     * store the range of a source as a raw string: the range is trimmed (see `trimRange()`) when the string is read,
+     * a render writes the trimmed range to its output (see {@link writeRaw}). the string is not looked up: another id
+     * may have the same text. it is added to the hash table when it is read
+     * @param source source index
+     * @param start
+     * @param end
+     * @param flags {@link RAW_LICENSE}, {@link RAW_VERBATIM}
+     * @returns the string id
+     */
+    storeRaw(source: number, start: number, end: number, flags: number): number;
+    /**
+     * true if a string is a raw string that is not read yet, see {@link storeRaw}
+     * @param id
+     */
+    isRaw(id: number): boolean;
+    /**
+     * write a raw string that is not read yet to a byte buffer (see {@link storeRaw}): its range is trimmed to the
+     * buffer, the string is not created. the buffer has room for the range (`ends - starts` bytes)
+     * @param id
+     * @param target
+     * @param offset
+     * @returns the number of bytes, -1 when the string is not ascii: it is read, see {@link copyAscii}
+     */
+    writeRaw(id: number, target: Uint8Array, offset: number): number;
+    /**
+     * the length of the range of a raw string that is not read yet: the trimmed string is not longer
+     * @param id
+     */
+    rawLength(id: number): number;
+    /**
+     * read a raw string (see {@link storeRaw}): its range is trimmed, the string is a range of its source when it is not
+     * changed, its code units are copied to the pool otherwise. it is added to the hash table
+     * @param id
+     */
+    private materialize;
+    /**
+     * read the raw strings, see {@link materialize}
+     */
+    private materializeAll;
+    /**
+     * add a string that is not in the hash table to it
+     * @param id
+     * @param hash
+     */
+    private insert;
+    /**
+     * copy a range of code units to the pool
+     * @param codes
+     * @param start
+     * @param end
+     * @returns the offset of the copy in the pool
+     */
+    private copyToPool;
     /**
      * add a string
      * @param hash
@@ -3144,14 +3523,6 @@ interface ArenaProperties {
         map: SourceMapObject | null;
     }>;
     /**
-     * raw selectors cache ({@link AstArena})
-     */
-    raw?: Array<[number, RawSelectorTokens | null | undefined]>;
-    /**
-     * optimized selectors cache ({@link AstArena})
-     */
-    optimized?: Array<[number, OptimizedSelector | null | undefined]>;
-    /**
      * input length of the parsed stylesheets ({@link AstArena})
      */
     inputLengths?: Array<number | undefined>;
@@ -3272,21 +3643,17 @@ declare class Arena {
      */
     spans: BigUint64Array;
     /**
-     * error cache
+     * the validation errors of the nodes, see {@link getErrors} and {@link setErrors}
+     *
+     * @internal
      */
-    errors: Map<number, ErrorDescription[]>;
+    errorTable: ErrorTable;
     /**
      * the validation traces of the declarations, null when no declaration was traced (see `Features.TRACE_VALIDATION`).
      * the declarations that have the same value share their trace: its tokens are referenced by position, see
      * {@link getTrace}
      */
     protected traces: Map<number, ValidationTrace> | null;
-    /**
-     * 1 for the ids that have an entry in {@link errors}: a recycled id is removed from the errors only when it has
-     * errors, the map is not read for the other ids. a mark may be kept after the errors are removed: the id is then
-     * removed from the map again when it is recycled
-     */
-    private errorMarks;
     /**
      * head of the list of recycled node ids. the list is linked through the `nextSibling` column, see {@link recycle}
      */
@@ -3389,6 +3756,49 @@ declare class Arena {
      */
     internRange(codes: CodeUnits, start: number, end: number, source: number): number;
     /**
+     * store the range of a source as a raw string (see `ParseMode.WHITE_SPACE`): the range is trimmed when the string
+     * is read, a render writes the trimmed range to its output. the string is not looked up: another id may have the
+     * same text
+     * @param source source index
+     * @param start start offset of the range
+     * @param end end offset of the range
+     * @param flags `RAW_LICENSE` (the `/*!` comments are kept), `RAW_VERBATIM` (the range is not trimmed)
+     * @internal
+     */
+    storeRaw(source: number, start: number, end: number, flags: number): number;
+    /**
+     * true if a string is a raw string that is not read yet, see {@link storeRaw}
+     * @param id
+     * @internal
+     */
+    isRawString(id: number): boolean;
+    /**
+     * write a raw string that is not read yet to a byte buffer: its range is trimmed to the buffer, the string is not
+     * created. the buffer has room for {@link rawStringLength} bytes
+     * @param id
+     * @param target
+     * @param offset
+     * @returns the number of bytes, -1 when the string is not ascii
+     * @internal
+     */
+    writeRawString(id: number, target: Uint8Array, offset: number): number;
+    /**
+     * the length of the range of a raw string that is not read yet: the trimmed string is not longer
+     * @param id
+     * @internal
+     */
+    rawStringLength(id: number): number;
+    /**
+     * intern a range of code units whose hash is known (`hashRange(codes, start, end)`), see {@link internRange}
+     * @param codes code units
+     * @param start start offset of the range
+     * @param end end offset of the range
+     * @param source source index, `StringSource.Canonical` or `StringSource.Pool`
+     * @param hash the hash of the code units
+     * @internal
+     */
+    internHashedRange(codes: CodeUnits, start: number, end: number, source: number, hash: number): number;
+    /**
      * set the code units of a source: the strings interned from the source are ranges of the code units, see
      * {@link internRange}. the arena keeps them without a copy, they are the only copy of the css it keeps: they must not
      * change, the parser gives the arena a buffer that it owns
@@ -3428,6 +3838,27 @@ declare class Arena {
      * @param offset
      */
     sourceCodeAt(source: number, offset: number): number;
+    /**
+     * the code units of a source (the bytes of an ascii or a utf-8 css, the utf-16 code units otherwise), undefined
+     * when the text of the source is not kept. they must not be changed
+     * @param source source index (see {@link getSourceId})
+     * @internal
+     */
+    sourceCodes(source: number): CodeUnits | undefined;
+    /**
+     * the positions of the non ascii characters of a utf-8 source, null when the source is not utf-8
+     * @param source source index (see {@link getSourceId})
+     * @internal
+     */
+    sourceUtf8(source: number): Utf8Text | null;
+    /**
+     * the text of a range of a source, null when the text of the source is not kept
+     * @param source source index (see {@link getSourceId})
+     * @param start offset of the first character (a byte offset in a utf-8 source)
+     * @param end offset after the last character
+     * @internal
+     */
+    sourceText(source: number, start: number, end: number): string | null;
     /**
      * does nothing: the code units of a source are its text, they are kept, see {@link setSourceText}
      * @param source source index
@@ -4190,6 +4621,22 @@ declare class Arena {
      */
     appendTokens(id: number, ...children: number[]): void;
     /**
+     * append a node that was just created (it has no parent and no siblings) to the children of a node: it is not
+     * detached first, see {@link appendChildList}
+     * @param id
+     * @param child
+     * @internal
+     */
+    appendNewChild(id: number, child: number): void;
+    /**
+     * append a token that was just created (it has no parent and no siblings) to the tokens of a node: it is not
+     * detached first, see {@link appendTokenList}
+     * @param id
+     * @param token
+     * @internal
+     */
+    appendNewToken(id: number, token: number): void;
+    /**
      * append tokens. same as {@link appendTokens} with an array
      * @param id
      * @param children
@@ -4275,28 +4722,49 @@ declare class Arena {
      */
     trim(errors?: ErrorDescription[] | null): Uint32Array;
     /**
-     * store the errors of an id and mark it, see `errorMarks`
+     * store the errors of an id, see {@link errorTable}
      * @param id
      * @param errors
      */
-    protected setErrorList(id: number, errors: ErrorDescription[]): void;
+    protected setErrorList(id: number, errors: readonly ErrorDescription[]): void;
     /**
-     * mark every id of {@link errors}: the map is replaced
+     * the validation errors of the nodes, by node id, in ascending order of the ids. the map is a copy: the errors
+     * of a node are changed with {@link setErrors}
      */
-    private markAllErrors;
+    get errors(): Map<number, ErrorDescription[]>;
     /**
-     * Set the validation errors of a node. null or an empty list removes them
+     * Set the validation errors of a node. null or an empty list removes them. the errors are copied: changing the
+     * list or its error descriptions after the call does not change the errors of the node
      *
      * @param id
      * @param errors
      */
-    setErrors(id: number, errors: ErrorDescription[] | null): void;
+    setErrors(id: number, errors: readonly ErrorDescription[] | null): void;
     /**
-     * Validation errors of a node. null when the node has no errors
+     * Validation errors of a node. null when the node has no errors. the error descriptions are new objects: changing
+     * them does not change the errors of the node, see {@link setErrors}
      *
      * @param id
      */
     getErrors(id: number): ErrorDescription[] | null;
+    /**
+     * the source index and the offset of the location of an error, see {@link ErrorHost.locateError}. the arena has
+     * no source: the location is kept as it is
+     *
+     * @internal
+     * @param location
+     * @param node
+     * @param out
+     */
+    locateError(location: [string | null, number, number], node: number, out: Uint32Array): boolean;
+    /**
+     * the location of an offset of a source, see {@link ErrorHost.errorLocation}
+     *
+     * @internal
+     * @param source
+     * @param offset
+     */
+    errorLocation(source: number, offset: number): [string | null, number, number];
     /**
      * Set the validation trace of a declaration, see {@link getTrace}. null removes it
      *
@@ -4392,6 +4860,25 @@ declare class AstArena extends Arena {
      * not hold the sources (`render(arena, ast, {sourcemap: true})` after `parse()`)
      */
     sourceFiles: Map<number, SourceFile>;
+    /**
+     * the source index and the offset of the location of an error: the location is a line and a column of a source of
+     * the arena. the offset of the node of the error is tried first, it is the offset of the locations the parser
+     * reports
+     *
+     * @internal
+     * @param location
+     * @param node
+     * @param out
+     */
+    locateError(location: [string | null, number, number], node: number, out: Uint32Array): boolean;
+    /**
+     * the location of an offset of a source: its file, its line and its column
+     *
+     * @internal
+     * @param source source index
+     * @param offset
+     */
+    errorLocation(source: number, offset: number): [string | null, number, number];
     /**
      * length of the css parsed into a stylesheet, imported files included. sparse: only the stylesheets created by
      * the parser have an entry. the render buffer is allocated from this length
@@ -4833,12 +5320,11 @@ declare class AstArena extends Arena {
      */
     replaceCompound(input: string, replace: string): string;
     /**
-     * structured-cloneable properties of the arena, the sources and the minification caches included
+     * structured-cloneable properties of the arena, the sources included. the minification caches are not exported
      */
     protected exportProperties(): ArenaProperties;
     /**
-     * initialize the arena from exported properties and column buffers, the sources and the minification caches
-     * included
+     * initialize the arena from exported properties and column buffers, the sources included
      * @param properties
      * @param transferables
      */
@@ -4965,14 +5451,6 @@ export declare interface PlainAstNode {
      * validation errors
      */
     errors?: ErrorDescription[] | null;
-    /**
-     * raw selector
-     */
-    raw?: RawSelectorTokens | null;
-    /**
-     * optimized selector
-     */
-    optimized?: OptimizedSelector | null;
 }
 
 /**
@@ -10025,6 +10503,25 @@ interface MinifyOptions {
      */
     mergeRules?: boolean | MergeRulesEnum;
     /**
+     * the mode of the parser, {@link ParseMode.DEFAULT} when it is not set. the modes are exclusive: when the flags are
+     * combined, {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
+     * ({@link ParseMode.WHITE_SPACE}). a value that is not a combination of the flags is reported as a warning,
+     * {@link ParseMode.DEFAULT} is used
+     *
+     * ```ts
+     * import {transformSync, ParseMode} from '@tbela99/css-parser';
+     *
+     * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+     *
+     * const result = transformSync(css, {mode: ParseMode.FAST});
+     * ```
+     */
+    mode?: ParseMode;
+    /**
+     * @deprecated use {@link ParserOptions.mode} with {@link ParseMode.FAST}. `fastMode: true` is
+     * `mode: ParseMode.FAST`, `fastMode: false` is `mode: ParseMode.DEFAULT`. {@link ParserOptions.mode} takes
+     * precedence when both are set
+     *
      * Fast mode: the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the
      * rules are not merged and the values are minified when they are rendered. The output is larger and the minification is faster. It sets the default value of these options, an option given
      * explicitly takes precedence:
@@ -10599,6 +11096,13 @@ export declare interface ParserSyncOptions
      * @internal
      */
     traceValidation?: boolean;
+    /**
+     * the skip flags of {@link mode} that apply (see {@link ParseMode.WHITE_SPACE}): set by the parser, 0 when a
+     * visitor or css modules need the parsed values
+     *
+     * @internal
+     */
+    skip?: number;
 
     /**
      * The color space of the hdr colors converted by {@link Features.LOWER_HDR_COLORS}. the default is `xyz-d65`
@@ -10846,7 +11350,8 @@ export declare interface RenderOptions {
     minify?: boolean;
 
     /**
-     * Minify values
+     * Minify values. `false` with {@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES} and
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}
      */
     minifyValues?: boolean;
 
@@ -10931,7 +11436,8 @@ export declare interface RenderOptions {
     /**
      * Convert color to the specified color space. 'true' will convert to HEX. the hdr colors (`jzazbz()`, `jzczhz()`,
      * `ictcp()`, `color(rec2100-pq …)`, …) are converted to {@link ColorType.XYZ_D65} and to the hdr color spaces only:
-     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}
+     * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}. `false` with
+     * {@link ParseMode.WHITE_SPACE}, {@link ParseMode.SKIP_VALUES} and {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}
      */
     convertColor?: boolean | ColorType;
     /**
@@ -12609,5 +13115,5 @@ declare function transform(options: ParseInputFileOptions & TransformOptions): P
  */
 declare function bundle(input: string | string[] | ((ParseInputFileOptions | ParseInputStreamOptions) & TransformOptions), options?: TransformOptions): Promise<TransformResult>;
 
-export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, CircularImportError, ColorType, DEFAULT_USER_AGENT, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, addUserSyntax, arenaColumns, bundle, clearUserSyntax, convertColor, defineMediaFeature, dirname, hdr1ColorDistance, hdrColorTypes, hdrConversionColorType, isHDR1ColorClose, isOkLabClose, isType, load, matchAtRule, matchDeclaration, matchSelector, matchSyntax, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, removeMediaFeature, removeUserSyntax, render, renderValue, resolve, setUserSyntax, transform, transformSync, validateSyntax, version };
+export { ARENA, ARENAID, Arena, AstArena, AstArenaNode, CircularImportError, ColorType, DEFAULT_USER_AGENT, EnumAstNodeStatus, EnumToken, FeatureWalkMode, Features, LOC, MediaFeatureType, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, ParseMode, RenderResult, ResponseType, SourceMap, TokenField, TransformResult, ValidationSyntaxGroupEnum, ValidationTokenEnum, WalkerEvent, WalkerOptionEnum, addUserSyntax, arenaColumns, bundle, clearUserSyntax, convertColor, defineMediaFeature, dirname, hdr1ColorDistance, hdrColorTypes, hdrConversionColorType, isHDR1ColorClose, isOkLabClose, isType, load, matchAtRule, matchDeclaration, matchSelector, matchSyntax, minify, okLabDistance, parse, parseDeclarations, parseString, parseSync, parseSyntax, removeMediaFeature, removeUserSyntax, render, renderValue, resolve, setUserSyntax, transform, transformSync, validateSyntax, version };
 export type { ArenaProperties, ArenaTransferables, AstNodeMatcher, AstValueMatcher, AtRuleMatchResult, CheckVisitorSyncTokenMap, CheckVisitorTokenMap, CodeUnits, CssInput, DeclarationMatchResult, ExactKeys, MatchResult, MinifyOptions, ParseStringOptions, ParsedDeclarations, ParsedString, ParsedVisitorHandlers, Position, PropertyMapType, PropertySetType, PropertyType, RemapUnitsType, RuleMatchResult, ShorthandDef, ShorthandMapType, ShorthandProperties, ShorthandPropertyType, ShorthandType, SinglePropertyType, SinglePropertyTypeMapping, StringTableData, SyntaxValidationResult, UserAtRuleSyntax, UserMediaFeature, UserSyntax, UserSyntaxNames, UserSyntaxes, ValidateSyntaxOptions, ValidationDimensionRangeMatch, ValidationDimensionToken, ValidationNumberToken, ValidationOptions, ValidationResult, ValidationSelectorOptions, ValidationSyntaxResult, ValidationToken, ValidationTraceEntry, ValidationValueRangeMatch };

@@ -12,8 +12,8 @@ import { pseudoElements, anglePrecision, urlTokenMatcher, isFunctionType, isWild
 import { getAngle, convertColor } from '../syntax/color/color.js';
 import { reduceHexValue } from '../syntax/color/hex.js';
 import { isInvalidColor, hasWildCard } from '../syntax/color/utils/validate.js';
-import { EnumToken, EnumAstNodeStatus, ColorType, Features } from '../ast/types.js';
-import { resolveFeatures } from '../parser/feature-options.js';
+import { EnumToken, EnumAstNodeStatus, ColorType, Features, ParseMode } from '../ast/types.js';
+import { resolveFeatures, parseMode } from '../parser/feature-options.js';
 import { SourceMap } from './sourcemap.js';
 import { isSourceMapFile, sourceMappingUrl } from '../utils/sync.js';
 import { minifyHdrNumber, minifyNumber, toPrecisionAngle, toPrecisionValue, reducegradientBackgroundPosition, reduceConicColorStops, reduceColorStops, parseColor, isColor, isIdent } from '../syntax/syntax.js';
@@ -245,6 +245,18 @@ function addSource(sourcemaps, srcId) {
  * @internal
  */
 function resolveRenderOptions(options, warnings) {
+    // the skip modes (see ParseMode.WHITE_SPACE): the whitespace and the comments are removed, nothing is minified
+    if (parseMode(options) & ParseMode.WHITE_SPACE) {
+        options = {
+            beautify: false,
+            ...options,
+            minify: false,
+            minifyValues: false,
+            convertColor: false,
+            features: Features.NONE,
+            removeComments: options.removeComments ?? true,
+        };
+    }
     const minify = options.minify ?? true;
     const beautify = options.beautify ?? !minify;
     // a copy of the options (a spread into an empty object is a fast clone), then the defaults of the missing
@@ -678,6 +690,15 @@ function generatedPositions(writer, maps) {
  * @param writer
  */
 function writeString(arena, id, writer) {
+    // a raw string that is not read: its range is trimmed to the output, the string is not created
+    if (arena.isRawString(id)) {
+        writer.reserve(arena.rawStringLength(id));
+        const written = arena.writeRawString(id, writer.buffer, writer.length);
+        if (written >= 0) {
+            writer.length += written;
+            return;
+        }
+    }
     const length = arena.stringLength(id);
     if (length === 0) {
         return;
@@ -730,16 +751,29 @@ function withoutComments(arena, id, options, selector) {
  * @param options
  * @param selector
  * @param writer
+ * @param raw the prelude is the text of a raw node (see EnumAstNodeStatus.Raw): its comments are removed
  */
-function writePrelude(arena, id, options, selector, writer) {
+function writePrelude(arena, id, options, selector, writer, raw = false) {
     const length = writer.length;
     const extra = writer.extra;
+    // a raw string that is not read: its range is trimmed to the output, the separator is removed when it is empty
+    if (raw && arena.isRawString(id)) {
+        if (!selector) {
+            writer.write(options.indent || " ");
+        }
+        const start = writer.length;
+        writeString(arena, id, writer);
+        if (writer.length === start) {
+            writer.truncate(length, extra);
+        }
+        return;
+    }
     if (!selector && arena.stringLength(id) > 0) {
         writer.write(options.indent || " ");
     }
     const start = writer.length;
     writeString(arena, id, writer);
-    if (!options.removeComments) {
+    if (!options.removeComments || raw) {
         return;
     }
     // the comments are looked up in the bytes that are written: the string is not created
@@ -875,7 +909,7 @@ function renderAstNode(arena, data, options, sourcemaps, errors, reducer, cache,
             if (isAtRule) {
                 writer.writeByte(0x40);
                 writeString(arena, nameId, writer);
-                writePrelude(arena, valueId, options, false, writer);
+                writePrelude(arena, valueId, options, false, writer, (arena.flags[data] & EnumAstNodeStatus.Raw) !== 0);
                 if (!(arena.flags[data] & EnumAstNodeStatus.HasChildren)) {
                     // @rule prelude;
                     writer.writeByte(0x3b);
@@ -883,7 +917,7 @@ function renderAstNode(arena, data, options, sourcemaps, errors, reducer, cache,
                 }
             }
             else {
-                writePrelude(arena, nameId, options, true, writer);
+                writePrelude(arena, nameId, options, true, writer, (arena.flags[data] & EnumAstNodeStatus.Raw) !== 0);
             }
             if (options.indent !== "") {
                 writer.write(options.indent);
@@ -1400,9 +1434,24 @@ function declarationValue(arena, node, options, cache, reducer, slot = -1) {
  * write the value of a declaration, the rendered values are memoized
  */
 function writeDeclaration(arena, node, options, cache, reducer, writer) {
+    const first = arena.firstToken[node];
+    // a raw declaration whose value is not read (see ParseMode.WHITE_SPACE): the value has no memo, its range is
+    // written
+    if (arena.flags[node] & EnumAstNodeStatus.Raw &&
+        first !== 0 &&
+        arena.nextSibling[first] === 0 &&
+        arena.isRawString(arena.stringValue[first])) {
+        writeString(arena, arena.name[node], writer);
+        writer.writeByte(0x3a);
+        if (options.indent !== "") {
+            writer.write(options.indent);
+        }
+        writeString(arena, arena.stringValue[first], writer);
+        return;
+    }
     const memo = getRenderMemo(arena, cache, options);
     // the name is part of the key
-    const slot = memo.declarations.list(arena, arena.firstToken[node], arena.name[node]);
+    const slot = memo.declarations.list(arena, first, arena.name[node]);
     const index = slot << 2;
     // an identical declaration is already written to the buffer: its bytes are copied
     if (index < memo.locations.length && memo.locations[index] === writer.id) {

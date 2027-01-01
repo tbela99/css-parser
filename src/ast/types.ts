@@ -45,6 +45,13 @@ export enum EnumAstNodeStatus {
      */
     PowerlessColorComponent = 1 << 9,
 
+    /**
+     * the selector, the prelude or the value of the node is not parsed: it is the text of its source without the
+     * whitespace and the comments that are not significant, see {@link ParseMode.SKIP_VALUES} and
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}. the value of a raw declaration is a single literal token
+     */
+    Raw = 1 << 10,
+
     /* node flags stored in the arena `flags` column next to the validation state */
 
     /**
@@ -1162,6 +1169,52 @@ export enum MergeRulesEnum {
      * the rules that share declarations are merged when the output is smaller
      */
     All = 2,
+}
+
+/**
+ * the mode of the parser, see {@link ParserOptions.mode}. the modes are exclusive: when the flags are combined,
+ * {@link ParseMode.DEFAULT} wins over the other modes and {@link ParseMode.FAST} wins over the skip modes
+ * ({@link ParseMode.SKIP_VALUES}, {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}, {@link ParseMode.WHITE_SPACE})
+ *
+ * ```ts
+ * import {transformSync, ParseMode} from '@tbela99/css-parser';
+ *
+ * const css = `.a { color: #ff0000; margin: 0px 0px 0px 0px }`;
+ *
+ * // the ast is not minified, the rules are not merged
+ * const result = transformSync(css, {mode: ParseMode.FAST});
+ * ```
+ */
+export enum ParseMode {
+    /**
+     * the declaration values are not parsed: a value is the text of its source without the whitespace and the comments
+     * that are not significant (a node with {@link EnumAstNodeStatus.Raw}). they are parsed when a visitor reads them
+     * or with css modules. the css is not validated, the ast and the output are not minified: `minify`, `minifyValues` and
+     * `convertColor` are `false`
+     */
+    SKIP_VALUES = 0x1,
+    /**
+     * the at-rule preludes and the selectors are not parsed, like the values of {@link ParseMode.SKIP_VALUES}.
+     * `@import` and `@charset` are not parsed either: only the whitespace and the balanced tokens are checked,
+     * `@charset` requires a single space and a double quoted string
+     */
+    SKIP_PRELUDES_AND_SELECTORS = 0x2,
+    /**
+     * the values, the at-rule preludes and the selectors are not parsed ({@link ParseMode.SKIP_VALUES} and
+     * {@link ParseMode.SKIP_PRELUDES_AND_SELECTORS}): the output is the css without the whitespace and the comments,
+     * the css is not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are
+     * `false`
+     */
+    WHITE_SPACE = 0x3,
+    /**
+     * the ast is not minified, the duplicate declarations of a rule are dropped while it is parsed, the rules are not
+     * merged and the values are minified when they are rendered (the former `fastMode: true`)
+     */
+    FAST = 0x4,
+    /**
+     * the css is parsed, validated and minified as set by the other options
+     */
+    DEFAULT = 0x8,
 }
 
 /**

@@ -97,14 +97,6 @@ export declare interface PlainAstNode {
      * validation errors
      */
     errors?: ErrorDescription[] | null;
-    /**
-     * raw selector
-     */
-    raw?: RawSelectorTokens | null;
-    /**
-     * optimized selector
-     */
-    optimized?: OptimizedSelector | null;
 }
 
 /**

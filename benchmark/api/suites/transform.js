@@ -20,7 +20,9 @@ export function cases({ parseSync, transformSync, render }, css) {
     return {
         "parseSync()": () => use(parseSync(css), (result) => result.stats.nodesCount),
         "transformSync()": () => use(transformSync(css), (result) => result.write.length),
-        "transformSync(), fast mode": () => use(transformSync(css, { fastMode: true }), (result) => result.write.length),
+        // mode 4 is ParseMode.FAST, 3 is ParseMode.WHITE_SPACE
+        "transformSync(), fast mode": () => use(transformSync(css, { mode: 4 }), (result) => result.write.length),
+        "transformSync(), white space mode": () => use(transformSync(css, { mode: 3 }), (result) => result.write.length),
         "render()": () => render(arena, ast, { minify: true }).write.length,
     };
 }

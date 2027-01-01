@@ -201,8 +201,8 @@ function parseSelector(arena, tokens, context, options, errors) {
                 return acc;
             }, new Set()),
         ].join(), tokens.length === 0 ? null : tokens, result.success ? EnumAstNodeStatus.Validated : EnumAstNodeStatus.Invalid, result.errors);
-        // inlined: arena.getSource(tokens[0])
-        arena.setLocation(node, arena.sources[arena.getSourceId(tokens[0])] ?? 0, arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
+        // the source index of the first token: the source id is not looked up
+        arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
         return node;
     }
     let allowed = true;
@@ -341,8 +341,8 @@ function parseSelector(arena, tokens, context, options, errors) {
             };
             errors.push(error);
             const node = arena.createRule(EnumToken.RuleNodeType, renderSelector(arena, tokens), tokens, EnumAstNodeStatus.Invalid, [error]);
-            // inlined: arena.getSource(tokens[0])
-            arena.setLocation(node, arena.sources[arena.getSourceId(tokens[0])] ?? 0, arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
+            // the source index of the first token: the source id is not looked up
+            arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
             return node;
         }
         all[write++] = token;
@@ -416,8 +416,8 @@ function parseSelector(arena, tokens, context, options, errors) {
         }
     }
     const node = arena.createRule(EnumToken.RuleNodeType, simple ? renderSimpleSelector(arena, tokens) : renderSelector(arena, tokens), tokens, state, nodeErrors);
-    // inlined: arena.getSource(tokens[0])
-    arena.setLocation(node, arena.sources[arena.getSourceId(tokens[0])] ?? 0, arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
+    // the source index of the first token: the source id is not looked up
+    arena.setTokenLocation(node, arena.getSourceId(tokens[0]), arena.getSpanStart(tokens[0]), arena.getSpanEnd(tokens[tokens.length - 1]));
     return node;
 }
 /**

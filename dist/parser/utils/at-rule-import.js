@@ -5,7 +5,8 @@
 	Version: 2.8.0
 	License: MIT
  */
-import { EnumToken } from '../../ast/types.js';
+import { EnumToken, ParseMode } from '../../ast/types.js';
+import { parseMode } from '../feature-options.js';
 import { getSyntaxRule } from '../../validation/config.js';
 import { trimArray } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
@@ -185,7 +186,7 @@ function matchAtRuleImportSyntax(arena, atRule, stream, options) {
                     errors,
                 };
             }
-            if (options.minify || options.fastMode) {
+            if (options.minify || parseMode(options) === ParseMode.FAST) {
                 minifyConditionFunction(arena, supports);
             }
         }

@@ -18,17 +18,17 @@ export type CodeUnits = Uint8Array | Uint16Array;
 /**
  * FNV-1a offset basis
  */
-const FNV_OFFSET: number = 0x811c9dc5 | 0;
+export const FNV_OFFSET: number = 0x811c9dc5 | 0;
 
 /**
  * FNV-1a prime
  */
-const FNV_PRIME: number = 0x01000193;
+export const FNV_PRIME: number = 0x01000193;
 
 /**
  * the hashes are 30 bits integers: small integers are not boxed
  */
-const HASH_MASK: number = 0x3fffffff;
+export const HASH_MASK: number = 0x3fffffff;
 
 /**
  * KELVIN SIGN: the only code unit, other than the ascii uppercase letters, lowercased to an ascii letter by
